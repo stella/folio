@@ -59,7 +59,7 @@ describe.each(SESSIONS)("%s session", (session) => {
 
       expect(result.applied.map(({ id }) => id)).toEqual(["merge"]);
       expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-        { id: "delete-row", reason: "overlappingOperation" },
+        { id: "delete-row", reason: "removedContent" },
       ]);
       if (mode === "tracked-changes") {
         const reopened = await FolioDocxReviewer.fromBuffer(

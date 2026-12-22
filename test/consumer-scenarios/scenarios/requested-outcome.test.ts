@@ -2032,7 +2032,7 @@ describe("findings the oracle pins", () => {
         `alignment twice (${mode})`,
       );
       assert.deepEqual(applied, ["op-1"]);
-      assert.deepEqual(issues, ["op-2: overlappingOperation"]);
+      assert.deepEqual(issues, ["op-2: removedContent"]);
     });
   }
 

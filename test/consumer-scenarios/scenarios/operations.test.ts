@@ -230,7 +230,7 @@ describe("a batch that splits a block and deletes it", () => {
     );
     assert.deepEqual(
       result.issues.map(({ operationId, code }) => ({ operationId, code })),
-      [{ operationId: "delete", code: "overlappingOperation" }],
+      [{ operationId: "delete", code: "removedContent" }],
     );
     reviewer.acceptAll();
     const texts = reviewer.getContent().map((block) => block.text);

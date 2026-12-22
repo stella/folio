@@ -337,7 +337,7 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
 };
 
 /** Reasons only a batch has: two of its operations claim one place. */
-const BATCH_ONLY_REASONS = new Set(["overlappingOperation"]);
+const BATCH_ONLY_REASONS = new Set(["removedContent"]);
 
 type RankOptions = {
   /** The blocks as the batch finds them. */

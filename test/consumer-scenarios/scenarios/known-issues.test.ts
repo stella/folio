@@ -336,8 +336,7 @@ describe("fixed findings", () => {
         assert.deepEqual(result.applied, []);
         assert.ok(
           result.skipped.some(
-            ({ id, reason }) =>
-              id === "split" && reason === "overlappingOperation",
+            ({ id, reason }) => id === "split" && reason === "removedContent",
           ),
         );
         assert.deepEqual(documentSnapshot(reviewer), before);
@@ -348,7 +347,7 @@ describe("fixed findings", () => {
         );
         assert.deepEqual(
           result.skipped.map(({ id, reason }) => ({ id, reason })),
-          [{ id: "split", reason: "overlappingOperation" }],
+          [{ id: "split", reason: "removedContent" }],
         );
         reviewer.acceptAll();
         const expectedTexts = [

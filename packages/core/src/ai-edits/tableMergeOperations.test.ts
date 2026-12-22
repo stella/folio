@@ -678,7 +678,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         expect(result.skipped).toEqual([
           expect.objectContaining({
             id: "merge",
-            reason: "overlappingOperation",
+            reason: "removedContent",
           }),
         ]);
         expect(table).toEqual([
@@ -709,7 +709,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         expect(result.skipped).toEqual([
           expect.objectContaining({
             id: "edit",
-            reason: "overlappingOperation",
+            reason: "removedContent",
           }),
         ]);
         expect(table).toEqual([
@@ -783,7 +783,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             expect(result.skipped).toEqual([
               expect.objectContaining({
                 id: "merge",
-                reason: "overlappingOperation",
+                reason: "removedContent",
               }),
             ]);
           },
@@ -804,7 +804,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             expect(result.skipped).toEqual([
               expect.objectContaining({
                 id: "insert",
-                reason: "overlappingOperation",
+                reason: "removedContent",
               }),
             ]);
           },

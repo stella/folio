@@ -2555,7 +2555,7 @@ const recoveryByReason = {
   documentVersionMismatch: "refreshDocument",
   documentNotEditable: "retryLater",
   payloadDoesNotFit: "changeTarget",
-  overlappingOperation: "refreshDocument",
+  removedContent: "refreshDocument",
   splitsCharacter: "changeTarget",
   protectedReference: "narrowMatch",
   missingStyle: "refreshDocument",

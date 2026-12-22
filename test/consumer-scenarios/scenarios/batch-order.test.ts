@@ -220,7 +220,7 @@ test("overlapping insertions and merges replay their applied set in every input 
       ordered.map(({ id }) => id).toSorted(),
     );
     assert.ok(
-      result.skipped.every(({ reason }) => reason === "overlappingOperation"),
+      result.skipped.every(({ reason }) => reason === "removedContent"),
     );
     const groups = sequentialGroups({
       applied,
@@ -1396,7 +1396,7 @@ const JOIN_END_EDITS = {
 
 /** Why a batch may refuse one of the two operations: nothing to replay then. */
 const JOIN_END_REFUSALS = new Set([
-  "overlappingOperation",
+  "removedContent",
   "pendingParagraphMarkDeletion",
   "noopOperation",
   "missingFind",

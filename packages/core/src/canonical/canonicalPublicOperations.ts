@@ -7507,7 +7507,7 @@ export class CanonicalPublicOperations {
       if (claimedBy === null) return false;
       skip(
         candidate.operation.id,
-        "overlappingOperation",
+        "removedContent",
         `operation ${JSON.stringify(claimedBy)}, earlier in this batch, already claims its target.`,
       );
       return true;

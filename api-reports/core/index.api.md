@@ -1281,14 +1281,13 @@ export type FolioAIEditSkipReason =
 */
 | "payloadDoesNotFit"
 /**
-* An earlier operation of the same batch already claims this operation's
-* target: it deletes, rewrites, splits or merges the block this one edits,
-* or edits an overlapping stretch of its text. Operations of one batch all
-* address the document as it was read, so this one would have landed on
-* positions the other had moved. Nothing of it was applied; re-read the
-* document after the batch and send it again, on its own.
+* Content this operation names was taken away by an earlier operation of
+* the same batch: that operation deletes, rewrites, splits or merges the
+* block this one edits, or edits an overlapping stretch of its text.
+* Nothing of it was applied; `message` names the earlier operation.
+* Re-read the document after the batch and send it again, on its own.
 */
-| "overlappingOperation"
+| "removedContent"
 /**
 * An offset of the operation falls inside one character: between the two
 * UTF-16 halves of a surrogate pair (an emoji, a character outside the

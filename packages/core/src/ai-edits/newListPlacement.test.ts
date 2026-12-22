@@ -392,7 +392,7 @@ describe("new-list placement", () => {
       expect(result.skipped).toEqual([
         expect.objectContaining({
           id: "merge",
-          reason: "overlappingOperation",
+          reason: "removedContent",
         }),
       ]);
     });
@@ -418,7 +418,7 @@ describe("new-list placement", () => {
       },
     ]);
     expect(result.skipped).toEqual([
-      expect.objectContaining({ id: "next", reason: "overlappingOperation" }),
+      expect.objectContaining({ id: "next", reason: "removedContent" }),
     ]);
   });
 

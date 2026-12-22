@@ -1,6 +1,6 @@
 /**
  * An operation whose block an earlier operation of the same batch removed is
- * refused with a reason (`overlappingOperation`), not applied to whatever took
+ * refused with a reason (`removedContent`), not applied to whatever took
  * the block's place and not thrown out of the batch.
  */
 

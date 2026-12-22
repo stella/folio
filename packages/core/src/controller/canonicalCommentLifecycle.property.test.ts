@@ -214,7 +214,7 @@ const run = async ({
     // A batch admits a comment beside its edit, not one cutting across it.
     if (
       shape !== SHAPES.separate &&
-      result.skipped.some(({ reason }) => reason === "overlappingOperation")
+      result.skipped.some(({ reason }) => reason === "removedContent")
     )
       return "overlapping";
     expect(result.skipped).toEqual([]);

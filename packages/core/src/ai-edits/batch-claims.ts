@@ -12,7 +12,7 @@
  *
  * Each operation therefore states what it claims before anything is applied,
  * and the later of two operations whose claims conflict is refused
- * (`overlappingOperation`). The caller re-reads the document after the batch
+ * (`removedContent`). The caller re-reads the document after the batch
  * and sends the refused operation again against the result. What remains
  * applies exactly as the same operations applied one at a time, from the end
  * of the document backwards, would.

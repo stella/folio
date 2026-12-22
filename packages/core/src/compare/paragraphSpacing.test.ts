@@ -879,7 +879,7 @@ describe("paragraph spacing comparison", () => {
         // A second paragraph-property edit of one block in one batch.
         {
           id: "mapped-second-replacement-style",
-          reason: "overlappingOperation",
+          reason: "removedContent",
           message:
             'operation "mapped-second-spacing", earlier in this batch, already claims its target.',
         },

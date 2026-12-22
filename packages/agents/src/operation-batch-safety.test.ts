@@ -127,7 +127,7 @@ for (const session of SESSIONS)
       );
       expect(summary.skipped[0]?.reason).toContain('"replace"');
       expect(summary.issues.map(({ code }) => code)).toEqual([
-        "overlappingOperation",
+        "removedContent",
       ]);
       expect(await acceptedTexts(reviewer)).toEqual([
         "First beta gamma.",

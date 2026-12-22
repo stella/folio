@@ -3,7 +3,7 @@
  * applier runs them from the end of the document backwards, which keeps
  * disjoint targets valid; two operations on the same target are not disjoint.
  * The batch refuses the later of two operations whose targets conflict
- * (`overlappingOperation`) and applies the rest exactly as they would apply
+ * (`removedContent`) and applies the rest exactly as they would apply
  * one at a time — so no operation ever edits a block it did not name.
  *
  * The oracle applies the operations the batch applied, each in a batch of its
@@ -154,14 +154,14 @@ describe("an operation inside a block another operation of the batch deletes", (
       const message =
         'operation "replace", earlier in this batch, already claims its target.';
       expect(result.skipped).toEqual([
-        { id: "delete", reason: "overlappingOperation", message },
+        { id: "delete", reason: "removedContent", message },
       ]);
       expect(result.issues).toEqual([
         {
           operationId: "delete",
           operationIndex: 1,
           path: "$.operations[1]",
-          code: "overlappingOperation",
+          code: "removedContent",
           retryable: true,
           recovery: "refreshDocument",
           message,
@@ -198,7 +198,7 @@ describe("an operation inside a block another operation of the batch deletes", (
       expect(result.skipped).toEqual([
         {
           id: "replace",
-          reason: "overlappingOperation",
+          reason: "removedContent",
           message:
             'operation "delete", earlier in this batch, already claims its target.',
         },
@@ -553,7 +553,7 @@ const batchAgainstOneAtATime = async ({
       });
       continue;
     }
-    if (reason !== "overlappingOperation" && !INCIDENTAL_SKIPS.has(reason)) {
+    if (reason !== "removedContent" && !INCIDENTAL_SKIPS.has(reason)) {
       report(`${id} skipped as ${reason}`);
     }
   }
@@ -982,7 +982,7 @@ describe("a batch that deletes the story's last paragraph and inserts after it",
     expect(result.skipped).toEqual([
       {
         id: "center",
-        reason: "overlappingOperation",
+        reason: "removedContent",
         message:
           'operation "delete", earlier in this batch, already claims its target.',
       },
@@ -1355,7 +1355,7 @@ describe("two paragraph-property operations on one block", () => {
       expect(result.skipped).toEqual([
         {
           id: "right",
-          reason: "overlappingOperation",
+          reason: "removedContent",
           message:
             'operation "center", earlier in this batch, already claims its target.',
         },
@@ -1601,7 +1601,7 @@ describe("a random batch with distinct paragraph-property patches", () => {
             expect(result.applied.map(({ id }) => id)).toEqual(["op0"]);
             expect(
               result.skipped.map(({ id, reason }) => ({ id, reason })),
-            ).toEqual([{ id: "op1", reason: "overlappingOperation" }]);
+            ).toEqual([{ id: "op1", reason: "removedContent" }]);
             const expected = await freshSession();
             const first = ties.at(0);
             if (first === undefined)
