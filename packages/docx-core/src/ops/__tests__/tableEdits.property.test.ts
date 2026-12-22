@@ -634,12 +634,17 @@ describe("semantic table edit properties", () => {
             switch (kind) {
               case 0:
                 op = {
-                  ...address,
                   type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-                  patch: {
-                    verticalAlign: step % 2 ? "bottom" : "center",
-                    noWrap: true,
-                  },
+                  story: address.story,
+                  cells: [
+                    {
+                      blockId: address.blockId,
+                      patch: {
+                        verticalAlign: step % 2 ? "bottom" : "center",
+                        noWrap: true,
+                      },
+                    },
+                  ],
                 };
                 break;
               case 1:
@@ -681,7 +686,7 @@ describe("semantic table edit properties", () => {
               case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
                 expect(
                   after.rows.at(0)?.cells.at(0)?.formatting?.verticalAlign,
-                ).toBe(op.patch.verticalAlign);
+                ).toBe(op.cells[0].patch.verticalAlign);
                 expect(after.rows.at(0)?.cells.at(0)?.formatting?.noWrap).toBe(
                   true,
                 );
@@ -755,14 +760,24 @@ describe("semantic table edit properties", () => {
           tableOf(cleared.document, f.nested).formatting?.styleId,
         ).toBeUndefined();
         const cellSet = applied(f.document, {
-          ...target(f.target),
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          patch: { fitText: true, hideMark: true, verticalAlign: "bottom" },
+          story: OP_STORIES.MAIN,
+          cells: [
+            {
+              blockId: f.target,
+              patch: { fitText: true, hideMark: true, verticalAlign: "bottom" },
+            },
+          ],
         });
         const cellCleared = applied(cellSet.document, {
-          ...target(f.target),
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          patch: { fitText: null, hideMark: null, verticalAlign: null },
+          story: OP_STORIES.MAIN,
+          cells: [
+            {
+              blockId: f.target,
+              patch: { fitText: null, hideMark: null, verticalAlign: null },
+            },
+          ],
         });
         expect(
           tableOf(cellCleared.document, f.nested).rows.at(0)?.cells.at(0)
@@ -827,9 +842,14 @@ describe("semantic table edit properties", () => {
             switch (kind) {
               case 0:
                 operation = {
-                  ...address,
                   type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-                  patch: { noWrap: step % 2 === 0, fitText: true },
+                  story: address.story,
+                  cells: [
+                    {
+                      blockId: address.blockId,
+                      patch: { noWrap: step % 2 === 0, fitText: true },
+                    },
+                  ],
                 };
                 break;
               case 1:
@@ -1194,9 +1214,9 @@ describe("semantic table edit properties", () => {
           },
           {
             op: {
-              ...address,
               type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-              patch: { gridSpan: 3 },
+              story: address.story,
+              cells: [{ blockId: address.blockId, patch: { gridSpan: 3 } }],
             } satisfies DocumentOp,
             reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
           },
@@ -1237,9 +1257,9 @@ describe("semantic table edit properties", () => {
           date: "2026-10-02T10:00:00Z",
         };
         const cell = applied(f.document, {
-          ...target(f.target),
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          patch: { noWrap: true },
+          story: OP_STORIES.MAIN,
+          cells: [{ blockId: f.target, patch: { noWrap: true } }],
           revision,
         });
         const cellChange = tableOf(cell.document, f.nested)

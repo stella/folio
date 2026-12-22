@@ -543,9 +543,14 @@ describe("independent table forward oracles", () => {
                   break;
                 case 2:
                   op = {
-                    ...target,
                     type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-                    patch: { verticalAlign: "bottom", fitText: true },
+                    story: target.story,
+                    cells: [
+                      {
+                        blockId: target.blockId,
+                        patch: { verticalAlign: "bottom", fitText: true },
+                      },
+                    ],
                   };
                   break;
                 case 3:
@@ -1941,11 +1946,11 @@ describe("independent table forward oracles", () => {
       },
       {
         op: {
-          ...target,
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          patch: { fitText: true },
+          story: target.story,
+          cells: [{ blockId: target.blockId, patch: { fitText: true } }],
         },
-        fields: ["patch"],
+        fields: ["cells"],
       },
       {
         op: {
@@ -2034,9 +2039,9 @@ describe("independent table forward oracles", () => {
     table.formatting = { bidi: true };
     const ops = [
       {
-        ...target,
         type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-        patch: { fitText: true },
+        story: target.story,
+        cells: [{ blockId: target.blockId, patch: { fitText: true } }],
         revision,
       },
       {

@@ -5025,7 +5025,13 @@ const tableIntentsAsItRuns = ({
         intent.operation.type !== DOCUMENT_OP_TYPES.DELETE_TABLE)
     )
       return intent;
-    if (stands(intent.operation.blockId)) return intent;
+    // A cell patch cannot be retargeted to a different cell of the table.
+    const { type, operation } = intent;
+    if (
+      operation.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS ||
+      stands(operation.blockId)
+    )
+      return intent;
     const table = projection.doc.nodeAt(address.tablePosition);
     if (table === null) return intent;
     const map = TableMap.get(table);
@@ -5039,13 +5045,12 @@ const tableIntentsAsItRuns = ({
         deleted: { has: (blockId) => !stands(blockId) },
         ...(skipsCell === undefined ? {} : { skipsCell }),
       });
-    if (intent.type === "tableBlock") {
+    if (type === "tableBlock") {
       const blockId = standing();
       return blockId === undefined
         ? intent
         : { ...intent, operation: { ...intent.operation, blockId } };
     }
-    const { operation } = intent;
     const blockId =
       operation.type === DOCUMENT_OP_TYPES.DELETE_COLUMN &&
       address.type === "column"

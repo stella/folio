@@ -263,10 +263,13 @@ test("geometry excludes exactly the fields refused by property edits", async () 
     const refused = Object.keys(fields).filter((key) =>
       applyDocumentOps(doc, [
         {
-          type,
           story: OP_STORIES.MAIN,
-          blockId: CELL_BLOCK_ID,
-          patch: { [key]: null },
+          ...(type === DOCUMENT_OP_TYPES.SET_CELL_PROPS
+            ? {
+                type,
+                cells: [{ blockId: CELL_BLOCK_ID, patch: { [key]: null } }],
+              }
+            : { type, blockId: CELL_BLOCK_ID, patch: { [key]: null } }),
         },
       ]).isErr(),
     );
@@ -337,10 +340,10 @@ const patchCase = (
   paths: pathsIn(stated),
   nullStates: (path) => path.length === 1,
   op: (patch) => ({
-    type,
     story: OP_STORIES.MAIN,
-    blockId: CELL_BLOCK_ID,
-    patch,
+    ...(type === DOCUMENT_OP_TYPES.SET_CELL_PROPS
+      ? { type, cells: [{ blockId: CELL_BLOCK_ID, patch }] }
+      : { type, blockId: CELL_BLOCK_ID, patch }),
   }),
   target: () => documentOf(TABLE + BODY_PARAGRAPH),
 });
@@ -418,10 +421,10 @@ describe("table properties from the wire", () => {
     for (const [type, patch] of STRUCTURAL_IN_A_PATCH)
       expect(
         peerBatch(type, {
-          type,
           story: OP_STORIES.MAIN,
-          blockId: CELL_BLOCK_ID,
-          patch,
+          ...(type === DOCUMENT_OP_TYPES.SET_CELL_PROPS
+            ? { type, cells: [{ blockId: CELL_BLOCK_ID, patch }] }
+            : { type, blockId: CELL_BLOCK_ID, patch }),
         }).isErr(),
       ).toBe(true);
 
@@ -851,8 +854,7 @@ test("property edits keep attributes on row and cell properties", async () => {
         {
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
           story: OP_STORIES.MAIN,
-          blockId: CELL_BLOCK_ID,
-          patch: { noWrap: true },
+          cells: [{ blockId: CELL_BLOCK_ID, patch: { noWrap: true } }],
         },
       ]);
       if (applied.isErr()) return panic(applied.error.message);

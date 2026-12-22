@@ -371,6 +371,7 @@ export {
   type MergeCellsOp,
   type SplitCellOp,
   type SetTableGridOp,
+  type CellPatch,
   type SetCellPropsOp,
   type SetRowPropsOp,
   type SetTablePropsOp,

@@ -329,3 +329,27 @@ for (const side of ["beforeTable", "afterTable"] as const)
         commutes: true,
       });
     });
+
+test("a concurrent row deletion conflicts equally with batched and individual cell edits", () => {
+  const common = {
+    type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+    story: "main",
+  } as const;
+  const deletion = batch("d", {
+    type: DOCUMENT_OP_TYPES.DELETE_ROW,
+    story: "main",
+    blockId: "00000021",
+  });
+  for (const blockId of ["00000012", "00000022"]) {
+    const first = { blockId: "00000011", patch: { noWrap: true } };
+    const second = { blockId, patch: { fitText: true } };
+    for (const edit of [
+      batch("a", { ...common, cells: [first, second] }),
+      batch("a", { ...common, cells: [first] }, { ...common, cells: [second] }),
+    ]) {
+      expect(pair(edit, deletion).refused?.reason).toBe(
+        BATCH_REJECTION_REASONS.TABLE_REQUIRES_EXCLUSIVE_EDIT,
+      );
+    }
+  }
+});

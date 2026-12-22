@@ -201,6 +201,7 @@ import {
   tableRemovalAddress,
   tableRowAnchor,
   type TableRowLocation,
+  tableTargetId,
 } from "./tableLocation";
 import { rowsWithoutRow } from "./tableRowRemoval";
 import {
@@ -629,8 +630,8 @@ const intentRange = (
     case "tableBlock":
       return {
         story: intent.operation.story,
-        fromId: intent.operation.blockId,
-        toId: intent.operation.blockId,
+        fromId: tableTargetId(intent.operation),
+        toId: tableTargetId(intent.operation),
         fromOffset: 0,
         toOffset: 0,
       };
@@ -1091,6 +1092,8 @@ export const createEditorIntentIdAllocator = ({
             demand = 2;
             break;
           case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+            demand = op.cells.length - 1;
+            break;
           case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
           case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
             break;
@@ -5250,7 +5253,7 @@ const compileGeneralIntent = (
         default:
           op = { ...operation, ...tracked };
       }
-      let blockId = op.blockId;
+      let blockId = tableTargetId(op);
       if (op.type === DOCUMENT_OP_TYPES.DELETE_COLUMN) {
         const grid = tableGrid(located.value.table, op.type);
         if (grid.isErr()) return Result.err(grid.error);

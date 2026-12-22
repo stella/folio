@@ -262,6 +262,8 @@ const footprintOf = (op: DocumentOp, rules: PairRules): OpFootprint => {
     case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
     case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
       return scoped([op.blockId], heldRevisions(op.blocks, rules));
+    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+      return scoped(op.cells.map((cell) => cell.blockId));
     case DOCUMENT_OP_TYPES.DELETE_TABLE:
     case DOCUMENT_OP_TYPES.INSERT_ROW:
     case DOCUMENT_OP_TYPES.DELETE_ROW:
@@ -271,7 +273,6 @@ const footprintOf = (op: DocumentOp, rules: PairRules): OpFootprint => {
     case DOCUMENT_OP_TYPES.MERGE_CELLS:
     case DOCUMENT_OP_TYPES.SPLIT_CELL:
     case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
-    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
     case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
     case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
     case DOCUMENT_OP_TYPES.SET_TABLE:
@@ -588,6 +589,8 @@ const tableParagraphIds = (
   op: DocumentOp,
 ): readonly string[] => {
   let targetId = "blockId" in op ? op.blockId : undefined;
+  if (op.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS)
+    targetId = op.cells[0].blockId;
   if (
     (op.type === DOCUMENT_OP_TYPES.INSERT_TABLE ||
       op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS) &&

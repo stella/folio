@@ -542,8 +542,9 @@ export const compileCanonicalEdit = (
         operation: {
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
           story: OP_STORIES.MAIN,
-          blockId: tableParagraph,
-          patch: { verticalAlign: "center" },
+          cells: [
+            { blockId: tableParagraph, patch: { verticalAlign: "center" } },
+          ],
         },
       };
       break;

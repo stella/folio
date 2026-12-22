@@ -290,10 +290,10 @@ const ROW_SCOPE = {
 } as const satisfies PropertyScope<TableRowFormatting>;
 
 const CELL_SCOPE = {
-  operation: (address, patch) => ({
-    ...address,
+  operation: ({ blockId, ...rest }, patch) => ({
     type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-    patch,
+    ...rest,
+    cells: [{ blockId, patch }],
   }),
   keys: CELL_SCOPED_ATTRS,
   signatureOf: (node) => scopedValues(node.attrs, CELL_SCOPED_ATTRS),

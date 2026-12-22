@@ -214,8 +214,7 @@ test("a cell's property set is written with each child at most once", async () =
           {
             type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
             story: OP_STORIES.MAIN,
-            blockId: CELL_BLOCK_ID,
-            patch,
+            cells: [{ blockId: CELL_BLOCK_ID, patch }],
           },
         ]);
         expect(edited.isOk()).toBe(true);

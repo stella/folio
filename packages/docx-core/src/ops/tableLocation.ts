@@ -38,13 +38,19 @@ import type {
 } from "./types";
 
 type TableTarget =
+  | Extract<
+      TableIntentOperation,
+      { type: typeof DOCUMENT_OP_TYPES.SET_CELL_PROPS }
+    >
   | Pick<
       | DeleteRowOp
       | DeleteTableOp
       | InsertRowOp
       | SetTableRowsOp
-      | TableEditOp
-      | TableIntentOperation
+      | Exclude<
+          TableEditOp | TableIntentOperation,
+          { type: typeof DOCUMENT_OP_TYPES.SET_CELL_PROPS }
+        >
       | SetTableOp,
       "type" | "story" | "blockId"
     >
@@ -54,6 +60,11 @@ type TableTarget =
       story: OpStory;
       blockId: string;
     };
+
+export const tableTargetId = (op: TableTarget) =>
+  op.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS
+    ? op.cells[0].blockId
+    : op.blockId;
 
 type TableBlockLocation = {
   list: ParagraphLocation["list"];
@@ -178,15 +189,16 @@ export const locateTableRow = (
   op: TableTarget,
 ): Result<TableRowLocation, DocumentOpRefusal> => {
   const body = storyBody(document, op.story);
+  const blockId = tableTargetId(op);
   const location = storyParagraphs(body).find(
-    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(op.blockId),
+    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(blockId),
   );
   if (location === undefined) {
     return Result.err(
       new DocumentOpRefusal({
         opType: op.type,
         reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
-        message: `No paragraph is ${op.blockId}.`,
+        message: `No paragraph is ${blockId}.`,
       }),
     );
   }

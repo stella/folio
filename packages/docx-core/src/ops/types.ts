@@ -97,6 +97,7 @@ type SectionViewChange = {
 /**
  * The operation schema this module reads and writes.
  *
+ * Version 21 addresses cell formatting by a nonempty list of cell patches.
  * Version 20 adds `setDrawing`, which sets the editable image of one drawing,
  * inline or anchored, addressed by its unit in a paragraph.
  * Version 19 adds `setCustomXmlMarkup`, which wraps blocks in a custom XML
@@ -139,7 +140,7 @@ type SectionViewChange = {
  * and paragraph operations, and the review operations `setParagraphReview`,
  * `replaceInline` and `resolveRevision`.
  */
-export const DOCUMENT_OP_SCHEMA_VERSION = 20;
+export const DOCUMENT_OP_SCHEMA_VERSION = 21;
 
 /**
  * The main story has a fixed address; other editable parts use their stable
@@ -1315,9 +1316,14 @@ export type SetTableGridOp = TableEditTarget & {
   type: typeof DOCUMENT_OP_TYPES.SET_TABLE_GRID;
   columnWidths: readonly number[];
 };
-export type SetCellPropsOp = TableEditTarget & {
-  type: typeof DOCUMENT_OP_TYPES.SET_CELL_PROPS;
+export type CellPatch = {
+  blockId: string;
   patch: FormattingPatch<TableCellFormatting>;
+};
+/** Distinct cells of one physical table, in revision allocation order. */
+export type SetCellPropsOp = Omit<TableEditTarget, "blockId"> & {
+  type: typeof DOCUMENT_OP_TYPES.SET_CELL_PROPS;
+  cells: readonly [CellPatch, ...CellPatch[]];
 };
 export type SetRowPropsOp = TableEditTarget & {
   type: typeof DOCUMENT_OP_TYPES.SET_ROW_PROPS;

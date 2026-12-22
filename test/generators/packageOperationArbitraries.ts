@@ -851,8 +851,12 @@ export const PACKAGE_OP_CASES = {
     op: {
       type: "setCellProps",
       story: "main",
-      blockId: tableFor({ ...args, story: "main" }).blockId,
-      patch: { verticalAlign: args.seed.inherit ? "center" : "bottom" },
+      cells: [
+        {
+          blockId: tableFor({ ...args, story: "main" }).blockId,
+          patch: { verticalAlign: args.seed.inherit ? "center" : "bottom" },
+        },
+      ],
     },
   }),
   setRowProps: (args: CaseArgs): GeneratedCase => ({

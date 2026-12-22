@@ -87,6 +87,16 @@ export const tableEditBoundaryRefusal = (
         Array.from(op.columnWidths).every((width) => typeof width === "number");
       break;
     case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+      valid =
+        Array.isArray(op.cells) &&
+        op.cells.length > 0 &&
+        Array.from(op.cells).every(
+          (cell) =>
+            isRecord(cell) &&
+            typeof cell["blockId"] === "string" &&
+            isRecord(cell["patch"]),
+        );
+      break;
     case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
     case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
       valid = isRecord(op.patch);
@@ -102,7 +112,12 @@ export const tableEditBoundaryRefusal = (
   }
   const fail = (reason: DocumentOpRefusal["reason"], message: string) =>
     new DocumentOpRefusal({ opType: op.type, reason, message });
-  if (!valid || typeof op.blockId !== "string" || !opStory(op.story))
+  if (
+    !valid ||
+    (op.type !== DOCUMENT_OP_TYPES.SET_CELL_PROPS &&
+      typeof op.blockId !== "string") ||
+    !opStory(op.story)
+  )
     return fail(
       DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
       "The table operation is missing required fields or has invalid field shapes.",

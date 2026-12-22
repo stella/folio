@@ -2011,7 +2011,7 @@
     "TS2305": 1
   },
   "packages/docx-core/src/ops/__tests__/tableEdits.property.test.ts": {
-    "TS2769": 2
+    "TS1769": 2
   },
   "packages/docx-core/src/ops/__tests__/tableEditsForward.test.ts": {
     "TS2769": 4

@@ -461,6 +461,9 @@ const slice = object({
   openEnd: natural,
 });
 const headerFooterType = literal("default", "first", "even");
+const cellPatches = array(
+  object({ blockId, patch: properties(cellPropertyEditFields, true) }),
+);
 const tableTarget = { story: isOpStory, blockId, revision, newIds };
 const numberingPartState = presence("definitions", numberingDefinitions);
 const resourceEntry =
@@ -783,8 +786,11 @@ const operationFields = {
   } satisfies OperationFields<"setTableGrid">,
   setCellProps: {
     type: literal("setCellProps"),
-    ...tableTarget,
-    patch: properties(cellPropertyEditFields, true),
+    story: isOpStory,
+    revision,
+    newIds,
+    cells: (value) =>
+      Array.isArray(value) && value.length > 0 && cellPatches(value),
   } satisfies OperationFields<"setCellProps">,
   setRowProps: {
     type: literal("setRowProps"),
