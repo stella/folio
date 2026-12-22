@@ -4,6 +4,8 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
+
 import {
   type CanonicalSession,
   createCanonicalSession,
@@ -242,7 +244,7 @@ const shapeOf = (document: Document) => {
               : block.type,
           )
           .join("|"),
-        gridSpan: each.formatting?.gridSpan ?? 1,
+        gridSpan: gridSpanInColumns(each.formatting?.gridSpan),
         vMerge: each.formatting?.vMerge,
         width: each.formatting?.width,
       })),

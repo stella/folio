@@ -1,3 +1,5 @@
+import { gridSpanInColumns } from "@stll/docx-core/model";
+
 import type {
   Paragraph,
   Table,
@@ -31,7 +33,7 @@ export function calculateRowSpans(table: Table): Map<string, RowSpanInfo> {
     }
     let colIndex = row.formatting?.gridBefore ?? 0;
     const rowCells = row.cells.map((cell) => {
-      const colspan = cell.formatting?.gridSpan ?? 1;
+      const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
       const vMerge = cell.formatting?.vMerge;
       const isMergeContinuation = isCellMergeContinuation(cell);
       const startRow = isMergeContinuation

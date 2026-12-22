@@ -16,6 +16,7 @@ import {
   assertValidOoxmlNumericId,
   finalizeParagraphFormatting,
 } from "@stll/docx-core";
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { sharedSpaceIds } from "@stll/docx-core/ops";
 
 import type { ShadingProperties } from "../../types/colors";
@@ -260,8 +261,9 @@ const buildCell = ({
     typeof spec === "string"
       ? { content: [paragraph([run(spec, textFormatting)])], shading }
       : { ...spec, shading: spec.shading ?? shading };
-  const gridSpan = resolved.gridSpan ?? 1;
-  assertPositiveInteger(gridSpan, "gridSpan");
+  if (resolved.gridSpan !== undefined)
+    assertPositiveInteger(resolved.gridSpan, "gridSpan");
+  const gridSpan = gridSpanInColumns(resolved.gridSpan);
   const width = cellWidth(columnWidths, gridIndex, gridSpan);
   const formatting = {
     ...(width !== undefined
@@ -305,7 +307,7 @@ const buildRow = ({
       textFormatting,
     });
     built.push(cell);
-    gridIndex += cell.formatting?.gridSpan ?? 1;
+    gridIndex += gridSpanInColumns(cell.formatting?.gridSpan);
   }
   return {
     type: "tableRow",

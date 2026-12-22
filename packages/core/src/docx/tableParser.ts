@@ -3,6 +3,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import {
   activeNestedTableRevisionHandoffs,
   gridColumnOf,
+  gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
   MAX_WIDE_TABLE_GRID_SLOTS,
   PARSE_WARNING_CODES,
@@ -2576,7 +2577,7 @@ function inferImplicitSingleCellRowSpans(
       continue;
     }
 
-    const currentSpan = cell.formatting?.gridSpan ?? 1;
+    const currentSpan = gridSpanInColumns(cell.formatting?.gridSpan);
     if (currentSpan >= gridColumnCount) {
       continue;
     }
@@ -2971,7 +2972,7 @@ export function getTableColumnCount(table: Table): number {
   // SAFETY: rows.length > 0 verified above
   // Count cells in first row, accounting for grid span
   return table.rows[0]!.cells.reduce(
-    (count, cell) => count + (cell.formatting?.gridSpan ?? 1),
+    (count, cell) => count + gridSpanInColumns(cell.formatting?.gridSpan),
     0,
   );
 }
@@ -3013,7 +3014,7 @@ export function isCellMergeStart(cell: TableCell): boolean {
  * @returns true if cell spans multiple columns
  */
 export function isCellHorizontallyMerged(cell: TableCell): boolean {
-  return (cell.formatting?.gridSpan ?? 1) > 1;
+  return gridSpanInColumns(cell.formatting?.gridSpan) > 1;
 }
 
 /**

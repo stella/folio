@@ -19,6 +19,7 @@ import { CellSelection } from "prosemirror-tables";
 
 import { hasIllegalXmlCharacters } from "@stll/docx-core";
 import {
+  gridSpanInColumns,
   lockedControlMessage,
   type LockedControlViolation,
   tableReviewGeometry,
@@ -1243,7 +1244,7 @@ const visitBlockSources = (
         visit,
         insideSkippedContinuation || skippedContinuation,
       );
-      column += cell.formatting?.gridSpan ?? 1;
+      column += gridSpanInColumns(cell.formatting?.gridSpan);
     }
   }
 };

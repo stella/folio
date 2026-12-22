@@ -2,6 +2,7 @@ import { panic } from "better-result";
 /** Reproducible, bounded operation sequences over seeded corpus models. */
 import { isDeepStrictEqual } from "node:util";
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { ensureParaIds } from "@stll/folio-core/docx/ensureParaIds";
 import { mainDocumentPartPath } from "@stll/folio-core/docx/mainDocumentPart";
@@ -339,7 +340,7 @@ const inferredGridWidth = (table: Table) => {
     table.columnWidths?.length ??
     (first?.formatting?.gridBefore ?? 0) +
       (first?.cells.reduce(
-        (sum, cell) => sum + (cell.formatting?.gridSpan ?? 1),
+        (sum, cell) => sum + gridSpanInColumns(cell.formatting?.gridSpan),
         0,
       ) ?? 0) +
       (first?.formatting?.gridAfter ?? 0)
@@ -372,7 +373,7 @@ const candidate = ({
       const horizontalSpans = candidates.filter((candidateLocation) => {
         const target = tableForParagraph(document, candidateLocation);
         return (
-          (target?.cell.formatting?.gridSpan ?? 1) > 1 &&
+          gridSpanInColumns(target?.cell.formatting?.gridSpan) > 1 &&
           target?.cell.formatting?.vMerge === undefined
         );
       });
@@ -921,7 +922,7 @@ const candidate = ({
     }
     case "splitCell": {
       const target = tableForParagraph(document, location);
-      const count = (target?.cell.formatting?.gridSpan ?? 1) - 1;
+      const count = gridSpanInColumns(target?.cell.formatting?.gridSpan) - 1;
       return {
         type: DOCUMENT_OP_TYPES.SPLIT_CELL,
         story: OP_STORIES.MAIN,

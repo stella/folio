@@ -7,6 +7,7 @@
  * keeps the difference visible in the diff instead of hidden in bytes.
  */
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 const NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -282,7 +283,7 @@ const tableGrid = (item: Extract<BodyItem, { kind: "table" }>): string => {
   for (const row of item.rows) {
     let spanned = 0;
     for (const cell of rowCells(row)) {
-      spanned += cellProperties(cell).gridSpan ?? 1;
+      spanned += gridSpanInColumns(cellProperties(cell).gridSpan);
     }
     columns = Math.max(columns, spanned);
   }

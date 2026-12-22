@@ -8,7 +8,10 @@
  * ProseMirror, no DOM, no React.
  */
 
-import { finalizeParagraphFormatting } from "@stll/docx-core/model";
+import {
+  finalizeParagraphFormatting,
+  gridSpanInColumns,
+} from "@stll/docx-core/model";
 
 import type {
   BorderStyle,
@@ -146,7 +149,7 @@ export const getColumnCount = (table: DeepReadonly<Table>): number => {
   for (const row of table.rows) {
     let colCount = 0;
     for (const cell of row.cells) {
-      colCount += cell.formatting?.gridSpan ?? 1;
+      colCount += gridSpanInColumns(cell.formatting?.gridSpan);
     }
     maxCols = Math.max(maxCols, colCount);
   }
@@ -165,7 +168,7 @@ export const getCellAt = <Cell extends DeepReadonly<TableCell>>(
   }
   let currentCol = 0;
   for (const cell of row.cells) {
-    const colspan = cell.formatting?.gridSpan ?? 1;
+    const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
     if (columnIndex >= currentCol && columnIndex < currentCol + colspan) {
       return cell;
     }
@@ -192,7 +195,7 @@ export const createTableContext = (
   );
   const canSplitCell = !!(
     currentCell &&
-    ((currentCell.formatting?.gridSpan ?? 1) > 1 ||
+    (gridSpanInColumns(currentCell.formatting?.gridSpan) > 1 ||
       currentCell.formatting?.vMerge === "restart")
   );
   return {
@@ -238,7 +241,7 @@ const createEmptyRow = (
         return rest;
       })(),
     });
-    colIndex += templateCell.formatting?.gridSpan ?? 1;
+    colIndex += gridSpanInColumns(templateCell.formatting?.gridSpan);
   }
   while (colIndex < columnCount) {
     cells.push(createEmptyCell());
@@ -288,7 +291,7 @@ export const addColumn = (
     let currentCol = 0;
     let insertCellIndex = 0;
     for (let i = 0; i < row.cells.length; i++) {
-      const colspan = row.cells[i]?.formatting?.gridSpan ?? 1;
+      const colspan = gridSpanInColumns(row.cells[i]?.formatting?.gridSpan);
       if (insertIndex <= currentCol + colspan) {
         insertCellIndex = position === "before" ? i : i + 1;
         break;
@@ -321,7 +324,7 @@ export const deleteColumn = (table: Table, columnIndex: number): Table => {
     let currentCol = 0;
     const newCells: TableCell[] = [];
     for (const cell of row.cells) {
-      const colspan = cell.formatting?.gridSpan ?? 1;
+      const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
       if (columnIndex >= currentCol && columnIndex < currentCol + colspan) {
         if (colspan > 1) {
           newCells.push({
@@ -361,7 +364,7 @@ export const mergeCells = (table: Table, selection: TableSelection): Table => {
     const newCells: TableCell[] = [];
     let currentCol = 0;
     for (const cell of row.cells) {
-      const cellColSpan = cell.formatting?.gridSpan ?? 1;
+      const cellColSpan = gridSpanInColumns(cell.formatting?.gridSpan);
       const cellEndCol = currentCol + cellColSpan - 1;
       const inSelection = currentCol <= endCol && cellEndCol >= startCol;
       if (!inSelection) {
@@ -401,7 +404,7 @@ export const splitCell = (
   if (!cell) {
     return table;
   }
-  const gridSpan = cell.formatting?.gridSpan ?? 1;
+  const gridSpan = gridSpanInColumns(cell.formatting?.gridSpan);
   const isVMergeStart = cell.formatting?.vMerge === "restart";
   if (gridSpan <= 1 && !isVMergeStart) {
     return table;
@@ -413,7 +416,7 @@ export const splitCell = (
     const newCells: TableCell[] = [];
     let currentCol = 0;
     for (const rowCell of row.cells) {
-      const cellColSpan = rowCell.formatting?.gridSpan ?? 1;
+      const cellColSpan = gridSpanInColumns(rowCell.formatting?.gridSpan);
       if (
         currentCol === columnIndex ||
         (currentCol <= columnIndex && columnIndex < currentCol + cellColSpan)

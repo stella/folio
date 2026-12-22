@@ -62,6 +62,10 @@ const targetOf = (table: Table) => {
   return first.paraId;
 };
 
+// A span of 0 covers one column, as an absent one does (MS-OI29500 §2.1.130).
+const oracleSpan = (span: number | undefined) =>
+  span === undefined || span === 0 ? 1 : span;
+
 // Expanded physical content slots, including omitted slots; no production grid helper is imported.
 const independentSlots = (table: Table) => {
   let width = table.columnWidths?.length;
@@ -74,7 +78,7 @@ const independentSlots = (table: Table) => {
     );
     for (const value of row.cells) {
       if (value.structuralChange?.type === "tableCellDeletion") continue;
-      const span = value.formatting?.gridSpan ?? 1;
+      const span = oracleSpan(value.formatting?.gridSpan);
       expect(Number.isSafeInteger(span) && span > 0).toBe(true);
       const start = result.length;
       if (value.formatting?.vMerge === "continue") {
@@ -564,7 +568,7 @@ describe("independent table forward oracles", () => {
                     (row) =>
                       (row.formatting?.gridAfter ?? 0) > 0 ||
                       row.cells.length > 1 ||
-                      (row.cells.at(-1)?.formatting?.gridSpan ?? 1) > 1,
+                      oracleSpan(row.cells.at(-1)?.formatting?.gridSpan) > 1,
                   );
                   if (rowCanDelete && width > 2) {
                     const unchanged = independentSlots(table);
@@ -718,7 +722,7 @@ describe("independent table forward oracles", () => {
           );
           for (const row of unmerged.rows)
             for (const value of row.cells) {
-              expect(value.formatting?.gridSpan ?? 1).toBe(1);
+              expect(oracleSpan(value.formatting?.gridSpan)).toBe(1);
               expect(value.formatting?.vMerge).toBeUndefined();
             }
           const horizontalDocument = fixture({ ...shape, vertical: false });
@@ -751,7 +755,7 @@ describe("independent table forward oracles", () => {
             splitExpected,
           );
           for (const value of after.rows.at(0)?.cells ?? []) {
-            expect(value.formatting?.gridSpan ?? 1).toBe(1);
+            expect(oracleSpan(value.formatting?.gridSpan)).toBe(1);
             expect(value.formatting?.vMerge).toBeUndefined();
           }
           const restored = applied(split.document, {
@@ -2173,8 +2177,10 @@ describe("independent table forward oracles", () => {
         tableOf(narrowed.document).rows.at(0)?.cells.at(0)?.content,
       ).toStrictEqual(removed.content);
       expect(
-        tableOf(narrowed.document).rows.at(0)?.cells.at(0)?.formatting
-          ?.gridSpan ?? 1,
+        oracleSpan(
+          tableOf(narrowed.document).rows.at(0)?.cells.at(0)?.formatting
+            ?.gridSpan,
+        ),
       ).toBe(1);
     }
   });

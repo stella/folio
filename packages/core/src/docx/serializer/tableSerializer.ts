@@ -14,6 +14,7 @@ import { escapeXmlAttribute, serializeOnOffElement } from "@stll/docx-core";
  * - Table cell: w:tc
  * - Cell properties: w:tcPr
  */
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { serializeSequenceChildren } from "@stll/docx-core/schema";
 
 import type {
@@ -1373,7 +1374,7 @@ export function getTableColumnCount(table: Table): number {
   // Count cells in first row, accounting for grid span
   // SAFETY: rows.length > 0 verified above
   return table.rows[0]!.cells.reduce(
-    (count, cell) => count + (cell.formatting?.gridSpan ?? 1),
+    (count, cell) => count + gridSpanInColumns(cell.formatting?.gridSpan),
     0,
   );
 }

@@ -163,6 +163,7 @@ export default library({
     "./.oxlint-plugins/folio-geometry-owners.ts",
     "./.oxlint-plugins/folio-verbatim-capture.ts",
     "./.oxlint-plugins/folio-save-package.ts",
+    "./.oxlint-plugins/folio-grid-span.ts",
     "./.oxlint-plugins/folio-docx-read-policy.ts",
     "./.oxlint-plugins/folio-ref-mirrors.ts",
     "./.oxlint-plugins/no-untranslated-jsx-literal.ts",
@@ -413,6 +414,19 @@ export default library({
       ],
       rules: {
         "folio-verbatim-capture/no-direct-element-to-xml": "error",
+      },
+    },
+    {
+      // `model/tableGridLimits` owns how many columns a cell's span covers.
+      // The fixtures verify this custom rule; repo-wide lint ignores their
+      // deliberate violation.
+      files: [
+        "packages/*/src/**/*.{ts,tsx}",
+        "scripts/**/*.ts",
+        "test/**/*.ts",
+      ],
+      rules: {
+        "folio-grid-span/read-through-owner": "error",
       },
     },
     {

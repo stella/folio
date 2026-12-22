@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import {
+  gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
   numberingLevelHasMarkerSlot,
 } from "@stll/docx-core/model";
@@ -395,7 +396,7 @@ function collectParagraphLocations(
               const parts: string[] = [];
               walkBlocks(cell.content, { table: block, row: r, col }, parts);
               if (col < MAX_TABLE_GRID_COLUMNS) gridRow[col] = parts.join(" ");
-              col += Math.max(cell.formatting?.gridSpan ?? 1, 1);
+              col += Math.max(gridSpanInColumns(cell.formatting?.gridSpan), 1);
             }
             grid.push(gridRow);
           }

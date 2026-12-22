@@ -6,6 +6,8 @@
  * both modes. Ported from eigenpal/docx-editor PR #595.
  */
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
+
 import {
   ALT_CHUNK_READER_DIAGNOSTIC,
   isAltChunkMarkup,
@@ -80,7 +82,7 @@ const preservedCarrierDiagnostics = (
 function needsHtmlFallback(rows: TableRow[]): boolean {
   for (const row of rows) {
     for (const cell of row.cells) {
-      if ((cell.formatting?.gridSpan ?? 1) > 1) {
+      if (gridSpanInColumns(cell.formatting?.gridSpan) > 1) {
         return true;
       }
       if (cell.formatting?.vMerge) {
@@ -242,7 +244,7 @@ function renderHtmlTable(
     out.push("  <tr>");
     let gridCol = row.formatting?.gridBefore ?? 0;
     for (const cell of row.cells) {
-      const colspan = cell.formatting?.gridSpan ?? 1;
+      const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
       const span = rowSpans.get(`${rowIdx}-${gridCol}`);
       gridCol += colspan;
       if (span?.skip === true) {

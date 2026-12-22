@@ -5,6 +5,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { gridSpanInColumns } from "../../model/tableGridLimits";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -888,7 +889,7 @@ describe("tracked table edits", () => {
             cell.content.at(0)?.type === "paragraph"
               ? cell.content.at(0)?.paraId
               : undefined,
-          span: cell.formatting?.gridSpan ?? 1,
+          span: gridSpanInColumns(cell.formatting?.gridSpan),
           tracked: cell.structuralChange !== undefined,
         })),
       ),

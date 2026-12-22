@@ -30,6 +30,10 @@ import {
   toOpEnvelope,
 } from "../types";
 
+// A span of 0 covers one column, as an absent one does (MS-OI29500 §2.1.130).
+const oracleSpan = (span: number | undefined) =>
+  span === undefined || span === 0 ? 1 : span;
+
 setDefaultTimeout(propertyTestTimeout(120_000));
 const NUM_RUNS = 160;
 const id = (value: number) => value.toString(16).toUpperCase().padStart(8, "0");
@@ -178,7 +182,7 @@ const slots = (table: Table) => {
     });
     // A pending cell deletion still holds its columns until it is accepted.
     for (const cell of row.cells) {
-      const span = cell.formatting?.gridSpan ?? 1;
+      const span = oracleSpan(cell.formatting?.gridSpan);
       expect(Number.isSafeInteger(span) && span > 0).toBe(true);
       for (let offset = 0; offset < span; offset++) expanded.push(cell);
     }
@@ -197,8 +201,8 @@ const slots = (table: Table) => {
         above?.formatting?.vMerge === "restart" ||
           above?.formatting?.vMerge === "continue",
       ).toBe(true);
-      expect(above?.formatting?.gridSpan ?? 1).toBe(
-        cell.formatting.gridSpan ?? 1,
+      expect(oracleSpan(above?.formatting?.gridSpan)).toBe(
+        oracleSpan(cell.formatting.gridSpan),
       );
       expect(row.indexOf(cell)).toBe(rows.at(rowIndex - 1)?.indexOf(above));
     }
@@ -255,7 +259,7 @@ const idsForInsert = (table: Table, column: number, first: number) => {
     const end =
       start +
       row.cells.reduce(
-        (sum, cell) => sum + (cell.formatting?.gridSpan ?? 1),
+        (sum, cell) => sum + oracleSpan(cell.formatting?.gridSpan),
         0,
       );
     if (column < start || column > end) continue;
@@ -264,7 +268,7 @@ const idsForInsert = (table: Table, column: number, first: number) => {
       continue;
     }
     for (const cell of row.cells) {
-      start += cell.formatting?.gridSpan ?? 1;
+      start += oracleSpan(cell.formatting?.gridSpan);
       if (column === start) {
         count++;
         break;
@@ -557,7 +561,7 @@ describe("semantic table edit properties", () => {
           { type: "paragraph", paraId: id(0x3000), content: [] },
         ]);
         for (const cell of topRow?.cells ?? []) {
-          expect(cell.formatting?.gridSpan ?? 1).toBe(1);
+          expect(oracleSpan(cell.formatting?.gridSpan)).toBe(1);
           expect(cell.formatting?.vMerge).toBeUndefined();
         }
         for (let rowIndex = 1; rowIndex < horizontal.height; rowIndex++)
@@ -596,7 +600,7 @@ describe("semantic table edit properties", () => {
             row?.cells.at(0)?.content,
             before.rows.at(rowIndex)?.cells.at(0)?.content,
           );
-          expect(row?.cells.at(0)?.formatting?.gridSpan ?? 1).toBe(1);
+          expect(oracleSpan(row?.cells.at(0)?.formatting?.gridSpan)).toBe(1);
           expect(row?.cells.at(0)?.formatting?.vMerge).toBeUndefined();
           expect(row?.cells.at(1)?.formatting?.vMerge).toBeUndefined();
         }
@@ -803,8 +807,9 @@ describe("semantic table edit properties", () => {
             const address = target(targetOf(before));
             const width = slots(before).at(0)?.length ?? 0;
             const column = step % width;
-            const firstSpan =
-              before.rows.at(0)?.cells.at(0)?.formatting?.gridSpan ?? 1;
+            const firstSpan = oracleSpan(
+              before.rows.at(0)?.cells.at(0)?.formatting?.gridSpan,
+            );
             const groupHeight =
               before.rows.at(0)?.cells.at(0)?.formatting?.vMerge === "restart"
                 ? before.rows.filter(
@@ -872,7 +877,8 @@ describe("semantic table edit properties", () => {
                     (row) =>
                       (row.formatting?.gridBefore ?? 0) > 0 ||
                       (row.cells.length > 1 &&
-                        (row.cells.at(0)?.formatting?.gridSpan ?? 1) === 1),
+                        oracleSpan(row.cells.at(0)?.formatting?.gridSpan) ===
+                          1),
                   )
                     ? {
                         ...address,

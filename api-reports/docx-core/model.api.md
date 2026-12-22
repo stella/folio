@@ -731,6 +731,9 @@ export const gridColumnsInRows: (rows: readonly TableRow[]) => number;
 export const gridColumnWidth: (column: GridColumn) => number | undefined;
 
 // @public
+export const gridSpanInColumns: (span: number | undefined) => number;
+
+// @public
 export type HeaderFooter = WritableRecord & {
     type: "header" | "footer";
     hdrFtrType: HeaderFooterType;

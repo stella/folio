@@ -10,6 +10,7 @@
  * package table is on its own.
  */
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import type {
   Paragraph,
   Table,
@@ -277,7 +278,7 @@ export const checkTableGrid = (
     let origins = 0;
     const continued = new Set<number>();
     for (const cell of row.cells) {
-      const span = cell.formatting?.gridSpan ?? 1;
+      const span = gridSpanInColumns(cell.formatting?.gridSpan);
       const vMerge = cell.formatting?.vMerge;
       if (vMerge === "continue") {
         const open = openByColumn.get(column);
