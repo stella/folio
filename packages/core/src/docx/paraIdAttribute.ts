@@ -45,21 +45,41 @@ export const PARA_ID_NAMESPACE_URIS: ReadonlySet<string> = new Set([
  */
 const CONVENTIONAL_PARA_ID_PREFIXES = ["w14", "w15", "w16cex"] as const;
 
-/** Unresolved names retain the reader's historical treatment. */
-export const isParagraphIdentityAttribute = (
-  name: string,
-  uri: string | undefined,
-) =>
-  (name === "paraId" || name === "textId") &&
-  (uri === undefined ||
-    PARA_ID_NAMESPACE_URIS.has(uri) ||
-    WORDPROCESSINGML_NAMESPACE_URIS.has(uri));
-
 type IdentityLookup = {
   element: XmlElement;
   localName: "paraId" | "paraIdParent" | "textId";
   usage: "paragraph" | "comment";
 };
+const acceptsLiteral = (
+  usage: IdentityLookup["usage"],
+  uri: string | undefined,
+) => usage === "comment" || uri === undefined;
+
+/** Unqualified names never participate in the conventional prefix fallback. */
+export const isParagraphIdentityAttribute = (
+  {
+    name,
+    uri,
+    spelling,
+  }: { name: string; uri: string | undefined; spelling: string },
+  usage: IdentityLookup["usage"],
+) => {
+  if (name !== "paraId" && name !== "textId") return false;
+  if (
+    uri !== undefined &&
+    (PARA_ID_NAMESPACE_URIS.has(uri) ||
+      WORDPROCESSINGML_NAMESPACE_URIS.has(uri))
+  )
+    return true;
+  return (
+    acceptsLiteral(usage, uri) &&
+    (spelling === `w:${name}` ||
+      CONVENTIONAL_PARA_ID_PREFIXES.some(
+        (prefix) => spelling === `${prefix}:${name}`,
+      ))
+  );
+};
+
 const rawIdAttribute = ({
   element,
   localName,
@@ -79,8 +99,7 @@ const rawIdAttribute = ({
     const literal = element.attributes?.[spelling];
     if (
       literal !== undefined &&
-      (usage === "comment" ||
-        resolveAttributeNamespaceUri(element, spelling) === undefined)
+      acceptsLiteral(usage, resolveAttributeNamespaceUri(element, spelling))
     ) {
       return String(literal);
     }
@@ -98,8 +117,7 @@ const rawIdAttribute = ({
   const spelling = `w:${localName}`;
   const literalW = element.attributes?.[spelling];
   return literalW === undefined ||
-    (usage === "paragraph" &&
-      resolveAttributeNamespaceUri(element, spelling) !== undefined)
+    !acceptsLiteral(usage, resolveAttributeNamespaceUri(element, spelling))
     ? undefined
     : String(literalW);
 };
@@ -135,6 +153,11 @@ export const paraIdParentAttribute = (
  */
 export const textIdAttribute = (element: XmlElement): string | undefined =>
   paraIdValuedAttribute({ element, localName: "textId", usage: "paragraph" });
+
+export const commentTextIdAttribute = (
+  element: XmlElement,
+): string | undefined =>
+  paraIdValuedAttribute({ element, localName: "textId", usage: "comment" });
 
 /**
  * How a save addresses one paragraph of the part it is patching.

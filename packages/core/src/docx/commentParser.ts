@@ -255,6 +255,7 @@ const COMMENT_BODY_HANDLERS = {
       rels,
       media,
       {
+        identityUsage: "comment",
         previews,
       },
     );

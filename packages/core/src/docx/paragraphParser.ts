@@ -113,6 +113,8 @@ import {
 import { parseParagraphProperties } from "./paragraphProperties";
 import { assignParagraphPropertySource } from "./paragraphPropertySource";
 import {
+  commentParaIdAttribute,
+  commentTextIdAttribute,
   isParagraphIdentityAttribute,
   paraIdAttribute,
   textIdAttribute,
@@ -2813,6 +2815,7 @@ const PARAGRAPH_ATTRIBUTES: ReadonlySet<string> = new Set([
 ]);
 
 type ParseParagraphOptions = {
+  identityUsage?: "paragraph" | "comment";
   fieldSeparators?: boolean[];
   inHeaderFooter?: boolean;
   rootXmlns?: Record<string, string>;
@@ -2857,14 +2860,17 @@ export function parseParagraph(
   // fresh id when one is missing (see ensureThreadedCommentParaIds).
   // An id above the type's maximum is brought into range here rather than at
   // save, so the id this paragraph answers to is the id the file will carry.
-  const paraId = paraIdAttribute(node);
+  const usage = options?.identityUsage ?? "paragraph";
+  const paraId =
+    usage === "comment" ? commentParaIdAttribute(node) : paraIdAttribute(node);
   if (paraId && isValidHexId(paraId)) {
     paragraph.paraId = paraIdInRange(paraId);
   } else {
     readUnnamedParagraphId(paragraph, node);
   }
 
-  const textId = textIdAttribute(node);
+  const textId =
+    usage === "comment" ? commentTextIdAttribute(node) : textIdAttribute(node);
   if (textId && isValidHexId(textId)) {
     paragraph.textId = paraIdInRange(textId);
   }
@@ -2874,7 +2880,8 @@ export function parseParagraph(
   const remainder = attributeRemainder({
     element: node,
     modelled: PARAGRAPH_ATTRIBUTES,
-    modelledByUri: isParagraphIdentityAttribute,
+    modelledByUri: (attribute) =>
+      isParagraphIdentityAttribute(attribute, usage),
   });
   if (remainder) {
     paragraph.preservedAttributes = remainder;

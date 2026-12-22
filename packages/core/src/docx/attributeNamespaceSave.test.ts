@@ -24,6 +24,28 @@ import {
 const PART = "word/document.xml";
 const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
+test("unprefixed identity names remain ordinary attributes after an edit", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  zip.set(
+    PART,
+    `<w:document xmlns:w="${OOXML_NS.w}"><w:body><w:p paraId="11111111" textId="22222222"/></w:body></w:document>`,
+  );
+  const doc = await parseDocx((await zip.generate()).buffer, {
+    preloadFonts: false,
+  });
+  const p = doc.package.document.content.at(0);
+  if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+  expect(p.paraId).not.toBe("11111111");
+  expect(p.textId).not.toBe("22222222");
+  p.formatting = { spaceAfter: 120 };
+  const saved = await ZipArchive.read(
+    await repackDocx(doc, { bodyAuthority: "model" }),
+  );
+  const xml = await saved.entry(PART)?.text();
+  expect(xml).toContain(' paraId="11111111"');
+  expect(xml).toContain(' textId="22222222"');
+});
+
 test("foreign paragraph identifiers survive edits without supplying paragraph identity", async () => {
   const uri = "http://schemas.microsoft.com/office/word/2008/9/12/wordml";
   for (const prefix of ["legacy", "w14", "w15", "w16cex"]) {

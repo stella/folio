@@ -122,7 +122,11 @@ type AttributeRemainderOptions = {
    */
   modelled: ReadonlySet<string>;
   /** For readers that require a particular binding as well as a local name. */
-  modelledByUri?: (name: string, uri: string | undefined) => boolean;
+  modelledByUri?: (attribute: {
+    name: string;
+    uri: string | undefined;
+    spelling: string;
+  }) => boolean;
 };
 
 /**
@@ -156,7 +160,7 @@ export const attributeRemainder = ({
       continue;
     }
     const resolved = resolveAttributeNamespaceUri(element, spelling);
-    if (modelledByUri?.(name, resolved)) continue;
+    if (modelledByUri?.({ name, uri: resolved, spelling })) continue;
     const namespace =
       resolved === undefined ? undefined : toTransitionalNamespaceUri(resolved);
     // Part and self-bound fragment writers derive this from namespace bindings.
