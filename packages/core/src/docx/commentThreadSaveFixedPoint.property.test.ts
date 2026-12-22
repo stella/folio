@@ -598,6 +598,59 @@ describe("saving an edited comment keeps the comment list's other children", () 
     );
   });
 
+  test("a rewritten parent still joins the original lowercase thread reference", async () => {
+    const source = await buildDocx(
+      [
+        {
+          parent: null,
+          text: "Parent",
+          done: false,
+          keepsParaId: true,
+          before: [],
+        },
+        {
+          parent: 0,
+          text: "Reply",
+          done: false,
+          keepsParaId: true,
+          before: [],
+        },
+      ],
+      { anchorLayout: "separate", replyRanges: "anchored" },
+    );
+    const zip = await ZipArchive.read(source);
+    for (const part of ["word/comments.xml", "word/commentsExtended.xml"]) {
+      const xml = await zip.entry(part)?.text();
+      if (!xml) throw new Error("Missing comment part");
+      zip.set(part, xml.replaceAll(paraId(0), "12abcdef"));
+    }
+    const bytes = await zip.generate({ compression: "store" });
+    const parsed = await parseDocx(bytes.buffer, { preloadFonts: false });
+    const parent = parsed.package.document.comments?.at(0)?.content.at(0);
+    if (!parent) throw new Error("Missing comment paragraph");
+    expect(parent.paraId).toBe("12ABCDEF");
+    parent.content = [
+      { type: "run", content: [{ type: "text", text: "Updated" }] },
+    ];
+    const saved = await attemptSelectiveSave(parsed, bytes.buffer, {
+      changedParaIds: new Set(),
+      structuralChange: false,
+      hasUntrackedChanges: false,
+    });
+    if (saved === null) throw new Error("Expected a selective comment save");
+    const parts = await ZipArchive.read(saved);
+    expect(await parts.entry("word/comments.xml")?.text()).toContain(
+      'w14:paraId="12ABCDEF"',
+    );
+    const extended = await parts.entry("word/commentsExtended.xml")?.text();
+    expect(extended).toContain('w15:paraIdParent="12abcdef"');
+    expect(extended).toBe(await zip.entry("word/commentsExtended.xml")?.text());
+    const reopened = await parseDocx(saved, { preloadFonts: false });
+    expect(reopened.package.document.comments?.at(1)?.parentId).toBe(
+      commentId(0),
+    );
+  });
+
   test("a list whose other children changed is written from the model, not replayed", async () => {
     const forest = [
       {
