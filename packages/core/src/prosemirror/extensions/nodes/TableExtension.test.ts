@@ -9,6 +9,8 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import type { Transaction } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
+import { itemAt } from "../../../../../../test/itemAt";
+import { standaloneTableRowsFromProseMirror } from "../../conversion/fromProseDoc";
 import { schema, singletonManager } from "../../schema";
 import { goToNextCell, goToPrevCell } from "./TableExtension";
 
@@ -930,22 +932,48 @@ describe("applyTableStyle records the look it paints", () => {
   });
 });
 
-test.each(["addRowAbove", "addRowBelow"])(
-  "%s keeps an inherited height off the new row's direct properties",
-  (command) => {
+describe.each(["addRowAbove", "addRowBelow"])("%s row sizing", (command) => {
+  test.each([
+    {
+      name: "automatic",
+      attrs: {
+        height: null,
+        heightRule: null,
+        _resolvedHeight: null,
+        _resolvedHeightRule: null,
+      },
+    },
+    {
+      name: "inherited",
+      attrs: {
+        height: null,
+        heightRule: null,
+        _resolvedHeight: 720,
+        _resolvedHeightRule: "exact",
+      },
+    },
+    {
+      name: "direct",
+      attrs: {
+        height: 480,
+        heightRule: "exact",
+        _resolvedHeight: null,
+        _resolvedHeightRule: null,
+      },
+    },
+  ])("keeps the neighbour's $name height", ({ attrs }) => {
     const state = createTableStateWithNullBorders();
-    const styled = state.apply(
-      state.tr
-        .setNodeAttribute(1, "_resolvedHeight", 720)
-        .setNodeAttribute(1, "_resolvedHeightRule", "exact"),
-    );
+    const styled = state.apply(state.tr.setNodeMarkup(1, undefined, attrs));
     const edited = runTableCommand(styled, command);
-    const added = edited.doc.child(0).child(command === "addRowAbove" ? 0 : 1);
-    expect(added.attrs).toMatchObject({
-      height: null,
-      heightRule: null,
-      _resolvedHeight: 720,
-      _resolvedHeightRule: "exact",
-    });
-  },
-);
+    const table = edited.doc.child(0);
+    expect(table.childCount).toBe(2);
+    const index = command === "addRowAbove" ? 0 : 1;
+    expect(table.child(index).attrs).toMatchObject(attrs);
+    const { formatting } = itemAt(
+      standaloneTableRowsFromProseMirror(table),
+      index,
+    );
+    expect(formatting?.height?.value).toBe(attrs.height ?? undefined);
+    expect(formatting?.heightRule).toBe(attrs.heightRule ?? undefined);
+  });
+});

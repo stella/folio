@@ -6,6 +6,7 @@ import { CellSelection } from "prosemirror-tables";
 
 import { gridSpanInColumns } from "@stll/docx-core/model";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   type CanonicalSession,
   createCanonicalSession,
@@ -269,6 +270,20 @@ const run = (session: CanonicalSession, state: EditorState, name: string) => {
   return prepareCanonicalCommands(session, state, intents);
 };
 
+// Both insertion cases add the middle row of a table with automatic heights.
+const expectAutomaticInsertion = (document: Document, command: string) => {
+  if (command !== "addRowAbove" && command !== "addRowBelow") return;
+  const table = document.package.document.content.find(
+    (block) => block.type === "table",
+  );
+  if (table?.type !== "table") return panic("Expected the edited table");
+  expect(table.rows).toHaveLength(3);
+  const added = itemAt(table.rows, 1);
+  expect(added.formatting?.height).toBeUndefined();
+  expect(added.formatting?.heightRule).toBeUndefined();
+  return added;
+};
+
 describe("table structure commands in the canonical session", () => {
   test("split assigns a fresh id to the new cell's pending property change", async () => {
     const source = await sourceDocument();
@@ -323,9 +338,9 @@ describe("table structure commands in the canonical session", () => {
         snapshot: session.captureSaveSnapshot(),
         featureFlags: { selectiveSave: true },
       });
-      expect(
-        shapeOf(await parseDocx(saved.buffer, { preloadFonts: false })),
-      ).toEqual(expected);
+      const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
+      expect(shapeOf(reopened)).toEqual(expected);
+      expectAutomaticInsertion(reopened, entry.command);
       // The save splices the table rather than falling back to a full write;
       // removing the whole table still takes the full write.
       if (expected !== null) expect(saved.diagnostics).toEqual([]);
@@ -350,6 +365,12 @@ describe("table structure commands in the canonical session", () => {
         return;
       }
       expect(prepared.value.publish().isOk()).toBe(true);
+      const inserted = expectAutomaticInsertion(
+        readModel(session.document),
+        entry.command,
+      );
+      if (inserted)
+        expect(inserted.structuralChange?.type).toBe("tableRowInsertion");
       expect(JSON.stringify(session.document.package.document)).toMatch(
         /"insertion"|"deletion"|PropertyChange|propertyChange|tableRowInsertion|tableRowDeletion|tableCellDeletion|tableCellInsertion|tcPrChange|tblGridChange/u,
       );
