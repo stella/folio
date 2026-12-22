@@ -1130,17 +1130,22 @@ describe("independent table forward oracles", () => {
     const document = documentOf(table);
     expect(contractViolation(document)).toBeUndefined();
     const target = address(targetOf(table));
-    refused(
-      document,
-      {
-        ...target,
-        type: DOCUMENT_OP_TYPES.INSERT_COLUMN,
-        column: 0,
-        width: 900,
-        newBlockIds: [id(11)],
-      },
-      DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
+    const insert = {
+      ...target,
+      type: DOCUMENT_OP_TYPES.INSERT_COLUMN,
+      column: 0,
+      width: 900,
+      newBlockIds: [id(11)],
+    } as const;
+    const narrower = documentOf({
+      ...table,
+      rows: [{ ...row, formatting: { gridAfter: MAX_TABLE_GRID_COLUMNS - 2 } }],
+    });
+    const expanded = applied(narrower, insert);
+    expect(independentSlots(tableOf(expanded.document)).at(0)).toHaveLength(
+      MAX_TABLE_GRID_COLUMNS,
     );
+    refused(document, insert, DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH);
     refused(
       document,
       {

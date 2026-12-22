@@ -38,6 +38,7 @@ import {
 import {
   gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
+  WORD_MAX_TABLE_COLUMNS,
 } from "../model/tableGridLimits";
 import {
   storyBody,
@@ -3820,10 +3821,10 @@ export const tableEditParagraphDemand = (
   if (grid.isErr()) return Result.err(grid.error);
   switch (op.type) {
     case DOCUMENT_OP_TYPES.INSERT_COLUMN: {
-      if ((op.count ?? 1) > MAX_TABLE_GRID_COLUMNS - grid.value.width)
+      if ((op.count ?? 1) > WORD_MAX_TABLE_COLUMNS - grid.value.width)
         return mismatch(
           op,
-          `A table grid can hold at most ${MAX_TABLE_GRID_COLUMNS} columns.`,
+          `Inserting columns can produce a table with at most ${WORD_MAX_TABLE_COLUMNS} columns.`,
         );
       const plans = recordsPlaceColumnsApart(table, grid.value)
         ? columnPlanAcrossRecords({

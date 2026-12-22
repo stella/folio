@@ -6,6 +6,7 @@
  * is refused: a table records one pending grid change.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -68,6 +69,93 @@ describe.each(SESSIONS)("%s session", (session) => {
     );
   const cells = async (reviewer: FolioDocxReviewer) =>
     (await readReviewerTables(reviewer)).snapshot;
+
+  const wideTable = (columns: number) =>
+    buildTableDocx({
+      rows: 1,
+      columns,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: columns - 1,
+          text: "Item",
+        },
+        {
+          row: 0,
+          column: columns - 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          text: "Value",
+        },
+      ],
+    });
+
+  test.each(["direct", ...MODES] as const)(
+    "%s checks the resulting width against 63 columns",
+    async (mode) => {
+      const reviewer = await open(await wideTable(61));
+      const result = apply(reviewer, mode, {
+        id: "columns",
+        type: "insertTableColumn",
+        blockId: blockId(reviewer, "Value"),
+        columnCount: 3,
+      });
+      expect(result.applied).toEqual([]);
+      expect(result.skipped.at(0)?.message).toContain("63 columns");
+      expect((await cells(reviewer)).at(0)?.columns).toBe(61);
+    },
+  );
+
+  test("a batch can reach 63 columns but cannot step over it", async () => {
+    const reviewer = await open(await wideTable(62));
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: ["Item", "Value"].map((text) => ({
+          id: text,
+          type: "insertTableColumn" as const,
+          blockId: blockId(reviewer, text),
+        })),
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.applied).toHaveLength(1);
+    expect(result.skipped.at(0)?.message).toContain("63 columns");
+    expect((await cells(reviewer)).at(0)?.columns).toBe(63);
+  });
+
+  test.each(["undo", "accept", "reject"] as const)(
+    "an imported table over 63 columns still supports %s",
+    async (decision) => {
+      const reviewer = await open(await wideTable(65));
+      const target = { id: "edit", blockId: blockId(reviewer, "Value") };
+      const refused = apply(reviewer, "direct", {
+        ...target,
+        type: "insertTableColumn",
+      });
+      expect(refused.skipped.at(0)?.message).toContain("63 columns");
+      const result = apply(
+        reviewer,
+        decision === "undo" ? "direct" : "tracked-changes",
+        {
+          ...target,
+          type: "deleteTableColumn",
+        },
+      );
+      expect(result.skipped).toEqual([]);
+      if (decision === "undo") {
+        const handle = result.undoHandle ?? panic("Expected an undo handle");
+        expect(reviewer.undoDocumentOperations(handle).status).toBe("undone");
+      } else if (decision === "accept") reviewer.acceptAll();
+      else reviewer.rejectAll();
+      expect((await cells(reviewer)).at(0)?.columns).toBe(
+        decision === "accept" ? 64 : 65,
+      );
+    },
+  );
 
   test.each(POSITIONS)("direct: three columns %s a cell", async (position) => {
     const reviewer = await open(await buildTableDocx(GRID));
