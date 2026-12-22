@@ -89,6 +89,7 @@ import type {
   Watermark,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
+import { paragraphIndentGroups } from "../utils/paragraphFormattingMerge";
 import { base64ToBytes, encodeUtf8 } from "../utils/textEncoding";
 import { isAllowedExternalWatermarkImageUrl } from "../watermark";
 import {
@@ -3842,6 +3843,22 @@ const styleChanges = ({ baseline, current, omissions }: StyleInputs) => {
   };
 };
 
+// Partial records state only their own indents. Resolved records already
+// carry which groups were present where the list was bound.
+const withIndentOwnership = (style: Style): Style => {
+  const { pPr } = style;
+  if (
+    !pPr ||
+    pPr.numberingStyleIndentOverrides ||
+    !bindsStyleNumbering(style.type, pPr)
+  )
+    return style;
+  return {
+    ...style,
+    pPr: { ...pPr, numberingStyleIndentOverrides: paragraphIndentGroups(pPr) },
+  };
+};
+
 type SavedParent = {
   style: Style;
   inherited?: XmlElement;
@@ -3910,7 +3927,7 @@ const addedStyleParents = (styles: Map<string, Style>) => {
 type SourceStyleReplacementOptions = {
   changes: NonNullable<ReturnType<typeof styleChanges>>;
   target: WritableStyleRoot;
-  originalZip: ZipArchive;
+  written: StyleParts;
   xml: string;
   partPath: string;
 };
@@ -3927,7 +3944,7 @@ const withSourceStyleReplacements = async ({
     added,
   },
   target: { root, close: rootClose, end },
-  originalZip,
+  written,
   xml,
   partPath,
 }: SourceStyleReplacementOptions): Promise<string> => {
@@ -4074,7 +4091,7 @@ const withSourceStyleReplacements = async ({
     const effective =
       splices.length > 0 && added.some((style) => style.basedOn)
         ? await readSourceStyles(
-            originalZip,
+            written,
             spliceXml(xml, splices) ??
               fail("Cannot read the updated style table"),
           )
@@ -4082,11 +4099,12 @@ const withSourceStyleReplacements = async ({
     const styles = new Map(
       effective.styles.map((style) => [style.styleId, style]),
     );
-    for (const style of added)
-      if (!existing.has(style.styleId)) styles.set(style.styleId, style);
+    const additions = added
+      .filter((style) => !existing.has(style.styleId))
+      .map(withIndentOwnership);
+    for (const style of additions) styles.set(style.styleId, style);
     const parentOf = addedStyleParents(styles);
-    for (const style of added) {
-      if (existing.has(style.styleId)) continue;
+    for (const style of additions) {
       const parent = parentOf(style);
       const after = generatedStyle(serializeStyle(style), style);
       insert(
@@ -4113,12 +4131,19 @@ const withSourceStyleReplacements = async ({
   return spliceXml(xml, splices) ?? fail("Cannot splice the style table");
 };
 
+/** Full saves write the ZIP directly. Selective saves stage part updates. */
+type StyleParts = {
+  zip: ZipArchive;
+  updates?: ReadonlyMap<string, string>;
+};
+
 /** For a clone or a later source part, rebuild the same style inputs as parseDocx. */
-const readSourceStyles = async (zip: ZipArchive, xml: string) => {
+const readSourceStyles = async ({ zip, updates }: StyleParts, xml: string) => {
+  const numbering = findNotePartEntry(zip, "word/numbering.xml");
   const [themeXml, settingsXml, numberingXml] = await Promise.all([
     findNotePartEntry(zip, "word/theme/theme1.xml")?.text(),
     findNotePartEntry(zip, SETTINGS_PART)?.text(),
-    findNotePartEntry(zip, "word/numbering.xml")?.text(),
+    numbering && (updates?.get(numbering.path) ?? numbering.text()),
   ]);
   const theme = parseTheme(themeXml ?? null);
   applyThemeFontLang(theme, parseSettings(settingsXml ?? null).themeFontLang);
@@ -4134,6 +4159,7 @@ type PlanStylesOptions = {
   doc: Document;
   originalZip: ZipArchive;
   omissions: StyleOmissions;
+  written?: StyleParts;
 };
 
 /**
@@ -4144,6 +4170,7 @@ type PlanStylesOptions = {
 export async function planStyles({
   doc,
   originalZip,
+  written = { zip: originalZip },
   omissions,
 }: PlanStylesOptions): Promise<AddedStylesPlan> {
   const styles = doc.package.styles;
@@ -4165,7 +4192,7 @@ export async function planStyles({
   const baseline =
     source.type === "captured" && source.stylesXml === originalXml
       ? source.styles
-      : await readSourceStyles(originalZip, originalXml);
+      : await readSourceStyles({ zip: originalZip }, originalXml);
   const changes = styleChanges({
     baseline: spelledForKeptRoot({
       ...scope,
@@ -4189,7 +4216,7 @@ export async function planStyles({
       const xml = await withSourceStyleReplacements({
         changes,
         target,
-        originalZip,
+        written,
         xml: originalXml,
         partPath: file.path,
       });
@@ -4230,6 +4257,7 @@ async function serializeStylesIntoZip({
   const plan = await planStyles({
     doc,
     originalZip,
+    written: { zip: newZip },
     omissions: bodyAuthority === "canonical" ? "remove" : "keep",
   });
   switch (plan.type) {

@@ -82,6 +82,31 @@ const attrs = (node?: XmlElement) =>
   );
 const rendered = (node?: XmlElement) => (node ? render(node) : "");
 
+// Only these leaves merge by attribute. Keep each choice and its unit together.
+const addedLeaf = (next: XmlElement, prior: XmlElement) => {
+  const key = nameOf(next);
+  if (!["spacing", "ind", "framePr", "rFonts"].includes(key)) return next;
+  const group = (name: string) => {
+    if (key === "spacing" && name === "lineRule") return "line";
+    if (key === "ind" && name === "hanging") return "firstLine";
+    return key === "rFonts" ? name.replace(/theme$/i, "") : name;
+  };
+  const earlier = attrs(prior);
+  const later = attrs(next);
+  const changed = new Set<string>();
+  for (const name of new Set([...earlier.keys(), ...later.keys()]))
+    if (earlier.get(name)?.value !== later.get(name)?.value)
+      changed.add(group(name));
+  const attributes = Object.fromEntries(
+    [...later]
+      .filter(([name]) => changed.has(group(name)))
+      .map(([, attr]) => [attr.name, attr.value]),
+  );
+  return Object.keys(attributes).length
+    ? cloneElement(next, { attributes })
+    : undefined;
+};
+
 type StyleEdit = (
   | { source: XmlElement; xml: string; root?: never }
   | { root: XmlElement; source?: never; xml?: never }
@@ -124,7 +149,10 @@ export const editedStyle = ({
     const sequence = containers.get(key);
     if (!next && (!own || !sequence || key === "tblStylePr")) return "";
     const target = own ?? parent;
-    if (!sequence && !own) return render(inSourceScope(node, target));
+    if (!sequence && !own) {
+      const leaf = root && prior && next ? addedLeaf(next, prior) : node;
+      return leaf ? render(inSourceScope(leaf, target)) : "";
+    }
     const previous = attrs(prior);
     const bound =
       next && inSourceScope(cloneElement(next, { elements: [] }), target);

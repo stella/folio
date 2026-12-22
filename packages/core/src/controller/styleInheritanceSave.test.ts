@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
   parseStreamingXmlWithSourceRanges,
@@ -1090,3 +1091,66 @@ test(
   },
   propertyTestTimeout(30000),
 );
+
+test("a partial addition rebinding the same list starts its own indent groups", async () => {
+  const doc = await fixture(
+    `<w:style w:type="paragraph" w:styleId="P"><w:pPr>${numbering(1)}<w:ind w:left="720" w:firstLine="60"/></w:pPr></w:style>` +
+      '<w:style w:type="paragraph" w:styleId="C"><w:basedOn w:val="P"/></w:style>',
+    addNumbering,
+  );
+  const added = addedStyle(doc);
+  added.pPr = {
+    numPr: paragraphNumberingReference({ numId: 1 }),
+    indentFirstLine: 60,
+  };
+  expect(
+    styleOf(await reopen(await repackDocx(doc)), "Added").pPr
+      ?.numberingStyleIndentOverrides,
+  ).toEqual({ left: false, firstLine: true });
+});
+
+for (const mode of ["full", "prefer-selective"] as const) {
+  test(`${mode} compares edited parents with the saved numbering instances`, async () => {
+    const doc = await fixture(family, addNumbering);
+    const added = addedStyle(doc);
+    const parent = styleOf(doc, "P");
+    const definitions = doc.package.numbering ?? panic("Missing numbering");
+    definitions.nums.push({ numId: 3, abstractNumId: 0 });
+    parent.pPr = {
+      ...parent.pPr,
+      numPr: paragraphNumberingReference({ numId: 3 }),
+    };
+    added.pPr = { ...added.pPr, numPr: { kind: "none" } };
+    const saved = await reopen(await save(doc, mode));
+    expect(styleOf(saved, "P").pPr?.numPr).toEqual(parent.pPr.numPr);
+    expect(styleOf(saved, "Added").pPr?.numPr).toEqual(added.pPr.numPr);
+  });
+}
+
+test("a cloned style inherits independent attributes and keeps the line pair together", async () => {
+  const doc = await fixture(
+    '<w:style w:type="paragraph" w:styleId="P"><w:pPr><w:spacing w:before="120" w:line="240" w:lineRule="auto"/><w:ind w:left="720"/></w:pPr><w:rPr><w:rFonts w:ascii="Alpha"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="C"><w:name w:val="Child"/><w:basedOn w:val="P"/><w:pPr><w:spacing w:after="80" w:line="300" w:lineRule="auto"/><w:ind w:right="90"/></w:pPr><w:rPr><w:rFonts w:hAnsi="Beta"/></w:rPr></w:style>',
+  );
+  const added = addedStyle(doc);
+  const saved = await reopen(await repackDocx(doc));
+  expect(styleOf(saved, "Added")).toEqual(added);
+  const parent = styleOf(saved, "P");
+  parent.pPr = {
+    ...parent.pPr,
+    spaceBefore: 180,
+    indentLeft: 800,
+    lineSpacingRule: "exact",
+  };
+  parent.rPr = { fontFamily: { ascii: "Gamma" } };
+  const next = styleOf(await reopen(await repackDocx(saved)), "Added");
+  expect(next.pPr).toMatchObject({
+    spaceBefore: 180,
+    spaceAfter: 80,
+    indentLeft: 800,
+    indentRight: 90,
+    lineSpacing: 300,
+    lineSpacingRule: "auto",
+  });
+  expect(next.rPr?.fontFamily).toMatchObject({ ascii: "Gamma", hAnsi: "Beta" });
+});

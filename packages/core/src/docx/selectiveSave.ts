@@ -902,6 +902,7 @@ async function writeChangedParts({
     // any body block. Share the full writer's plan, so both write the same part.
     const styles = await planStyles({
       doc,
+      written: { zip, updates },
       originalZip: zip,
       omissions: options.bodyAuthority === "canonical" ? "remove" : "keep",
     });
