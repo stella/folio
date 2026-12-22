@@ -115,9 +115,11 @@ import {
   PARAGRAPH_ALIGNMENTS,
   TAB_STOP_ALIGNMENTS,
 } from "../../model/ooxmlEnumerations.gen";
-import { isValidOoxmlNumericId } from "../../model/ooxmlNumericId";
-import { HEADING_OUTLINE_LEVELS } from "../../model/outlineLevel";
-import { isParagraphNumberingOverride } from "../../model/paragraphNumbering";
+import {
+  type HeadingOutlineLevel,
+  headingOutlineLevel,
+} from "../../model/outlineLevel";
+import { isNumberingReference } from "../../model/paragraphNumbering";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isTableGeometryChange } from "../../model/tableGeometryChange";
@@ -125,6 +127,7 @@ import {
   isSafePreservedChildXml,
   isWithinPreservedMarkupBudget,
 } from "../../schema/sequenceChildren";
+import { isValidOoxmlNumericId } from "../../serialize/numericIds";
 import { isKeptCut } from "../keptCut";
 import type {
   PackageResourceCopiedPart,
@@ -590,14 +593,53 @@ const tabStop = object({
   preservedAttributes: optional(preservedAttributes),
 } satisfies ModelFields<TabStop>);
 
-const numberingOverride: Check<ParagraphNumberingOverride> =
-  isParagraphNumberingOverride;
+const isReferenceId = (value: unknown): value is number =>
+  numericId(value) && isNumberingReference(value);
+
+type OverrideFields<Arm> = {
+  [Field in Exclude<keyof Arm & string, "kind">]-?: (
+    value: unknown,
+  ) => value is Arm[Field];
+};
+type OverrideChecks = {
+  [Arm in ParagraphNumberingOverride as Arm["kind"]]: OverrideFields<Arm>;
+};
+
+const overrideChecks: OverrideChecks = {
+  none: {},
+  levelOnly: { ilvl: natural },
+  reference: {
+    numId: isReferenceId,
+    ilvl: (value: unknown): value is number | undefined =>
+      value === undefined || natural(value),
+  },
+};
+
+const numberingOverride: Check<ParagraphNumberingOverride> = (
+  value,
+): value is ParagraphNumberingOverride => {
+  if (!isRecord(value)) return false;
+  for (const [kind, fields] of Object.entries(overrideChecks)) {
+    if (value["kind"] !== kind) continue;
+    return (
+      Object.keys(value).every(
+        (key) => key === "kind" || Object.hasOwn(fields, key),
+      ) && Object.entries(fields).every(([key, check]) => check(value[key]))
+    );
+  }
+  return false;
+};
+
+const headingLevel: Check<HeadingOutlineLevel> = (
+  value,
+): value is HeadingOutlineLevel =>
+  number(value) && headingOutlineLevel(value) !== undefined;
 
 const outlineLevel = oneOf(
   object({ kind: literal("bodyText") }),
   object({
     kind: literal("heading"),
-    level: literal(...HEADING_OUTLINE_LEVELS),
+    level: headingLevel,
   }),
 ) satisfies Check<OutlineLevel>;
 

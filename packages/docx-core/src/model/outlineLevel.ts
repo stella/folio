@@ -18,7 +18,7 @@ import { panic } from "better-result";
  */
 
 /** The `w:outlineLvl w:val` values that name a heading, zero-based. */
-export const HEADING_OUTLINE_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+const HEADING_OUTLINE_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 /** A zero-based heading level: `heading 1` is 0, `heading 9` is 8. */
 export type HeadingOutlineLevel = (typeof HEADING_OUTLINE_LEVELS)[number];

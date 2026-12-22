@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 
 import type { WritableRecord } from "./deepReadonly";
-import { isValidOoxmlNumericId } from "./ooxmlNumericId";
 
 /**
  * `w:numPr`: what a tier states about a paragraph's numbering, and what the
@@ -116,58 +115,6 @@ export const paragraphNumberingReference = <
   // SAFETY: this constructor rejects the only id excluded by the reference
   // arm. The symbol is a phantom brand; the serialized model stays plain.
   return reference as ParagraphNumberingReferenceResult<Level>;
-};
-
-const isRecordValue = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isLevel = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-
-/** A `w:numId` as the reader states one: any integer but the reserved id. */
-const isReferenceId = (value: unknown): value is number =>
-  typeof value === "number" &&
-  isValidOoxmlNumericId(value) &&
-  isNumberingReference(value);
-
-type OverrideFields<Arm> = {
-  [Field in Exclude<keyof Arm & string, "kind">]-?: (
-    value: unknown,
-  ) => value is Arm[Field];
-};
-type OverrideChecks = {
-  [Arm in ParagraphNumberingOverride as Arm["kind"]]: OverrideFields<Arm>;
-};
-
-const overrideChecks: OverrideChecks = {
-  none: {},
-  levelOnly: { ilvl: isLevel },
-  reference: {
-    numId: isReferenceId,
-    ilvl: (value: unknown): value is number | undefined =>
-      value === undefined || isLevel(value),
-  },
-};
-
-/**
- * Whether `value` is a numbering override as the model states one: the check
- * a record from outside the document passes before it is trusted, since the
- * reference arm's brand is otherwise minted only by
- * {@link paragraphNumberingReference}.
- */
-export const isParagraphNumberingOverride = (
-  value: unknown,
-): value is ParagraphNumberingOverride => {
-  if (!isRecordValue(value)) return false;
-  for (const [kind, fields] of Object.entries(overrideChecks)) {
-    if (value["kind"] !== kind) continue;
-    return (
-      Object.keys(value).every(
-        (key) => key === "kind" || Object.hasOwn(fields, key),
-      ) && Object.entries(fields).every(([key, check]) => check(value[key]))
-    );
-  }
-  return false;
 };
 
 /**
