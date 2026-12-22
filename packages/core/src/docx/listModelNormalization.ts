@@ -30,6 +30,7 @@ import type {
   DocumentBody,
   Paragraph,
 } from "../types/document";
+import { sameCanonicalJson } from "../utils/canonicalJson";
 import {
   foldListNumberFields,
   planParagraphListNumberFold,
@@ -518,41 +519,6 @@ type ListNormalizationOptions = {
 };
 
 /** What one block's normalization reads besides the block and the counters before it. */
-const jsonValueEqual = (left: unknown, right: unknown): boolean => {
-  if (Object.is(left, right)) return true;
-  if (
-    typeof left !== "object" ||
-    typeof right !== "object" ||
-    left === null ||
-    right === null
-  )
-    return false;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right)) return false;
-    if (left.length !== right.length) return false;
-    for (let i = 0; i < left.length; i += 1) {
-      if (!jsonValueEqual(left[i], right[i])) return false;
-    }
-    return true;
-  }
-  let leftDefined = 0;
-  for (const key of Object.keys(left)) {
-    const lv: unknown = Reflect.get(left, key);
-    if (lv === undefined) continue;
-    leftDefined += 1;
-    if (
-      !Object.hasOwn(right, key) ||
-      !jsonValueEqual(lv, Reflect.get(right, key))
-    )
-      return false;
-  }
-  let rightDefined = 0;
-  for (const key of Object.keys(right)) {
-    if (Reflect.get(right, key) !== undefined) rightDefined += 1;
-  }
-  return leftDefined === rightDefined;
-};
-
 type BlockNormalizationInputs = {
   styles: StyleResolver;
   story: OpStory;
@@ -756,7 +722,7 @@ const normalizeBlock = (
   });
   const finalizedFormatting = finalizeParagraphFormatting(next.formatting);
   if (finalizedFormatting === undefined) delete next.formatting;
-  const sameFormatting = jsonValueEqual(next.formatting, formatting);
+  const sameFormatting = sameCanonicalJson(next.formatting, formatting);
   // Derived formatting must restore pending review records unchanged; a
   // direct property patch would record the restored indentation as authored.
   if (!sameFormatting)
@@ -775,7 +741,7 @@ const normalizeBlock = (
     sameFormatting &&
     finalizeParagraphFormatting(formatting) === formatting &&
     sameParagraphIndentationProjection({ left: next, right: paragraph }) &&
-    jsonValueEqual(next.listRendering, cached)
+    sameCanonicalJson(next.listRendering, cached)
   ) {
     return paragraph;
   }
