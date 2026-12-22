@@ -4655,6 +4655,25 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setActiveCommentId,
       ],
     );
+    // A host observer cannot undo the edit. Report its failure separately so
+    // both composers still finish their successful submission.
+    const notifyCommentSubmitted = useCallback(
+      (commentId: number, text: string) => {
+        if (!onCommentSubmitted) return;
+        const notified = Result.try(() =>
+          onCommentSubmitted({ commentId, text }),
+        );
+        if (Result.isError(notified)) {
+          const { cause } = notified.error;
+          const error = cause instanceof Error ? cause : notified.error;
+          queueMicrotask(() => {
+            if (onError) onError(error);
+            else globalThis.reportError(error);
+          });
+        }
+      },
+      [onCommentSubmitted, onError],
+    );
     const handleCommentReply = useCallback(
       (id: number, text: string) => {
         const result = applyCanonicalComment({
@@ -4665,18 +4684,19 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         });
         if (result === null) {
           notifyReadonlyEditAttempt();
-        } else if (
-          result.status === "applied" &&
-          result.commentId !== undefined
-        ) {
-          onCommentSubmitted?.({ commentId: result.commentId, text });
+          return false;
         }
+        if (result.status !== "applied") return false;
+        if (result.commentId !== undefined) {
+          notifyCommentSubmitted(result.commentId, text);
+        }
+        return true;
       },
       [
         applyCanonicalComment,
         author,
         notifyReadonlyEditAttempt,
-        onCommentSubmitted,
+        notifyCommentSubmitted,
       ],
     );
     const handleAddComment = useCallback(
@@ -4708,10 +4728,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           });
           if (result.commentId !== undefined) {
             setActiveCommentId(result.commentId);
-            onCommentSubmitted?.({
-              commentId: result.commentId,
-              text: addText,
-            });
+            notifyCommentSubmitted(result.commentId, addText);
           }
           setIsAddingComment(false);
           setCommentSelectionRange(null);
@@ -4726,7 +4743,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         applyCanonicalComment,
         commentSelectionRange,
         notifyReadonlyEditAttempt,
-        onCommentSubmitted,
+        notifyCommentSubmitted,
         setActiveCommentId,
         setAddCommentYPosition,
         setCommentSelectionRange,

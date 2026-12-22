@@ -252,7 +252,7 @@ describe.each(SURFACES)("a host composer input in the %s", (surface) => {
   });
 
   test("a reply takes a suggestion and submits to its thread", async () => {
-    const onCommentReply = mock((_id: number, _text: string) => {});
+    const onCommentReply = mock((_id: number, _text: string) => true);
     const onDismiss = mock(() => {});
     const { host, onCommentClick, unmount } = await mountSidebar({
       components: hostComponents,
@@ -369,6 +369,35 @@ test("without a host input the composers keep their native fields", async () => 
     expect(document.activeElement).toBe(reply);
     await press(reply, "Escape");
     expect(host.querySelector('input[type="text"]')).toBeNull();
+  } finally {
+    await unmount();
+  }
+});
+
+test("a refused reply keeps its draft and closing the retry leaves the comment focusable", async () => {
+  const { host, render, unmount } = await mountSidebar({
+    components: hostComponents,
+    props: {
+      activeCommentId: comment.id,
+      isAddingComment: true,
+      onDismiss: () => {},
+      onCommentReply: () => false,
+    },
+  });
+  try {
+    const field = composer(host, "comment");
+    await openReply(host);
+    const reply = composer(host, "reply");
+    await type(reply, "Keep this draft");
+    await press(reply, "Enter");
+    expect(composer(host, "reply").value).toBe("Keep this draft");
+    const accept = mock((_id: number, _text: string) => true);
+    await render({ onCommentReply: accept });
+    await click(buttonNamed(host, "Reply"));
+    expect(accept.mock.calls).toEqual([[comment.id, "Keep this draft"]]);
+    expect(reply.isConnected).toBe(false);
+    await render({ surface: "drawer" });
+    expect(document.activeElement).toBe(field);
   } finally {
     await unmount();
   }

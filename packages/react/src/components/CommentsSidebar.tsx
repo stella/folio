@@ -113,7 +113,7 @@ export type CommentsSidebarProps = {
   comments: Comment[];
   activeCommentId: number | null;
   onCommentClick: (commentId: number | null) => void;
-  onCommentReply?: (commentId: number, text: string) => void;
+  onCommentReply?: (commentId: number, text: string) => boolean | undefined;
   onCommentResolve?: (commentId: number) => void;
   onCommentDelete?: (commentId: number) => void;
   onAddComment?: (text: string) => boolean | undefined;
@@ -307,23 +307,15 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   const CommentComposerInput = useContext(
     FolioUIOverridesContext,
   )?.CommentComposerInput;
-  const composerRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(
-    null,
-  );
-  // Stable, so a host field is focused when it mounts and a later render does
-  // not take focus back from the host's own picker.
-  const attachComposer = useCallback(
-    (element: HTMLInputElement | HTMLTextAreaElement | null) => {
-      composerRef.current = element;
-      element?.focus({ preventScroll: true });
-    },
-    [],
-  );
+  const commentField = useComposerField();
+  const replyField = useComposerField();
   // useDrawerFocus moves focus to the drawer as it opens, after the field has
   // mounted. This effect follows it and returns focus to the field.
   const drawerActive = isDrawer && onDismiss !== undefined;
   const refocusComposer = useEffectEvent((_drawerActive: boolean) => {
-    composerRef.current?.focus({ preventScroll: true });
+    const reply = replyField.ref.current;
+    const field = reply?.isConnected ? reply : commentField.ref.current;
+    if (field?.isConnected) field.focus({ preventScroll: true });
   });
   useEffect(() => {
     refocusComposer(drawerActive);
@@ -763,7 +755,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
 
   const submitReply = useCallback(() => {
     if (replyingTo !== null && replyText.trim()) {
-      onCommentReply?.(replyingTo, replyText.trim());
+      if (onCommentReply?.(replyingTo, replyText.trim()) === false) return;
     }
     closeReply();
   }, [replyingTo, replyText, onCommentReply, closeReply]);
@@ -1006,7 +998,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
               kind="reply"
               value={replyText}
               onChange={setReplyText}
-              inputRef={attachComposer}
+              inputRef={replyField.attach}
               onKeyDown={handleReplyKeyDown}
               placeholder={t("comments.replyPlaceholder")}
               aria-label={t("comments.replyPlaceholder")}
@@ -1355,7 +1347,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
                 kind="comment"
                 value={newCommentText}
                 onChange={setNewCommentText}
-                inputRef={attachComposer}
+                inputRef={commentField.attach}
                 onKeyDown={handleNewCommentKeyDown}
                 placeholder={t("comments.addPlaceholder")}
                 aria-label={t("comments.addPlaceholder")}
@@ -1438,4 +1430,17 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       </div>
     </aside>
   );
+};
+
+// Keep each field's ref stable so a rerender cannot steal focus from its picker.
+const useComposerField = () => {
+  const ref = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const attach = useCallback(
+    (element: HTMLInputElement | HTMLTextAreaElement | null) => {
+      ref.current = element;
+      element?.focus({ preventScroll: true });
+    },
+    [],
+  );
+  return { ref, attach };
 };

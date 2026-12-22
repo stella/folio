@@ -313,8 +313,12 @@ const submissionProbe = () => {
     submission,
   ) => {
     submissions.push(submission);
+    throw observerError;
   };
-  return { submissions, onSubmission };
+  const observerError = new TypeError("Observer unavailable");
+  const errors: Error[] = [];
+  const onError = (error: Error) => errors.push(error);
+  return { submissions, onSubmission, observerError, errors, onError };
 };
 
 test("comments panel follows host state and captured actions use the opening range and stable IDs", async () => {
@@ -323,7 +327,8 @@ test("comments panel follows host state and captured actions use the opening ran
   const root = createRoot(container);
   const editor = createRef<DocxEditorRef>();
   const { panels, onPanel } = panelProbe();
-  const { submissions, onSubmission } = submissionProbe();
+  const { submissions, onSubmission, observerError, errors, onError } =
+    submissionProbe();
   try {
     await act(async () => {
       root.render(
@@ -339,6 +344,7 @@ test("comments panel follows host state and captured actions use the opening ran
             showToolbar={false}
             components={testComposer}
             onCommentsPanelOpenChange={onPanel}
+            onError={onError}
             onCommentSubmitted={onSubmission}
           />
         </IntlProvider>,
@@ -445,6 +451,8 @@ test("comments panel follows host state and captured actions use the opening ran
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
+    expect(errors).toContain(observerError);
+    expect(field.isConnected).toBe(false);
     expect(submissions).toEqual([
       { commentId: expect.any(Number), text: "A local comment" },
     ]);
