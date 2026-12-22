@@ -12,6 +12,7 @@ import type { IdLeaseKind } from "../idLease";
 import type { Gap } from "../leaves";
 import { cloneModel } from "../modelClone";
 import {
+  type CellPatch,
   type CommentState,
   type DeleteRowOp,
   type DeleteTableOp,
@@ -49,6 +50,7 @@ import {
   isRecord,
   literal,
   mapEntries,
+  type ModelFields,
   natural,
   newComment,
   nonemptyString,
@@ -462,7 +464,10 @@ const slice = object({
 });
 const headerFooterType = literal("default", "first", "even");
 const cellPatches = array(
-  object({ blockId, patch: properties(cellPropertyEditFields, true) }),
+  object({
+    blockId,
+    patch: properties(cellPropertyEditFields, true),
+  } satisfies ModelFields<CellPatch>),
 );
 const tableTarget = { story: isOpStory, blockId, revision, newIds };
 const numberingPartState = presence("definitions", numberingDefinitions);

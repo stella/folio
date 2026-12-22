@@ -1235,8 +1235,7 @@
     "typescript(no-unsafe-assignment) fee1683f0941524b": 1
   },
   "packages/core/src/prosemirror/canonicalTableCommands.ts": {
-    "typescript(consistent-return) 0054d028e62136b6": 1,
-    "typescript(no-unnecessary-condition) 09ae84867607208d": 1
+    "typescript(consistent-return) 0054d028e62136b6": 1
   },
   "packages/core/src/prosemirror/commands/contentControls.ts": {
     "typescript(no-unsafe-argument) 498d72b3d4738449": 1,

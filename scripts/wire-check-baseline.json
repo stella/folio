@@ -1,7 +1,7 @@
 {
   "packages/docx-core/src/ops/sequencing/envelope.ts": {
     "boundedJson": 2,
-    "untypedTables": 102
+    "untypedTables": 101
   },
   "packages/docx-core/src/ops/sequencing/wireRecords.ts": {
     "boundedJson": 50,
