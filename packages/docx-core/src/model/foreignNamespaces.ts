@@ -49,7 +49,11 @@ export type ForeignNamespacePrefixes = ReadonlyMap<
   ForeignNamespaceBinding
 >;
 
-/** The document's foreign attribute namespaces, derived at read and extended by ops. */
+/**
+ * Prefix reservations grow on read and apply and survive undo so peers agree
+ * when another use arrives before or after the undo. Unused entries carry no
+ * document content and write no declaration.
+ */
 export type ForeignNamespaces = {
   readonly prefixes: ForeignNamespacePrefixes;
 };
