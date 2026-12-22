@@ -1178,3 +1178,27 @@ test.each([0, 1, 2])(
     expect(saved.tblStylePr?.at(0)?.tcPr?.gridSpan).toBe(span);
   },
 );
+
+test("a cloned table style still inherits its row height after reopen", async () => {
+  const doc = await fixture(
+    '<w:style w:type="table" w:styleId="P"><w:trPr><w:trHeight w:val="480" w:hRule="exact"/></w:trPr></w:style>' +
+      '<w:style w:type="table" w:styleId="C"><w:basedOn w:val="P"/></w:style>',
+  );
+  const added = addedStyle(doc);
+  expect(added.trPr?.height?.value).toBe(480);
+  const bytes = await repackDocx(doc);
+  const tail = itemAt((await xmlOf(bytes)).split('w:styleId="Added"'), 1);
+  expect(itemAt(tail.split("</w:style>"), 0)).not.toContain("<w:trHeight");
+  const saved = await reopen(bytes);
+  expect(styleOf(saved, "Added").trPr).toMatchObject({
+    height: { type: "dxa", value: 480 },
+    heightRule: "exact",
+  });
+  const parent = styleOf(saved, "P");
+  parent.trPr = { height: { type: "dxa", value: 720 }, heightRule: "atLeast" };
+  const later = await reopen(await repackDocx(saved));
+  expect(styleOf(later, "Added").trPr).toMatchObject({
+    height: { type: "dxa", value: 720 },
+    heightRule: "atLeast",
+  });
+});
