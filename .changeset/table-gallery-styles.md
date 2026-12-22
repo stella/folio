@@ -4,4 +4,4 @@
 "@stll/folio-vue": patch
 ---
 
-React and Vue share the same built-in table styles.
+Applying a gallery style stores it in the document, and new tables inherit their borders from Table Grid.

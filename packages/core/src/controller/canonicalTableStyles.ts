@@ -1,0 +1,129 @@
+import { packageResourcesOpOf } from "@stll/docx-core/ops";
+
+import { ConditionalStyleTypeSchema, narrowEnum } from "../docx/parserEnums";
+import type { TableStyleCommand } from "../prosemirror/extensions/types";
+import { BUILTIN_TABLE_STYLES } from "../prosemirror/styles/tableStylePresets";
+import type { Document, Style, TableCellBorders } from "../types/document";
+import { createRgbColor, isValidHexColor } from "../utils/colorResolver";
+
+const styleFromPreset = (
+  styleId: string,
+  preset: TableStyleCommand,
+): Style | undefined => {
+  const builtin = BUILTIN_TABLE_STYLES.find(({ id }) => id === preset.styleId);
+  const borders = preset.tableBorders ?? builtin?.tableBorders;
+  const style: Style = {
+    type: "table",
+    styleId,
+    name: builtin?.name ?? preset.styleId,
+  };
+  if (borders) {
+    style.tblPr = { borders };
+    if (preset.styleId === "TableGrid") {
+      const automatic: TableCellBorders = {};
+      for (const side of [
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "insideH",
+        "insideV",
+      ] as const) {
+        const border = borders[side];
+        if (border) automatic[side] = { ...border, color: { auto: true } };
+      }
+      style.tblPr = { borders: automatic };
+    }
+  }
+  for (const [key, region] of Object.entries(
+    preset.conditionals ?? builtin?.conditionals ?? {},
+  )) {
+    const type = narrowEnum(key, ConditionalStyleTypeSchema);
+    const { backgroundColor, color, bold } = region;
+    if (
+      !type ||
+      (color !== undefined && !isValidHexColor(color)) ||
+      (backgroundColor !== undefined && !isValidHexColor(backgroundColor))
+    )
+      return undefined;
+    const cellBorders: TableCellBorders = {};
+    for (const side of ["top", "bottom", "left", "right"] as const) {
+      const border = region.borders?.[side];
+      if (border !== undefined) cellBorders[side] = border ?? { style: "nil" };
+    }
+    style.tblStylePr ??= [];
+    style.tblStylePr.push({
+      type,
+      ...(color !== undefined || bold !== undefined
+        ? {
+            rPr: {
+              ...(bold !== undefined && { bold }),
+              ...(color !== undefined && { color: createRgbColor(color) }),
+            },
+          }
+        : {}),
+      ...(backgroundColor !== undefined || region.borders
+        ? {
+            tcPr: {
+              ...(region.borders && { borders: cellBorders }),
+              ...(backgroundColor !== undefined && {
+                shading: {
+                  pattern: "clear",
+                  fill: createRgbColor(backgroundColor),
+                },
+              }),
+            },
+          }
+        : {}),
+    });
+  }
+  return style;
+};
+
+/** Stage definitions beside their references so undo restores the package too. */
+export const tableStylePlan = (before: Document) => {
+  const definitions = before.package.styles;
+  const added: Style[] = [];
+  const ensure = (preset: TableStyleCommand): string | null | undefined => {
+    const { styleId } = preset;
+    const styles = definitions?.styles ?? [];
+    if (styles.some((s) => s.styleId === styleId && s.type === "table"))
+      return styleId;
+    if (
+      !preset.conditionals &&
+      !preset.tableBorders &&
+      !preset.look &&
+      !BUILTIN_TABLE_STYLES.some((s) => s.id === styleId)
+    ) {
+      return (
+        styles.find((s) => s.type === "table" && s.default)?.styleId ?? null
+      );
+    }
+    const ids = new Set([...styles, ...added].map((s) => s.styleId));
+    let id = styleId;
+    for (let i = 1; ids.has(id); i++) id = styleId + i;
+    const style = styleFromPreset(id, preset);
+    if (!style) return undefined;
+    added.push(style);
+    return id;
+  };
+  const resources = () =>
+    added.length === 0
+      ? []
+      : [
+          packageResourcesOpOf({
+            before,
+            after: {
+              ...before,
+              package: {
+                ...before.package,
+                styles: {
+                  ...definitions,
+                  styles: [...(definitions?.styles ?? []), ...added],
+                },
+              },
+            },
+          }),
+        ];
+  return { ensure, resources };
+};

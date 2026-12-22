@@ -74,6 +74,7 @@ import { itemBefore } from "../utils/listItems";
 import { prepareContentControlValue } from "./canonicalContentControlValue";
 import { prepareDrawing } from "./canonicalDrawing";
 import type { CanonicalStructureInput } from "./canonicalInput";
+import { tableStylePlan } from "./canonicalTableStyles";
 
 const DEFAULT_TOC_PAGE_WIDTH_TWIPS = 12240;
 const DEFAULT_TOC_MARGIN_TWIPS = 1440;
@@ -532,6 +533,7 @@ export const prepareCanonicalCommands = (
     return session.prepareIntents(state, { intents });
   }
   const intents: EditorIntent[] = [];
+  const tableStyles = tableStylePlan(readModel(session.document));
   const valueCommands = commands.filter(
     (
       command,
@@ -780,16 +782,27 @@ export const prepareCanonicalCommands = (
           if (at.isErr()) return at;
           const address = { story: at.value.story, blockId: at.value.blockId };
           switch (target.scope) {
-            case "table":
+            case "table": {
+              let patch = target.patch;
+              if (command.preset) {
+                const styleId = tableStyles.ensure(command.preset);
+                if (styleId === undefined)
+                  return refuse(
+                    "Unsupported table style region or color.",
+                    CANONICAL_CONDITION.invalidRequest,
+                  );
+                patch = { ...patch, styleId };
+              }
               intents.push({
                 type: "table",
                 operation: {
                   type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
                   ...address,
-                  patch: target.patch,
+                  patch,
                 },
               });
               break;
+            }
             case "row":
               intents.push({
                 type: "table",
@@ -821,10 +834,29 @@ export const prepareCanonicalCommands = (
       case "editTableBlock": {
         const at = projection.addressAt(command.at);
         if (at.isErr()) return at;
+        let edit = command.edit;
+        if (
+          edit.type === DOCUMENT_OP_TYPES.INSERT_TABLE &&
+          edit.table.formatting?.styleId === "TableGrid"
+        ) {
+          const styleId = tableStyles.ensure({ styleId: "TableGrid" });
+          if (!styleId)
+            return refuse(
+              "TableGrid is unavailable.",
+              CANONICAL_CONDITION.invalidRequest,
+            );
+          edit = {
+            ...edit,
+            table: {
+              ...edit.table,
+              formatting: { ...edit.table.formatting, styleId },
+            },
+          };
+        }
         intents.push({
           type: "tableBlock",
           operation: {
-            ...command.edit,
+            ...edit,
             story: at.value.story,
             blockId: at.value.blockId,
           },
@@ -1253,7 +1285,10 @@ export const prepareCanonicalCommands = (
       }
     }
   }
-  return session.prepareIntents(state, { intents });
+  return session.prepareIntents(state, {
+    intents,
+    resourceOps: tableStyles.resources(),
+  });
 };
 
 /**

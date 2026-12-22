@@ -21,6 +21,7 @@ import {
   tableCellAttrsToFormatting,
   tableRowAttrsToFormatting,
 } from "./conversion/fromProseDoc";
+import type { TableStyleCommand } from "./extensions/types";
 
 const SCOPES = {
   table: "table",
@@ -213,10 +214,18 @@ const gridEdit = (
 };
 
 /** Register a command whose whole effect is table, row and cell attributes. */
-export const withCanonicalTableAttributeCommand = (command: Command): Command =>
-  withCanonicalCommand(command, (state) =>
-    lowerTableAttributeCommand(command, state),
-  );
+export const withCanonicalTableAttributeCommand = (
+  command: Command,
+  preset?: TableStyleCommand,
+): Command =>
+  withCanonicalCommand(command, (state) => {
+    const intents = lowerTableAttributeCommand(command, state);
+    return preset
+      ? intents?.map((intent) =>
+          intent.type === "formatTable" ? { ...intent, preset } : intent,
+        )
+      : intents;
+  });
 
 /**
  * Register a command whose whole effect is the selection, such as selecting a
