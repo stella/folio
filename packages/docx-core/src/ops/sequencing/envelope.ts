@@ -7,7 +7,7 @@ import {
 
 import { encodeUtf8 } from "@stll/utf8-boundaries";
 
-import { INSERTION_SEAM_POLICIES } from "../../model/content";
+import { INSERTION_SEAM_POLICIES, isRevisionId } from "../../model/content";
 import type { IdLeaseKind } from "../idLease";
 import type { Gap } from "../leaves";
 import { cloneModel } from "../modelClone";
@@ -39,6 +39,7 @@ import {
   boolean,
   boundedJson,
   carriedComment,
+  cellPropertyEditFields,
   comment,
   documentSettings,
   type Fields,
@@ -56,6 +57,7 @@ import {
   number,
   numberingDefinitions,
   numberingInstance,
+  numericId,
   object,
   optional,
   packageResourceCopiedPart,
@@ -67,6 +69,7 @@ import {
   presence,
   properties,
   relationship,
+  rowPropertyEditFields,
   runPropertyFields,
   sectionProperties,
   sectionPropertyFields,
@@ -76,10 +79,8 @@ import {
   string,
   styleDefinitions,
   table,
-  tableCellFormattingFields,
-  tableFormattingFields,
+  tablePropertyEditFields,
   tableRow,
-  tableRowFormattingFields,
   trackedChangeInfo,
   type Validator,
 } from "./wireRecords";
@@ -419,18 +420,21 @@ const positionFields = {
 const position = object(positionFields);
 const revision = optional(
   object({
-    id: natural,
+    id: isRevisionId,
     author: string,
     date: string,
     initials: optional(string),
     suggestionId: optional(string),
   }),
 );
-const idSet = object({
-  revision: optional(array(natural)),
-  control: optional(array(natural)),
-});
-const newIds = optional(idSet);
+const idSet = (controlId: Validator) =>
+  object({
+    revision: optional(array(isRevisionId)),
+    control: optional(array(controlId)),
+  });
+const newIds = optional(idSet(isRevisionId));
+// Comment inverses can restore signed control ids from the document.
+const scaffoldIds = idSet(numericId);
 const half = optional(literal("first", "second"));
 const whenEmpty = optional(literal("omit", "keep"));
 /**
@@ -779,17 +783,17 @@ const operationFields = {
   setCellProps: {
     type: literal("setCellProps"),
     ...tableTarget,
-    patch: properties(tableCellFormattingFields, true),
+    patch: properties(cellPropertyEditFields, true),
   } satisfies OperationFields<"setCellProps">,
   setRowProps: {
     type: literal("setRowProps"),
     ...tableTarget,
-    patch: properties(tableRowFormattingFields, true),
+    patch: properties(rowPropertyEditFields, true),
   } satisfies OperationFields<"setRowProps">,
   setTableProps: {
     type: literal("setTableProps"),
     ...tableTarget,
-    patch: properties(tableFormattingFields, true),
+    patch: properties(tablePropertyEditFields, true),
   } satisfies OperationFields<"setTableProps">,
   setTable: {
     type: literal("setTable"),
@@ -839,7 +843,7 @@ const operationFields = {
   setContentControl: {
     type: literal("setContentControl"),
     story: isOpStory,
-    controlId: natural,
+    controlId: numericId,
     blockIds: array(blockId),
     expected: isRecord,
     properties: isRecord,
@@ -926,7 +930,7 @@ const operationFields = {
   restoreCommentState: {
     type: literal("restoreCommentState"),
     ids: array(natural),
-    scaffoldIds: idSet,
+    scaffoldIds,
     expected: commentState,
     state: commentState,
     createdSince: optional(array(natural)),

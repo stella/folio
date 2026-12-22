@@ -4,7 +4,7 @@
     "untypedTables": 102
   },
   "packages/docx-core/src/ops/sequencing/wireRecords.ts": {
-    "boundedJson": 102,
-    "untypedTables": 77
+    "boundedJson": 50,
+    "untypedTables": 62
   }
 }
