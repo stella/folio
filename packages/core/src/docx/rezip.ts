@@ -3260,10 +3260,14 @@ const notePartSerializations = (
           claimed: doc.package.foreignNamespaces,
           model: doc.package.footnotes ?? [],
         });
-        const source = sourceWithDocumentPrefixes(
-          parseFootnotes(xml).getNormalFootnotes(),
-          doc.package,
-        );
+        const source = spelledForKeptRoot({
+          bindings,
+          claimed: doc.package.foreignNamespaces,
+          model: sourceWithDocumentPrefixes(
+            parseFootnotes(xml).getNormalFootnotes(),
+            doc.package,
+          ),
+        });
         return {
           currentXml: serializeFootnotes(footnotes, bindings),
           baselineXml: serializeFootnotes(source, bindings),
@@ -3285,10 +3289,14 @@ const notePartSerializations = (
         claimed: doc.package.foreignNamespaces,
         model: doc.package.endnotes ?? [],
       });
-      const source = sourceWithDocumentPrefixes(
-        parseEndnotes(xml).getNormalEndnotes(),
-        doc.package,
-      );
+      const source = spelledForKeptRoot({
+        bindings,
+        claimed: doc.package.foreignNamespaces,
+        model: sourceWithDocumentPrefixes(
+          parseEndnotes(xml).getNormalEndnotes(),
+          doc.package,
+        ),
+      });
       return {
         currentXml: serializeEndnotes(endnotes, bindings),
         baselineXml: serializeEndnotes(source, bindings),
@@ -3559,10 +3567,14 @@ async function serializeNumberingIntoZip(
       originalBuffer: doc.originalBuffer,
       originalXml,
       serializedXml: serializeNumberingXml(
-        sourceWithDocumentPrefixes(
-          parseNumbering(originalXml).definitions,
-          doc.package,
-        ),
+        spelledForKeptRoot({
+          bindings: readRootNamespaceBindings(originalXml),
+          claimed: doc.package.foreignNamespaces,
+          model: sourceWithDocumentPrefixes(
+            parseNumbering(originalXml).definitions,
+            doc.package,
+          ),
+        }),
       ),
     };
     if (doc.originalBuffer) {
@@ -3829,7 +3841,11 @@ const withSourceStyleReplacements = ({
 }: SourceStyleReplacementOptions): string => {
   const source = getDocumentSourceStyles(document);
   if (source.type !== "captured" || source.styles === undefined) return xml;
-  const baseline = source.styles;
+  const baseline = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(xml),
+    claimed: document.package.foreignNamespaces,
+    model: source.styles,
+  });
   const current: StyleDefinitions = document.package.styles ?? { styles: [] };
   const currentById = new Map(
     current.styles.map((style) => [style.styleId, style]),

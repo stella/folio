@@ -1,5 +1,9 @@
 import { escapeXmlAttribute } from "@stll/docx-core";
-import { NO_READER_CAPTURES, themeColorToken } from "@stll/docx-core/model";
+import {
+  foreignAttributesOf,
+  NO_READER_CAPTURES,
+  themeColorToken,
+} from "@stll/docx-core/model";
 
 import type {
   BlockContent,
@@ -44,6 +48,7 @@ import { serializeParagraph } from "./paragraphSerializer";
 import {
   type OoxmlNamespacePrefix,
   readBodyNamespaceBindings,
+  readRootNamespaceBindings,
   serializePartElement,
 } from "./partNamespaces";
 import { resetAutoIdCounter } from "./runSerializer";
@@ -268,14 +273,23 @@ export function serializeDocumentPart(
     }
   }
 
+  const sourceXml =
+    source?.xml ?? (baseline.type === "captured" ? baseline.xml : undefined);
+  const bindings =
+    sourceBindings ??
+    (sourceXml === undefined
+      ? undefined
+      : readRootNamespaceBindings(sourceXml));
+  const bodyBindings =
+    sourceXml === undefined ? undefined : readBodyNamespaceBindings(sourceXml);
+  // Collect once for both the collision check and the root declarations.
+  const attributes = foreignAttributesOf(doc.package.document);
   const current = spelledForKeptRoot({
     model: doc.package.document,
     claimed: doc.package.foreignNamespaces,
-    bindings: sourceBindings,
-    bodyBindings:
-      doc.package.foreignNamespaces !== undefined && source?.xml !== undefined
-        ? readBodyNamespaceBindings(source.xml)
-        : undefined,
+    attributes,
+    bindings,
+    bodyBindings,
   });
   const body =
     serializeDocumentBackground(current.background) +
@@ -287,8 +301,10 @@ export function serializeDocumentPart(
       partPath: "word/document.xml",
       rootName: "w:document",
       baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
-      sourceBindings,
-      model: current,
+      sourceBindings: bodyBindings?.size
+        ? new Map([...(bindings ?? []), ...bodyBindings])
+        : bindings,
+      model: current === doc.package.document ? attributes : current,
       body,
     });
   const generated = { xml: serializedXml, replay: undefined };

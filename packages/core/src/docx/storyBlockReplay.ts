@@ -4,6 +4,7 @@ import { escapeXmlAttribute } from "@stll/docx-core";
 import {
   claimForeignNamespaces,
   DOCX_CONFORMANCE_CLASSES,
+  foreignAttributesOf,
   type ForeignNamespaces,
 } from "@stll/docx-core/model";
 import {
@@ -323,22 +324,33 @@ export const keptRootSplices = ({
 };
 
 /**
- * Resolve claims against this part alone. Only a conflicting claim needs
+ * Check the attributes this part writes. Only a conflicting spelling needs
  * a serialization copy. Keep the document's other spellings reserved.
  */
 type PartSpelling<Model> = {
   model: Model;
   claimed: ForeignNamespaces | undefined;
+  attributes?: ReturnType<typeof foreignAttributesOf>;
   bindings: ReadonlyMap<string, string> | undefined;
   bodyBindings?: ReadonlyMap<string, string> | undefined;
 };
 export const spelledForKeptRoot = <Model>({
   model,
   claimed,
+  attributes,
   bindings,
   bodyBindings,
 }: PartSpelling<Model>): Model => {
-  if (!claimed) return model;
+  const hasForeignBinding = (
+    scope: ReadonlyMap<string, string> | undefined,
+  ) => {
+    if (scope)
+      for (const prefix of scope.keys())
+        if (!Object.hasOwn(OOXML_NAMESPACES, prefix)) return true;
+    return false;
+  };
+  if (!hasForeignBinding(bindings) && !hasForeignBinding(bodyBindings))
+    return model;
   const conflicts = (prefix: string, uri: string): boolean => {
     const root = bindings?.get(prefix);
     const body = bodyBindings?.get(prefix);
@@ -347,10 +359,16 @@ export const spelledForKeptRoot = <Model>({
       (body !== undefined && body !== uri)
     );
   };
-  const safe = new Map(claimed.prefixes);
-  for (const [prefix, { uri }] of claimed.prefixes)
+  const records = attributes ?? foreignAttributesOf(model);
+  if (
+    !records.some(({ namespace, foreignNamespace }) =>
+      conflicts(foreignNamespace.preferredPrefix, namespace),
+    )
+  )
+    return model;
+  const safe = new Map(claimed?.prefixes);
+  for (const [prefix, { uri }] of safe)
     if (conflicts(prefix, uri)) safe.delete(prefix);
-  if (safe.size === claimed.prefixes.size) return model;
   const copy = structuredClone(model);
   claimForeignNamespaces({ records: copy, prefixes: safe, conflicts });
   return copy;

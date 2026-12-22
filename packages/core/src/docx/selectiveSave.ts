@@ -397,14 +397,19 @@ async function patchNumberingPart(
   }
 
   const originalXml = await file.text();
+  const bindings = readRootNamespaceBindings(originalXml);
   const baselineXml = serializeNumberingXml(
-    sourceWithDocumentPrefixes(
-      parseNumbering(originalXml).definitions,
-      doc.package,
-    ),
+    spelledForKeptRoot({
+      bindings,
+      claimed: doc.package.foreignNamespaces,
+      model: sourceWithDocumentPrefixes(
+        parseNumbering(originalXml).definitions,
+        doc.package,
+      ),
+    }),
   );
   const spelled = spelledForKeptRoot({
-    bindings: readRootNamespaceBindings(originalXml),
+    bindings,
     model: numbering,
     claimed: doc.package.foreignNamespaces,
   });

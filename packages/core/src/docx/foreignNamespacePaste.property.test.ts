@@ -30,6 +30,8 @@ import {
 import { buildRawPackage, WORD_STYLES } from "../__tests__/documentShapes";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
+import { serializeDocument } from "./serializer/documentSerializer";
+import { spelledForKeptRoot } from "./storyBlockReplay";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 
@@ -160,13 +162,20 @@ const sourceParagraphs = (firstId: string) =>
       `<w:p   mc:MustUnderstand="x"  w14:paraId="${String(Number(firstId) + offset).padStart(8, "0")}" ><w:r ><w:t>source${offset}</w:t></w:r></w:p>`,
   );
 
-const expectSameReplay = (
-  paragraphs: string[],
-  control: string,
-  saved: string,
-) => {
+const expectSameReplay = ({
+  paragraphs,
+  control,
+  saved,
+  replay,
+}: {
+  paragraphs: string[];
+  control: string;
+  saved: string;
+  replay: boolean;
+}) => {
   for (const paragraph of paragraphs) {
-    if (control.includes(paragraph)) expect(saved).toContain(paragraph);
+    expect(control.includes(paragraph)).toBe(replay);
+    expect(saved.includes(paragraph)).toBe(replay);
   }
   for (const text of ["source0", "new", "source1", "source2"])
     expect(saved).toContain(text);
@@ -223,11 +232,12 @@ test("a paste keeps the destination's compatibility list and the peer's prefix d
       const reference = await ZipArchive.read(
         await repackDocx(control, { bodyAuthority, updateModifiedDate: false }),
       );
-      expectSameReplay(
-        sourceParagraphs("00000001"),
-        (await reference.entry("word/document.xml")?.text()) ?? "",
-        xml ?? "",
-      );
+      expectSameReplay({
+        paragraphs: sourceParagraphs("00000001"),
+        control: (await reference.entry("word/document.xml")?.text()) ?? "",
+        saved: xml ?? "",
+        replay: bodyAuthority === "canonical" && replica === destination,
+      });
       expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
       expect(xml).toContain('mc:MustUnderstand="x"');
       const reread = await parseDocx(saved, { preloadFonts: false });
@@ -269,21 +279,25 @@ test("each story respells a conflicting pasted attribute only in its own part", 
             );
           }
           const paragraph = paragraphs.join("");
+          const second = note
+            ? `<w:${name}  w:id="2">${paragraphs[0].replace(paraId, "300000" + index + "0")}</w:${name}>`
+            : "";
           return {
             name,
             paragraphs,
+            second,
             paraId,
             path: `word/${name}${note ? "s" : "1"}.xml`,
             relationshipId: "rId" + name,
             relationshipType: type,
             contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml`,
-            body: `<w:${root} xmlns:w="${W_NAMESPACE}" xmlns:w14="${W14_NAMESPACE}" xmlns:x="${DESTINATION_NAMESPACE}" xmlns:mc="${MC_NAMESPACE}">${note ? `<w:${name} w:id="1">${paragraph}</w:${name}>` : paragraph}</w:${root}>`,
+            body: `<w:${root} xmlns:w="${W_NAMESPACE}" xmlns:w14="${W14_NAMESPACE}" xmlns:x="${DESTINATION_NAMESPACE}" xmlns:mc="${MC_NAMESPACE}">${note ? `<w:${name} w:id="1">${paragraph}</w:${name}>${second}` : paragraph}</w:${root}>`,
           };
         });
         const input = await buildRawPackage({
           styles: WORD_STYLES,
           parts,
-          body: '<w:p><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>',
+          body: '<w:p><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/><w:footnoteReference w:id="2"/><w:endnoteReference w:id="2"/></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>',
         });
         const original = await ZipArchive.read(input);
         const base = await parseDocx(Uint8Array.from(input).buffer, {
@@ -345,11 +359,19 @@ test("each story respells a conflicting pasted attribute only in its own part", 
                 expect(before).toBeDefined();
                 expect(xml).toBe(before);
               } else {
-                expectSameReplay(
-                  part.paragraphs,
-                  (await reference.entry(part.path)?.text()) ?? "",
-                  xml ?? "",
-                );
+                const controlXml =
+                  (await reference.entry(part.path)?.text()) ?? "";
+                expectSameReplay({
+                  paragraphs: part.paragraphs,
+                  control: controlXml,
+                  saved: xml ?? "",
+                  replay: part.name === "header" || part.name === "footer",
+                });
+                if (part.name === "footnote" || part.name === "endnote") {
+                  expect(part.second.length).toBeGreaterThan(0);
+                  expect(controlXml).toContain(part.second);
+                  expect(xml).toContain(part.second);
+                }
                 expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
                 expect(xml).toContain('mc:MustUnderstand="x"');
               }
@@ -377,4 +399,200 @@ test("each story respells a conflicting pasted attribute only in its own part", 
       ],
     },
   );
+});
+
+const declarations = `xmlns:w="${W_NAMESPACE}" xmlns:mc="${MC_NAMESPACE}" xmlns:x="${DESTINATION_NAMESPACE}"`;
+const required =
+  '<w:p mc:MustUnderstand="x"><w:r><w:t>original</w:t></w:r></w:p>';
+const hostSource = async () => {
+  const zip = await ZipArchive.read(
+    await buildRawPackage({
+      styles: `<w:styles ${declarations}></w:styles>`,
+      body: `<w:p/><w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr>`,
+      parts: [
+        {
+          path: "word/header1.xml",
+          relationshipId: "rIdHeader",
+          relationshipType: "header",
+          body: `<w:hdr ${declarations}>${required}</w:hdr>`,
+        },
+        {
+          path: "word/comments.xml",
+          relationshipId: "rIdComments",
+          relationshipType: "comments",
+          body: `<w:comments ${declarations}><w:comment w:id="1" w:author="A">${required}</w:comment></w:comments>`,
+        },
+        {
+          path: "word/numbering.xml",
+          relationshipId: "rIdNumbering",
+          relationshipType: "numbering",
+          body: `<w:numbering ${declarations}></w:numbering>`,
+        },
+      ],
+    }),
+  );
+  zip.set(
+    "word/document.xml",
+    `<w:document ${declarations} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${required}<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr></w:body></w:document>`,
+  );
+  return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
+};
+
+for (const part of [
+  "document",
+  "styles",
+  "numbering",
+  "header1",
+  "comments",
+] as const)
+  for (const claims of ["absent", "unrelated"] as const)
+    test(`host-built ${part} attributes survive ${claims} claims`, async () => {
+      const doc = await hostSource();
+      const pkg = doc.package;
+      expect(pkg.foreignNamespaces).toBeUndefined();
+      if (claims === "unrelated")
+        pkg.foreignNamespaces = {
+          prefixes: new Map([
+            ["x2", { uri: "urn:other", compatibility: "required" }],
+          ]),
+        };
+      const preservedAttributes = [
+        {
+          name: "flag",
+          namespace: "urn:pasted",
+          value: "1",
+          foreignNamespace: {
+            preferredPrefix: "x",
+            compatibility: "required" as const,
+          },
+        },
+      ];
+      const paragraph: Paragraph = {
+        type: "paragraph",
+        content: [],
+        preservedAttributes,
+      };
+      switch (part) {
+        case "document":
+          pkg.document.content.push(paragraph);
+          break;
+        case "styles":
+          pkg.styles = {
+            styles: [
+              {
+                styleId: "Added",
+                type: "paragraph",
+                pPr: {
+                  spaceAfter: 120,
+                  spacingPreservedAttributes: preservedAttributes,
+                },
+              },
+            ],
+          };
+          break;
+        case "numbering":
+          pkg.numbering = {
+            abstractNums: [
+              { abstractNumId: 5, levels: [], preservedAttributes },
+            ],
+            nums: [{ numId: 7, abstractNumId: 5 }],
+          };
+          break;
+        case "header1":
+          pkg.headers?.get("rIdHeader")?.content.push(paragraph);
+          break;
+        case "comments":
+          pkg.document.comments?.at(0)?.content.push(paragraph);
+          break;
+      }
+      const bytes = await repackDocx(doc, { bodyAuthority: "model" });
+      const xml = await (
+        await ZipArchive.read(bytes)
+      )
+        .entry(`word/${part}.xml`)
+        ?.text();
+      expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
+      expect(xml).toContain(
+        claims === "absent" ? 'x2:flag="1"' : 'x3:flag="1"',
+      );
+      if (part !== "styles" && part !== "numbering")
+        expect(xml).toContain('mc:MustUnderstand="x"');
+      const reopened = await parseDocx(bytes, { preloadFonts: false });
+      expect(
+        foreignAttributesOf(reopened.package).map((a) => a.namespace),
+      ).toContain("urn:pasted");
+      expect(preservedAttributes[0].foreignNamespace.preferredPrefix).toBe("x");
+    });
+
+test("a claim used only in the body leaves unrelated story and definition models alone", async () => {
+  const { package: pkg } = await hostSource();
+  const bindings = new Map([["x", DESTINATION_NAMESPACE]]);
+  const claimed = {
+    prefixes: new Map([
+      ["x", { uri: "urn:pasted", compatibility: "required" as const }],
+    ]),
+  };
+  for (const model of [
+    pkg.headers?.get("rIdHeader"),
+    pkg.styles,
+    pkg.numbering,
+    [{ id: 1, content: [] }],
+  ]) {
+    expect(model).toBeDefined();
+    expect(spelledForKeptRoot({ model, claimed, bindings })).toBe(model);
+  }
+});
+
+test("a captured body binding reserves its prefix without a supplied source XML", async () => {
+  const doc = await read(
+    documentXml({ namespace: DESTINATION_NAMESPACE, paragraphs: required })
+      .replace(` xmlns:x="${DESTINATION_NAMESPACE}"`, "")
+      .replace("<w:body>", `<w:body xmlns:x="${DESTINATION_NAMESPACE}">`),
+  );
+  doc.package.document.content.push({
+    type: "paragraph",
+    content: [],
+    preservedAttributes: [
+      {
+        name: "flag",
+        namespace: "urn:pasted",
+        value: "1",
+        foreignNamespace: { preferredPrefix: "x", compatibility: "required" },
+      },
+    ],
+  });
+  const xml = serializeDocument(doc, undefined, { bodyAuthority: "canonical" });
+  expect(xml).toContain('xmlns:x2="urn:pasted"');
+  expect(xml).toContain('x2:flag="1"');
+});
+
+test("a note stays byte identical when its package claim conflicts with the root", async () => {
+  const note = `<w:footnotes ${declarations} xmlns:w14="${W14_NAMESPACE}"><w:footnote w:id="1"><w:p   xmlns:q="urn:pasted" q:flag="1" w14:paraId="20000001"><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t>note</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+  const path = "word/footnotes.xml";
+  const bytes = await buildRawPackage({
+    styles: WORD_STYLES,
+    body: '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p>',
+    parts: [
+      {
+        path,
+        body: note,
+        relationshipId: "rIdNotes",
+        relationshipType: "footnotes",
+      },
+    ],
+  });
+  const doc = await parseDocx(Uint8Array.from(bytes).buffer, {
+    preloadFonts: false,
+  });
+  doc.package.foreignNamespaces = {
+    prefixes: new Map([
+      ["x", { uri: "urn:pasted", compatibility: "required" }],
+    ]),
+  };
+  for (const attribute of foreignAttributesOf(doc.package.footnotes))
+    attribute.foreignNamespace.preferredPrefix = "x";
+  const saved = await ZipArchive.read(
+    await repackDocx(doc, { bodyAuthority: "canonical" }),
+  );
+  expect(await saved.entry(path)?.text()).toBe(note);
 });
