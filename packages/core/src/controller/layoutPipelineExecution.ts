@@ -122,7 +122,10 @@ import {
 } from "../paged-layout/bodyPageGeometry";
 import { resolveDocumentLayoutSettings } from "../paged-layout/documentLayoutSettings";
 import { tryBuildIncrementalMeasures } from "../paged-layout/incrementalMeasure";
-import type { DirtyRange } from "../paged-layout/incrementalMeasure";
+import type {
+  DirtyRange,
+  IncrementalMeasureInput,
+} from "../paged-layout/incrementalMeasure";
 import type { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
 import {
   getPageNumbering,
@@ -161,6 +164,8 @@ import type {
 } from "./layoutSession";
 import {
   canShiftPlacement,
+  localParagraphEdit,
+  measureLocalParagraph,
   paginationKey,
   reuseParagraphPages,
 } from "./paragraphPagination";
@@ -751,6 +756,35 @@ function runLayoutPipelineMeasured<THfPMs>(
             measureInputs: flowOpts,
           })
         : null;
+    const ordinaryFlow =
+      projection.type !== "resolved" &&
+      previewEntries.length === 0 &&
+      previewHidden.length === 0;
+    const edit =
+      options.reason === "transaction" &&
+      dirtyRange &&
+      previousArtifacts &&
+      session.lastPmDoc &&
+      ordinaryFlow
+        ? localParagraphEdit({
+            previous: previousArtifacts,
+            current: { blocks: bodyBlocks, blockWidths },
+            before: session.lastPmDoc,
+            after: state.doc,
+            dirtyRange,
+          })
+        : undefined;
+    const measureBlock: IncrementalMeasureInput["measureBlock"] = (
+      block,
+      blockWidth,
+      blockIndex,
+    ) =>
+      measureSingleBlockWithoutFloatingZones({
+        block,
+        blockWidth,
+        blockIndex,
+        fieldValues: NO_FIELD_VALUES,
+      });
     const incrementalResult =
       dirtyRange && previousArtifacts
         ? tryBuildIncrementalMeasures({
@@ -760,17 +794,13 @@ function runLayoutPipelineMeasured<THfPMs>(
             nextBlocks: bodyBlocks,
             nextBlockWidths: blockWidths,
             dirtyRange,
-            measureBlock: (block, blockWidth, blockIndex) =>
-              measureSingleBlockWithoutFloatingZones({
-                block,
-                blockWidth,
-                blockIndex,
-                fieldValues: NO_FIELD_VALUES,
-              }),
+            measureBlock,
           })
         : null;
+    // A mixed document still resolves fields even if only one block needed measurement.
     let forwardMeasures =
       incrementalResult?.measures ??
+      (edit && measureLocalParagraph(edit, measureBlock)) ??
       measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
     pendingArtifacts = {
@@ -1001,26 +1031,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
     }
     const optionsKey =
-      !endnoteAreas &&
-      projection.type !== "resolved" &&
-      previewEntries.length === 0 &&
-      previewHidden.length === 0
-        ? paginationKey(layoutOptsUsed)
-        : undefined;
+      !endnoteAreas && ordinaryFlow ? paginationKey(layoutOptsUsed) : undefined;
     const reused =
-      optionsKey !== undefined &&
-      options.reason === "transaction" &&
-      dirtyRange &&
-      previousArtifacts &&
-      session.lastPmDoc
-        ? reuseParagraphPages({
-            previous: previousArtifacts,
-            current: pendingArtifacts,
-            before: session.lastPmDoc,
-            after: state.doc,
-            dirtyRange,
-            optionsKey,
-          })
+      optionsKey !== undefined && edit
+        ? reuseParagraphPages({ edit, measures: newMeasures, optionsKey })
         : undefined;
     newLayout = reused ?? layoutWithNoteAreas(layoutOptsUsed);
     const firstPlacement = newLayout;

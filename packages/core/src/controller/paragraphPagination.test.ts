@@ -15,9 +15,27 @@ import { schema } from "../prosemirror/schema";
 import {
   canShiftPlacement,
   hasLocalText,
+  localParagraphEdit,
   paginationKey,
-  reuseParagraphPages,
+  reuseParagraphPages as replay,
 } from "./paragraphPagination";
+
+function reuseParagraphPages(
+  input: Parameters<typeof localParagraphEdit>[0] & {
+    current: ReturnType<typeof paginate>;
+    optionsKey: string;
+  },
+) {
+  const edit = localParagraphEdit(input);
+  return (
+    edit &&
+    replay({
+      edit,
+      measures: input.current.measures,
+      optionsKey: input.optionsKey,
+    })
+  );
+}
 
 const options = {
   pageSize: { w: 240, h: 120 },

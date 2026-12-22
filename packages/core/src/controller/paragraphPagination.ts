@@ -1,5 +1,6 @@
 import type { Node as PMNode } from "prosemirror-model";
 
+import { hasPageBreakBefore } from "../layout-engine/keep-together";
 import {
   measuredLineAdvance,
   measuredLineBaseline,
@@ -15,6 +16,7 @@ import type {
 import {
   type DirtyRange,
   findDirtyBlockIndexes,
+  type IncrementalMeasureInput,
 } from "../paged-layout/incrementalMeasure";
 import type { LayoutArtifacts } from "./layoutSession";
 
@@ -126,27 +128,25 @@ function sameLines(before: ParagraphMeasure, after: ParagraphMeasure) {
   );
 }
 
-type ReuseOptions = {
+type LocalEditOptions = {
   previous: LayoutArtifacts;
-  current: LayoutArtifacts;
+  current: Pick<LayoutArtifacts, "blocks" | "blockWidths">;
   before: PMNode;
   after: PMNode;
   dirtyRange: DirtyRange;
-  optionsKey: string;
 };
 
-export function reuseParagraphPages({
+export function localParagraphEdit({
   previous,
   current,
   before,
   after,
   dirtyRange,
-  optionsKey,
-}: ReuseOptions): Layout | undefined {
+}: LocalEditOptions) {
   const cached = previous.pagination;
   if (
     !cached ||
-    cached.optionsKey !== optionsKey ||
+    previous.measures.length !== current.blocks.length ||
     previous.blocks.length !== current.blocks.length
   )
     return undefined;
@@ -155,7 +155,7 @@ export function reuseParagraphPages({
   if (index === undefined || indexes.length !== 1) return undefined;
   const old = previous.blocks[index];
   const block = current.blocks[index];
-  const measured = current.measures[index];
+  const width = current.blockWidths[index];
   const prior = previous.measures[index];
   const delta = after.content.size - before.content.size;
   const { from, to } = dirtyRange;
@@ -171,8 +171,7 @@ export function reuseParagraphPages({
     to >= block.pmEnd ||
     to - delta < from ||
     prior?.kind !== "paragraph" ||
-    measured?.kind !== "paragraph" ||
-    !sameLines(prior, measured) ||
+    width === undefined ||
     !hasLocalText(old) ||
     !hasLocalText(block) ||
     JSON.stringify(old.attrs) !== JSON.stringify(block.attrs)
@@ -194,8 +193,6 @@ export function reuseParagraphPages({
     return undefined;
 
   // The committed document diff proves the other paragraphs unchanged.
-  // With identical line advances and spacing, the incoming block, line
-  // and note carry at every boundary are unchanged too.
   for (let i = 0; i < current.blocks.length; i++) {
     const a = previous.blocks[i];
     const b = current.blocks[i];
@@ -210,12 +207,81 @@ export function reuseParagraphPages({
       return undefined;
   }
 
-  const end = old.pmEnd;
+  return {
+    cached,
+    prior,
+    block,
+    index,
+    width,
+    delta,
+    start: old.pmStart,
+    end: old.pmEnd,
+    previous,
+  };
+}
+
+type LocalEdit = NonNullable<ReturnType<typeof localParagraphEdit>>;
+
+// A change in height can change wrap below the edit, even when the edited
+// lines themselves were clear. Only hard boundaries reset the wrap cursors.
+// The edit proof excludes adding or removing an anchor in either direction.
+export function measureLocalParagraph(
+  edit: LocalEdit,
+  measure: IncrementalMeasureInput["measureBlock"],
+) {
+  const { previous, index, block, width } = edit;
+  let start = index;
+  while (start > 0) {
+    const current = previous.blocks[start];
+    if (!current || current.kind === "pageBreak" || hasPageBreakBefore(current))
+      break;
+    start--;
+  }
+  for (let i = start; i < previous.blocks.length; i++) {
+    const other = previous.blocks[i];
+    if (
+      !other ||
+      (i > index && (other.kind === "pageBreak" || hasPageBreakBefore(other)))
+    )
+      break;
+    if (
+      (other.kind === "table" && other.floating) ||
+      (other.kind === "paragraph" &&
+        other.runs.some((run) => run.kind === "image"))
+    )
+      return undefined;
+  }
+  const measures = previous.measures.slice();
+  measures[index] = measure(block, width, index);
+  return measures;
+}
+
+type ReuseOptions = {
+  edit: LocalEdit;
+  measures: LayoutArtifacts["measures"];
+  optionsKey: string;
+};
+
+export function reuseParagraphPages({
+  edit,
+  measures,
+  optionsKey,
+}: ReuseOptions): Layout | undefined {
+  const { cached, prior, block, index, delta, start, end } = edit;
+  const measured = measures[index];
+  // With identical line advances and spacing, the incoming block, line
+  // and note carry at every boundary are unchanged too.
+  if (
+    cached.optionsKey !== optionsKey ||
+    measured?.kind !== "paragraph" ||
+    !sameLines(prior, measured)
+  )
+    return undefined;
   let found = false;
   const pages: Layout["pages"] = [];
   for (const page of cached.layout.pages) {
     const last = page.fragments.at(-1)?.pmEnd;
-    if (last !== undefined && last <= old.pmStart) {
+    if (last !== undefined && last <= start) {
       pages.push(page);
       continue;
     }
