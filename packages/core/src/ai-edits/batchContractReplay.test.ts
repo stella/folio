@@ -12,6 +12,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -221,10 +222,15 @@ const batchRun = async (
   return { outcomes: outcomes.map(outcomeText), reading: readingOf(reviewer) };
 };
 
+/** A short, stable digest of two readings that differ. */
+const digestOf = (batch: string, replay: string): string =>
+  createHash("sha256").update(`${batch}\n${replay}`).digest("hex").slice(0, 12);
+
 /**
- * Where a case's batches differ from its replay: for each prefix length,
- * each operation whose outcome differs, and `document` where the document
- * does.
+ * How a case's batches differ from its replay: for each prefix length, each
+ * operation whose outcome differs, with both outcomes, and the document where
+ * it differs, with a digest of both readings. A listed case that comes to
+ * differ in any other way no longer matches its entry.
  */
 const differencesOf = async ({
   mode,
@@ -245,11 +251,17 @@ const differencesOf = async ({
     const batch = await batchRun(mode, operations.slice(0, length));
     for (const [index, outcome] of batch.outcomes.entries()) {
       const single = replay.outcomes[index];
-      if (single === undefined || outcomeText(single) !== outcome)
-        differences.push(`${String(length)} op${String(index)}`);
+      const alone = single === undefined ? "missing" : outcomeText(single);
+      if (alone !== outcome)
+        differences.push(
+          `${String(length)} op${String(index)}: batch ${outcome}; replay ${alone}`,
+        );
     }
-    if (replay.readings[length - 1] !== batch.reading)
-      differences.push(`${String(length)} document`);
+    const reading = replay.readings[length - 1] ?? "missing";
+    if (reading !== batch.reading)
+      differences.push(
+        `${String(length)} document ${digestOf(batch.reading, reading)}`,
+      );
   }
   return differences;
 };
