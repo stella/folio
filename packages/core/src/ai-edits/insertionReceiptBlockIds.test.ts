@@ -7,12 +7,15 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
   type FolioDocumentOperationMode,
 } from "../document-operations";
 import { createDocx } from "../docx/rezip";
+import { schema } from "../prosemirror/schema";
 import { FolioDocxReviewer } from "./headless";
 
 const [A, B] = ["0000000A", "0000000B"] as const;
@@ -55,17 +58,35 @@ const send = async ({ mode, operations, dryRun }: Sent) => {
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
-  const put = reviewer
-    .snapshot()
-    .blocks.map(({ id }) => id)
-    .filter((id) => !before.has(id));
+  const { blocks } = reviewer.snapshot();
+  const put = blocks.map(({ id }) => id).filter((id) => !before.has(id));
   const blockIdsOf = (id: string) =>
     (
       result.applied.find((entry) => entry.id === id) ??
       panic("The operation did not apply", { id })
     ).blockIds;
-  return { put, blockIdsOf };
+  return { blocks, put, blockIdsOf };
 };
+
+test("a table after the last paragraph names the new id for its words first", async () => {
+  const { blocks, blockIdsOf } = await send({
+    mode: "direct",
+    operations: [
+      {
+        id: "table",
+        type: "insertTable",
+        blockId: B,
+        position: "after",
+        rows: [["Cell"]],
+      },
+    ],
+  });
+  const words = itemAt(blocks, 1);
+  expect(words.text).toBe("Bravo");
+  expect(words.id).not.toBe(B);
+  expect(blocks.at(-1)).toMatchObject({ id: B, text: "" });
+  expect(blockIdsOf("table")).toEqual([words.id, itemAt(blocks, 2).id]);
+});
 
 describe.each(["direct", "tracked-changes"] as const)("%s", (mode) => {
   test("a block insertion names each paragraph it put in", async () => {
@@ -135,4 +156,94 @@ test("a preview names the paragraphs the batch would put in", async () => {
   const preview = await send({ mode: "direct", dryRun: true, operations });
   const committed = await send({ mode: "direct", operations });
   expect(preview.blockIdsOf("insert")).toEqual(committed.put);
+});
+
+test("a template receipt names only paragraphs copied into the table", async () => {
+  const reviewer = await open();
+  const paragraph = (text: string) =>
+    schema.node("paragraph", null, [schema.text(text)]);
+  const template = schema.node("table", null, [
+    schema.node("tableRow", null, [
+      schema.node("tableCell", null, [
+        paragraph("First"),
+        schema.node("textBox", null, [paragraph("Package-bound")]),
+        paragraph("Last"),
+      ]),
+    ]),
+  ]);
+  const result = reviewer.applyDocumentOperationsToStory({
+    story: { type: "main" },
+    snapshot: reviewer.snapshot(),
+    undefinedReferences: "refuse",
+    tableTemplates: new Map([["table", template]]),
+    batch: {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: [
+        {
+          id: "table",
+          type: "insertTable",
+          blockId: B,
+          position: "before",
+          rows: [["First\nLast"]],
+        },
+      ],
+    },
+  });
+  expect(result.skipped).toEqual([]);
+  const inserted = reviewer
+    .snapshot()
+    .blocks.filter(({ id }) => id !== A && id !== B);
+  expect(inserted.map(({ text }) => text)).toEqual(["First", "Last"]);
+  expect(result.applied.at(0)?.blockIds).toEqual(inserted.map(({ id }) => id));
+});
+
+test("replay rejects an empty blockIds list", async () => {
+  const reviewer = await open();
+  expect(() =>
+    replayInListedOrder({
+      target: {
+        getContent: () => reviewer.getContent(),
+        snapshot: () => reviewer.snapshot(),
+        applyDocumentOperations: (batch, options) => {
+          const result = reviewer.applyDocumentOperations(batch, options);
+          for (const receipt of result.applied) receipt.blockIds = [];
+          return result;
+        },
+      },
+      operations: [
+        { id: "replace", type: "replaceBlock", blockId: A, text: "Other" },
+      ],
+      mode: "direct",
+      read: (target) => target.getContent(),
+    }),
+  ).toThrow(/blockIds/u);
+});
+
+test("replay compares paragraph ids independently of hex case", async () => {
+  const reviewer = await open();
+  let applied = false;
+  const replay = replayInListedOrder({
+    target: {
+      getContent: () => {
+        const blocks = reviewer.getContent();
+        if (!applied) return blocks;
+        const second = itemAt(blocks, 1);
+        expect(second.id).toBe(B);
+        return blocks.with(1, { ...second, id: B.toLowerCase() });
+      },
+      snapshot: () => reviewer.snapshot(),
+      applyDocumentOperations: (batch, options) => {
+        const result = reviewer.applyDocumentOperations(batch, options);
+        applied = true;
+        return result;
+      },
+    },
+    operations: [
+      { id: "edit", type: "replaceBlock", blockId: A, text: "Other" },
+    ],
+    mode: "direct",
+    read: (target) => target.getContent(),
+  });
+  expect(replay.outcomes).toEqual([{ id: "edit", status: "applied" }]);
 });

@@ -871,11 +871,12 @@ export type FolioAIEditAppliedOperation = {
   /** The paragraph identity a direct operation leaves after the batch settles. */
   paragraphIdentity?: FolioAIEditParagraphIdentity;
   /**
-   * The ids of the paragraphs this operation put in, in document order: an
-   * inserted block's paragraphs, those of a table or row it inserted, a
-   * split's second half; a preview names the ones the batch would put in.
-   * Absent when it put in none. A later operation of the batch may take
-   * them out again; the receipt still names them.
+   * Paragraph ids newly listed in the snapshot, in document order, including
+   * paragraphs nested in tables, content controls and text boxes. A split
+   * names its second half. A preview names the ids it would introduce.
+   * Inserting a table after the final paragraph lists the new id for its words
+   * first and leaves the old id on the empty closing paragraph.
+   * Absent when there are none. A later operation may remove a named paragraph.
    */
   blockIds?: readonly string[];
 };

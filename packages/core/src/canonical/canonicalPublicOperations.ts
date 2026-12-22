@@ -81,7 +81,6 @@ import {
   type RunPropsPatch,
   sharedSpaceIds,
   SPLIT_HALVES,
-  storyBodyParagraphIds,
   type TableInsertionPoint,
   type TextPosition,
   TYPED_TEXT_FORMATTING,
@@ -287,6 +286,7 @@ import {
   insertedCommentRange,
   plainInsertedParagraphIds,
 } from "./canonicalInsertedCommentRange";
+import { paragraphsPutIn } from "./canonicalInsertedParagraphs";
 import {
   planReplayParagraphIds,
   startParagraphAdmissionCursor,
@@ -8509,21 +8509,9 @@ export class CanonicalPublicOperations {
     type OperationAttempt = ReturnType<typeof prepareOperation>;
     /** The operations that resolved but were declined as they ran. */
     const declinedAsRun = new Set<string>();
-    /** The paragraphs of the batch's story in `after` that `before` lacks. */
-    const paragraphsPutIn = (
-      before: Document,
-      after: Document,
-    ): readonly string[] => {
-      const bodyOf = (read: Document) =>
-        findStoryBody(read, story) ??
-        panic("A committed public operation lost its story.");
-      const known = new Set(
-        storyBodyParagraphIds(bodyOf(before)).map((id) => idKey(id)),
-      );
-      return storyBodyParagraphIds(bodyOf(after)).filter(
-        (id) => !known.has(idKey(id)),
-      );
-    };
+    const bodyOf = (read: Document) =>
+      findStoryBody(read, story) ??
+      panic("A committed public operation lost its story.");
     const commitOperation = (
       resolvedOperation: AdmittedOperation,
       prepared: OperationAttempt,
@@ -8550,7 +8538,10 @@ export class CanonicalPublicOperations {
         document,
       );
       recordInsertedParagraphs(committedSurvivors, operation, prepared.batches);
-      const blockIds = paragraphsPutIn(document, prepared.document);
+      const blockIds = paragraphsPutIn({
+        before: bodyOf(document),
+        after: bodyOf(prepared.document),
+      });
       const { commentId, suggestionId, revisionIds, retiredCommentIds } =
         prepared;
       normalizations.push(...adjustments);
