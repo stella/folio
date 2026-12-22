@@ -335,7 +335,7 @@ const consumeReferenceCount = (
 };
 
 /** Every paragraph the model says a section ends at, in document order. */
-const sectionCarrierParagraphs = (doc: Document): Paragraph[] => {
+export const sectionCarrierParagraphs = (doc: Document): Paragraph[] => {
   const carriers: Paragraph[] = [];
   visitBlockTreeRecords(doc.package.document.content, (record) => {
     if (record.type === "paragraph" && record.sectionProperties !== undefined) {
@@ -1817,7 +1817,7 @@ type OriginalDocumentPart = {
   sectionFacts: () => DocumentSectionFacts;
 };
 
-const originalDocumentPart = (
+export const originalDocumentPart = (
   buffer: ArrayBuffer,
   xml: string | undefined,
 ): OriginalDocumentPart | undefined => {
