@@ -3,7 +3,10 @@ import fc from "fast-check";
 
 import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
 
-import { propertyConfig } from "../../../../../test/property-testing";
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Run } from "../../types/document";
 import { EMPHASIS_MARK_VALUES } from "../../types/documentEnumValues";
@@ -630,88 +633,92 @@ describe("break clear serialization", () => {
   );
 });
 
-test("the block predicate predicts actual drawing id allocation including raw replay", () => {
-  fc.assert(
-    fc.property(
-      fc.array(
-        fc.record({
-          id: fc.option(
-            fc.constantFrom("1", "4294967295", "4294967296", "shape_1"),
-            { nil: undefined },
-          ),
-          image: fc.boolean(),
-          raw: fc.boolean(),
-          nested: fc.boolean(),
-        }),
-        { minLength: 1, maxLength: 6 },
-      ),
-      (items) => {
-        const run: Run = { type: "run", content: [] };
-        for (const { id, image, raw, nested } of items) {
-          const size = { width: 100, height: 100 };
-          const identity = id === undefined ? {} : { id };
-          if (image) {
-            const picture = {
-              type: "image",
-              size,
-              wrap: { type: "inline" },
-              ...identity,
-            } as const;
-            run.content.push(
-              raw
+test(
+  "the block predicate predicts actual drawing id allocation including raw replay",
+  () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            id: fc.option(
+              fc.constantFrom("1", "4294967295", "4294967296", "shape_1"),
+              { nil: undefined },
+            ),
+            image: fc.boolean(),
+            raw: fc.boolean(),
+            nested: fc.boolean(),
+          }),
+          { minLength: 1, maxLength: 6 },
+        ),
+        (items) => {
+          const run: Run = { type: "run", content: [] };
+          for (const { id, image, raw, nested } of items) {
+            const size = { width: 100, height: 100 };
+            const identity = id === undefined ? {} : { id };
+            if (image) {
+              const picture = {
+                type: "image",
+                size,
+                wrap: { type: "inline" },
+                ...identity,
+              } as const;
+              run.content.push(
+                raw
+                  ? {
+                      type: "drawing",
+                      image: picture,
+                      rawXml: "<w:drawing/>",
+                      rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
+                    }
+                  : { type: "drawing", image: picture },
+              );
+            } else {
+              const shape = {
+                type: "shape",
+                shapeType: "textBox",
+                size,
+                ...identity,
+              } as const;
+              const drawing = nested
                 ? {
-                    type: "drawing",
-                    image: picture,
-                    rawXml: "<w:drawing/>",
-                    rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
+                    ...shape,
+                    textBody: {
+                      content: [
+                        {
+                          type: "paragraph" as const,
+                          content: [FLOAT_INLINE_IMAGE],
+                        },
+                      ],
+                    },
                   }
-                : { type: "drawing", image: picture },
-            );
-          } else {
-            const shape = {
-              type: "shape",
-              shapeType: "textBox",
-              size,
-              ...identity,
-            } as const;
-            const drawing = nested
-              ? {
-                  ...shape,
-                  textBody: {
-                    content: [
-                      {
-                        type: "paragraph" as const,
-                        content: [FLOAT_INLINE_IMAGE],
-                      },
-                    ],
-                  },
-                }
-              : shape;
-            run.content.push({
-              type: "shape",
-              shape: drawing,
-              ...(raw
-                ? {
-                    alternateContent: refingerprintShapeAlternateContent(
-                      drawing,
-                      "<mc:AlternateContent/>",
-                    ),
-                  }
-                : {}),
-            });
+                : shape;
+              run.content.push({
+                type: "shape",
+                shape: drawing,
+                ...(raw
+                  ? {
+                      alternateContent: refingerprintShapeAlternateContent(
+                        drawing,
+                        "<mc:AlternateContent/>",
+                      ),
+                    }
+                  : {}),
+              });
+            }
           }
-        }
-        resetAutoIdCounter();
-        const predicted = allocatesDrawingId({
-          type: "paragraph",
-          content: [run],
-        });
-        serializeRun(run);
-        const probe = serializeRun(FLOAT_INLINE_IMAGE);
-        expect(predicted).toBe(!probe.includes('<wp:docPr id="100000"'));
-        resetAutoIdCounter();
-      },
-    ),
-    propertyConfig({ numRuns: 100 }),
-  );
-});
+          resetAutoIdCounter();
+          const predicted = allocatesDrawingId({
+            type: "paragraph",
+            content: [run],
+          });
+          serializeRun(run);
+          const probe = serializeRun(FLOAT_INLINE_IMAGE);
+          expect(predicted).toBe(!probe.includes('<wp:docPr id="100000"'));
+          resetAutoIdCounter();
+        },
+      ),
+      propertyConfig({ numRuns: 100 }),
+    );
+  },
+  propertyTestTimeout(5000),
+);

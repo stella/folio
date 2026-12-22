@@ -492,14 +492,15 @@ describe("document block replay", () => {
               current: document.package.document,
               serializedXml: serializeDocument(document, bindings),
             });
-            expect(complete?.xml).toContain("edited");
+            if (!complete) throw new Error("Complete block replay failed");
+            expect(complete.xml).toContain("edited");
             const writer = spyOn(paragraphWriter, "serializeParagraph");
             try {
               expect(
                 serializeDocument(document, bindings, {
                   bodyAuthority: "canonical",
                 }),
-              ).toBe(complete?.xml);
+              ).toBe(complete.xml);
               expect(writer).toHaveBeenCalledTimes(namespace === WORD ? 1 : 4);
             } finally {
               writer.mockRestore();
