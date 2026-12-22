@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { Document } from "../../../model/document";
+import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   INHERIT_RUN_PROPS,
@@ -14,6 +14,7 @@ const PARAGRAPH = "70000001";
 
 const document = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [
         {

@@ -2,6 +2,7 @@
 import { panic } from "better-result";
 import fc from "fast-check";
 
+import { NO_READER_CAPTURES } from "../../packages/docx-core/src/model/content";
 import type {
   BlockContent,
   Document,
@@ -183,6 +184,7 @@ const packageDocumentFromSeed = (seed: PackageDocumentSeed): Document => {
   };
   return normalizeForOps({
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content,
         comments: [comment],

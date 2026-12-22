@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { deepStrictEqual, notDeepStrictEqual } from "node:assert/strict";
 
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import { applyDocumentOps } from "../../apply";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -31,6 +35,7 @@ const ownUndefined = (record: object, key: string) =>
   });
 const documentFixture = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [
         {

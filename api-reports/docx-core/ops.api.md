@@ -1464,6 +1464,16 @@ export const PROPERTY_REVIEW_POLICIES: Readonly<{
 }>;
 
 // @public
+export const readerCapturesIn: (document: {
+    readonly package: {
+        readonly readerCaptures?: ReaderCaptures;
+    };
+}) => ReaderCaptures;
+
+// @public
+export const readerCapturesOf: (read: ReadStories) => ReaderCaptures;
+
+// @public
 export const reconcileDocumentPartRelationships: (document: Document_2) => Document_2;
 
 // @public

@@ -1,5 +1,6 @@
 import { inlineMarkdownToRuns, plainTextRuns } from "../markdown/inline";
 import type { InlineRunFormat } from "../markdown/inline";
+import { NO_READER_CAPTURES } from "../model/content";
 import type {
   BlockContent,
   Document,
@@ -92,6 +93,7 @@ export const draftToDocument = (draft: LegalDraft): Document => {
   }
 
   const docxPackage: Document["package"] = {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content,
       finalSectionProperties: pageProperties(

@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import {
   DOCX_CONFORMANCE_CLASSES,
   headingOutlineLevel,
+  NO_READER_CAPTURES,
   paragraphSpacingExplicit,
 } from "@stll/docx-core/model";
 
@@ -550,6 +551,7 @@ export function createEmptyDocument(
   };
   const docxPackage: DocxPackage = {
     conformanceClass: DOCX_CONFORMANCE_CLASSES.TRANSITIONAL,
+    readerCaptures: NO_READER_CAPTURES,
     document: documentBody,
     relationships: new Map(),
     styles: structuredClone(styleSet?.styles ?? defaultStyleDefinitions),

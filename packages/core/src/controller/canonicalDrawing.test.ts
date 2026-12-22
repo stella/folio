@@ -4,12 +4,17 @@
  * and a reopen, and undo and redo step it.
  */
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { DOCUMENT_OP_TYPES } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { itemAt } from "../../../../test/itemAt";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import {
   type CanonicalCommit,
   type CanonicalCommittedBatch,
@@ -21,6 +26,7 @@ import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { parseDocx } from "../docx/parser";
 import { schema } from "../prosemirror/schema";
+import { CANONICAL_CONDITION } from "../types/canonicalCapabilities";
 import type { BlockContent, Document, Image } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
@@ -241,16 +247,41 @@ describe("a drawing's image in the canonical session", () => {
     expect(images(readModel(current.document))).toEqual(images(before));
   });
 
-  test("refuses a position that holds no picture", async () => {
-    const current = await session();
-    const state = stateFor(current);
-    const refused = prepareCanonicalCommands(current, state, [
-      {
-        type: "setDrawing",
-        at: pictureAt(state, 0) - 1,
-        image: imageOf(readModel(current.document), 0),
-      },
-    ]);
-    expect(refused.isErr()).toBe(true);
-  });
+  test(
+    "refuses as stale any position that holds no picture, in the document or past it",
+    async () => {
+      const current = await session();
+      const state = stateFor(current);
+      const image = imageOf(readModel(current.document), 0);
+      const size = state.doc.content.size;
+      const held = new Set([pictureAt(state, 0), pictureAt(state, 1)]);
+      await assertProperty(
+        fc.property(
+          fc.oneof(fc.integer({ min: -size, max: 2 * size }), fc.double()),
+          (at) => {
+            if (held.has(at)) return;
+            const refused = prepareCanonicalCommands(current, state, [
+              { type: "setDrawing", at, image },
+            ]);
+            expect(refused.isErr()).toBe(true);
+            if (refused.isErr())
+              expect(refused.error.ground).toEqual({
+                condition: CANONICAL_CONDITION.stale,
+              });
+          },
+        ),
+        {
+          id: "a setDrawing at a position that holds no picture is refused as stale",
+          examples: [
+            [pictureAt(state, 0) - 1],
+            [size],
+            [size + 1],
+            [-1],
+            [Number.NaN],
+          ],
+        },
+      );
+    },
+    propertyTestTimeout(10_000),
+  );
 });

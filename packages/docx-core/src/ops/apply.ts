@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { IMAGE_MEDIA_FIELDS, INSERTION_SEAM_POLICIES } from "../model/content";
+import { INSERTION_SEAM_POLICIES } from "../model/content";
 import {
   type BlockContent,
   type Document,
@@ -104,7 +104,7 @@ import {
   isolateKeptDeletionBoundaries,
   keptDeletionBoundaries,
 } from "./deletionBoundaries";
-import { withDrawingImage } from "./drawings";
+import { keepsFixedImageFields, withDrawingImage } from "./drawings";
 import {
   combineEditEffects,
   combineEdits,
@@ -1869,14 +1869,17 @@ const setDrawing = (document: Document, op: SetDrawingOp): Applied => {
       `The drawing at unit ${String(op.at.offset)} of ${op.at.blockId} has another image than expected.`,
     );
   if (
-    IMAGE_MEDIA_FIELDS.some(
-      (field) => !structurallyEqual(found.image[field], op.image[field]),
-    )
+    !keepsFixedImageFields({
+      document,
+      story: op.at.story,
+      current: found.image,
+      next: op.image,
+    })
   )
     return refuse(
       op,
       DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
-      "A drawing's image keeps its media and identity fields.",
+      "A drawing's image keeps its media and identity fields, and its markup as read.",
     );
   if (structurallyEqual(found.image, op.image)) return unchanged(document);
   const inverse: SetDrawingOp = {

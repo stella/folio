@@ -7,6 +7,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   applyBatch,
   CLIENT_BATCH_KINDS,
@@ -43,6 +44,7 @@ const paragraph = (paraId: string, text: string) => ({
 
 const document: Document = {
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: { content: [paragraph(FIRST, "ab"), paragraph(SECOND, "cd")] },
   },
 };
@@ -110,6 +112,7 @@ const ending: Paragraph = {
 /** A document may arrive with a section ending in a table cell. */
 const arrived = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [
         {

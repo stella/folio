@@ -15,10 +15,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type {
-  BlockContent,
-  Document,
-  Paragraph,
+import {
+  type BlockContent,
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
 } from "../../../model/document";
 import { applyDocumentOps } from "../../apply";
 import { equalForStaleness } from "../../equality";
@@ -95,6 +96,7 @@ const baseOf = (picked: Scenario): Document => {
   const neighbour = paragraph(NEIGHBOUR, "Neighbour");
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           paragraph("10000001", "Opening"),

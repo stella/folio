@@ -1,4 +1,4 @@
-import { isNoteReferenceId } from "../model/content";
+import { isNoteReferenceId, NO_READER_CAPTURES } from "../model/content";
 import {
   type BlockContent,
   type BlockCustomXml,
@@ -832,7 +832,10 @@ const hasMoveResourceIds = ({
 type MoveBookmarkPairs = NonNullable<TableGeometryNestedMove["bookmarks"]>;
 
 const bookmarksIn = (block: BlockContent) =>
-  packageBookmarkCensus({ document: { content: [block] } });
+  packageBookmarkCensus({
+    readerCaptures: NO_READER_CAPTURES,
+    document: { content: [block] },
+  });
 
 const completeBookmarks = ({ ids, pairs }: PackageBookmarkCensus): boolean =>
   ids.size === pairs.length &&

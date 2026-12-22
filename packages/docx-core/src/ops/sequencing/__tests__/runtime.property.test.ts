@@ -6,7 +6,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import {
   documentArbitrary,
   independentCopy,
@@ -698,6 +702,7 @@ describe("reference sequencing convergence", () => {
 test("rejection preserves refused text and removes optimistic state", () => {
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           {
@@ -744,6 +749,7 @@ test("rejection preserves refused text and removes optimistic state", () => {
 test("an insertion inside a tracked deletion is refused without altering the journal", () => {
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           {
@@ -801,6 +807,7 @@ test("an insertion inside a tracked deletion is refused without altering the jou
 test("acknowledgment before broadcast preserves the optimistic projection and drops pending", () => {
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           {

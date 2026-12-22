@@ -7,7 +7,11 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { itemAt } from "../../../../../../test/itemAt";
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import { formatParaId } from "../../ids";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -31,6 +35,7 @@ const paragraph = (paraId: string, text: string): Paragraph => ({
 
 const document = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [paragraph("70000001", "first"), paragraph("70000002", "next")],
     },

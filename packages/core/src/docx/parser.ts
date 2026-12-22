@@ -29,7 +29,7 @@ import {
   PARSE_WARNING_CODES,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
-import { orphanRootCommentIds } from "@stll/docx-core/ops";
+import { orphanRootCommentIds, readerCapturesOf } from "@stll/docx-core/ops";
 import {
   MalformedXmlReferenceError,
   malformedXmlReferenceError,
@@ -1093,6 +1093,13 @@ export async function parseDocxWithPreviewBudget(
 
     const pkg: DocxPackage = {
       conformanceClass: detectDocxConformanceClass(raw.documentXml),
+      readerCaptures: readerCapturesOf({
+        document: documentBody,
+        headers,
+        footers,
+        footnotes,
+        endnotes,
+      }),
       document: documentBody,
       settings,
       ...(styleDefinitions !== undefined ? { styles: styleDefinitions } : {}),

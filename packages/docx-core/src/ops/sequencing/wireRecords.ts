@@ -7,55 +7,78 @@ import { DRAWING_RAW_XML_MODES } from "../../model/content";
  * shape: each content node's kind is one the model defines for its slot,
  * each record carries only the fields its model type declares, paragraph ids
  * are well formed, scalar formatting values have their model types, and
- * nested content is checked recursively. A drawing's image carries the
- * fields serialization needs (its size and wrap), with their types. A field
- * whose value is itself a deep property record (borders, shading, a
- * drawing's position or effects, style and section properties) is bounded by
- * the JSON checks alone. Each table below is
- * exhaustive over its model type, so a field added to the model without a
- * decision here stops this module compiling.
+ * nested content is checked recursively. A drawing's image is checked whole:
+ * its table is a {@link ModelFields}, whose every field takes a {@link Check}
+ * proving that field's model type, so each nested record down to its leaves
+ * is validated and an unchecked {@link boundedJson} does not compile there.
+ * Elsewhere a field whose value is itself a deep property record (borders,
+ * shading, style and section properties) is bounded by the JSON checks
+ * alone. Each table below is exhaustive over its model type, so a field added
+ * to the model without a decision here stops this module compiling.
  */
-import type {
-  AbstractNumbering,
-  BlockContent,
-  Comment,
-  DocumentSettings,
-  DrawingContent,
-  DrawingRawXmlMode,
-  Endnote,
-  Footnote,
-  HeaderFooter,
-  Image,
-  ImageSize,
-  ImageWrap,
-  LiftedGroupTextBox,
-  NumberingDefinitions,
-  NumberingInstance,
-  Paragraph,
-  ParagraphContent,
-  ParagraphFormatting,
-  ParagraphMarkChange,
-  ParagraphMarkDeletion,
-  ParagraphMarkPropertyChange,
-  ParagraphMarkRecord,
-  ParagraphPropertyChange,
-  RecordField,
-  Relationship,
-  RunContent,
-  SectionProperties,
-  StyleDefinitions,
-  Table,
-  TableCell,
-  TableCellFormatting,
-  TableContentCarrier,
-  TableCustomXmlWrapper,
-  TableFormatting,
-  TableRow,
-  TableRowFormatting,
-  TextFormatting,
-  TrackedChangeInfo,
+import {
+  type AbstractNumbering,
+  type BlockContent,
+  type ColorValue,
+  type Comment,
+  type DocumentSettings,
+  type DrawingAnchor,
+  type DrawingContent,
+  type DrawingRawXmlMode,
+  type EffectExtentSlots,
+  type Endnote,
+  type Footnote,
+  type HeaderFooter,
+  type Image,
+  type ImageCrop,
+  type ImageDocPrLink,
+  type ImageFrameLocks,
+  type ImagePadding,
+  type ImagePosition,
+  type ImageSize,
+  type ImageTransform,
+  type ImageWrap,
+  type ImageWrapPolygon,
+  type LiftedGroupTextBox,
+  type NonVisualDrawingNames,
+  type NumberingDefinitions,
+  type NumberingInstance,
+  type Paragraph,
+  type ParagraphContent,
+  type ParagraphFormatting,
+  type ParagraphMarkChange,
+  type ParagraphMarkDeletion,
+  type ParagraphMarkPropertyChange,
+  type ParagraphMarkRecord,
+  type ParagraphPropertyChange,
+  PRESET_LINE_DASH_VALS,
+  type PresetLineDashValue,
+  type PreviewDescriptor,
+  type RecordField,
+  type Relationship,
+  type RelationshipId,
+  type RunContent,
+  type SectionProperties,
+  type ShapeOutline,
+  type StyleDefinitions,
+  type Table,
+  type TableCell,
+  type TableCellFormatting,
+  type TableContentCarrier,
+  type TableCustomXmlWrapper,
+  type TableFormatting,
+  type TableRow,
+  type TableRowFormatting,
+  type TextFormatting,
+  THEME_COLORS,
+  type ThemeColorValue,
+  type TrackedChangeInfo,
+  type WrapDistances,
+  type WrapDistanceSlots,
+  type WrapPolygonPoint,
 } from "../../model/document";
 import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
+import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isKeptCut } from "../keptCut";
 import type {
@@ -68,46 +91,102 @@ import type {
 export type Validator = (value: unknown) => boolean;
 export type Fields = Readonly<Record<string, Validator>>;
 
+/**
+ * A validator that proves its value has the model type `Value`, and no other.
+ *
+ * A plain {@link Validator} proves nothing, so it is not a `Check`: a table
+ * typed with {@link ModelFields} takes no {@link boundedJson} for a structured
+ * field. `proves` is never set; its parameter makes a check invariant in
+ * `Value`, so a table takes neither a check proving less than a field's type,
+ * which would let through what serialization cannot write, nor one proving
+ * more, which would refuse what the reader produces.
+ */
+export type Check<Value> = ((value: unknown) => value is Value) & {
+  readonly proves?: (value: Value) => void;
+};
+/**
+ * Any check, whatever it proves. The predicate keeps a plain
+ * {@link Validator} out, so a table holding one takes the untyped overloads.
+ */
+type AnyCheck = ((value: unknown) => value is unknown) & {
+  readonly proves?: (value: never) => void;
+};
+/** What a check proves. */
+type Proven<Checked> = Checked extends Check<infer Value> ? Value : never;
+/** The record a table of checks proves: a field whose check admits `undefined` is optional. */
+type ProvenRecord<Checks> = {
+  [
+    Key in keyof Checks as undefined extends Proven<Checks[Key]> ? never : Key
+  ]: Proven<Checks[Key]>;
+} & {
+  [
+    Key in keyof Checks as undefined extends Proven<Checks[Key]> ? Key : never
+  ]?: Exclude<Proven<Checks[Key]>, undefined>;
+};
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-export const string: Validator = (value) => typeof value === "string";
-export const nonemptyString: Validator = (value) =>
+export const string: Check<string> = (value): value is string =>
+  typeof value === "string";
+export const nonemptyString: Check<string> = (value): value is string =>
   typeof value === "string" && value.length > 0;
-export const boolean: Validator = (value) => typeof value === "boolean";
-export const number: Validator = (value) =>
+export const boolean: Check<boolean> = (value): value is boolean =>
+  typeof value === "boolean";
+export const number: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isFinite(value);
-export const natural: Validator = (value) =>
+export const natural: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-export const integer: Validator = (value) =>
+export const integer: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
 export const blockId: Validator = (value) =>
   typeof value === "string" && /^[0-9A-F]{8}$/u.test(value);
-export const absent: Validator = (value) => value === undefined;
+export const absent: Check<undefined> = (value): value is undefined =>
+  value === undefined;
 /** Any value: the decoder already bounds it as plain JSON data. */
 export const boundedJson: Validator = () => true;
 export const present: Validator = (value) => value !== undefined;
-export const optional =
-  (check: Validator): Validator =>
-  (value) =>
-    value === undefined || check(value);
+export function optional<Value>(check: Check<Value>): Check<Value | undefined>;
+export function optional(check: Validator): Validator;
+export function optional(check: Validator): Validator {
+  return (value) => value === undefined || check(value);
+}
 export const nullable =
   (check: Validator): Validator =>
   (value) =>
     value === null || check(value);
 export const literal =
-  (...values: readonly unknown[]): Validator =>
-  (value) =>
+  <const Values extends readonly unknown[]>(
+    ...values: Values
+  ): Check<Values[number]> =>
+  (value): value is Values[number] =>
     values.includes(value);
-export const array =
-  (check: Validator): Validator =>
-  (value) =>
+export function array<Value>(check: Check<Value>): Check<Value[]>;
+export function array(check: Validator): Validator;
+export function array(check: Validator): Validator {
+  return (value) => Array.isArray(value) && value.every(check);
+}
+/** {@link array} for a model field typed as a readonly array. */
+export const readonlyArray =
+  <Value>(check: Check<Value>): Check<readonly Value[]> =>
+  (value): value is readonly Value[] =>
     Array.isArray(value) && value.every(check);
-export const object =
-  (fields: Fields): Validator =>
-  (value) =>
+/** A value any one of `checks` admits. */
+export const oneOf =
+  <const Checks extends readonly AnyCheck[]>(
+    ...checks: Checks
+  ): Check<Proven<Checks[number]>> =>
+  (value): value is Proven<Checks[number]> =>
+    checks.some((check) => check(value));
+export function object<const Checks extends Readonly<Record<string, AnyCheck>>>(
+  fields: Checks,
+): Check<ProvenRecord<Checks>>;
+export function object(fields: Fields): Validator;
+export function object(fields: Fields): Validator {
+  return (value) =>
     isRecord(value) &&
     Object.keys(value).every((key) => Object.hasOwn(fields, key)) &&
     Object.entries(fields).every(([key, check]) => check(value[key]));
+}
 /** Every field optional; a patch also admits null, which removes the key. */
 export const properties = (fields: Fields, patch = false): Validator =>
   object(
@@ -123,6 +202,20 @@ export const properties = (fields: Fields, patch = false): Validator =>
 type AllFields<Value> = Value extends unknown ? RecordField<Value> : never;
 /** One validator per declared field: none may be left out. */
 type RecordFields<Value> = { readonly [Key in AllFields<Value>]-?: Validator };
+/** The fields of `Value` a record must state. */
+type RequiredField<Value> = {
+  [Key in RecordField<Value>]-?: object extends Pick<Value, Key> ? never : Key;
+}[RecordField<Value>];
+/**
+ * One check per declared field, each proving that field's model type: a
+ * stated field's check refuses `undefined`, and no field takes a check that
+ * proves less than its type, so every nested record is checked to its leaves.
+ */
+type ModelFields<Value> = {
+  readonly [Key in RecordField<Value>]-?: Key extends RequiredField<Value>
+    ? Check<Value[Key]>
+    : Check<Value[Key] | undefined>;
+};
 /** The members of a union whose discriminant admits `Kind`. */
 type KindMember<
   Union extends { type: string },
@@ -366,15 +459,37 @@ const liftedTextBox = object({
 
 const liftedTextBoxes = nonEmptyArray(liftedTextBox);
 
-/**
- * A drawing's fields by its raw XML mode, each exhaustive over the model's
- * branch for that mode: a field only one branch declares, such as the text
- * boxes a preview lifted, decodes only beside that branch's mode.
- */
+// A drawing's image, checked whole. Each table is a `ModelFields` of its model
+// record, so the image's check proves `Image` down to every leaf.
+
+const relationshipId: Check<RelationshipId> = (
+  value,
+): value is RelationshipId =>
+  typeof value === "string" && isRelationshipId(value);
+
 const imageSize = object({
   width: number,
   height: number,
-} satisfies RecordFields<ImageSize>);
+} satisfies ModelFields<ImageSize>);
+
+const point = object({
+  x: number,
+  y: number,
+} satisfies ModelFields<WrapPolygonPoint>);
+
+const wrapDistances = object({
+  distT: optional(number),
+  distB: optional(number),
+  distL: optional(number),
+  distR: optional(number),
+} satisfies ModelFields<WrapDistances>);
+
+const imagePadding = object({
+  top: optional(number),
+  bottom: optional(number),
+  left: optional(number),
+  right: optional(number),
+} satisfies ModelFields<ImagePadding>);
 
 const imageWrap = object({
   type: literal(
@@ -391,45 +506,222 @@ const imageWrap = object({
   distB: optional(number),
   distL: optional(number),
   distR: optional(number),
-  distanceSlots: optional(boundedJson),
-  effectExtentSlots: optional(boundedJson),
-  polygon: optional(boundedJson),
-} satisfies RecordFields<ImageWrap>);
+  distanceSlots: optional(
+    object({
+      drawing: optional(wrapDistances),
+      wrapChild: optional(wrapDistances),
+    } satisfies ModelFields<WrapDistanceSlots>),
+  ),
+  effectExtentSlots: optional(
+    object({
+      drawing: optional(imagePadding),
+      wrapChild: optional(imagePadding),
+    } satisfies ModelFields<EffectExtentSlots>),
+  ),
+  polygon: optional(
+    object({
+      edited: optional(boolean),
+      start: point,
+      lineTo: array(point),
+    } satisfies ModelFields<ImageWrapPolygon>),
+  ),
+} satisfies ModelFields<ImageWrap>);
+
+const imagePosition = object({
+  horizontal: object({
+    relativeTo: literal(
+      "character",
+      "column",
+      "insideMargin",
+      "leftMargin",
+      "margin",
+      "outsideMargin",
+      "page",
+      "rightMargin",
+    ),
+    alignment: optional(
+      literal("left", "right", "center", "inside", "outside"),
+    ),
+    posOffset: optional(number),
+  } satisfies ModelFields<ImagePosition["horizontal"]>),
+  vertical: object({
+    relativeTo: literal(
+      "insideMargin",
+      "line",
+      "margin",
+      "outsideMargin",
+      "page",
+      "paragraph",
+      "topMargin",
+      "bottomMargin",
+    ),
+    alignment: optional(
+      literal("top", "bottom", "center", "inside", "outside"),
+    ),
+    posOffset: optional(number),
+  } satisfies ModelFields<ImagePosition["vertical"]>),
+} satisfies ModelFields<ImagePosition>);
+
+const unrecognisedToken = object({
+  kind: literal("unrecognised"),
+  raw: string,
+});
+
+const colorValue = object({
+  rgb: optional(string),
+  themeColor: optional(
+    oneOf(
+      literal(...THEME_COLORS),
+      unrecognisedToken,
+    ) satisfies Check<ThemeColorValue>,
+  ),
+  themeTint: optional(string),
+  themeShade: optional(string),
+  auto: optional(boolean),
+} satisfies ModelFields<ColorValue>);
+
+const lineEnd = object({
+  type: optional(
+    literal("none", "triangle", "stealth", "diamond", "oval", "arrow"),
+  ),
+  width: optional(literal("sm", "med", "lg")),
+  length: optional(literal("sm", "med", "lg")),
+} satisfies ModelFields<NonNullable<ShapeOutline["headEnd"]>>);
+
+const shapeOutline = object({
+  rawXml: optional(string),
+  width: optional(number),
+  color: optional(colorValue),
+  dash: optional(
+    oneOf(
+      literal(...PRESET_LINE_DASH_VALS),
+      unrecognisedToken,
+    ) satisfies Check<PresetLineDashValue>,
+  ),
+  cap: optional(literal("flat", "round", "square")),
+  join: optional(literal("bevel", "miter", "round")),
+  headEnd: optional(lineEnd),
+  tailEnd: optional(lineEnd),
+} satisfies ModelFields<ShapeOutline>);
+
+const previewPoints = readonlyArray(point);
+
+const preview = object({
+  kind: literal("chart", "diagram"),
+  extent: object({ width: number, height: number }),
+  shapes: readonlyArray(
+    oneOf(
+      object({
+        type: optional(literal("rect")),
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        color: string,
+      }),
+      object({
+        type: literal("polygon"),
+        points: previewPoints,
+        color: string,
+      }),
+      object({
+        type: literal("polyline"),
+        points: previewPoints,
+        color: string,
+        strokeWidth: number,
+      }),
+    ),
+  ),
+} satisfies ModelFields<PreviewDescriptor>);
 
 /** A drawing's image: whatever states it, a drawing's content or `setDrawing`. */
-export const image: Validator = object({
+export const image = object({
   type: literal("image"),
   id: optional(string),
-  rId: optional(nonemptyString),
+  rId: optional(relationshipId),
   src: optional(string),
-  preview: optional(boundedJson),
+  preview: optional(preview),
   mimeType: optional(string),
   filename: optional(string),
   docPrName: optional(string),
   alt: optional(string),
   title: optional(string),
-  pictureNames: optional(boundedJson),
+  pictureNames: optional(
+    object({
+      name: optional(string),
+      alt: optional(string),
+      title: optional(string),
+    } satisfies ModelFields<NonVisualDrawingNames>),
+  ),
   size: imageSize,
   originalSize: optional(imageSize),
   wrap: imageWrap,
-  position: optional(boundedJson),
-  transform: optional(boundedJson),
-  padding: optional(boundedJson),
-  crop: optional(boundedJson),
-  frameLocks: optional(boundedJson),
+  position: optional(imagePosition),
+  transform: optional(
+    object({
+      rotation: optional(number),
+      flipH: optional(boolean),
+      flipV: optional(boolean),
+    } satisfies ModelFields<ImageTransform>),
+  ),
+  padding: optional(imagePadding),
+  crop: optional(
+    object({
+      left: optional(number),
+      top: optional(number),
+      right: optional(number),
+      bottom: optional(number),
+    } satisfies ModelFields<ImageCrop>),
+  ),
+  frameLocks: optional(
+    object({
+      noGrp: optional(boolean),
+      noDrilldown: optional(boolean),
+      noSelect: optional(boolean),
+      noChangeAspect: optional(boolean),
+      noMove: optional(boolean),
+      noResize: optional(boolean),
+    } satisfies ModelFields<ImageFrameLocks>),
+  ),
   opacity: optional(number),
-  anchor: optional(boundedJson),
+  anchor: optional(
+    object({
+      useSimplePosition: optional(boolean),
+      simplePosition: optional(point),
+      relativeHeight: optional(number),
+      locked: optional(boolean),
+      layoutInCell: optional(boolean),
+      allowOverlap: optional(boolean),
+      hidden: optional(boolean),
+    } satisfies ModelFields<DrawingAnchor>),
+  ),
   decorative: optional(boolean),
   hidden: optional(boolean),
   docPrExtensions: optional(array(string)),
   hlinkHref: optional(string),
   hlinkRId: optional(string),
-  hlinkClickSource: optional(boundedJson),
+  hlinkClickSource: optional(
+    object({
+      xml: string,
+      rId: optional(string),
+    } satisfies ModelFields<ImageDocPrLink>),
+  ),
   hlinkHoverXml: optional(string),
-  outline: optional(boundedJson),
-  effects: optional(boundedJson),
-} satisfies RecordFields<Image>);
+  outline: optional(shapeOutline),
+  effects: optional(
+    object({
+      brightness: optional(number),
+      contrast: optional(number),
+      saturation: optional(number),
+    } satisfies ModelFields<NonNullable<Image["effects"]>>),
+  ),
+} satisfies ModelFields<Image>) satisfies Check<Image>;
 
+/**
+ * A drawing's fields by its raw XML mode, each exhaustive over the model's
+ * branch for that mode: a field only one branch declares, such as the text
+ * boxes a preview lifted, decodes only beside that branch's mode.
+ */
 const drawingBranches: {
   readonly unclassified: RecordFields<DrawingBranch<undefined>>;
 } & {

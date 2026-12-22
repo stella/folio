@@ -55,6 +55,7 @@ import {
   packageParagraphIds,
   paragraphIdsIn,
   paragraphsThroughTextBoxes,
+  readerCapturesIn,
   type RecordedRevisionIds,
   sameStory,
   suggestedCommentIds,
@@ -2434,6 +2435,7 @@ const saveBaselineOf = (saved: Document, buffer: ArrayBuffer): Document => {
   const baseline: Document = {
     originalBuffer: buffer,
     package: {
+      readerCaptures: readerCapturesIn(saved),
       document: { ...saved.package.document, content: [] },
       ...(saved.package.headers === undefined
         ? {}

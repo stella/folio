@@ -1,3 +1,4 @@
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import { mergeRunContent } from "@stll/docx-core/ops";
 
 import {
@@ -158,7 +159,10 @@ const authoredBlock = (block: BlockContent): string => {
     return BLOCK_TREE_DESCENT.descend;
   });
   return serializeDocumentPart({
-    package: { document: { content: [authored] } },
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content: [authored] },
+    },
   }).xml;
 };
 

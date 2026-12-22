@@ -9,6 +9,7 @@ import {
   type IdLeaseKind,
   IdLeaseRefusal,
   type IdLeaseState,
+  readerCapturesIn,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
 import { readXml, type XmlElement } from "@stll/docx-core/xml";
@@ -375,6 +376,7 @@ export const leadCanonicalRoom = async ({
 }: LeadCanonicalRoomOptions): Promise<
   Result<CanonicalRoomLeader, CanonicalRoomHostError>
 > => {
+  readerCapturesIn(document);
   const taken = await Result.tryPromise({
     try: () => store.takeOver(),
     catch: (error: unknown) => error,

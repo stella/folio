@@ -7,7 +7,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type { Document } from "../../../model/document";
+import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import {
   compileEditorIntent,
   createEditorIntentIdAllocator,
@@ -103,6 +103,7 @@ type Shape = ArbitraryValue<typeof shapes>;
 const fixture = ({ prefix, suffix, mirror, bold }: Shape) => {
   const pristine = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           {
@@ -476,6 +477,7 @@ const commutingDeletions = ({
 test("ordinary unfragmented interior deletion still commutes with exact identities", () => {
   const source = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           {
@@ -555,6 +557,7 @@ test.each([
   ({ cut, from, to, marked, accept, reject }) => {
     const pristine = {
       package: {
+        readerCaptures: NO_READER_CAPTURES,
         document: {
           content: [
             {

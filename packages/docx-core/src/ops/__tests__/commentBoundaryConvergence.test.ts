@@ -10,11 +10,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { setDocumentBodyComments } from "../../model/canonical";
-import type {
-  BlockContent,
-  Document,
-  Paragraph,
-  ParagraphContent,
+import {
+  type BlockContent,
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+  type ParagraphContent,
 } from "../../model/document";
 import { storyParagraphs } from "../blocks";
 import { commentAnchorsIn, commentDocumentIssue } from "../comments";
@@ -77,6 +78,7 @@ const base = (placement: keyof typeof PLACEMENTS): Document => {
   // The section view holds the body's own blocks, as the parser builds it.
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content,
         sections: [{ properties: { pageWidth: 12240 }, content }],

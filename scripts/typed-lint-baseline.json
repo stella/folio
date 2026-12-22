@@ -2082,9 +2082,6 @@
   "packages/docx-core/src/ops/keptCut.ts": {
     "typescript(no-unsafe-assignment) 5e9fa32177e15c8e": 1
   },
-  "packages/docx-core/src/ops/numberingSections.ts": {
-    "typescript(no-unnecessary-type-arguments) 6497e4b3d7bed169": 1
-  },
   "packages/docx-core/src/ops/paragraphCopies.ts": {
     "typescript(no-unnecessary-condition) 3139ef51bff24ad6": 1,
     "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1,

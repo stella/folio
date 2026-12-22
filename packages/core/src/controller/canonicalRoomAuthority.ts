@@ -15,6 +15,7 @@ import {
   type IdLeaseRefusal,
   type IdLeaseState,
   isWellFormedIdLeaseGrant,
+  readerCapturesIn,
   type SequencedBatch,
   validateSequencedBatch,
 } from "@stll/docx-core/ops";
@@ -147,6 +148,8 @@ export const restoreCanonicalRoomAuthority = ({
   CanonicalRoomAuthority,
   CanonicalRoomAuthorityError
 > => {
+  // Before the sequencer, whose construction errors read as a lease table's.
+  readerCapturesIn(document);
   const grants: IdLeaseGrant[] = [];
   const journal: SequencedBatch[] = [];
   const renewed = new Map<string, IdBlock>();

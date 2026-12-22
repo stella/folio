@@ -2,11 +2,12 @@ import { panic } from "better-result";
 import fc from "fast-check";
 
 /** Tracked-family generators compiled by the package's typecheck contract. */
-import type {
-  BlockContent,
-  Document,
-  Paragraph,
-  TableRow,
+import {
+  type BlockContent,
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+  type TableRow,
 } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
@@ -129,6 +130,7 @@ export const fixture = async (seed: Seed): Promise<Document> => {
         ];
   const model: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       footnotes: [
         {
           type: "footnote",

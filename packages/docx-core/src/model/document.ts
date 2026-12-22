@@ -61,6 +61,7 @@ import type {
   EndnoteProperties,
   Footnote,
   HeaderFooter,
+  ReaderCaptures,
 } from "./content";
 
 export {
@@ -273,10 +274,12 @@ export {
 export {
   BIDI_CONTROLS,
   DRAWING_RAW_XML_MODES,
+  IMAGE_CAPTURED_MARKUP,
   IMAGE_MEDIA_FIELDS,
   isDeferredParagraphJoin,
   isOoxmlSymbolCharacter,
   MAX_REVISION_ID,
+  NO_READER_CAPTURES,
   normalizeRevisionId,
   PARAGRAPH_MARK_CHANGE_KINDS,
   PROPERTY_REVISION_KINDS,
@@ -338,6 +341,8 @@ export type {
   ImageDocPrLink,
   ImageFrameLocks,
   Image,
+  CapturedMarkupKind,
+  ReaderCaptures,
   ShapeType,
   ShapeGeometryAdjustment,
   ShapeFill,
@@ -575,6 +580,15 @@ export type DocxConformanceClass =
 export type DocxPackage = WritableRecord & {
   /** Conformance class detected from the main document namespace. */
   conformanceClass?: DocxConformanceClass;
+  /**
+   * The markup the reader captured in each part, filled once from the read
+   * and never by an operation. Every peer of a room reads the same base
+   * package, so every peer admits the same restored markup. Never saved. A
+   * package built without a read states an explicit empty map; one that
+   * states nothing cannot restore markup, and a room refuses it at setup
+   * (`readerCapturesIn` in `@stll/docx-core/ops`).
+   */
+  readerCaptures?: ReaderCaptures;
   /** Document body */
   document: DocumentBody;
   /** Document-wide settings (`word/settings.xml`). */

@@ -1,6 +1,6 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import type { IdLeaseState } from "@stll/docx-core/ops";
+import { type IdLeaseState, readerCapturesIn } from "@stll/docx-core/ops";
 
 import type { Document } from "../types/document";
 import type { CanonicalPresenceChannel } from "./canonicalPresence";
@@ -203,6 +203,7 @@ export const openCanonicalTabRoom = ({
   presenceRefreshMs = DEFAULT_PRESENCE_REFRESH_MS,
   onError = () => {},
 }: CanonicalTabRoomOptions): CanonicalTabRoom => {
+  readerCapturesIn(document);
   const name = `folio-canonical-room:${room}:${snapshot}`;
   const tab = crypto.randomUUID();
   const channel = environment.openChannel(name);

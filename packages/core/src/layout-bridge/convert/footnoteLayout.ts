@@ -6,6 +6,8 @@
  * separator stories a footnote area opens with.
  */
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
+
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { getExactTableRowBottomMargins } from "../../layout-engine/measure/tableCellGrid";
@@ -478,6 +480,7 @@ export function convertNoteStoryToFlowBlocks(
     markupViewSources.set(pmDoc, {
       document: {
         package: {
+          readerCaptures: NO_READER_CAPTURES,
           document: { content: [] },
           ...(kind === "footnote"
             ? { footnotes: [{ type: kind, id, content }] }

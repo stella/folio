@@ -1,5 +1,5 @@
 import { escapeXmlAttribute } from "@stll/docx-core";
-import { themeColorToken } from "@stll/docx-core/model";
+import { NO_READER_CAPTURES, themeColorToken } from "@stll/docx-core/model";
 
 import type {
   BlockContent,
@@ -388,6 +388,7 @@ export function getDocumentTableCount(doc: Document): number {
 export function createEmptyDocument(): Document {
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [],
       },
@@ -403,6 +404,7 @@ export function createSimpleDocument(
 ): Document {
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: paragraphs.map((p) => ({
           type: "paragraph" as const,

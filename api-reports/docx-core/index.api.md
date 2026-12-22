@@ -120,6 +120,7 @@ export type DocxConformanceClass = (typeof DOCX_CONFORMANCE_CLASSES)[keyof typeo
 // @public
 export type DocxPackage = WritableRecord & {
     conformanceClass?: DocxConformanceClass;
+    readerCaptures?: ReaderCaptures;
     document: DocumentBody;
     settings?: DocumentSettings;
     styles?: StyleDefinitions | undefined;

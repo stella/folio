@@ -7,7 +7,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
-import type { Document } from "../../../model/document";
+import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -27,6 +27,7 @@ const REVISION = 7;
 
 const arrived = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [
         {

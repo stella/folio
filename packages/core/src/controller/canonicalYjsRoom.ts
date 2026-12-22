@@ -7,6 +7,7 @@ import {
   ID_LEASE_KINDS,
   type IdLeaseKind,
   type IdLeaseState,
+  readerCapturesIn,
   type SequencedBatch,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
@@ -247,6 +248,7 @@ export const serveCanonicalYjsRoom = ({
   CanonicalYjsAuthority,
   CanonicalYjsRoomError
 > => {
+  readerCapturesIn(document);
   const { inbox, journal, answers, room } = roomTypes(doc);
   const seeded = room.get(SNAPSHOT_KEY);
   if (seeded !== undefined && seeded !== snapshot)

@@ -15,6 +15,7 @@
 
 import { panic } from "better-result";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import { resolvedDocumentView } from "@stll/docx-core/ops";
 
 import type { BlockContent, DocxPackage } from "../types/document";
@@ -117,7 +118,12 @@ const acceptedBlocks = (blocks: readonly BlockContent[]) => {
   const kind = noteMarkerKind(blocks);
   if (kind === undefined) {
     const view = resolvedDocumentView(
-      { package: { document: { content: [...blocks] } } },
+      {
+        package: {
+          readerCaptures: NO_READER_CAPTURES,
+          document: { content: [...blocks] },
+        },
+      },
       "accept",
     );
     return { blocks: view.document.package.document.content, view };
@@ -126,10 +132,12 @@ const acceptedBlocks = (blocks: readonly BlockContent[]) => {
   const notePackage: DocxPackage =
     kind === "footnote"
       ? {
+          readerCaptures: NO_READER_CAPTURES,
           document: { content: [] },
           footnotes: [{ type: "footnote", id: 1, content }],
         }
       : {
+          readerCaptures: NO_READER_CAPTURES,
           document: { content: [] },
           endnotes: [{ type: "endnote", id: 1, content }],
         };

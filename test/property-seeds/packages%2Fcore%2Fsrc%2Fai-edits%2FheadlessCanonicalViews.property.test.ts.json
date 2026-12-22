@@ -3,182 +3,182 @@
     {
       "seed": -671094358,
       "path": "4:1:1:1:1:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "3428d459",
+      "digest": "09232740",
       "note": "A footnote whose only reference is an inserted one inside a hyperlink: the original view no longer holds the note, which the legacy reviewer still reads.",
       "date": "2026-11-14"
     },
     {
       "seed": 1967522861,
       "path": "9:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "digest": "52b702c1",
+      "digest": "4188c10c",
       "note": "A footnote no reference reaches: both views keep it, as resolving the document does.",
       "date": "2026-11-14"
     },
     {
       "seed": -258767538,
       "path": "5:0:0:0:0:0:1:0:0:0:0:4:5:3:3:4:4:4:4:4:4:4:4:4:5:4:4:4:4:5:6:5:5:7:7:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6",
-      "digest": "ec33f5d4",
+      "digest": "b3e3b0ce",
       "note": "Text a rejected inserted mark joins into a heading whose mark carries run properties keeps its own run formatting.",
       "date": "2026-11-15"
     },
     {
       "seed": -2119579498,
       "path": "12:0:0:0:0:0:0:0:0:0:4:2:3:3:3:3:3:3:4:4:4:4:4:4:5:4:4:4:6:6:6:6:6:6:6:6:6:6:6:4:6:4:4:4:9:6:13:6:6:6:6:6:6:6:6",
-      "digest": "dcda72a8",
+      "digest": "7d939fb1",
       "note": "Rejecting the added mark of a paragraph before a content control, left holding only a bookmark, removes it and hands the bookmark on; the legacy reviewer keeps the paragraph.",
       "date": "2026-11-19"
     },
     {
       "seed": 627797610,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:1:3:2:2:2:2:2:2:2:2",
-      "digest": "411acb78",
+      "digest": "868f1ada",
       "note": "An inserted empty paragraph after a section break and before preserved altChunk keeps the kernel opaque-follower paragraph-mark outcome in both readers",
       "date": "2026-11-17"
     },
     {
       "seed": -223542520,
       "path": "15:0:0:1:0:0:0:1:0:1:0:0:0:0:0:0:0:0:0:0:3:3:3:4:3:3:3:3:3:9:7:7:8:7:7:7:7:7:7",
-      "digest": "7add575e",
+      "digest": "5bf48e02",
       "note": "Accepting a moved paragraph containing a complex field refreshes the empty survivor body defaults without borrowing its mark-only font size",
       "date": "2026-11-17"
     },
     {
       "seed": -220431785,
       "path": "6:0:0:0:0:0:0:0:0:4:3:3:3:3:4:3:3:3:3:3:3:3:3:4:3:3:3:3:3:3:6:6:6:6:6:6:6:6",
-      "digest": "1e96a7ae",
+      "digest": "8eef137f",
       "note": "Rejecting empty added paragraphs inside an interior content control retains the logical-container paragraph owner",
       "date": "2026-11-17"
     },
     {
       "seed": 1002471682,
       "path": "69:0:0:0:0:1:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:3:3:2:8:2:11:2:2:4:4:4:4:4:4:4:4:4:4",
-      "digest": "f5c2931d",
+      "digest": "1e91ca53",
       "note": "Rejecting the added mark of the only paragraph of its list, before that list's final table, is refused: no paragraph would remain to anchor the list.",
       "date": "2026-11-19"
     },
     {
       "seed": -1230500802,
       "path": "2:0:0:0:0:0:1:0:0:0:0:0:0:2:1:1:1:1:1:1:2:2:2:2:2:2:2:2:2:2:7:28:28:28:28:28:28:28:28:28",
-      "digest": "72b357e7",
+      "digest": "337634d7",
       "note": "The same refusal where the only paragraph of the list follows a content control.",
       "date": "2026-11-19"
     },
     {
       "seed": 289121159,
       "path": "5:0:0:0:0:0:0:0:0:1:0:3:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "5b0cefb9",
+      "digest": "c9594e26",
       "note": "Reviewer construction assigns distinct comment bindings to independently drawn point references. The original duplicate-reference source remains a separate native activation refusal regression.",
       "date": "2026-11-17"
     },
     {
       "seed": 1324516072,
       "path": "5:4:2:3:2:2:3:3:3:3:3:3:3:3:3:3:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
-      "digest": "3a060edc",
+      "digest": "141fdf3e",
       "note": "Untracked zero-display opaque XML remains source content when a paragraph mark resolves before a content control; logical width zero does not permit dropping its payload.",
       "date": "2026-11-17"
     },
     {
       "seed": -71922170,
       "path": "17:0:0:0:0:0:1:0:0:0:0:4:2:2:4:5:4:5:5:5:5:5:5:5:6:5:5:5:5:8:7:7:7:7:7:7:11:9:7:7:15:7:7:7:7:7:7:7:7:7:10:10:10:10:10:10:10:10",
-      "digest": "550b48ff",
+      "digest": "87a0ba83",
       "note": "Rejecting an added mark joins its words into the next added-mark paragraph, which keeps its identity before preserved altChunk.",
       "date": "2026-11-18"
     },
     {
       "seed": -1381006377,
       "path": "13:0:0:0:0:0:0:4:3:3:3:4:3:3:3:3:3:4:4:4:4:5:4:4:4:4:4:4:6:4:6:3:3:4:4:3:3:3:4:3:5:4:6:6:6:6:6:6:6:6:6",
-      "digest": "23410bda",
+      "digest": "717eac96",
       "note": "Rejecting two added marks in a content control keeps the later paragraph with its own heading style; the legacy reviewer keeps the earlier one's properties.",
       "date": "2026-11-19"
     },
     {
       "seed": -969066507,
       "path": "14:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:4:4:4:4:4:5:4:4:4:4:7:7:7:8:7:7:7:7:7:7:7:7:8:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
-      "digest": "fca200d2",
+      "digest": "415ce5cb",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 1229269063,
       "path": "2:0:0:0:0:0:0:0:3:2:2:2:3:2:2:2:3:4:4:4:4:4:5:4:4:4:4:4:4:4:4:4:5:4:4:4:4:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "2c39074c",
+      "digest": "84791307",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 837699992,
       "path": "1:0:0:0:0:1:0:0:0:0:3:2:2:3:2:2:2:2:2:4:4:4:4:5:4:4:4:4:7:7:7:8:7:7:7:7:7:7:7:8:7:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:0:3:3:3:3:3",
-      "digest": "2a7649ba",
+      "digest": "af7ad8eb",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 419345023,
       "path": "22:0:0:0:0:0:3:2:2:2:2:2:2:6:5:6:7:8:7:8:8:8:8:8:8:8:9:8:8:8:8:8:10:10:10:11",
-      "digest": "8cb1e0b9",
+      "digest": "317eaf2c",
       "note": "Accepting runs a moved-from paragraph through an empty moved-from one into the table after them, as when it stands right before the table; the legacy reviewer keeps it before the table.",
       "date": "2026-11-19"
     },
     {
       "seed": 419345023,
       "path": "22:0:0:0:0:0:3:2:2:2:2:2:2:6:5:6:7:8:7:8:8:8:8:8:8:8:9:8:8:8:8:8:10:10:10:23:11:10:10:10:13:14:13:13:14:13:14:13:13:13:13:13:9:10:10:10:9:10:9:9:9:12:11:11:11:11:11:11:11:11:11:11:11:11:9:0:7:7:7:7:7:7:7:7",
-      "digest": "ee97f1b5",
+      "digest": "b4cdb44d",
       "note": "Words a rejected added mark runs into a table cell keep their own formatting, not the receiving mark's run properties, which the legacy reviewer gives them.",
       "date": "2026-11-19"
     },
     {
       "seed": 1774066099,
       "path": "30:0:0:0:0:0:1:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:2:2:2:3:2:2:3:3:3:3:3:3:3:3:3:7:5:4:3:5:5:5:3:3:3:3:5:5:3:3:3:3:3",
-      "digest": "4138a5df",
+      "digest": "1579d48e",
       "note": "An empty paragraph whose rejected added mark ends a content control stays its last paragraph; the block before it keeps its place.",
       "date": "2026-11-19"
     },
     {
       "seed": 1642011166,
       "path": "23:2:1:1:1:2:2:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
-      "digest": "036e69ff",
+      "digest": "84ba0d58",
       "note": "An equation in a bidirectional wrapper under an inserted link, before an unpaired bookmark end, stays in the editor: the wrapper owns the link pieces.",
       "date": "2026-11-19"
     },
     {
       "seed": 573832316,
       "path": "54:0:0:0:0:0:0:0:0:0:0:1:0:4:3:3:5:5:5:5:5:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
-      "digest": "68b6387a",
+      "digest": "243ab97f",
       "note": "An equation in a bidirectional wrapper under an inserted link in a group content control stays in the editor: the wrapper owns the link pieces.",
       "date": "2026-11-19"
     },
     {
       "seed": 285993257,
       "path": "11:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:4:4:4:4:4:4:4:4:4:4:2:4:2:2:3:2:2:3:5:2:5:3:2:2:4:2:3:3:2:2:2:2:2:2",
-      "digest": "fb9ffdd0",
+      "digest": "3f7ee0bd",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1495513040,
       "path": "17:0:0:0:0:0:3:2:2:3:2:2:2:2:5:5:5:5:5:5:5:2:2:4:3:2:3:3:4:2:2:2:2:4:3:4:3:2:4:2:2:2:2:2:2",
-      "digest": "fb9ffdd0",
+      "digest": "3f7ee0bd",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1918280224,
       "path": "20:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:5:4:4:5:5:5:5:5:5:5:5:6:5:5:5:5:5:6:5:6:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7",
-      "digest": "1bef9949",
+      "digest": "60e9cd27",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1918280224,
       "path": "20:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:5:4:4:5:5:5:5:5:5:5:5:6:5:5:5:5:5:6:5:6:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7:7:7:9:13:6:9:6:6:6:13:6:8:8:8:9:8:8:10:10:8:9:8:10:10:8:9:12:9:9:8:8:8:8",
-      "digest": "ea863136",
+      "digest": "f6f6418c",
       "note": "A content control's last paragraph holding only added content, whose rejected added mark it keeps, stays emptied as its last; the legacy reviewer drops it.",
       "date": "2026-11-19"
     },
     {
       "seed": 1286887341,
       "path": "8:0:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:4:4:4:5:4:4:4:4:4:4:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
-      "digest": "901d193b",
+      "digest": "790995f5",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"commentRangeStart\",\"id\":8},{\"type\":\"commentRangeEnd\",\"id\":8}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000003\"}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"commentRangeStart\",\"id\":8},{\"type\":\"commentRangeEnd\",\"id\":8}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000003\"}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]},{\"id\":8,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"00000005\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "#4042: removing a paragraph holding a paired comment range beside a section break must not leave commentRangeStart and commentRangeEnd standing together at the block-level gap",
       "date": "2026-12-01"
@@ -186,7 +186,7 @@
     {
       "seed": -1765870045,
       "path": "40:0:0:0:0:0:0:2:1:2:2:2:2:6:6:6:6:6:7:6:6:6:6:6:6:6:6:6:6:6:7:7:7:7:8:7:7:7:7:7:7:7:7:7:8:7:7:7:9:9:9:10:9:9:9:9:10:1:7:7:7:1:1:4:4:4:4:4",
-      "digest": "432526e7",
+      "digest": "b3293bc0",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"preservedBlock\",\"xml\":\"<w:altChunk/>\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"preservedBlock\",\"xml\":\"<w:altChunk/>\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "#4048: Resolve an inserted paragraph mark before a preserved block in reviewed views.",
       "date": "2026-12-02"
@@ -194,7 +194,7 @@
     {
       "seed": -777746430,
       "path": "92:0:0:0:0:0:0:8:7:8:7:7:7:7:11:12:17:17:17:17:17:17:17:17:17:17:17:17:17:17:17:17:18:17:17:17:18:18:18:18:18:18:18:18:18",
-      "digest": "0d37319e",
+      "digest": "f782aa38",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"bookmarkEnd\",\"id\":32}]}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000001\"},{\"type\":\"preservedBlock\",\"xml\":\"<w:altChunk/>\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"bookmarkStart\",\"id\":32,\"name\":\"_Ref32\"}]}],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000003\"}],\"sections\":[{\"properties\":{\"pageWidth\":11906},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"bookmarkEnd\",\"id\":32}]}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000001\"},{\"type\":\"preservedBlock\",\"xml\":\"<w:altChunk/>\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"bookmarkStart\",\"id\":32,\"name\":\"_Ref32\"}]}],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000003\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "#4042: A bookmark start without its own paragraph end reads beside an end of the same id that a resolved paragraph hands to the block level.",
       "date": "2026-12-15"

@@ -1,3 +1,4 @@
+import { NO_READER_CAPTURES } from "../model/content";
 import type {
   Paragraph,
   ParagraphContent,
@@ -114,9 +115,11 @@ const replacementOwnership = (
       return undefined;
     if (bookmarks !== undefined) {
       const sourceCensus = packageBookmarkCensus({
+        readerCaptures: NO_READER_CAPTURES,
         document: { content: source.flatMap(({ content }) => content) },
       });
       const copyCensus = packageBookmarkCensus({
+        readerCaptures: NO_READER_CAPTURES,
         document: { content: replacement.content },
       });
       if (

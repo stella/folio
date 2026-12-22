@@ -16,6 +16,7 @@
 
 import { Result } from "better-result";
 
+import { NO_READER_CAPTURES } from "../../model/content";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { storyBody, storyParagraphs } from "../blocks";
@@ -445,6 +446,7 @@ const editedContent = (
 ): EditedContentResult => {
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           { type: "paragraph", paraId: blockId, content: [...content] },

@@ -1,4 +1,5 @@
 import { escapeXmlText } from "@stll/docx-core";
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
 import type {
   Document,
@@ -485,6 +486,7 @@ export const canonicalInlineShapeDocument = ({
     );
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [
           paragraph("12345678", [

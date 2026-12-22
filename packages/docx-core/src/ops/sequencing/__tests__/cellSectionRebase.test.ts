@@ -7,7 +7,11 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import { hasSectionInTableCell } from "../../cellSections";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -35,6 +39,7 @@ const ending: Paragraph = {
 
 const arrived = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [
         {

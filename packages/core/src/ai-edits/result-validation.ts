@@ -27,6 +27,7 @@ import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import type { ValidateDocumentModelIssue } from "@stll/docx-core";
 import { validateDocumentModel } from "@stll/docx-core";
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
 import { sectionPropertiesOf } from "../prosemirror/sectionCarrier";
@@ -176,6 +177,7 @@ const windowErrors = ({
   }
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content,
         comments: [

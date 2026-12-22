@@ -7,6 +7,7 @@ import type {
 } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   paragraphStatesItsFormatting,
   transferParagraphPropertySnapshot,
@@ -1064,12 +1065,18 @@ export const cloneCommentsWithParagraphPropertySources = (
   comments: ReadonlyDocument["package"]["document"]["comments"],
 ): Comment[] => {
   const source = readModel({
-    package: { document: { content: [], ...(comments && { comments }) } },
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content: [], ...(comments && { comments }) },
+    },
   }).package.document.comments;
   if (!source) return [];
   const cloned = structuredClone(source);
   const holder = (list: Comment[]): Document => ({
-    package: { document: { content: [], comments: list } },
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content: [], comments: list },
+    },
   });
   const sources = paragraphsIn(holder(source));
   const targets = paragraphsIn(holder(cloned));

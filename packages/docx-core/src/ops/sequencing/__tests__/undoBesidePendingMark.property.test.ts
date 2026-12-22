@@ -14,10 +14,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type {
-  BlockContent,
-  Document,
-  Paragraph,
+import {
+  type BlockContent,
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
 } from "../../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../../apply";
 import {
@@ -72,10 +73,16 @@ const documentOf = (place: Place, blocks: BlockContent[]): Document => {
   const opening = paragraph("10000001", "Opening");
   switch (place) {
     case "body":
-      return { package: { document: { content: [opening, ...blocks] } } };
+      return {
+        package: {
+          readerCaptures: NO_READER_CAPTURES,
+          document: { content: [opening, ...blocks] },
+        },
+      };
     case "control":
       return {
         package: {
+          readerCaptures: NO_READER_CAPTURES,
           document: {
             content: [
               opening,
@@ -91,6 +98,7 @@ const documentOf = (place: Place, blocks: BlockContent[]): Document => {
     case "cell":
       return {
         package: {
+          readerCaptures: NO_READER_CAPTURES,
           document: {
             content: [
               {
@@ -110,6 +118,7 @@ const documentOf = (place: Place, blocks: BlockContent[]): Document => {
     case "footnote":
       return {
         package: {
+          readerCaptures: NO_READER_CAPTURES,
           document: {
             content: [
               {
