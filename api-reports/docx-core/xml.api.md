@@ -92,6 +92,7 @@ export type XmlNamespaceScope = {
     bindings: ReadonlyMap<string, string>;
     parent?: XmlNamespaceScope;
     captureAllowance?: CaptureAllowance;
+    ignorableUris?: ReadonlySet<string>;
 };
 
 // @public

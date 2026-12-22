@@ -127,6 +127,7 @@ export const EXTENSION_NS: {
   wne: "http://schemas.microsoft.com/office/word/2006/wordml",
 };
 
+/** A prefix {@link EXTENSION_NS} binds. */
 export type ExtensionPrefix = keyof typeof EXTENSION_NS;
 
 /** Packaging prefixes; they never appear inside a WordprocessingML part. */

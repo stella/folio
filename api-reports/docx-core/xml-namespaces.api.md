@@ -7,8 +7,40 @@
 // @public
 export const attachXmlNamespaceContext: (element: XmlElement, inheritedNamespaceScope?: XmlNamespaceScope) => XmlNamespaceScope;
 
+// @public
+export const CANONICAL_NAMESPACE_PREFIX: ReadonlyMap<string, string>;
+
 // @public (undocumented)
 export const EMPTY_NAMESPACE_SCOPE: XmlNamespaceScope;
+
+// @public
+export const EXTENSION_NS: {
+    readonly cx: "http://schemas.microsoft.com/office/drawing/2014/chartex";
+    readonly cx1: "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex";
+    readonly cx2: "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex";
+    readonly cx3: "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex";
+    readonly cx4: "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex";
+    readonly cx5: "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex";
+    readonly cx6: "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex";
+    readonly cx7: "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex";
+    readonly cx8: "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex";
+    readonly aink: "http://schemas.microsoft.com/office/drawing/2016/ink";
+    readonly am3d: "http://schemas.microsoft.com/office/drawing/2017/model3d";
+    readonly oel: "http://schemas.microsoft.com/office/2019/extlst";
+    readonly w10: "urn:schemas-microsoft-com:office:word";
+    readonly w16: "http://schemas.microsoft.com/office/word/2018/wordml";
+    readonly w16cex: "http://schemas.microsoft.com/office/word/2018/wordml/cex";
+    readonly w16cid: "http://schemas.microsoft.com/office/word/2016/wordml/cid";
+    readonly w16du: "http://schemas.microsoft.com/office/word/2023/wordml/word16du";
+    readonly w16sdtdh: "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash";
+    readonly w16se: "http://schemas.microsoft.com/office/word/2015/wordml/symex";
+    readonly folio: "urn:stella:folio:review-history:1";
+    readonly wpi: "http://schemas.microsoft.com/office/word/2010/wordprocessingInk";
+    readonly wne: "http://schemas.microsoft.com/office/word/2006/wordml";
+};
+
+// @public
+export type ExtensionPrefix = keyof typeof EXTENSION_NS;
 
 // @public
 export const OOXML_NAMESPACE_SCOPE: XmlNamespaceScope;
@@ -37,11 +69,17 @@ export const OOXML_NS: {
 // @public (undocumented)
 export type OoxmlPrefix = keyof typeof OOXML_NS;
 
+// @public
+export type PackagingPrefix = "ct" | "pr";
+
 // @public (undocumented)
 export const resolveNamespaceUri: (scope: XmlNamespaceScope | undefined, prefix: string) => string | undefined;
 
 // @public (undocumented)
 export const XML_NAMESPACE_URI = "http://www.w3.org/XML/1998/namespace";
+
+// @public
+export const XMLNS_NAMESPACE_URI = "http://www.w3.org/2000/xmlns/";
 
 // (No @packageDocumentation comment for this package)
 

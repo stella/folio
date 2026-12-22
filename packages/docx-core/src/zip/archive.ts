@@ -122,6 +122,7 @@ export const ZIP_ENTRY_ORIGINS: Readonly<{
   WRITTEN: "written";
 }> = Object.freeze({ READ: "read", WRITTEN: "written" });
 
+/** One of {@link ZIP_ENTRY_ORIGINS}. */
 export type ZipEntryOrigin =
   (typeof ZIP_ENTRY_ORIGINS)[keyof typeof ZIP_ENTRY_ORIGINS];
 
