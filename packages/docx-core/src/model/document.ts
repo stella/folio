@@ -146,7 +146,6 @@ export {
   type ForeignNamespaceBinding,
   type ForeignNamespacePrefixes,
   type ForeignNamespaces,
-  type RootNamespaceBindings,
 } from "./foreignNamespaces";
 
 // The ordered verbatim sink every dispatched container carries.

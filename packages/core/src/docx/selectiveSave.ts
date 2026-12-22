@@ -149,13 +149,25 @@ async function patchNoteParts({
 
   const patchPart = async (
     elementName: "footnote" | "endnote",
-    serialize: () => string,
   ): Promise<boolean> => {
     const file = findPart(`word/${elementName}s.xml`);
     if (!file) {
       return true;
     }
     const originalXml = await file.text();
+    const serialize = () => {
+      const bindings = readRootNamespaceBindings(originalXml);
+      const claimed = doc.package.foreignNamespaces;
+      return elementName === "footnote"
+        ? serializeFootnotes(
+            spelledForKeptRoot({ model: footnotes ?? [], bindings, claimed }),
+            bindings,
+          )
+        : serializeEndnotes(
+            spelledForKeptRoot({ model: endnotes ?? [], bindings, claimed }),
+            bindings,
+          );
+    };
     const originalIds = collectParaIds(originalXml);
     switch (splice) {
       case "paragraphs": {
@@ -215,18 +227,8 @@ async function patchNoteParts({
     }
   };
 
-  if (
-    footnotes !== undefined &&
-    !(await patchPart("footnote", () => serializeFootnotes(footnotes)))
-  ) {
-    return null;
-  }
-  if (
-    endnotes !== undefined &&
-    !(await patchPart("endnote", () => serializeEndnotes(endnotes)))
-  ) {
-    return null;
-  }
+  if (footnotes !== undefined && !(await patchPart("footnote"))) return null;
+  if (endnotes !== undefined && !(await patchPart("endnote"))) return null;
 
   return remainingIds;
 }
@@ -401,7 +403,11 @@ async function patchNumberingPart(
       doc.package,
     ),
   );
-  const spelled = spelledForKeptRoot(originalXml, numbering);
+  const spelled = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(originalXml),
+    model: numbering,
+    claimed: doc.package.foreignNamespaces,
+  });
   const currentXml = serializeNumberingXml(spelled);
   if (currentXml === baselineXml) {
     return true;
@@ -841,6 +847,7 @@ async function writeChangedParts({
     const commentsUnchanged = keepsSourceCommentsPart(doc, sourceCommentsXml);
     if (!commentsUnchanged) {
       const commentsXml = serializeComments(commentPlan, {
+        claimed: doc.package.foreignNamespaces,
         ...(sourceCommentsXml === undefined
           ? {}
           : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),

@@ -20,6 +20,7 @@ export const readForeignNamespaces = (
   pkg: DocxPackage | undefined,
   partXml: ReadonlyMap<string, string>,
 ): ForeignNamespaces | undefined => {
+  if (pkg === undefined) return undefined;
   const rootBindings = new Map<string, Set<string>>();
   for (const [path, xml] of partXml) {
     if (!WORDPROCESSING_PART.test(path)) continue;
@@ -34,7 +35,13 @@ export const readForeignNamespaces = (
         else bound.add(uri);
       }
   }
-  return claimForeignNamespaces({ records: pkg, rootBindings });
+  return claimForeignNamespaces({
+    records: pkg,
+    conflicts: (prefix, uri) => {
+      const bound = rootBindings.get(prefix);
+      return bound !== undefined && (bound.size !== 1 || !bound.has(uri));
+    },
+  });
 };
 
 /** A freshly parsed part must compare under the same prefix assignment as the

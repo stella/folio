@@ -72,6 +72,7 @@ const NOTE_BASELINE_PREFIXES = [
 ] as const satisfies readonly OoxmlNamespacePrefix[];
 
 type SerializeNotePartOptions = {
+  sourceBindings?: ReadonlyMap<string, string> | undefined;
   elementName: "footnote" | "endnote";
   notes: readonly (Footnote | Endnote)[];
   body: string;
@@ -81,13 +82,14 @@ const serializeNotePart = ({
   elementName,
   notes,
   body,
+  sourceBindings,
 }: SerializeNotePartOptions): string =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
   serializePartElement({
     partPath: `word/${elementName}s.xml`,
     rootName: `w:${elementName}s`,
     baselinePrefixes: NOTE_BASELINE_PREFIXES,
-    sourceBindings: undefined,
+    sourceBindings,
     model: notes,
     body,
   });
@@ -201,6 +203,7 @@ function insertNoteReferenceMark({
 
 /** What a new note part is written for. */
 export type NewNotePartContext = {
+  sourceBindings?: ReadonlyMap<string, string>;
   /** The document the notes belong to, which says whether a note's reference shows a custom mark. */
   document?: Document;
   /**
@@ -221,6 +224,7 @@ function serializeNewNotePart({
   notes,
   document,
   sourceNoteIds,
+  sourceBindings,
 }: NewNotePartOptions): string {
   const serializedNotes = notes
     .map((note) => {
@@ -238,6 +242,7 @@ function serializeNewNotePart({
   return serializeNotePart({
     elementName,
     notes,
+    sourceBindings,
     body: serializeRequiredNoteSeparators(elementName) + serializedNotes,
   });
 }
@@ -248,8 +253,12 @@ function serializeNewNotePart({
  * @param footnotes - Notes to serialize (the model's normal footnotes).
  * @returns Complete footnotes.xml string.
  */
-export function serializeFootnotes(footnotes: readonly Footnote[]): string {
+export function serializeFootnotes(
+  footnotes: readonly Footnote[],
+  sourceBindings?: ReadonlyMap<string, string>,
+): string {
   return serializeNotePart({
+    sourceBindings,
     elementName: "footnote",
     notes: footnotes,
     body: footnotes.map((fn) => serializeNote("footnote", fn)).join(""),
@@ -262,8 +271,12 @@ export function serializeFootnotes(footnotes: readonly Footnote[]): string {
  * @param endnotes - Notes to serialize (the model's normal endnotes).
  * @returns Complete endnotes.xml string.
  */
-export function serializeEndnotes(endnotes: readonly Endnote[]): string {
+export function serializeEndnotes(
+  endnotes: readonly Endnote[],
+  sourceBindings?: ReadonlyMap<string, string>,
+): string {
   return serializeNotePart({
+    sourceBindings,
     elementName: "endnote",
     notes: endnotes,
     body: endnotes.map((en) => serializeNote("endnote", en)).join(""),

@@ -4,7 +4,7 @@ import { escapeXmlAttribute } from "@stll/docx-core";
 import {
   claimForeignNamespaces,
   DOCX_CONFORMANCE_CLASSES,
-  foreignAttributesOf,
+  type ForeignNamespaces,
 } from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
@@ -323,28 +323,36 @@ export const keptRootSplices = ({
 };
 
 /**
- * `model`, or a copy of it whose foreign prefixes avoid what the kept root of
- * `xml` binds, so markup serialized from it and spliced into `xml` keeps its
- * expanded names. A read and every op already avoid the bindings of every
- * part root; a model handed to the save without an op may spell a prefix the
- * root binds to another namespace, which a root declaration cannot rebind.
+ * Resolve claims against this part alone. Only a conflicting claim needs
+ * a serialization copy. Keep the document's other spellings reserved.
  */
-export const spelledForKeptRoot = <Model>(xml: string, model: Model): Model => {
-  const rootBindings = readRootNamespaceBindings(xml);
-  const collides = foreignAttributesOf(model).some(
-    ({ namespace, foreignNamespace: { preferredPrefix } }) => {
-      const bound = rootBindings.get(preferredPrefix);
-      return bound !== undefined && bound !== namespace;
-    },
-  );
-  if (!collides) return model;
+type PartSpelling<Model> = {
+  model: Model;
+  claimed: ForeignNamespaces | undefined;
+  bindings: ReadonlyMap<string, string> | undefined;
+  bodyBindings?: ReadonlyMap<string, string> | undefined;
+};
+export const spelledForKeptRoot = <Model>({
+  model,
+  claimed,
+  bindings,
+  bodyBindings,
+}: PartSpelling<Model>): Model => {
+  if (!claimed) return model;
+  const conflicts = (prefix: string, uri: string): boolean => {
+    const root = bindings?.get(prefix);
+    const body = bodyBindings?.get(prefix);
+    return (
+      (root !== undefined && root !== uri) ||
+      (body !== undefined && body !== uri)
+    );
+  };
+  const safe = new Map(claimed.prefixes);
+  for (const [prefix, { uri }] of claimed.prefixes)
+    if (conflicts(prefix, uri)) safe.delete(prefix);
+  if (safe.size === claimed.prefixes.size) return model;
   const copy = structuredClone(model);
-  claimForeignNamespaces({
-    records: copy,
-    rootBindings: new Map(
-      [...rootBindings].map(([prefix, uri]) => [prefix, new Set([uri])]),
-    ),
-  });
+  claimForeignNamespaces({ records: copy, prefixes: safe, conflicts });
   return copy;
 };
 
@@ -427,8 +435,7 @@ const TABLE_NAMESPACE_URIS: ReadonlySet<string> = new Set(
  * namespace stays on the fragment, where its bounded URI keeps an untouched
  * root byte for byte.
  *
- * A read and every op avoid each prefix a kept root or body binds and give
- * each foreign namespace one prefix across the document. A model handed to
+ * The part writer avoids conflicting root and body bindings. A model handed to
  * the save without an op may still spell a prefix the destination binds to
  * another namespace: no root declaration can rebind it, so that fragment
  * declares it itself, at the cost of the URI once per such fragment.

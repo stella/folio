@@ -514,6 +514,7 @@ async function serializeCommentsToZip(
   const plan = planCommentParts(comments);
 
   const commentsXml = serializeComments(plan, {
+    claimed: doc.package.foreignNamespaces,
     ...(sourceCommentsXml === undefined
       ? {}
       : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),
@@ -3170,6 +3171,7 @@ export async function collectHeaderFooterUpdates(
           serializeHeaderFooter(headerFooter, {
             path,
             bindings,
+            claimed: doc.package.foreignNamespaces,
             onDiagnostic,
             originalBuffer: doc.originalBuffer,
           }),
@@ -3242,10 +3244,7 @@ type SerializeNotesToZipOptions = {
   output?: NoteOutput;
 };
 
-type NotePartSerializations = Pick<
-  PatchNotePartIntoZipOptions,
-  "currentXml" | "fromOriginal"
->;
+type NotePartSerializations = Pick<PatchNotePartIntoZipOptions, "fromOriginal">;
 
 /** The model's notes of one kind as a note part, and the source part's baseline. */
 const notePartSerializations = (
@@ -3253,17 +3252,23 @@ const notePartSerializations = (
   elementName: "footnote" | "endnote",
 ): NotePartSerializations => {
   if (elementName === "footnote") {
-    const footnotes = doc.package.footnotes ?? [];
     return {
-      currentXml: serializeFootnotes(footnotes),
       fromOriginal: (xml) => {
+        const bindings = readRootNamespaceBindings(xml);
+        const footnotes = spelledForKeptRoot({
+          bindings,
+          claimed: doc.package.foreignNamespaces,
+          model: doc.package.footnotes ?? [],
+        });
         const source = sourceWithDocumentPrefixes(
           parseFootnotes(xml).getNormalFootnotes(),
           doc.package,
         );
         return {
-          baselineXml: serializeFootnotes(source),
+          currentXml: serializeFootnotes(footnotes, bindings),
+          baselineXml: serializeFootnotes(source, bindings),
           replacementXml: serializeNewFootnotesPart(footnotes, {
+            sourceBindings: bindings,
             document: doc,
             sourceNoteIds: new Set(source.map(({ id }) => id)),
           }),
@@ -3271,17 +3276,24 @@ const notePartSerializations = (
       },
     };
   }
-  const endnotes = doc.package.endnotes ?? [];
+
   return {
-    currentXml: serializeEndnotes(endnotes),
     fromOriginal: (xml) => {
+      const bindings = readRootNamespaceBindings(xml);
+      const endnotes = spelledForKeptRoot({
+        bindings,
+        claimed: doc.package.foreignNamespaces,
+        model: doc.package.endnotes ?? [],
+      });
       const source = sourceWithDocumentPrefixes(
         parseEndnotes(xml).getNormalEndnotes(),
         doc.package,
       );
       return {
-        baselineXml: serializeEndnotes(source),
+        currentXml: serializeEndnotes(endnotes, bindings),
+        baselineXml: serializeEndnotes(source, bindings),
         replacementXml: serializeNewEndnotesPart(endnotes, {
+          sourceBindings: bindings,
           document: doc,
           sourceNoteIds: new Set(source.map(({ id }) => id)),
         }),
@@ -3309,8 +3321,8 @@ export const patchNotePartXml = ({
   originalXml,
   changedParaIds,
 }: PatchNotePartXmlOptions): NotePartPatch => {
-  const { currentXml, fromOriginal } = notePartSerializations(doc, elementName);
-  const { baselineXml, replacementXml } = fromOriginal(originalXml);
+  const { fromOriginal } = notePartSerializations(doc, elementName);
+  const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   return buildPatchedNotePartXml({
     originalXml,
     baselineXml,
@@ -3557,7 +3569,11 @@ async function serializeNumberingIntoZip(
       numberingBaselines.set(doc, baseline);
     }
   }
-  const spelled = spelledForKeptRoot(baseline.originalXml, numbering);
+  const spelled = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(baseline.originalXml),
+    model: numbering,
+    claimed: doc.package.foreignNamespaces,
+  });
   const currentXml = serializeNumberingXml(spelled);
   const patched = patchNumberingDefinitions({
     originalXml: baseline.originalXml,
@@ -4003,7 +4019,11 @@ export async function planStyles(
       ? { type: "unchanged" }
       : { type: "materialize", styles };
   }
-  const spelled = spelledForKeptRoot(originalXml, styles);
+  const spelled = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(originalXml),
+    model: styles,
+    claimed: doc.package.foreignNamespaces,
+  });
   const replaced = replacing
     ? withSourceStyleReplacements({
         document:
@@ -4100,13 +4120,13 @@ async function serializeStylesIntoZip({
 
 type PatchNotePartIntoZipOptions = {
   conventionalLowerPath: string;
-  currentXml: string;
   /**
    * The source part re-read and re-written (the baseline an unedited note
    * matches), and the model's part as a new one would be written, which marks
    * only the notes the source part does not have.
    */
   fromOriginal: (originalXml: string) => {
+    currentXml: string;
     baselineXml: string;
     replacementXml: string;
   };
@@ -4185,7 +4205,6 @@ const notePartXmlFor = ({
 
 async function patchNotePartIntoZip({
   conventionalLowerPath,
-  currentXml,
   fromOriginal,
   elementName,
   changedNoteParaIds,
@@ -4200,7 +4219,7 @@ async function patchNotePartIntoZip({
   }
   const originalBytes = await file.bytes();
   const originalXml = decodePartText(originalBytes);
-  const { baselineXml, replacementXml } = fromOriginal(originalXml);
+  const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   const effectiveChangedNoteParaIds =
     changedNoteParaIds ?? collectChangedNoteParaIds(baselineXml, currentXml);
   const currentParaIds = collectParaIds(currentXml);

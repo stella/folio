@@ -575,7 +575,6 @@ export function createEmptyDocument(
   // copies above are owned here, so they take their prefixes in place.
   const foreignNamespaces = claimForeignNamespaces({
     records: docxPackage,
-    rootBindings: new Map(),
   });
   if (foreignNamespaces !== undefined)
     docxPackage.foreignNamespaces = foreignNamespaces;

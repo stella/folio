@@ -27,6 +27,7 @@ import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
   type ReplayFragmentValidation,
+  spelledForKeptRoot,
 } from "../storyBlockReplay";
 import {
   buildStructuralDocumentPatch,
@@ -42,6 +43,7 @@ import {
 import { serializeParagraph } from "./paragraphSerializer";
 import {
   type OoxmlNamespacePrefix,
+  readBodyNamespaceBindings,
   serializePartElement,
 } from "./partNamespaces";
 import { resetAutoIdCounter } from "./runSerializer";
@@ -266,9 +268,18 @@ export function serializeDocumentPart(
     }
   }
 
+  const current = spelledForKeptRoot({
+    model: doc.package.document,
+    claimed: doc.package.foreignNamespaces,
+    bindings: sourceBindings,
+    bodyBindings:
+      doc.package.foreignNamespaces !== undefined && source?.xml !== undefined
+        ? readBodyNamespaceBindings(source.xml)
+        : undefined,
+  });
   const body =
-    serializeDocumentBackground(doc.package.document.background) +
-    `<w:body>${serializeDocumentBody(doc.package.document)}</w:body>`;
+    serializeDocumentBackground(current.background) +
+    `<w:body>${serializeDocumentBody(current)}</w:body>`;
 
   const serializedXml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -277,13 +288,12 @@ export function serializeDocumentPart(
       rootName: "w:document",
       baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
       sourceBindings,
-      model: doc.package.document,
+      model: current,
       body,
     });
   const generated = { xml: serializedXml, replay: undefined };
   if (baseline.type === "missing") return generated;
   if (baseline.type === "captured" && sourceMatches) {
-    const current = doc.package.document;
     const currentSection = current.finalSectionProperties;
     if (
       source?.structuralReplay === "empty-source" &&

@@ -104,18 +104,11 @@ const fullRepack = (
 // MODEL NORMALIZATION — strip save-volatile fields for model-level comparison
 // ============================================================================
 
-// `dcterms:modified` / `lastModifiedBy` are refreshed by BOTH save paths,
-// `originalBuffer` is the raw input bytes, and `rootBindings` records what the
-// input's part roots declared, which a rebuilt root declares afresh; none of
-// these are document content, so they are erased before comparing parsed
-// models. Maps become sorted entry arrays and binary parts collapse to their
-// length so deep-equality is stable.
-const VOLATILE_KEYS = new Set([
-  "originalBuffer",
-  "modified",
-  "lastModifiedBy",
-  "rootBindings",
-]);
+// `dcterms:modified` / `lastModifiedBy` are refreshed by BOTH save paths, and
+// `originalBuffer` is the raw input bytes; none of these are document content,
+// so they are erased before comparing parsed models. Maps become sorted entry
+// arrays and binary parts collapse to their length so deep-equality is stable.
+const VOLATILE_KEYS = new Set(["originalBuffer", "modified", "lastModifiedBy"]);
 
 const normalize = (value: unknown, key?: string): unknown => {
   if (key !== undefined && VOLATILE_KEYS.has(key)) {

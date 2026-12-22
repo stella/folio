@@ -14,7 +14,6 @@ import { DOCUMENT_OP_TYPES, type DocumentOp } from "./types";
 
 const NO_FOREIGN_NAMESPACES: ForeignNamespaces = {
   prefixes: new Map(),
-  rootBindings: new Map(),
 };
 
 const FOREIGN_NAMESPACE_COMPATIBILITIES: ReadonlySet<unknown> = new Set([
@@ -159,7 +158,6 @@ export const admitForeignNamespaces = (
   const assignment = assignForeignNamespacePrefixes({
     prefixes: current.prefixes,
     attributes: incoming,
-    rootBindings: current.rootBindings,
   });
   const admittedDocument: Document =
     assignment.prefixes === current.prefixes
@@ -170,7 +168,6 @@ export const admitForeignNamespaces = (
             ...document.package,
             foreignNamespaces: {
               prefixes: assignment.prefixes,
-              rootBindings: current.rootBindings,
             },
           },
         };

@@ -8,6 +8,7 @@ import {
 } from "../../../../../test/property-testing";
 import type { Document, Paragraph } from "../../model/document";
 import {
+  claimForeignNamespaces,
   foreignAttributesOf,
   type ForeignNamespaces,
 } from "../../model/foreignNamespaces";
@@ -73,7 +74,7 @@ const caseArbitrary = fc.record({
 type Case =
   typeof caseArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
 
-const documentOf = ({ existing, rootBindings }: Case): Document => {
+const documentOf = ({ existing }: Case): Document => {
   const prefixes = new Map(
     existing
       .filter(
@@ -85,16 +86,7 @@ const documentOf = ({ existing, rootBindings }: Case): Document => {
         { uri, compatibility },
       ]),
   );
-  const bound = new Map<string, Set<string>>();
-  for (const { prefix, uri } of rootBindings) {
-    const uris = bound.get(prefix) ?? new Set<string>();
-    uris.add(uri);
-    bound.set(prefix, uris);
-  }
-  const foreignNamespaces: ForeignNamespaces = {
-    prefixes,
-    rootBindings: bound,
-  };
+  const foreignNamespaces: ForeignNamespaces = { prefixes };
   return {
     package: {
       document: {
@@ -138,9 +130,6 @@ const snapshot = (value: ForeignNamespaces | undefined) =>
     ? undefined
     : {
         prefixes: [...value.prefixes],
-        rootBindings: [...value.rootBindings].map(
-          ([prefix, uris]) => [prefix, [...uris]] as const,
-        ),
       };
 
 const RESERVED = new Set([...Object.keys(OOXML_NS), "xml", "xmlns"]);
@@ -181,14 +170,27 @@ test("foreign namespace admission is deterministic and leaves its inputs alone",
       // another namespace.
       const uris = [...prefixes.values()].map(({ uri }) => uri);
       expect(new Set(uris).size).toBe(uris.length);
-      for (const [prefix, { uri }] of prefixes) {
+      for (const prefix of prefixes.keys()) {
         // XML reserves every prefix starting with `xml`, in any case.
         expect(prefix).not.toMatch(/^xml/iu);
         if (initialPrefixes.has(prefix)) continue;
         expect(RESERVED.has(prefix)).toBe(false);
         expect(prefix).toMatch(/^[A-Za-z_][\w.-]*$/u);
-        const bound = finalMap?.rootBindings.get(prefix);
-        if (bound !== undefined) expect([...bound]).toEqual([uri]);
+      }
+      const saved = structuredClone(left.package.document);
+      claimForeignNamespaces({
+        records: saved,
+        conflicts: (prefix, uri) =>
+          testCase.rootBindings.some(
+            (entry) => entry.prefix === prefix && entry.uri !== uri,
+          ),
+      });
+      for (const { namespace, foreignNamespace } of foreignAttributesOf(
+        saved,
+      )) {
+        for (const bound of testCase.rootBindings)
+          if (bound.prefix === foreignNamespace.preferredPrefix)
+            expect(bound.uri).toBe(namespace);
       }
       // Every admitted record spells its namespace's prefix, and the map says
       // ignorable when any record did.
@@ -230,7 +232,15 @@ test("a pasted namespace under a prefix the document writes for another one is r
       0,
     ),
   );
-  expect(snapshot(pasted.package.foreignNamespaces)?.prefixes).toEqual([
+  expect(pasted.package.foreignNamespaces?.prefixes.get("x2")?.uri).toBe(
+    URIS[1],
+  );
+  const saved = claimForeignNamespaces({
+    records: structuredClone(pasted.package.document),
+    prefixes: document.package.foreignNamespaces?.prefixes ?? new Map(),
+    conflicts: (prefix) => prefix === "x2",
+  });
+  expect(snapshot(saved)?.prefixes).toEqual([
     ["x", { uri: URIS[0], compatibility: "required" }],
     ["x3", { uri: URIS[1], compatibility: "ignorable" }],
   ]);

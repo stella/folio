@@ -49,18 +49,9 @@ export type ForeignNamespacePrefixes = ReadonlyMap<
   ForeignNamespaceBinding
 >;
 
-/** The URIs each prefix is bound to on the part roots a save keeps. */
-export type RootNamespaceBindings = ReadonlyMap<string, ReadonlySet<string>>;
-
-/** A document's foreign attribute namespaces: derived at read, extended by ops. */
+/** The document's foreign attribute namespaces, derived at read and extended by ops. */
 export type ForeignNamespaces = {
   readonly prefixes: ForeignNamespacePrefixes;
-  /**
-   * Fixed at read. A prefix a kept root binds to one URI goes to that URI
-   * only; one bound to several goes to none, so a kept root never meets a
-   * record that spells its prefix for another URI.
-   */
-  readonly rootBindings: RootNamespaceBindings;
 };
 
 /** A remainder entry whose namespace the canonical table cannot spell. */
@@ -128,7 +119,7 @@ type AssignForeignNamespacePrefixesOptions = {
   /** What the document already writes, which an assignment only extends. */
   readonly prefixes: ForeignNamespacePrefixes;
   readonly attributes: readonly ForeignAttribute[];
-  readonly rootBindings: RootNamespaceBindings;
+  readonly conflicts?: ((prefix: string, uri: string) => boolean) | undefined;
 };
 
 type ForeignNamespacePrefixAssignment = {
@@ -147,7 +138,7 @@ type ForeignNamespacePrefixAssignment = {
 export const assignForeignNamespacePrefixes = ({
   prefixes,
   attributes,
-  rootBindings,
+  conflicts,
 }: AssignForeignNamespacePrefixesOptions): ForeignNamespacePrefixAssignment => {
   const prefixFor = new Map<string, string>();
   const taken = new Set<string>(RESERVED_PREFIXES);
@@ -157,8 +148,7 @@ export const assignForeignNamespacePrefixes = ({
   }
   const available = (prefix: string, uri: string): boolean => {
     if (taken.has(prefix)) return false;
-    const bound = rootBindings.get(prefix);
-    return bound === undefined || (bound.size === 1 && bound.has(uri));
+    return conflicts?.(prefix, uri) !== true;
   };
   let next: Map<string, ForeignNamespaceBinding> | undefined;
   let renamed = false;
@@ -195,7 +185,7 @@ type ClaimForeignNamespacesOptions = {
   readonly prefixes?: ForeignNamespacePrefixes;
   /** Records the caller owns outright: a fresh read, or a new package. */
   readonly records: unknown;
-  readonly rootBindings: RootNamespaceBindings;
+  readonly conflicts?: ((prefix: string, uri: string) => boolean) | undefined;
 };
 
 /**
@@ -207,19 +197,19 @@ type ClaimForeignNamespacesOptions = {
  */
 export const claimForeignNamespaces = ({
   records,
-  rootBindings,
+  conflicts,
   prefixes = new Map<string, ForeignNamespaceBinding>(),
 }: ClaimForeignNamespacesOptions): ForeignNamespaces | undefined => {
   const attributes = foreignAttributesOf(records);
-  if (attributes.length === 0 && rootBindings.size === 0) return undefined;
+  if (attributes.length === 0) return undefined;
   const assignment = assignForeignNamespacePrefixes({
     prefixes,
     attributes,
-    rootBindings,
+    conflicts,
   });
   if (assignment.renamed)
     spellForeignNamespacePrefixes(attributes, assignment.prefixFor);
-  return { prefixes: assignment.prefixes, rootBindings };
+  return { prefixes: assignment.prefixes };
 };
 
 /**
