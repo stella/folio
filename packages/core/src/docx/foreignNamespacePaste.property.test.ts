@@ -259,9 +259,19 @@ test("each story respells a conflicting pasted attribute only in its own part", 
             : { header: "hdr", footer: "ftr" }[name];
           const type = note ? root : name;
           const paraId = "100000" + index + "0";
-          const paragraph = sourceParagraphs(paraId).join("");
+          const paragraphs = sourceParagraphs(paraId);
+          if (note) {
+            const style =
+              name === "footnote" ? "FootnoteReference" : "EndnoteReference";
+            paragraphs[0] = paragraphs[0].replace(
+              "<w:r >",
+              `<w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:${name}Ref/></w:r><w:r >`,
+            );
+          }
+          const paragraph = paragraphs.join("");
           return {
             name,
+            paragraphs,
             paraId,
             path: `word/${name}${note ? "s" : "1"}.xml`,
             relationshipId: "rId" + name,
@@ -275,6 +285,7 @@ test("each story respells a conflicting pasted attribute only in its own part", 
           parts,
           body: '<w:p><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>',
         });
+        const original = await ZipArchive.read(input);
         const base = await parseDocx(Uint8Array.from(input).buffer, {
           preloadFonts: false,
         });
@@ -329,10 +340,13 @@ test("each story respells a conflicting pasted attribute only in its own part", 
           await Promise.all(
             parts.map(async (part) => {
               const xml = await saved.entry(part.path)?.text();
-              if (part !== target) expect(xml).toBe(part.body);
-              else {
+              if (part !== target) {
+                const before = await original.entry(part.path)?.text();
+                expect(before).toBeDefined();
+                expect(xml).toBe(before);
+              } else {
                 expectSameReplay(
-                  sourceParagraphs(part.paraId),
+                  part.paragraphs,
                   (await reference.entry(part.path)?.text()) ?? "",
                   xml ?? "",
                 );
