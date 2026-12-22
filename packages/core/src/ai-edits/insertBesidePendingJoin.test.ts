@@ -24,6 +24,7 @@ import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import { FolioDocxReviewer } from "./headless";
+import { paragraphRetirementOf } from "./paragraphIdentity";
 
 const MARKDOWN = "# Terms\n\n1. Numbered clause one\n\nUnnumbered body text.";
 
@@ -152,14 +153,13 @@ const edit = async ({
   else {
     // A later batch names the joined paragraph as it now stands: applied
     // directly, the join keeps the later paragraph's id.
-    const joined = applies([merge]).find(
+    const identity = applies([merge]).find(
       (entry) => entry.paragraphIdentity !== undefined,
     )?.paragraphIdentity;
+    const joined = identity && paragraphRetirementOf(identity);
     applies([
       insertion(
-        joined?.type === "joined" && joined.retiredBlockId === heading.id
-          ? joined.blockId
-          : heading.id,
+        joined?.retiredBlockId === heading.id ? joined.blockId : heading.id,
       ),
     ]);
   }
@@ -323,9 +323,11 @@ describe("insertions on both sides of a pending join", () => {
             },
           );
           expect(result.skipped).toEqual([]);
-          for (const { paragraphIdentity: joined } of result.applied) {
-            if (joined?.type === "joined")
-              joinedIds.set(joined.retiredBlockId, joined.blockId);
+          for (const { paragraphIdentity } of result.applied) {
+            const retirement =
+              paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
+            if (retirement)
+              joinedIds.set(retirement.retiredBlockId, retirement.blockId);
           }
         }
         if (mode !== "direct") reviewer.acceptAll();
@@ -774,13 +776,14 @@ const fromEmptySource = async ({
     [{ id: "merge", type: "mergeBlockWithNext", blockId: empty.id }],
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse", mode },
   );
-  const mergedParagraphs = merged.applied.find(
+  const mergedIdentity = merged.applied.find(
     ({ paragraphIdentity }) => paragraphIdentity !== undefined,
   )?.paragraphIdentity;
+  const mergedParagraphs =
+    mergedIdentity && paragraphRetirementOf(mergedIdentity);
   for (const batch of batches({
     empty:
-      mergedParagraphs?.type === "joined" &&
-      mergedParagraphs.retiredBlockId === empty.id
+      mergedParagraphs?.retiredBlockId === empty.id
         ? mergedParagraphs.blockId
         : empty.id,
     bravo: bravo.id,
@@ -1209,9 +1212,11 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
           ? [{ id: "table", reason: "pendingParagraphMarkDeletion" }]
           : [],
       );
-      for (const { paragraphIdentity: joined } of result.applied) {
-        if (joined?.type === "joined")
-          joinedIds.set(joined.retiredBlockId, joined.blockId);
+      for (const { paragraphIdentity } of result.applied) {
+        const retirement =
+          paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
+        if (retirement)
+          joinedIds.set(retirement.retiredBlockId, retirement.blockId);
       }
     }
     return reviewer;

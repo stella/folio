@@ -2800,6 +2800,7 @@ export const getFolioDocumentOperationReceiptsForStory = ({
     else {
       switch (paragraphIdentity.type) {
         case "joined":
+        case "deletedFinalHoldsPrevious":
           affected.push(
             {
               type: "block",

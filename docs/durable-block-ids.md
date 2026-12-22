@@ -147,6 +147,18 @@ The removed id names no block afterwards. Every edit reports where it went:
   `{ type: "joined", blockId, retiredBlockId }` for an operation whose
   paragraph was joined away, tracked deletions of one's own insertions
   included.
+- A `deleteBlock` that takes the mark of the paragraph before the one it
+  deletes reports
+  `{ type: "deletedFinalHoldsPrevious", blockId, retiredBlockId }`: the
+  deleted paragraph's id `blockId` now holds the previous paragraph's words,
+  and the previous paragraph's id `retiredBlockId` names no block. Direct, it
+  is the deletion of the paragraph that ends its container, and the deleted
+  paragraph's words are gone; tracked, the previous paragraph is the same
+  author's pending insertion, whose mark goes at once, and the deleted words
+  stay for review. A join another operation in the batch made reports
+  `joined` on every operation it names. An operation addressing the deleted paragraph's words afterwards
+  has nothing to act on, while one addressing the previous paragraph
+  follows its id to `blockId`.
 - `acceptAll()` and `rejectAll()` on a canonical reviewer return
   `absorbedBlocks: { blockId, survivorBlockId }[]` when the resolution joined
   paragraphs.

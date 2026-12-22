@@ -22,6 +22,7 @@ export const createParagraphIdentityRemapping = () => {
         if (paragraphIdentity === undefined) continue;
         switch (paragraphIdentity.type) {
           case "joined":
+          case "deletedFinalHoldsPrevious":
             joined.set(
               paragraphIdentity.retiredBlockId,
               paragraphIdentity.blockId,

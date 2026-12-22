@@ -99,6 +99,12 @@ import {
   segmentsAroundNoteReferences,
 } from "../../ai-edits/note-references";
 import {
+  JOIN_CAUSES,
+  type JoinCause,
+  joinedParagraphIdentity,
+  paragraphRetirementOf,
+} from "../../ai-edits/paragraphIdentity";
+import {
   holdsOnlyDeletedContent,
   inDeletedTablePart,
   isPendingDeletion,
@@ -3692,17 +3698,24 @@ const withIdentityOf = ({
   return next;
 };
 
+type ParagraphIdentityOfOptions = {
+  cause: JoinCause;
+  retired: PMNode;
+  survivor: PMNode;
+};
+
 /** The paragraphs a direct join of `retired` into `survivor` reports, by id. */
-const paragraphIdentityOf = (
-  retired: PMNode,
-  survivor: PMNode,
-): FolioAIEditParagraphIdentity | undefined => {
+const paragraphIdentityOf = ({
+  cause,
+  retired,
+  survivor,
+}: ParagraphIdentityOfOptions): FolioAIEditParagraphIdentity | undefined => {
   const retiredBlockId: unknown = retired.attrs["paraId"];
   const blockId: unknown = survivor.attrs["paraId"];
   if (typeof blockId !== "string") return undefined;
   if (typeof retiredBlockId !== "string" || retiredBlockId === blockId)
     return { type: "retained", blockId };
-  return { type: "joined", blockId, retiredBlockId };
+  return joinedParagraphIdentity({ cause, blockId, retiredBlockId });
 };
 
 /**
@@ -7046,12 +7059,24 @@ const applyFolioAIEditOperationsInternal = ({
                 target: preceding,
                 operationId: item.operation.id,
               });
-              paragraphIdentity = paragraphIdentityOf(retired, source);
+              paragraphIdentity = paragraphIdentityOf({
+                cause: JOIN_CAUSES.FINAL_DELETION,
+                retired,
+                survivor: source,
+              });
             } else
-              paragraphIdentity = paragraphIdentityOf(deletedNode, preceding);
+              paragraphIdentity = paragraphIdentityOf({
+                cause: JOIN_CAUSES.JOIN,
+                retired: deletedNode,
+                survivor: preceding,
+              });
           } else if (endsItsContainer && !leavesAParagraph && deletedNode) {
             const source = deletedIdentity ?? deletedNode;
-            paragraphIdentity = paragraphIdentityOf(source, source);
+            paragraphIdentity = paragraphIdentityOf({
+              cause: JOIN_CAUSES.JOIN,
+              retired: source,
+              survivor: source,
+            });
           }
           // What precedes it is settled only once the batch is: see
           // `withSettledDirectFinalDeletions`.
@@ -7999,8 +8024,17 @@ const applyFolioAIEditOperationsInternal = ({
                 target: joined,
                 operationId: item.operation.id,
               });
-              paragraphIdentity = paragraphIdentityOf(retired, source);
-            } else paragraphIdentity = paragraphIdentityOf(second, joined);
+              paragraphIdentity = paragraphIdentityOf({
+                cause: JOIN_CAUSES.JOIN,
+                retired,
+                survivor: source,
+              });
+            } else
+              paragraphIdentity = paragraphIdentityOf({
+                cause: JOIN_CAUSES.JOIN,
+                retired: second,
+                survivor: joined,
+              });
           }
           if (joined && sectionPropertiesOf(joined) !== secondSection) {
             tr = tr.setNodeAttribute(
@@ -8606,13 +8640,15 @@ const applyFolioAIEditOperationsInternal = ({
         if (!receipt) panic("A deferred direct join lost its applied receipt.");
         // A later insertion can leave the former predecessor standing apart.
         const outcome = receipt.paragraphIdentity;
+        const retirement =
+          outcome === undefined ? undefined : paragraphRetirementOf(outcome);
         if (
-          outcome?.type === "joined" &&
-          finalPositions.has(outcome.retiredBlockId)
+          retirement !== undefined &&
+          finalPositions.has(retirement.retiredBlockId)
         )
           receipt.paragraphIdentity = {
             type: "retained",
-            blockId: outcome.blockId,
+            blockId: retirement.blockId,
           };
         if (outcome === undefined) {
           const blockId: unknown = source.attrs["paraId"];

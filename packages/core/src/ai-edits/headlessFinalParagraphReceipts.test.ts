@@ -82,7 +82,7 @@ describe("direct final-paragraph identity receipts", () => {
           if (placement === "joined") {
             if (!predecessor) panic("The joined paragraph has a predecessor.");
             expect(identity).toEqual({
-              type: "joined",
+              type: "deletedFinalHoldsPrevious",
               blockId: target.id,
               retiredBlockId: predecessor.id,
             });
@@ -112,4 +112,64 @@ describe("direct final-paragraph identity receipts", () => {
           expect(preview.receipts).toEqual(applied.receipts);
           expect(preview.applied).toEqual(applied.applied);
         });
+});
+
+describe("a tracked final-paragraph deletion that takes a pending inserted paragraph's break", () => {
+  test("reports the join that removes the inserted paragraph", async () => {
+    const buffer = await createDocx({
+      package: {
+        document: {
+          content: ["A", "B", "C"].map((text, index) => ({
+            type: "paragraph",
+            paraId: (index + 1).toString(16).padStart(8, "0"),
+            content: [{ type: "run", content: [{ type: "text", text }] }],
+          })),
+        },
+      },
+    });
+    const reviewer = await FolioDocxReviewer.fromBuffer(buffer, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const [, middle, final] = reviewer.snapshot().blocks;
+    if (middle === undefined || final === undefined)
+      return panic("Expected three paragraphs");
+    const apply = (operation: FolioDocumentOperation) => {
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [operation],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(result.skipped).toEqual([]);
+      return result;
+    };
+    apply({
+      id: "insert",
+      type: "insertBeforeBlock",
+      blockId: middle.id,
+      text: "Inserted",
+    });
+    const inserted =
+      reviewer.snapshot().blocks.find(({ text }) => text === "Inserted") ??
+      panic("The insertion put in no paragraph");
+    apply({ id: "middle", type: "deleteBlock", blockId: middle.id });
+    // With the middle paragraph's break already pending deletion, deleting
+    // the final paragraph takes the inserted paragraph's break, which the
+    // author's own pending insertion gives up at once.
+    const result = apply({
+      id: "final",
+      type: "deleteBlock",
+      blockId: final.id,
+    });
+    const remaining = reviewer.snapshot().blocks.map(({ id }) => id);
+    expect(remaining).not.toContain(inserted.id);
+    expect(itemAt(result.applied, 0).paragraphIdentity).toEqual({
+      type: "joined",
+      blockId: middle.id,
+      retiredBlockId: inserted.id,
+    });
+  });
 });

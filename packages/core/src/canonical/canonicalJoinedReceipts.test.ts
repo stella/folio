@@ -35,6 +35,7 @@ test("each operation reads its address once across independent and shared joins"
   expect(reads).toBe(0);
   addJoinedParagraphReceipts({ absorptions, operations, applied });
   expect(reads).toBeLessThanOrEqual(operations.length);
+  // A join another operation made is a join to every operation it names.
   expect(applied.get(survivor)?.paragraphIdentity).toEqual({
     type: "joined",
     blockId: survivor,
