@@ -812,6 +812,13 @@ test("property edits keep attributes on row and cell properties", async () => {
         },
       ]);
       if (applied.isErr()) return panic(applied.error.message);
+      const restored = applyDocumentOps(
+        applied.value.document,
+        applied.value.inverse,
+      ).unwrap();
+      expect(restored.document.package.document).toStrictEqual(
+        doc.package.document,
+      );
       const saved = await repackDocx(applied.value.document, {
         updateModifiedDate: false,
       });
@@ -822,6 +829,7 @@ test("property edits keep attributes on row and cell properties", async () => {
         ?.text();
       expect(xml).toContain(`x:r${id}="row"`);
       expect(xml).toContain(`x:c${id}="cell"`);
+      expect(xml).toContain(`xmlns:x="${uri}"`);
     }),
     {
       id: "row and cell property attributes survive formatting edits",

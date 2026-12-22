@@ -27,6 +27,8 @@ import {
   type Schema,
 } from "prosemirror-model";
 
+import { tableFormattingForNewRecord } from "@stll/docx-core/model";
+
 import {
   cloneTableCellsWithParagraphPropertyCaptures,
   decodeTableCellParagraphSourcePayload,
@@ -456,10 +458,9 @@ const neighbourCellFormatting = (
     vMerge: _vMerge,
     conditionalFormat: _conditionalFormat,
     preserved: _preserved,
-    sourceXml: _sourceXml,
     width,
     ...rest
-  } = formatting;
+  } = tableFormattingForNewRecord(formatting);
   return spansColumns || width === undefined ? rest : { ...rest, width };
 };
 
