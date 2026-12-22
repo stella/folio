@@ -17,7 +17,7 @@ import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
-import { createDocx, repackDocx } from "../docx/rezip";
+import { createDocx, planStyles, repackDocx } from "../docx/rezip";
 import {
   serializeStyle,
   serializeStylesXml,
@@ -314,7 +314,7 @@ test("an inherited row height rule accompanies the new height", async () => {
 const addNumbering = (zip: ZipArchive) =>
   zip.set(
     "word/numbering.xml",
-    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
   );
 test("a numbered style retains a newly authored indent", async () => {
   const doc = await fixture(
@@ -1002,3 +1002,91 @@ test("a fresh document keeps equal declarations from its authored style table", 
     true,
   );
 });
+
+const numbering = (id: number) => `<w:numPr><w:numId w:val="${id}"/></w:numPr>`;
+
+test("an unbased addition excludes indents below its numbering binding", async () => {
+  const doc = await fixture(
+    `<w:style w:type="paragraph" w:styleId="C"><w:name w:val="Child"/><w:pPr>${numbering(1)}</w:pPr></w:style>`,
+    addNumbering,
+  );
+  const added = addedStyle(doc);
+  added.pPr = { ...added.pPr, indentLeft: 720 };
+  const saved = await reopen(await repackDocx(doc));
+  expect(styleOf(saved, "Added").pPr).toEqual(styleOf(doc, "C").pPr);
+});
+
+test("adding a style chain reads each parent link a bounded number of times", async () => {
+  const doc = await fixture(family);
+  const defs = doc.package.styles ?? panic("Missing styles");
+  const count = 64;
+  let reads = 0;
+  const link = (i: number): Style => ({
+    type: "paragraph",
+    styleId: `Style${i}`,
+    name: `Style${i}`,
+    get basedOn() {
+      reads++;
+      return i === 1 ? "P" : `Style${i - 1}`;
+    },
+  });
+  for (let i = count; i > 0; i--) defs.styles.push(link(i));
+  await planStyles({
+    doc,
+    originalZip: await ZipArchive.read(
+      doc.originalBuffer ?? panic("Missing source"),
+    ),
+    omissions: "keep",
+  });
+  expect(reads).toBeGreaterThanOrEqual(count);
+  expect(reads).toBeLessThan(count * 20);
+});
+
+test(
+  "numbering changes preserve inherited and owned indent groups on added styles",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(fc.integer({ min: 100, max: 900 }), async (amount) => {
+        const same = `<w:ind w:left="${amount}" w:firstLine="60"/>`;
+        const different = `<w:ind w:left="${amount + 1}"/>`;
+        const rows = [
+          [numbering(1) + same, numbering(0) + same],
+          [numbering(1) + same, numbering(0) + different],
+          [same, numbering(1) + same],
+          [same, numbering(1) + '<w:ind w:right="360"/>'],
+          [numbering(1), same],
+          [numbering(1) + same, numbering(2) + same],
+          [numbering(1) + same, numbering(2) + different],
+          [numbering(1) + same, numbering(1) + '<w:ind w:firstLine="60"/>'],
+        ] as const;
+        const doc = await fixture(
+          `<w:style w:type="paragraph" w:styleId="Base"><w:pPr>${same}</w:pPr></w:style>` +
+            rows
+              .map(
+                ([parent, child], i) =>
+                  `<w:style w:type="paragraph" w:styleId="P${i}"><w:basedOn w:val="Base"/><w:pPr>${parent}</w:pPr></w:style>` +
+                  `<w:style w:type="paragraph" w:styleId="C${i}"><w:name w:val="Child"/><w:basedOn w:val="P${i}"/><w:pPr>${child}</w:pPr></w:style>`,
+              )
+              .join(""),
+          addNumbering,
+        );
+        const defs = doc.package.styles ?? panic("Missing styles");
+        const additions = rows.map((_, i) => {
+          const clone = structuredClone(styleOf(doc, `C${i}`));
+          clone.styleId = `Added${i}`;
+          return clone;
+        });
+        defs.styles.push(...additions);
+        const saved = await reopen(await repackDocx(doc));
+        expect(additions.map(({ styleId }) => styleOf(saved, styleId))).toEqual(
+          additions,
+        );
+      }),
+      {
+        id: "numbering changes preserve inherited and owned indent groups on added styles",
+        numRuns: 6,
+      },
+    );
+  },
+  propertyTestTimeout(30000),
+);

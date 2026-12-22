@@ -215,7 +215,12 @@ import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import { editedStyle } from "./styleEdits";
-import { parseStylesPackage, resolveStyleInheritance } from "./styleParser";
+import {
+  baseUnderNumberingRemoval,
+  bindsStyleNumbering,
+  inheritStyle,
+  parseStylesPackage,
+} from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
 import {
@@ -3837,19 +3842,69 @@ const styleChanges = ({ baseline, current, omissions }: StyleInputs) => {
   };
 };
 
-/** Resolve only complete, same-kind chains. Document defaults are not a style tier. */
-const addedStyleParent = (style: Style, styles: Map<string, Style>) => {
-  const seen = new Set([style.styleId]);
-  let id = style.basedOn;
-  while (id) {
-    const ancestor = styles.get(id);
-    if (!ancestor || ancestor.type !== style.type || seen.has(id))
-      return undefined;
-    seen.add(id);
-    id = ancestor.basedOn;
-  }
-  const parent = style.basedOn ? styles.get(style.basedOn) : undefined;
-  return parent ? resolveStyleInheritance(parent, styles) : undefined;
+type SavedParent = {
+  style: Style;
+  inherited?: XmlElement;
+  removed?: XmlElement;
+  rebound?: XmlElement;
+};
+
+/** Resolve each complete same-kind chain once, even when children come first. */
+const addedStyleParents = (styles: Map<string, Style>) => {
+  const cache = new Map<string, SavedParent | null>();
+  const resolve = (id: string) => {
+    const chain: Style[] = [];
+    let cursor = styles.get(id);
+    while (cursor && !cache.has(cursor.styleId)) {
+      // A link back into the unfinished path makes the whole chain unreliable.
+      cache.set(cursor.styleId, null);
+      chain.push(cursor);
+      cursor = cursor.basedOn ? styles.get(cursor.basedOn) : undefined;
+    }
+    for (const style of chain.reverse()) {
+      if (!style.basedOn) {
+        cache.set(style.styleId, { style });
+        continue;
+      }
+      const parent = cache.get(style.basedOn);
+      if (parent?.style.type === style.type)
+        cache.set(style.styleId, { style: inheritStyle(style, parent.style) });
+    }
+    return cache.get(id);
+  };
+  return (child: Style) => {
+    if (!child.basedOn) return undefined;
+    const entry = resolve(child.basedOn);
+    if (!entry || entry.style.type !== child.type) return undefined;
+    const parent = entry.style;
+    const pPr = baseUnderNumberingRemoval(parent.pPr, child.pPr);
+    const before = (style: Style) =>
+      generatedStyle(serializeStyle(style), style);
+    if (pPr !== parent.pPr)
+      return (entry.removed ??= before({ ...parent, pPr }));
+    const own = child.pPr?.numberingStyleIndentOverrides;
+    const inherited = pPr?.numberingStyleIndentOverrides;
+    if (
+      bindsStyleNumbering(child.type, child.pPr) &&
+      (definitionDiffers(pPr?.numPr, child.pPr?.numPr) ||
+        (own &&
+          inherited &&
+          ((!own.left && inherited.left) ||
+            (!own.firstLine && inherited.firstLine))))
+    ) {
+      // Stating the binding resets both indent groups, even for the same id.
+      // Compare against a base with neither the binding nor its overrides.
+      const { numPr: _binding, ...rest } = pPr ?? {};
+      return (entry.rebound ??= before({
+        ...parent,
+        pPr: {
+          ...rest,
+          numberingStyleIndentOverrides: { left: false, firstLine: false },
+        },
+      }));
+    }
+    return (entry.inherited ??= before(parent));
+  };
 };
 
 type SourceStyleReplacementOptions = {
@@ -4029,19 +4084,17 @@ const withSourceStyleReplacements = async ({
     );
     for (const style of added)
       if (!existing.has(style.styleId)) styles.set(style.styleId, style);
+    const parentOf = addedStyleParents(styles);
     for (const style of added) {
       if (existing.has(style.styleId)) continue;
-      const parent = addedStyleParent(style, styles);
-      const after = generatedStyle(serializeStyle(style, "resolved"), style);
+      const parent = parentOf(style);
+      const after = generatedStyle(serializeStyle(style), style);
       insert(
         rootClose,
         parent
           ? editedStyle({
               root,
-              before: generatedStyle(
-                serializeStyle(parent, "resolved"),
-                parent,
-              ),
+              before: parent,
               after,
               fail,
             })
