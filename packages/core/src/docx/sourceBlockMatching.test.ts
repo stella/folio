@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import type { Paragraph, Table } from "../types/document";
 import { matchBlocks } from "./sourceBlockMatching";
 import { planDocumentBlocks } from "./storyBlockReplay";
@@ -169,3 +171,23 @@ for (const kind of ["text", "fractions"]) {
     expect(reads).toBeLessThanOrEqual(size * 20);
   });
 }
+
+test("style numbering is derived, direct numbering is authored, including in crowded buckets", () => {
+  const ref = paragraphNumberingReference({ numId: 7, ilvl: 1 });
+  const before = Array.from("ABCDE", (text) => ({
+    ...paragraph(text),
+    formatting: { styleId: "List", numPrFromStyle: ref },
+  }));
+  expect(
+    pairs({
+      before,
+      after: [
+        { ...paragraph("E"), formatting: { styleId: "List" } },
+        { ...paragraph("A"), formatting: { styleId: "List", numPr: ref } },
+      ],
+    }),
+  ).toEqual([
+    [4, true],
+    [undefined, false],
+  ]);
+});

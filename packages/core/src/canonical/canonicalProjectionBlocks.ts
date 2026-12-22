@@ -36,6 +36,8 @@ export type ParagraphInline = Pick<ParagraphAddress, "text" | "gaps">;
 /** A paragraph as the top-level block holding it projects it. */
 export type BlockParagraph = {
   blockId: string;
+  /** The source ordinal at projection time, before any reuse. */
+  sourceBlock: number;
   /** The blocks holding the paragraph, or undefined for the story's own. */
   container: readonly BlockContent[] | undefined;
   /** From the start of the top-level node holding it. */

@@ -9,10 +9,22 @@ export const isContainerBlock = (block: BlockContent | undefined) =>
   block?.type === "blockSdt" ||
   block?.type === "blockCustomXml";
 
-type Comparison = "body" | "block";
+type Comparison = "body" | "block" | "paragraphFormatting";
+
+const childMode = (
+  mode: Comparison,
+  value: object,
+  key: string,
+): Comparison => {
+  if (mode === "body") return mode;
+  return key === "formatting" && "type" in value && value.type === "paragraph"
+    ? "paragraphFormatting"
+    : "block";
+};
 
 // Whole-part replay also requires property order. A block ignores computed list markers.
 const included = (value: object, key: string, mode: Comparison) =>
+  !(mode === "paragraphFormatting" && key === "numPrFromStyle") &&
   Object.hasOwn(value, key) &&
   Reflect.get(value, key) !== undefined &&
   !(
@@ -52,7 +64,13 @@ const sameValue = (
     if (!included(left, key, mode)) continue;
     if (order ? order.next().value !== key : !Object.hasOwn(right, key))
       return false;
-    if (!sameValue(Reflect.get(left, key), Reflect.get(right, key), mode))
+    if (
+      !sameValue(
+        Reflect.get(left, key),
+        Reflect.get(right, key),
+        childMode(mode, left, key),
+      )
+    )
       return false;
     count++;
   }
@@ -60,6 +78,9 @@ const sameValue = (
   for (const key in right) if (included(right, key, mode)) count--;
   return count === 0;
 };
+
+export const sameSourceBlock = (left: BlockContent, right: BlockContent) =>
+  sameValue(left, right, "block");
 
 export const sameDocumentBody = (
   current: DocumentBody,
@@ -108,7 +129,7 @@ const createStructuralHash = () => {
       hash = (Math.imul(hash, factor) + text.charCodeAt(i)) | 0;
     return hash;
   };
-  const hashValue = (value: unknown): number => {
+  const hashValue = (value: unknown, mode: Comparison = "block"): number => {
     if (typeof value === "number") return hashText(String(value), 7);
     if (typeof value === "boolean") return value ? 1 : 2;
     if (typeof value === "string") return hashText(value, 3);
@@ -121,11 +142,11 @@ const createStructuralHash = () => {
     }
     let hash = 6;
     for (const key in value) {
-      if (!included(value, key, "block")) continue;
+      if (!included(value, key, mode)) continue;
       hash =
         (hash +
           (Math.imul(hashValue(key), factor) ^
-            hashValue(Reflect.get(value, key)))) |
+            hashValue(Reflect.get(value, key), childMode(mode, value, key)))) |
         0;
     }
     return hash;

@@ -402,6 +402,14 @@ const readDocumentSourceCapture = (document: Document) => {
   return { type: "captured", baseline } as const;
 };
 
+/** Read the immutable part text without materializing the model fingerprint. */
+export const capturedDocumentXml = (document: Document) => {
+  const source = readDocumentSourceCapture(document);
+  return source.type === "captured" && source.baseline.kind === "mainPart"
+    ? source.baseline.xml
+    : undefined;
+};
+
 /** The numbering instance and abstract definition ids the source package had. */
 export type SourceNumberingIds = {
   readonly nums: ReadonlySet<number>;

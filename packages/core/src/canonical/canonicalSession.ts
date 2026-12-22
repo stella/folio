@@ -195,9 +195,13 @@ import {
 } from "./canonicalSeedContent";
 import { restoreCanonicalSelection } from "./canonicalSelection";
 import {
+  type BlockRestores,
+  blockRestores,
   type CanonicalSourceRestore,
   canonicalSourceRestores,
+  eligibleRestores,
   normalizeCanonicalSource,
+  restoreSourceBlocks,
   withUneditedSourceRestored,
 } from "./canonicalSourceNormalization";
 import { mapTocSelection } from "./canonicalTocSelection";
@@ -961,6 +965,15 @@ class CanonicalProjection {
     return block < 0 ? undefined : this.alignedAddressOf(block, 0);
   }
 
+  sourceBlockOf(id: string): number | undefined {
+    const slot = this.index.get(id);
+    if (!slot) return undefined;
+    const { block: displayBlock, paragraph } = slot;
+    // Reused blocks can shift, but their display and source ordinals always agree.
+    if (this.reusable || paragraph < 0) return displayBlock;
+    return this.blocks[displayBlock]?.paragraphs[paragraph]?.sourceBlock;
+  }
+
   /** A paragraph's address; none for one the projection cannot align. */
   paragraph(blockId: string): ParagraphAddress | undefined {
     const slot = this.index.get(blockId);
@@ -1502,6 +1515,7 @@ const projectTextBoxParagraphs = ({
     if (inline.isOk())
       paragraphs.push({
         blockId: paraId,
+        sourceBlock: located.top,
         container: located.container,
         offset: offset + 1 + childOffset + 1,
         inline: inline.value,
@@ -1514,12 +1528,12 @@ const projectTextBoxParagraphs = ({
 };
 
 /**
- * The paragraphs of the top-level node at `index`, each start from the
+ * The paragraphs of the top-level node at `displayBlock`, each start from the
  * node's own, and whether each came from the story block at that index.
  */
 const projectBlock = (
   top: PMNode,
-  index: number,
+  displayBlock: number,
   walk: BlockWalk,
 ): Result<
   { paragraphs: BlockParagraph[]; local: boolean },
@@ -1584,7 +1598,7 @@ const projectBlock = (
       failure = structureRefusal();
       return false;
     }
-    if (located.top !== index) local = false;
+    if (located.top !== displayBlock) local = false;
     passCommentMarkers(walk.positionedComments.before.get(source), walk.open);
     const inline = walkInline(
       {
@@ -1601,6 +1615,7 @@ const projectBlock = (
     }
     paragraphs.push({
       blockId: paraId,
+      sourceBlock: located.top,
       container: container === walk.content ? undefined : container,
       offset: offset + 1,
       inline: inline.value,
@@ -2328,6 +2343,7 @@ type CanonicalSessionSeedOptions = {
   document: Document;
   projection: CanonicalProjection;
   styles: DeepReadonly<StyleDefinitions> | null | undefined;
+  sourceBlocks: BlockRestores;
   /** Stories the session reads in its own spelling, given back as read while unedited. */
   sourceRestores?: readonly CanonicalSourceRestore[];
   /** A fork patches the same package and starts with the source's unsaved edits. */
@@ -2402,6 +2418,7 @@ const storyProjectionKey = (story: CanonicalSecondaryStory): string => {
 };
 
 type CanonicalSaveBaseline = {
+  sourceBlocks: BlockRestores;
   version: number;
   blockIds: readonly string[];
   buffer: ArrayBuffer;
@@ -2572,6 +2589,7 @@ class CanonicalSession {
   >();
   private readonly newOpId: () => string;
   private readonly styles: DeepReadonly<StyleDefinitions> | null | undefined;
+  private readonly sourceBlocks: BlockRestores;
   private readonly sourceRestores: readonly CanonicalSourceRestore[];
   /**
    * The ids of the paragraphs the session added to the stories it read in its
@@ -2597,6 +2615,7 @@ class CanonicalSession {
     document,
     projection,
     styles,
+    sourceBlocks,
     sourceRestores = [],
     saveSource,
     caches,
@@ -2612,6 +2631,7 @@ class CanonicalSession {
       idLease === undefined
         ? undefined
         : new CanonicalIdLease(idLease, document);
+    this.sourceBlocks = saveSource?.sourceBlocks ?? sourceBlocks;
     this.sourceRestores = saveSource?.sourceRestores ?? sourceRestores;
     this.caches = caches;
     this.heldUnreferencedNotes =
@@ -2900,10 +2920,31 @@ class CanonicalSession {
         ...packageParagraphIds(this.currentDocument.package),
       ].map((blockId) => blockId.toUpperCase()),
     );
-    const document = withUneditedSourceRestored(
-      cloneDocumentWithParagraphPropertySources(this.currentDocument),
-      this.sourceRestores,
+    const blocks = this.saveBaseline?.sourceBlocks ?? this.sourceBlocks;
+    // Compare the story before restoring any individual block changes its spelling.
+    const stories = withUneditedSourceRestored(
+      this.currentDocument,
+      blocks.size === this.sourceBlocks.size
+        ? this.sourceRestores
+        : this.sourceRestores.filter(({ story }) => story !== OP_STORIES.MAIN),
     );
+    const restored =
+      stories.package.document.content ===
+      this.currentDocument.package.document.content
+        ? restoreSourceBlocks({
+            document: stories,
+            restores: blocks,
+            sourceBlockOf: (id) => this.currentProjection.sourceBlockOf(id),
+          })
+        : stories;
+    if (restored !== this.currentDocument) {
+      copyDocumentParagraphPropertySourceContract(
+        restored,
+        this.currentDocument,
+      );
+      copyNormalizedSourceParts(restored, this.currentDocument);
+    }
+    const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
     return {
       document,
@@ -3055,6 +3096,11 @@ class CanonicalSession {
     )
       return false;
     this.saveBaseline = {
+      sourceBlocks: eligibleRestores({
+        restores: this.sourceBlocks,
+        opened: this.openedDocument,
+        saved,
+      }),
       version,
       blockIds,
       buffer,
@@ -5094,6 +5140,7 @@ const seedCanonicalSession = (
       document: normalized,
       projection: projected.value,
       styles,
+      sourceBlocks: blockRestores({ read: owned, identified, normalized }),
       sourceRestores: canonicalSourceRestores(normalized, source.normalized),
       saveSource,
       caches,

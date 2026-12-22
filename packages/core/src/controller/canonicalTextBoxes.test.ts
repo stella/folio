@@ -46,14 +46,18 @@ const session = async (
   host: keyof typeof HOSTS,
   mode: "editing" | "suggesting" = "editing",
 ) => {
-  const parsed = await parseDocx(
-    (await prepareCanonicalDocxInput(await boxedPackage(HOSTS[host]))).unwrap(),
-    { preloadFonts: false, detectVariables: false },
-  );
-  const created = createCanonicalSession(parsed).unwrap();
+  const created = await sessionWithHost(HOSTS[host]);
   if (mode === "suggesting")
     created.setMode({ type: "suggesting", author: "Reviewer" });
   return created;
+};
+
+const sessionWithHost = async (host: string) => {
+  const parsed = await parseDocx(
+    (await prepareCanonicalDocxInput(await boxedPackage(host))).unwrap(),
+    { preloadFonts: false, detectVariables: false },
+  );
+  return createCanonicalSession(parsed).unwrap();
 };
 
 const stateFor = (current: CanonicalSession) =>
@@ -86,6 +90,31 @@ const savedXml = async (current: CanonicalSession) => {
 const boxCount = (xml: string) => xml.split("<w:txbxContent>").length - 1;
 
 describe("text boxes in the canonical session", () => {
+  test("a box beside text leaves the next normalized paragraph at its source position", async () => {
+    const original =
+      '<w:p w14:paraId="10000003"><w:r><w:rPr><w:b/></w:rPr><w:t></w:t></w:r><w:r><w:t>Kept</w:t></w:r></w:p>';
+    const current = await sessionWithHost(HOSTS.inline + original);
+    const state = stateFor(current);
+    expect(state.doc.childCount).toBe(4);
+    const end = at(state, "Next");
+    accept(
+      state,
+      current.prepareReplace(state, { from: end, to: end, text: "!" }).unwrap(),
+    );
+    const snapshot = current.captureSaveSnapshot();
+    const saved = await serializeCanonicalSave({
+      snapshot,
+      options: { mode: "full" },
+    });
+    const xml = await (
+      await ZipArchive.read(saved.buffer)
+    )
+      .entry("word/document.xml")
+      ?.text();
+    expect(xml).toContain("Next!");
+    expect(xml).toContain(original);
+  });
+
   for (const host of ["inline", "standalone"] as const) {
     test(`a box ${host === "inline" ? "beside text" : "on its own"} opens, and typing beside it saves the box as it was`, async () => {
       const current = await session(host);

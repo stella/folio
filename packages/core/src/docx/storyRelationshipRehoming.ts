@@ -144,7 +144,7 @@ const renameReferences = (
 };
 
 /** Every relationship id `value` names, modelled or in its kept markup. */
-const referencedIds = (value: unknown): Set<string> => {
+export const referencedIds = (value: unknown): Set<string> => {
   const ids = new Set<string>();
   renameReferences(structuredClone(value), {
     id: (id) => {
