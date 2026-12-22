@@ -90,7 +90,11 @@ export function tryBuildIncrementalMeasures({
     }
   }
 
-  if (!nextBlocks.every(isIncrementalMeasureEligibleBlock)) {
+  // A removed float can still shape the cached lines of its neighbours.
+  if (
+    !nextBlocks.every(isIncrementalMeasureEligibleBlock) ||
+    !previousBlocks.every(isIncrementalMeasureEligibleBlock)
+  ) {
     return null;
   }
 
