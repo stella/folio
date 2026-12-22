@@ -19,6 +19,7 @@ import {
   getXmlSourceRange,
   parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
+  wellFormedXmlIssues,
 } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
@@ -26,6 +27,7 @@ import {
 } from "@stll/docx-core/xml/limits";
 import {
   decodePartText,
+  ZIP_ENTRY_ORIGINS,
   ZipArchive,
   type ZipEntry,
   ZipError,
@@ -159,6 +161,7 @@ import {
   withoutPartRelationship,
   withPartRelationship,
 } from "./partRelationships";
+import { sourceWithDocumentPrefixes } from "./readForeignNamespaces";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
@@ -212,6 +215,7 @@ import {
 import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
+import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
@@ -510,6 +514,7 @@ async function serializeCommentsToZip(
   const plan = planCommentParts(comments);
 
   const commentsXml = serializeComments(plan, {
+    claimed: doc.package.foreignNamespaces,
     ...(sourceCommentsXml === undefined
       ? {}
       : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),
@@ -1595,20 +1600,16 @@ export type RepackOptions = SaveDiagnosticOptions &
  * from parts other than the one it lives in. So the passes run at the exits,
  * over every `word/*.xml` part including the ones a save left untouched.
  */
-const normalizePackageIdsInZip = async (
-  zip: ZipArchive,
-  compressionLevel: number,
-): Promise<void> => {
-  const xmlParts = new Map<string, string>();
-  for (const file of zip.entries()) {
-    const { path } = file;
-    if (path.startsWith("word/") && path.endsWith(".xml")) {
-      // oxlint-disable-next-line no-await-in-loop -- package parts share one id space and must be collected before rewriting
-      const xml = await file.text();
-      assertValidOoxmlNumericIds(xml, path);
-      xmlParts.set(path, xml);
-    }
-  }
+const normalizePackageIdsInZip = async ({
+  zip,
+  compressionLevel,
+  xmlParts,
+}: {
+  zip: ZipArchive;
+  compressionLevel: number;
+  xmlParts: Map<string, string>;
+}): Promise<void> => {
+  for (const [path, xml] of xmlParts) assertValidOoxmlNumericIds(xml, path);
   const normalizedParts = normalizeParaIdRangeInXmlParts(
     normalizeRevisionIdsInXmlParts(xmlParts),
   );
@@ -1721,6 +1722,49 @@ const normalizeAppVersionInZip = async (
   }
 };
 
+const writtenPartIssues = (xml: string): string[] =>
+  wellFormedXmlIssues(xml, { namespaces: "require-bound-prefixes" });
+
+/**
+ * Every XML part this save wrote is well-formed and binds each prefix it uses,
+ * including each one a markup-compatibility list names, so a splice that
+ * forgets a binding fails every save that reaches it. A part kept as read is
+ * the source's own and is not judged, nor is each issue the part already had
+ * in `source`, which a save that keeps its bytes carries over: any issue the
+ * source did not have fails, whatever else it had. The check runs before the
+ * id passes rewrite kept parts.
+ */
+const readValidatedPackageParts = async (
+  zip: ZipArchive,
+  source: ZipArchive | undefined,
+): Promise<Map<string, string>> => {
+  const xmlParts = new Map<string, string>();
+  for (const file of zip.entries()) {
+    const forIds = file.path.startsWith("word/") && file.path.endsWith(".xml");
+    const validate =
+      file.origin === ZIP_ENTRY_ORIGINS.WRITTEN &&
+      /\.(?:xml|rels)$/iu.test(file.path);
+    if (!forIds && !validate) continue;
+    // oxlint-disable-next-line no-await-in-loop -- decode once and share the text with the package id passes
+    const xml = await file.text();
+    if (forIds) xmlParts.set(file.path, xml);
+    if (!validate) continue;
+    const issues = writtenPartIssues(xml);
+    if (issues.length === 0) continue;
+    // oxlint-disable-next-line no-await-in-loop -- read only for a part that failed
+    const previous = await source?.entry(file.path)?.text();
+    const carried = new Set(
+      previous === undefined ? [] : writtenPartIssues(previous),
+    );
+    const issue = issues.find((each) => !carried.has(each));
+    if (issue === undefined) continue;
+    throw new DocxPackageFidelityError(
+      `The save would write ${file.path} with ${issue}.`,
+    );
+  }
+  return xmlParts;
+};
+
 /**
  * Every pass a save owes the package as a whole, in one function so that the
  * full repack and the selective save cannot drift into running different ones.
@@ -1728,8 +1772,10 @@ const normalizeAppVersionInZip = async (
 const normalizePackageOnSave = async (
   zip: ZipArchive,
   compressionLevel: number,
+  source: ZipArchive | undefined,
 ): Promise<void> => {
-  await normalizePackageIdsInZip(zip, compressionLevel);
+  const xmlParts = await readValidatedPackageParts(zip, source);
+  await normalizePackageIdsInZip({ zip, compressionLevel, xmlParts });
   await normalizeAppVersionInZip(zip, compressionLevel);
 };
 
@@ -1744,7 +1790,7 @@ const generateDocxZip = async (
   source?: ZipArchive,
 ): Promise<ArrayBuffer> => {
   await reconcilePackageReferences(zip, compressionLevel, source);
-  await normalizePackageOnSave(zip, compressionLevel);
+  await normalizePackageOnSave(zip, compressionLevel, source);
   return zip
     .generate({ level: compressionLevel })
     .then((bytes) => bytes.buffer);
@@ -2412,6 +2458,8 @@ export async function applyUpdatesToZip(
   options: RepackOptions = {},
 ): Promise<ArrayBuffer> {
   const { compressionLevel = 6 } = options;
+  // Shares the read bytes; holds each part as it was before these updates.
+  const source = zip.clone();
 
   for (const [path, content] of updates) {
     zip.set(
@@ -2423,7 +2471,7 @@ export async function applyUpdatesToZip(
     );
   }
 
-  await normalizePackageOnSave(zip, compressionLevel);
+  await normalizePackageOnSave(zip, compressionLevel, source);
 
   return (await zip.generate({ level: compressionLevel })).buffer;
 }
@@ -3123,6 +3171,7 @@ export async function collectHeaderFooterUpdates(
           serializeHeaderFooter(headerFooter, {
             path,
             bindings,
+            claimed: doc.package.foreignNamespaces,
             onDiagnostic,
             originalBuffer: doc.originalBuffer,
           }),
@@ -3195,10 +3244,7 @@ type SerializeNotesToZipOptions = {
   output?: NoteOutput;
 };
 
-type NotePartSerializations = Pick<
-  PatchNotePartIntoZipOptions,
-  "currentXml" | "fromOriginal"
->;
+type NotePartSerializations = Pick<PatchNotePartIntoZipOptions, "fromOriginal">;
 
 /** The model's notes of one kind as a note part, and the source part's baseline. */
 const notePartSerializations = (
@@ -3206,14 +3252,27 @@ const notePartSerializations = (
   elementName: "footnote" | "endnote",
 ): NotePartSerializations => {
   if (elementName === "footnote") {
-    const footnotes = doc.package.footnotes ?? [];
     return {
-      currentXml: serializeFootnotes(footnotes),
       fromOriginal: (xml) => {
-        const source = parseFootnotes(xml).getNormalFootnotes();
+        const bindings = readRootNamespaceBindings(xml);
+        const footnotes = spelledForKeptRoot({
+          bindings,
+          claimed: doc.package.foreignNamespaces,
+          model: doc.package.footnotes ?? [],
+        });
+        const source = spelledForKeptRoot({
+          bindings,
+          claimed: doc.package.foreignNamespaces,
+          model: sourceWithDocumentPrefixes(
+            parseFootnotes(xml).getNormalFootnotes(),
+            doc.package,
+          ),
+        });
         return {
-          baselineXml: serializeFootnotes(source),
+          currentXml: serializeFootnotes(footnotes, bindings),
+          baselineXml: serializeFootnotes(source, bindings),
           replacementXml: serializeNewFootnotesPart(footnotes, {
+            sourceBindings: bindings,
             document: doc,
             sourceNoteIds: new Set(source.map(({ id }) => id)),
           }),
@@ -3221,14 +3280,28 @@ const notePartSerializations = (
       },
     };
   }
-  const endnotes = doc.package.endnotes ?? [];
+
   return {
-    currentXml: serializeEndnotes(endnotes),
     fromOriginal: (xml) => {
-      const source = parseEndnotes(xml).getNormalEndnotes();
+      const bindings = readRootNamespaceBindings(xml);
+      const endnotes = spelledForKeptRoot({
+        bindings,
+        claimed: doc.package.foreignNamespaces,
+        model: doc.package.endnotes ?? [],
+      });
+      const source = spelledForKeptRoot({
+        bindings,
+        claimed: doc.package.foreignNamespaces,
+        model: sourceWithDocumentPrefixes(
+          parseEndnotes(xml).getNormalEndnotes(),
+          doc.package,
+        ),
+      });
       return {
-        baselineXml: serializeEndnotes(source),
+        currentXml: serializeEndnotes(endnotes, bindings),
+        baselineXml: serializeEndnotes(source, bindings),
         replacementXml: serializeNewEndnotesPart(endnotes, {
+          sourceBindings: bindings,
           document: doc,
           sourceNoteIds: new Set(source.map(({ id }) => id)),
         }),
@@ -3256,8 +3329,8 @@ export const patchNotePartXml = ({
   originalXml,
   changedParaIds,
 }: PatchNotePartXmlOptions): NotePartPatch => {
-  const { currentXml, fromOriginal } = notePartSerializations(doc, elementName);
-  const { baselineXml, replacementXml } = fromOriginal(originalXml);
+  const { fromOriginal } = notePartSerializations(doc, elementName);
+  const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   return buildPatchedNotePartXml({
     originalXml,
     baselineXml,
@@ -3494,14 +3567,26 @@ async function serializeNumberingIntoZip(
       originalBuffer: doc.originalBuffer,
       originalXml,
       serializedXml: serializeNumberingXml(
-        parseNumbering(originalXml).definitions,
+        spelledForKeptRoot({
+          bindings: readRootNamespaceBindings(originalXml),
+          claimed: doc.package.foreignNamespaces,
+          model: sourceWithDocumentPrefixes(
+            parseNumbering(originalXml).definitions,
+            doc.package,
+          ),
+        }),
       ),
     };
     if (doc.originalBuffer) {
       numberingBaselines.set(doc, baseline);
     }
   }
-  const currentXml = serializeNumberingXml(numbering);
+  const spelled = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(baseline.originalXml),
+    model: numbering,
+    claimed: doc.package.foreignNamespaces,
+  });
+  const currentXml = serializeNumberingXml(spelled);
   const patched = patchNumberingDefinitions({
     originalXml: baseline.originalXml,
     baselineXml: baseline.serializedXml,
@@ -3510,7 +3595,15 @@ async function serializeNumberingIntoZip(
   if (patched === null || patched === baseline.originalXml) {
     return;
   }
-  newZip.set(file.path, patched, { level: compressionLevel });
+  newZip.set(
+    file.path,
+    withKeptRootBindings({
+      xml: patched,
+      partPath: file.path,
+      model: spelled,
+    }),
+    { level: compressionLevel },
+  );
 }
 
 const STYLES_PART_PATH = "word/styles.xml";
@@ -3521,7 +3614,18 @@ const STYLES_CLOSE_ROOT = "</w:styles>";
  * need, for splicing into a part whose root binds them differently (or not
  * at all). A prefix no table knows throws rather than being written unbound.
  */
-const selfBoundFragment = (fragment: string, partPath: string): string => {
+type SelfBoundFragmentOptions = {
+  fragment: string;
+  partPath: string;
+  /** The records the fragment was written from. */
+  model: unknown;
+};
+
+const selfBoundFragment = ({
+  fragment,
+  partPath,
+  model,
+}: SelfBoundFragmentOptions): string => {
   const openEnd = fragment.indexOf(">");
   const selfClosing = fragment[openEnd - 1] === "/";
   const rootName = /^<(?<name>[^\s/>]+)/u.exec(fragment)?.groups?.["name"];
@@ -3538,6 +3642,7 @@ const selfBoundFragment = (fragment: string, partPath: string): string => {
       .trim(),
     baselinePrefixes: [],
     sourceBindings: undefined,
+    model,
     body: selfClosing
       ? ""
       : fragment.slice(openEnd + 1, fragment.lastIndexOf("</")),
@@ -3736,7 +3841,11 @@ const withSourceStyleReplacements = ({
 }: SourceStyleReplacementOptions): string => {
   const source = getDocumentSourceStyles(document);
   if (source.type !== "captured" || source.styles === undefined) return xml;
-  const baseline = source.styles;
+  const baseline = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(xml),
+    claimed: document.package.foreignNamespaces,
+    model: source.styles,
+  });
   const current: StyleDefinitions = document.package.styles ?? { styles: [] };
   const currentById = new Map(
     current.styles.map((style) => [style.styleId, style]),
@@ -3778,7 +3887,9 @@ const withSourceStyleReplacements = ({
   const fragment = canonicalPrefixes
     ? (markup: string) => markup
     : (markup: string) =>
-        markup === "" ? "" : selfBoundFragment(markup, partPath);
+        markup === ""
+          ? ""
+          : selfBoundFragment({ fragment: markup, partPath, model: current });
   const splices: { start: number; end: number; newXml: string }[] = [];
   let firstChild: number | undefined;
   const seen: {
@@ -3924,9 +4035,17 @@ export async function planStyles(
       ? { type: "unchanged" }
       : { type: "materialize", styles };
   }
+  const spelled = spelledForKeptRoot({
+    bindings: readRootNamespaceBindings(originalXml),
+    model: styles,
+    claimed: doc.package.foreignNamespaces,
+  });
   const replaced = replacing
     ? withSourceStyleReplacements({
-        document: doc,
+        document:
+          spelled === styles
+            ? doc
+            : { ...doc, package: { ...doc.package, styles: spelled } },
         xml: originalXml,
         partPath: file.path,
       })
@@ -3936,20 +4055,26 @@ export async function planStyles(
   // makes the style a paragraph resolves to a matter of document order.
   const existing = new Set(definedStyleIds(originalXml));
   const added: Style[] = [];
-  for (const style of styles?.styles ?? []) {
+  for (const style of spelled?.styles ?? []) {
     if (existing.has(style.styleId)) {
       continue;
     }
     existing.add(style.styleId);
     added.push(style);
   }
+  // Markup spliced in as the serializer wrote it binds its prefixes on the
+  // kept root, as a replay does.
+  const bound = (xml: string) =>
+    withKeptRootBindings({ xml, partPath: file.path, model: spelled });
   if (added.length === 0) {
     return replaced === originalXml
       ? { type: "unchanged" }
-      : { type: "patch", path: file.path, xml: replaced };
+      : { type: "patch", path: file.path, xml: bound(replaced) };
   }
   // The serializer writes `w:`; a part spelled otherwise gets each appended
-  // style with its own namespace declarations, so the prefixes resolve.
+  // style with its own namespace declarations, so the prefixes resolve. Its
+  // root may bind `w` to another namespace, which no root placement can
+  // override, so these declarations stay on each style.
   const canonical = hasCanonicalWordprocessingPrefixes(replaced);
   const close = replaced.lastIndexOf(`</${rootName}>`);
   const patched =
@@ -3958,11 +4083,15 @@ export async function planStyles(
       .map((style) =>
         canonical
           ? serializeStyle(style)
-          : selfBoundFragment(serializeStyle(style), file.path),
+          : selfBoundFragment({
+              fragment: serializeStyle(style),
+              partPath: file.path,
+              model: style,
+            }),
       )
       .join("") +
     replaced.slice(close);
-  return { type: "patch", path: file.path, xml: patched };
+  return { type: "patch", path: file.path, xml: bound(patched) };
 }
 
 type SerializeStylesIntoZipOptions = {
@@ -4007,13 +4136,13 @@ async function serializeStylesIntoZip({
 
 type PatchNotePartIntoZipOptions = {
   conventionalLowerPath: string;
-  currentXml: string;
   /**
    * The source part re-read and re-written (the baseline an unedited note
    * matches), and the model's part as a new one would be written, which marks
    * only the notes the source part does not have.
    */
   fromOriginal: (originalXml: string) => {
+    currentXml: string;
     baselineXml: string;
     replacementXml: string;
   };
@@ -4092,7 +4221,6 @@ const notePartXmlFor = ({
 
 async function patchNotePartIntoZip({
   conventionalLowerPath,
-  currentXml,
   fromOriginal,
   elementName,
   changedNoteParaIds,
@@ -4107,7 +4235,7 @@ async function patchNotePartIntoZip({
   }
   const originalBytes = await file.bytes();
   const originalXml = decodePartText(originalBytes);
-  const { baselineXml, replacementXml } = fromOriginal(originalXml);
+  const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   const effectiveChangedNoteParaIds =
     changedNoteParaIds ?? collectChangedNoteParaIds(baselineXml, currentXml);
   const currentParaIds = collectParaIds(currentXml);
@@ -4222,11 +4350,12 @@ export function updateCoreProperties(
   if (updateModifiedDate) {
     const now = new Date().toISOString();
 
-    // Update dcterms:modified
+    // The value alone changes: the start tag keeps the attributes the part
+    // wrote, whose prefixes only its own declarations bind.
     if (result.includes("<dcterms:modified")) {
       result = result.replace(
-        /<dcterms:modified[^<>]*>[^<]*<\/dcterms:modified>/u,
-        `<dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>`,
+        /(<dcterms:modified[^<>]*>)[^<]*(<\/dcterms:modified>)/u,
+        `$1${now}$2`,
       );
     }
   }

@@ -778,10 +778,8 @@
     "typescript(strict-boolean-expressions) 50e59b9acef34c04": 1
   },
   "packages/core/src/docx/serializer/tableSerializer.ts": {
-    "typescript(strict-boolean-expressions) 089b179792751f73": 1,
     "typescript(strict-boolean-expressions) 6854dd03de5d7759": 1,
     "typescript(strict-boolean-expressions) 890789e29c0765bd": 1,
-    "typescript(strict-boolean-expressions) 91bb36f14576f6e8": 1,
     "typescript(strict-boolean-expressions) ad53cfad89746fbc": 1
   },
   "packages/core/src/docx/serializer/textFormattingSerializer.ts": {

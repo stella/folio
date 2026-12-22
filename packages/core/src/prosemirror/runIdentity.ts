@@ -22,13 +22,29 @@ export const RUN_IDENTITY_ATTRIBUTE = "data-docx-run-identity";
 /** The schema name of the mark these attrs belong to. */
 export const RUN_IDENTITY_MARK_NAME = "runIdentity";
 
-/** One remainder entry with its keys in canonical order. */
-const preservedAttribute = ({
+/**
+ * One remainder entry with its keys in canonical order: the one copy of an
+ * entry the run's projection makes, both ways, so a field the entry gains is
+ * carried by both or by neither.
+ */
+export const canonicalPreservedAttribute = ({
   namespace,
   name,
   value,
-}: PreservedAttribute): PreservedAttribute =>
-  namespace === undefined ? { name, value } : { namespace, name, value };
+  foreignNamespace,
+}: PreservedAttribute): PreservedAttribute => ({
+  ...(namespace === undefined ? {} : { namespace }),
+  name,
+  value,
+  ...(foreignNamespace === undefined
+    ? {}
+    : {
+        foreignNamespace: {
+          preferredPrefix: foreignNamespace.preferredPrefix,
+          compatibility: foreignNamespace.compatibility,
+        },
+      }),
+});
 
 /** The property-set sink with its keys in canonical order. */
 const preservedMarkup = ({ children }: PreservedMarkup): PreservedMarkup => ({
@@ -53,7 +69,9 @@ export const runIdentityAttrs = (
 ): RunIdentityMarkAttrs => {
   const attrs: RunIdentityMarkAttrs = { id };
   if (preservedAttributes && preservedAttributes.length > 0) {
-    attrs.preservedAttributes = preservedAttributes.map(preservedAttribute);
+    attrs.preservedAttributes = preservedAttributes.map(
+      canonicalPreservedAttribute,
+    );
   }
   if (preserved && (preserved.children?.length ?? 0) > 0) {
     attrs.preserved = preservedMarkup(preserved);

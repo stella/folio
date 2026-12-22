@@ -20,6 +20,9 @@
  * rather than imported because that projection is test-local; see
  * `corpus/README.md` for the standing proposal to give it one owner.
  *
+ * Only foreign namespace reservations used by an attribute survive a save.
+ * Their prefix, URI and compatibility are all compared.
+ *
  * A difference is reported as a path with every index erased, so two files that
  * lose the same field under different paragraphs share one signature.
  *
@@ -32,6 +35,7 @@
 
 import { panic } from "better-result";
 
+import { foreignAttributesOf } from "@stll/docx-core/model";
 import {
   keptMarkupIn,
   relationshipIdsInMarkup,
@@ -200,6 +204,18 @@ export const normalizeDocumentPackage = (document: Document): unknown => {
   });
   const { annotationRelationships: _tables, ...packageFields } =
     document.package;
+  if (packageFields.foreignNamespaces !== undefined) {
+    const used = new Set(
+      foreignAttributesOf(packageFields).map(({ namespace }) => namespace),
+    );
+    const prefixes = new Map(
+      [...packageFields.foreignNamespaces.prefixes].filter(([, binding]) =>
+        used.has(binding.uri),
+      ),
+    );
+    if (prefixes.size === 0) delete packageFields.foreignNamespaces;
+    else packageFields.foreignNamespaces = { prefixes };
+  }
   const comparedPackage =
     keptAnnotationTables.length === 0
       ? packageFields

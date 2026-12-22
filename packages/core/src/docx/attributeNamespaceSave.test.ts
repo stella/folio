@@ -1,0 +1,215 @@
+import { expect, test } from "bun:test";
+
+import { foreignAttributesOf } from "@stll/docx-core/model";
+import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  buildRawPackage,
+  SECTION,
+  WORD_STYLES,
+} from "../__tests__/documentShapes";
+import { parseDocx } from "./parser";
+import { createEmptyDocx, repackDocx } from "./rezip";
+import { buildPatchedDocumentXml, spliceXml } from "./selectiveXmlPatch";
+import { createKeptRootPlacement, keptRootSplices } from "./storyBlockReplay";
+
+const PART = "word/document.xml";
+const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+
+for (const bodyAuthority of ["canonical", "model"] as const)
+  test(`Strict revision attributes use the canonical w prefix on a ${bodyAuthority} save`, async () => {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    zip.set(
+      PART,
+      `<w:document xmlns:w="${STRICT_W}" xmlns:w14="${OOXML_NS.w14}"><w:body><w:p w14:paraId="10000001" w:rsidR="00A1B2C3"><w:r><w:t>abc</w:t></w:r></w:p></w:body></w:document>`,
+    );
+    const doc = await parseDocx((await zip.generate()).buffer, {
+      preloadFonts: false,
+    });
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 120 };
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority }),
+    );
+    const xml = await saved.entry(PART)?.text();
+    expect(xml).not.toContain("xmlns:w2=");
+    expect(xml).toContain('w:rsidR="00A1B2C3"');
+    expect(foreignAttributesOf(p)).toEqual([]);
+  });
+
+for (const kind of ["footnote", "endnote"] as const)
+  test(`a document-wide prefix claim leaves an untouched ${kind} byte-identical`, async () => {
+    const root = kind + "s";
+    const path = "word/" + root + ".xml";
+    const xml = `<w:${root} xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}"><w:${kind} w:id="1"><w:p xmlns:ext="urn:b" w14:paraId="20000001" ext:k='1'><w:r><w:t>Note</w:t></w:r></w:p></w:${kind}></w:${root}>`;
+    const bytes = await buildRawPackage({
+      styles: WORD_STYLES,
+      body: `<w:p xmlns:ext="urn:a" ext:k="2"><w:r><w:t>Body</w:t></w:r><w:r><w:${kind}Reference w:id="1"/></w:r></w:p>${SECTION()}`,
+      parts: [
+        {
+          path,
+          contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${root}+xml`,
+          relationshipType: root,
+          relationshipId: "rId" + root,
+          body: xml,
+        },
+      ],
+    });
+    const doc = await parseDocx(Uint8Array.from(bytes).buffer, {
+      preloadFonts: false,
+    });
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 120 };
+    const notes =
+      kind === "footnote" ? doc.package.footnotes : doc.package.endnotes;
+    expect(
+      foreignAttributesOf(notes).at(0)?.foreignNamespace.preferredPrefix,
+    ).toBe("ext2");
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority: "canonical" }),
+    );
+    expect(await saved.entry(path)?.text()).toBe(xml);
+  });
+
+test("a document-wide prefix claim leaves untouched numbering byte-identical", async () => {
+  const path = "word/numbering.xml";
+  const xml = `<w:numbering xmlns:w="${OOXML_NS.w}"><w:abstractNum w:abstractNumId="2" xmlns:ext="urn:b" ext:k='1'><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>`;
+  const bytes = await buildRawPackage({
+    styles: WORD_STYLES,
+    body: `<w:p xmlns:ext="urn:a" ext:k="2"><w:r><w:t>Body</w:t></w:r></w:p>${SECTION()}`,
+    parts: [
+      {
+        path,
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+        relationshipType: "numbering",
+        relationshipId: "rIdNumbering",
+        body: xml,
+      },
+    ],
+  });
+  const doc = await parseDocx(Uint8Array.from(bytes).buffer, {
+    preloadFonts: false,
+  });
+  expect(
+    foreignAttributesOf(doc.package.numbering).at(0)?.foreignNamespace
+      .preferredPrefix,
+  ).toBe("ext2");
+  const p = doc.package.document.content.at(0);
+  if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+  p.formatting = { spaceAfter: 120 };
+  const saved = await ZipArchive.read(
+    await repackDocx(doc, { bodyAuthority: "canonical" }),
+  );
+  expect(await saved.entry(path)?.text()).toBe(xml);
+});
+
+test("a paragraph splice falls back when the table shadows its inherited prefix", () => {
+  const part = (table: string, local: string, text: string) =>
+    `<w:document xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}" xmlns:ext="urn:outer"><w:body><w:tbl${table}><w:tr><w:tc><w:p w14:paraId="10000001"${local} ext:k="1"><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
+  const source = part(
+    ' xmlns:ext="urn:inner"',
+    ' xmlns:ext="urn:outer"',
+    "before",
+  );
+  const ids = new Set(["10000001"]);
+  expect(
+    buildPatchedDocumentXml(source, part("", "", "after"), ids),
+  ).toBeNull();
+  expect(
+    buildPatchedDocumentXml(
+      source,
+      part("", ' xmlns:ext="urn:outer"', "after"),
+      ids,
+    ),
+  ).toContain("after");
+});
+
+for (const kind of ["header", "footer"] as const)
+  test(`a document-wide prefix claim leaves an untouched ${kind} byte-identical`, async () => {
+    const root = kind === "header" ? "hdr" : "ftr";
+    const path = `word/${kind}1.xml`;
+    const xml = `<w:${root} xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}"><w:p xmlns:ext="urn:b" w14:paraId="20000001" ext:k='1'><w:r><w:t>Kept</w:t></w:r></w:p></w:${root}>`;
+    const bytes = await buildRawPackage({
+      styles: WORD_STYLES,
+      body: `<w:p xmlns:ext="urn:a" ext:k="2"><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:${kind}Reference w:type="default" r:id="rIdPart"/></w:sectPr>`,
+      parts: [
+        {
+          path,
+          contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`,
+          relationshipType: kind,
+          relationshipId: "rIdPart",
+          body: xml,
+        },
+      ],
+    });
+    const input = await ZipArchive.read(Uint8Array.from(bytes).buffer);
+    const body = await input.entry(PART)?.text();
+    if (!body) throw new TypeError("Expected body");
+    input.set(
+      PART,
+      body.replace("<w:document ", '<w:document xmlns:ext="urn:a" '),
+    );
+    const doc = await parseDocx((await input.generate()).buffer, {
+      preloadFonts: false,
+    });
+    expect(
+      foreignAttributesOf(
+        kind === "header" ? doc.package.headers : doc.package.footers,
+      ).at(0)?.foreignNamespace.preferredPrefix,
+    ).toBe("ext2");
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 120 };
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority: "canonical" }),
+    );
+    expect(await saved.entry(path)?.text()).toBe(xml);
+  });
+
+test("root placement extends the existing compatibility attribute under either prefix", () => {
+  const sourceXml = `<w:document xmlns:w="${OOXML_NS.w}" xmlns:mc="${OOXML_NS.mc}" xmlns:m2="${OOXML_NS.mc}" xmlns:w14="${OOXML_NS.w14}" m2:Ignorable="w14"/>`;
+  const placement = createKeptRootPlacement("w:document");
+  placement.bindings.set("ext", "urn:x");
+  placement.ignorable.add("ext");
+  const splices = keptRootSplices({ sourceXml, rootStart: 0, placement });
+  expect(spliceXml(sourceXml, splices ?? [])).toBe(
+    sourceXml
+      .replace("<w:document", '<w:document xmlns:ext="urn:x"')
+      .replace('"w14"', '"w14 ext"'),
+  );
+});
+
+test("reopening the same bytes retains foreign bindings and the edited part", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  zip.set(
+    PART,
+    `<w:document xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}" xmlns:ext="urn:one"><w:body><w:p w14:paraId="10000001" ext:k="1"><w:r><w:t>Body</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  const bytes = (await zip.generate()).buffer;
+  const openAndEdit = async () => {
+    const doc = await parseDocx(bytes, { preloadFonts: false });
+    const namespaces = doc.package.foreignNamespaces;
+    expect(namespaces?.prefixes.get("ext")?.uri).toBe("urn:one");
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 137 };
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, {
+        bodyAuthority: "canonical",
+        updateModifiedDate: false,
+      }),
+    );
+    const xml = await saved.entry(PART)?.text();
+    expect(xml).toContain('ext:k="1"');
+    expect(xml).toContain('w:after="137"');
+    return { namespaces, xml };
+  };
+  const first = await openAndEdit();
+  expect(await openAndEdit()).toEqual(first);
+  await parseDocx(await createEmptyDocx(), { preloadFonts: false });
+  expect(await openAndEdit()).toEqual(first);
+});

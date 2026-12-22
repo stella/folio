@@ -3,7 +3,14 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
-import type { EditorIntent } from "@stll/docx-core/ops";
+import {
+  applyDocumentOps,
+  DOCUMENT_OP_TYPES,
+  type EditorIntent,
+  type InsertBlocksOp,
+  normalizeForOps,
+  OP_STORIES,
+} from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { describePackageDifferences } from "../../../../scripts/lib/corpus-invariants/model-equality";
@@ -425,5 +432,105 @@ test("a save baseline releases the one before it", async () => {
   // Keep the real owner live through collection, not a temporary local buffer.
   expect(session.captureSaveSnapshot().saveBaseline?.buffer).toBe(
     baselines.at(-1)?.deref(),
+  );
+});
+
+const namespacePaste = (
+  index: number,
+  preferredPrefix: string,
+): InsertBlocksOp => ({
+  type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+  story: OP_STORIES.MAIN,
+  at: { type: "after", blockId: paraId(index) },
+  blocks: [
+    {
+      type: "paragraph",
+      paraId: "5000000" + index,
+      content: [{ type: "run", content: [{ type: "text", text: "added" }] }],
+      preservedAttributes: [
+        {
+          namespace: "urn:paste",
+          name: "flag",
+          value: "1",
+          foreignNamespace: { preferredPrefix, compatibility: "required" },
+        },
+      ],
+    },
+  ],
+});
+const beforePaste = async () =>
+  normalizeForOps(
+    await parseDocx(await sourcePackage(), { preloadFonts: false }),
+  );
+
+test("undoing the first paste leaves exactly its namespace reservation", async () => {
+  const before = await beforePaste();
+  expect(before.package.foreignNamespaces).toBeUndefined();
+  const pasted = applyDocumentOps(before, [namespacePaste(0, "x")]).unwrap();
+  const undone = applyDocumentOps(pasted.document, pasted.inverse).unwrap()
+    .document;
+  expect(undone).toStrictEqual({
+    ...before,
+    package: {
+      ...before.package,
+      foreignNamespaces: {
+        prefixes: new Map([
+          ["x", { uri: "urn:paste", compatibility: "required" }],
+        ]),
+      },
+    },
+  });
+});
+
+test("an unused namespace reservation writes no declaration and changes no part after undo", async () => {
+  const source = await sourcePackage();
+  const session = createCanonicalSession(
+    await parseDocx(source, { preloadFonts: false }),
+  ).unwrap();
+  const state = EditorState.create({ schema, doc: session.projection.doc });
+  const pasted = publishCanonicalProjection({
+    session,
+    state,
+    commit: session.prepareOperations(state, [namespacePaste(0, "x")]).unwrap(),
+  }).unwrap();
+  publishCanonicalProjection({
+    session,
+    state: pasted.state,
+    commit: session.prepareUndo(pasted.state).unwrap(),
+  }).unwrap();
+  const snapshot = session.captureSaveSnapshot();
+  expect(
+    snapshot.document.package.foreignNamespaces?.prefixes.get("x")?.uri,
+  ).toBe("urn:paste");
+  const saved = await serializeCanonicalSave({
+    snapshot,
+    featureFlags: { selectiveSave: true },
+  });
+  expect(await documentPart(saved.buffer)).not.toContain("urn:paste");
+  expect(await partBytes(saved.buffer)).toEqual(await partBytes(source));
+  const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
+  expect(reopened.package.foreignNamespaces).toBeUndefined();
+  expect(describePackageDifferences(snapshot.document, reopened)).toEqual({
+    messages: [],
+    omitted: 0,
+  });
+});
+
+test("peers agree when undo and another use of the same namespace arrive in either order", async () => {
+  const pasted = applyDocumentOps(await beforePaste(), [
+    namespacePaste(0, "x"),
+  ]).unwrap();
+  const second = namespacePaste(1, "y");
+  const left = applyDocumentOps(structuredClone(pasted.document), [
+    ...pasted.inverse,
+    second,
+  ]).unwrap().document;
+  const right = applyDocumentOps(structuredClone(pasted.document), [
+    structuredClone(second),
+    ...structuredClone(pasted.inverse),
+  ]).unwrap().document;
+  expect(left).toStrictEqual(right);
+  expect(left.package.foreignNamespaces?.prefixes.get("x")?.uri).toBe(
+    "urn:paste",
   );
 });

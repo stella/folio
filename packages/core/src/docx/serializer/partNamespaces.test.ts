@@ -28,6 +28,8 @@ const serialize = (
     rootName: "w:document",
     baselinePrefixes: ["mc", "w", "w14"],
     sourceBindings,
+    // A hand-written body: no records, so no foreign namespace to bind.
+    model: undefined,
     body,
   });
 
@@ -141,6 +143,7 @@ describe("serializePartElement", () => {
       rootName: "w:styles",
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: undefined,
       body: "<w:style/>",
     });
     expect(xml).not.toContain("mc:Ignorable");
@@ -154,6 +157,7 @@ describe("serializePartElement", () => {
       rootAttributes: 'name="Folio"',
       baselinePrefixes: ["a"],
       sourceBindings: undefined,
+      model: undefined,
       body: "<a:themeElements/>",
     });
     expect(xml.startsWith('<a:theme name="Folio" xmlns:a=')).toBe(true);
@@ -176,3 +180,24 @@ describe("readRootNamespaceBindings", () => {
     expect(readRootNamespaceBindings("<w:hdr><w:p/></w:hdr>").size).toBe(0);
   });
 });
+
+for (const [attribute, value] of [
+  ["Ignorable", "ext"],
+  ["MustUnderstand", "ext"],
+  ["MustUnderstand", "e&#120;t"],
+  ["ProcessContent", "ext:item"],
+  ["PreserveAttributes", "ext:*"],
+  ["PreserveElements", "ext:item"],
+] as const)
+  test(`declares prefixes used only by ${attribute}`, () => {
+    for (const prefix of ["mc", "m2"]) {
+      const xml = serialize(
+        `<w:body><w:p ${prefix}:${attribute}="${value}"/></w:body>`,
+        new Map([
+          ["ext", "urn:x"],
+          ["m2", OOXML_NAMESPACES.mc.uri],
+        ]),
+      );
+      expect(xml).toContain('xmlns:ext="urn:x"');
+    }
+  });

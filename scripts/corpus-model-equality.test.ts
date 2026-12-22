@@ -722,3 +722,52 @@ describe("the quoting vocabulary is derived, not written down", () => {
     );
   });
 });
+
+test("package comparison keeps every used namespace claim and drops only unused reservations", () => {
+  const content = [
+    {
+      type: "paragraph",
+      content: [],
+      preservedAttributes: [
+        {
+          name: "flag",
+          namespace: "urn:a",
+          value: "1",
+          foreignNamespace: { preferredPrefix: "x", compatibility: "required" },
+        },
+      ],
+    },
+  ];
+  const claimed = (prefix: string, compatibility: "required" | "ignorable") => {
+    const doc = documentWith(content);
+    doc.package.foreignNamespaces = {
+      prefixes: new Map([[prefix, { uri: "urn:a", compatibility }]]),
+    };
+    return doc;
+  };
+  const original = claimed("x", "required");
+  const unused = claimed("x", "required");
+  unused.package.foreignNamespaces = {
+    prefixes: new Map([
+      ...(unused.package.foreignNamespaces?.prefixes ?? []),
+      ["y", { uri: "urn:b", compatibility: "required" }],
+    ]),
+  };
+  for (const [left, right] of [
+    [original, unused],
+    [unused, original],
+  ] as const)
+    expect(describePackageDifferences(left, right).messages).toEqual([]);
+  for (const changed of [
+    claimed("y", "required"),
+    claimed("x", "ignorable"),
+    documentWith(content),
+  ]) {
+    expect(
+      describePackageDifferences(original, changed).messages.length,
+    ).toBeGreaterThan(0);
+    expect(
+      describePackageDifferences(changed, original).messages.length,
+    ).toBeGreaterThan(0);
+  }
+});

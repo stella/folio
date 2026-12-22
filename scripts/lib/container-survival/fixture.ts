@@ -69,9 +69,25 @@ const NAMESPACE_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ["m", "http://schemas.openxmlformats.org/officeDocument/2006/math"],
 ];
 
-const PREFIX_BY_NAMESPACE = new Map(
-  NAMESPACE_PREFIXES.map(([prefix, namespace]) => [namespace, prefix]),
-);
+/**
+ * The namespace of the attribute every rebuilt element is also measured
+ * with: one the canonical table cannot spell, so the reader keeps it only by
+ * taking the element's attribute remainder. Declared on the element itself,
+ * never on the part root, so the fixtures of every other pair are unchanged.
+ */
+export const FOREIGN_PROBE = {
+  namespace: "urn:example:container-survival",
+  prefix: "census",
+  name: "probe",
+  value: "kept",
+} as const;
+
+const PREFIX_BY_NAMESPACE = new Map([
+  ...NAMESPACE_PREFIXES.map(
+    ([prefix, namespace]) => [namespace, prefix] as const,
+  ),
+  [FOREIGN_PROBE.namespace, FOREIGN_PROBE.prefix],
+]);
 
 export const XMLNS_DECLARATIONS = NAMESPACE_PREFIXES.map(
   ([prefix, namespace]) => ` xmlns:${prefix}="${namespace}"`,
@@ -805,6 +821,14 @@ const renderSubjectLevel = (
       container.id,
       [],
       [
+        ...(subject.slot.attribute.namespace === FOREIGN_PROBE.namespace
+          ? [
+              {
+                spelled: `xmlns:${FOREIGN_PROBE.prefix}`,
+                value: FOREIGN_PROBE.namespace,
+              },
+            ]
+          : []),
         { spelled: attributeSpelling ?? "", value: subject.value },
         ...(subject.companion === undefined ? [] : [subject.companion]),
       ],

@@ -12,6 +12,7 @@ import {
 } from "@stll/docx-core";
 import {
   COMMENT_PART_RELATIONSHIPS,
+  type ForeignNamespaces,
   type PreservedMarkup,
 } from "@stll/docx-core/model";
 
@@ -24,6 +25,7 @@ import { coveredRoots, POINT_ANCHOR_ATTRIBUTE } from "../commentAnchorHistory";
 import { commentThreadParaId } from "../commentThreadKey";
 import { serializeWithPreservedChildren } from "../containerChildren";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
+import { spelledForKeptRoot } from "../storyBlockReplay";
 import { findChild, getChildElements, parseXml } from "../xmlParser";
 import { serializeParagraph } from "./paragraphSerializer";
 import {
@@ -334,12 +336,14 @@ export const planCommentParts = (
  * the orphaned comment threads on every save.
  */
 export function serializeComments(
-  { order, byId }: CommentPartPlan,
+  { order, byId: original }: CommentPartPlan,
   {
     sourceBindings,
+    claimed,
     preserved,
   }: {
     sourceBindings?: ReadonlyMap<string, string>;
+    claimed?: ForeignNamespaces | undefined;
     /**
      * What the source list held between its comments that is no comment.
      * Required, so no writer of the list can leave it out unasked.
@@ -347,6 +351,11 @@ export function serializeComments(
     preserved: PreservedMarkup | undefined;
   },
 ): string {
+  const byId = spelledForKeptRoot({
+    model: original,
+    claimed,
+    bindings: sourceBindings,
+  });
   // Each capture goes back after as many comments as preceded it when read.
   const body = serializeWithPreservedChildren(
     // SAFETY: `order` holds exactly the keys of `byId`.
@@ -361,6 +370,7 @@ export function serializeComments(
       rootName: "w:comments",
       baselinePrefixes: COMMENTS_BASELINE_PREFIXES,
       sourceBindings,
+      model: byId,
       body,
     })
   );
@@ -450,6 +460,7 @@ export function serializeCommentsExtended(
       rootName: "w15:commentsEx",
       baselinePrefixes: COMMENTS_EXTENDED_BASELINE_PREFIXES,
       sourceBindings: undefined,
+      model: entries,
       body,
     })
   );

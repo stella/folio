@@ -256,6 +256,7 @@ export function serializeNumberingXml(numbering: NumberingDefinitions): string {
       ).join(" "),
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: numbering,
       body: children.join(""),
     })
   );

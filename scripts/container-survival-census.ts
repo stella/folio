@@ -24,7 +24,11 @@
 import { TaggedError } from "better-result";
 import path from "node:path";
 
-import { buildFixture, type Subject } from "./lib/container-survival/fixture";
+import {
+  buildFixture,
+  FOREIGN_PROBE,
+  type Subject,
+} from "./lib/container-survival/fixture";
 import {
   bodyOf,
   editorSavePart,
@@ -96,7 +100,31 @@ export const allSubjects = (space: ContainerSpace): Subject[] => [
     const value = representativeValue(space.index, slot.typeQName);
     return value === undefined ? [] : [{ kind: "attribute", slot, value }];
   }),
+  ...foreignSubjects(space),
 ];
+
+/**
+ * Every element of the space once more, carrying an attribute in a namespace
+ * the canonical table cannot spell. Its reader keeps it only by taking the
+ * element's attribute remainder, so a loss here is an element whose reader
+ * does not: the shrink-only list of elements the remainder does not reach.
+ */
+const foreignSubjects = (space: ContainerSpace): Subject[] =>
+  [...space.containers.values()].map(({ id }) => ({
+    kind: "attribute",
+    slot: {
+      container: id,
+      attribute: {
+        namespace: FOREIGN_PROBE.namespace,
+        name: FOREIGN_PROBE.name,
+      },
+      typeQName: undefined,
+      required: false,
+      default: undefined,
+      fixed: undefined,
+    },
+    value: FOREIGN_PROBE.value,
+  }));
 
 /**
  * The meanings of an attribute's simple type the pair key does not carry.

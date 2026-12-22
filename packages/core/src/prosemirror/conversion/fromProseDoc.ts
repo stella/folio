@@ -258,7 +258,10 @@ import { paragraphIndentationFromFormatting } from "../paragraphIndentation";
 import { directParagraphSpacing } from "../paragraphSpacing";
 import { expectRangeAnchorAttrs } from "../rangeAnchorAttrs";
 import { RUN_FORMATTING_MARK_NAMES } from "../runFormattingMarkNames";
-import { RUN_IDENTITY_MARK_NAME } from "../runIdentity";
+import {
+  canonicalPreservedAttribute,
+  RUN_IDENTITY_MARK_NAME,
+} from "../runIdentity";
 import {
   paragraphFormattingForRun,
   paragraphRunStyleContext,
@@ -5249,8 +5252,7 @@ function restoreRunRecord(run: Run, marks: readonly Mark[]): void {
     expectRunIdentityMarkAttrs(identityMark);
   if (preservedAttributes && preservedAttributes.length > 0) {
     run.preservedAttributes = preservedAttributes.map(
-      ({ namespace, name, value }) =>
-        namespace === undefined ? { name, value } : { namespace, name, value },
+      canonicalPreservedAttribute,
     );
   }
   if (preserved && (preserved.children?.length ?? 0) > 0) {

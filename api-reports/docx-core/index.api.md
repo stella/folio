@@ -121,6 +121,7 @@ export type DocxConformanceClass = (typeof DOCX_CONFORMANCE_CLASSES)[keyof typeo
 export type DocxPackage = WritableRecord & {
     conformanceClass?: DocxConformanceClass;
     readerCaptures?: ReaderCaptures;
+    foreignNamespaces?: ForeignNamespaces;
     document: DocumentBody;
     settings?: DocumentSettings;
     styles?: StyleDefinitions | undefined;

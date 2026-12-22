@@ -7,6 +7,7 @@
 import { panic } from "better-result";
 
 import {
+  claimForeignNamespaces,
   DOCX_CONFORMANCE_CLASSES,
   headingOutlineLevel,
   NO_READER_CAPTURES,
@@ -570,6 +571,13 @@ export function createEmptyDocument(
     : { defaultTabStop: DEFAULT_TAB_STOP_TWIPS };
   settings.compatibilityMode ??= NEW_DOCUMENT_COMPATIBILITY_MODE;
   docxPackage.settings = settings;
+  // A style set may carry attributes in namespaces of its own; the package
+  // copies above are owned here, so they take their prefixes in place.
+  const foreignNamespaces = claimForeignNamespaces({
+    records: docxPackage,
+  });
+  if (foreignNamespaces !== undefined)
+    docxPackage.foreignNamespaces = foreignNamespaces;
 
   // Create document
   const parseWarnings = styleSetWarnings();

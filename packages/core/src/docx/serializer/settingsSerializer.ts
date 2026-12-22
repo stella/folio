@@ -110,6 +110,7 @@ export const serializeSettingsXml = (settings: DocumentSettings): string => {
       rootName: "w:settings",
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: settings,
       body: parts.join(""),
     })
   );

@@ -63,6 +63,7 @@ import {
   getAltChunkRelationshipId,
   isAltChunkMarkup,
 } from "./altChunk";
+import { foreignAttributeReadMarker } from "./attributeRemainder";
 import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
 import { coveredRoots } from "./commentAnchorHistory";
 import {
@@ -158,6 +159,7 @@ import {
   type PreviewLedger,
 } from "./previewBudget";
 import { detectRasterMimeType } from "./rasterMime";
+import { readForeignNamespaces } from "./readForeignNamespaces";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
@@ -535,6 +537,7 @@ export async function parseDocxWithPreviewBudget(
     // A part holding a reference XML refuses (an entity nothing declares, a
     // character XML does not allow) is not XML; it is refused whole, with its
     // place, before any reader takes a guess at it.
+    const beforeAttributes = foreignAttributeReadMarker();
     const customXml = new Map<string, string>();
     for (const [part, xml] of raw.allXml) {
       const malformed = malformedXmlReferenceError(part, xml);
@@ -1116,6 +1119,18 @@ export async function parseDocxWithPreviewBudget(
       ...(annotationRelationships.size > 0 ? { annotationRelationships } : {}),
       ...(properties !== undefined ? { properties } : {}),
     };
+    // Only refresh parts that were still replayable before prefix assignment.
+    const replayableParts = new Set(
+      [...(headers?.values() ?? []), ...(footers?.values() ?? [])].filter(
+        canReplayHeaderFooterVerbatim,
+      ),
+    );
+    const foreignNamespaces = readForeignNamespaces(
+      beforeAttributes === foreignAttributeReadMarker() ? undefined : pkg,
+      raw.allXml,
+    );
+    if (foreignNamespaces !== undefined)
+      pkg.foreignNamespaces = foreignNamespaces;
 
     const document: Document = {
       package: pkg,
@@ -1160,7 +1175,7 @@ export async function parseDocxWithPreviewBudget(
     for (const [rId, header] of pkg.headers ?? []) {
       const relationship = rels.get(rId);
       if (relationship?.target) {
-        const replayable = canReplayHeaderFooterVerbatim(header);
+        const replayable = replayableParts.has(header);
         await attachAltChunkPlainText(
           header.content,
           altChunkContextForPart(getRelationshipPartPath(relationship.target)),
@@ -1171,7 +1186,7 @@ export async function parseDocxWithPreviewBudget(
     for (const [rId, footer] of pkg.footers ?? []) {
       const relationship = rels.get(rId);
       if (relationship?.target) {
-        const replayable = canReplayHeaderFooterVerbatim(footer);
+        const replayable = replayableParts.has(footer);
         await attachAltChunkPlainText(
           footer.content,
           altChunkContextForPart(getRelationshipPartPath(relationship.target)),

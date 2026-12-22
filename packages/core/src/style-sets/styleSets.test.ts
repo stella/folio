@@ -215,7 +215,12 @@ describe("document style sets", () => {
       ],
     };
     firstFont.preservedAttributes = [
-      { namespace: "urn:x", name: "x:tag", value: "Unmodeled font attribute" },
+      {
+        namespace: "urn:x",
+        name: "tag",
+        value: "Unmodeled font attribute",
+        foreignNamespace: { preferredPrefix: "x", compatibility: "required" },
+      },
     ];
 
     const extracted = extractDocumentStyleSet(document, { name: "Sanitized" });

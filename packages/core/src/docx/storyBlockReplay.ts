@@ -1,9 +1,17 @@
+import { panic } from "better-result";
+
 import { escapeXmlAttribute } from "@stll/docx-core";
-import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
+import {
+  claimForeignNamespaces,
+  DOCX_CONFORMANCE_CLASSES,
+  foreignAttributesOf,
+  type ForeignNamespaces,
+} from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
   parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
+  wellFormedXmlIssue,
 } from "@stll/docx-core/xml";
 
 import type { BlockContent, DocumentBody } from "../types/document";
@@ -13,6 +21,12 @@ import {
   spliceXml,
   type XmlSplice,
 } from "./selectiveXmlPatch";
+import {
+  OOXML_NAMESPACES,
+  readRootNamespaceBindings,
+  usedNamespacePrefixes,
+  writtenPrefixBindings,
+} from "./serializer/partNamespaces";
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import {
   captureSourceProfileXml,
@@ -25,6 +39,7 @@ import {
   getAttributeByNamespaceUri,
   getChildElements,
   getLocalName,
+  getNamespacePrefix,
   getNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
@@ -196,6 +211,273 @@ export type ReplayDestination = {
   readonly ignorableUris: ReadonlySet<string>;
 };
 
+/**
+ * The declarations one replay's fragments need that their destination lacks,
+ * gathered for the kept root start tag instead of repeated on every fragment.
+ * Created per replay: a fragment the replay then drops leaves an unused
+ * declaration at worst, never an unbound prefix.
+ */
+export type KeptRootPlacement = {
+  readonly type: "root";
+  /** The kept root's qualified name, which a refusal names. */
+  readonly root: string;
+  readonly bindings: Map<string, string>;
+  /** Prefixes among `bindings` the destination must also ignore. */
+  readonly ignorable: Set<string>;
+};
+
+export const createKeptRootPlacement = (root: string): KeptRootPlacement => ({
+  type: "root",
+  root,
+  bindings: new Map(),
+  ignorable: new Set(),
+});
+
+/**
+ * Declarations stay on each fragment: only for a caller that copies a fixed,
+ * small number of elements verbatim, where a declaration repeats at most that
+ * many times. Model records never take this path.
+ */
+export const PER_FRAGMENT_DECLARATIONS: { readonly type: "fragment" } = {
+  type: "fragment",
+};
+
+export type FragmentPlacement =
+  KeptRootPlacement | typeof PER_FRAGMENT_DECLARATIONS;
+
+const MARKUP_COMPATIBILITY_URI =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+type KeptRootSplicesOptions = {
+  sourceXml: string;
+  /** Offset of the kept root's start tag in `sourceXml`. */
+  rootStart: number;
+  placement: KeptRootPlacement;
+};
+
+/**
+ * Splices adding `placement` to the kept root start tag: each declaration
+ * after the element name, each ignorable prefix at the end of the root's own
+ * `mc:Ignorable` (or in one the splices add). Nothing else in the tag moves.
+ * `null` when the root already binds a placed prefix, which a placement never
+ * asks for, or when no compatibility prefix is free.
+ */
+export const keptRootSplices = ({
+  sourceXml,
+  rootStart,
+  placement,
+}: KeptRootSplicesOptions): XmlSplice[] | null => {
+  if (placement.bindings.size === 0) return [];
+  const token = new RegExp(XML_TOKEN.source, "uy");
+  token.lastIndex = rootStart;
+  const tag = token.exec(sourceXml)?.[0];
+  const name = tag === undefined ? undefined : /^<[^\s/>]+/u.exec(tag)?.[0];
+  if (tag === undefined || name === undefined) return null;
+  const declared = new Map<string, string>();
+  const attributes = [...tag.slice(name.length).matchAll(XML_ATTRIBUTE)];
+  for (const [, attribute = "", , , value = ""] of attributes)
+    if (attribute.startsWith("xmlns:")) declared.set(attribute.slice(6), value);
+  const declarations: string[] = [];
+  for (const [prefix, uri] of placement.bindings) {
+    if (declared.has(prefix)) return null;
+    declarations.push(` xmlns:${prefix}="${escapeXmlAttribute(uri)}"`);
+  }
+  const splices: XmlSplice[] = [];
+  if (placement.ignorable.size > 0) {
+    const bound = [...declared, ...placement.bindings].find(
+      ([, uri]) => uri === MARKUP_COMPATIBILITY_URI,
+    )?.[0];
+    const compatibility =
+      bound ??
+      (declared.has("mc") || placement.bindings.has("mc") ? null : "mc");
+    if (compatibility === null) return null;
+    if (bound === undefined)
+      declarations.push(` xmlns:mc="${MARKUP_COMPATIBILITY_URI}"`);
+    const existing = attributes.find(
+      ([, attribute = ""]) =>
+        getLocalName(attribute) === "Ignorable" &&
+        declared.get(getNamespacePrefix(attribute) ?? "") ===
+          MARKUP_COMPATIBILITY_URI,
+    );
+    const listed = new Set(existing?.[4]?.split(/\s+/u) ?? []);
+    const added = [...placement.ignorable].filter(
+      (prefix) => !listed.has(prefix),
+    );
+    if (existing === undefined)
+      declarations.push(
+        ` ${compatibility}:Ignorable="${escapeXmlAttribute(added.join(" "))}"`,
+      );
+    else if (added.length > 0) {
+      // The closing quote of the root's own attribute value.
+      const valueEnd =
+        rootStart + name.length + existing.index + existing[0].length - 1;
+      splices.push({
+        start: valueEnd,
+        end: valueEnd,
+        newXml: `${listed.size > 0 && existing[4] !== "" ? " " : ""}${escapeXmlAttribute(added.join(" "))}`,
+      });
+    }
+  }
+  const nameEnd = rootStart + name.length;
+  splices.push({ start: nameEnd, end: nameEnd, newXml: declarations.join("") });
+  return splices;
+};
+
+/**
+ * Check the attributes this part writes. Only a conflicting spelling needs
+ * a serialization copy. Keep the document's other spellings reserved.
+ */
+type PartSpelling<Model> = {
+  model: Model;
+  claimed: ForeignNamespaces | undefined;
+  attributes?: ReturnType<typeof foreignAttributesOf>;
+  bindings: ReadonlyMap<string, string> | undefined;
+  bodyBindings?: ReadonlyMap<string, string> | undefined;
+};
+export const spelledForKeptRoot = <Model>({
+  model,
+  claimed,
+  attributes,
+  bindings,
+  bodyBindings,
+}: PartSpelling<Model>): Model => {
+  const hasForeignBinding = (
+    scope: ReadonlyMap<string, string> | undefined,
+  ) => {
+    if (scope)
+      for (const prefix of scope.keys())
+        if (!Object.hasOwn(OOXML_NAMESPACES, prefix)) return true;
+    return false;
+  };
+  if (!hasForeignBinding(bindings) && !hasForeignBinding(bodyBindings))
+    return model;
+  const conflicts = (prefix: string, uri: string): boolean => {
+    const root = bindings?.get(prefix);
+    const body = bodyBindings?.get(prefix);
+    return (
+      (root !== undefined && root !== uri) ||
+      (body !== undefined && body !== uri)
+    );
+  };
+  const records = attributes ?? foreignAttributesOf(model);
+  if (
+    !records.some(({ namespace, foreignNamespace }) =>
+      conflicts(foreignNamespace.preferredPrefix, namespace),
+    )
+  )
+    return model;
+  const safe = new Map(claimed?.prefixes);
+  for (const [prefix, { uri }] of safe)
+    if (conflicts(prefix, uri)) safe.delete(prefix);
+  const copy = structuredClone(model);
+  claimForeignNamespaces({ records: copy, prefixes: safe, conflicts });
+  return copy;
+};
+
+type KeptRootBindingsOptions = {
+  /** A kept part that markup the serializer wrote from `model` was spliced into. */
+  xml: string;
+  partPath: string;
+  model: unknown;
+};
+
+/**
+ * `xml` with each prefix the serializer writes, used in `xml` and not bound
+ * on its kept root, declared there, and listed in the root's `mc:Ignorable`
+ * when ignorable: the root placement a replay makes, for a splice that copied
+ * serialized markup in as written. A prefix the serializer does not write is
+ * left as found, for the save's output check to judge.
+ */
+export const withKeptRootBindings = ({
+  xml,
+  partPath,
+  model,
+}: KeptRootBindingsOptions): string => {
+  const rootBindings = readRootNamespaceBindings(xml);
+  const missing = [...usedNamespacePrefixes(xml)].filter(
+    (prefix) => !rootBindings.has(prefix),
+  );
+  // A prefix the root leaves out may be bound where it is used, as on a
+  // self-bound fragment; only a part that does not read as is gets more.
+  if (
+    missing.length === 0 ||
+    wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" }) === null
+  )
+    return xml;
+  const token = new RegExp(XML_TOKEN.source, "gu");
+  let root = token.exec(xml);
+  while (root?.[0].startsWith("<?") || root?.[0].startsWith("<!"))
+    root = token.exec(xml);
+  const rootName =
+    root === null ? undefined : /^<([^\s/>]+)/u.exec(root[0])?.[1];
+  if (root === null || rootName === undefined)
+    return panic(`${partPath} was patched without a root element`);
+  const placement = createKeptRootPlacement(rootName);
+  const written = writtenPrefixBindings(model, partPath);
+  for (const prefix of missing) {
+    const binding = written.get(prefix);
+    if (binding === undefined) continue;
+    placement.bindings.set(prefix, binding.uri);
+    if (binding.ignorable) placement.ignorable.add(prefix);
+  }
+  const splices = keptRootSplices({
+    sourceXml: xml,
+    rootStart: root.index,
+    placement,
+  });
+  // With no compatibility prefix free the part stays unbound, and the save's
+  // output check refuses it.
+  if (splices === null) return xml;
+  return (
+    spliceXml(xml, splices) ??
+    panic(`${partPath} root bindings overlap another splice`)
+  );
+};
+
+type PlaceOnRootOptions = {
+  placement: FragmentPlacement;
+  destination: ReplayDestination;
+  prefix: string;
+  uri: string | undefined;
+};
+
+/** Namespaces of the fixed table: their URIs are bounded in length. */
+const TABLE_NAMESPACE_URIS: ReadonlySet<string> = new Set(
+  Object.values(OOXML_NAMESPACES).map(({ uri }) => uri),
+);
+
+/**
+ * Whether the declaration of `prefix` goes on the kept root: its namespace is
+ * outside the fixed table, so its URI can be any length and repeating it on
+ * every fragment would grow the part by that length per fragment. A table
+ * namespace stays on the fragment, where its bounded URI keeps an untouched
+ * root byte for byte.
+ *
+ * The part writer avoids conflicting root and body bindings. A model handed to
+ * the save without an op may still spell a prefix the destination binds to
+ * another namespace: no root declaration can rebind it, so that fragment
+ * declares it itself, at the cost of the URI once per such fragment.
+ */
+const placeOnRoot = ({
+  placement,
+  destination,
+  prefix,
+  uri,
+}: PlaceOnRootOptions): boolean => {
+  if (
+    placement.type === "fragment" ||
+    uri === undefined ||
+    prefix === "" ||
+    TABLE_NAMESPACE_URIS.has(uri)
+  )
+    return false;
+  const bound =
+    destination.bindings.get(prefix) ?? placement.bindings.get(prefix);
+  if (bound !== undefined && bound !== uri) return false;
+  placement.bindings.set(prefix, uri);
+  return true;
+};
+
 /** The {@link ReplayDestination} of the content of `element`. */
 export const replayDestinationOf = (
   ...elements: readonly XmlElement[]
@@ -233,7 +515,13 @@ type MaterializeReplayFragmentOptions = {
    * Where the fragment goes. A declaration the destination already makes, or
    * one for a prefix the fragment does not use, is left off it.
    */
-  destination?: ReplayDestination | undefined;
+  target?: ReplayTarget | undefined;
+};
+
+/** Where a fragment goes, and where the declarations its destination lacks go. */
+export type ReplayTarget = {
+  readonly destination: ReplayDestination;
+  readonly placement: FragmentPlacement;
 };
 
 const validationToken = Symbol("replay-fragment-validation");
@@ -298,33 +586,69 @@ const needsIgnorable = ({
  * The suffix the fragment needs where it goes: the declarations and ignorable
  * prefixes it uses that the destination does not already make.
  */
-const destinationSuffix = (
-  xml: string,
-  plan: ReplayFragmentOpening,
-  destination: ReplayDestination,
-): string => {
-  const additions: string[] = [];
-  const ignorable = plan.addedIgnorable?.filter((prefix) =>
-    needsIgnorable({ xml, plan, destination, prefix }),
+type DestinationSuffixOptions = {
+  xml: string;
+  plan: ReplayFragmentOpening;
+  destination: ReplayDestination;
+  placement: FragmentPlacement;
+};
+
+const destinationSuffix = ({
+  xml,
+  plan,
+  destination,
+  placement,
+}: DestinationSuffixOptions): string => {
+  const ignorable =
+    plan.addedIgnorable?.filter((prefix) =>
+      needsIgnorable({ xml, plan, destination, prefix }),
+    ) ?? [];
+  const compatibilityPrefix = plan.ignorableAttribute?.slice(
+    0,
+    plan.ignorableAttribute.indexOf(":"),
   );
-  const keepsIgnorable =
-    plan.ignorableAttribute !== undefined &&
-    ignorable !== undefined &&
-    ignorable.length > 0;
-  if (keepsIgnorable)
-    additions.push(
-      ` ${plan.ignorableAttribute}="${escapeXmlAttribute(ignorable.join(" "))}"`,
-    );
-  const compatibilityPrefix = keepsIgnorable
-    ? plan.ignorableAttribute?.slice(0, plan.ignorableAttribute.indexOf(":"))
-    : undefined;
+  const isCompatibility = (prefix: string): boolean =>
+    prefix !== "" && prefix === compatibilityPrefix;
+  // What the fragment uses and its destination lacks goes on the kept root
+  // when the destination binds the prefix to nothing, else on the fragment.
+  const onRoot = new Set<string>();
   for (const { prefix, uri } of plan.bindings) {
-    if (destination.bindings.get(prefix) === uri) continue;
+    if (destination.bindings.get(prefix) === uri || isCompatibility(prefix))
+      continue;
     if (
       prefix !== "" &&
-      prefix !== compatibilityPrefix &&
       !usesPrefix(xml, prefix) &&
-      !(ignorable ?? []).includes(prefix)
+      !ignorable.includes(prefix)
+    )
+      continue;
+    if (placeOnRoot({ placement, destination, prefix, uri }))
+      onRoot.add(prefix);
+  }
+  const fragmentIgnorable: string[] = [];
+  for (const prefix of ignorable) {
+    if (onRoot.has(prefix) && placement.type === "root")
+      placement.ignorable.add(prefix);
+    else fragmentIgnorable.push(prefix);
+  }
+  const keepsIgnorable =
+    plan.ignorableAttribute !== undefined && fragmentIgnorable.length > 0;
+  const additions: string[] = [];
+  if (keepsIgnorable)
+    additions.push(
+      ` ${plan.ignorableAttribute}="${escapeXmlAttribute(fragmentIgnorable.join(" "))}"`,
+    );
+  for (const { prefix, uri } of plan.bindings) {
+    if (destination.bindings.get(prefix) === uri || onRoot.has(prefix))
+      continue;
+    const needed = isCompatibility(prefix)
+      ? keepsIgnorable || usesPrefix(xml, prefix)
+      : prefix === "" ||
+        usesPrefix(xml, prefix) ||
+        fragmentIgnorable.includes(prefix);
+    if (!needed) continue;
+    if (
+      isCompatibility(prefix) &&
+      placeOnRoot({ placement, destination, prefix, uri })
     )
       continue;
     const name = prefix === "" ? "xmlns" : `xmlns:${prefix}`;
@@ -339,7 +663,7 @@ type BindFragmentOpeningOptions = {
   plan: ReplayFragmentOpening;
   strict: boolean;
   state: ReplayFragmentState | undefined;
-  destination?: ReplayDestination | undefined;
+  target: ReplayTarget | undefined;
 };
 const bindFragmentOpening = ({
   xml,
@@ -347,7 +671,7 @@ const bindFragmentOpening = ({
   plan,
   strict,
   state,
-  destination,
+  target,
 }: BindFragmentOpeningOptions): string | null => {
   const { ignorableAttribute, escapedIgnorable, compact } = plan;
   const suffix = compact?.serialized ?? plan.suffix;
@@ -382,7 +706,8 @@ const bindFragmentOpening = ({
   }
   // The fragment, valid with every declaration, takes only those its
   // destination lacks: it reads the same there, written as an author would.
-  if (!strict && destination !== undefined) {
+  if (!strict && target !== undefined) {
+    const { destination, placement } = target;
     const needed = plan.ignorable.filter((prefix) =>
       needsIgnorable({ xml, plan, destination, prefix }),
     );
@@ -401,7 +726,7 @@ const bindFragmentOpening = ({
       : ownOpening.length - 1;
     return (
       ownOpening.slice(0, ownClose) +
-      destinationSuffix(xml, plan, destination) +
+      destinationSuffix({ xml, plan, destination, placement }) +
       ownOpening.slice(ownClose) +
       xml.slice(opening.length)
     );
@@ -434,7 +759,7 @@ export const materializeReplayFragment = ({
   sourceNamespace,
   generatedRoot,
   validation,
-  destination,
+  target,
 }: MaterializeReplayFragmentOptions): string | null => {
   const strict = TRANSITIONAL_NAMESPACE_BY_STRICT_URI.has(sourceNamespace);
   const first = XML_TOKEN.exec(xml);
@@ -465,7 +790,7 @@ export const materializeReplayFragment = ({
       plan: cached.plan,
       strict,
       state,
-      destination,
+      target,
     });
   const additions = [];
   const bindings = effectiveBindings(element);
@@ -544,7 +869,7 @@ export const materializeReplayFragment = ({
     plan,
     strict,
     state,
-    destination,
+    target,
   });
 };
 
@@ -666,6 +991,8 @@ type StoryReplayOptions = {
   validation?: ReplayFragmentValidation | undefined;
   /** What the source story declares where its blocks go. */
   destination: ReplayDestination;
+  /** Where the declarations the destination lacks go, once per replay. */
+  placement: KeptRootPlacement;
 };
 
 /**
@@ -682,6 +1009,7 @@ const replayStoryBlocks = ({
   generatedRoot,
   validation,
   destination,
+  placement,
 }: StoryReplayOptions): XmlSplice[] | null => {
   if (
     getLocalName(source.rootName) !== getLocalName(generated.root.name) ||
@@ -763,7 +1091,7 @@ const replayStoryBlocks = ({
       sourceNamespace: source.namespace,
       generatedRoot,
       validation,
-      destination,
+      target: { destination, placement },
     });
     if (fragment === null) return null;
     fragments.push(fragment);
@@ -815,6 +1143,7 @@ const replayBlocks = (
   const source =
     sourceStory && readSourceStory(sourceStory, baselineContent, ignoredChild);
   if (!source || !generated) return null;
+  const placement = createKeptRootPlacement(sourceStory.root.name ?? "");
   const splices = replayStoryBlocks({
     sourceXml,
     serializedXml,
@@ -824,8 +1153,14 @@ const replayBlocks = (
     currentContent,
     generatedRoot: scope?.generatedRoot ?? generated.root,
     destination: replayDestinationOf(sourceStory.root),
+    placement,
   });
-  return splices === null ? null : spliceXml(sourceXml, splices);
+  const rootStart = getXmlSourceRange(sourceStory.root)?.start;
+  if (splices === null || rootStart === undefined) return null;
+  const rootSplices = keptRootSplices({ sourceXml, rootStart, placement });
+  return rootSplices === null
+    ? null
+    : spliceXml(sourceXml, [...rootSplices, ...splices]);
 };
 
 export const buildStoryBlockReplay = (
@@ -1145,6 +1480,9 @@ type SourceDocument = {
   readonly bodyScope: XmlNamespaceScope | undefined;
   readonly story: SourceStory;
   readonly destination: ReplayDestination;
+  /** Where the part's root start tag begins, for declarations a replay adds. */
+  readonly rootStart: number;
+  readonly rootName: string;
 };
 
 // A source part is read once per captured baseline (null: it cannot be read or
@@ -1165,13 +1503,18 @@ const readSourceDocument = (
   const source = readDocumentStory(sourceXml);
   const body = source && storyOfElement(source.body, "sectPr");
   const story = body && readSourceStory(body, baseline.content, "sectPr");
+  const rootStart = source
+    ? getXmlSourceRange(source.document.root)?.start
+    : undefined;
   const read =
-    source && story
+    source && story && rootStart !== undefined
       ? {
           bodyRange: source.range,
           bodyScope: source.body.namespaceScope,
           story,
           destination: replayDestinationOf(source.document.root, source.body),
+          rootStart,
+          rootName: source.document.root.name ?? "",
         }
       : null;
   sourceDocuments.set(baseline, { xml: sourceXml, read });
@@ -1214,6 +1557,7 @@ export const buildDocumentBlockReplay = ({
   const { document: generated, body: generatedBody } = generatedStory;
   const generatedBlocks = storyOfElement(generatedBody, "sectPr");
   if (!generatedBlocks) return null;
+  const placement = createKeptRootPlacement(source.rootName);
   const bodySplices = replayStoryBlocks({
     sourceXml,
     serializedXml,
@@ -1224,12 +1568,22 @@ export const buildDocumentBlockReplay = ({
     generatedRoot: generated.root,
     validation,
     destination: source.destination,
+    placement,
   });
   if (bodySplices === null) return null;
+  const rootSplices = keptRootSplices({
+    sourceXml,
+    rootStart: source.rootStart,
+    placement,
+  });
+  if (rootSplices === null) return null;
   // The splices that change the source; the others copy a block's own bytes.
-  const replayed = bodySplices.filter(
-    ({ start, end, newXml }) => newXml !== sourceXml.slice(start, end),
-  );
+  const replayed = [
+    ...rootSplices,
+    ...bodySplices.filter(
+      ({ start, end, newXml }) => newXml !== sourceXml.slice(start, end),
+    ),
+  ];
   let blocksOnly = replayed.every(
     ({ start, end }) => start !== sourceRange.start || end !== sourceRange.end,
   );
@@ -1302,6 +1656,7 @@ export const buildDocumentBlockReplay = ({
     blocksOnly = false;
   }
   let result = spliceXml(sourceXml, [
+    ...rootSplices,
     { start: sourceRange.start, end: sourceRange.end, newXml: bodyXml },
   ]);
   if (result === null) return null;

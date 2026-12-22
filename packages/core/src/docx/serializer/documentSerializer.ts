@@ -1,5 +1,9 @@
 import { escapeXmlAttribute } from "@stll/docx-core";
-import { NO_READER_CAPTURES, themeColorToken } from "@stll/docx-core/model";
+import {
+  foreignAttributesOf,
+  NO_READER_CAPTURES,
+  themeColorToken,
+} from "@stll/docx-core/model";
 
 import type {
   BlockContent,
@@ -27,6 +31,7 @@ import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
   type ReplayFragmentValidation,
+  spelledForKeptRoot,
 } from "../storyBlockReplay";
 import {
   buildStructuralDocumentPatch,
@@ -42,6 +47,8 @@ import {
 import { serializeParagraph } from "./paragraphSerializer";
 import {
   type OoxmlNamespacePrefix,
+  readBodyNamespaceBindings,
+  readRootNamespaceBindings,
   serializePartElement,
 } from "./partNamespaces";
 import { resetAutoIdCounter } from "./runSerializer";
@@ -266,9 +273,27 @@ export function serializeDocumentPart(
     }
   }
 
+  const sourceXml =
+    source?.xml ?? (baseline.type === "captured" ? baseline.xml : undefined);
+  const bindings =
+    sourceBindings ??
+    (sourceXml === undefined
+      ? undefined
+      : readRootNamespaceBindings(sourceXml));
+  const bodyBindings =
+    sourceXml === undefined ? undefined : readBodyNamespaceBindings(sourceXml);
+  // Collect once for both the collision check and the root declarations.
+  const attributes = foreignAttributesOf(doc.package.document);
+  const current = spelledForKeptRoot({
+    model: doc.package.document,
+    claimed: doc.package.foreignNamespaces,
+    attributes,
+    bindings,
+    bodyBindings,
+  });
   const body =
-    serializeDocumentBackground(doc.package.document.background) +
-    `<w:body>${serializeDocumentBody(doc.package.document)}</w:body>`;
+    serializeDocumentBackground(current.background) +
+    `<w:body>${serializeDocumentBody(current)}</w:body>`;
 
   const serializedXml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -276,13 +301,16 @@ export function serializeDocumentPart(
       partPath: "word/document.xml",
       rootName: "w:document",
       baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
-      sourceBindings,
+      sourceBindings:
+        bodyBindings !== undefined && bodyBindings.size > 0
+          ? new Map([...(bindings ?? []), ...bodyBindings])
+          : bindings,
+      model: current === doc.package.document ? attributes : current,
       body,
     });
   const generated = { xml: serializedXml, replay: undefined };
   if (baseline.type === "missing") return generated;
   if (baseline.type === "captured" && sourceMatches) {
-    const current = doc.package.document;
     const currentSection = current.finalSectionProperties;
     if (
       source?.structuralReplay === "empty-source" &&

@@ -18,6 +18,7 @@ import {
   type Paragraph,
   PARAGRAPH_MARK_CHANGE_KINDS,
 } from "../../model/document";
+import { claimForeignNamespaces } from "../../model/foreignNamespaces";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { storyParagraphs } from "../blocks";
 import {
@@ -737,11 +738,22 @@ test("generated interior source-shaped comment histories undo and redo the compl
             type: "run",
             formatting: { bold: true, language: { val: "cs-CZ" } },
             preservedAttributes: [
-              { namespace: "urn:source", name: "stamp", value: "authored" },
+              {
+                namespace: "urn:source",
+                name: "stamp",
+                value: "authored",
+                foreignNamespace: {
+                  preferredPrefix: "src",
+                  compatibility: "required",
+                },
+              },
             ],
             content: [{ type: "text", text: "A😀éB" }],
           },
         ];
+        const claims = claimForeignNamespaces({ records: original.package });
+        if (!claims) throw new Error("Missing source namespace");
+        original.package.foreignNamespaces = claims;
         if (ownUndefined) Reflect.set(first, "formatting", undefined);
         const at = { story: OP_STORIES.MAIN, blockId: "00000001", offset };
         const root: CommentOp = {
@@ -838,6 +850,10 @@ test("generated comment inverses refuse changes to unowned run fields", () => {
                 changed.preservedAttributes = [
                   {
                     namespace: "urn:example:ext",
+                    foreignNamespace: {
+                      preferredPrefix: "ext",
+                      compatibility: "required",
+                    },
                     name: "stamp",
                     value: attribute,
                   },

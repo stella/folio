@@ -245,8 +245,13 @@ const canonicalRemainderKeys = (
   attributes: readonly PreservedAttribute[] | undefined,
 ): string[] =>
   (attributes ?? [])
-    .map(({ namespace, name, value }) =>
-      [namespace ?? "", name, value].join(REMAINDER_KEY_SEPARATOR),
+    .map(({ namespace, name, value, foreignNamespace }) =>
+      [
+        namespace ?? "",
+        name,
+        value,
+        foreignNamespace?.compatibility ?? "",
+      ].join(REMAINDER_KEY_SEPARATOR),
     )
     .sort();
 

@@ -30,6 +30,7 @@ import { parseNumbering } from "./numberingParser";
 import { normalizeImportedNumericIds } from "./numericIdNormalization";
 import { isUnsafePackagePath } from "./packageParts";
 import { visitDocxParagraphs } from "./paragraphTraversal";
+import { sourceWithDocumentPrefixes } from "./readForeignNamespaces";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "./relsParser";
 import {
   applyUpdatesToZip,
@@ -78,7 +79,11 @@ import {
 } from "./serializer/noteSerializer";
 import { serializeNumberingXml } from "./serializer/numberingSerializer";
 import { readRootNamespaceBindings } from "./serializer/partNamespaces";
-import { createReplayFragmentValidation } from "./storyBlockReplay";
+import {
+  createReplayFragmentValidation,
+  spelledForKeptRoot,
+  withKeptRootBindings,
+} from "./storyBlockReplay";
 import { buildStructuralDocumentPatch } from "./structuralXmlPatch";
 
 /**
@@ -144,13 +149,25 @@ async function patchNoteParts({
 
   const patchPart = async (
     elementName: "footnote" | "endnote",
-    serialize: () => string,
   ): Promise<boolean> => {
     const file = findPart(`word/${elementName}s.xml`);
     if (!file) {
       return true;
     }
     const originalXml = await file.text();
+    const serialize = () => {
+      const bindings = readRootNamespaceBindings(originalXml);
+      const claimed = doc.package.foreignNamespaces;
+      return elementName === "footnote"
+        ? serializeFootnotes(
+            spelledForKeptRoot({ model: footnotes ?? [], bindings, claimed }),
+            bindings,
+          )
+        : serializeEndnotes(
+            spelledForKeptRoot({ model: endnotes ?? [], bindings, claimed }),
+            bindings,
+          );
+    };
     const originalIds = collectParaIds(originalXml);
     switch (splice) {
       case "paragraphs": {
@@ -210,18 +227,8 @@ async function patchNoteParts({
     }
   };
 
-  if (
-    footnotes !== undefined &&
-    !(await patchPart("footnote", () => serializeFootnotes(footnotes)))
-  ) {
-    return null;
-  }
-  if (
-    endnotes !== undefined &&
-    !(await patchPart("endnote", () => serializeEndnotes(endnotes)))
-  ) {
-    return null;
-  }
+  if (footnotes !== undefined && !(await patchPart("footnote"))) return null;
+  if (endnotes !== undefined && !(await patchPart("endnote"))) return null;
 
   return remainingIds;
 }
@@ -390,10 +397,23 @@ async function patchNumberingPart(
   }
 
   const originalXml = await file.text();
+  const bindings = readRootNamespaceBindings(originalXml);
   const baselineXml = serializeNumberingXml(
-    parseNumbering(originalXml).definitions,
+    spelledForKeptRoot({
+      bindings,
+      claimed: doc.package.foreignNamespaces,
+      model: sourceWithDocumentPrefixes(
+        parseNumbering(originalXml).definitions,
+        doc.package,
+      ),
+    }),
   );
-  const currentXml = serializeNumberingXml(numbering);
+  const spelled = spelledForKeptRoot({
+    bindings,
+    model: numbering,
+    claimed: doc.package.foreignNamespaces,
+  });
+  const currentXml = serializeNumberingXml(spelled);
   if (currentXml === baselineXml) {
     return true;
   }
@@ -406,7 +426,14 @@ async function patchNumberingPart(
     return false;
   }
   if (patched !== originalXml) {
-    updates.set(file.path, patched);
+    updates.set(
+      file.path,
+      withKeptRootBindings({
+        xml: patched,
+        partPath: file.path,
+        model: spelled,
+      }),
+    );
   }
   return true;
 }
@@ -712,7 +739,10 @@ async function writeChangedParts({
         );
         const baselineNumbering = numberingFile
           ? serializeNumberingXml(
-              parseNumbering(await numberingFile.text()).definitions,
+              sourceWithDocumentPrefixes(
+                parseNumbering(await numberingFile.text()).definitions,
+                doc.package,
+              ),
             )
           : "";
         const added = collectAddedNumberingDefs(
@@ -822,6 +852,7 @@ async function writeChangedParts({
     const commentsUnchanged = keepsSourceCommentsPart(doc, sourceCommentsXml);
     if (!commentsUnchanged) {
       const commentsXml = serializeComments(commentPlan, {
+        claimed: doc.package.foreignNamespaces,
         ...(sourceCommentsXml === undefined
           ? {}
           : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),

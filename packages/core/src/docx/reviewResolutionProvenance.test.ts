@@ -274,6 +274,7 @@ for (const wordNamespace of WORDPROCESSINGML_NAMESPACE_URIS) {
             rootName: "w:document",
             baselinePrefixes: ["w"],
             sourceBindings: undefined,
+            model: paragraph,
             body: serializeParagraph(paragraph),
           });
           expect(saved).toContain(
@@ -681,6 +682,7 @@ test("a paragraph property handover survives only on a deleted mark", () => {
         rootName: "w:document",
         baselinePrefixes: ["w"],
         sourceBindings: undefined,
+        model: projected,
         body: serializeParagraph(projected),
       });
       expect(saved.includes("folio:handsOverProperties=")).toBe(kind === "del");
@@ -739,6 +741,7 @@ test("the piece an acceptance emptied away from an added mark's cut survives onl
       rootName: "w:document",
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: projected,
       body: serializeParagraph(projected),
     });
     expect(saved.includes("folio:emptiedCutPiece=")).toBe(added);

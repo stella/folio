@@ -7,6 +7,7 @@ import type { HeaderFooterType } from "../types/document";
 import { spliceXml, type XmlSplice } from "./selectiveXmlPatch";
 import {
   materializeReplayFragment,
+  PER_FRAGMENT_DECLARATIONS,
   replayDestinationOf,
 } from "./storyBlockReplay";
 import { captureSourceProfileXml, captureVerbatimXml } from "./verbatimCapture";
@@ -138,7 +139,10 @@ export const applyLetterheadSection = ({
       xml: lhDocXml.slice(bounds.start, bounds.end),
       element,
       sourceNamespace: namespace,
-      destination,
+      // At most three section elements, copied verbatim from the letterhead
+      // package: a foreign attribute there keeps its own declaration, at most
+      // three times. No model record takes this path.
+      target: { destination, placement: PER_FRAGMENT_DECLARATIONS },
     });
     if (xml === null) return undefined;
     pending.set(name, xml);

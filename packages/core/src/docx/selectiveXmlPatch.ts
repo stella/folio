@@ -8,15 +8,21 @@
 
 import { panic, Result } from "better-result";
 
-import { scanStreamingXmlElements } from "@stll/docx-core/xml";
+import {
+  getXmlSourceRange,
+  parseStreamingXmlWithSourceRanges,
+  scanStreamingXmlElements,
+} from "@stll/docx-core/xml";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
 import { patchBreaksCommentRangeBalance } from "./commentRangeIntegrity";
 import { resolveParagraphIdentities } from "./paraIdAttribute";
 import {
+  keptRootPrefix,
   readRootNamespaceBindings,
   usedNamespacePrefixes,
 } from "./serializer/partNamespaces";
+import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   hasCanonicalWordprocessingPrefixes,
@@ -887,10 +893,14 @@ const routeChangedParagraphs = (
     checkpoints: replayedSplices?.flatMap(({ start, end }) => [start, end]),
   });
   const original = addressableParagraphs(originalXml, originalScan.paragraphs);
+  const tracked = parseStreamingXmlWithSourceRanges(originalXml);
   const originalRoot =
-    replayedSplices === undefined ? undefined : parseXmlDocument(originalXml);
+    tracked.status === "parsed"
+      ? getChildElements(tracked.value).at(0)
+      : undefined;
+  if (!originalRoot) return { type: "refused", reason: "unreadable-original" };
   const fromReplay =
-    replayedSplices !== undefined && originalRoot
+    replayedSplices !== undefined
       ? replayedParagraphs({
           original,
           originalScan,
@@ -1010,11 +1020,11 @@ const routeChangedParagraphs = (
     !spliceSupportsRootNamespaces({
       originalXml,
       serializedXml,
-      fragments: splices.map(({ newXml }) => newXml),
+      fragments: splices,
       // A replay keeps the original's root start tag: every splice lies in
       // its body, and every replacement reads there (replayedParagraphs).
-      ...(originalRoot ? { originalRoot } : {}),
-      ...(fromReplay && originalRoot ? { serializedRoot: originalRoot } : {}),
+      originalRoot,
+      ...(fromReplay ? { serializedRoot: originalRoot } : {}),
     })
   ) {
     return { type: "refused", reason: "root-namespace-requirements-changed" };
@@ -1169,13 +1179,13 @@ const ignorablePrefixes = (
 /**
  * A paragraph splice cannot change the owning part's root declarations. Refuse
  * fragments that inherit a prefix from the serialized root when the source
- * root does not bind that prefix to the same URI; the caller can then use the
+ * parent does not bind that prefix to the same URI. The caller can use the
  * full serializer, which owns the root namespace set.
  */
 type SpliceNamespaceOptions = {
   originalXml: string;
   serializedXml: string;
-  fragments: readonly string[];
+  fragments: readonly (string | XmlSplice)[];
   originalRoot?: XmlElement;
   serializedRoot?: XmlElement;
 };
@@ -1191,13 +1201,19 @@ export const spliceSupportsRootNamespaces = ({
   const serialized = serializedRoot ?? parseXmlDocument(serializedXml);
   if (!original || !serialized) return false;
 
-  const originalBindings = readRootNamespaceBindings(originalXml);
   const serializedBindings = readRootNamespaceBindings(serializedXml);
   const ignorableUris = (element: XmlElement): ReadonlySet<string> =>
     new Set(ignorablePrefixes(element).keys());
   // A source may already use extensions without declaring them ignorable.
   // Preserve that source contract; only newly used namespaces add a requirement.
   const originalNamespaceUses = new Set<string>();
+  // A splice replaces the paragraph's own declarations and inherits its parent's.
+  const starts = new Set(
+    fragments.flatMap((fragment) =>
+      typeof fragment === "string" ? [] : [fragment.start],
+    ),
+  );
+  const destinations = new Map<number, XmlElement>();
   const collectSourceNamespaces = (element: XmlElement): void => {
     const uri = getNamespaceUri(element);
     if (uri) originalNamespaceUses.add(uri);
@@ -1209,12 +1225,18 @@ export const spliceSupportsRootNamespaces = ({
         : undefined;
       if (attributeUri) originalNamespaceUses.add(attributeUri);
     }
-    for (const child of element.elements ?? []) collectSourceNamespaces(child);
+    for (const child of element.elements ?? []) {
+      if (starts.size > 0) {
+        const start = getXmlSourceRange(child)?.start;
+        if (start !== undefined && starts.has(start))
+          destinations.set(start, element);
+      }
+      collectSourceNamespaces(child);
+    }
   };
   collectSourceNamespaces(original);
   const originalIgnorable = ignorableUris(original);
   const serializedIgnorable = ignorableUris(serialized);
-  const inheritedPrefixes = new Set<string>();
   const visit = (
     element: XmlElement,
     ancestorIgnorableUris: ReadonlySet<string>,
@@ -1222,9 +1244,7 @@ export const spliceSupportsRootNamespaces = ({
     const localIgnorableUris = new Set(ancestorIgnorableUris);
     for (const uri of ignorableUris(element)) localIgnorableUris.add(uri);
     const requirePrefix = (prefix: string): boolean => {
-      const localUri = resolveNamespaceUri(element.namespaceScope, prefix);
-      if (!localUri) inheritedPrefixes.add(prefix);
-      const uri = localUri ?? serializedBindings.get(prefix);
+      const uri = resolveNamespaceUri(element.namespaceScope, prefix);
       if (!uri) return false;
       return (
         !serializedIgnorable.has(uri) ||
@@ -1248,14 +1268,20 @@ export const spliceSupportsRootNamespaces = ({
     return true;
   };
 
-  // A fragment written for the part it goes into leaves off a declaration the
-  // part makes; one both roots make alike means the same in either.
-  const shared = new Map<string, string>();
-  for (const [prefix, uri] of originalBindings)
-    if (serializedBindings.get(prefix) === uri) shared.set(prefix, uri);
-  const sharedScope = { bindings: shared };
   for (const fragment of fragments) {
-    const read = Result.try(() => parseXml(fragment, sharedScope));
+    const parent =
+      typeof fragment === "string"
+        ? original
+        : destinations.get(fragment.start);
+    if (!parent) return false;
+    // Only bindings shared by the generated root and the actual destination
+    // are safe to inherit. The fragment may still declare its own bindings.
+    const bindings = new Map<string, string>();
+    for (const [prefix, uri] of serializedBindings)
+      if (resolveNamespaceUri(parent.namespaceScope, prefix) === uri)
+        bindings.set(prefix, uri);
+    const xml = typeof fragment === "string" ? fragment : fragment.newXml;
+    const read = Result.try(() => parseXml(xml, { bindings }));
     const parsed = read.isOk()
       ? getChildElements(read.value).find(({ type }) => type === "element")
       : undefined;
@@ -1263,14 +1289,6 @@ export const spliceSupportsRootNamespaces = ({
     if (!visit(parsed, new Set())) return false;
   }
 
-  for (const prefix of inheritedPrefixes) {
-    const serializedUri = serializedBindings.get(prefix);
-    if (
-      serializedUri === undefined ||
-      originalBindings.get(prefix) !== serializedUri
-    )
-      return false;
-  }
   return true;
 };
 
@@ -2506,11 +2524,115 @@ const numberingDefinitionIdentity = (
   return id === null ? null : { kind, id };
 };
 
+/** The serializer's root start tag, which it always spells `w:numbering`. */
+const SERIALIZED_NUMBERING_ROOT = /<w:numbering\b(?:"[^"]*"|'[^']*'|[^'">])*>/u;
+
+type RootAttributes = NonNullable<XmlElement["attributes"]>;
+
+/**
+ * `{uri}local` for a prefixed attribute name, the name itself otherwise. A
+ * Strict URI stands for its Transitional one, which the serializer writes.
+ */
+const expandedAttributeName = (element: XmlElement, name: string): string => {
+  const prefix = getNamespacePrefix(name);
+  if (prefix === null) return name;
+  const uri = resolveNamespaceUri(element.namespaceScope, prefix);
+  return `{${uri === undefined ? `${prefix}:` : toTransitionalNamespaceUri(uri)}}${getLocalName(name)}`;
+};
+
+/** Attributes by expanded name, leaving out what the kept root owns. */
+const modeledRootAttributes = (
+  element: XmlElement,
+): ReadonlyMap<string, readonly [string, string | number | undefined]> =>
+  new Map(
+    Object.entries(element.attributes ?? {})
+      .filter(([name]) => name !== "xmlns" && !name.startsWith("xmlns:"))
+      .map(
+        ([name, value]) =>
+          [expandedAttributeName(element, name), [name, value]] as const,
+      )
+      .filter(([expanded]) => !expanded.startsWith(`{${NAMESPACES.mc}}`)),
+  );
+
+type NumberingRootAttributesOptions = {
+  original: XmlElement;
+  originalXml: string;
+  baselineXml: string;
+  currentXml: string;
+};
+
+/**
+ * The kept root's attributes with the ones the model changed between
+ * `baselineXml` and `currentXml` set or removed, matched by expanded name;
+ * undefined when the model changed none. Declarations and `mc:` attributes stay
+ * the kept root's, which binds what the patch writes.
+ */
+const numberingRootAttributes = ({
+  original,
+  originalXml,
+  baselineXml,
+  currentXml,
+}: NumberingRootAttributesOptions): RootAttributes | undefined => {
+  const baselineRoot = parseXmlDocument(
+    `${SERIALIZED_NUMBERING_ROOT.exec(baselineXml)?.[0] ?? ""}</w:numbering>`,
+  );
+  const currentRoot = parseXmlDocument(
+    `${SERIALIZED_NUMBERING_ROOT.exec(currentXml)?.[0] ?? ""}</w:numbering>`,
+  );
+  if (!baselineRoot || !currentRoot)
+    return panic("Serialized numbering has no w:numbering root");
+  const before = modeledRootAttributes(baselineRoot);
+  const after = modeledRootAttributes(currentRoot);
+  const changed = new Set(
+    [...before.keys(), ...after.keys()].filter(
+      (expanded) => before.get(expanded)?.[1] !== after.get(expanded)?.[1],
+    ),
+  );
+  if (changed.size === 0) return undefined;
+  // A kept attribute keeps its spelling; a new one takes the prefix the kept
+  // root gives its namespace, declared there when the root has none for it.
+  const kept = modeledRootAttributes(original);
+  const rootBindings = new Map(readRootNamespaceBindings(originalXml));
+  const declarations: (readonly [string, string])[] = [];
+  const set = [...changed].flatMap((expanded) => {
+    const written = after.get(expanded);
+    if (written === undefined) return [];
+    const [name, value] = written;
+    const keptName = kept.get(expanded)?.[0];
+    if (keptName !== undefined) return [[keptName, value] as const];
+    const preferred = getNamespacePrefix(name);
+    const uri =
+      preferred === null
+        ? undefined
+        : resolveNamespaceUri(currentRoot.namespaceScope, preferred);
+    if (preferred === null || uri === undefined)
+      return [[name, value] as const];
+    const { prefix, declare } = keptRootPrefix({
+      rootBindings,
+      uri,
+      preferred,
+    });
+    if (declare) {
+      rootBindings.set(prefix, uri);
+      declarations.push([`xmlns:${prefix}`, uri]);
+    }
+    return [[`${prefix}:${getLocalName(name)}`, value] as const];
+  });
+  return Object.fromEntries([
+    ...Object.entries(original.attributes ?? {}).filter(
+      ([name]) => !changed.has(expandedAttributeName(original, name)),
+    ),
+    ...declarations,
+    ...set,
+  ]);
+};
+
 type PatchNumberingByNamespaceOptions = {
   original: XmlElement;
   currentXml: string;
   changed: ChangedNumberingDefs;
   added: ChangedNumberingDefs;
+  rootAttributes: RootAttributes | undefined;
 };
 
 const patchNumberingByNamespace = ({
@@ -2518,6 +2640,7 @@ const patchNumberingByNamespace = ({
   currentXml,
   changed,
   added,
+  rootAttributes,
 }: PatchNumberingByNamespaceOptions): string | null => {
   const current = parseXmlDocument(currentXml);
   if (!current) return null;
@@ -2576,7 +2699,12 @@ const patchNumberingByNamespace = ({
       );
     }
   }
-  return captureVerbatimXml(cloneElement(original, { elements }));
+  return captureVerbatimXml(
+    cloneElement(original, {
+      elements,
+      ...(rootAttributes === undefined ? {} : { attributes: rootAttributes }),
+    }),
+  );
 };
 
 /** Both save paths must write changed definitions and newly referenced instances together. */
@@ -2587,7 +2715,11 @@ export const patchNumberingDefinitions = ({
 }: PatchNumberingDefinitionsOptions): string | null => {
   const changed = collectChangedNumberingDefs(baselineXml, currentXml);
   const added = collectAddedNumberingDefs(baselineXml, currentXml);
+  const rootChanged =
+    SERIALIZED_NUMBERING_ROOT.exec(baselineXml)?.[0] !==
+    SERIALIZED_NUMBERING_ROOT.exec(currentXml)?.[0];
   if (
+    !rootChanged &&
     changed.abstractNums.size === 0 &&
     changed.nums.size === 0 &&
     added.abstractNums.size === 0 &&
@@ -2602,13 +2734,29 @@ export const patchNumberingDefinitions = ({
     !WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(original) ?? "")
   )
     return null;
+  const rootAttributes = rootChanged
+    ? numberingRootAttributes({
+        original,
+        originalXml,
+        baselineXml,
+        currentXml,
+      })
+    : undefined;
   // The literal splice below finds `<w:abstractNum` / `<w:num`; any other
-  // spelling goes through the parser, which reads definitions by namespace.
+  // spelling goes through the parser, which reads definitions by namespace,
+  // as does a root whose attributes change.
   if (
+    rootAttributes !== undefined ||
     getNamespacePrefix(original.name ?? "") !== "w" ||
     !hasCanonicalWordprocessingPrefixes(originalXml)
   ) {
-    return patchNumberingByNamespace({ original, currentXml, changed, added });
+    return patchNumberingByNamespace({
+      original,
+      currentXml,
+      changed,
+      added,
+      rootAttributes,
+    });
   }
   const spliced = buildPatchedNumberingXml(originalXml, currentXml, changed);
   return spliced === null

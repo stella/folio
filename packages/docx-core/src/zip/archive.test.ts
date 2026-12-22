@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { readZipRecords, systemZipCheck } from "./__tests__/support";
-import { ZipArchive, ZipError } from "./archive";
+import { ZIP_ENTRY_ORIGINS, ZipArchive, ZipError } from "./archive";
 import { streamZipCodec, webZipCodec } from "./codec";
 
 const REPOSITORY_ROOT = resolve(import.meta.dir, "../../../..");
@@ -182,6 +182,23 @@ describe("writing", () => {
       ({ path }) => path === "word/styles.xml",
     );
     expect(passedThrough?.data).toEqual(sourceRecord?.data);
+  });
+
+  test("an entry's origin tells read bytes from bytes set since", async () => {
+    const copy = (await ZipArchive.read(fixture(SAMPLE))).clone();
+    copy.set("word/document.xml", "<w:document/>");
+    copy.set("word/added.xml", "<added/>");
+    expect(copy.entry("word/styles.xml")?.origin).toBe(ZIP_ENTRY_ORIGINS.READ);
+    expect(copy.entry("word/document.xml")?.origin).toBe(
+      ZIP_ENTRY_ORIGINS.WRITTEN,
+    );
+    expect(copy.entry("word/added.xml")?.origin).toBe(
+      ZIP_ENTRY_ORIGINS.WRITTEN,
+    );
+    const reread = await ZipArchive.read(await copy.generate());
+    expect(reread.entry("word/document.xml")?.origin).toBe(
+      ZIP_ENTRY_ORIGINS.READ,
+    );
   });
 
   test("an entry's deflate level overrides the archive's", async () => {

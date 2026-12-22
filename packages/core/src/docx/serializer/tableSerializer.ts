@@ -14,7 +14,6 @@ import { escapeXmlAttribute, serializeOnOffElement } from "@stll/docx-core";
  * - Table cell: w:tc
  * - Cell properties: w:tcPr
  */
-import { themeColorToken } from "@stll/docx-core/model";
 import { serializeSequenceChildren } from "@stll/docx-core/schema";
 
 import type {
@@ -24,7 +23,6 @@ import type {
   FloatingTableProperties,
   Paragraph,
   SdtProperties,
-  ShadingProperties,
   Table,
   TableBorders,
   TableCell,
@@ -47,7 +45,6 @@ import type {
   TableRowStructuralChange,
 } from "../../types/document";
 import { canonicalJson } from "../../utils/canonicalJson";
-import { isValidHexColor } from "../../utils/colorResolver";
 import { serializePreservedAttributes } from "../attributeRemainder";
 import { withPreservedChildren } from "../containerChildren";
 import { TRANSITIONAL_NAME_BY_STRICT_NAME } from "../strictNames.gen";
@@ -77,6 +74,7 @@ import {
   serializeMoveRangeMarker,
 } from "./markupRangeAttributes";
 import { serializeSdtWrapper } from "./sdtPropertiesSerializer";
+import { serializeShading } from "./textFormattingSerializer";
 import { serializeTrackedChangeAttributes } from "./trackedChangeAttributes";
 import { intAttr } from "./xmlUtils";
 
@@ -373,84 +371,6 @@ function serializeCellMargins(
   }
 
   return `<w:${elementName}>${parts.join("")}</w:${elementName}>`;
-}
-
-// ============================================================================
-// SHADING SERIALIZATION
-// ============================================================================
-
-/**
- * Serialize shading properties (w:shd)
- */
-function serializeShading(shading: ShadingProperties | undefined): string {
-  if (!shading) {
-    return "";
-  }
-
-  const attrs: string[] = [];
-
-  // Pattern/val
-  if (shading.pattern) {
-    attrs.push(`w:val="${escapeXmlAttribute(shading.pattern)}"`);
-  } else {
-    attrs.push('w:val="clear"');
-  }
-
-  // Color (pattern color)
-  if (shading.color?.rgb && isValidHexColor(shading.color.rgb)) {
-    attrs.push(`w:color="${escapeXmlAttribute(shading.color.rgb)}"`);
-  } else if (shading.color?.auto) {
-    attrs.push('w:color="auto"');
-  }
-
-  // Theme pattern color
-  if (shading.color?.themeColor) {
-    attrs.push(
-      `w:themeColor="${escapeXmlAttribute(themeColorToken(shading.color.themeColor))}"`,
-    );
-  }
-
-  if (shading.color?.themeTint) {
-    attrs.push(`w:themeTint="${escapeXmlAttribute(shading.color.themeTint)}"`);
-  }
-
-  if (shading.color?.themeShade) {
-    attrs.push(
-      `w:themeShade="${escapeXmlAttribute(shading.color.themeShade)}"`,
-    );
-  }
-
-  // Fill (background color)
-  if (shading.fill?.rgb && isValidHexColor(shading.fill.rgb)) {
-    attrs.push(`w:fill="${escapeXmlAttribute(shading.fill.rgb)}"`);
-  } else if (shading.fill?.auto) {
-    attrs.push('w:fill="auto"');
-  }
-
-  // Theme fill
-  if (shading.fill?.themeColor) {
-    attrs.push(
-      `w:themeFill="${escapeXmlAttribute(themeColorToken(shading.fill.themeColor))}"`,
-    );
-  }
-
-  if (shading.fill?.themeTint) {
-    attrs.push(
-      `w:themeFillTint="${escapeXmlAttribute(shading.fill.themeTint)}"`,
-    );
-  }
-
-  if (shading.fill?.themeShade) {
-    attrs.push(
-      `w:themeFillShade="${escapeXmlAttribute(shading.fill.themeShade)}"`,
-    );
-  }
-
-  if (attrs.length === 0) {
-    return "";
-  }
-
-  return `<w:shd ${attrs.join(" ")}/>`;
 }
 
 // ============================================================================

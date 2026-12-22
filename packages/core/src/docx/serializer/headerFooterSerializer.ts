@@ -10,6 +10,7 @@ import { escapeXmlAttribute } from "@stll/docx-core";
  * - Footer root: w:ftr
  * - Content: w:p, w:tbl (same as document body)
  */
+import type { ForeignNamespaces } from "@stll/docx-core/model";
 
 import type {
   BlockContent,
@@ -24,7 +25,7 @@ import {
 } from "../headerFooterVerbatim";
 import { isEmptyParagraph } from "../paragraphParser";
 import type { SaveDiagnosticOptions } from "../saveDiagnostics";
-import { buildStoryBlockReplay } from "../storyBlockReplay";
+import { buildStoryBlockReplay, spelledForKeptRoot } from "../storyBlockReplay";
 import { captureVerbatimXml } from "../verbatimCapture";
 import { getLocalName, parseXmlDocument } from "../xmlParser";
 import { serializeBlockCustomXml } from "./blockCustomXmlSerializer";
@@ -118,7 +119,10 @@ function serializeBlock(block: BlockContent): string {
  * @returns Complete XML string for header*.xml or footer*.xml
  */
 type HeaderFooterSerializeOptions = SourcePart &
-  SaveDiagnosticOptions & { originalBuffer?: ArrayBuffer | undefined };
+  SaveDiagnosticOptions & {
+    originalBuffer?: ArrayBuffer | undefined;
+    claimed?: ForeignNamespaces | undefined;
+  };
 
 export function serializeHeaderFooter(
   hf: HeaderFooter,
@@ -136,6 +140,11 @@ export function serializeHeaderFooter(
     return verbatim;
   }
 
+  hf = spelledForKeptRoot({
+    model: hf,
+    claimed: source?.claimed,
+    bindings: source?.bindings,
+  });
   const rootTag = hf.type === "header" ? "w:hdr" : "w:ftr";
 
   // Watermark replay. The parser retains the empty hosting paragraph in
@@ -187,6 +196,7 @@ export function serializeHeaderFooter(
       rootName: rootTag,
       baselinePrefixes: HEADER_FOOTER_BASELINE_PREFIXES,
       sourceBindings: source?.bindings,
+      model: hf,
       body: contentXml,
     });
   if (

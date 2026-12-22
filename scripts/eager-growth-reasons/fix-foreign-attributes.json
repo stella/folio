@@ -1,0 +1,5 @@
+{
+  "reason": "Namespace claims and attribute spelling run on open and on every paste.",
+  "react": { "minified": 13605, "gzip": 5450 },
+  "vue": { "minified": 13593, "gzip": 5500 }
+}

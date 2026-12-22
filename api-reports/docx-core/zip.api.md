@@ -86,6 +86,12 @@ export const readDocxZip: (input: Uint8Array | ArrayBuffer) => Promise<ZipArchiv
 export const ZIP_DEFAULT_READ_LIMITS: ZipReadLimits;
 
 // @public
+export const ZIP_ENTRY_ORIGINS: Readonly<{
+    READ: "read";
+    WRITTEN: "written";
+}>;
+
+// @public
 export class ZipArchive {
     constructor(options?: {
         readonly codec?: ZipCodec;
@@ -115,6 +121,7 @@ export type ZipCompression = "store" | "deflate";
 // @public
 export type ZipEntry = {
     readonly path: string;
+    readonly origin: ZipEntryOrigin;
     readonly size: number;
     readonly modified: Date;
     readonly bytes: () => Promise<Uint8Array<ArrayBuffer>>;
@@ -131,6 +138,9 @@ export type ZipEntryOptions = {
     readonly level?: number;
     readonly modified?: Date;
 };
+
+// @public
+export type ZipEntryOrigin = (typeof ZIP_ENTRY_ORIGINS)[keyof typeof ZIP_ENTRY_ORIGINS];
 
 // @public
 export class ZipError extends ZipErrorBase<{

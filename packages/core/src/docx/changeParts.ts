@@ -38,6 +38,9 @@ const PACKAGE_FIELD_CHANGE_PARTS = {
   copiedParts: { none: "binary and drawing parts pasted content names" },
   annotationRelationships: { none: NO_CONTENT },
   properties: { none: "document properties, outside the revision markup" },
+  foreignNamespaces: {
+    none: "namespace prefixes, outside the revision markup",
+  },
 } as const satisfies Record<
   RecordField<DocxPackage>,
   { kinds: readonly string[] } | { none: string }

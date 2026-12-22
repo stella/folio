@@ -21,7 +21,7 @@
  * `references: "raw"` keeps each reference as written instead of decoding it,
  * for readers that compare or re-emit source spellings.
  */
-import { TaggedError, type TaggedErrorClass } from "better-result";
+import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { isOoxmlNumericIdAttributeName } from "../serialize/numericIdNames";
 import {
@@ -29,6 +29,7 @@ import {
   hasIllegalXmlCharacters,
 } from "../serialize/xmlEscape";
 import type { XmlElement, XmlNamespaceScope } from "./xmlElement";
+import { isReservedXmlName, isXmlName } from "./xmlNames";
 import {
   attachXmlNamespaceContext,
   EMPTY_NAMESPACE_SCOPE,
@@ -218,7 +219,11 @@ type StreamingXmlOptions = {
       /** Only the verdict: no tree or visitors. */
       mode: "verdict";
       visitOpenTag?: undefined;
-      namespaces?: "require-bound-prefixes";
+      /**
+       * Checks the in-scope bindings of names and compatibility lists, and
+       * hears each prefix used unbound; the read goes on past it.
+       */
+      unboundPrefix?: (prefix: string) => void;
     }
 );
 
@@ -279,20 +284,66 @@ const unboundPrefixOf = (
   return resolveNamespaceUri(scope, prefix) ? undefined : prefix;
 };
 
-const firstUnboundPrefix = (
-  { name, namespaceUri, attributes }: XmlElement,
-  scope: XmlNamespaceScope,
-): string | undefined => {
+const declaresNamespaces = ({ attributes }: XmlElement): boolean => {
+  for (const name in attributes)
+    if (name === "xmlns" || name.startsWith("xmlns:")) return true;
+  return false;
+};
+
+/** Markup-compatibility attributes whose value is a list of prefixes. */
+const PREFIX_LIST_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "Ignorable",
+  "MustUnderstand",
+]);
+
+/** The XML `S` production, which separates the entries of a list value. */
+const XML_WHITESPACE = /[\t\n\r ]+/u;
+
+type UnboundPrefixesOptions = {
+  element: XmlElement;
+  scope: XmlNamespaceScope;
+  /** An attribute value as XML reads it: references decoded. */
+  readValue: (value: string) => string;
+};
+
+/** Each prefix the element's names, or a compatibility list on it, use unbound. */
+const unboundPrefixes = ({
+  element: { name, namespaceUri, attributes },
+  scope,
+  readValue,
+}: UnboundPrefixesOptions): string[] => {
+  const unbound: string[] = [];
   if (!namespaceUri && name !== undefined) {
-    const colon = name.indexOf(":");
-    if (colon > 0) return name.slice(0, colon);
+    const prefix = unboundPrefixOf(name, scope);
+    if (prefix !== undefined) unbound.push(prefix);
   }
-  for (const attributeName of Object.keys(attributes ?? {})) {
-    if (attributeName.startsWith("xmlns:")) continue;
+  if (!attributes) return unbound;
+  for (const attributeName in attributes) {
+    if (
+      !Object.hasOwn(attributes, attributeName) ||
+      attributeName.startsWith("xmlns:")
+    )
+      continue;
     const prefix = unboundPrefixOf(attributeName, scope);
-    if (prefix !== undefined) return prefix;
+    if (prefix !== undefined) {
+      unbound.push(prefix);
+      continue;
+    }
+    const colon = attributeName.indexOf(":");
+    const value = attributes[attributeName];
+    if (
+      colon <= 0 ||
+      typeof value !== "string" ||
+      !PREFIX_LIST_ATTRIBUTES.has(attributeName.slice(colon + 1)) ||
+      resolveNamespaceUri(scope, attributeName.slice(0, colon)) !== OOXML_NS.mc
+    )
+      continue;
+    // A consumer resolves each listed prefix where the attribute stands.
+    for (const entry of readValue(value).split(XML_WHITESPACE))
+      if (entry !== "" && resolveNamespaceUri(scope, entry) === undefined)
+        unbound.push(entry);
   }
-  return undefined;
+  return unbound;
 };
 
 const parseStreamingXmlInternal = (
@@ -320,9 +371,19 @@ const parseStreamingXmlInternal = (
           references: options.references ?? "decode",
         });
   const wellFormed = rules.conformance === "well-formed";
-  const requireBoundPrefixes =
-    options.mode === "verdict" &&
-    options.namespaces === "require-bound-prefixes";
+  const unboundPrefix =
+    options.mode === "verdict" ? options.unboundPrefix : undefined;
+  const requireBoundPrefixes = unboundPrefix !== undefined;
+  // A list value read with its references kept raw is decoded the way this
+  // read's conformance decodes it, which already accepted the value.
+  const decodeValue = valueReaderFor({
+    conformance: rules.conformance,
+    references: "decode",
+  });
+  const readListValue = (value: string): string =>
+    (options.references ?? "decode") === "decode"
+      ? value
+      : (decodeValue(value) ?? panic("An accepted attribute value decodes."));
   const retainInstructions = options.instructions === "retain";
   if (wellFormed && hasIllegalXmlCharacters(xml)) {
     return reject("a character XML does not allow");
@@ -505,12 +566,21 @@ const parseStreamingXmlInternal = (
     ) {
       parsedTag.element.namespaceScope = scope;
     } else {
-      const elementScope = attachXmlNamespaceContext(parsedTag.element, scope);
+      // A verdict never exposes the tree. Without declarations the parent
+      // scope suffices for every prefix check, including compatibility lists.
+      const inherited =
+        requireBoundPrefixes && !declaresNamespaces(parsedTag.element);
+      const elementScope = inherited
+        ? scope
+        : attachXmlNamespaceContext(parsedTag.element, scope);
+      if (inherited) parsedTag.element.namespaceScope = scope;
       if (requireBoundPrefixes) {
-        const prefix = firstUnboundPrefix(parsedTag.element, elementScope);
-        if (prefix !== undefined) {
-          return reject(`an unbound namespace prefix ${prefix}`);
-        }
+        for (const prefix of unboundPrefixes({
+          element: parsedTag.element,
+          scope: elementScope,
+          readValue: readListValue,
+        }))
+          unboundPrefix(prefix);
       }
     }
     let trackRange =
@@ -652,10 +722,14 @@ export const malformedXmlReferenceError = (
   });
 };
 
+type WellFormedXmlOptions = { namespaces: "require-bound-prefixes" };
+
 /**
- * The reason `xml` is not well-formed XML, or `null` when it is.
- * `require-bound-prefixes` also checks the in-scope bindings of element and
- * attribute names.
+ * Every reason `xml` is not well-formed XML, in document order, empty when it
+ * is. `require-bound-prefixes` also checks the in-scope bindings of element
+ * and attribute names, and of each prefix an `mc:Ignorable` or
+ * `mc:MustUnderstand` lists, as XML decodes the list; each unbound prefix is
+ * listed once and the read goes on past it, while any other issue ends it.
  *
  * Stricter than XML 1.0 in one respect: an element or attribute named like a
  * built-in object property (`__proto__`, `constructor`, `toString`, ...) is
@@ -663,19 +737,33 @@ export const malformedXmlReferenceError = (
  * plain objects by name and refuses it too; a part this accepts is one they
  * can read.
  */
-export const wellFormedXmlIssue = (
+export const wellFormedXmlIssues = (
   xml: string,
-  options?: { namespaces: "require-bound-prefixes" },
-): string | null => {
+  options?: WellFormedXmlOptions,
+): string[] => {
+  const issues = new Set<string>();
   const parsed = parseStreamingXmlInternal({
     xml,
     mode: "verdict",
     conformance: "well-formed",
     references: "raw",
-    ...options,
+    ...(options === undefined
+      ? {}
+      : {
+          unboundPrefix: (prefix: string) => {
+            issues.add(`an unbound namespace prefix ${prefix}`);
+          },
+        }),
   });
-  return parsed.status === "parsed" ? null : parsed.reason;
+  if (parsed.status !== "parsed") issues.add(parsed.reason);
+  return [...issues];
 };
+
+/** The first of {@link wellFormedXmlIssues}, or `null` when there is none. */
+export const wellFormedXmlIssue = (
+  xml: string,
+  options?: WellFormedXmlOptions,
+): string | null => wellFormedXmlIssues(xml, options).at(0) ?? null;
 
 /** What a tree read answers: the tree, or why the input was refused. */
 const treeResult = (parsed: InternalParseXmlResult): ParseXmlResult =>
@@ -855,7 +943,7 @@ export const repairMissingDrawingNamespace = (xml: string): string => {
       if (separator < 1 || element.name.slice(separator + 1) !== "graphic")
         return;
       const prefix = element.name.slice(0, separator);
-      if (prefix === "xmlns" || !XML_NAME.test(prefix)) return;
+      if (prefix === "xmlns" || !isXmlName(prefix)) return;
       const localName = parent.name.slice(parent.name.indexOf(":") + 1);
       if (localName !== "anchor" && localName !== "inline") return;
       const namespace = DRAWING_MAIN_BY_WORDPROCESSING_DRAWING.get(
@@ -915,7 +1003,7 @@ const parseOpenTag = ({
 
   const name = xml.slice(nameStart, cursor);
   const nameEnd = cursor;
-  if (isUnsafePropertyName(name)) {
+  if (isReservedXmlName(name)) {
     return reject(`the reserved name ${name}`);
   }
   if (validNames !== undefined && !isValidName(name, validNames)) {
@@ -952,7 +1040,7 @@ const parseOpenTag = ({
       return reject("an attribute without a name");
     }
     const attributeName = xml.slice(attributeNameStart, cursor);
-    if (isUnsafePropertyName(attributeName)) {
+    if (isReservedXmlName(attributeName)) {
       return reject(`the reserved name ${attributeName}`);
     }
     if (validNames !== undefined && !isValidName(attributeName, validNames)) {
@@ -1163,17 +1251,9 @@ const scanName = (xml: string, start: number, limit: number): number => {
   return cursor;
 };
 
-/** XML 1.0 (Fifth Edition) §2.3 `Name`. */
-const NAME_START_CHARACTER = String.raw`:A-Z_a-z\u{C0}-\u{D6}\u{D8}-\u{F6}\u{F8}-\u{2FF}\u{370}-\u{37D}\u{37F}-\u{1FFF}\u{200C}-\u{200D}\u{2070}-\u{218F}\u{2C00}-\u{2FEF}\u{3001}-\u{D7FF}\u{F900}-\u{FDCF}\u{FDF0}-\u{FFFD}\u{10000}-\u{EFFFF}`;
-const NAME_CHARACTER = String.raw`${NAME_START_CHARACTER}\-.0-9\u{B7}\u{300}-\u{36F}\u{203F}-\u{2040}`;
-const XML_NAME = new RegExp(
-  `^[${NAME_START_CHARACTER}][${NAME_CHARACTER}]*$`,
-  "u",
-);
-
 const isValidName = (name: string, validNames: Set<string>): boolean => {
   if (validNames.has(name)) return true;
-  if (!XML_NAME.test(name)) return false;
+  if (!isXmlName(name)) return false;
   validNames.add(name);
   return true;
 };
@@ -1315,7 +1395,7 @@ const firstMalformedReference = (value: string): MalformedReference | null => {
         parseCharacterReference(reference) === null
       )
         return { index: cursor, kind: "invalidCharacterReference", reference };
-    } else if (builtInEntity(reference) === null && XML_NAME.test(reference))
+    } else if (builtInEntity(reference) === null && isXmlName(reference))
       return { index: cursor, kind: "undeclaredEntity", reference };
     cursor = value.indexOf("&", cursor + 1);
   }
@@ -1370,22 +1450,4 @@ const hasOnlyDigits = (value: string, hexadecimal: boolean): boolean => {
     }
   }
   return true;
-};
-
-const isUnsafePropertyName = (name: string): boolean => {
-  switch (name) {
-    case "__defineGetter__":
-    case "__defineSetter__":
-    case "__lookupGetter__":
-    case "__lookupSetter__":
-    case "__proto__":
-    case "constructor":
-    case "hasOwnProperty":
-    case "prototype":
-    case "toString":
-    case "valueOf":
-      return true;
-    default:
-      return false;
-  }
 };

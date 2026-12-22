@@ -33,6 +33,12 @@ export type XmlNamespaceScope = {
    * inherited declarations that captures of that tree may still copy in.
    */
   captureAllowance?: CaptureAllowance;
+  /**
+   * Set only on the scope of an element that carries `mc:Ignorable`: the
+   * namespace URIs it lets a consumer ignore in its subtree, resolved where it
+   * names them.
+   */
+  ignorableUris?: ReadonlySet<string>;
 };
 
 /** What a parsed tree's captures may still add, shared by every capture of it. */

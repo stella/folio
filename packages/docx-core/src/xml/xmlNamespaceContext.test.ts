@@ -6,6 +6,21 @@ import {
   resolveNamespaceUri,
 } from "./xmlNamespaceContext";
 
+test("an Ignorable attribute of another namespace leaves the compatibility one in force", () => {
+  const compatibility = {
+    "xmlns:mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    "xmlns:foo": "urn:foo",
+    "xmlns:x": "urn:x",
+  };
+  for (const attributes of [
+    { ...compatibility, "mc:Ignorable": "x", "foo:Ignorable": "1" },
+    { ...compatibility, "foo:Ignorable": "1", "mc:Ignorable": "x" },
+  ])
+    expect([
+      ...(attachXmlNamespaceContext({ attributes }).ignorableUris ?? []),
+    ]).toEqual(["urn:x"]);
+});
+
 test("only own namespace declarations contribute bindings", () => {
   const parent = attachXmlNamespaceContext({
     attributes: { xmlns: "urn:default", "xmlns:p": "urn:outer" },
