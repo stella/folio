@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
-import { wireCheckCounts } from "./lib/wire-check-count";
+import { WIRE_CHECK_FILES, wireCheckCounts } from "./lib/wire-check-count";
 import { compareWireChecks } from "./wire-check-baseline";
+import baseline from "./wire-check-baseline.json";
 
 const count = (text: string) => wireCheckCounts("wire.ts", text);
 
@@ -69,10 +71,11 @@ describe("the ratchet", () => {
 
   test("a rise fails and names the count", () => {
     expect(
-      compareWireChecks(
-        { [file]: { boundedJson: 3, untypedTables: 2 } },
-        { [file]: { boundedJson: 4, untypedTables: 2 } },
-      ),
+      compareWireChecks({
+        baseline: { [file]: { boundedJson: 3, untypedTables: 2 } },
+        current: { [file]: { boundedJson: 4, untypedTables: 2 } },
+        mergeBase: { [file]: { boundedJson: 3, untypedTables: 2 } },
+      }),
     ).toEqual({
       raised: [`${file}: boundedJson fields 3 -> 4`],
       lowered: [],
@@ -81,10 +84,11 @@ describe("the ratchet", () => {
 
   test("a fall must lower the baseline", () => {
     expect(
-      compareWireChecks(
-        { [file]: { boundedJson: 3, untypedTables: 2 } },
-        { [file]: { boundedJson: 3, untypedTables: 1 } },
-      ),
+      compareWireChecks({
+        baseline: { [file]: { boundedJson: 3, untypedTables: 2 } },
+        current: { [file]: { boundedJson: 3, untypedTables: 1 } },
+        mergeBase: { [file]: { boundedJson: 3, untypedTables: 2 } },
+      }),
     ).toEqual({
       raised: [],
       lowered: [`${file}: tables not typed as ModelFields 2 -> 1`],
@@ -93,8 +97,34 @@ describe("the ratchet", () => {
 
   test("a module missing from the baseline starts from zero", () => {
     expect(
-      compareWireChecks({}, { [file]: { boundedJson: 1, untypedTables: 0 } })
-        .raised,
+      compareWireChecks({
+        baseline: {},
+        current: { [file]: { boundedJson: 1, untypedTables: 0 } },
+        mergeBase: {},
+      }).raised,
     ).toEqual([`${file}: boundedJson fields 0 -> 1`]);
   });
+});
+
+test("raising the recorded baseline cannot hide a rise over the merge base", () => {
+  const file = "packages/docx-core/src/ops/sequencing/envelope.ts";
+  const current = { [file]: { boundedJson: 3, untypedTables: 92 } };
+  const mergeBase = { [file]: { boundedJson: 2, untypedTables: 93 } };
+  expect(
+    compareWireChecks({ baseline: current, current, mergeBase }).raised,
+  ).toEqual([`${file}: boundedJson fields 2 -> 3`]);
+});
+
+test("the committed counts match every wire module", () => {
+  expect(
+    Object.fromEntries(
+      WIRE_CHECK_FILES.map((file) => [
+        file,
+        wireCheckCounts(
+          file,
+          readFileSync(new URL("../" + file, import.meta.url), "utf8"),
+        ),
+      ]),
+    ),
+  ).toEqual(baseline);
 });

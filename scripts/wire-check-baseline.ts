@@ -16,10 +16,12 @@
  *   bun scripts/wire-check-baseline.ts --write-baseline  lower the baseline
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
+import { UNNAMED_BASE } from "./lib/comparison-base";
 import {
   WIRE_CHECK_FILES,
   type WireCheckCounts,
@@ -49,32 +51,52 @@ const COUNT_LABELS = {
 
 type Comparison = { readonly raised: string[]; readonly lowered: string[] };
 
-/** Every count that rose above or fell below its baseline entry. */
-export const compareWireChecks = (
-  baseline: Readonly<Record<string, WireCheckCounts | undefined>>,
-  current: Readonly<Record<string, WireCheckCounts>>,
-): Comparison => {
+type CountsByFile = Readonly<Record<string, WireCheckCounts | undefined>>;
+type CompareWireChecksOptions = {
+  baseline: CountsByFile;
+  current: Readonly<Record<string, WireCheckCounts>>;
+  mergeBase: CountsByFile;
+};
+
+export const compareWireChecks = ({
+  baseline,
+  current,
+  mergeBase,
+}: CompareWireChecksOptions): Comparison => {
   const raised: string[] = [];
   const lowered: string[] = [];
   for (const [file, counts] of Object.entries(current)) {
     const allowed = baseline[file];
     for (const name of COUNT_NAMES) {
-      const was = allowed?.[name] ?? 0;
+      const recorded = allowed?.[name] ?? 0;
+      const limit = Math.min(recorded, mergeBase[file]?.[name] ?? 0);
       const now = counts[name];
-      const line = `${file}: ${COUNT_LABELS[name]} ${was} -> ${now}`;
-      if (now > was) raised.push(line);
-      else if (now < was) lowered.push(line);
+      const label = `${file}: ${COUNT_LABELS[name]}`;
+      if (now > limit) raised.push(`${label} ${limit} -> ${now}`);
+      else if (now < recorded) lowered.push(`${label} ${recorded} -> ${now}`);
     }
   }
   return { raised, lowered };
 };
 
-const measure = (): Record<string, WireCheckCounts> =>
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+
+// Measure both trees with the same counter, including on the first rollout
+// when the merge base has no committed baseline.
+const measureBase = () => {
+  const requested = process.env["TOOLCHAIN_BASE"];
+  const ref =
+    requested && requested !== UNNAMED_BASE ? requested : "origin/main";
+  const base = git("merge-base", "HEAD", ref).trim();
+  return measure((file) => git("show", `${base}:${file}`));
+};
+
+const measure = (
+  read: (file: string) => string,
+): Record<string, WireCheckCounts> =>
   Object.fromEntries(
-    WIRE_CHECK_FILES.map((file) => [
-      file,
-      wireCheckCounts(file, readFileSync(path.join(REPO_ROOT, file), "utf8")),
-    ]),
+    WIRE_CHECK_FILES.map((file) => [file, wireCheckCounts(file, read(file))]),
   );
 
 const readBaseline = (): Record<string, WireCheckCounts | undefined> =>
@@ -85,12 +107,18 @@ const readBaseline = (): Record<string, WireCheckCounts | undefined> =>
   );
 
 if (import.meta.main) {
-  const current = measure();
+  const current = measure((file) =>
+    readFileSync(path.join(REPO_ROOT, file), "utf8"),
+  );
   if (
     process.argv.includes("--check") ||
     process.argv.includes("--write-baseline")
   ) {
-    const { raised, lowered } = compareWireChecks(readBaseline(), current);
+    const { raised, lowered } = compareWireChecks({
+      baseline: readBaseline(),
+      current,
+      mergeBase: measureBase(),
+    });
     if (raised.length > 0) {
       console.error(
         `Unproven wire checks rose; type the table as ModelFields<T> with a check for each field:\n${raised
