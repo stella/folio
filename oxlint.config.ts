@@ -180,6 +180,7 @@ export default library({
     "./.oxlint-plugins/folio-painted-positions.ts",
     "./.oxlint-plugins/folio-subprocess-bounds.ts",
     "./.oxlint-plugins/folio-story-paragraphs.ts",
+    "./.oxlint-plugins/folio-replay-oracle.ts",
   ],
   ignorePatterns: [
     // Module-augmentation files must use `interface` for declaration merging;
@@ -965,6 +966,16 @@ export default library({
         "folio-harness-workspaces/no-undeclared-workspace-runtime-import":
           "error",
       },
+    },
+    {
+      // The batch contract's replay oracle shares no code with either engine.
+      // See `.oxlint-plugins/folio-replay-oracle.ts` and
+      // `scripts/replay-oracle-lint.test.ts`.
+      files: [
+        "test/consumer-scenarios/support/contract-replay.ts",
+        "test/__fixtures__/replay-oracle.*.ts",
+      ],
+      rules: { "folio-replay-oracle/public-imports-only": "error" },
     },
     {
       files: [

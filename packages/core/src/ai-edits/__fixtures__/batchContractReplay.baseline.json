@@ -1,0 +1,1825 @@
+{
+  "direct commentOnBlock:0 deleteBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct commentOnBlock:0 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:1 deleteBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct commentOnBlock:1 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:1 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:2 deleteBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct commentOnBlock:2 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:2 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:3 deleteBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct commentOnBlock:3 deleteBlock:4": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:3 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:3 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct commentOnBlock:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct commentOnBlock:4 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct deleteBlock:0 commentOnBlock:0": [
+    "2 op1"
+  ],
+  "direct deleteBlock:0 deleteBlock:0": [
+    "2 op1"
+  ],
+  "direct deleteBlock:0 deleteBlock:0 splitBlock:3": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:0 insertAfterBlock:2 deleteBlock:0": [
+    "3 op2"
+  ],
+  "direct deleteBlock:0 mergeBlockWithNext:0": [
+    "2 op1"
+  ],
+  "direct deleteBlock:0 mergeBlockWithNext:1 mergeBlockWithNext:2": [
+    "3 op1"
+  ],
+  "direct deleteBlock:0 setBlockParagraphProperties:0": [
+    "2 op1"
+  ],
+  "direct deleteBlock:0 setBlockParagraphProperties:0 insertBeforeBlock:0": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:0 setBlockParagraphProperties:3 setBlockParagraphProperties:0": [
+    "3 op2"
+  ],
+  "direct deleteBlock:0 splitBlock:0": [
+    "2 op1"
+  ],
+  "direct deleteBlock:1 commentOnBlock:1": [
+    "2 op1"
+  ],
+  "direct deleteBlock:1 deleteBlock:1": [
+    "2 op1"
+  ],
+  "direct deleteBlock:1 deleteBlock:1 insertBeforeBlock:1": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:1 deleteBlock:4 setBlockParagraphProperties:1": [
+    "3 op2"
+  ],
+  "direct deleteBlock:1 mergeBlockWithNext:1": [
+    "2 op1"
+  ],
+  "direct deleteBlock:1 mergeBlockWithNext:2 deleteBlock:1": [
+    "3 op2"
+  ],
+  "direct deleteBlock:1 setBlockParagraphProperties:1": [
+    "2 op1"
+  ],
+  "direct deleteBlock:1 setBlockParagraphProperties:1 insertBeforeBlock:3": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:1 splitBlock:1": [
+    "2 op1"
+  ],
+  "direct deleteBlock:2 commentOnBlock:2": [
+    "2 op1"
+  ],
+  "direct deleteBlock:2 deleteBlock:2": [
+    "2 op1"
+  ],
+  "direct deleteBlock:2 deleteBlock:2 insertBeforeBlock:4": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:2 insertAfterBlock:1 mergeBlockWithNext:0": [
+    "3 op1"
+  ],
+  "direct deleteBlock:2 mergeBlockWithNext:2": [
+    "2 op1"
+  ],
+  "direct deleteBlock:2 mergeBlockWithNext:3 deleteBlock:4": [
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct deleteBlock:2 setBlockParagraphProperties:2": [
+    "2 op1"
+  ],
+  "direct deleteBlock:2 setBlockParagraphProperties:2 insertAfterBlock:1": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:2 splitBlock:2": [
+    "2 op1"
+  ],
+  "direct deleteBlock:3 commentOnBlock:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:3 deleteBlock:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:3 deleteBlock:3 insertAfterBlock:2": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:3 insertAfterBlock:2 mergeBlockWithNext:3": [
+    "3 op2"
+  ],
+  "direct deleteBlock:3 insertBeforeBlock:0 splitBlock:3": [
+    "3 op2"
+  ],
+  "direct deleteBlock:3 insertBeforeBlock:3 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "direct deleteBlock:3 mergeBlockWithNext:1 mergeBlockWithNext:1": [
+    "3 op2"
+  ],
+  "direct deleteBlock:3 mergeBlockWithNext:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:3 setBlockParagraphProperties:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:3 setBlockParagraphProperties:3 insertAfterBlock:4": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:3 splitBlock:2 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct deleteBlock:3 splitBlock:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 commentOnBlock:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 commentOnBlock:4": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 deleteBlock:3": [
+    "2 op0",
+    "2 op1"
+  ],
+  "direct deleteBlock:4 deleteBlock:4": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 deleteBlock:4 setBlockParagraphProperties:0": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:4 insertAfterBlock:3": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct deleteBlock:4 insertAfterBlock:3 deleteBlock:2": [
+    "2 op0",
+    "2 document",
+    "3 op0",
+    "3 document"
+  ],
+  "direct deleteBlock:4 insertAfterBlock:4": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct deleteBlock:4 insertBeforeBlock:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 insertBeforeBlock:4": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct deleteBlock:4 insertBeforeBlock:4 setBlockParagraphProperties:1": [
+    "2 op0",
+    "2 document",
+    "3 op0",
+    "3 document"
+  ],
+  "direct deleteBlock:4 mergeBlockWithNext:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 setBlockParagraphProperties:3": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 setBlockParagraphProperties:4": [
+    "2 op1"
+  ],
+  "direct deleteBlock:4 setBlockParagraphProperties:4 setBlockParagraphProperties:2": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct deleteBlock:4 splitBlock:3": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct deleteBlock:4 splitBlock:3 deleteBlock:1": [
+    "2 op0",
+    "2 document",
+    "3 op0",
+    "3 document"
+  ],
+  "direct deleteBlock:4 splitBlock:4": [
+    "2 op1"
+  ],
+  "direct insertAfterBlock:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertAfterBlock:0 mergeBlockWithNext:0 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct insertAfterBlock:0 setBlockParagraphProperties:0 splitBlock:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertAfterBlock:1 deleteBlock:1 splitBlock:1": [
+    "3 op2"
+  ],
+  "direct insertAfterBlock:1 insertAfterBlock:3 mergeBlockWithNext:2": [
+    "3 op1"
+  ],
+  "direct insertAfterBlock:1 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct insertAfterBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertAfterBlock:1 mergeBlockWithNext:2 mergeBlockWithNext:0": [
+    "3 op0"
+  ],
+  "direct insertAfterBlock:1 splitBlock:3 mergeBlockWithNext:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertAfterBlock:2 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct insertAfterBlock:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertAfterBlock:2 mergeBlockWithNext:3 mergeBlockWithNext:3": [
+    "3 op2"
+  ],
+  "direct insertAfterBlock:3 mergeBlockWithNext:0 setBlockParagraphProperties:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertAfterBlock:3 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct insertAfterBlock:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertAfterBlock:4 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:0 deleteBlock:4 insertAfterBlock:3": [
+    "3 op1",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:0 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:0 mergeBlockWithNext:2 mergeBlockWithNext:2": [
+    "3 op2"
+  ],
+  "direct insertBeforeBlock:0 setBlockParagraphProperties:0": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:0 setBlockParagraphProperties:4 setBlockParagraphProperties:0": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:0 splitBlock:3 mergeBlockWithNext:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:1 insertAfterBlock:0": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:1 insertAfterBlock:0 setBlockParagraphProperties:2": [
+    "2 document",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:1 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertBeforeBlock:1 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:1 setBlockParagraphProperties:1": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:1 splitBlock:0 setBlockParagraphProperties:1": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:2 insertAfterBlock:1": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:2 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertBeforeBlock:2 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:2 setBlockParagraphProperties:2": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:2 setBlockParagraphProperties:3 insertAfterBlock:1": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 deleteBlock:4": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:3 deleteBlock:4 insertAfterBlock:2": [
+    "2 op0",
+    "3 op0",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 insertAfterBlock:2": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:3 insertAfterBlock:3 mergeBlockWithNext:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 insertBeforeBlock:4 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertBeforeBlock:3 mergeBlockWithNext:2 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct insertBeforeBlock:3 setBlockParagraphProperties:3": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:3 setBlockParagraphProperties:4 insertAfterBlock:4": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:3 splitBlock:3 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:4 deleteBlock:4": [
+    "2 op1"
+  ],
+  "direct insertBeforeBlock:4 insertAfterBlock:3": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:4 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct insertBeforeBlock:4 mergeBlockWithNext:3 deleteBlock:0": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct insertBeforeBlock:4 setBlockParagraphProperties:2 insertBeforeBlock:2": [
+    "3 document"
+  ],
+  "direct insertBeforeBlock:4 setBlockParagraphProperties:4": [
+    "2 document"
+  ],
+  "direct insertBeforeBlock:4 splitBlock:0 setBlockParagraphProperties:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:0 commentOnBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 commentOnBlock:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 deleteBlock:0": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 deleteBlock:1": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 deleteBlock:2 insertAfterBlock:1": [
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:0 insertAfterBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 insertAfterBlock:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 insertAfterBlock:1 mergeBlockWithNext:2": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:0 insertBeforeBlock:0": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 insertBeforeBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 mergeBlockWithNext:0": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 mergeBlockWithNext:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "3 op1",
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:0 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct mergeBlockWithNext:0 mergeBlockWithNext:3 splitBlock:1": [
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:0 setBlockParagraphProperties:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 splitBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:0 splitBlock:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:0 splitBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:1 commentOnBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 commentOnBlock:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 deleteBlock:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 deleteBlock:2": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 insertAfterBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 insertAfterBlock:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 insertAfterBlock:2 deleteBlock:1": [
+    "2 op1",
+    "3 op1",
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:1 insertBeforeBlock:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 insertBeforeBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 mergeBlockWithNext:1": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 mergeBlockWithNext:1 mergeBlockWithNext:3": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:1 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct mergeBlockWithNext:1 setBlockParagraphProperties:0 insertBeforeBlock:1": [
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:1 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 setBlockParagraphProperties:3 setBlockParagraphProperties:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:1 splitBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:1 splitBlock:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:1 splitBlock:2 deleteBlock:0": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:2 commentOnBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 commentOnBlock:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 deleteBlock:1 insertBeforeBlock:2": [
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:2 deleteBlock:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 deleteBlock:3": [
+    "2 op0",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 deleteBlock:4": [
+    "2 op0"
+  ],
+  "direct mergeBlockWithNext:2 deleteBlock:4 setBlockParagraphProperties:2": [
+    "2 op0",
+    "3 op0",
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:2 insertAfterBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 insertAfterBlock:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 insertAfterBlock:3 deleteBlock:4": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:2 insertBeforeBlock:1 insertBeforeBlock:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:2 insertBeforeBlock:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 insertBeforeBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 insertBeforeBlock:4 setBlockParagraphProperties:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:2 mergeBlockWithNext:2": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 mergeBlockWithNext:2 deleteBlock:2": [
+    "2 op1",
+    "3 op1",
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:2 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct mergeBlockWithNext:2 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 setBlockParagraphProperties:4 setBlockParagraphProperties:4": [
+    "3 op2"
+  ],
+  "direct mergeBlockWithNext:2 splitBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:2 splitBlock:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:2 splitBlock:3 deleteBlock:3": [
+    "2 op1",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:3 commentOnBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 commentOnBlock:4": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 deleteBlock:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 deleteBlock:4": [
+    "2 op0",
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 insertAfterBlock:1 mergeBlockWithNext:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:3 insertAfterBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 insertAfterBlock:4": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 insertAfterBlock:4 splitBlock:2": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:3 insertBeforeBlock:2 insertAfterBlock:1": [
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:3 insertBeforeBlock:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 insertBeforeBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 mergeBlockWithNext:3": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 mergeBlockWithNext:3 splitBlock:0": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:3 setBlockParagraphProperties:2 insertAfterBlock:2": [
+    "3 document"
+  ],
+  "direct mergeBlockWithNext:3 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 setBlockParagraphProperties:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 splitBlock:1 mergeBlockWithNext:0": [
+    "3 op1"
+  ],
+  "direct mergeBlockWithNext:3 splitBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct mergeBlockWithNext:3 splitBlock:4": [
+    "2 op1"
+  ],
+  "direct mergeBlockWithNext:3 splitBlock:4 splitBlock:1": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct setBlockParagraphProperties:0 insertAfterBlock:0": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:0 insertAfterBlock:0 insertAfterBlock:4": [
+    "2 document",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:0 insertBeforeBlock:0": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:0 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:0 setBlockParagraphProperties:0": [
+    "2 op1"
+  ],
+  "direct setBlockParagraphProperties:0 setBlockParagraphProperties:2 insertBeforeBlock:0": [
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:0 splitBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:0 splitBlock:0 insertAfterBlock:3": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:0 splitBlock:4 mergeBlockWithNext:3": [
+    "3 op1"
+  ],
+  "direct setBlockParagraphProperties:1 deleteBlock:3 insertBeforeBlock:1": [
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:1 insertAfterBlock:1": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:1 insertAfterBlock:1 setBlockParagraphProperties:2": [
+    "2 document",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:1 insertBeforeBlock:1": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:1 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:1 mergeBlockWithNext:0 setBlockParagraphProperties:0": [
+    "2 op0",
+    "3 op0",
+    "3 op2",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:1 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:1 setBlockParagraphProperties:1": [
+    "2 op1"
+  ],
+  "direct setBlockParagraphProperties:1 setBlockParagraphProperties:3 insertBeforeBlock:3": [
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:1 splitBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:1 splitBlock:1 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:2 deleteBlock:4 insertBeforeBlock:4": [
+    "3 op1",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:2 insertAfterBlock:2": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:2 insertBeforeBlock:2": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:2 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:2 mergeBlockWithNext:1 setBlockParagraphProperties:3": [
+    "2 op0",
+    "3 op0"
+  ],
+  "direct setBlockParagraphProperties:2 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:2 setBlockParagraphProperties:1 splitBlock:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:2 setBlockParagraphProperties:2": [
+    "2 op1"
+  ],
+  "direct setBlockParagraphProperties:2 splitBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:2 splitBlock:2 setBlockParagraphProperties:4": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:3 deleteBlock:2 splitBlock:2": [
+    "3 op2"
+  ],
+  "direct setBlockParagraphProperties:3 deleteBlock:4": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:3 insertAfterBlock:0 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:3 insertAfterBlock:3": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:3 insertAfterBlock:4 mergeBlockWithNext:3": [
+    "3 op0",
+    "3 op1"
+  ],
+  "direct setBlockParagraphProperties:3 insertBeforeBlock:2 splitBlock:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:3 insertBeforeBlock:3": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:3 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:3 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:3 mergeBlockWithNext:3 mergeBlockWithNext:1": [
+    "2 op0",
+    "3 op0"
+  ],
+  "direct setBlockParagraphProperties:3 setBlockParagraphProperties:3": [
+    "2 op1"
+  ],
+  "direct setBlockParagraphProperties:3 splitBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:3 splitBlock:4 mergeBlockWithNext:2": [
+    "3 op0"
+  ],
+  "direct setBlockParagraphProperties:4 deleteBlock:0 deleteBlock:0": [
+    "3 op2"
+  ],
+  "direct setBlockParagraphProperties:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:4 insertAfterBlock:4": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:4 insertBeforeBlock:4": [
+    "2 document"
+  ],
+  "direct setBlockParagraphProperties:4 mergeBlockWithNext:0 insertAfterBlock:4": [
+    "3 document"
+  ],
+  "direct setBlockParagraphProperties:4 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct setBlockParagraphProperties:4 setBlockParagraphProperties:4": [
+    "2 op1"
+  ],
+  "direct setBlockParagraphProperties:4 splitBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:0 deleteBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:0 insertAfterBlock:4 splitBlock:0": [
+    "3 op2"
+  ],
+  "direct splitBlock:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:0 mergeBlockWithNext:3 deleteBlock:3": [
+    "3 op2"
+  ],
+  "direct splitBlock:0 setBlockParagraphProperties:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:0 splitBlock:0": [
+    "2 op1"
+  ],
+  "direct splitBlock:0 splitBlock:0 setBlockParagraphProperties:3": [
+    "2 op1",
+    "3 op1"
+  ],
+  "direct splitBlock:0 splitBlock:4 deleteBlock:4": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:1 deleteBlock:0 splitBlock:1": [
+    "3 op2"
+  ],
+  "direct splitBlock:1 deleteBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:1 insertAfterBlock:2 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:1 insertBeforeBlock:3 insertAfterBlock:2": [
+    "3 document"
+  ],
+  "direct splitBlock:1 mergeBlockWithNext:0": [
+    "2 op0"
+  ],
+  "direct splitBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:1 mergeBlockWithNext:1 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document",
+    "3 op0",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:1 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:1 setBlockParagraphProperties:3 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "direct splitBlock:1 splitBlock:1": [
+    "2 op1"
+  ],
+  "direct splitBlock:1 splitBlock:2 mergeBlockWithNext:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:2 deleteBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:2 deleteBlock:4 insertAfterBlock:4": [
+    "3 op1",
+    "3 document"
+  ],
+  "direct splitBlock:2 mergeBlockWithNext:1": [
+    "2 op0"
+  ],
+  "direct splitBlock:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:2 mergeBlockWithNext:2 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct splitBlock:2 setBlockParagraphProperties:1 insertBeforeBlock:1": [
+    "3 document"
+  ],
+  "direct splitBlock:2 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:2 splitBlock:2": [
+    "2 op1"
+  ],
+  "direct splitBlock:3 deleteBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:3 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:3 insertAfterBlock:0 setBlockParagraphProperties:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:3 mergeBlockWithNext:2": [
+    "2 op0"
+  ],
+  "direct splitBlock:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:3 mergeBlockWithNext:3 deleteBlock:2": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "direct splitBlock:3 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:3 splitBlock:3": [
+    "2 op1"
+  ],
+  "direct splitBlock:3 splitBlock:4 deleteBlock:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:4 deleteBlock:0 splitBlock:0": [
+    "3 op2"
+  ],
+  "direct splitBlock:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:4 insertAfterBlock:2 mergeBlockWithNext:1": [
+    "3 op1"
+  ],
+  "direct splitBlock:4 mergeBlockWithNext:0 setBlockParagraphProperties:4": [
+    "3 op2",
+    "3 document"
+  ],
+  "direct splitBlock:4 mergeBlockWithNext:3": [
+    "2 op0"
+  ],
+  "direct splitBlock:4 setBlockParagraphProperties:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "direct splitBlock:4 splitBlock:4": [
+    "2 op1"
+  ],
+  "tracked-changes commentOnBlock:0 deleteBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes commentOnBlock:1 deleteBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes commentOnBlock:2 deleteBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes commentOnBlock:3 deleteBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes commentOnBlock:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:0 commentOnBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:0 deleteBlock:0": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:0 deleteBlock:2 splitBlock:0": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:0 insertBeforeBlock:1": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:0 setBlockParagraphProperties:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:0 setBlockParagraphProperties:2 splitBlock:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:0 splitBlock:0": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:0 splitBlock:0 insertAfterBlock:0": [
+    "2 op1",
+    "3 op1"
+  ],
+  "tracked-changes deleteBlock:0 splitBlock:4 mergeBlockWithNext:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:1 commentOnBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:1 deleteBlock:1": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:1 deleteBlock:3 splitBlock:3": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:1 insertBeforeBlock:2": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:1 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:1 splitBlock:1": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:1 splitBlock:1 insertAfterBlock:3": [
+    "2 op1",
+    "3 op1"
+  ],
+  "tracked-changes deleteBlock:2 commentOnBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:2 deleteBlock:1 deleteBlock:1": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:2 deleteBlock:2": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:2 insertAfterBlock:2 setBlockParagraphProperties:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:2 insertBeforeBlock:1 deleteBlock:2": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:2 insertBeforeBlock:3": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:2 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:2 setBlockParagraphProperties:4 insertBeforeBlock:3": [
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:2 splitBlock:2": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:2 splitBlock:2 setBlockParagraphProperties:1": [
+    "2 op1",
+    "3 op1"
+  ],
+  "tracked-changes deleteBlock:3 commentOnBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:3 deleteBlock:3": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:3 insertBeforeBlock:4": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:3 mergeBlockWithNext:2 setBlockParagraphProperties:3": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:3 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:3 splitBlock:0 insertBeforeBlock:4": [
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:3 splitBlock:3": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:3 splitBlock:3 setBlockParagraphProperties:4": [
+    "2 op1",
+    "3 op1"
+  ],
+  "tracked-changes deleteBlock:4 commentOnBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 deleteBlock:4": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:4 insertAfterBlock:1 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:4 insertAfterBlock:3": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 insertAfterBlock:4": [
+    "2 op0",
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 insertBeforeBlock:4": [
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 mergeBlockWithNext:3": [
+    "2 op1"
+  ],
+  "tracked-changes deleteBlock:4 setBlockParagraphProperties:0 mergeBlockWithNext:3": [
+    "3 op2"
+  ],
+  "tracked-changes deleteBlock:4 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 setBlockParagraphProperties:3 splitBlock:4": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes deleteBlock:4 setBlockParagraphProperties:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes deleteBlock:4 splitBlock:4": [
+    "2 op1"
+  ],
+  "tracked-changes insertAfterBlock:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertAfterBlock:1 deleteBlock:3 deleteBlock:3": [
+    "3 op2"
+  ],
+  "tracked-changes insertAfterBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertAfterBlock:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertAfterBlock:2 setBlockParagraphProperties:1 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertAfterBlock:3 deleteBlock:2 mergeBlockWithNext:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertAfterBlock:3 deleteBlock:4": [
+    "2 op1"
+  ],
+  "tracked-changes insertAfterBlock:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertAfterBlock:4 deleteBlock:4": [
+    "2 op0"
+  ],
+  "tracked-changes insertAfterBlock:4 mergeBlockWithNext:0 insertBeforeBlock:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertAfterBlock:4 setBlockParagraphProperties:3 deleteBlock:4": [
+    "3 op0"
+  ],
+  "tracked-changes insertBeforeBlock:0 mergeBlockWithNext:3 setBlockParagraphProperties:4": [
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:0 setBlockParagraphProperties:0": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:0 setBlockParagraphProperties:0 mergeBlockWithNext:1": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:1 insertAfterBlock:0": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:1 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:1 setBlockParagraphProperties:1": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:1 setBlockParagraphProperties:1 deleteBlock:0": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:2 insertAfterBlock:1": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:2 insertAfterBlock:3 setBlockParagraphProperties:2": [
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:2 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:2 setBlockParagraphProperties:2": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:2 setBlockParagraphProperties:2 deleteBlock:3": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 insertAfterBlock:2": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 setBlockParagraphProperties:0 mergeBlockWithNext:0": [
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 setBlockParagraphProperties:3": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 setBlockParagraphProperties:3 splitBlock:1": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:3 splitBlock:4 setBlockParagraphProperties:4": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 deleteBlock:1 mergeBlockWithNext:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 deleteBlock:4": [
+    "2 op1"
+  ],
+  "tracked-changes insertBeforeBlock:4 deleteBlock:4 splitBlock:2": [
+    "2 op1",
+    "3 op1"
+  ],
+  "tracked-changes insertBeforeBlock:4 insertAfterBlock:2 insertAfterBlock:3": [
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 insertAfterBlock:3": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 mergeBlockWithNext:1 insertAfterBlock:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 setBlockParagraphProperties:1 mergeBlockWithNext:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 setBlockParagraphProperties:4": [
+    "2 document"
+  ],
+  "tracked-changes insertBeforeBlock:4 setBlockParagraphProperties:4 splitBlock:4": [
+    "2 document",
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 deleteBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 insertAfterBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 insertBeforeBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 insertBeforeBlock:1 deleteBlock:4": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 mergeBlockWithNext:1 setBlockParagraphProperties:2": [
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 setBlockParagraphProperties:1": [
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 setBlockParagraphProperties:1 splitBlock:0": [
+    "2 document",
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 setBlockParagraphProperties:4 insertAfterBlock:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:0 splitBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 deleteBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 deleteBlock:2 splitBlock:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 insertAfterBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 insertBeforeBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 insertBeforeBlock:2 splitBlock:2": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 setBlockParagraphProperties:2": [
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 setBlockParagraphProperties:2 splitBlock:3": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 splitBlock:0 insertAfterBlock:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 splitBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:1 splitBlock:4 mergeBlockWithNext:1": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 deleteBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 insertAfterBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 insertBeforeBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 insertBeforeBlock:3 insertBeforeBlock:0": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 setBlockParagraphProperties:3": [
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 setBlockParagraphProperties:3 insertBeforeBlock:1": [
+    "2 document",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:2 splitBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 deleteBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 deleteBlock:4": [
+    "2 op0",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 deleteBlock:4 insertBeforeBlock:2": [
+    "2 op0",
+    "2 document",
+    "3 op0",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 insertAfterBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 insertBeforeBlock:1 deleteBlock:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 insertBeforeBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 insertBeforeBlock:4 insertBeforeBlock:3": [
+    "2 op1",
+    "2 document",
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 setBlockParagraphProperties:1 deleteBlock:4": [
+    "3 op0",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 setBlockParagraphProperties:4": [
+    "2 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 setBlockParagraphProperties:4 insertBeforeBlock:4": [
+    "2 document",
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 splitBlock:2 setBlockParagraphProperties:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes mergeBlockWithNext:3 splitBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 deleteBlock:4 splitBlock:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 insertAfterBlock:0": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 insertBeforeBlock:0": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 insertBeforeBlock:1 mergeBlockWithNext:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 mergeBlockWithNext:0": [
+    "2 op0",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 setBlockParagraphProperties:0": [
+    "2 op1"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 setBlockParagraphProperties:1 mergeBlockWithNext:1": [
+    "3 op1",
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 splitBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:0 splitBlock:2 insertAfterBlock:0": [
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 deleteBlock:2 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 insertAfterBlock:1": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 insertBeforeBlock:1": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 mergeBlockWithNext:1": [
+    "2 op0",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 mergeBlockWithNext:2 insertAfterBlock:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 setBlockParagraphProperties:1": [
+    "2 op1"
+  ],
+  "tracked-changes setBlockParagraphProperties:1 splitBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 insertAfterBlock:1 insertBeforeBlock:2": [
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 insertAfterBlock:2": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 insertAfterBlock:4 setBlockParagraphProperties:2": [
+    "3 op2"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 insertBeforeBlock:2": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 mergeBlockWithNext:2": [
+    "2 op0",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 setBlockParagraphProperties:2": [
+    "2 op1"
+  ],
+  "tracked-changes setBlockParagraphProperties:2 splitBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 deleteBlock:0 setBlockParagraphProperties:3": [
+    "3 op2"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 deleteBlock:4 deleteBlock:4": [
+    "3 op2"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 insertAfterBlock:3": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 insertBeforeBlock:3": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 mergeBlockWithNext:1 insertBeforeBlock:3": [
+    "3 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 mergeBlockWithNext:3": [
+    "2 op0",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 setBlockParagraphProperties:3": [
+    "2 op1"
+  ],
+  "tracked-changes setBlockParagraphProperties:3 splitBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:4 insertAfterBlock:4": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:4 insertBeforeBlock:4": [
+    "2 document"
+  ],
+  "tracked-changes setBlockParagraphProperties:4 setBlockParagraphProperties:4": [
+    "2 op1"
+  ],
+  "tracked-changes setBlockParagraphProperties:4 splitBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:0 deleteBlock:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:0 deleteBlock:1 deleteBlock:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:0 mergeBlockWithNext:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:0 setBlockParagraphProperties:0": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:0 splitBlock:0": [
+    "2 op1"
+  ],
+  "tracked-changes splitBlock:0 splitBlock:2 setBlockParagraphProperties:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:1 deleteBlock:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:1 mergeBlockWithNext:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:1 setBlockParagraphProperties:1": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:1 splitBlock:1": [
+    "2 op1"
+  ],
+  "tracked-changes splitBlock:1 splitBlock:3 setBlockParagraphProperties:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:2 deleteBlock:0 mergeBlockWithNext:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:2 deleteBlock:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:2 insertBeforeBlock:3 splitBlock:2": [
+    "3 op2"
+  ],
+  "tracked-changes splitBlock:2 mergeBlockWithNext:0 insertAfterBlock:0": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:2 mergeBlockWithNext:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:2 setBlockParagraphProperties:0 mergeBlockWithNext:2": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:2 setBlockParagraphProperties:2": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:2 setBlockParagraphProperties:3 splitBlock:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:2 splitBlock:2": [
+    "2 op1"
+  ],
+  "tracked-changes splitBlock:3 deleteBlock:1 mergeBlockWithNext:3": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:3 deleteBlock:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:3 deleteBlock:4 splitBlock:4": [
+    "3 op2"
+  ],
+  "tracked-changes splitBlock:3 mergeBlockWithNext:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:3 setBlockParagraphProperties:3": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:3 splitBlock:3": [
+    "2 op1"
+  ],
+  "tracked-changes splitBlock:4 deleteBlock:2 deleteBlock:2": [
+    "3 op2"
+  ],
+  "tracked-changes splitBlock:4 deleteBlock:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:4 setBlockParagraphProperties:2 deleteBlock:4": [
+    "3 op2",
+    "3 document"
+  ],
+  "tracked-changes splitBlock:4 setBlockParagraphProperties:4": [
+    "2 op1",
+    "2 document"
+  ],
+  "tracked-changes splitBlock:4 splitBlock:4": [
+    "2 op1"
+  ]
+}
