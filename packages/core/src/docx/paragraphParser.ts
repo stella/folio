@@ -112,7 +112,11 @@ import {
 } from "./paragraphMarkPropertyPresence";
 import { parseParagraphProperties } from "./paragraphProperties";
 import { assignParagraphPropertySource } from "./paragraphPropertySource";
-import { paraIdAttribute, textIdAttribute } from "./paraIdAttribute";
+import {
+  isParagraphIdentityAttribute,
+  paraIdAttribute,
+  textIdAttribute,
+} from "./paraIdAttribute";
 import { paraIdInRange } from "./paraIdRangeNormalization";
 import {
   preservedInlineCapture,
@@ -2801,15 +2805,9 @@ const commentReferenceIdsOf = (runElement: XmlElement): number[] =>
 // ============================================================================
 
 /**
- * Attribute local names `w:p` has a model field for.
- *
- * `w14:paraId` and `w14:textId` are read below and written by
- * `serializeParagraph`; `folio:reviewCarrier` is folio's own. Everything else
- * the element carried is the attribute remainder.
+ * The paragraph's own markers. Identity attributes are resolved by URI.
  */
 const PARAGRAPH_ATTRIBUTES: ReadonlySet<string> = new Set([
-  "paraId",
-  "textId",
   "reviewCarrier",
   EMPTY_MARK_PROPERTIES_ATTRIBUTE,
 ]);
@@ -2871,13 +2869,12 @@ export function parseParagraph(
     paragraph.textId = paraIdInRange(textId);
   }
 
-  // Everything else `w:p` carried, `w:rsidR` and its family above all. The
-  // three names below are the ones the reads above and `serializeParagraph`
-  // own; an id folio rejected as malformed is still one of them, so it is not
-  // written back from the remainder either.
+  // A malformed identity is still owned by the reader. A foreign attribute
+  // with the same local name belongs to the source and survives an edit.
   const remainder = attributeRemainder({
     element: node,
     modelled: PARAGRAPH_ATTRIBUTES,
+    modelledByUri: isParagraphIdentityAttribute,
   });
   if (remainder) {
     paragraph.preservedAttributes = remainder;

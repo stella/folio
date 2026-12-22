@@ -24,6 +24,39 @@ import {
 const PART = "word/document.xml";
 const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
+test("foreign paragraph identifiers survive edits without supplying paragraph identity", async () => {
+  const uri = "http://schemas.microsoft.com/office/word/2008/9/12/wordml";
+  for (const prefix of ["legacy", "w14", "w15", "w16cex"]) {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    zip.set(
+      PART,
+      `<w:document xmlns:w="${OOXML_NS.w}" xmlns:${prefix}="${uri}"><w:body><w:p ${prefix}:paraId="11111111" ${prefix}:textId="22222222"><w:r><w:t>abc</w:t></w:r></w:p></w:body></w:document>`,
+    );
+    const doc = await parseDocx((await zip.generate()).buffer, {
+      preloadFonts: false,
+    });
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    expect(p.paraId).not.toBe("11111111");
+    expect(p.textId).not.toBe("22222222");
+    p.formatting = { spaceAfter: 120 };
+    for (const bodyAuthority of ["canonical", "model"] as const) {
+      const saved = await ZipArchive.read(
+        await repackDocx(doc, { bodyAuthority }),
+      );
+      const xml = await saved.entry(PART)?.text();
+      if (!xml) throw new TypeError("Expected saved document");
+      const paragraph = findDeep(parseXmlDocument(xml), "w", "p");
+      expect(
+        getAttributeByNamespaceUri(paragraph, new Set([uri]), "paraId"),
+      ).toBe("11111111");
+      expect(
+        getAttributeByNamespaceUri(paragraph, new Set([uri]), "textId"),
+      ).toBe("22222222");
+    }
+  }
+});
+
 for (const bodyAuthority of ["canonical", "model"] as const)
   test(`Strict revision attributes use the canonical w prefix on a ${bodyAuthority} save`, async () => {
     const zip = await ZipArchive.read(await createEmptyDocx());

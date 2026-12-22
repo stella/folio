@@ -19,6 +19,7 @@ import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
 import {
   getAttributeByNamespaceUri,
   NAMESPACES,
+  resolveAttributeNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
@@ -44,10 +45,26 @@ export const PARA_ID_NAMESPACE_URIS: ReadonlySet<string> = new Set([
  */
 const CONVENTIONAL_PARA_ID_PREFIXES = ["w14", "w15", "w16cex"] as const;
 
-const rawIdAttribute = (
-  element: XmlElement,
-  localName: string,
-): string | undefined => {
+/** Unresolved names retain the reader's historical treatment. */
+export const isParagraphIdentityAttribute = (
+  name: string,
+  uri: string | undefined,
+) =>
+  (name === "paraId" || name === "textId") &&
+  (uri === undefined ||
+    PARA_ID_NAMESPACE_URIS.has(uri) ||
+    WORDPROCESSINGML_NAMESPACE_URIS.has(uri));
+
+type IdentityLookup = {
+  element: XmlElement;
+  localName: "paraId" | "paraIdParent" | "textId";
+  usage: "paragraph" | "comment";
+};
+const rawIdAttribute = ({
+  element,
+  localName,
+  usage,
+}: IdentityLookup): string | undefined => {
   const byUri = getAttributeByNamespaceUri(
     element,
     PARA_ID_NAMESPACE_URIS,
@@ -58,8 +75,13 @@ const rawIdAttribute = (
   }
 
   for (const prefix of CONVENTIONAL_PARA_ID_PREFIXES) {
-    const literal = element.attributes?.[`${prefix}:${localName}`];
-    if (literal !== undefined) {
+    const spelling = `${prefix}:${localName}`;
+    const literal = element.attributes?.[spelling];
+    if (
+      literal !== undefined &&
+      (usage === "comment" ||
+        resolveAttributeNamespaceUri(element, spelling) === undefined)
+    ) {
       return String(literal);
     }
   }
@@ -73,30 +95,46 @@ const rawIdAttribute = (
     return inWordprocessingml;
   }
 
-  const literalW = element.attributes?.[`w:${localName}`];
-  return literalW === undefined ? undefined : String(literalW);
+  const spelling = `w:${localName}`;
+  const literalW = element.attributes?.[spelling];
+  return literalW === undefined ||
+    (usage === "paragraph" &&
+      resolveAttributeNamespaceUri(element, spelling) !== undefined)
+    ? undefined
+    : String(literalW);
 };
 
-const paraIdValuedAttribute = (element: XmlElement, localName: string) => {
-  const raw = rawIdAttribute(element, localName);
+const paraIdValuedAttribute = (lookup: IdentityLookup) => {
+  const raw = rawIdAttribute(lookup);
   return raw === undefined ? undefined : canonicalHexId(raw);
 };
 
 /** The paraId this element carries, or `undefined` when it carries none. */
 export const paraIdAttribute = (element: XmlElement): string | undefined =>
-  paraIdValuedAttribute(element, "paraId");
+  paraIdValuedAttribute({ element, localName: "paraId", usage: "paragraph" });
+
+/** Older comment parts join by conventional spellings even under earlier bindings. */
+export const commentParaIdAttribute = (
+  element: XmlElement,
+): string | undefined =>
+  paraIdValuedAttribute({ element, localName: "paraId", usage: "comment" });
 
 /** The paraId of the parent this element names, by the same rule. */
 export const paraIdParentAttribute = (
   element: XmlElement,
-): string | undefined => paraIdValuedAttribute(element, "paraIdParent");
+): string | undefined =>
+  paraIdValuedAttribute({
+    element,
+    localName: "paraIdParent",
+    usage: "comment",
+  });
 
 /**
  * The textId this element carries: a paragraph identity written beside
  * `paraId`, in the same namespaces and by the same rule.
  */
 export const textIdAttribute = (element: XmlElement): string | undefined =>
-  paraIdValuedAttribute(element, "textId");
+  paraIdValuedAttribute({ element, localName: "textId", usage: "paragraph" });
 
 /**
  * How a save addresses one paragraph of the part it is patching.

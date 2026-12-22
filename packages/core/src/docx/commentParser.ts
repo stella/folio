@@ -43,8 +43,8 @@ import {
 import { parseParagraph } from "./paragraphParser";
 import { cloneParagraphWithPropertySource } from "./paragraphPropertySource";
 import {
+  commentParaIdAttribute,
   PARA_ID_NAMESPACE_URIS,
-  paraIdAttribute,
   paraIdParentAttribute,
 } from "./paraIdAttribute";
 import type { ParseContext } from "./parseContext";
@@ -150,7 +150,7 @@ function parseCommentsExtensible(xml: string): Map<string, string> {
       continue;
     }
 
-    const paraId = paraIdAttribute(child);
+    const paraId = commentParaIdAttribute(child);
 
     // `dateUtc` rides on the same element and is read by the same rule: a
     // timestamp from a foreign namespace is not this comment's timestamp.
@@ -203,7 +203,7 @@ export function parseCommentsExtended(
       continue;
     }
 
-    const paraId = paraIdAttribute(child);
+    const paraId = commentParaIdAttribute(child);
     if (!paraId) {
       continue;
     }
@@ -390,11 +390,11 @@ export function parseComments(
     // exporters disagree. Check the wrapper first, then apply the
     // shared paragraph rule the serializer writes the key back by.
     const rawParaId =
-      paraIdAttribute(child) ??
+      commentParaIdAttribute(child) ??
       commentThreadParaId(
         getChildElements(child)
           .filter((sub) => (sub.name?.replace(/^.*:/u, "") ?? "") === "p")
-          .map(paraIdAttribute),
+          .map(commentParaIdAttribute),
       );
     const paraId = rawParaId ? String(rawParaId).toUpperCase() : null;
 
