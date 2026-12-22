@@ -906,6 +906,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     let stabilizedFieldValues = NO_FIELD_VALUES;
     // The misses of the resolution `stabilizedFieldValues` came from.
     let unplacedFields: readonly UnplacedField[] = [];
+    let wrapChanged = false;
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): Layout => {
@@ -916,6 +917,9 @@ function runLayoutPipelineMeasured<THfPMs>(
         measure: (inputs) =>
           measureBody({ fieldValues: stabilizedFieldValues, ...inputs }),
       });
+      // A new field pass has its own forward measures. Only a replacement
+      // within this pass means placement itself changed the wrap.
+      if (settled.measures !== forwardMeasures) wrapChanged = true;
       if (newMeasures !== settled.measures) {
         newMeasures = settled.measures;
         pendingArtifacts = {
@@ -1222,7 +1226,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     if (
       newLayout === firstPlacement &&
       optionsKey !== undefined &&
-      newMeasures === forwardMeasures &&
+      !wrapChanged &&
       (reused || bodyBlocks.every(canShiftPlacement))
     ) {
       pendingArtifacts.pagination = { layout: newLayout, optionsKey };
