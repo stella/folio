@@ -291,3 +291,20 @@ test.each(["trPr", "tcPr"])(
     });
   },
 );
+
+test.each([0, 1])(
+  "a single full-width cell keeps an explicit grid span of %i once",
+  async (span) => {
+    const doc = await readCell({
+      layout: "alone",
+      tcPr: `<w:tcW w:w="${GRID_COLUMNS * GRID_COLUMN_WIDTH}" w:type="dxa"/><w:gridSpan w:val="${span}"/>`,
+    });
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority: "model" }),
+    );
+    const xml = await saved.entry("word/document.xml")?.text();
+    expect(xml?.match(/<w:gridSpan\b[^>]*\/>/g)).toEqual([
+      `<w:gridSpan w:val="${span}"/>`,
+    ]);
+  },
+);

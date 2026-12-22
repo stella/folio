@@ -1154,3 +1154,27 @@ test("a cloned style inherits independent attributes and keeps the line pair tog
   });
   expect(next.rPr?.fontFamily).toMatchObject({ ascii: "Gamma", hAnsi: "Beta" });
 });
+
+test.each([0, 1, 2])(
+  "a style writes its explicit grid span of %i exactly once per cell property set",
+  async (span) => {
+    const declaration = `<w:gridSpan w:val="${span}"/>`;
+    const properties = `<w:tcPr>${declaration}</w:tcPr>`;
+    const doc = await fixture(
+      `<w:style w:type="table" w:styleId="C">${properties}<w:tblStylePr w:type="firstRow">${properties}</w:tblStylePr></w:style>`,
+    );
+    const style = styleOf(doc, "C");
+    expect(style.tcPr?.gridSpan).toBe(span);
+    const serialized = serializeStyle(style);
+    expect(serialized.match(/<w:tcPr>.*?<\/w:tcPr>/g)).toEqual([
+      properties,
+      properties,
+    ]);
+    const reopened = await parseDocx(await createDocx(doc), {
+      preloadFonts: false,
+    });
+    const saved = styleOf(reopened, "C");
+    expect(saved.tcPr?.gridSpan).toBe(span);
+    expect(saved.tblStylePr?.at(0)?.tcPr?.gridSpan).toBe(span);
+  },
+);
