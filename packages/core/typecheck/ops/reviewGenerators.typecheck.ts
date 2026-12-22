@@ -478,8 +478,8 @@ export const operations = {
   }),
   [DOCUMENT_OP_TYPES.SET_CELL_PROPS]: () => ({
     type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-    story: tableAt().story,
-    cells: [{ blockId: tableAt().blockId, patch: { verticalAlign: "center" } }],
+    story: OP_STORIES.MAIN,
+    cells: [{ blockId: ROW_ID, patch: { verticalAlign: "center" } }],
     revision: stamp,
     newIds,
   }),

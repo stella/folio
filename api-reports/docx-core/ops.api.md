@@ -193,6 +193,12 @@ export const captureDocumentOp: (op: DocumentOp) => DocumentOp;
 // @public
 export const captureStoryParts: (document: Document_2, owned: StoryParts) => StoryParts;
 
+// @public (undocumented)
+export type CellPatch = {
+    blockId: string;
+    patch: FormattingPatch<TableCellFormatting>;
+};
+
 // @public
 export const CLIENT_BATCH_KINDS: Readonly<{
     readonly INVERSE: "inverse";
@@ -522,7 +528,7 @@ export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
 }>;
 
 // @public
-export const DOCUMENT_OP_SCHEMA_VERSION = 20;
+export const DOCUMENT_OP_SCHEMA_VERSION = 21;
 
 // @public
 export const DOCUMENT_OP_TYPES: Readonly<{
@@ -1706,10 +1712,10 @@ export type SequencerOptions = {
     idLeases?: IdLeaseState;
 };
 
-// @public (undocumented)
-export type SetCellPropsOp = TableEditTarget & {
+// @public
+export type SetCellPropsOp = Omit<TableEditTarget, "blockId"> & {
     type: typeof DOCUMENT_OP_TYPES.SET_CELL_PROPS;
-    patch: FormattingPatch<TableCellFormatting>;
+    cells: readonly [CellPatch, ...CellPatch[]];
 };
 
 // @public (undocumented)

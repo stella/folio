@@ -82,7 +82,7 @@ const patchesOf = (op: DocumentOp): readonly unknown[] => {
       return [op.patch, op.expected];
     case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
       return Array.isArray(op.cells)
-        ? op.cells.flatMap((cell) => (isRecord(cell) ? [cell["patch"]] : []))
+        ? op.cells.flatMap((cell) => (isRecord(cell) ? [cell.patch] : []))
         : [];
     case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
     case DOCUMENT_OP_TYPES.SET_ROW_PROPS:

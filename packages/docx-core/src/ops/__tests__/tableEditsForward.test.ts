@@ -1950,7 +1950,7 @@ describe("independent table forward oracles", () => {
           story: target.story,
           cells: [{ blockId: target.blockId, patch: { fitText: true } }],
         },
-        fields: ["cells"],
+        fields: ["cells", "patch"],
       },
       {
         op: {
@@ -1976,14 +1976,19 @@ describe("independent table forward oracles", () => {
     for (const { op, fields } of cases)
       for (const field of ["story", "blockId", ...fields]) {
         const missing = structuredClone(op);
-        Reflect.deleteProperty(missing, field);
+        const owner = (edit: typeof op) =>
+          edit.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS &&
+          (field === "blockId" || field === "patch")
+            ? edit.cells[0]
+            : edit;
+        Reflect.deleteProperty(owner(missing), field);
         refused(
           document,
           missing,
           DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
         );
         const nullField = structuredClone(op);
-        Reflect.set(nullField, field, null);
+        Reflect.set(owner(nullField), field, null);
         refused(
           document,
           nullField,
