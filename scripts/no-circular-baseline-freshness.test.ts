@@ -43,6 +43,7 @@ type CruiseViolation = {
 };
 
 type CruiseRun = {
+  totalCruised: number;
   dependencyTypesSeen: ReadonlySet<string>;
   violations: readonly CruiseViolation[];
 };
@@ -70,7 +71,7 @@ const isSameViolation = (
 const readKnownViolations = (): KnownViolation[] =>
   JSON.parse(readFileSync(KNOWN_VIOLATIONS_PATH, "utf8")) as KnownViolation[];
 
-const runCruise = (): CruiseRun => {
+const collectCruise = (): CruiseRun => {
   const result = expectExited(
     runChild(
       [
@@ -97,7 +98,6 @@ const runCruise = (): CruiseRun => {
     }>;
     summary: { violations: readonly CruiseViolation[]; totalCruised: number };
   };
-  expect(dependencyCruiseCoverageIssue(report.summary.totalCruised)).toBeNull();
   const dependencyTypesSeen = new Set<string>();
   for (const module of report.modules) {
     for (const dependency of module.dependencies) {
@@ -106,7 +106,19 @@ const runCruise = (): CruiseRun => {
       }
     }
   }
-  return { dependencyTypesSeen, violations: report.summary.violations };
+  return {
+    dependencyTypesSeen,
+    totalCruised: report.summary.totalCruised,
+    violations: report.summary.violations,
+  };
+};
+
+// Both checks read the same dependency graph. Keep only the summary for this file.
+let cachedCruise: CruiseRun | undefined;
+const runCruise = (): CruiseRun => {
+  cachedCruise ??= collectCruise();
+  expect(dependencyCruiseCoverageIssue(cachedCruise.totalCruised)).toBeNull();
+  return cachedCruise;
 };
 
 test("the tsc extractor is active: it tags at least one edge type-only", () => {
