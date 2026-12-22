@@ -41,6 +41,10 @@ import {
   WORD_MAX_TABLE_COLUMNS,
 } from "../model/tableGridLimits";
 import {
+  authored,
+  tableFormattingForNewRecord,
+} from "../model/tablePropertySource";
+import {
   storyBody,
   storyParagraphs,
   updateBlockList,
@@ -178,13 +182,6 @@ const patchChanges = (base: object | undefined, patch: object): boolean =>
       ? previous !== undefined
       : !structurallyEqual(previous, value);
   });
-
-/** Source tokens describe the old property set and must not survive an authored edit. */
-const authored = <T extends { sourceXml?: string }>(formatting: T): T => {
-  const next = { ...formatting };
-  delete next.sourceXml;
-  return next;
-};
 
 type FreshCellsOptions = {
   document: Document;
@@ -661,6 +658,16 @@ const copiedPropertyChanges = ({
       panic("A copied property change has no revision id.");
     propertyChanges.push({
       ...change,
+      ...(change.previousFormatting && {
+        previousFormatting: tableFormattingForNewRecord(
+          change.previousFormatting,
+        ),
+      }),
+      ...(change.currentFormatting && {
+        currentFormatting: tableFormattingForNewRecord(
+          change.currentFormatting,
+        ),
+      }),
       info: { ...change.info, id: next.value },
     });
   }
@@ -3706,7 +3713,7 @@ const split = ({
         const { carrierStack, contentControls } = entry.cell;
         const next = {
           ...cell,
-          formatting: formattingForColumn(column),
+          formatting: tableFormattingForNewRecord(formattingForColumn(column)),
           ...(carrierStack === undefined ? {} : { carrierStack }),
           ...(contentControls === undefined ? {} : { contentControls }),
         };

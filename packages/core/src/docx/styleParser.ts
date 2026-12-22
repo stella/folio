@@ -53,7 +53,11 @@ import {
 import { parseRunProperties, RUN_PROPERTY_OWNERS } from "./runParser";
 import { parseShading } from "./shadingParser";
 import { findChildAnySpelling } from "./strictNames";
-import { parseTableLook, readTableRowHeight } from "./tableParser";
+import {
+  parseTableLook,
+  readTableRowHeight,
+  tablePropertyAttributes,
+} from "./tableParser";
 import {
   findChild,
   findChildren,
@@ -334,7 +338,7 @@ function parseTableRowProperties(
     return undefined;
   }
 
-  const formatting: TableRowFormatting = {};
+  const formatting: TableRowFormatting = tablePropertyAttributes(trPr);
 
   // Row height
   const trHeight = findChild(trPr, "w", "trHeight");
@@ -384,7 +388,7 @@ function parseTableCellProperties(
     return undefined;
   }
 
-  const formatting: TableCellFormatting = {};
+  const formatting: TableCellFormatting = tablePropertyAttributes(tcPr);
 
   // Cell width
   const tcW = findChild(tcPr, "w", "tcW");

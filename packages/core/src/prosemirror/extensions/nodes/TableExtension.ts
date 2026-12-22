@@ -18,7 +18,10 @@ import {
   tableNodeTypes,
 } from "prosemirror-tables";
 
-import { statesNoBorder } from "@stll/docx-core/model";
+import {
+  statesNoBorder,
+  tableFormattingForNewRecord,
+} from "@stll/docx-core/model";
 
 import {
   applyTableColumnDeletion,
@@ -26,6 +29,7 @@ import {
   applyTableRowDeletion,
 } from "../../../ai-edits/table-row-column-mutations";
 import type { TableStructureRevision } from "../../../ai-edits/table-template";
+import { decodeTableCellParagraphSourcePayload } from "../../../docx/paragraphPropertySource";
 import { setTableLookFlags } from "../../../docx/tableLook";
 import type {
   BorderSpec,
@@ -45,6 +49,7 @@ import type {
 } from "../../../types/formatting";
 import { cssBorderStyle } from "../../../utils/borderCss";
 import { isValidHexColor, resolveColor } from "../../../utils/colorResolver";
+import { itemBefore } from "../../../utils/listItems";
 import { resolveTablePlacementAlignment } from "../../../utils/tablePlacement";
 import { textFlowCss } from "../../../utils/textDirectionFlow";
 import {
@@ -197,51 +202,65 @@ const preserveSourceCellIdentity =
     if (!sourceCell) {
       return panic("The selected table cell is absent from its table map");
     }
-    const sourceId = expectTableCellAttrs(sourceCell)._docxCellId;
+    const source = expectTableCellAttrs(sourceCell);
+    const payload = source._docxVMergeContinuationCells;
+    const continuations =
+      payload == null
+        ? []
+        : decodeTableCellParagraphSourcePayload(payload).cells;
 
     return command(
       state,
       (tr) => {
-        if (sourceId === undefined || sourceId === null) {
-          dispatch(tr);
-          return;
-        }
-
         const mappedTablePosition = tr.mapping.map(rect.tableStart - 1, -1);
         const table = tr.doc.nodeAt(mappedTablePosition);
         if (!table) {
-          return panic("The split-cell transaction lost its table");
+          panic("The split-cell transaction lost its table");
         }
         const tableStart = mappedTablePosition + 1;
         const map = TableMap.get(table);
-        const survivingRelativePosition = map.map.at(
-          rect.top * map.width + rect.left,
-        );
-        if (survivingRelativePosition === undefined) {
-          return panic("The surviving table cell is absent from its table map");
-        }
         const cleared = new Set<number>();
 
         for (let row = rect.top; row < rect.bottom; row++) {
           for (let column = rect.left; column < rect.right; column++) {
             const relativePosition = map.map.at(row * map.width + column);
             if (relativePosition === undefined) {
-              return panic("A split table cell is absent from its table map");
+              panic("A split table cell is absent from its table map");
             }
-            if (
-              relativePosition === survivingRelativePosition ||
-              cleared.has(relativePosition)
-            ) {
-              continue;
-            }
+            if (cleared.has(relativePosition)) continue;
             cleared.add(relativePosition);
             const cell = table.nodeAt(relativePosition);
             if (!cell) {
-              return panic("A split table cell is absent from its table map");
+              panic("A split table cell is absent from its table map");
             }
+            // The first cell in each row survives, including collapsed continuations.
+            if (row === rect.top && column === rect.left) {
+              if (payload != null)
+                tr.setNodeAttribute(
+                  tableStart + relativePosition,
+                  "_docxVMergeContinuationCells",
+                  null,
+                );
+              continue;
+            }
+            const prior =
+              column === rect.left
+                ? itemBefore(continuations, row - rect.top)
+                : undefined;
+            const formatting = tableFormattingForNewRecord(
+              source._originalFormatting ?? {},
+            );
+            const kept = prior?.formatting?.preservedAttributes;
             tr.setNodeMarkup(tableStart + relativePosition, null, {
               ...cell.attrs,
               _docxCellId: null,
+              _docxVMergeContinuationCells: null,
+              _originalFormatting: kept
+                ? { ...formatting, preservedAttributes: kept }
+                : formatting,
+              // Only the canonical split can allocate a fresh revision id.
+              // A direct split must not reuse the source change on a new cell.
+              tcPrChange: prior?.propertyChanges ?? null,
             });
           }
         }

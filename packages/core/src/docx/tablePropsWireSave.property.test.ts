@@ -25,6 +25,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { FIXED_KEYS } from "../ai-edits/table-geometry";
 import type {
   BorderSpec,
   CellMargins,
@@ -165,6 +166,16 @@ const TABLE_STATED_IN_FULL = {
   },
 } satisfies TableFormatting;
 
+const EXTRA_ATTRIBUTE = {
+  namespace: "urn:extra",
+  name: "extra",
+  value: "kept",
+  foreignNamespace: {
+    preferredPrefix: "x",
+    compatibility: "required" as const,
+  },
+};
+
 const ROW_STATED_IN_FULL = {
   gridBefore: 1,
   widthBefore: { value: 300, type: "dxa" },
@@ -178,6 +189,7 @@ const ROW_STATED_IN_FULL = {
   hidden: false,
   conditionalFormat: CONDITIONAL,
   preserved: PRESERVED,
+  preservedAttributes: [EXTRA_ATTRIBUTE],
 } satisfies TableRowFormatting;
 
 const CELL_STATED_IN_FULL = {
@@ -203,6 +215,7 @@ const CELL_STATED_IN_FULL = {
   hideMark: false,
   conditionalFormat: CONDITIONAL,
   preserved: PRESERVED,
+  preservedAttributes: [EXTRA_ATTRIBUTE],
 } satisfies TableCellFormatting;
 
 const EXCEPTIONS_STATED_IN_FULL = {
@@ -218,6 +231,49 @@ const EXCEPTIONS_STATED_IN_FULL = {
   preserved: PRESERVED,
 } satisfies TablePropertyExceptionFormatting;
 
+test("geometry excludes exactly the fields refused by property edits", async () => {
+  const doc = await documentOf(TABLE + BODY_PARAGRAPH);
+  for (const [type, fixed, fields] of [
+    [
+      DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
+      FIXED_KEYS.tablePropertyChange,
+      {
+        ...TABLE_STATED_IN_FULL,
+        sourceXml: "",
+        gridSourceXml: "",
+      } satisfies Record<Extract<keyof TableFormatting, string>, unknown>,
+    ],
+    [
+      DOCUMENT_OP_TYPES.SET_ROW_PROPS,
+      FIXED_KEYS.tableRowPropertyChange,
+      { ...ROW_STATED_IN_FULL, sourceXml: "" } satisfies Record<
+        Extract<keyof TableRowFormatting, string>,
+        unknown
+      >,
+    ],
+    [
+      DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+      FIXED_KEYS.tableCellPropertyChange,
+      { ...CELL_STATED_IN_FULL, sourceXml: "" } satisfies Record<
+        Extract<keyof TableCellFormatting, string>,
+        unknown
+      >,
+    ],
+  ] as const) {
+    const refused = Object.keys(fields).filter((key) =>
+      applyDocumentOps(doc, [
+        {
+          type,
+          story: OP_STORIES.MAIN,
+          blockId: CELL_BLOCK_ID,
+          patch: { [key]: null },
+        },
+      ]).isErr(),
+    );
+    expect(refused.sort()).toEqual([...fixed].sort());
+  }
+});
+
 // A property edit sets these; grid slots, spans, merges, the grid change and
 // captured markup belong to the structural operations, so a patch naming one
 // is refused on the wire as apply refuses it.
@@ -230,12 +286,14 @@ const {
   gridBefore: _gridBefore,
   gridAfter: _gridAfter,
   preserved: _rowPreserved,
+  preservedAttributes: _rowAttributes,
   ...ROW_PATCH
 } = ROW_STATED_IN_FULL;
 const {
   gridSpan: _gridSpan,
   vMerge: _vMerge,
   preserved: _cellPreserved,
+  preservedAttributes: _cellAttributes,
   ...CELL_PATCH
 } = CELL_STATED_IN_FULL;
 const STRUCTURAL_IN_A_PATCH = [
@@ -245,6 +303,11 @@ const STRUCTURAL_IN_A_PATCH = [
   ],
   [DOCUMENT_OP_TYPES.SET_TABLE_PROPS, { preserved: PRESERVED }],
   [DOCUMENT_OP_TYPES.SET_ROW_PROPS, { gridBefore: 1 }],
+  [DOCUMENT_OP_TYPES.SET_ROW_PROPS, { preservedAttributes: [EXTRA_ATTRIBUTE] }],
+  [
+    DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+    { preservedAttributes: [EXTRA_ATTRIBUTE] },
+  ],
   [DOCUMENT_OP_TYPES.SET_CELL_PROPS, { gridSpan: 2 }],
   [DOCUMENT_OP_TYPES.SET_CELL_PROPS, { vMerge: "restart" }],
 ] as const;
@@ -765,6 +828,56 @@ test("generated reader tables cross with captured properties and positioned reco
     {
       id: "generated tables retain captured and positioned records across the wire",
       numRuns: 100,
+    },
+  );
+});
+
+test("property edits keep attributes on row and cell properties", async () => {
+  await assertProperty(
+    fc.asyncProperty(fc.nat(), async (id) => {
+      const uri = `urn:extension:${id}`;
+      const source = TABLE.replace(
+        "<w:tr>",
+        `<w:tr xmlns:x="${uri}"><w:trPr x:r${id}="row"/>`,
+      ).replace("<w:tc>", `<w:tc><w:tcPr x:c${id}="cell"/>`);
+      const doc = await documentOf(source + BODY_PARAGRAPH);
+      const applied = applyDocumentOps(doc, [
+        {
+          type: DOCUMENT_OP_TYPES.SET_ROW_PROPS,
+          story: OP_STORIES.MAIN,
+          blockId: CELL_BLOCK_ID,
+          patch: { cantSplit: true },
+        },
+        {
+          type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+          story: OP_STORIES.MAIN,
+          blockId: CELL_BLOCK_ID,
+          patch: { noWrap: true },
+        },
+      ]);
+      if (applied.isErr()) return panic(applied.error.message);
+      const restored = applyDocumentOps(
+        applied.value.document,
+        applied.value.inverse,
+      ).unwrap();
+      expect(restored.document.package.document).toStrictEqual(
+        doc.package.document,
+      );
+      const saved = await repackDocx(applied.value.document, {
+        updateModifiedDate: false,
+      });
+      const xml = await (
+        await ZipArchive.read(saved)
+      )
+        .entry("word/document.xml")
+        ?.text();
+      expect(xml).toContain(`x:r${id}="row"`);
+      expect(xml).toContain(`x:c${id}="cell"`);
+      expect(xml).toContain(`xmlns:x="${uri}"`);
+    }),
+    {
+      id: "row and cell property attributes survive formatting edits",
+      numRuns: 20,
     },
   );
 });

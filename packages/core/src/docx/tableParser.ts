@@ -567,6 +567,15 @@ const withSourceXml = <TFormatting extends { sourceXml?: string }>(
   ),
 });
 
+/** Row and cell properties have no modelled attributes, in a table or a style. */
+export const tablePropertyAttributes = (element: XmlElement) => {
+  const preservedAttributes = attributeRemainder({
+    element,
+    modelled: NO_MODELLED_ATTRIBUTES,
+  });
+  return preservedAttributes === undefined ? {} : { preservedAttributes };
+};
+
 /**
  * The nine children `w:tblPr` and `w:tblPrEx` both declare, read once.
  *
@@ -1246,7 +1255,7 @@ export function parseTableRowProperties(
     return undefined;
   }
 
-  const formatting: TableRowFormatting = {};
+  const formatting: TableRowFormatting = tablePropertyAttributes(trPrElement);
 
   const preserved = dispatchChildrenWithContext({
     element: trPrElement,
@@ -1502,7 +1511,7 @@ export function parseTableCellProperties(
     return undefined;
   }
 
-  const formatting: TableCellFormatting = {};
+  const formatting: TableCellFormatting = tablePropertyAttributes(tcPrElement);
 
   const preserved = dispatchChildrenWithContext({
     element: tcPrElement,

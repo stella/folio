@@ -13,6 +13,7 @@ import {
   gridSpanInColumns,
   TABLE_CELL_VERTICAL_MERGES,
   tableCellVerticalMerge,
+  tableFormattingForNewRecord,
 } from "@stll/docx-core/model";
 
 import type {
@@ -276,7 +277,9 @@ const createEmptyRow = ({
   let colIndex =
     rowStart(templateRow) + (templateRow.formatting?.gridAfter ?? 0);
   for (const { cell, start, end } of cellRanges(templateRow)) {
-    const { vMerge: _previous, ...formatting } = cell.formatting ?? {};
+    const { vMerge: _previous, ...formatting } = tableFormattingForNewRecord(
+      cell.formatting ?? {},
+    );
     cells.push({
       type: "tableCell",
       content: [emptyCellParagraph()],
@@ -293,7 +296,10 @@ const createEmptyRow = ({
   return {
     type: "tableRow",
     cells,
-    formatting: { ...templateRow.formatting, header: false },
+    formatting: {
+      ...tableFormattingForNewRecord(templateRow.formatting ?? {}),
+      header: false,
+    },
   };
 };
 
@@ -547,7 +553,10 @@ export const splitCell = (
     const cells = Array.from({ length: span }, (_, index) =>
       index === 0
         ? { ...range.cell, formatting }
-        : { ...createEmptyCell(), formatting: { ...formatting } },
+        : {
+            ...createEmptyCell(),
+            formatting: tableFormattingForNewRecord(formatting),
+          },
     );
     rows[i] = {
       ...current,

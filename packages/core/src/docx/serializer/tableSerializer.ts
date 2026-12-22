@@ -26,6 +26,7 @@ import type {
   ConditionalFormatStyle,
   FloatingTableProperties,
   Paragraph,
+  PreservedAttribute,
   SdtProperties,
   Table,
   TableBorders,
@@ -200,22 +201,32 @@ const withoutCaptures = (
   return rest;
 };
 
+/** Restore inherited bindings and compatibility for foreign attributes. */
+const propertyScope = (attributes?: readonly PreservedAttribute[]) => {
+  if (attributes === undefined || attributes.length === 0)
+    return OOXML_NAMESPACE_SCOPE;
+  const bindings = new Map<string, string>();
+  const ignorableUris = new Set<string>();
+  for (const { namespace, foreignNamespace } of attributes) {
+    if (namespace === undefined || foreignNamespace === undefined) continue;
+    bindings.set(foreignNamespace.preferredPrefix, namespace);
+    if (foreignNamespace.compatibility === "ignorable")
+      ignorableUris.add(namespace);
+  }
+  return { bindings, ignorableUris, parent: OOXML_NAMESPACE_SCOPE };
+};
+
 /**
- * The element a formatting object was parsed from, when it still describes it.
- *
- * `sourceXml` is only usable while the typed values around it are the ones it
- * was parsed into. Anything may edit a `Document` in place — a host building
- * one by hand, a migration, a test — and a capture written back over a changed
- * model would silently discard the change. So the capture is re-parsed and
- * checked rather than trusted: it is written only when parsing it reproduces
- * the formatting it sits on.
- *
- * The re-parse runs under {@link OOXML_NAMESPACE_SCOPE} because a captured
- * fragment carries no `xmlns` of its own. A document that binds the
- * WordprocessingML prefix differently fails the check and is rebuilt from the
- * model, which is what happened to every document before the capture existed.
+ * Replay only when parsing the capture reproduces the formatting, including
+ * the current spelling of foreign prefixes. The model may have been edited
+ * in place since the capture was made.
  */
-const verifiedSourceXml = <TFormatting extends { sourceXml?: string }>(
+const verifiedSourceXml = <
+  TFormatting extends {
+    sourceXml?: string;
+    preservedAttributes?: readonly PreservedAttribute[];
+  },
+>(
   formatting: TFormatting | undefined,
   parse: (element: XmlElement | null) => TFormatting | undefined,
 ): string | null => {
@@ -224,7 +235,8 @@ const verifiedSourceXml = <TFormatting extends { sourceXml?: string }>(
   }
   const { sourceXml } = formatting;
   const reparsed = parse(
-    parseXml(sourceXml, OOXML_NAMESPACE_SCOPE).elements?.[0] ?? null,
+    parseXml(sourceXml, propertyScope(formatting.preservedAttributes))
+      .elements?.[0] ?? null,
   );
   return canonicalJson(withoutCaptures(reparsed)) ===
     canonicalJson(withoutCaptures(formatting))
@@ -775,11 +787,13 @@ export function serializeTableRowFormatting(
   // optional on a `w:tr`, so a row that wrote an empty one said something an
   // absent element does not. A row that never had one has no formatting at
   // all, and still writes nothing.
-  if (parts.length === 0) {
-    return formatting === undefined ? "" : "<w:trPr/>";
-  }
-
-  return `<w:trPr>${parts.join("")}</w:trPr>`;
+  const attrs = serializePreservedAttributes(
+    [],
+    formatting?.preservedAttributes,
+  );
+  const start = `<w:trPr${attrs.length > 0 ? ` ${attrs.join(" ")}` : ""}`;
+  if (parts.length === 0) return formatting === undefined ? "" : `${start}/>`;
+  return `${start}>${parts.join("")}</w:trPr>`;
 }
 
 function serializeTableRowPropertyChange(
@@ -931,11 +945,13 @@ export function serializeTableCellFormatting(
   });
 
   // `<w:tcPr/>` for a cell that carried one, for the reason `w:trPr` does.
-  if (parts.length === 0) {
-    return formatting === undefined ? "" : "<w:tcPr/>";
-  }
-
-  return `<w:tcPr>${parts.join("")}</w:tcPr>`;
+  const attrs = serializePreservedAttributes(
+    [],
+    formatting?.preservedAttributes,
+  );
+  const start = `<w:tcPr${attrs.length > 0 ? ` ${attrs.join(" ")}` : ""}`;
+  if (parts.length === 0) return formatting === undefined ? "" : `${start}/>`;
+  return `${start}>${parts.join("")}</w:tcPr>`;
 }
 
 function serializeTableCellPropertyChange(

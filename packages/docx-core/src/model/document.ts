@@ -39,6 +39,7 @@ export {
   tableGridIsOversized,
 } from "./tableGridLimits";
 export { isTableGeometryChange } from "./tableGeometryChange";
+export { tableFormattingForNewRecord } from "./tablePropertySource";
 export {
   tableReviewGeometry,
   tableWithPhysicalColumns,

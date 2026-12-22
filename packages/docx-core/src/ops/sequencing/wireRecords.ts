@@ -1549,6 +1549,7 @@ const tableCellFormattingFields = {
   hideMark: optional(boolean),
   conditionalFormat: optional(conditionalFormat),
   preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
   sourceXml: optional(capturedXml("tcPr")),
 } satisfies ModelFields<TableCellFormatting>;
 const tableCellFormatting = object(tableCellFormattingFields);
@@ -1582,6 +1583,7 @@ const tableRowFormattingFields = {
   hidden: optional(boolean),
   conditionalFormat: optional(conditionalFormat),
   preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
   sourceXml: optional(capturedXml("trPr")),
 } satisfies ModelFields<TableRowFormatting>;
 const tableRowFormatting = object(tableRowFormattingFields);

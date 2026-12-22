@@ -639,16 +639,31 @@ export const matchTableGeometry = ({
  * source's own markup, and move only through a topology operation, as the
  * transaction above never moves a span.
  */
-const FIXED_KEYS = {
+export const FIXED_KEYS: Record<
+  GeometryPropertyRevisionKind,
+  readonly string[]
+> = {
   tablePropertyChange: [
     "sourceXml",
     "gridSourceXml",
     "gridChange",
     "preserved",
   ],
-  tableRowPropertyChange: ["sourceXml", "gridBefore", "gridAfter", "preserved"],
-  tableCellPropertyChange: ["sourceXml", "gridSpan", "vMerge", "preserved"],
-} as const satisfies Record<GeometryPropertyRevisionKind, readonly string[]>;
+  tableRowPropertyChange: [
+    "sourceXml",
+    "gridBefore",
+    "gridAfter",
+    "preserved",
+    "preservedAttributes",
+  ],
+  tableCellPropertyChange: [
+    "sourceXml",
+    "gridSpan",
+    "vMerge",
+    "preserved",
+    "preservedAttributes",
+  ],
+};
 
 type PatchToOptions<Formatting> = {
   live: Formatting | undefined;
