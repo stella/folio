@@ -140,9 +140,10 @@ export const recordedCounts = (counts: Record<string, WireCheckCounts>) =>
 
 export const measureCheckout = () =>
   measure(
-    readdirSync(path.join(REPO_ROOT, WIRE_DIRECTORY), { recursive: true }).map(
-      (file) => WIRE_DIRECTORY + "/" + file.split(path.sep).join("/"),
-    ),
+    readdirSync(path.join(REPO_ROOT, WIRE_DIRECTORY), {
+      encoding: "utf8",
+      recursive: true,
+    }).map((file) => WIRE_DIRECTORY + "/" + file.split(path.sep).join("/")),
     (file) => readFileSync(path.join(REPO_ROOT, file), "utf8"),
   );
 
