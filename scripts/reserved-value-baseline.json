@@ -27,7 +27,6 @@
   "packages/core/src/prosemirror/selectionState.ts": 1,
   "packages/core/src/utils/formatToStyle.ts": 4,
   "packages/core/src/utils/headerFooter.ts": 2,
-  "packages/core/src/utils/tableOperations.ts": 3,
   "packages/docx-core/src/validate/docx.ts": 1,
   "packages/react/src/components/DocxEditor.tsx": 1,
   "packages/react/src/components/toolbarUtils.ts": 3

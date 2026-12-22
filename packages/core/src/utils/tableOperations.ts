@@ -11,6 +11,8 @@
 import {
   finalizeParagraphFormatting,
   gridSpanInColumns,
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
 } from "@stll/docx-core/model";
 
 import type {
@@ -18,6 +20,7 @@ import type {
   Table,
   TableAlignment,
   TableCell,
+  TableCellFormatting,
   TableRow,
   TableWidthType,
 } from "../types/document";
@@ -212,11 +215,12 @@ export const createTableContext = (
     selection.rowIndex,
     selection.columnIndex,
   );
+  const merge = tableCellVerticalMerge(currentCell?.formatting?.vMerge);
   const canSplitCell = !!(
     currentCell &&
-    currentCell.formatting?.vMerge !== "continue" &&
+    merge !== TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
     (gridSpanInColumns(currentCell.formatting?.gridSpan) > 1 ||
-      currentCell.formatting?.vMerge === "restart")
+      merge === TABLE_CELL_VERTICAL_MERGES.RESTART)
   );
   return {
     table,
@@ -245,12 +249,13 @@ const createEmptyCell = (): TableCell => ({
 
 const mergeColumns = (
   row: TableRow | undefined,
-  merge: "restart" | "continue",
+  merge: NonNullable<TableCellFormatting["vMerge"]>,
 ) => {
   const starts = new Set<number>();
   if (!row) return starts;
   for (const { cell, start } of cellRanges(row)) {
-    if (cell.formatting?.vMerge === merge) starts.add(start);
+    if (tableCellVerticalMerge(cell.formatting?.vMerge) === merge)
+      starts.add(start);
   }
   return starts;
 };
@@ -267,7 +272,7 @@ const createEmptyRow = ({
   below,
 }: EmptyRowOptions): TableRow => {
   const cells: TableCell[] = [];
-  const continuing = mergeColumns(below, "continue");
+  const continuing = mergeColumns(below, TABLE_CELL_VERTICAL_MERGES.CONTINUE);
   let colIndex =
     rowStart(templateRow) + (templateRow.formatting?.gridAfter ?? 0);
   for (const { cell, start, end } of cellRanges(templateRow)) {
@@ -276,7 +281,7 @@ const createEmptyRow = ({
       type: "tableCell",
       content: [emptyCellParagraph()],
       formatting: continuing.has(start)
-        ? { ...formatting, vMerge: "continue" }
+        ? { ...formatting, vMerge: TABLE_CELL_VERTICAL_MERGES.CONTINUE }
         : formatting,
     });
     colIndex += end - start;
@@ -323,18 +328,25 @@ export const deleteRow = (table: Table, rowIndex: number): Table => {
   if (!removed) return table;
   const rows = table.rows.toSpliced(rowIndex, 1);
   const below = rows[rowIndex];
-  const owners = mergeColumns(removed, "restart");
+  const owners = mergeColumns(removed, TABLE_CELL_VERTICAL_MERGES.RESTART);
   if (below && owners.size > 0) {
-    const continuing = mergeColumns(rows[rowIndex + 1], "continue");
+    const continuing = mergeColumns(
+      rows[rowIndex + 1],
+      TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+    );
     const cells = [...below.cells];
     for (const { cell, index, start } of cellRanges(below)) {
-      if (!owners.has(start) || cell.formatting?.vMerge !== "continue")
+      if (
+        !owners.has(start) ||
+        tableCellVerticalMerge(cell.formatting?.vMerge) !==
+          TABLE_CELL_VERTICAL_MERGES.CONTINUE
+      )
         continue;
-      const { vMerge: _previous, ...formatting } = cell.formatting;
+      const { vMerge: _previous, ...formatting } = cell.formatting ?? {};
       cells[index] = {
         ...cell,
         formatting: continuing.has(start)
-          ? { ...formatting, vMerge: "restart" }
+          ? { ...formatting, vMerge: TABLE_CELL_VERTICAL_MERGES.RESTART }
           : formatting,
       };
     }
@@ -456,7 +468,11 @@ export const mergeCells = (table: Table, selection: TableSelection): Table => {
     const selected = row.cells.slice(first.index, last.index + 1);
     if (
       i === startRow &&
-      selected.some((cell) => cell.formatting?.vMerge === "continue")
+      selected.some(
+        (cell) =>
+          tableCellVerticalMerge(cell.formatting?.vMerge) ===
+          TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+      )
     )
       return table;
     const below = rows[i + 1];
@@ -467,7 +483,8 @@ export const mergeCells = (table: Table, selection: TableSelection): Table => {
         ({ start, end, cell }) =>
           start <= endCol &&
           end > startCol &&
-          cell.formatting?.vMerge === "continue",
+          tableCellVerticalMerge(cell.formatting?.vMerge) ===
+            TABLE_CELL_VERTICAL_MERGES.CONTINUE,
       )
     )
       return table;
@@ -482,7 +499,9 @@ export const mergeCells = (table: Table, selection: TableSelection): Table => {
           ? {}
           : {
               vMerge:
-                i === startRow ? ("restart" as const) : ("continue" as const),
+                i === startRow
+                  ? TABLE_CELL_VERTICAL_MERGES.RESTART
+                  : TABLE_CELL_VERTICAL_MERGES.CONTINUE,
             }),
       },
     };
@@ -502,8 +521,10 @@ export const splitCell = (
   const row = table.rows[rowIndex];
   if (!row) return table;
   const owner = cellRangeAt(row, columnIndex);
-  if (!owner || owner.cell.formatting?.vMerge === "continue") return table;
-  const vertical = owner.cell.formatting?.vMerge === "restart";
+  if (!owner) return table;
+  const merge = tableCellVerticalMerge(owner.cell.formatting?.vMerge);
+  if (merge === TABLE_CELL_VERTICAL_MERGES.CONTINUE) return table;
+  const vertical = merge === TABLE_CELL_VERTICAL_MERGES.RESTART;
   const span = owner.end - owner.start;
   if (span === 1 && !vertical) return table;
   const rows = [...table.rows];
@@ -512,7 +533,12 @@ export const splitCell = (
     if (!current) break;
     const range = cellRangeAt(current, owner.start);
     if (!range || range.start !== owner.start || range.end !== owner.end) break;
-    if (i !== rowIndex && range.cell.formatting?.vMerge !== "continue") break;
+    if (
+      i !== rowIndex &&
+      tableCellVerticalMerge(range.cell.formatting?.vMerge) !==
+        TABLE_CELL_VERTICAL_MERGES.CONTINUE
+    )
+      break;
     const {
       gridSpan: _span,
       vMerge: _merge,
