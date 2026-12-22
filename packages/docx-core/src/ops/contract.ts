@@ -51,7 +51,6 @@ import {
   childNodes,
   type InlineNode,
   isEmptyRecord,
-  leafSpans,
   rebuildNode,
 } from "./leaves";
 import {
@@ -77,10 +76,30 @@ export class DocumentOpsContractError extends DocumentOpsContractErrorBase<{
   reason: DocumentOpRefusalReason;
 }> {}
 
-const holdsEmptyRecord = (nodes: readonly InlineNode[]): boolean =>
-  nodes.some(
-    (node) => isEmptyRecord(node) || holdsEmptyRecord(childNodes(node) ?? []),
-  );
+const holdsEmptyRecord = (nodes: readonly InlineNode[]): boolean => {
+  for (const node of nodes) {
+    if (isEmptyRecord(node)) return true;
+    const children = childNodes(node);
+    if (children !== undefined && holdsEmptyRecord(children)) return true;
+  }
+  return false;
+};
+
+const hasMisplacedNoteMarker = (
+  nodes: readonly InlineNode[],
+  allowedKind: "footnote" | "endnote" | null,
+): boolean => {
+  for (const node of nodes) {
+    if (node.type === "noteMarker") {
+      if (allowedKind === null || node.kind !== allowedKind) return true;
+      continue;
+    }
+    const children = childNodes(node);
+    if (children !== undefined && hasMisplacedNoteMarker(children, allowedKind))
+      return true;
+  }
+  return false;
+};
 
 const blocksHaveMultiplePropertyChanges = blockListCheck({
   paragraph: ({ propertyChanges }) => (propertyChanges?.length ?? 0) > 1,
@@ -178,15 +197,13 @@ const violation = (
       });
   }
   for (const story of documentStories(document)) {
+    const allowedKind =
+      story !== "main" &&
+      (story.kind === "footnote" || story.kind === "endnote")
+        ? story.kind
+        : null;
     const misplaced = storyParagraphs(storyBody(document, story)).some(
-      ({ paragraph }) =>
-        leafSpans(paragraph.content).some(
-          ({ node }) =>
-            node.type === "noteMarker" &&
-            (story === "main" ||
-              (story.kind !== "footnote" && story.kind !== "endnote") ||
-              node.kind !== story.kind),
-        ),
+      ({ paragraph }) => hasMisplacedNoteMarker(paragraph.content, allowedKind),
     );
     if (misplaced)
       return new DocumentOpsContractError({
