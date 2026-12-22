@@ -215,7 +215,7 @@ import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import { editedStyle } from "./styleEdits";
-import { parseStylesPackage } from "./styleParser";
+import { parseStylesPackage, resolveStyleInheritance } from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
 import {
@@ -3837,9 +3837,25 @@ const styleChanges = ({ baseline, current, omissions }: StyleInputs) => {
   };
 };
 
+/** Resolve only complete, same-kind chains. Document defaults are not a style tier. */
+const addedStyleParent = (style: Style, styles: Map<string, Style>) => {
+  const seen = new Set([style.styleId]);
+  let id = style.basedOn;
+  while (id) {
+    const ancestor = styles.get(id);
+    if (!ancestor || ancestor.type !== style.type || seen.has(id))
+      return undefined;
+    seen.add(id);
+    id = ancestor.basedOn;
+  }
+  const parent = style.basedOn && styles.get(style.basedOn);
+  return parent ? resolveStyleInheritance(parent, styles) : undefined;
+};
+
 type SourceStyleReplacementOptions = {
   changes: NonNullable<ReturnType<typeof styleChanges>>;
   target: WritableStyleRoot;
+  omissions: StyleOmissions;
   xml: string;
   partPath: string;
 };
@@ -3856,6 +3872,7 @@ const withSourceStyleReplacements = ({
     added,
   },
   target: { root, close: rootClose, end },
+  omissions,
   xml,
   partPath,
 }: SourceStyleReplacementOptions): string => {
@@ -3973,10 +3990,13 @@ const withSourceStyleReplacements = ({
   // ECMA-376 orders the defaults first, then the latent styles, then styles;
   // two elements the part lacks may land at one position, in that order.
   const insertions = new Map<number, string>();
-  const insert = (at: number, node: XmlElement) =>
+  const insert = (at: number, node: XmlElement | string) =>
     insertions.set(
       at,
-      (insertions.get(at) ?? "") + captureInPlaceXml(inSourceScope(node, root)),
+      (insertions.get(at) ?? "") +
+        (typeof node === "string"
+          ? node
+          : captureInPlaceXml(inSourceScope(node, root))),
     );
   if (defaultsChanged && !seen.defaults && current.docDefaults !== undefined)
     insert(
@@ -3994,9 +4014,30 @@ const withSourceStyleReplacements = ({
   if (added.length) {
     // A tolerant read can skip an id the source still declares.
     const existing = definedStyleIds(root);
-    for (const style of added)
-      if (!existing.has(style.styleId))
-        insert(rootClose, generatedStyle(serializeStyle(style), style));
+    const styles = new Map(currentById);
+    if (omissions === "keep")
+      for (const original of baseline.styles)
+        if (!styles.has(original.styleId))
+          styles.set(original.styleId, original);
+    for (const style of added) {
+      if (existing.has(style.styleId)) continue;
+      const parent = addedStyleParent(style, styles);
+      const after = generatedStyle(serializeStyle(style, "resolved"), style);
+      insert(
+        rootClose,
+        parent
+          ? editedStyle({
+              root,
+              before: generatedStyle(
+                serializeStyle(parent, "resolved"),
+                parent,
+              ),
+              after,
+              fail,
+            })
+          : after,
+      );
+    }
   }
   for (const [at, markup] of insertions) {
     const open = at === rootClose && end !== rootClose;
@@ -4085,6 +4126,7 @@ export async function planStyles({
       const xml = withSourceStyleReplacements({
         changes,
         target,
+        omissions,
         xml: originalXml,
         partPath: file.path,
       });

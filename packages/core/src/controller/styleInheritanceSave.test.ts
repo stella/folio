@@ -898,3 +898,76 @@ test(
   },
   propertyTestTimeout(30000),
 );
+
+for (const order of ["parent first", "child first"]) {
+  for (const operation of ["added", "edited"]) {
+    test(`an ${operation} parent supplies the saved formatting with ${order}`, async () => {
+      const doc = await fixture(family);
+      const child = addedStyle(doc);
+      const definitions = doc.package.styles ?? panic("No style table");
+      const parent = styleOf(doc, "P");
+      if (operation === "added") {
+        child.basedOn = "NewParent";
+        definitions.styles.push({
+          type: "paragraph",
+          styleId: "NewParent",
+          name: "Parent",
+          basedOn: "P",
+          rPr: { color: { rgb: "0000FF" } },
+        });
+      } else parent.rPr = { color: { rgb: "0000FF" } };
+      definitions.styles.sort(
+        (left, right) =>
+          (Number(left.styleId === "Added") -
+            Number(right.styleId === "Added")) *
+          (order === "child first" ? -1 : 1),
+      );
+      const saved = await reopen(await repackDocx(doc));
+      expect(styleOf(saved, "Added")).toEqual(child);
+      styleOf(saved, "P").pPr = { spaceBefore: 540 };
+      const next = styleOf(await reopen(await createDocx(saved)), "Added");
+      expect(next.pPr?.spaceBefore).toBe(540);
+      expect(next.rPr?.color?.rgb).toBe("FF0000");
+    });
+  }
+}
+
+test("a partial model inherits omitted parent fields and retains explicit off", async () => {
+  const doc = await fixture(family.replace("<w:color", "<w:b/><w:color"));
+  const defs = doc.package.styles ?? panic("Missing styles");
+  defs.styles = [
+    {
+      type: "paragraph",
+      styleId: "Added",
+      name: "Parent",
+      basedOn: "P",
+      rPr: { bold: false, color: { rgb: "FF0000" } },
+    },
+  ];
+  const saved = await reopen(await repackDocx(doc));
+  const child = styleOf(saved, "Added");
+  expect(child.name).toBe("Parent");
+  expect(child.pPr?.spaceBefore).toBe(240);
+  expect(child.rPr?.bold).toBe(false);
+  styleOf(saved, "P").rPr = { bold: true, color: { rgb: "0000FF" } };
+  expect(
+    styleOf(await reopen(await repackDocx(saved)), "Added").rPr,
+  ).toMatchObject({ bold: false, color: { rgb: "0000FF" } });
+});
+
+for (const kind of ["missing", "cycle", "different type"]) {
+  test(`an added style with a ${kind} parent keeps all declarations`, async () => {
+    const doc = await fixture(family);
+    const child = addedStyle(doc);
+    if (kind === "missing") child.basedOn = "Absent";
+    if (kind === "cycle") styleOf(doc, "P").basedOn = "Added";
+    if (kind === "different type") child.type = "character";
+    const xml = await xmlOf(await repackDocx(doc));
+    const added = itemAt(
+      itemAt(xml.split('w:styleId="Added"'), 1).split("</w:style>"),
+      0,
+    );
+    expect(added).toContain(`<w:basedOn w:val="${child.basedOn}"/>`);
+    expect(added).toContain('w:val="FF0000"');
+  });
+}
