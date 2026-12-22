@@ -70,6 +70,11 @@ import { serializeGraphicFrameLocks } from "../graphicFrameLocks";
 import { DECORATIVE_EXTENSION_URI, DECORATIVE_NAMESPACE } from "../imageParser";
 import { canReplayEditableImageRawXml } from "../imageRawXml";
 import { serializeNonVisualDrawingNames } from "../nonVisualDrawingProps";
+import {
+  BLOCK_TREE_DESCENT,
+  visitBlockTreeRecords,
+  visitParagraphRuns,
+} from "../paragraphTraversal";
 import { serializeBoundaryJoins } from "../reviewResolutionProvenance";
 import { runHoldsPayload } from "../runPayload";
 import {
@@ -107,11 +112,48 @@ export function resetAutoIdCounter(): void {
   nextAutoId = 100_000;
 }
 
+const hasDrawingId = (id: string | number | undefined) =>
+  id !== undefined && isValidOoxmlNumericId(id, "unsigned32");
+
+const replayDrawing = (content: DrawingContent | ShapeContent) => {
+  if (content.type === "shape") return replayableShapeAlternateContent(content);
+  return content.rawXml && canReplayEditableImageRawXml(content)
+    ? content.rawXml
+    : undefined;
+};
+
+// Replaying an outer shape also skips its entire text box.
+export const allocatesDrawingId = (block: BlockContent): boolean => {
+  let allocates = false;
+  visitBlockTreeRecords([block], (record) => {
+    if (record.type !== "paragraph") return BLOCK_TREE_DESCENT.descend;
+    visitParagraphRuns(record, (run) => {
+      for (const item of run.content) {
+        if (item.type !== "drawing" && item.type !== "shape") continue;
+        if (replayDrawing(item) !== undefined) continue;
+        if (
+          !hasDrawingId(
+            item.type === "drawing" ? item.image.id : item.shape.id,
+          ) ||
+          (item.type === "shape" &&
+            item.shape.shapeType === "textBox" &&
+            item.shape.textBody?.content.some(allocatesDrawingId))
+        ) {
+          allocates = true;
+          return;
+        }
+      }
+    });
+    return BLOCK_TREE_DESCENT.prune;
+  });
+  return allocates;
+};
+
 /** Get an unsigned integer ID, using the provided value or generating one */
 function getUniqueId(id: string | number | undefined): string {
   // VML shape ids are strings; rebuilding as DrawingML must not copy that
   // lexical identity into unsigned numeric docPr/cNvPr attributes.
-  if (id !== undefined && isValidOoxmlNumericId(id, "unsigned32")) {
+  if (hasDrawingId(id)) {
     return String(id);
   }
   if (!isValidOoxmlNumericId(nextAutoId, "unsigned32")) {
@@ -1046,12 +1088,9 @@ function serializeRunContent(content: RunContent): string {
     case "preservedXml":
       return content.xml;
     case "drawing":
-      if (content.rawXml && canReplayEditableImageRawXml(content)) {
-        return content.rawXml;
-      }
-      return serializeDrawingContent(content);
+      return replayDrawing(content) ?? serializeDrawingContent(content);
     case "shape": {
-      const alternateContent = replayableShapeAlternateContent(content);
+      const alternateContent = replayDrawing(content);
       if (alternateContent !== undefined) {
         return alternateContent;
       }

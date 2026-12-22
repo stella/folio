@@ -35,11 +35,13 @@ import { getDocumentSourceBaseline } from "./headerFooterVerbatim";
 import { parseDocx } from "./parser";
 import { createEmptyDocx } from "./rezip";
 import { serializeDocument } from "./serializer/documentSerializer";
+import * as paragraphWriter from "./serializer/paragraphSerializer";
 import { readRootNamespaceBindings } from "./serializer/partNamespaces";
 import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
 } from "./storyBlockReplay";
+import * as blockReplay from "./storyBlockReplay";
 import * as verbatimCapture from "./verbatimCapture";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
@@ -57,6 +59,7 @@ type ParagraphSpec = {
   text: string;
   bold: boolean;
   centered: boolean;
+  foreign?: boolean;
 };
 type CellSpec = { width: boolean; paragraphs: ParagraphSpec[] };
 type BlockSpec =
@@ -81,7 +84,7 @@ const writePart = (spec: PartSpec): string => {
   const attribute = (name: string, value: string) =>
     ` ${name}=${q}${value}${q}`;
   const paragraph = (value: ParagraphSpec) =>
-    `<${p}:p${value.paraId === undefined ? "" : attribute("w14:paraId", value.paraId)}>` +
+    `<${p}:p${value.foreign === true ? attribute("xmlns:extra", "urn:extra") + attribute("extra:flag", "kept") : ""}${value.paraId === undefined ? "" : attribute("w14:paraId", value.paraId)}>` +
     (value.centered
       ? `<${p}:pPr><${p}:jc${attribute(`${p}:val`, "center")}/></${p}:pPr>`
       : "") +
@@ -433,6 +436,31 @@ describe("document block replay", () => {
     afterBody: "",
     ...overrides,
   });
+  test("metadata edits keep the declarations of untouched foreign attributes", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        paragraphSpecArb,
+        fc.boolean(),
+        async (paragraph, sectionFirst) => {
+          const part = fixedPart([
+            { ...paragraph, kind: "paragraph", foreign: true, centered: true },
+            paragraphSpec("other"),
+          ]);
+          const document = await openPart(writePart(part));
+          const edits: Edit[] = [
+            { kind: "section", pageWidth: 11906 },
+            { kind: "background", color: "ABCDEF" },
+          ];
+          for (const edit of sectionFirst ? edits : edits.toReversed()) {
+            applyEdit(document, edit);
+            expectSameSave(compareSave(document));
+          }
+        },
+      ),
+      propertyConfig({ numRuns: 25 }),
+    );
+  });
+
   const FIXED_CASES: readonly {
     name: string;
     part: PartSpec;
@@ -484,10 +512,13 @@ describe("document block replay", () => {
     },
     {
       name: "section properties and the background",
-      part: fixedPart([paragraphSpec("same")], {
-        sectionProperties: true,
-        background: true,
-      }),
+      part: fixedPart(
+        [{ ...paragraphSpec("same"), centered: true, foreign: true }],
+        {
+          sectionProperties: true,
+          background: true,
+        },
+      ),
       edits: [
         { kind: "section", pageWidth: 11906 },
         { kind: "background", color: "ABCDEF" },
@@ -580,6 +611,50 @@ describe("document block replay reads", () => {
     if (!block) throw new Error(`Missing block ${at}`);
     setText(block, text);
   };
+
+  test("a canonical edit generates and parses just the changed paragraph", async () => {
+    const document = await openPart(sourcePart);
+    edit(document, 5, "edited");
+    const writer = spyOn(paragraphWriter, "serializeParagraph");
+    const reads = spyOn(streamingXml, "parseStreamingXmlWithSourceRanges");
+    try {
+      const xml = serializeDocument(document, undefined, {
+        bodyAuthority: "canonical",
+      });
+      expect(xml).toContain("edited");
+      expect(writer).toHaveBeenCalledTimes(1);
+      const parts = reads.mock.calls
+        .map(([part]) => part)
+        .filter((part) => part.includes("<w:body"));
+      expect(parts).toHaveLength(1);
+      expect(parts.at(0)).toContain("edited");
+      expect(parts.at(0)).not.toContain("paragraph 6");
+    } finally {
+      writer.mockRestore();
+      reads.mockRestore();
+    }
+  });
+
+  test("an unmappable compact part retries the complete writer once", async () => {
+    const document = await openPart(sourcePart);
+    edit(document, 5, "edited");
+    const expected = compareSave(document).oracleSaved;
+    const replay = spyOn(
+      blockReplay,
+      "buildDocumentBlockReplay",
+    ).mockReturnValueOnce(null);
+    const writer = spyOn(paragraphWriter, "serializeParagraph");
+    try {
+      expect(
+        serializeDocument(document, undefined, { bodyAuthority: "canonical" }),
+      ).toBe(expected);
+      expect(replay).toHaveBeenCalledTimes(2);
+      expect(writer).toHaveBeenCalledTimes(PARAGRAPHS + 1);
+    } finally {
+      writer.mockRestore();
+      replay.mockRestore();
+    }
+  });
 
   test("a first save reads each part once and replays only the changed block", async () => {
     const document = await openPart(sourcePart);
