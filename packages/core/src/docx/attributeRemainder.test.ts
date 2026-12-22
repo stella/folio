@@ -44,16 +44,15 @@ describe("preserved attribute serialization", () => {
   });
 });
 
-test("an unresolved spelling follows the reader's local name fallback", () => {
+test("only writable local names survive an unresolved prefix", () => {
   const element = parseXmlDocument(
     '<p ext:flag="value" ext:mode="on" ext:constructor="1" ext:1="two"/>',
   );
   if (!element) throw new TypeError("Expected paragraph");
-  expect(attributeRemainder({ element, modelled: new Set(["mode"]) })).toEqual([
-    { name: "flag", value: "value" },
-    { name: "constructor", value: "1" },
-    { name: "1", value: "two" },
-  ]);
+  // Unprefixed, the reader reserves constructor and 1 is no XML name.
+  const records = attributeRemainder({ element, modelled: new Set(["mode"]) });
+  expect(records).toEqual([{ name: "flag", value: "value" }]);
+  expect(serializePreservedAttributes([], records)).toEqual(['flag="value"']);
 });
 
 test("every Strict namespace uses its Transitional attribute spelling", () => {
