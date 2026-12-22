@@ -129,7 +129,11 @@ import {
   noteReferenceSpansWithin,
   segmentsAroundNoteReferences,
 } from "../ai-edits/note-references";
-import { joinedParagraphIdentity } from "../ai-edits/paragraphIdentity";
+import {
+  JOIN_CAUSES,
+  joinedParagraphIdentity,
+  paragraphRetirementOf,
+} from "../ai-edits/paragraphIdentity";
 import {
   firstParagraphJoiningTable,
   inDeletedTablePart,
@@ -1648,16 +1652,20 @@ const joinedParagraphsOf = (
   if (join === undefined) return undefined;
   if (operation.type === "deleteBlock" && join.survivor === "first")
     return undefined;
-  const deletedBlockId =
-    operation.type === "deleteBlock" ? operation.blockId : undefined;
+  // A deletion joins only when it takes a container's final paragraph, whose
+  // id then holds the previous paragraph's words.
+  const cause =
+    operation.type === "deleteBlock"
+      ? JOIN_CAUSES.FINAL_DELETION
+      : JOIN_CAUSES.JOIN;
   return join.survivor === "first"
     ? joinedParagraphIdentity({
-        deletedBlockId,
+        cause,
         blockId: join.blockId,
         retiredBlockId: join.nextBlockId,
       })
     : joinedParagraphIdentity({
-        deletedBlockId,
+        cause,
         blockId: join.nextBlockId,
         retiredBlockId: join.blockId,
       });
@@ -1665,22 +1673,24 @@ const joinedParagraphsOf = (
 
 /**
  * The join a tracked operation made at once: a paragraph mark it took was a
- * pending insertion of the same author, which goes without review, and the
- * paragraph after it keeps its id.
+ * pending insertion of the same author, which goes without review. Where the
+ * paragraph a deletion deletes keeps its id (`deletedKey`, as the paragraph
+ * stood when the operation ran), that id holds the inserted paragraph's words.
  */
 const trackedJoinOf = (
-  operation: FolioDocumentOperation,
+  deletedKey: string | undefined,
   absorbed: readonly ParagraphAbsorption[] | undefined,
 ): FolioAIEditParagraphIdentity | undefined => {
   const join = absorbed?.at(0);
-  return join === undefined
-    ? undefined
-    : joinedParagraphIdentity({
-        deletedBlockId:
-          operation.type === "deleteBlock" ? operation.blockId : undefined,
-        blockId: join.survivor,
-        retiredBlockId: join.absorbed,
-      });
+  if (join === undefined) return undefined;
+  return joinedParagraphIdentity({
+    cause:
+      idKey(join.survivor) === deletedKey
+        ? JOIN_CAUSES.FINAL_DELETION
+        : JOIN_CAUSES.JOIN,
+    blockId: join.survivor,
+    retiredBlockId: join.absorbed,
+  });
 };
 
 const SPACING_FIELDS = [
@@ -8510,6 +8520,13 @@ export class CanonicalPublicOperations {
         declinedAsRun.add(operation.id);
         return;
       }
+      // The paragraph a deletion addresses, followed through the joins
+      // before it, read before its own joins are recorded.
+      const deletedKey =
+        operation.type === "deleteBlock"
+          ? (committedSurvivors.survivorOf.get(idKey(operation.blockId)) ??
+            idKey(operation.blockId))
+          : undefined;
       recordAbsorptions(
         committedSurvivors,
         operation,
@@ -8537,7 +8554,7 @@ export class CanonicalPublicOperations {
       const joined =
         batch.mode === "direct"
           ? joinedParagraphsOf(operation, prepared.intents)
-          : trackedJoinOf(operation, prepared.absorbed);
+          : trackedJoinOf(deletedKey, prepared.absorbed);
       appliedById.set(operation.id, {
         id: operation.id,
         ...(commentId === undefined ? {} : { commentId }),
@@ -9195,17 +9212,17 @@ export class CanonicalPublicOperations {
         const entry = appliedById.get(operation.id);
         if (entry === undefined) continue;
         const identity = entry.paragraphIdentity;
-        if (
-          identity?.type === "joined" ||
-          identity?.type === "deletedFinalHoldsPrevious"
-        ) {
+        const retirement =
+          identity === undefined ? undefined : paragraphRetirementOf(identity);
+        if (retirement !== undefined) {
+          // A later insertion can leave the retired paragraph standing apart.
           if (
-            finalIds.has(identity.retiredBlockId) &&
-            finalIds.has(identity.blockId)
+            finalIds.has(retirement.retiredBlockId) &&
+            finalIds.has(retirement.blockId)
           )
             entry.paragraphIdentity = {
               type: "retained",
-              blockId: identity.blockId,
+              blockId: retirement.blockId,
             };
           continue;
         }

@@ -98,7 +98,12 @@ import {
   noteReferenceSpansWithin,
   segmentsAroundNoteReferences,
 } from "../../ai-edits/note-references";
-import { joinedParagraphIdentity } from "../../ai-edits/paragraphIdentity";
+import {
+  JOIN_CAUSES,
+  type JoinCause,
+  joinedParagraphIdentity,
+  paragraphRetirementOf,
+} from "../../ai-edits/paragraphIdentity";
 import {
   holdsOnlyDeletedContent,
   inDeletedTablePart,
@@ -3694,14 +3699,14 @@ const withIdentityOf = ({
 };
 
 type ParagraphIdentityOfOptions = {
-  operation: StagedOperation;
+  cause: JoinCause;
   retired: PMNode;
   survivor: PMNode;
 };
 
 /** The paragraphs a direct join of `retired` into `survivor` reports, by id. */
 const paragraphIdentityOf = ({
-  operation,
+  cause,
   retired,
   survivor,
 }: ParagraphIdentityOfOptions): FolioAIEditParagraphIdentity | undefined => {
@@ -3710,12 +3715,7 @@ const paragraphIdentityOf = ({
   if (typeof blockId !== "string") return undefined;
   if (typeof retiredBlockId !== "string" || retiredBlockId === blockId)
     return { type: "retained", blockId };
-  return joinedParagraphIdentity({
-    deletedBlockId:
-      operation.type === "deleteBlock" ? operation.blockId : undefined,
-    blockId,
-    retiredBlockId,
-  });
+  return joinedParagraphIdentity({ cause, blockId, retiredBlockId });
 };
 
 /**
@@ -7060,20 +7060,20 @@ const applyFolioAIEditOperationsInternal = ({
                 operationId: item.operation.id,
               });
               paragraphIdentity = paragraphIdentityOf({
-                operation: item.operation,
+                cause: JOIN_CAUSES.FINAL_DELETION,
                 retired,
                 survivor: source,
               });
             } else
               paragraphIdentity = paragraphIdentityOf({
-                operation: item.operation,
+                cause: JOIN_CAUSES.JOIN,
                 retired: deletedNode,
                 survivor: preceding,
               });
           } else if (endsItsContainer && !leavesAParagraph && deletedNode) {
             const source = deletedIdentity ?? deletedNode;
             paragraphIdentity = paragraphIdentityOf({
-              operation: item.operation,
+              cause: JOIN_CAUSES.JOIN,
               retired: source,
               survivor: source,
             });
@@ -8025,13 +8025,13 @@ const applyFolioAIEditOperationsInternal = ({
                 operationId: item.operation.id,
               });
               paragraphIdentity = paragraphIdentityOf({
-                operation: item.operation,
+                cause: JOIN_CAUSES.JOIN,
                 retired,
                 survivor: source,
               });
             } else
               paragraphIdentity = paragraphIdentityOf({
-                operation: item.operation,
+                cause: JOIN_CAUSES.JOIN,
                 retired: second,
                 survivor: joined,
               });
@@ -8640,13 +8640,15 @@ const applyFolioAIEditOperationsInternal = ({
         if (!receipt) panic("A deferred direct join lost its applied receipt.");
         // A later insertion can leave the former predecessor standing apart.
         const outcome = receipt.paragraphIdentity;
+        const retirement =
+          outcome === undefined ? undefined : paragraphRetirementOf(outcome);
         if (
-          outcome?.type === "joined" &&
-          finalPositions.has(outcome.retiredBlockId)
+          retirement !== undefined &&
+          finalPositions.has(retirement.retiredBlockId)
         )
           receipt.paragraphIdentity = {
             type: "retained",
-            blockId: outcome.blockId,
+            blockId: retirement.blockId,
           };
         if (outcome === undefined) {
           const blockId: unknown = source.attrs["paraId"];

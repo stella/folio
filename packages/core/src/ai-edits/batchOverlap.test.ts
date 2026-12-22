@@ -46,6 +46,7 @@ import { fromMarkdown } from "../markdown";
 import { paragraphPropertiesSnapshot } from "../prosemirror/commands/propertyChangeScope";
 import type { ParagraphFormatting } from "../types/document";
 import type { FolioDocxReviewer } from "./headless";
+import { paragraphRetirementOf } from "./paragraphIdentity";
 import { createFolioAITextRangeHandle } from "./snapshot";
 import type {
   FolioAIBlockParagraphProperties,
@@ -633,15 +634,12 @@ const batchAgainstOneAtATime = async ({
     // An operation the ones before it already carried out has nothing left
     // to do; the documents are compared below either way.
     const alone = oracle.apply(mode, operationsToApply);
-    for (const { paragraphIdentity } of alone.applied)
-      if (
-        paragraphIdentity?.type === "joined" ||
-        paragraphIdentity?.type === "deletedFinalHoldsPrevious"
-      )
-        joinedInto.set(
-          paragraphIdentity.retiredBlockId,
-          paragraphIdentity.blockId,
-        );
+    for (const { paragraphIdentity } of alone.applied) {
+      const retirement =
+        paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
+      if (retirement)
+        joinedInto.set(retirement.retiredBlockId, retirement.blockId);
+    }
     for (const { id, reason } of alone.skipped) {
       if (reason !== "noopOperation") {
         report(`${id} skipped one at a time as ${reason}`);

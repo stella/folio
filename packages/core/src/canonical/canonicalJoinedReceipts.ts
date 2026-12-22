@@ -1,6 +1,9 @@
 import type { ParagraphAbsorption } from "@stll/docx-core/ops";
 
-import { joinedParagraphIdentity } from "../ai-edits/paragraphIdentity";
+import {
+  JOIN_CAUSES,
+  joinedParagraphIdentity,
+} from "../ai-edits/paragraphIdentity";
 import type { FolioAIEditAppliedOperation } from "../ai-edits/types";
 import type { FolioDocumentOperation } from "../document-operations";
 
@@ -33,8 +36,9 @@ export const addJoinedParagraphReceipts = ({
     const { blockId } = operation;
     const join = firstJoin.get(blockId);
     if (join === undefined) continue;
+    // Another operation made this join: it is a join wherever it names.
     entry.paragraphIdentity = joinedParagraphIdentity({
-      deletedBlockId: operation.type === "deleteBlock" ? blockId : undefined,
+      cause: JOIN_CAUSES.JOIN,
       blockId: join.survivor,
       retiredBlockId: join.absorbed,
     });

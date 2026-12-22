@@ -27,6 +27,7 @@ import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import type { Document } from "../types/document";
 import { toArrayBuffer } from "../utils/docxInput";
 import { FolioDocxReviewer } from "./headless";
+import { paragraphRetirementOf } from "./paragraphIdentity";
 
 const SESSIONS = [
   "canonical",
@@ -160,11 +161,10 @@ describe.each(SESSIONS)(
         );
         expect(result.skipped).toEqual([]);
         for (const { paragraphIdentity } of result.applied) {
-          if (
-            paragraphIdentity?.type === "joined" &&
-            paragraphIdentity.retiredBlockId === currentBlockId
-          )
-            currentBlockId = paragraphIdentity.blockId;
+          const retirement =
+            paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
+          if (retirement?.retiredBlockId === currentBlockId)
+            currentBlockId = retirement.blockId;
         }
       }
       return reviewer;

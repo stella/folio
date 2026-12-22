@@ -37,6 +37,7 @@ import { paragraph, table } from "../docx/server/build";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import { FolioDocxReviewer } from "./headless";
+import { paragraphRetirementOf } from "./paragraphIdentity";
 import { createFolioAITextRangeHandle } from "./snapshot";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
@@ -606,14 +607,10 @@ for (const session of SESSIONS)
           expect(result.applied).toHaveLength(1);
           expect(result.skipped).toEqual([]);
           for (const { paragraphIdentity } of result.applied) {
-            if (
-              paragraphIdentity?.type === "joined" ||
-              paragraphIdentity?.type === "deletedFinalHoldsPrevious"
-            )
-              joinedIds.set(
-                paragraphIdentity.retiredBlockId,
-                paragraphIdentity.blockId,
-              );
+            const retirement =
+              paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
+            if (retirement)
+              joinedIds.set(retirement.retiredBlockId, retirement.blockId);
           }
         }
         return reviewer;
