@@ -26,6 +26,7 @@ import type {
   TableCellBorders,
   TableCellFormatting,
   TableCellPropertyChange,
+  TableCellStructuralChange,
   TableContentCarrier,
   TableCustomXmlWrapper,
   TableFormatting,
@@ -39,7 +40,7 @@ import type {
   TableRow,
   TableRowFormatting,
   TableRowPropertyChange,
-  TableStructuralChangeInfo,
+  TableRowStructuralChange,
   TableWidthType,
   Theme,
 } from "../types/document";
@@ -1024,7 +1025,7 @@ function parseTableCellPropertyChanges(
 
 function parseTableRowStructuralChange(
   trPrElement: XmlElement | null,
-): TableStructuralChangeInfo | undefined {
+): TableRowStructuralChange | undefined {
   if (!trPrElement) {
     return undefined;
   }
@@ -1050,7 +1051,7 @@ function parseTableRowStructuralChange(
 
 function parseTableCellStructuralChange(
   tcPrElement: XmlElement | null,
-): TableStructuralChangeInfo | undefined {
+): TableCellStructuralChange | undefined {
   if (!tcPrElement) {
     return undefined;
   }

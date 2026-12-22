@@ -966,23 +966,11 @@ export const nestedTableMoveSource = (
         )
           return false;
         const change = cell.structuralChange;
-        if (change !== undefined) {
-          if (
-            change.type === "tableRowInsertion" ||
-            change.type === "tableRowDeletion"
-          )
-            return false;
-          revisions.push(change.info.id);
-        }
+        if (change !== undefined) revisions.push(change.info.id);
         collectProperties(cell.propertyChanges);
         for (const { previousStructuralChange } of cell.propertyChanges ?? []) {
-          if (previousStructuralChange === undefined) continue;
-          if (
-            previousStructuralChange.type === "tableRowInsertion" ||
-            previousStructuralChange.type === "tableRowDeletion"
-          )
-            return false;
-          revisions.push(previousStructuralChange.info.id);
+          if (previousStructuralChange !== undefined)
+            revisions.push(previousStructuralChange.info.id);
         }
         return collectBlocks(content);
       });

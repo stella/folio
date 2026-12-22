@@ -2213,7 +2213,7 @@ export type TableCell = WritableRecord & {
     id?: string;
     formatting?: TableCellFormatting;
     propertyChanges?: TableCellPropertyChange[];
-    structuralChange?: TableStructuralChangeInfo;
+    structuralChange?: TableCellStructuralChange;
     content: TableCellBlock[];
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
@@ -2252,8 +2252,19 @@ export type TableCellPropertyChange = WritableRecord & {
     info: PropertyChangeInfo;
     previousFormatting?: TableCellFormatting;
     currentFormatting?: TableCellFormatting;
-    previousStructuralChange?: TableStructuralChangeInfo;
+    previousStructuralChange?: TableCellStructuralChange;
 };
+
+// @public
+export type TableCellStructuralChange = WritableRecord & ({
+    type: "tableCellInsertion" | "tableCellDeletion";
+    info: TrackedChangeInfo;
+} | {
+    type: "tableCellMerge";
+    info: TrackedChangeInfo;
+    verticalMerge?: "continue" | "rest";
+    verticalMergeOriginal?: "continue" | "rest";
+});
 
 // @public (undocumented)
 export const tableCellVerticalMerge: (value: TableCellFormatting["vMerge"]) => "none" | "restart" | "continue";
@@ -2374,7 +2385,7 @@ export type TableRow = WritableRecord & {
     tablePropertyExceptions?: TablePropertyExceptionFormatting;
     propertyChanges?: TableRowPropertyChange[];
     tablePropertyExceptionChanges?: TablePropertyExceptionChange[];
-    structuralChange?: TableStructuralChangeInfo;
+    structuralChange?: TableRowStructuralChange;
     cells: TableCell[];
     preserved?: TablePreservedMarkup;
     preservedAttributes?: PreservedAttribute[];
@@ -2410,15 +2421,13 @@ export type TableRowPropertyChange = WritableRecord & {
 };
 
 // @public
-export type TableStructuralChangeInfo = WritableRecord & ({
-    type: "tableRowInsertion" | "tableRowDeletion" | "tableCellInsertion" | "tableCellDeletion";
+export type TableRowStructuralChange = WritableRecord & {
+    type: "tableRowInsertion" | "tableRowDeletion";
     info: TrackedChangeInfo;
-} | {
-    type: "tableCellMerge";
-    info: TrackedChangeInfo;
-    verticalMerge?: "continue" | "rest";
-    verticalMergeOriginal?: "continue" | "rest";
-});
+};
+
+// @public
+export type TableStructuralChangeInfo = TableRowStructuralChange | TableCellStructuralChange;
 
 // @public
 export type TableWidthType = "auto" | "dxa" | "nil" | "pct";

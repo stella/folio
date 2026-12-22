@@ -1490,7 +1490,7 @@ export type TableCell = WritableRecord & {
   /** Cell-level tracked property changes (w:tcPrChange) */
   propertyChanges?: TableCellPropertyChange[];
   /** Tracked structural changes (cell insert/delete/merge) */
-  structuralChange?: TableStructuralChangeInfo;
+  structuralChange?: TableCellStructuralChange;
   /** Cell content, including block controls nested directly in the cell. */
   content: TableCellBlock[];
   /**
@@ -1565,7 +1565,7 @@ export type TableRow = WritableRecord & {
   /** Tracked changes to the property exceptions (w:tblPrExChange) */
   tablePropertyExceptionChanges?: TablePropertyExceptionChange[];
   /** Tracked structural changes (row insert/delete) */
-  structuralChange?: TableStructuralChangeInfo;
+  structuralChange?: TableRowStructuralChange;
   /** Cells in this row */
   cells: TableCell[];
   /**
@@ -2264,7 +2264,7 @@ export type TableCellPropertyChange = WritableRecord & {
    * It is not the cell's current revision, which is
    * {@link TableCell.structuralChange}, so it rides the change that recorded it.
    */
-  previousStructuralChange?: TableStructuralChangeInfo;
+  previousStructuralChange?: TableCellStructuralChange;
 };
 
 /**
@@ -2336,17 +2336,18 @@ export const PROPERTY_REVISION_KINDS: Readonly<{
   tableCellPropertyChange: "tableCellPropertyChange",
 } as const satisfies Record<PropertyRevisionKind, PropertyRevisionKind>);
 
-/**
- * Table structural tracked change metadata (row/cell insert/delete/merge)
- */
-export type TableStructuralChangeInfo = WritableRecord &
+/** A row's tracked insertion or deletion (`w:trPr/w:ins`, `w:trPr/w:del`). */
+export type TableRowStructuralChange = WritableRecord & {
+  type: "tableRowInsertion" | "tableRowDeletion";
+  /** Tracked change metadata */
+  info: TrackedChangeInfo;
+};
+
+/** A cell's tracked insertion, deletion or merge (`w:cellIns`, `w:cellDel`, `w:cellMerge`). */
+export type TableCellStructuralChange = WritableRecord &
   (
     | {
-        type:
-          | "tableRowInsertion"
-          | "tableRowDeletion"
-          | "tableCellInsertion"
-          | "tableCellDeletion";
+        type: "tableCellInsertion" | "tableCellDeletion";
         /** Tracked change metadata */
         info: TrackedChangeInfo;
       }
@@ -2360,6 +2361,12 @@ export type TableStructuralChangeInfo = WritableRecord &
         verticalMergeOriginal?: "continue" | "rest";
       }
   );
+
+/**
+ * Table structural tracked change metadata (row/cell insert/delete/merge)
+ */
+export type TableStructuralChangeInfo =
+  TableRowStructuralChange | TableCellStructuralChange;
 
 // ============================================================================
 // STRUCTURED DOCUMENT TAGS (SDT / Content Controls)

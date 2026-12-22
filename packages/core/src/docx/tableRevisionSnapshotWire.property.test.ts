@@ -42,6 +42,7 @@ const CELL_REVISION_ID = 13;
 const GRID_REVISION_ID = 14;
 
 /** A table whose table, row and cell properties each carry a tracked change. */
+const STRUCTURAL_REVISION_ID = 21;
 const TABLE_XML = `<w:tbl><w:tblPr><w:jc w:val="center"/><w:tblPrChange w:id="${TABLE_REVISION_ID}" w:author="A"><w:tblPr><w:jc w:val="left"/></w:tblPr></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:tblGridChange w:id="${GRID_REVISION_ID}"><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid></w:tblGridChange></w:tblGrid><w:tr><w:trPr><w:jc w:val="center"/><w:trPrChange w:id="${ROW_REVISION_ID}" w:author="A"><w:trPr><w:jc w:val="left"/></w:trPr></w:trPrChange></w:trPr><w:tc><w:tcPr><w:vAlign w:val="center"/><w:tcPrChange w:id="${CELL_REVISION_ID}" w:author="A"><w:tcPr><w:vAlign w:val="top"/></w:tcPr></w:tcPrChange></w:tcPr><w:p w14:paraId="20000001"><w:r><w:t>c</w:t></w:r></w:p></w:tc><w:tc><w:p w14:paraId="20000002"><w:r><w:t>d</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
 
 const documentOf = async (body: string): Promise<Document> => {
@@ -102,6 +103,28 @@ const SNAPSHOT_BREAKS = {
       Reflect.get(firstRow(table), "propertyChanges"),
     );
     Reflect.set(previous, "gridBefore", {});
+  },
+  "a row carrying a cell insertion": (table: unknown) => {
+    Reflect.set(firstRow(table), "structuralChange", {
+      type: "tableCellInsertion",
+      info: { id: STRUCTURAL_REVISION_ID, author: "A" },
+    });
+  },
+  "a cell carrying a row insertion": (table: unknown) => {
+    Reflect.set(
+      Object(Reflect.get(Reflect.get(firstRow(table), "cells"), 0)),
+      "structuralChange",
+      {
+        type: "tableRowInsertion",
+        info: { id: STRUCTURAL_REVISION_ID, author: "A" },
+      },
+    );
+  },
+  "a cell snapshot recording a row deletion": (table: unknown) => {
+    Reflect.set(firstCellChange(table), "previousStructuralChange", {
+      type: "tableRowDeletion",
+      info: { id: STRUCTURAL_REVISION_ID, author: "A" },
+    });
   },
 } as const;
 

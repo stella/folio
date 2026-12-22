@@ -17,7 +17,7 @@ import type {
   Document,
   Table,
   TableCell,
-  TableStructuralChangeInfo,
+  TableCellStructuralChange,
 } from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation } from "../contract";
@@ -44,7 +44,7 @@ const info = (id: number) => ({
 const record = (
   type: "tableCellInsertion" | "tableCellDeletion",
   id: number,
-): TableStructuralChangeInfo => ({ type, info: info(id) });
+): TableCellStructuralChange => ({ type, info: info(id) });
 
 const OWN = 1_000;
 const PROPERTY = 2_000;
@@ -380,7 +380,7 @@ describe("a restated vertical merge", () => {
         const change = (
           id: number,
           was: typeof original,
-        ): TableStructuralChangeInfo => ({
+        ): TableCellStructuralChange => ({
           type: "tableCellMerge",
           info: info(id),
           ...(was === "none"
@@ -546,7 +546,7 @@ describe("a merge rejected before an earlier record stands again", () => {
     ...rest,
   });
   const owner = (
-    earlier: TableStructuralChangeInfo | undefined,
+    earlier: TableCellStructuralChange | undefined,
   ): Partial<TableCell> => ({
     formatting: { vMerge: "restart" },
     structuralChange: {
@@ -596,16 +596,16 @@ describe("a merge rejected before an earlier record stands again", () => {
   const merge = (
     id: number,
     state: Partial<
-      Extract<TableStructuralChangeInfo, { type: "tableCellMerge" }>
+      Extract<TableCellStructuralChange, { type: "tableCellMerge" }>
     >,
-  ): TableStructuralChangeInfo => ({
+  ): TableCellStructuralChange => ({
     type: "tableCellMerge",
     info: info(id),
     ...state,
   });
   const change = (
     id: number,
-    previousStructuralChange: TableStructuralChangeInfo,
+    previousStructuralChange: TableCellStructuralChange,
   ) => ({
     type: "tableCellPropertyChange" as const,
     info: info(id),
@@ -699,7 +699,7 @@ describe("a merge rejected before an earlier record stands again", () => {
 
   test("keeps a pending mark in the content its row hands on", () => {
     const MARK = 5_000;
-    const rejected = (earlier: TableStructuralChangeInfo | undefined) => {
+    const rejected = (earlier: TableCellStructuralChange | undefined) => {
       const first = cellOf(0, owner(earlier));
       const [paragraph] = first.content;
       if (paragraph?.type !== "paragraph") panic("Expected the paragraph");

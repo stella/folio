@@ -1252,16 +1252,10 @@ const resolveCellChanges = ({
             recordedMerges.set(settled, withMergeStatedInSnapshots(copy));
           return [settled];
         }
-        if (
-          change.type === "tableCellInsertion" ||
-          change.type === "tableCellDeletion"
-        ) {
-          if ((change.type === "tableCellInsertion") === reject) return [];
-          const copy = { ...cell };
-          if (copy.structuralChange === change) delete copy.structuralChange;
-          return [copy];
-        }
-        return [cell];
+        if ((change.type === "tableCellInsertion") === reject) return [];
+        const copy = { ...cell };
+        if (copy.structuralChange === change) delete copy.structuralChange;
+        return [copy];
       });
       // Accepting a deletion that leaves a row nothing it starts removes
       // the row; rejecting gives back the rows the source had.

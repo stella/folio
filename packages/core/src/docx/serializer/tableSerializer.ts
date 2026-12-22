@@ -32,6 +32,7 @@ import type {
   TableCellBorders,
   TableCellFormatting,
   TableCellPropertyChange,
+  TableCellStructuralChange,
   TableContentCarrier,
   TableFormatting,
   TableLook,
@@ -43,7 +44,7 @@ import type {
   TableRow,
   TableRowFormatting,
   TableRowPropertyChange,
-  TableStructuralChangeInfo,
+  TableRowStructuralChange,
 } from "../../types/document";
 import { canonicalJson } from "../../utils/canonicalJson";
 import { isValidHexColor } from "../../utils/colorResolver";
@@ -119,7 +120,7 @@ type StructuralChangeXml<Name extends string> =
 
 /** `w:trPr/w:ins` | `w:trPr/w:del`, the row's own structural revision. */
 const rowStructuralChangeXml = (
-  change: TableStructuralChangeInfo | undefined,
+  change: TableRowStructuralChange | undefined,
 ): StructuralChangeXml<"ins" | "del"> => {
   if (change?.type === "tableRowInsertion") {
     return {
@@ -138,7 +139,7 @@ const rowStructuralChangeXml = (
 
 /** `w:tcPr/w:cellIns` | `w:cellDel` | `w:cellMerge`, the cell's own. */
 const cellStructuralChangeXml = (
-  change: TableStructuralChangeInfo | undefined,
+  change: TableCellStructuralChange | undefined,
 ): StructuralChangeXml<"cellIns" | "cellDel" | "cellMerge"> => {
   if (change?.type === "tableCellInsertion") {
     return {
@@ -792,7 +793,7 @@ const serializeRowHeight = (
 export function serializeTableRowFormatting(
   formatting: TableRowFormatting | undefined,
   propertyChanges?: TableRowPropertyChange[],
-  structuralChange?: TableStructuralChangeInfo,
+  structuralChange?: TableRowStructuralChange,
 ): string {
   const rowStructuralChange = rowStructuralChangeXml(structuralChange);
 
@@ -949,7 +950,7 @@ const serializeVerticalMerge = (
 export function serializeTableCellFormatting(
   formatting: TableCellFormatting | undefined,
   propertyChanges?: TableCellPropertyChange[],
-  structuralChange?: TableStructuralChangeInfo,
+  structuralChange?: TableCellStructuralChange,
 ): string {
   const cellStructuralChange = cellStructuralChangeXml(structuralChange);
 

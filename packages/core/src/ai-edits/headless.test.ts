@@ -34,7 +34,7 @@ import { schema, singletonManager } from "../prosemirror/schema";
 import type {
   HeaderFooter,
   ParagraphAlignment,
-  TableStructuralChangeInfo,
+  TableCellStructuralChange,
 } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 import {
@@ -347,7 +347,7 @@ const partBytes = async (
 };
 
 const buildTextBoxCellRevisionDocument = async (
-  structuralChange: TableStructuralChangeInfo,
+  structuralChange: TableCellStructuralChange,
 ): Promise<ArrayBuffer> => {
   const baseline = await buildTextBoxTableDocument();
   const document = await parseDocx(baseline, {

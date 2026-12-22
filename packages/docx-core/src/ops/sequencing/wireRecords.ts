@@ -67,6 +67,7 @@ import {
   type TableCell,
   type TableCellFormatting,
   type TableCellPropertyChange,
+  type TableCellStructuralChange,
   type TableContentCarrier,
   type TableCustomXmlWrapper,
   type TableFormatting,
@@ -76,6 +77,7 @@ import {
   type TableRow,
   type TableRowFormatting,
   type TableRowPropertyChange,
+  type TableRowStructuralChange,
   type TableStructuralChangeInfo,
   type TextFormatting,
   THEME_COLORS,
@@ -980,7 +982,7 @@ const tableCellFields = {
   // Declared below with the property tables; read when a cell is checked.
   formatting: optional((value) => tableCellFormatting(value)),
   propertyChanges: optional(array((value) => tableCellPropertyChange(value))),
-  structuralChange: optional((value) => tableStructuralChange(value)),
+  structuralChange: optional((value) => tableCellStructuralChange(value)),
   content: blocks,
   contentControls: contentControlList,
   carrierStack,
@@ -994,7 +996,7 @@ const tableRowFields = {
   tablePropertyExceptionChanges: optional(
     array((value) => tablePropertyExceptionChange(value)),
   ),
-  structuralChange: optional((value) => tableStructuralChange(value)),
+  structuralChange: optional((value) => tableRowStructuralChange(value)),
   cells: array(object(tableCellFields)),
   preserved: boundedJson,
   preservedAttributes: boundedJson,
@@ -1192,9 +1194,12 @@ const structuralRevision = (
   type: Exclude<TableStructuralChangeInfo["type"], "tableCellMerge">,
 ) => ({ type: literal(type), info: trackedChangeInfo });
 
-const tableStructuralChange: Validator = kinded({
+const tableRowStructuralChange: Validator = kinded({
   tableRowInsertion: structuralRevision("tableRowInsertion"),
   tableRowDeletion: structuralRevision("tableRowDeletion"),
+} satisfies Kinds<TableRowStructuralChange>);
+
+const tableCellStructuralChange: Validator = kinded({
   tableCellInsertion: structuralRevision("tableCellInsertion"),
   tableCellDeletion: structuralRevision("tableCellDeletion"),
   tableCellMerge: {
@@ -1203,7 +1208,7 @@ const tableStructuralChange: Validator = kinded({
     verticalMerge: optional(literal("continue", "rest")),
     verticalMergeOriginal: optional(literal("continue", "rest")),
   },
-} satisfies Kinds<TableStructuralChangeInfo>);
+} satisfies Kinds<TableCellStructuralChange>);
 const tableCellFormatting = properties(tableCellFormattingFields);
 
 // Rejecting a property revision writes its snapshot back as the live
@@ -1234,7 +1239,7 @@ const tableCellPropertyChange: Validator = object({
   info: propertyChangeInfo,
   previousFormatting: optional(tableCellFormatting),
   currentFormatting: optional(tableCellFormatting),
-  previousStructuralChange: optional(tableStructuralChange),
+  previousStructuralChange: optional(tableCellStructuralChange),
 } satisfies RecordFields<TableCellPropertyChange>);
 
 const headerFooterType = literal("default", "first", "even");

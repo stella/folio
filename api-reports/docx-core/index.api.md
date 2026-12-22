@@ -499,7 +499,7 @@ export type TableCell = WritableRecord & {
     id?: string;
     formatting?: TableCellFormatting;
     propertyChanges?: TableCellPropertyChange[];
-    structuralChange?: TableStructuralChangeInfo;
+    structuralChange?: TableCellStructuralChange;
     content: TableCellBlock[];
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
@@ -512,7 +512,7 @@ export type TableRow = WritableRecord & {
     tablePropertyExceptions?: TablePropertyExceptionFormatting;
     propertyChanges?: TableRowPropertyChange[];
     tablePropertyExceptionChanges?: TablePropertyExceptionChange[];
-    structuralChange?: TableStructuralChangeInfo;
+    structuralChange?: TableRowStructuralChange;
     cells: TableCell[];
     preserved?: TablePreservedMarkup;
     preservedAttributes?: PreservedAttribute[];

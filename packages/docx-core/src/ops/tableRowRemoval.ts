@@ -13,8 +13,8 @@ import type {
   Table,
   TableCell,
   TableCellFormatting,
+  TableCellStructuralChange,
   TableRow,
-  TableStructuralChangeInfo,
 } from "../model/document";
 import {
   TABLE_CELL_VERTICAL_MERGES,
@@ -48,12 +48,12 @@ export const mergeOwnersContinuedBelow = (
 };
 
 type CellMergeRecord = Extract<
-  TableStructuralChangeInfo,
+  TableCellStructuralChange,
   { type: "tableCellMerge" }
 >;
 /** Whether the record says the cell continued a vertical merge before it. */
 const recordsContinuation = (
-  record: TableStructuralChangeInfo | undefined,
+  record: TableCellStructuralChange | undefined,
 ): record is CellMergeRecord =>
   record?.type === "tableCellMerge" &&
   record.verticalMergeOriginal === TABLE_CELL_VERTICAL_MERGES.CONTINUE;
@@ -108,8 +108,8 @@ const withMergesHandedOn = (
           ownerRow === rowIndex + 1 && ownerIndex === index,
       );
       const anchored = (
-        record: TableStructuralChangeInfo,
-      ): TableStructuralChangeInfo => {
+        record: TableCellStructuralChange,
+      ): TableCellStructuralChange => {
         if (!recordsContinuation(record)) return record;
         const { verticalMergeOriginal: _removed, ...kept } = record;
         return keepsContinuations

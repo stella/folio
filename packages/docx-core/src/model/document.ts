@@ -394,6 +394,8 @@ export type {
   PropertyChange,
   PropertyRevisionKind,
   TableStructuralChangeInfo,
+  TableRowStructuralChange,
+  TableCellStructuralChange,
   SdtType,
   SdtProperties,
   SdtEndProperties,
