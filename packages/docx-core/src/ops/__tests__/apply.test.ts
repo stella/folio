@@ -1,8 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import type { Document, Paragraph, Run } from "../../model/document";
-import { applyDocumentOp, applyDocumentOps } from "../apply";
+import {
+  applyDocumentBatches,
+  applyDocumentOp,
+  applyDocumentOps,
+} from "../apply";
 import { validateOpsDocument } from "../contract";
+import * as combination from "../edits";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import {
   DOCUMENT_OP_TYPES,
@@ -977,4 +982,56 @@ describe("refusals", () => {
       DOCUMENT_OP_REFUSAL_REASONS.STALE,
     );
   });
+});
+
+test("flat and sequenced batches combine effects without retaining intermediate documents", () => {
+  const ids = ["00000001", "00000002", "00000003"];
+  const original = documentOf(
+    ...ids.map((paraId): Paragraph => ({
+      type: "paragraph",
+      paraId,
+      content: [run("ab")],
+    })),
+  );
+  const ops = ids.map(
+    (id, i) =>
+      ({
+        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+        at: at(id, 1),
+        text: "X",
+        runProps: INHERIT_RUN_PROPS,
+        revision: {
+          id: 41 + i,
+          author: "Reviewer",
+          date: "2026-10-15T00:00:00Z",
+        },
+      }) as const,
+  );
+  const effects = spyOn(combination, "combineEditEffects");
+  try {
+    const flat = applyDocumentOps(original, ops).unwrap();
+    const batches = applyDocumentBatches(
+      original,
+      ops.map((op) => [op]),
+    ).unwrap();
+    expect(batches).toEqual(flat);
+    expect(flat.revisions).toEqual([41, 42, 43]);
+    expect(flat.touched.modified).toEqual(ids);
+    const groups = effects.mock.calls.filter(
+      ([, steps]) => steps.length === ops.length,
+    );
+    expect(groups).toHaveLength(2);
+    const retained = new Set<unknown>();
+    for (const [, steps] of groups) {
+      expect(steps).toMatchObject(
+        flat.revisions.map((id) => ({ revisions: [id], folded: [] })),
+      );
+      for (const step of steps)
+        if ("document" in step) retained.add(step.document);
+    }
+    expect(retained.size).toBe(0);
+    expect(undone(batches.document, batches.inverse)).toStrictEqual(original);
+  } finally {
+    effects.mockRestore();
+  }
 });

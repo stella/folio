@@ -37,6 +37,8 @@ import {
   type AppliedDocumentOp,
   applyDocumentOp,
   applyDocumentOps,
+  type BatchRecord,
+  batchRecord,
   combineRecordedRevisions,
 } from "./apply";
 import {
@@ -61,7 +63,7 @@ import {
   withoutCustomXmlRecords,
 } from "./customXmlMarkup";
 import { packageIdOccupancy, sharedSpaceTaken } from "./editorIntentCensus";
-import { combineEdits } from "./edits";
+import { combineEditEffects, combineEdits } from "./edits";
 import { structurallyEqual } from "./equality";
 import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 /** One editor intent, compiled to direct or tracked document operations. */
@@ -6705,7 +6707,7 @@ const finishInStory = ({
   if (mode.type === "editing") {
     let current = document;
     const compact: DocumentOp[] = [];
-    const steps: AppliedDocumentOp[] = [];
+    const steps: BatchRecord[] = [];
     const takenRevision = new Set<number>();
     const takenControl = new Set<number>();
     const sourceRunSeams: TextPosition[] = [];
@@ -6737,7 +6739,7 @@ const finishInStory = ({
         for (const id of trimmed.newIds?.control ?? []) takenControl.add(id);
       }
       compact.push(trimmed);
-      steps.push(applied.value);
+      steps.push(batchRecord(applied.value));
       current = applied.value.document;
       if (sourceRunStart !== undefined) sourceRunSeams.push(sourceRunStart);
     }
@@ -6751,7 +6753,7 @@ const finishInStory = ({
         const aligned = applyDocumentOp(current, alignment);
         if (aligned.isErr()) return Result.err(aligned.error);
         compact.push(alignment);
-        steps.push(aligned.value);
+        steps.push(batchRecord(aligned.value));
         current = aligned.value.document;
       }
     }
@@ -6765,7 +6767,7 @@ const finishInStory = ({
         const carried = applyDocumentOp(current, carry);
         if (carried.isErr()) return Result.err(carried.error);
         compact.push(carry);
-        steps.push(carried.value);
+        steps.push(batchRecord(carried.value));
         current = carried.value.document;
       }
     const insertedWidth =
@@ -6827,7 +6829,7 @@ const finishInStory = ({
       const joined = applyDocumentOp(current, join);
       if (joined.isErr()) return Result.err(joined.error);
       compact.push(join);
-      steps.push(joined.value);
+      steps.push(batchRecord(joined.value));
       current = joined.value.document;
     }
     // A thread whose every covered character the direct edit removed goes
@@ -6854,7 +6856,7 @@ const finishInStory = ({
       if (retired.isErr()) return Result.err(retired.error);
       if (retired.value.edits.length === 0) continue;
       compact.push(...retired.value.ops);
-      steps.push(...retired.value.edits);
+      for (const edit of retired.value.edits) steps.push(batchRecord(edit));
       current = retired.value.document;
       retires = commentRetirementCheck(document, current, loss);
       retiredIds.add(id);
@@ -6892,7 +6894,7 @@ const finishInStory = ({
       handedBack = {
         ops: [...compact],
         result: {
-          ...combineEdits(document, steps),
+          ...combineEditEffects(current, steps),
           ...combineRecordedRevisions(steps),
         },
       };

@@ -3817,6 +3817,19 @@ export type RecordedRevisionIds = Pick<
   "revisions" | "folded"
 >;
 
+/** Only the cursor owns a document. Keeping every version pins its block arrays. */
+export type BatchRecord = DocumentEditEffects &
+  RecordedRevisionIds & {
+    document?: never;
+  };
+
+export const batchRecord = ({
+  inverse,
+  touched,
+  revisions,
+  folded,
+}: AppliedDocumentOp): BatchRecord => ({ inverse, touched, revisions, folded });
+
 const NO_RECORDED_REVISIONS: RecordedRevisionIds = Object.freeze({
   revisions: [],
   folded: [],
@@ -4016,8 +4029,7 @@ const applyAdmittedDocumentOp = ({
     });
   }
   let current = document;
-  const edits: DocumentEdit[] = [];
-  const recorded: RecordedRevisionIds[] = [];
+  const edits: BatchRecord[] = [];
   for (const route of routes) {
     const applied = applyAddressedOp({
       document: current,
@@ -4036,7 +4048,7 @@ const applyAdmittedDocumentOp = ({
     current = applied.value.document;
     const { touched } = applied.value;
     edits.push({
-      ...applied.value,
+      ...batchRecord(applied.value),
       touched: {
         ...touched,
         modified: [
@@ -4045,13 +4057,12 @@ const applyAdmittedDocumentOp = ({
         ],
       },
     });
-    recorded.push(applied.value);
   }
-  const combined = combineEdits(document, edits);
+  const combined = combineEditEffects(current, edits);
   return Result.ok({
     ...combined,
     inverse: combined.inverse.map(namingPackageStories),
-    ...combineRecordedRevisions(recorded),
+    ...combineRecordedRevisions(edits),
   });
 };
 
@@ -4320,8 +4331,7 @@ export const applyDocumentOpsForPurpose = ({
   purpose,
 }: ApplyDocumentOpsOptions): Result<AppliedDocumentOp, DocumentOpRefusal> => {
   let current = document;
-  const effects: (DocumentEditEffects & { document?: never })[] = [];
-  const recorded: RecordedRevisionIds[] = [];
+  const effects: BatchRecord[] = [];
   for (const op of ops) {
     const applied = applyDocumentOpForPurpose({
       document: current,
@@ -4331,14 +4341,12 @@ export const applyDocumentOpsForPurpose = ({
     if (applied.isErr()) {
       return applied;
     }
-    const { document: next, inverse, touched } = applied.value;
-    current = next;
-    effects.push({ inverse, touched });
-    recorded.push(applied.value);
+    current = applied.value.document;
+    effects.push(batchRecord(applied.value));
   }
   return Result.ok({
     ...combineEditEffects(current, effects),
-    ...combineRecordedRevisions(recorded),
+    ...combineRecordedRevisions(effects),
   });
 };
 
@@ -4412,16 +4420,16 @@ const batchesInTurn = <Batch>(
     batch: Batch,
   ) => Result<AppliedDocumentOp, DocumentOpRefusal>,
 ): Result<AppliedDocumentOp, DocumentOpRefusal> => {
-  const applied: AppliedDocumentOp[] = [];
+  const applied: BatchRecord[] = [];
   let cursor = document;
   for (const batch of batches) {
     const result = applyBatch(cursor, batch);
     if (result.isErr()) return result;
-    applied.push(result.value);
+    applied.push(batchRecord(result.value));
     cursor = result.value.document;
   }
   return Result.ok({
-    ...combineEdits(document, applied),
+    ...combineEditEffects(cursor, applied),
     ...combineRecordedRevisions(applied),
   });
 };

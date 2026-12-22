@@ -2314,7 +2314,9 @@ type JournalledOpsOptions = {
 };
 
 type StageableOperation = InsertBlocksOp | InsertContentOp | InsertTextOp;
-type OperationEffect = Pick<AppliedDocumentOp, "inverse" | "touched">;
+type OperationEffect = Pick<AppliedDocumentOp, "inverse" | "touched"> & {
+  document?: never;
+};
 
 type VerifiedOperation = {
   readonly document: ReadonlyDocument;
@@ -3510,15 +3512,24 @@ class CanonicalSession {
     // Each application below settles at its own end: the commit carries
     // each as its own batch.
     const batches: (readonly DocumentOp[])[] = [resourceOps];
-    const edits: AppliedDocumentOp[] = [];
+    const edits: (OperationEffect & RecordedRevisionIds)[] = [];
+    const append = ({
+      document: next,
+      inverse,
+      touched,
+      revisions,
+      folded,
+    }: AppliedDocumentOp) => {
+      document = next;
+      edits.push({ inverse, touched, revisions, folded });
+    };
     if (resourceOps.length > 0) {
       const imported = this.requireMutationOps().applyDocumentOps(
         document,
         resourceOps,
       );
       if (imported.isErr()) return refuseOp(imported.error);
-      document = imported.value.document;
-      edits.push(imported.value);
+      append(imported.value);
     }
     // Content placed into another part than the one it was read in names,
     // there, the relationships it named where it was read.
@@ -3532,8 +3543,7 @@ class CanonicalSession {
         rehoming,
       ]);
       if (rehomed.isErr()) return refuseOp(rehomed.error);
-      document = rehomed.value.document;
-      edits.push(rehomed.value);
+      append(rehomed.value);
       batches.push([rehoming]);
     }
     for (const intent of placed) {
@@ -3554,8 +3564,7 @@ class CanonicalSession {
             )
           : Result.ok(compiled.value.applied);
       if (applied.isErr()) return intentRefusal(applied.error);
-      document = applied.value.document;
-      edits.push(applied.value);
+      append(applied.value);
       batches.push(compiled.value.ops);
       if (
         this.mode.type === "suggesting" &&
@@ -3602,7 +3611,7 @@ class CanonicalSession {
       }
     }
     const stagedApplied = {
-      ...this.requireMutationOps().combineEdits(this.currentDocument, edits),
+      ...this.requireMutationOps().combineEditEffects(document, edits),
       ...combineRecordedRevisions(edits),
     };
     return this.prepareJournalledOps({
@@ -3721,15 +3730,9 @@ class CanonicalSession {
             "The compiled operations use a stale canonical document.",
             STALE,
           );
-        // The combiner reads only the last document, so the effects need no
-        // intermediate versions.
-        const combined = this.requireMutationOps().combineEdits(
+        const combined = this.requireMutationOps().combineEditEffects(
           document,
-          effects.map(({ inverse, touched }) => ({
-            document,
-            inverse,
-            touched,
-          })),
+          effects,
         );
         return this.prepareJournalledOps({
           state,
