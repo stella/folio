@@ -49,6 +49,14 @@ test("onPagesChange waits for layout, emits once per load, and tracks scroll wit
   const onPagesChange = mock((pages: { current: number; total: number }) => {
     pagesEvents.push(pages);
   });
+  // Reading the file takes as many turns as the machine needs.
+  const pagesReported = async (count: number) => {
+    const deadline = performance.now() + 4000;
+    while (pagesEvents.length < count && performance.now() < deadline)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+  };
   const renderEditor = (documentBuffer: Uint8Array | null) => (
     <IntlProvider locale="en" timeZone="UTC" messages={getFolioMessages("en")}>
       <DocxEditor
@@ -70,10 +78,12 @@ test("onPagesChange waits for layout, emits once per load, and tracks scroll wit
     await act(async () => {
       root.render(renderEditor(first));
     });
+    await pagesReported(1);
     expect(pagesEvents).toEqual([{ current: 1, total: 2 }]);
 
     const held = editor.current ?? panic("Expected an editor handle");
     await act(async () => held.loadDocumentBuffer(second));
+    await pagesReported(2);
     expect(pagesEvents).toEqual([
       { current: 1, total: 2 },
       { current: 1, total: 2 },
