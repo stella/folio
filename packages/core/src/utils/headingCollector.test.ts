@@ -142,3 +142,89 @@ test("a numbering-level outline is preserved without promoting its paragraph", a
     .find(({ ilvl }) => ilvl === 0)?.pPr?.outlineLevel;
   expect(reopenedOutline).toEqual(numberingOutline);
 });
+
+test("incremental collectHeadings matches fresh uncached walk across edits, inserts, deletes, tables and duplicate paraIds", () => {
+  const styles = createBuiltInStyleIndex([
+    { styleId: "Heading1", name: "heading 1", type: "paragraph" },
+    { styleId: "Heading2", name: "heading 2", type: "paragraph" },
+  ]);
+  const freshStyles = () =>
+    createBuiltInStyleIndex([
+      { styleId: "Heading1", name: "heading 1", type: "paragraph" },
+      { styleId: "Heading2", name: "heading 2", type: "paragraph" },
+    ]);
+
+  const h1 = schema.node("paragraph", { styleId: "Heading1", paraId: "0001" }, [
+    schema.text("Section One"),
+  ]);
+  const body1 = schema.node("paragraph", { paraId: "0002" }, [
+    schema.text("Ordinary paragraph one."),
+  ]);
+  const tableWithHeading = schema.node("table", null, [
+    schema.node("tableRow", null, [
+      schema.node("tableCell", null, [
+        schema.node("paragraph", { styleId: "Heading2", paraId: "0001" }, [
+          schema.text("Duplicate ID Heading In Cell"),
+        ]),
+      ]),
+    ]),
+  ]);
+  const body2 = schema.node("paragraph", { paraId: "0003" }, [
+    schema.text("Ordinary paragraph two."),
+  ]);
+  const h2 = schema.node(
+    "paragraph",
+    { outlineLevel: { kind: "heading", level: 1 }, paraId: "0004" },
+    [schema.text("Section Two")],
+  );
+
+  const docs = [
+    schema.node("doc", null, [h1, body1, tableWithHeading, body2, h2]),
+    // Edit non-heading paragraph (same block count, shifted positions after)
+    schema.node("doc", null, [
+      h1,
+      schema.node("paragraph", { paraId: "0002" }, [
+        schema.text("Ordinary paragraph one with extra words."),
+      ]),
+      tableWithHeading,
+      body2,
+      h2,
+    ]),
+    // Edit heading text
+    schema.node("doc", null, [
+      schema.node("paragraph", { styleId: "Heading1", paraId: "0001" }, [
+        schema.text("Section One Renamed"),
+      ]),
+      body1,
+      tableWithHeading,
+      body2,
+      h2,
+    ]),
+    // Insert a new heading block
+    schema.node("doc", null, [
+      h1,
+      body1,
+      schema.node("paragraph", { styleId: "Heading2", paraId: "0005" }, [
+        schema.text("Inserted Heading"),
+      ]),
+      tableWithHeading,
+      body2,
+      h2,
+    ]),
+    // Delete the first heading (so duplicate paraId in table now owns "0001")
+    schema.node("doc", null, [body1, tableWithHeading, body2, h2]),
+    // Document with zero headings
+    schema.node("doc", null, [body1, body2]),
+    // Edit in zero-heading document
+    schema.node("doc", null, [
+      body1,
+      schema.node("paragraph", { paraId: "0003" }, [schema.text("Edited")]),
+    ]),
+  ];
+
+  for (const doc of docs) {
+    expect(collectHeadings(doc, styles)).toEqual(
+      collectHeadings(doc, freshStyles()),
+    );
+  }
+});

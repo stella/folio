@@ -86,6 +86,72 @@ const headingText = (paragraph: PMNode): string => {
   return (formattedText || text).trim();
 };
 
+type BlockHeading = {
+  /** Offset of the paragraph relative to the start of its top-level block. */
+  localPos: number;
+  paraId: string | undefined;
+  text: string;
+  level: number;
+};
+
+const NO_BLOCK_HEADINGS: readonly BlockHeading[] = Object.freeze([]);
+
+const blockHeadingsByStyles = new WeakMap<
+  BuiltInStyleIndex,
+  WeakMap<PMNode, readonly BlockHeading[]>
+>();
+
+const paragraphHeadingOf = (
+  node: PMNode,
+  localPos: number,
+  styles: BuiltInStyleIndex,
+): BlockHeading | undefined => {
+  const level = resolveHeadingLevel(
+    {
+      outlineLevel: readOutlineLevelAttr(node.attrs["outlineLevel"]),
+      styleId:
+        typeof node.attrs["styleId"] === "string"
+          ? node.attrs["styleId"]
+          : null,
+    },
+    styles,
+  );
+  if (level === undefined) return undefined;
+  const text = headingText(node);
+  if (!text.trim()) return undefined;
+  const rawId = node.attrs["paraId"];
+  return {
+    localPos,
+    paraId: typeof rawId === "string" && rawId !== "" ? rawId : undefined,
+    text: text.trim(),
+    level,
+  };
+};
+
+const headingsInBlock = (
+  block: PMNode,
+  styles: BuiltInStyleIndex,
+  cache: WeakMap<PMNode, readonly BlockHeading[]>,
+): readonly BlockHeading[] => {
+  const cached = cache.get(block);
+  if (cached !== undefined) return cached;
+  let result: readonly BlockHeading[];
+  if (block.type.name === "paragraph") {
+    const heading = paragraphHeadingOf(block, 0, styles);
+    result = heading === undefined ? NO_BLOCK_HEADINGS : [heading];
+  } else {
+    const found: BlockHeading[] = [];
+    block.descendants((node, pos) => {
+      if (node.type.name !== "paragraph") return;
+      const heading = paragraphHeadingOf(node, pos + 1, styles);
+      if (heading !== undefined) found.push(heading);
+    });
+    result = found.length === 0 ? NO_BLOCK_HEADINGS : found;
+  }
+  cache.set(block, result);
+  return result;
+};
+
 /**
  * Collect all headings from a ProseMirror document, in document order.
  *
@@ -99,38 +165,27 @@ export function collectHeadings(
   doc: PMNode,
   styles: BuiltInStyleIndex,
 ): HeadingInfo[] {
+  let blockCache = blockHeadingsByStyles.get(styles);
+  if (blockCache === undefined) {
+    blockCache = new WeakMap();
+    blockHeadingsByStyles.set(styles, blockCache);
+  }
   const headings: HeadingInfo[] = [];
   const takenIds = new Set<string>();
-
-  doc.descendants((node, pos) => {
-    if (node.type.name !== "paragraph") {
-      return;
+  let blockPos = 0;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const child = doc.child(index);
+    const found = headingsInBlock(child, styles, blockCache);
+    for (const h of found) {
+      const pmPos = blockPos + h.localPos;
+      const id =
+        h.paraId !== undefined && !takenIds.has(h.paraId)
+          ? h.paraId
+          : `${POSITIONAL_HEADING_ID_PREFIX}${String(pmPos)}`;
+      takenIds.add(id);
+      headings.push({ id, text: h.text, level: h.level, pmPos });
     }
-    const level = resolveHeadingLevel(
-      {
-        outlineLevel: readOutlineLevelAttr(node.attrs["outlineLevel"]),
-        styleId:
-          typeof node.attrs["styleId"] === "string"
-            ? node.attrs["styleId"]
-            : null,
-      },
-      styles,
-    );
-    if (level === undefined) {
-      return;
-    }
-    const text = headingText(node);
-    if (!text.trim()) {
-      return;
-    }
-    const paraId = node.attrs["paraId"];
-    const id =
-      typeof paraId === "string" && paraId !== "" && !takenIds.has(paraId)
-        ? paraId
-        : `${POSITIONAL_HEADING_ID_PREFIX}${String(pos)}`;
-    takenIds.add(id);
-    headings.push({ id, text: text.trim(), level, pmPos: pos });
-  });
-
+    blockPos += child.nodeSize;
+  }
   return headings;
 }
