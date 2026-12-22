@@ -214,6 +214,25 @@ const gridEdit = (
   };
 };
 
+// Only the canonical model has a distinct target for each physical cell,
+// including the continuations of a vertical merge.
+export const clearCellOverrides = (
+  context: (state: EditorState) => { table?: PMNode; tablePos?: number },
+): Command =>
+  withCanonicalCommand(
+    () => false,
+    (state) => {
+      const { table, tablePos } = context(state);
+      if (!table || tablePos === undefined) return [];
+      return [
+        {
+          type: "clearTableCellBordersAndFills",
+          at: firstParagraphPosition(table, tablePos),
+        },
+      ];
+    },
+  );
+
 /** Register a command whose whole effect is table, row and cell attributes. */
 export const withCanonicalTableAttributeCommand = (
   command: Command,

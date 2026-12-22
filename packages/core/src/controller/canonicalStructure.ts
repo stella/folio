@@ -21,6 +21,7 @@ import {
   type OpStory,
   physicalPositionAtEditorOffset,
   sectionReferenceCarry,
+  tableCellBorderAndFillTargets,
 } from "@stll/docx-core/ops";
 
 import {
@@ -776,6 +777,39 @@ export const prepareCanonicalCommands = (
         const to = projection.addressAt(command.to);
         if (to.isErr()) return to;
         intents.push({ ...command, from: from.value, to: to.value });
+        break;
+      }
+      case "clearTableCellBordersAndFills": {
+        if (command.at === undefined)
+          return refuse(
+            "The table has no addressable paragraph.",
+            CANONICAL_CONDITION.invalidRequest,
+          );
+        const at = projection.addressAt(command.at);
+        if (at.isErr()) return at;
+        const targets = tableCellBorderAndFillTargets(
+          readModel(session.document),
+          {
+            story: at.value.story,
+            blockId: at.value.blockId,
+          },
+        );
+        if (targets.isErr())
+          return refuse(
+            targets.error.message,
+            CANONICAL_CONDITION.invalidRequest,
+          );
+        for (const blockId of targets.value) {
+          intents.push({
+            type: "table",
+            operation: {
+              type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+              story: at.value.story,
+              blockId,
+              patch: { borders: null, shading: null },
+            },
+          });
+        }
         break;
       }
       case "formatTable": {

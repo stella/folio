@@ -61,6 +61,7 @@ import {
   mergeTableRowAttrs,
 } from "../../attrs";
 import {
+  clearCellOverrides,
   withCanonicalCellMerge,
   withCanonicalCellSplit,
   withCanonicalColumnDeletion,
@@ -3198,6 +3199,8 @@ export const TablePluginExtension: (
             preset: styleData,
             getTableContext,
           }),
+        clearTableCellBordersAndFills: () =>
+          clearCellOverrides(getTableContext),
         setCellFillColor: (color: string | null) =>
           withCanonicalTableAttributeCommand(setCellFillColor(color)),
         setTableBorderColor: (color: string) =>

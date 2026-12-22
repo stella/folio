@@ -234,6 +234,34 @@ export const tableRowAnchor = (rows: readonly TableRow[]): string | undefined =>
     ({ list }) => list.filter((step) => step.kind === "tableCell").length === 1,
   )?.paragraph.paraId;
 
+/** Physical cells with direct borders or shading, including merge continuations. */
+export const tableCellBorderAndFillTargets = (
+  document: Document,
+  address: { story: OpStory; blockId: string },
+): Result<readonly string[], DocumentOpRefusal> => {
+  const opType = DOCUMENT_OP_TYPES.SET_CELL_PROPS;
+  const located = locateTableRow(document, { type: opType, ...address });
+  if (located.isErr()) return located;
+  const targets: string[] = [];
+  for (const row of located.value.table.rows) {
+    for (const cell of row.cells) {
+      if (!cell.formatting?.borders && !cell.formatting?.shading) continue;
+      const anchor = tableRowAnchor([{ type: "tableRow", cells: [cell] }]);
+      if (anchor === undefined)
+        return Result.err(
+          new DocumentOpRefusal({
+            opType,
+            reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+            message:
+              "A cell with direct borders or shading has no addressable paragraph.",
+          }),
+        );
+      targets.push(anchor);
+    }
+  }
+  return Result.ok(targets);
+};
+
 type LocateBlockInsertionOptions = Pick<
   InsertBlocksOp | InsertTableOp,
   "type" | "story" | "at"

@@ -159,6 +159,7 @@ const requiredCommands = completeCommandNames([
   "autoFitContents",
   "setTableProperties",
   "applyTableStyle",
+  "clearTableCellBordersAndFills",
   "setCellFillColor",
   "setTableBorderColor",
   "setTableBorderWidth",

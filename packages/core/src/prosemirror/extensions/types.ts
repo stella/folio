@@ -210,6 +210,7 @@ export type FolioCommandArguments = {
   autoFitContents: [];
   setTableProperties: [props: TablePropertiesCommand];
   applyTableStyle: [styleData: TableStyleCommand];
+  clearTableCellBordersAndFills: [];
   setCellFillColor: [color: string | null];
   setTableBorderColor: [color: string];
   setTableBorderWidth: [size: number];
