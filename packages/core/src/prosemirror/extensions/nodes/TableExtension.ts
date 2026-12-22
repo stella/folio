@@ -72,8 +72,11 @@ import {
   withCanonicalTableDeletion,
   withCanonicalTableInsertion,
 } from "../../canonicalTableCommands";
-import { getDocumentStyleResolver } from "../../plugins/documentStyleState";
 import type { TableAttrs, TableCellAttrs } from "../../schema/nodes";
+import {
+  BUILTIN_TABLE_STYLES,
+  TABLE_GRID_ID,
+} from "../../styles/tableStylePresets";
 import {
   isSuggestionModeActive,
   makeMarkAttrs,
@@ -1325,7 +1328,6 @@ export const TablePluginExtension: (
       documentSchema: Schema,
       rows: number,
       cols: number,
-      borderColor: string = "000000",
       contentWidthTwips: number = 9360,
     ): PMNode {
       const types = documentTableTypes(documentSchema);
@@ -1333,18 +1335,6 @@ export const TablePluginExtension: (
       const colWidthTwips = Math.floor(contentWidthTwips / cols);
       const defaultRowHeightTwips = 360; // 0.25in ≈ 24px at 96 DPI
       const defaultRowHeightRule = "atLeast";
-
-      const defaultBorder = {
-        style: "single",
-        size: 4,
-        color: { rgb: borderColor },
-      };
-      const defaultBorders = {
-        top: defaultBorder,
-        bottom: defaultBorder,
-        left: defaultBorder,
-        right: defaultBorder,
-      };
 
       // SAFETY: schema.nodes.* lookups below are guaranteed to exist because
       // these node types are registered by this extension at schema creation.
@@ -1355,7 +1345,6 @@ export const TablePluginExtension: (
           const cellAttrs: Record<string, unknown> = {
             colspan: 1,
             rowspan: 1,
-            borders: defaultBorders,
             ...statedCellWidth(colWidthTwips, "dxa"),
           };
           cells.push(types.tableCell.create(cellAttrs, paragraph));
@@ -1371,6 +1360,7 @@ export const TablePluginExtension: (
       const columnWidths = Array.from({ length: cols }, () => colWidthTwips);
       return types.table.create(
         {
+          styleId: TABLE_GRID_ID,
           columnWidths,
           width: contentWidthTwips,
           widthType: "dxa",
@@ -1382,18 +1372,6 @@ export const TablePluginExtension: (
     function insertTable(rows: number, cols: number): Command {
       return (state, dispatch) => {
         const { $from } = state.selection;
-
-        let borderColor = "000000";
-        const marks = state.storedMarks ?? $from.marks();
-        for (const mark of marks) {
-          if (
-            mark.type.name === "textColor" &&
-            typeof mark.attrs["rgb"] === "string"
-          ) {
-            borderColor = mark.attrs["rgb"];
-            break;
-          }
-        }
 
         let insertPos = $from.pos;
 
@@ -1425,13 +1403,7 @@ export const TablePluginExtension: (
               break;
             }
           }
-          let table = createTable(
-            state.schema,
-            rows,
-            cols,
-            borderColor,
-            contentWidthTwips,
-          );
+          let table = createTable(state.schema, rows, cols, contentWidthTwips);
           let emptyParagraph = documentTableTypes(
             state.schema,
           ).paragraph.create();
@@ -1476,7 +1448,7 @@ export const TablePluginExtension: (
           }
 
           const firstCellPos = tableStartPos + 1;
-          const firstCellContentPos = firstCellPos + 1;
+          const firstCellContentPos = firstCellPos + 2; // Inside the first paragraph.
           tr.setSelection(TextSelection.create(tr.doc, firstCellContentPos));
           dispatch(tr.scrollIntoView());
         }
@@ -2741,10 +2713,7 @@ export const TablePluginExtension: (
       };
     }
 
-    /**
-     * Apply a table style to the current table.
-     * Accepts pre-resolved style data (borders, shading per conditional type).
-     */
+    // Store only the reference and look. The canonical projection resolves the style.
     function applyTableStyle(styleData: TableStyleCommand): Command {
       return (state, dispatch) => {
         const context = getTableContext(state);
@@ -2757,18 +2726,17 @@ export const TablePluginExtension: (
         }
 
         if (dispatch) {
-          let tr = state.tr;
-          const table = context.table;
-          const tablePos = context.tablePos;
-          const totalRows = table.childCount;
-          const look = styleData.look ?? {
-            firstRow: true,
-            lastRow: false,
-            noHBand: false,
-            noVBand: true,
-          };
-          const conditionals = styleData.conditionals ?? {};
-          const tableBorders = styleData.tableBorders;
+          const { table, tablePos } = context;
+          const builtin = BUILTIN_TABLE_STYLES.find(
+            ({ id }) => id === styleData.styleId,
+          );
+          const look = styleData.look ??
+            builtin?.look ?? {
+              firstRow: true,
+              lastRow: false,
+              noHBand: false,
+              noVBand: true,
+            };
 
           // Update table node attrs with the styleId and the `w:tblLook` the
           // style asks for. The style selects those regions, so
@@ -2778,7 +2746,7 @@ export const TablePluginExtension: (
           // turns off; `w:val` stays as the author wrote it, because the
           // attribute form is what a reader resolves first and re-encoding the
           // bitmask would rewrite bits folio does not model.
-          tr = tr.setNodeMarkup(
+          const tr = state.tr.setNodeMarkup(
             tablePos,
             undefined,
             mergeTableAttrs(table, {
@@ -2796,119 +2764,6 @@ export const TablePluginExtension: (
               }),
             }),
           );
-
-          // The canonical projection resolves document styles after the edit.
-          // Painting the preview here would turn it into direct cell formatting.
-          if (
-            getDocumentStyleResolver(state)?.getStyle(styleData.styleId)
-              ?.type === "table"
-          ) {
-            dispatch(tr.scrollIntoView());
-            return true;
-          }
-
-          // Presets without a document style carry their own cell formatting.
-          let dataRowIndex = 0;
-          let rowOffset = tablePos + 1; // Skip table open tag
-
-          for (let rowIdx = 0; rowIdx < totalRows; rowIdx++) {
-            const row = table.child(rowIdx);
-            const isFirstRow = rowIdx === 0 && !!look.firstRow;
-            const isLastRow = rowIdx === totalRows - 1 && !!look.lastRow;
-            const bandingEnabled = look.noHBand !== true;
-            const totalCols = row.childCount;
-
-            // Determine row-level conditional type
-            let condType: string | undefined;
-            if (isFirstRow) {
-              condType = "firstRow";
-            } else if (isLastRow) {
-              condType = "lastRow";
-            } else if (bandingEnabled) {
-              condType = dataRowIndex % 2 === 0 ? "band1Horz" : "band2Horz";
-              dataRowIndex++;
-            } else {
-              dataRowIndex++;
-            }
-
-            let cellOffset = rowOffset + 1; // Skip row open tag
-
-            for (let colIdx = 0; colIdx < totalCols; colIdx++) {
-              const cell = row.child(colIdx);
-              const cellPos = tr.mapping.map(cellOffset);
-
-              // Determine cell-level conditional (column overrides can apply)
-              let cellCondType = condType;
-              const isFirstCol = colIdx === 0 && !!look.firstCol;
-              const isLastCol = colIdx === totalCols - 1 && !!look.lastCol;
-
-              // Corner cells take highest priority
-              if (isFirstRow && isFirstCol && conditionals["nwCell"]) {
-                cellCondType = "nwCell";
-              } else if (isFirstRow && isLastCol && conditionals["neCell"]) {
-                cellCondType = "neCell";
-              } else if (isLastRow && isFirstCol && conditionals["swCell"]) {
-                cellCondType = "swCell";
-              } else if (isLastRow && isLastCol && conditionals["seCell"]) {
-                cellCondType = "seCell";
-              } else if (isFirstCol) {
-                cellCondType = "firstCol";
-              } else if (isLastCol) {
-                cellCondType = "lastCol";
-              }
-
-              // Resolve conditional style for this cell
-              const cond = cellCondType
-                ? conditionals[cellCondType]
-                : undefined;
-
-              // Apply borders: conditional borders override table borders
-              const cellBorders: TableCellBorders = {};
-              const sides = ["top", "bottom", "left", "right"] as const;
-              for (const side of sides) {
-                if (cond?.borders && cond.borders[side] !== undefined) {
-                  const border = cond.borders[side];
-                  if (border) {
-                    cellBorders[side] = border;
-                  }
-                } else if (tableBorders) {
-                  // Map table-level border to cell: insideH for top/bottom between rows, insideV for left/right between cols
-                  let border: BorderSpec | undefined;
-                  if (
-                    (side === "top" && rowIdx > 0) ||
-                    (side === "bottom" && rowIdx < totalRows - 1)
-                  ) {
-                    border = tableBorders.insideH ?? tableBorders[side];
-                  } else if (
-                    (side === "left" && colIdx > 0) ||
-                    (side === "right" && colIdx < totalCols - 1)
-                  ) {
-                    border = tableBorders.insideV ?? tableBorders[side];
-                  } else {
-                    border = tableBorders[side];
-                  }
-                  if (border) {
-                    cellBorders[side] = border;
-                  }
-                }
-              }
-
-              tr = tr.setNodeMarkup(
-                cellPos,
-                undefined,
-                mergeTableCellAttrs(cell, {
-                  backgroundColor: cond?.backgroundColor,
-                  borders:
-                    Object.keys(cellBorders).length > 0
-                      ? cellBorders
-                      : undefined,
-                }),
-              );
-              cellOffset += cell.nodeSize;
-            }
-
-            rowOffset += row.nodeSize;
-          }
 
           dispatch(tr.scrollIntoView());
         }
@@ -3339,7 +3194,10 @@ export const TablePluginExtension: (
         setTableProperties: (props: TablePropertiesCommand) =>
           withCanonicalTableAttributeCommand(setTableProperties(props)),
         applyTableStyle: (styleData: TableStyleCommand) =>
-          withCanonicalTableAttributeCommand(applyTableStyle(styleData)),
+          withCanonicalTableAttributeCommand(applyTableStyle(styleData), {
+            preset: styleData,
+            getTableContext,
+          }),
         setCellFillColor: (color: string | null) =>
           withCanonicalTableAttributeCommand(setCellFillColor(color)),
         setTableBorderColor: (color: string) =>

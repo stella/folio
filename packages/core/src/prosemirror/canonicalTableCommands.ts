@@ -21,6 +21,7 @@ import {
   tableCellAttrsToFormatting,
   tableRowAttrsToFormatting,
 } from "./conversion/fromProseDoc";
+import type { TableStyleCommand } from "./extensions/types";
 
 const SCOPES = {
   table: "table",
@@ -213,10 +214,41 @@ const gridEdit = (
 };
 
 /** Register a command whose whole effect is table, row and cell attributes. */
-export const withCanonicalTableAttributeCommand = (command: Command): Command =>
-  withCanonicalCommand(command, (state) =>
-    lowerTableAttributeCommand(command, state),
-  );
+export const withCanonicalTableAttributeCommand = (
+  command: Command,
+  gallery?: {
+    preset: TableStyleCommand;
+    getTableContext: (state: EditorState) => {
+      table?: PMNode;
+      tablePos?: number;
+    };
+  },
+): Command =>
+  withCanonicalCommand(command, (state) => {
+    const intents = lowerTableAttributeCommand(command, state);
+    if (!gallery) return intents;
+    const { preset, getTableContext } = gallery;
+    // A file can reference a missing definition with the requested look
+    // already in place. The package still needs the definition.
+    if (intents?.length === 0) {
+      const { table, tablePos } = getTableContext(state);
+      if (!table || tablePos === undefined) return undefined;
+      const at = firstParagraphPosition(table, tablePos);
+      if (at === undefined) return undefined;
+      return [
+        {
+          type: "formatTable",
+          preset,
+          targets: [{ scope: "table", at, patch: {} }],
+        },
+      ];
+    }
+    return intents?.map((intent) =>
+      intent.type === "formatTable"
+        ? { type: intent.type, targets: intent.targets, preset }
+        : intent,
+    );
+  });
 
 /**
  * Register a command whose whole effect is the selection, such as selecting a

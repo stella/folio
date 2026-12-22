@@ -1483,6 +1483,9 @@ export type RecordedRevisionIds = Pick<AppliedDocumentOp, "revisions" | "folded"
 export const recordsCopyOrigin: (node: InlineNode) => boolean;
 
 // @public
+export const referencedStyleIdsOf: (document: Document_2) => ReadonlySet<string>;
+
+// @public
 export const registerParagraphPropertySnapshot: (input: RegisterParagraphPropertySnapshotOptions) => void;
 
 // @public

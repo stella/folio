@@ -2303,7 +2303,6 @@
     "typescript(no-unnecessary-condition) fbfd7ab863ded155": 1,
     "typescript(no-unnecessary-condition) ffb7505b630e26e6": 2,
     "typescript(no-unnecessary-type-assertion) 372cfd5e2f9376e7": 6,
-    "typescript(no-unnecessary-type-assertion) a527e6955da0ae25": 1,
     "typescript(prefer-nullish-coalescing) 38b900795a87f22c": 1,
     "typescript(prefer-nullish-coalescing) e555d134f934d761": 4,
     "typescript(strict-boolean-expressions) 17a4fa047008ea86": 2,

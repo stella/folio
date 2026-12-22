@@ -28,6 +28,7 @@ import type {
   TableRowFormatting,
 } from "../types/formatting";
 import { canonicalSelectionRanges } from "./canonicalSelectionRange";
+import type { TableStyleCommand } from "./extensions/types";
 
 /** One table, row or cell, addressed by a position inside its first paragraph. */
 export type CanonicalTableFormatTarget =
@@ -73,6 +74,7 @@ export type CanonicalCommandIntent =
   | { type: "selection" }
   | {
       type: "formatTable";
+      preset?: TableStyleCommand;
       targets: readonly CanonicalTableFormatTarget[];
     }
   | { type: "editTable"; at: number; edit: CanonicalTableEdit }

@@ -187,6 +187,10 @@ export type {
   BorderPreset,
   TableBorderPreset,
 } from "./commands";
+export {
+  BUILTIN_TABLE_STYLES,
+  type TableStylePreset,
+} from "./styles/tableStylePresets";
 // The border shape `setCellBorder` and `applyTableStyle` take; an adapter that
 // builds a preset needs to name it.
 export type {

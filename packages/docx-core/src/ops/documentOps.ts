@@ -104,7 +104,7 @@ export {
   zeroWidthLeavesAt,
 } from "./leaves";
 export { mapTocBookmarkPosition } from "./tocIntent";
-export { packageResourcesOpOf } from "./packageResources";
+export { packageResourcesOpOf, referencedStyleIdsOf } from "./packageResources";
 export { combineEditEffects, combineEdits } from "./edits";
 export { reviewFieldsOf } from "./review";
 export { paragraphVisibleTextRuns } from "./pendingJoins";

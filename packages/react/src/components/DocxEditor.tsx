@@ -108,7 +108,6 @@ import { outlinePanelRequest } from "@stll/folio-core/panel-layout";
 import {
   applyFormatMarks,
   applyStyle,
-  applyTableStyle,
   captureFormatMarks,
   clearFormatting,
   clearTextColor,
@@ -148,7 +147,6 @@ import type {
   CapturedTextFormatting,
   SelectionState,
   TableBorderCommandSpec,
-  TableCellBorderCommandSpec,
   TableContextInfo,
 } from "@stll/folio-core/prosemirror";
 import { expectTableAttrs } from "@stll/folio-core/prosemirror/attrs";
@@ -213,7 +211,6 @@ import {
 import type { CanonicalCommentRequest } from "@stll/folio-core/types/canonicalComments";
 import type { Comment } from "@stll/folio-core/types/content";
 import type {
-  BorderStyleValue,
   Document,
   EndnoteProperties,
   FootnoteProperties,
@@ -223,7 +220,6 @@ import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import {
   readModel,
   type ReadonlyDocument,
-  writableCopy,
 } from "@stll/folio-core/types/documentModel";
 import { resolveColor } from "@stll/folio-core/utils/colorResolver";
 import { queryHtmlElement } from "@stll/folio-core/utils/domGuards";
@@ -314,8 +310,6 @@ import {
   areSelectionFormattingEqual,
   mapHexToHighlightName,
 } from "./toolbarUtils";
-import { getBuiltinTableStyle } from "./ui/table-styles";
-import type { TableStylePreset } from "./ui/table-styles";
 import { Tooltip } from "./ui/Tooltip";
 import { useFolioComments } from "./useFolioComments";
 
@@ -2568,113 +2562,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   commands.requireCommand("setTableProperties")(action.props),
                 );
               } else {
-                // Resolve style data from built-in presets or document styles
-                let preset: TableStylePreset | undefined = getBuiltinTableStyle(
-                  action.styleId,
+                run(
+                  commands.requireCommand("applyTableStyle")({
+                    styleId: action.styleId,
+                  }),
                 );
-                const committed = historyStateRef.current;
-                const currentDocForTable = committed && readModel(committed);
-                if (!preset && currentDocForTable?.package.styles) {
-                  const styleResolver = getCachedStyleResolver(
-                    currentDocForTable.package.styles,
-                  );
-                  const docStyle = styleResolver.getStyle(action.styleId);
-                  if (docStyle) {
-                    // Convert to preset inline (same as documentStyleToPreset)
-                    preset = {
-                      id: docStyle.styleId,
-                      name: docStyle.name ?? docStyle.styleId,
-                    };
-                    if (docStyle.tblPr?.borders) {
-                      const b = docStyle.tblPr.borders;
-                      preset.tableBorders = {};
-                      for (const side of [
-                        "top",
-                        "bottom",
-                        "left",
-                        "right",
-                        "insideH",
-                        "insideV",
-                      ] as const) {
-                        const bs = b[side];
-                        if (bs) {
-                          const borderEntry: TableCellBorderCommandSpec = {
-                            style: writableCopy<BorderStyleValue>(bs.style),
-                          };
-                          if (bs.size !== undefined) {
-                            borderEntry.size = bs.size;
-                          }
-                          if (bs.color?.rgb) {
-                            borderEntry.color = { rgb: bs.color.rgb };
-                          }
-                          preset.tableBorders[side] = borderEntry;
-                        }
-                      }
-                    }
-                    if (docStyle.tblStylePr) {
-                      preset.conditionals = {};
-                      for (const cond of docStyle.tblStylePr) {
-                        const entry: Record<string, unknown> = {};
-                        if (cond.tcPr?.shading?.fill?.rgb) {
-                          entry["backgroundColor"] =
-                            `#${cond.tcPr.shading.fill.rgb}`;
-                        }
-                        if (cond.tcPr?.borders) {
-                          const borders: Record<string, unknown> = {};
-                          for (const s of [
-                            "top",
-                            "bottom",
-                            "left",
-                            "right",
-                          ] as const) {
-                            const bs2 = cond.tcPr.borders[s];
-                            if (bs2) {
-                              borders[s] = {
-                                style: bs2.style,
-                                size: bs2.size,
-                                color: bs2.color?.rgb
-                                  ? { rgb: bs2.color.rgb }
-                                  : undefined,
-                              };
-                            }
-                          }
-                          entry["borders"] = borders;
-                        }
-                        if (cond.rPr?.bold) {
-                          entry["bold"] = true;
-                        }
-                        if (cond.rPr?.color?.rgb) {
-                          entry["color"] = `#${cond.rPr.color.rgb}`;
-                        }
-                        // SAFETY: preset.conditionals is Record<string, ...>; entry satisfies its value type
-                        preset.conditionals[cond.type] = entry as NonNullable<
-                          TableStylePreset["conditionals"]
-                        >[string];
-                      }
-                    }
-                    preset.look = {
-                      firstRow: true,
-                      lastRow: false,
-                      noHBand: false,
-                      noVBand: true,
-                    };
-                  }
-                }
-                if (preset) {
-                  const styleArg: Parameters<typeof applyTableStyle>[0] = {
-                    styleId: preset.id,
-                  };
-                  if (preset.tableBorders) {
-                    styleArg.tableBorders = preset.tableBorders;
-                  }
-                  if (preset.conditionals) {
-                    styleArg.conditionals = preset.conditionals;
-                  }
-                  if (preset.look) {
-                    styleArg.look = preset.look;
-                  }
-                  run(commands.requireCommand("applyTableStyle")(styleArg));
-                }
               }
             } else {
               // Fallback to legacy table selection handler for other actions
@@ -2689,7 +2581,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         extensionManager,
         getActiveEditorView,
         focusActiveEditor,
-        getCachedStyleResolver,
       ],
     );
 

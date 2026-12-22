@@ -1,0 +1,4 @@
+{
+  "reason": "The synchronous table command resolves a gallery ID and creates its style in the same undo step, including when no gallery is mounted.",
+  "vue": { "minified": 4550 }
+}
