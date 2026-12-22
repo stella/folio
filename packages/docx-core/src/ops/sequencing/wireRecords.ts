@@ -143,6 +143,7 @@ import {
   isWithinPreservedMarkupBudget,
 } from "../../schema/sequenceChildren";
 import { isValidOoxmlNumericId } from "../../serialize/numericIds";
+import { idKey } from "../ids";
 import { isKeptCut } from "../keptCut";
 import type { TablePropertyEditFields } from "../tableEdits";
 import type {
@@ -205,7 +206,27 @@ export const integer: Check<number> = (value): value is number =>
 export const numericId: Check<number> = (value): value is number =>
   typeof value === "number" && isValidOoxmlNumericId(value);
 export const blockId: Validator = (value) =>
-  typeof value === "string" && /^[0-9A-F]{8}$/u.test(value);
+  typeof value === "string" && /^[0-9A-Fa-f]{8}$/u.test(value);
+
+// Only fields checked as paragraph identities participate. Opaque extension
+// records can use the same property names for unrelated data.
+const identityChecks = new WeakSet<Validator>([blockId]);
+const identityOwners = new WeakMap<object, string[]>();
+
+/** Apply the checked identity fields to the decoder's private batch copy. */
+export const normalizeBatchIds = (value: unknown): void => {
+  if (Array.isArray(value)) {
+    for (const item of value) normalizeBatchIds(item);
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const key of identityOwners.get(value) ?? []) {
+    const field = value[key];
+    if (typeof field === "string") value[key] = idKey(field);
+    else if (Array.isArray(field)) value[key] = field.map(idKey);
+  }
+  for (const child of Object.values(value)) normalizeBatchIds(child);
+};
 export const absent: Check<undefined> = (value): value is undefined =>
   value === undefined;
 /** Any value: the decoder already bounds it as plain JSON data. */
@@ -214,7 +235,9 @@ export const present: Validator = (value) => value !== undefined;
 export function optional<Value>(check: Check<Value>): Check<Value | undefined>;
 export function optional(check: Validator): Validator;
 export function optional(check: Validator): Validator {
-  return (value) => value === undefined || check(value);
+  const result: Validator = (value) => value === undefined || check(value);
+  if (identityChecks.has(check)) identityChecks.add(result);
+  return result;
 }
 export const nullable =
   (check: Validator): Validator =>
@@ -229,7 +252,10 @@ export const literal =
 export function array<Value>(check: Check<Value>): Check<Value[]>;
 export function array(check: Validator): Validator;
 export function array(check: Validator): Validator {
-  return (value) => Array.isArray(value) && value.every(check);
+  const result: Validator = (value) =>
+    Array.isArray(value) && value.every(check);
+  if (identityChecks.has(check)) identityChecks.add(result);
+  return result;
 }
 /** {@link array} for a model field typed as a readonly array. */
 export const readonlyArray =
@@ -248,10 +274,20 @@ export function object<const Checks extends Readonly<Record<string, AnyCheck>>>(
 ): Check<ProvenRecord<Checks>>;
 export function object(fields: Fields): Validator;
 export function object(fields: Fields): Validator {
-  return (value) =>
-    isRecord(value) &&
-    Object.keys(value).every((key) => Object.hasOwn(fields, key)) &&
-    Object.entries(fields).every(([key, check]) => check(value[key]));
+  const entries = Object.entries(fields);
+  const ids = entries
+    .filter(([, check]) => identityChecks.has(check))
+    .map(([key]) => key);
+  return (value) => {
+    if (
+      !isRecord(value) ||
+      !Object.keys(value).every((key) => Object.hasOwn(fields, key)) ||
+      !entries.every(([key, check]) => check(value[key]))
+    )
+      return false;
+    if (ids.length > 0) identityOwners.set(value, ids);
+    return true;
+  };
 }
 /**
  * The property set a table of checks proves: every field may be left out,

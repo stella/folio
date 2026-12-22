@@ -5,6 +5,7 @@ import { Fragment, Slice } from "prosemirror-model";
 import { PARAGRAPH_MARK_CHANGE_KINDS } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { FolioDocxReviewer } from "../ai-edits/headless";
 import { tableFromTemplate } from "../ai-edits/table-template";
 import { expectTableCellAttrs } from "../prosemirror/attrs";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
@@ -113,7 +114,9 @@ const documentWithInheritedStrictProperties =
     return (await zip.generate({ compression: "store" })).buffer;
   };
 
-const documentWithDuplicateParagraphIds = async (): Promise<ArrayBuffer> => {
+const documentWithDuplicateParagraphIds = async (
+  id = "12345678",
+): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const documentFile = zip.entry("word/document.xml");
   const documentXml = await documentFile?.text();
@@ -121,7 +124,7 @@ const documentWithDuplicateParagraphIds = async (): Promise<ArrayBuffer> => {
     panic("The generated package has no main document part.");
   }
   const paragraph = (text: string, left: string) =>
-    `<w:p w14:paraId="12345678">${SOURCE_PROPERTIES.replace('w:left="720"', `w:left="${left}"`)}<w:r><w:t>${text}</w:t></w:r></w:p>`;
+    `<w:p w14:paraId="${text === "First" ? id : id.toUpperCase()}">${SOURCE_PROPERTIES.replace('w:left="720"', `w:left="${left}"`)}<w:r><w:t>${text}</w:t></w:r></w:p>`;
   zip.set(
     "word/document.xml",
     documentXml.replace(
@@ -324,6 +327,25 @@ describe("paragraph properties survive a no-edit full repack", () => {
         ),
       ),
     ).toBe(before);
+  });
+
+  test("case variants of one paragraph id share the duplicate path and replay unedited", async () => {
+    const source = await documentWithDuplicateParagraphIds("00a1bcde");
+    const parsed = await parseDocx(source, { preloadFonts: false });
+    expect(
+      parsed.package.document.content.map(
+        (block) => block.type === "paragraph" && block.paraId,
+      ),
+    ).toEqual(["00A1BCDE", "00A1BCDE"]);
+    const normalized = ensureParaIdsInDoc(toProseDoc(parsed));
+    expect(normalized.child(0).attrs["paraId"]).toBe("00A1BCDE");
+    expect(normalized.child(1).attrs["paraId"]).not.toBe("00A1BCDE");
+    const reviewer = await FolioDocxReviewer.fromBuffer(source, {
+      session: "canonical",
+    });
+    expect((await unzipDocx(await reviewer.toBuffer())).documentXml).toBe(
+      (await unzipDocx(source)).documentXml,
+    );
   });
 
   test("exact private node identity distinguishes duplicate source ids", async () => {

@@ -15,7 +15,7 @@ import {
   transferProseParagraphPropertySource,
 } from "../docx/paragraphPropertySource";
 import { prosePositionalParagraphId } from "../docx/unnamedParagraphIds";
-import { deterministicHexId } from "../utils/hexId";
+import { canonicalHexId, deterministicHexId } from "../utils/hexId";
 import { ignoreTrackedChanges } from "./paragraphChangeTrackerMeta";
 import { createPluginKeyOwner } from "./pluginKeyOwner";
 
@@ -76,7 +76,7 @@ const planLoadParaIds = (doc: PMNode): (string | null)[] => {
     paragraphs.push(node);
     const id = node.attrs["paraId"];
     if (isUsableParaId(id)) {
-      taken.add(id);
+      taken.add(canonicalHexId(id));
       return;
     }
     const positional = prosePositionalParagraphId(node);
@@ -86,9 +86,12 @@ const planLoadParaIds = (doc: PMNode): (string | null)[] => {
   const kept = new Set<string>();
   return paragraphs.map((paragraph, index) => {
     const id = paragraph.attrs["paraId"];
-    if (isUsableParaId(id) && !kept.has(id)) {
-      kept.add(id);
-      return null;
+    if (isUsableParaId(id)) {
+      const key = canonicalHexId(id);
+      if (!kept.has(key)) {
+        kept.add(key);
+        return key === id ? null : key;
+      }
     }
     // The id the package's position gives it, as a canonical session reads
     // the package, unless an authored id already holds it.
@@ -115,9 +118,13 @@ const mintedParagraphAttrs = (
   ...paragraph.attrs,
   paraId,
   // Snapshots report a minted id as positional: no package names it.
-  ...(paragraph.type.spec.attrs?.["idStability"] !== undefined && {
-    idStability: "positional",
-  }),
+  ...(paragraph.type.spec.attrs?.["idStability"] !== undefined &&
+    !(
+      isUsableParaId(paragraph.attrs["paraId"]) &&
+      canonicalHexId(paragraph.attrs["paraId"]) === paraId
+    ) && {
+      idStability: "positional",
+    }),
 });
 
 /**

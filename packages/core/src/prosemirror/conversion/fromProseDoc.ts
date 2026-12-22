@@ -29,6 +29,7 @@ import {
 import { removeCommentMarkers } from "../../docx/commentAnchorIndex";
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
 import { getFindParagraphText } from "../../utils/findReplace";
+import { canonicalHexId } from "../../utils/hexId";
 import {
   assertNoteReferenceOccurrences,
   coalesceNoteReferenceOccurrences,
@@ -2437,10 +2438,10 @@ function convertPMParagraph(
     content,
   };
   if (attrs.paraId) {
-    paragraph.paraId = attrs.paraId;
+    paragraph.paraId = canonicalHexId(attrs.paraId);
   }
   if (attrs.textId) {
-    paragraph.textId = attrs.textId;
+    paragraph.textId = canonicalHexId(attrs.textId);
   }
   if (attrs.reviewCarrier) {
     paragraph.reviewCarrier = attrs.reviewCarrier;

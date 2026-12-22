@@ -72,6 +72,19 @@ const DOC_WITH_MANY_ATTRS = `<?xml version="1.0" encoding="UTF-8" standalone="ye
 // ============================================================================
 
 describe("findParagraphOffsets", () => {
+  test("one hex key finds either spelling and refuses an ambiguous pair", () => {
+    const xml = '<w:p w14:paraId="00aBcDEF"/>';
+    expect(findParagraphOffsets(xml, "00ABCDEF")).toEqual({
+      start: 0,
+      end: xml.length,
+    });
+    expect(
+      findParagraphOffsets(
+        xml + xml.replace("00aBcDEF", "00ABCDEF"),
+        "00aBcDEF",
+      ),
+    ).toBeNull();
+  });
   test("finds a simple paragraph by paraId", () => {
     const offsets = findParagraphOffsets(SIMPLE_DOC, "AAA111");
     expect(offsets).not.toBeNull();

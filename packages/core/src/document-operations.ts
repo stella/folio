@@ -53,6 +53,7 @@ import {
   PARAGRAPH_ALIGNMENT_VALUES,
 } from "./types/documentEnumValues";
 import { CONTENT_HASH_128_PATTERN } from "./utils/contentHash128";
+import { canonicalHexId } from "./utils/hexId";
 import { isNoteReferenceMarker } from "./utils/noteReferenceLabels";
 
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
@@ -1141,7 +1142,7 @@ const readTextRange = (
   if (candidate["story"] !== "main") {
     return invalidBatch(`${rangePath}.story`, 'expected "main"');
   }
-  const blockId = readString(candidate, "blockId", rangePath);
+  const blockId = canonicalHexId(readString(candidate, "blockId", rangePath));
   if (blockId.length === 0) {
     return invalidBatch(`${rangePath}.blockId`, "expected a non-empty string");
   }
@@ -1714,7 +1715,7 @@ const parseDocumentOperation = (
     };
   }
 
-  const blockId = readString(value, "blockId", path);
+  const blockId = canonicalHexId(readString(value, "blockId", path));
 
   if (type === "insertTable") {
     const position = value["position"];
@@ -2152,7 +2153,13 @@ const parseDocumentOperation = (
           "expected a non-empty string",
         );
       }
-      return { ...operationMeta, id, type, blockId, endBlockId };
+      return {
+        ...operationMeta,
+        id,
+        type,
+        blockId,
+        endBlockId: canonicalHexId(endBlockId),
+      };
     }
     const rowCount = readNonNegativeInteger(value, "rowCount", path);
     if (rowCount < 2) {

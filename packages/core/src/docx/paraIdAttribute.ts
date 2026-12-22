@@ -14,6 +14,7 @@
  * with another about which attribute is a paraId.
  */
 
+import { canonicalHexId } from "../utils/hexId";
 import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
 import {
   getAttributeByNamespaceUri,
@@ -43,7 +44,7 @@ export const PARA_ID_NAMESPACE_URIS: ReadonlySet<string> = new Set([
  */
 const CONVENTIONAL_PARA_ID_PREFIXES = ["w14", "w15", "w16cex"] as const;
 
-const paraIdValuedAttribute = (
+const rawIdAttribute = (
   element: XmlElement,
   localName: string,
 ): string | undefined => {
@@ -74,6 +75,11 @@ const paraIdValuedAttribute = (
 
   const literalW = element.attributes?.[`w:${localName}`];
   return literalW === undefined ? undefined : String(literalW);
+};
+
+const paraIdValuedAttribute = (element: XmlElement, localName: string) => {
+  const raw = rawIdAttribute(element, localName);
+  return raw === undefined ? undefined : canonicalHexId(raw);
 };
 
 /** The paraId this element carries, or `undefined` when it carries none. */

@@ -56,6 +56,7 @@ import {
   type FolioBlockId,
 } from "../types/block-id";
 import type { TextFormatting } from "../types/document";
+import { canonicalHexId } from "../utils/hexId";
 import {
   blockContentHash,
   collectEditingBookmarks,
@@ -1014,7 +1015,7 @@ const createFolioAIEditSnapshotInternal = (
     const paraIdAttr: unknown = node.attrs["paraId"];
     const paraId =
       typeof paraIdAttr === "string" && paraIdAttr.length > 0
-        ? paraIdAttr
+        ? canonicalHexId(paraIdAttr)
         : null;
     const idStabilityAttr: unknown = node.attrs["idStability"];
     const idStability =
