@@ -280,12 +280,15 @@ export const spellingCollector = (xml: string, partPath: string) => {
   const paragraphs: ParagraphOpenTag[] = [];
   // Only cells can add implied slots beyond the explicit paragraph tags.
   // Leave their ordinal accounting to storyParagraphSlots.
-  const mintElements: XmlElement[] | undefined = CELL_OPEN.test(xml)
-    ? undefined
-    : [];
+  let mintElements: XmlElement[] | undefined = [];
   const fallbacks = new WeakSet<XmlElement>();
   const alternateContents = new WeakMap<XmlElement, XmlElement>();
   const bindings = new Map<string, Set<string>>();
+  // Spelling is optional during a verdict. Only the standalone reader owns refusals.
+  let failure: EnsureParaIdsError | undefined;
+  const decline = (error: EnsureParaIdsError) => {
+    failure = error;
+  };
   const unboundPrefix = () =>
     new EnsureParaIdsError({
       reason: ENSURE_PARA_IDS_REASONS.NAMESPACE_INVALID,
@@ -298,10 +301,12 @@ export const spellingCollector = (xml: string, partPath: string) => {
     parent,
     trackSourceRange,
   }) => {
+    if (failure) return;
     const elementName = element.name ?? "";
     if (elementName.includes(":") && getNamespaceUri(element) === undefined)
-      throw unboundPrefix();
+      return decline(unboundPrefix());
     const localElementName = getLocalName(elementName);
+    if (localElementName === "tc") mintElements = undefined;
     const paragraph = isWordprocessingElement(element, "p");
     const inFallback =
       (parent !== undefined && fallbacks.has(parent)) ||
@@ -325,9 +330,11 @@ export const spellingCollector = (xml: string, partPath: string) => {
           uris = new Set();
           bindings.set(prefix, uris);
         }
-        const uri =
-          element.attributes?.[name] ??
-          panic("A namespace declaration span has no attribute value");
+        const uri = element.attributes?.[name];
+        if (uri === undefined)
+          return decline(
+            createEnsureParaIdsError(`Missing namespace value in ${partPath}`),
+          );
         uris.add(String(uri));
         if (paragraph) {
           declarations ??= { end: 0, prefixes: new Set<string>() };
@@ -339,7 +346,8 @@ export const spellingCollector = (xml: string, partPath: string) => {
       }
       // Every attribute needs validation, even on tags we never edit.
       const namespace = resolveAttributeNamespaceUri(element, name);
-      if (namespace === undefined && name.includes(":")) throw unboundPrefix();
+      if (namespace === undefined && name.includes(":"))
+        return decline(unboundPrefix());
       if (!paragraph && parent !== undefined) continue;
       const localName = getLocalName(name);
       const value = String(element.attributes?.[name] ?? "");
@@ -362,7 +370,9 @@ export const spellingCollector = (xml: string, partPath: string) => {
     }
     if (parent === undefined) {
       if (root !== undefined)
-        throw createEnsureParaIdsError(`Multiple roots in ${partPath}`);
+        return decline(
+          createEnsureParaIdsError(`Multiple roots in ${partPath}`),
+        );
       root = element;
       rootNameEnd = nameEnd;
     }
@@ -381,9 +391,8 @@ export const spellingCollector = (xml: string, partPath: string) => {
       });
     }
   };
-  const finish = (): PartSpelling => {
-    if (root === undefined)
-      throw createEnsureParaIdsError(`Malformed XML in ${partPath}`);
+  const finish = (): PartSpelling | undefined => {
+    if (failure || root === undefined) return undefined;
     const rootElement = root;
     const prefixFor = (uri: string, preferred: string): string => {
       for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
@@ -409,12 +418,19 @@ export const spellingCollector = (xml: string, partPath: string) => {
     };
   };
 
-  return { visitElement, finish };
+  return {
+    visitElement,
+    finish,
+    get failure() {
+      return failure;
+    },
+  };
 };
 
 const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
   const collector = spellingCollector(xml, partPath);
   const scanned = scanStreamingXmlElements(xml, collector.visitElement);
+  if (collector.failure) throw collector.failure;
   const malformedPart = () =>
     createEnsureParaIdsError(`Malformed XML in ${partPath}`);
   if (scanned.status === "unsupported") {
@@ -439,7 +455,9 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         return panic("An XML refusal has no handling");
     }
   }
-  return collector.finish();
+  const spelling = collector.finish();
+  if (!spelling) throw malformedPart();
+  return spelling;
 };
 
 export const isWordprocessingElement = (

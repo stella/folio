@@ -5,6 +5,7 @@ import * as core from "@stll/docx-core";
 import * as xmlReader from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { encodeUtf8 } from "../utils/textEncoding";
 import { readDocumentSectionFacts } from "./documentSectionFacts";
 import { planParaIdsReading } from "./ensureParaIds";
 import { applyUpdatesToZip, createEmptyDocx } from "./rezip";
@@ -75,6 +76,19 @@ test("written facts agree with the independent checks across namespaces and trac
     }
   }
 });
+
+for (const child of ["<:a/>", '<w:p :b="1"/>']) {
+  test(`an unreadable spelling in ${child} leaves the written XML unchanged`, async () => {
+    const xml = `<w:document xmlns:w="${wordprocessing}"><w:body>${child}<w:p/></w:body></w:document>`;
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    const saved = await applyUpdatesToZip(zip, new Map([[path, xml]]));
+    const part = (await ZipArchive.read(saved)).entry(path);
+    expect(await part?.bytes()).toEqual(encodeUtf8(xml));
+    const scan = scanWrittenDocument(xml);
+    expect(scan.issues).toEqual([]);
+    expect(scan.spelling).toBeUndefined();
+  });
+}
 
 test("a second bound document root is an issue before spelling is collected", () => {
   const root = `<w:document xmlns:w="${wordprocessing}"><w:body/></w:document>`;
