@@ -30,6 +30,7 @@ import { parseNumbering } from "./numberingParser";
 import { normalizeImportedNumericIds } from "./numericIdNormalization";
 import { isUnsafePackagePath } from "./packageParts";
 import { visitDocxParagraphs } from "./paragraphTraversal";
+import { sourceWithDocumentPrefixes } from "./readForeignNamespaces";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "./relsParser";
 import {
   applyUpdatesToZip,
@@ -395,7 +396,10 @@ async function patchNumberingPart(
 
   const originalXml = await file.text();
   const baselineXml = serializeNumberingXml(
-    parseNumbering(originalXml).definitions,
+    sourceWithDocumentPrefixes(
+      parseNumbering(originalXml).definitions,
+      doc.package,
+    ),
   );
   const spelled = spelledForKeptRoot(originalXml, numbering);
   const currentXml = serializeNumberingXml(spelled);
@@ -724,7 +728,10 @@ async function writeChangedParts({
         );
         const baselineNumbering = numberingFile
           ? serializeNumberingXml(
-              parseNumbering(await numberingFile.text()).definitions,
+              sourceWithDocumentPrefixes(
+                parseNumbering(await numberingFile.text()).definitions,
+                doc.package,
+              ),
             )
           : "";
         const added = collectAddedNumberingDefs(

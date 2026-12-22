@@ -236,7 +236,9 @@ export const createKeptRootPlacement = (root: string): KeptRootPlacement => ({
  * small number of elements verbatim, where a declaration repeats at most that
  * many times. Model records never take this path.
  */
-export const PER_FRAGMENT_DECLARATIONS = { type: "fragment" } as const;
+export const PER_FRAGMENT_DECLARATIONS: { readonly type: "fragment" } = {
+  type: "fragment",
+};
 
 export type FragmentPlacement =
   KeptRootPlacement | typeof PER_FRAGMENT_DECLARATIONS;

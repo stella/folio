@@ -191,6 +191,8 @@ export const assignForeignNamespacePrefixes = ({
 };
 
 type ClaimForeignNamespacesOptions = {
+  /** Prefixes already claimed by the package when rereading a source part. */
+  readonly prefixes?: ForeignNamespacePrefixes;
   /** Records the caller owns outright: a fresh read, or a new package. */
   readonly records: unknown;
   readonly rootBindings: RootNamespaceBindings;
@@ -206,11 +208,12 @@ type ClaimForeignNamespacesOptions = {
 export const claimForeignNamespaces = ({
   records,
   rootBindings,
+  prefixes = new Map<string, ForeignNamespaceBinding>(),
 }: ClaimForeignNamespacesOptions): ForeignNamespaces | undefined => {
   const attributes = foreignAttributesOf(records);
   if (attributes.length === 0 && rootBindings.size === 0) return undefined;
   const assignment = assignForeignNamespacePrefixes({
-    prefixes: new Map(),
+    prefixes,
     attributes,
     rootBindings,
   });

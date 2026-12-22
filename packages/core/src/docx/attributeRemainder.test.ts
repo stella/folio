@@ -7,6 +7,7 @@ import {
   serializePreservedAttributes,
 } from "./attributeRemainder";
 import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
+import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import { parseXmlDocument } from "./xmlParser";
 
 test("namespace binding projections stay outside every element's attribute remainder", () => {
@@ -41,4 +42,31 @@ describe("preserved attribute serialization", () => {
       InvalidPreservedAttributeError,
     );
   });
+});
+
+test("an unresolved spelling follows the reader's local name fallback", () => {
+  const element = parseXmlDocument(
+    '<p ext:flag="value" ext:mode="on" ext:constructor="1" ext:1="two"/>',
+  );
+  if (!element) throw new TypeError("Expected paragraph");
+  expect(attributeRemainder({ element, modelled: new Set(["mode"]) })).toEqual([
+    { name: "flag", value: "value" },
+    { name: "constructor", value: "1" },
+    { name: "1", value: "two" },
+  ]);
+});
+
+test("every Strict namespace uses its Transitional attribute spelling", () => {
+  for (const [strict, transitional] of TRANSITIONAL_NAMESPACE_BY_STRICT_URI) {
+    const read = (uri: string) => {
+      const element = parseXmlDocument(
+        '<p xmlns:alias="' + uri + '" alias:flag="on"/>',
+      );
+      if (!element) throw new TypeError("Expected paragraph");
+      return attributeRemainder({ element, modelled: NO_MODELLED_ATTRIBUTES });
+    };
+    const attributes = read(strict);
+    expect(attributes?.at(0)?.namespace).toBe(transitional);
+    expect(attributes).toEqual(read(transitional));
+  }
 });

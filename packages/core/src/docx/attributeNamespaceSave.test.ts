@@ -1,0 +1,106 @@
+import { expect, test } from "bun:test";
+
+import { foreignAttributesOf } from "@stll/docx-core/model";
+import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  buildRawPackage,
+  SECTION,
+  WORD_STYLES,
+} from "../__tests__/documentShapes";
+import { parseDocx } from "./parser";
+import { createEmptyDocx, repackDocx } from "./rezip";
+
+const PART = "word/document.xml";
+const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+
+for (const bodyAuthority of ["canonical", "model"] as const)
+  test(`Strict revision attributes use the Word namespace on a ${bodyAuthority} save`, async () => {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    zip.set(
+      PART,
+      `<w:document xmlns:w="${STRICT_W}" xmlns:w14="${OOXML_NS.w14}"><w:body><w:p w14:paraId="10000001" w:rsidR="00A1B2C3"><w:r><w:t>abc</w:t></w:r></w:p></w:body></w:document>`,
+    );
+    const doc = await parseDocx((await zip.generate()).buffer, {
+      preloadFonts: false,
+    });
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 120 };
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority }),
+    );
+    const xml = await saved.entry(PART)?.text();
+    expect(xml).not.toContain("xmlns:w2=");
+    expect(xml).toContain('w:rsidR="00A1B2C3"');
+    expect(foreignAttributesOf(p)).toEqual([]);
+  });
+
+for (const kind of ["footnote", "endnote"] as const)
+  test(`a document-wide prefix claim leaves an untouched ${kind} byte-identical`, async () => {
+    const root = kind + "s";
+    const path = "word/" + root + ".xml";
+    const xml = `<w:${root} xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}"><w:${kind} w:id="1"><w:p xmlns:ext="urn:b" w14:paraId="20000001" ext:k='1'><w:r><w:t>Note</w:t></w:r></w:p></w:${kind}></w:${root}>`;
+    const bytes = await buildRawPackage({
+      styles: WORD_STYLES,
+      body: `<w:p xmlns:ext="urn:a" ext:k="2"><w:r><w:t>Body</w:t></w:r><w:r><w:${kind}Reference w:id="1"/></w:r></w:p>${SECTION()}`,
+      parts: [
+        {
+          path,
+          contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${root}+xml`,
+          relationshipType: root,
+          relationshipId: "rId" + root,
+          body: xml,
+        },
+      ],
+    });
+    const doc = await parseDocx(Uint8Array.from(bytes).buffer, {
+      preloadFonts: false,
+    });
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 120 };
+    const notes =
+      kind === "footnote" ? doc.package.footnotes : doc.package.endnotes;
+    expect(
+      foreignAttributesOf(notes).at(0)?.foreignNamespace.preferredPrefix,
+    ).toBe("ext2");
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, { bodyAuthority: "canonical" }),
+    );
+    expect(await saved.entry(path)?.text()).toBe(xml);
+  });
+
+test("a document-wide prefix claim leaves untouched numbering byte-identical", async () => {
+  const path = "word/numbering.xml";
+  const xml = `<w:numbering xmlns:w="${OOXML_NS.w}"><w:abstractNum w:abstractNumId="2" xmlns:ext="urn:b" ext:k='1'><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>`;
+  const bytes = await buildRawPackage({
+    styles: WORD_STYLES,
+    body: `<w:p xmlns:ext="urn:a" ext:k="2"><w:r><w:t>Body</w:t></w:r></w:p>${SECTION()}`,
+    parts: [
+      {
+        path,
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+        relationshipType: "numbering",
+        relationshipId: "rIdNumbering",
+        body: xml,
+      },
+    ],
+  });
+  const doc = await parseDocx(Uint8Array.from(bytes).buffer, {
+    preloadFonts: false,
+  });
+  expect(
+    foreignAttributesOf(doc.package.numbering).at(0)?.foreignNamespace
+      .preferredPrefix,
+  ).toBe("ext2");
+  const p = doc.package.document.content.at(0);
+  if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+  p.formatting = { spaceAfter: 120 };
+  const saved = await ZipArchive.read(
+    await repackDocx(doc, { bodyAuthority: "canonical" }),
+  );
+  expect(await saved.entry(path)?.text()).toBe(xml);
+});

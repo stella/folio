@@ -52,6 +52,7 @@ import {
   modelledAttributeNames,
   type ModelledAttributes,
 } from "./propertyElementAttributes";
+import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import {
   getLocalName,
   resolveAttributeNamespaceUri,
@@ -145,16 +146,16 @@ export const attributeRemainder = ({
     if (modelled.has(name)) {
       continue;
     }
-    const namespace = resolveAttributeNamespaceUri(element, spelling);
+    const resolved = resolveAttributeNamespaceUri(element, spelling);
+    if (resolved === undefined && spelling.includes(":")) {
+      remainder.push({ name, value: String(value) });
+      continue;
+    }
+    const namespace =
+      resolved === undefined ? undefined : toTransitionalNamespaceUri(resolved);
     // Part and self-bound fragment writers derive this from namespace bindings.
     // Retaining it as content makes structural saves add model metadata.
     if (namespace === OOXML_NS.mc && name === "Ignorable") {
-      continue;
-    }
-    // A prefix nothing binds, or a name XML namespaces cannot read, has no
-    // spelling a save could write back: a read keeps only what an op could
-    // bring in again, so undoing a removal applies.
-    if (spelling.includes(":") && namespace === undefined) {
       continue;
     }
     const attribute: PreservedAttribute = {

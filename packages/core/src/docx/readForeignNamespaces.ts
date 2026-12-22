@@ -36,3 +36,14 @@ export const readForeignNamespaces = (
   }
   return claimForeignNamespaces({ records: pkg, rootBindings });
 };
+
+/** A freshly parsed part must compare under the same prefix assignment as the
+ * document. A local spelling difference alone must never trigger a splice. */
+export const sourceWithDocumentPrefixes = <T>(
+  records: T,
+  pkg: DocxPackage,
+): T => {
+  const claimed = pkg.foreignNamespaces;
+  if (claimed?.prefixes.size) claimForeignNamespaces({ records, ...claimed });
+  return records;
+};

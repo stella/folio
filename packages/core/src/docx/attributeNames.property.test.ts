@@ -4,7 +4,7 @@
  * keeps is one admission accepts, so an op that carries it back (an undo)
  * applies.
  */
-import { setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import {
@@ -19,9 +19,10 @@ import {
 } from "../../../../test/property-testing";
 import {
   attributeRemainder,
+  InvalidPreservedAttributeError,
   serializePreservedAttributes,
 } from "./attributeRemainder";
-import { parseXmlDocument } from "./xmlParser";
+import { parseXmlDocument, resolveAttributeNamespaceUri } from "./xmlParser";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -139,7 +140,7 @@ test("whatever admission accepts, a save writes and the output check passes", ()
   );
 });
 
-test("whatever a read keeps, admission accepts", () => {
+test("resolved attributes satisfy admission and unresolved ones retain their local name", () => {
   assertProperty(
     fc.property(
       fc.constantFrom(...Object.values(NAMESPACES)),
@@ -150,10 +151,27 @@ test("whatever a read keeps, admission accepts", () => {
           `<w:p ${ROOT_BINDINGS} ${spellingFor(namespace, name)}="1"/>`,
         );
         if (element === null) return;
-        for (const record of attributeRemainder({
-          element,
-          modelled: new Set(),
-        }) ?? [])
+        const spelling = spellingFor(namespace, name);
+        const records =
+          attributeRemainder({ element, modelled: new Set() }) ?? [];
+        if (
+          spelling.includes(":") &&
+          !spelling.startsWith("xmlns:") &&
+          resolveAttributeNamespaceUri(element, spelling) === undefined
+        ) {
+          const local = {
+            name: spelling.slice(spelling.indexOf(":") + 1),
+            value: "1",
+          };
+          expect(records).toEqual([local]);
+          if (!isWritablePreservedAttribute(local)) {
+            expect(() => serializePreservedAttributes([], records)).toThrow(
+              InvalidPreservedAttributeError,
+            );
+            return;
+          }
+        }
+        for (const record of records)
           if (!isWritablePreservedAttribute(record))
             throw new Error(`Read kept ${JSON.stringify(record)}`);
       },

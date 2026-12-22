@@ -161,6 +161,7 @@ import {
   withoutPartRelationship,
   withPartRelationship,
 } from "./partRelationships";
+import { sourceWithDocumentPrefixes } from "./readForeignNamespaces";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
@@ -3255,7 +3256,10 @@ const notePartSerializations = (
     return {
       currentXml: serializeFootnotes(footnotes),
       fromOriginal: (xml) => {
-        const source = parseFootnotes(xml).getNormalFootnotes();
+        const source = sourceWithDocumentPrefixes(
+          parseFootnotes(xml).getNormalFootnotes(),
+          doc.package,
+        );
         return {
           baselineXml: serializeFootnotes(source),
           replacementXml: serializeNewFootnotesPart(footnotes, {
@@ -3270,7 +3274,10 @@ const notePartSerializations = (
   return {
     currentXml: serializeEndnotes(endnotes),
     fromOriginal: (xml) => {
-      const source = parseEndnotes(xml).getNormalEndnotes();
+      const source = sourceWithDocumentPrefixes(
+        parseEndnotes(xml).getNormalEndnotes(),
+        doc.package,
+      );
       return {
         baselineXml: serializeEndnotes(source),
         replacementXml: serializeNewEndnotesPart(endnotes, {
@@ -3539,7 +3546,10 @@ async function serializeNumberingIntoZip(
       originalBuffer: doc.originalBuffer,
       originalXml,
       serializedXml: serializeNumberingXml(
-        parseNumbering(originalXml).definitions,
+        sourceWithDocumentPrefixes(
+          parseNumbering(originalXml).definitions,
+          doc.package,
+        ),
       ),
     };
     if (doc.originalBuffer) {
