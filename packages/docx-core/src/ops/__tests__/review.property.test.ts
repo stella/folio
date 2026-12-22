@@ -1086,15 +1086,36 @@ const RESOLUTION_ORDERS = {
 type ResolutionOrders =
   (typeof RESOLUTION_ORDERS)[keyof typeof RESOLUTION_ORDERS];
 
-/** Every ordering of `items`. */
-const permutations = <Item>(items: readonly Item[]): Item[][] =>
-  items.length <= 1
-    ? [[...items]]
-    : items.flatMap((item, index) =>
-        permutations(items.filter((_, other) => other !== index)).map((rest) =>
-          [item].concat(rest),
-        ),
-      );
+type FoldEveryOrderOptions<Item, State> = {
+  items: readonly Item[];
+  initial: State;
+  step: (state: State, item: Item) => State;
+  visit: (state: State) => void;
+};
+
+/**
+ * `visit` what folding `items` over `initial` gives, for every ordering of
+ * them. Orderings that begin alike share the steps they begin with, so `step`
+ * must leave the state it is given as it was.
+ */
+const foldEveryOrder = <Item, State>({
+  items,
+  initial,
+  step,
+  visit,
+}: FoldEveryOrderOptions<Item, State>): void => {
+  if (items.length === 0) {
+    visit(initial);
+    return;
+  }
+  for (const [index, item] of items.entries())
+    foldEveryOrder({
+      items: items.filter((_, other) => other !== index),
+      initial: step(initial, item),
+      step,
+      visit,
+    });
+};
 
 /** Which decisions on a run's operations {@link twoBatchesLaw} checks. */
 const DECISION_SETS = {
@@ -1193,23 +1214,28 @@ const twoBatchesLaw = (
             (left, right) => left.key - right.key || left.index - right.index,
           )
           .map(({ group }) => group);
-        const oneAtATime = (
-          sequence: readonly (typeof perOp)[number][],
-        ): unknown => {
-          let oneByOne = current;
-          for (const { ids, decision } of sequence) {
-            oneByOne = resolved(oneByOne, ids, decision);
-            expectSettled(oneByOne);
-          }
-          return projectedWithCuts(oneByOne);
+        const settledStep = (
+          before: Document,
+          { ids, decision }: (typeof perOp)[number],
+        ): Document => {
+          const after = resolved(before, ids, decision);
+          expectSettled(after);
+          return after;
         };
-        const expected = oneAtATime(order);
+        let oneByOne = current;
+        for (const group of order) oneByOne = settledStep(oneByOne, group);
+        const expected = projectedWithCuts(oneByOne);
         if (
           orders === RESOLUTION_ORDERS.EVERY &&
           vector.every((decision, index) => decision === drawn[index])
         )
-          for (const other of permutations(perOp))
-            assertExactModel(oneAtATime(other), expected);
+          foldEveryOrder({
+            items: perOp,
+            initial: current,
+            step: settledStep,
+            visit: (folded) =>
+              assertExactModel(projectedWithCuts(folded), expected),
+          });
         const acceptedFirst = resolved(
           resolved(current, accepted, REVISION_DECISIONS.ACCEPT),
           rejected,
@@ -1283,13 +1309,14 @@ const rejectedInAnyOrderLaw = (
       const expected = projectedWithCuts(inOrder);
       assertExactModel(projectedWithCuts(atOnce), expected);
       if (orders === RESOLUTION_ORDERS.EVERY)
-        for (const other of permutations(perOp))
-          assertExactModel(
-            projectedWithCuts(
-              resolvedInTurn(current, other, REVISION_DECISIONS.REJECT),
-            ),
-            expected,
-          );
+        foldEveryOrder({
+          items: perOp,
+          initial: current,
+          step: (before, ids) =>
+            resolved(before, ids, REVISION_DECISIONS.REJECT),
+          visit: (folded) =>
+            assertExactModel(projectedWithCuts(folded), expected),
+        });
       expectSettled(atOnce);
       expectSettled(inOrder);
     },
@@ -2774,13 +2801,15 @@ describe("tracked operations and their resolution", () => {
       );
       expectSettled(rejectedFirst);
       assertExactModel(projectedWithCuts(rejectedFirst), expected);
-      for (const order of permutations(decided)) {
-        let oneByOne = tracked;
-        for (const { ids, decision } of order)
-          oneByOne = resolved(oneByOne, ids, decision);
-        expectSettled(oneByOne);
-        assertExactModel(projectedWithCuts(oneByOne), expected);
-      }
+      foldEveryOrder({
+        items: decided,
+        initial: tracked,
+        step: (before, { ids, decision }) => resolved(before, ids, decision),
+        visit: (oneByOne) => {
+          expectSettled(oneByOne);
+          assertExactModel(projectedWithCuts(oneByOne), expected);
+        },
+      });
     }
   };
 
@@ -3082,18 +3111,18 @@ describe("tracked operations and their resolution", () => {
       "hyperlink",
       "preservedInline",
     ]);
-    for (const order of permutations(groups)) {
-      const oneAtATime = resolvedInTurn(
-        tracked,
-        order,
-        REVISION_DECISIONS.ACCEPT,
-      );
-      expectSettled(oneAtATime);
-      assertExactModel(
-        projectedWithCuts(atOnce),
-        projectedWithCuts(oneAtATime),
-      );
-    }
+    foldEveryOrder({
+      items: groups,
+      initial: tracked,
+      step: (before, ids) => resolved(before, ids, REVISION_DECISIONS.ACCEPT),
+      visit: (oneAtATime) => {
+        expectSettled(oneAtATime);
+        assertExactModel(
+          projectedWithCuts(atOnce),
+          projectedWithCuts(oneAtATime),
+        );
+      },
+    });
   });
 
   test("L3: a kept piece's join left on the piece fails the pinned two-batch seed", () => {

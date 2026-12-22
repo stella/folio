@@ -26,6 +26,7 @@ import type { SurvivalBaseline } from "./container-survival-census";
 import { allSubjects, valueKey } from "./container-survival-census";
 import type { Subject } from "./lib/container-survival/fixture";
 import {
+  type PairOutcome,
   runSurvivalLaws,
   subjectKey,
   SURVIVAL_LAWS,
@@ -49,6 +50,37 @@ const baseline = (await Bun.file(
 ).json()) as SurvivalBaseline;
 
 const space = await loadContainerSpace();
+
+const measuredOutcomes = new Map<
+  Subject["slot"],
+  Map<string, Promise<PairOutcome>>
+>();
+
+/**
+ * The laws' outcome for `subject`, measured once per slot and value.
+ *
+ * The outcome depends on the pair and its value alone, and the sweep draws the
+ * same few values again and again: within a run, in every pinned replay, and
+ * where the spine test already measured the representative. Every case is still
+ * drawn and judged. Explicit companion attributes need their own measurement.
+ */
+const outcomeOf = (subject: Subject): Promise<PairOutcome> => {
+  if (subject.kind === "attribute" && subject.companion !== undefined) {
+    return runSurvivalLaws(space, subject);
+  }
+  const byValue =
+    measuredOutcomes.get(subject.slot) ??
+    new Map<string, Promise<PairOutcome>>();
+  measuredOutcomes.set(subject.slot, byValue);
+  const key = valueKey(subject);
+  const known = byValue.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const outcome = runSurvivalLaws(space, subject);
+  byValue.set(key, outcome);
+  return outcome;
+};
 
 describe("relational and reserved value subjects", () => {
   test.each(["-37", "0", "41"])(
@@ -213,7 +245,7 @@ describe("the survival law agrees with the committed baseline", () => {
     expect(spineSubjects.length).toBeGreaterThan(100);
     const disagreements: string[] = [];
     for (const subject of spineSubjects) {
-      const outcome = await runSurvivalLaws(space, subject);
+      const outcome = await outcomeOf(subject);
       if (outcome.unrepresentable !== null) {
         continue;
       }
@@ -315,7 +347,7 @@ describe("a slot that survives its representative value survives the rest of its
                 slot: subject.slot,
                 value,
               };
-              const outcome = await runSurvivalLaws(space, candidate);
+              const outcome = await outcomeOf(candidate);
               if (outcome.unrepresentable !== null) {
                 return;
               }
