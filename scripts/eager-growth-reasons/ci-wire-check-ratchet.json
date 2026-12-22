@@ -1,0 +1,5 @@
+{
+  "reason": "Run, paragraph and numbering leaf checks run when a peer's operation is admitted. The wire module also checks each paragraph numbering override. Three shared files move between eager Vue chunks, adding 6,051 gzip bytes to one and removing 4,261 from the other.",
+  "react": { "gzip": 1550, "docxOps": 3658 },
+  "vue": { "gzip": 1950, "docxOps": 3658 }
+}

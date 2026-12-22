@@ -18,6 +18,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { isWireSource } from "./lib/wire-check-count";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 /** How many guards run at once. */
@@ -152,6 +154,22 @@ export const selectPrGuards = (
           "Resolve the attribute by namespace URI, or run `bun scripts/identity-attribute-baseline.ts --write-baseline` if reads only went away.",
       },
     );
+  }
+
+  if (
+    touches(
+      (file) =>
+        isWireSource(file) ||
+        file === "scripts/lib/wire-check-count.ts" ||
+        file.startsWith("scripts/wire-check-"),
+    )
+  ) {
+    guards.push({
+      id: "check:wire-checks",
+      command: run("check:wire-checks"),
+      fixHint:
+        "Type the table as ModelFields<T>, or run `bun scripts/wire-check-baseline.ts --write-baseline` if unproven checks only went away.",
+    });
   }
 
   if (generatorInputs) {

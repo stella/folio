@@ -1,3 +1,4 @@
+import { BORDER_STYLES } from "../../model/borderStyle.gen";
 import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 /**
  * Bounded validation of the model records operations embed on the wire.
@@ -19,6 +20,8 @@ import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 import {
   type AbstractNumbering,
   type BlockContent,
+  type BorderSpec,
+  type BorderStyleValue,
   type ColorValue,
   type Comment,
   type DocumentSettings,
@@ -26,8 +29,10 @@ import {
   type DrawingContent,
   type DrawingRawXmlMode,
   type EffectExtentSlots,
+  type EmphasisMark,
   type Endnote,
   type Footnote,
+  type ForeignNamespace,
   type GridColumn,
   type HeaderFooter,
   type Image,
@@ -40,10 +45,17 @@ import {
   type ImageTransform,
   type ImageWrap,
   type ImageWrapPolygon,
+  isAdmissiblePreservedAttribute,
+  type LevelLegacy,
+  type LevelOverride,
+  type LevelSuffix,
   type LiftedGroupTextBox,
+  type LineSpacingRule,
+  type ListLevel,
   type NonVisualDrawingNames,
   type NumberingDefinitions,
   type NumberingInstance,
+  type OutlineLevel,
   type Paragraph,
   type ParagraphContent,
   type ParagraphFormatting,
@@ -51,7 +63,11 @@ import {
   type ParagraphMarkDeletion,
   type ParagraphMarkPropertyChange,
   type ParagraphMarkRecord,
+  type ParagraphNumberingOverride,
   type ParagraphPropertyChange,
+  type PreservedAttribute,
+  type PreservedChild,
+  type PreservedMarkup,
   PRESET_LINE_DASH_VALS,
   type PresetLineDashValue,
   type PreviewDescriptor,
@@ -61,9 +77,12 @@ import {
   type RelationshipId,
   type RunContent,
   type SectionProperties,
+  type ShadingProperties,
   type ShapeOutline,
+  type SpacingExplicit,
   type StyleDefinitions,
   type Table,
+  type TabLeader,
   type TableCell,
   type TableCellFormatting,
   type TableCellPropertyChange,
@@ -79,19 +98,36 @@ import {
   type TableRowPropertyChange,
   type TableRowStructuralChange,
   type TableStructuralChangeInfo,
+  type TabStop,
+  type TextEffect,
   type TextFormatting,
   THEME_COLORS,
   type ThemeColorValue,
   type TrackedChangeInfo,
+  type UnderlineStyle,
   type WrapDistances,
   type WrapDistanceSlots,
   type WrapPolygonPoint,
 } from "../../model/document";
 import { GRID_COLUMN_KINDS } from "../../model/formatting";
-import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
+import {
+  NUMBER_FORMATS,
+  PARAGRAPH_ALIGNMENTS,
+  TAB_STOP_ALIGNMENTS,
+} from "../../model/ooxmlEnumerations.gen";
+import {
+  type HeadingOutlineLevel,
+  headingOutlineLevel,
+} from "../../model/outlineLevel";
+import { isNumberingReference } from "../../model/paragraphNumbering";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isTableGeometryChange } from "../../model/tableGeometryChange";
+import {
+  isSafePreservedChildXml,
+  isWithinPreservedMarkupBudget,
+} from "../../schema/sequenceChildren";
+import { isValidOoxmlNumericId } from "../../serialize/numericIds";
 import { isKeptCut } from "../keptCut";
 import type {
   PackageResourceCopiedPart,
@@ -150,6 +186,8 @@ export const natural: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 export const integer: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
+const numericId: Check<number> = (value): value is number =>
+  typeof value === "number" && isValidOoxmlNumericId(value);
 export const blockId: Validator = (value) =>
   typeof value === "string" && /^[0-9A-F]{8}$/u.test(value);
 export const absent: Check<undefined> = (value): value is undefined =>
@@ -199,9 +237,20 @@ export function object(fields: Fields): Validator {
     Object.keys(value).every((key) => Object.hasOwn(fields, key)) &&
     Object.entries(fields).every(([key, check]) => check(value[key]));
 }
+/**
+ * The property set a table of checks proves: every field may be left out,
+ * and a stated field may hold `undefined`, as a property set's own field does.
+ */
+type ProvenProperties<Checks> = {
+  [Key in keyof Checks]?: Proven<Checks[Key]>;
+};
 /** Every field optional; a patch also admits null, which removes the key. */
-export const properties = (fields: Fields, patch = false): Validator =>
-  object(
+export function properties<
+  const Checks extends Readonly<Record<string, AnyCheck>>,
+>(fields: Checks): Check<ProvenProperties<Checks>>;
+export function properties(fields: Fields, patch?: boolean): Validator;
+export function properties(fields: Fields, patch = false): Validator {
+  return object(
     Object.fromEntries(
       Object.entries(fields).map(([key, check]) => [
         key,
@@ -209,6 +258,7 @@ export const properties = (fields: Fields, patch = false): Validator =>
       ]),
     ),
   );
+}
 
 /** Every field of every member of a model union, without the writable mark. */
 type AllFields<Value> = Value extends unknown ? RecordField<Value> : never;
@@ -223,7 +273,7 @@ type RequiredField<Value> = {
  * stated field's check refuses `undefined`, and no field takes a check that
  * proves less than its type, so every nested record is checked to its leaves.
  */
-type ModelFields<Value> = {
+export type ModelFields<Value> = {
   readonly [Key in RecordField<Value>]-?: Key extends RequiredField<Value>
     ? Check<Value[Key]>
     : Check<Value[Key] | undefined>;
@@ -262,104 +312,427 @@ function block(value: unknown): boolean {
 const inlines = array(inline);
 const blocks = array(block);
 
-/** Scalar run properties with their model types; the rest stay bounded JSON. */
+const unrecognisedToken = object({
+  kind: literal("unrecognised"),
+  raw: string,
+});
+
+const colorValue = object({
+  rgb: optional(string),
+  themeColor: optional(
+    oneOf(
+      literal(...THEME_COLORS),
+      unrecognisedToken,
+    ) satisfies Check<ThemeColorValue>,
+  ),
+  themeTint: optional(string),
+  themeShade: optional(string),
+  auto: optional(boolean),
+} satisfies ModelFields<ColorValue>);
+
+const preservedAttributeShape = object({
+  namespace: optional(string),
+  name: string,
+  value: string,
+  foreignNamespace: optional(
+    object({
+      preferredPrefix: string,
+      compatibility: literal("ignorable", "required"),
+    } satisfies ModelFields<ForeignNamespace>),
+  ),
+} satisfies ModelFields<PreservedAttribute>);
+
+const preservedAttribute: Check<PreservedAttribute> = (
+  value,
+): value is PreservedAttribute =>
+  preservedAttributeShape(value) && isAdmissiblePreservedAttribute(value);
+const preservedAttributes = array(preservedAttribute);
+
+const sequencePosition: Check<number> = (value): value is number =>
+  integer(value) && value >= -1;
+
+const preservedMarkupShape = object({
+  children: optional(
+    array(
+      object({
+        index: sequencePosition,
+        xml: string,
+      } satisfies ModelFields<PreservedChild>),
+    ),
+  ),
+} satisfies ModelFields<PreservedMarkup>);
+/** Captured markup the save can write: the predicates the writer asserts. */
+const preservedMarkup: Check<PreservedMarkup> = (
+  value,
+): value is PreservedMarkup => {
+  if (!preservedMarkupShape(value)) return false;
+  const children = value.children ?? [];
+  return (
+    isWithinPreservedMarkupBudget(children) &&
+    children.every(({ xml }) => isSafePreservedChildXml(xml))
+  );
+};
+
+const shading = object({
+  color: optional(colorValue),
+  fill: optional(colorValue),
+  pattern: optional(
+    literal(
+      "clear",
+      "solid",
+      "horzStripe",
+      "vertStripe",
+      "reverseDiagStripe",
+      "diagStripe",
+      "horzCross",
+      "diagCross",
+      "thinHorzStripe",
+      "thinVertStripe",
+      "thinReverseDiagStripe",
+      "thinDiagStripe",
+      "thinHorzCross",
+      "thinDiagCross",
+      "pct5",
+      "pct10",
+      "pct12",
+      "pct15",
+      "pct20",
+      "pct25",
+      "pct30",
+      "pct35",
+      "pct37",
+      "pct40",
+      "pct45",
+      "pct50",
+      "pct55",
+      "pct60",
+      "pct62",
+      "pct65",
+      "pct70",
+      "pct75",
+      "pct80",
+      "pct85",
+      "pct87",
+      "pct90",
+      "pct95",
+      "nil",
+    ),
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<ShadingProperties>);
+
+const underline = object({
+  style: literal(
+    "none",
+    "single",
+    "words",
+    "double",
+    "thick",
+    "dotted",
+    "dottedHeavy",
+    "dash",
+    "dashedHeavy",
+    "dashLong",
+    "dashLongHeavy",
+    "dotDash",
+    "dashDotHeavy",
+    "dotDotDash",
+    "dashDotDotHeavy",
+    "wave",
+    "wavyHeavy",
+    "wavyDouble",
+  ) satisfies Check<UnderlineStyle>,
+  color: optional(colorValue),
+} satisfies ModelFields<NonNullable<TextFormatting["underline"]>>);
+
+const fontFamily = object({
+  ascii: optional(string),
+  hAnsi: optional(string),
+  eastAsia: optional(string),
+  cs: optional(string),
+  hint: optional(literal("default", "eastAsia", "cs")),
+  asciiTheme: optional(
+    literal(
+      "majorAscii",
+      "majorHAnsi",
+      "majorEastAsia",
+      "majorBidi",
+      "minorAscii",
+      "minorHAnsi",
+      "minorEastAsia",
+      "minorBidi",
+    ),
+  ),
+  hAnsiTheme: optional(string),
+  eastAsiaTheme: optional(string),
+  csTheme: optional(string),
+} satisfies ModelFields<NonNullable<TextFormatting["fontFamily"]>>);
+
+/** Run properties, each field checked to its leaves. */
 export const runPropertyFields = {
-  bold: boolean,
-  boldCs: boolean,
-  italic: boolean,
-  italicCs: boolean,
-  underline: boundedJson,
-  strike: boolean,
-  doubleStrike: boolean,
-  vertAlign: literal("baseline", "superscript", "subscript"),
-  smallCaps: boolean,
-  allCaps: boolean,
-  hidden: boolean,
-  noProof: boolean,
-  color: boundedJson,
-  highlight: boundedJson,
-  shading: boundedJson,
-  fontSize: number,
-  fontSizeCs: number,
-  fontFamily: boundedJson,
-  language: object({
-    val: optional(string),
-    eastAsia: optional(string),
-    bidi: optional(string),
-  }),
-  spacing: number,
+  bold: optional(boolean),
+  boldCs: optional(boolean),
+  italic: optional(boolean),
+  italicCs: optional(boolean),
+  underline: optional(underline),
+  strike: optional(boolean),
+  doubleStrike: optional(boolean),
+  vertAlign: optional(literal("baseline", "superscript", "subscript")),
+  smallCaps: optional(boolean),
+  allCaps: optional(boolean),
+  hidden: optional(boolean),
+  noProof: optional(boolean),
+  color: optional(colorValue),
+  highlight: optional(
+    literal(
+      "black",
+      "blue",
+      "cyan",
+      "darkBlue",
+      "darkCyan",
+      "darkGray",
+      "darkGreen",
+      "darkMagenta",
+      "darkRed",
+      "darkYellow",
+      "green",
+      "lightGray",
+      "magenta",
+      "none",
+      "red",
+      "white",
+      "yellow",
+    ),
+  ),
+  shading: optional(shading),
+  fontSize: optional(number),
+  fontSizeCs: optional(number),
+  fontFamily: optional(fontFamily),
+  language: optional(
+    object({
+      val: optional(string),
+      eastAsia: optional(string),
+      bidi: optional(string),
+    } satisfies ModelFields<NonNullable<TextFormatting["language"]>>),
+  ),
+  spacing: optional(number),
+  position: optional(number),
+  scale: optional(number),
+  kerning: optional(number),
+  effect: optional(
+    literal(
+      "none",
+      "blinkBackground",
+      "lights",
+      "antsBlack",
+      "antsRed",
+      "shimmer",
+      "sparkle",
+    ) satisfies Check<TextEffect>,
+  ),
+  emphasisMark: optional(
+    literal(
+      "none",
+      "dot",
+      "comma",
+      "circle",
+      "underDot",
+    ) satisfies Check<EmphasisMark>,
+  ),
+  emboss: optional(boolean),
+  imprint: optional(boolean),
+  outline: optional(boolean),
+  shadow: optional(boolean),
+  rtl: optional(boolean),
+  cs: optional(boolean),
+  styleId: optional(string),
+  preserved: optional(preservedMarkup),
+} satisfies ModelFields<TextFormatting>;
+
+export const runProperties = properties(
+  runPropertyFields,
+) satisfies Check<TextFormatting>;
+
+const borderSpec = object({
+  style: oneOf(
+    literal(...BORDER_STYLES),
+    unrecognisedToken,
+  ) satisfies Check<BorderStyleValue>,
+  color: optional(colorValue),
+  size: optional(number),
+  space: optional(number),
+  shadow: optional(boolean),
+  frame: optional(boolean),
+  artRelationshipId: optional(string),
+  topLeftArtRelationshipId: optional(string),
+  topRightArtRelationshipId: optional(string),
+  bottomLeftArtRelationshipId: optional(string),
+  bottomRightArtRelationshipId: optional(string),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<BorderSpec>);
+
+const paragraphBorders = object({
+  top: optional(borderSpec),
+  bottom: optional(borderSpec),
+  left: optional(borderSpec),
+  right: optional(borderSpec),
+  between: optional(borderSpec),
+  bar: optional(borderSpec),
+} satisfies ModelFields<NonNullable<ParagraphFormatting["borders"]>>);
+
+const tabStop = object({
   position: number,
-  scale: number,
-  kerning: number,
-  effect: boundedJson,
-  emphasisMark: boundedJson,
-  emboss: boolean,
-  imprint: boolean,
-  outline: boolean,
-  shadow: boolean,
-  rtl: boolean,
-  cs: boolean,
-  styleId: string,
-  preserved: boundedJson,
-} satisfies RecordFields<TextFormatting>;
+  alignment: literal(...TAB_STOP_ALIGNMENTS),
+  leader: optional(
+    literal(
+      "none",
+      "dot",
+      "hyphen",
+      "underscore",
+      "heavy",
+      "middleDot",
+    ) satisfies Check<TabLeader>,
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<TabStop>);
 
-/** Scalar paragraph properties with their model types; the rest stay bounded JSON. */
+const isReferenceId = (value: unknown): value is number =>
+  numericId(value) && isNumberingReference(value);
+
+type OverrideFields<Arm> = {
+  [Field in Exclude<keyof Arm & string, "kind">]-?: (
+    value: unknown,
+  ) => value is Arm[Field];
+};
+type OverrideChecks = {
+  [Arm in ParagraphNumberingOverride as Arm["kind"]]: OverrideFields<Arm>;
+};
+
+const overrideChecks: OverrideChecks = {
+  none: {},
+  levelOnly: { ilvl: natural },
+  reference: {
+    numId: isReferenceId,
+    ilvl: (value: unknown): value is number | undefined =>
+      value === undefined || natural(value),
+  },
+};
+
+const numberingOverride: Check<ParagraphNumberingOverride> = (
+  value,
+): value is ParagraphNumberingOverride => {
+  if (!isRecord(value)) return false;
+  for (const [kind, fields] of Object.entries(overrideChecks)) {
+    if (value["kind"] !== kind) continue;
+    return (
+      Object.keys(value).every(
+        (key) => key === "kind" || Object.hasOwn(fields, key),
+      ) && Object.entries(fields).every(([key, check]) => check(value[key]))
+    );
+  }
+  return false;
+};
+
+const headingLevel: Check<HeadingOutlineLevel> = (
+  value,
+): value is HeadingOutlineLevel =>
+  number(value) && headingOutlineLevel(value) !== undefined;
+
+const outlineLevel = oneOf(
+  object({ kind: literal("bodyText") }),
+  object({
+    kind: literal("heading"),
+    level: headingLevel,
+  }),
+) satisfies Check<OutlineLevel>;
+
+const framePlacement = literal("text", "margin", "page");
+const paragraphFrame = object({
+  dropCap: optional(literal("none", "drop", "margin")),
+  lines: optional(number),
+  width: optional(number),
+  height: optional(number),
+  hSpace: optional(number),
+  vSpace: optional(number),
+  hAnchor: optional(framePlacement),
+  vAnchor: optional(framePlacement),
+  x: optional(number),
+  y: optional(number),
+  xAlign: optional(literal("left", "center", "right", "inside", "outside")),
+  yAlign: optional(
+    literal("top", "center", "bottom", "inside", "outside", "inline"),
+  ),
+  wrap: optional(
+    literal("around", "auto", "none", "notBeside", "through", "tight"),
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<NonNullable<ParagraphFormatting["frame"]>>);
+
+/** Paragraph properties, each field checked to its leaves. */
 export const paragraphPropertyFields = {
-  alignment: literal(...PARAGRAPH_ALIGNMENTS),
-  bidi: boolean,
-  kinsoku: boolean,
-  autoSpaceDE: boolean,
-  autoSpaceDN: boolean,
-  overflowPunctuation: boolean,
-  spaceBefore: number,
-  spaceAfter: number,
-  lineSpacing: number,
-  lineSpacingRule: literal("auto", "exact", "atLeast"),
-  snapToGrid: boolean,
-  beforeAutospacing: boolean,
-  afterAutospacing: boolean,
-  spacingExplicit: boundedJson,
-  spacingPreservedAttributes: boundedJson,
-  indentLeft: number,
-  indentRight: number,
-  indentFirstLine: number,
-  hangingIndent: boolean,
-  indentPreservedAttributes: boundedJson,
-  borders: boundedJson,
-  shading: boundedJson,
-  tabs: boundedJson,
-  keepNext: boolean,
-  keepLines: boolean,
-  widowControl: boolean,
-  pageBreakBefore: boolean,
-  contextualSpacing: boolean,
-  numPr: boundedJson,
-  numPrFromStyle: boundedJson,
-  numberingStyleIndentOverrides: object({
-    left: boolean,
-    firstLine: boolean,
-  } satisfies RecordFields<
-    NonNullable<ParagraphFormatting["numberingStyleIndentOverrides"]>
-  >),
-  numberingChangeXml: string,
-  numberingInsertionXml: string,
-  outlineLevel: boundedJson,
-  styleId: string,
-  frame: boundedJson,
-  suppressLineNumbers: boolean,
-  suppressAutoHyphens: boolean,
-  runProperties: (value) => runProperties(value),
-  runInWithNext: boolean,
-  preserved: boundedJson,
-} satisfies RecordFields<ParagraphFormatting>;
+  alignment: optional(literal(...PARAGRAPH_ALIGNMENTS)),
+  bidi: optional(boolean),
+  kinsoku: optional(boolean),
+  autoSpaceDE: optional(boolean),
+  autoSpaceDN: optional(boolean),
+  overflowPunctuation: optional(boolean),
+  spaceBefore: optional(number),
+  spaceAfter: optional(number),
+  lineSpacing: optional(number),
+  lineSpacingRule: optional(
+    literal("auto", "exact", "atLeast") satisfies Check<LineSpacingRule>,
+  ),
+  snapToGrid: optional(boolean),
+  beforeAutospacing: optional(boolean),
+  afterAutospacing: optional(boolean),
+  spacingExplicit: optional(
+    object({
+      before: optional(boolean),
+      after: optional(boolean),
+    } satisfies ModelFields<SpacingExplicit>),
+  ),
+  spacingPreservedAttributes: optional(preservedAttributes),
+  indentLeft: optional(number),
+  indentRight: optional(number),
+  indentFirstLine: optional(number),
+  hangingIndent: optional(boolean),
+  indentPreservedAttributes: optional(preservedAttributes),
+  borders: optional(paragraphBorders),
+  shading: optional(shading),
+  tabs: optional(array(tabStop)),
+  keepNext: optional(boolean),
+  keepLines: optional(boolean),
+  widowControl: optional(boolean),
+  pageBreakBefore: optional(boolean),
+  contextualSpacing: optional(boolean),
+  numPr: optional(numberingOverride),
+  numPrFromStyle: optional(numberingOverride),
+  numberingStyleIndentOverrides: optional(
+    object({
+      left: boolean,
+      firstLine: boolean,
+    } satisfies ModelFields<
+      NonNullable<ParagraphFormatting["numberingStyleIndentOverrides"]>
+    >),
+  ),
+  numberingChangeXml: optional(string),
+  numberingInsertionXml: optional(string),
+  outlineLevel: optional(outlineLevel),
+  styleId: optional(string),
+  frame: optional(paragraphFrame),
+  suppressLineNumbers: optional(boolean),
+  suppressAutoHyphens: optional(boolean),
+  runProperties: optional(runProperties),
+  runInWithNext: optional(boolean),
+  preserved: optional(preservedMarkup),
+} satisfies ModelFields<ParagraphFormatting>;
 
-export const runProperties: Validator = properties(runPropertyFields);
-export const paragraphProperties: Validator = properties(
+export const paragraphProperties = properties(
   paragraphPropertyFields,
-);
+) satisfies Check<ParagraphFormatting>;
 
 const trackedChangeInfoFields = {
-  id: natural,
+  id: isRevisionId,
   author: string,
   date: optional(string),
   initials: optional(string),
@@ -580,24 +953,6 @@ const imagePosition = object({
     posOffset: optional(number),
   } satisfies ModelFields<ImagePosition["vertical"]>),
 } satisfies ModelFields<ImagePosition>);
-
-const unrecognisedToken = object({
-  kind: literal("unrecognised"),
-  raw: string,
-});
-
-const colorValue = object({
-  rgb: optional(string),
-  themeColor: optional(
-    oneOf(
-      literal(...THEME_COLORS),
-      unrecognisedToken,
-    ) satisfies Check<ThemeColorValue>,
-  ),
-  themeTint: optional(string),
-  themeShade: optional(string),
-  auto: optional(boolean),
-} satisfies ModelFields<ColorValue>);
 
 const lineEnd = object({
   type: optional(
@@ -1314,34 +1669,76 @@ export const sectionViewState: Validator = literalOr(
   object({ type: literal("sections"), value: array(sectionViewEntry) }),
 );
 
-export const numberingInstance: Validator = object({
-  numId: integer,
-  abstractNumId: integer,
-  levelOverrides: boundedJson,
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-} satisfies RecordFields<NumberingInstance>);
+const listLevel = object({
+  ilvl: integer,
+  tplc: optional(string),
+  tentative: optional(boolean),
+  start: optional(integer),
+  numFmt: literal(...NUMBER_FORMATS),
+  numFmtFormat: optional(string),
+  lvlText: string,
+  lvlTextNull: optional(boolean),
+  lvlJc: optional(literal(...PARAGRAPH_ALIGNMENTS)),
+  suffix: optional(
+    literal("tab", "space", "nothing") satisfies Check<LevelSuffix>,
+  ),
+  pStyle: optional(string),
+  lvlPicBulletId: optional(numericId),
+  pPr: optional(paragraphProperties),
+  rPr: optional(runProperties),
+  lvlRestart: optional(integer),
+  isLgl: optional(boolean),
+  legacy: optional(
+    object({
+      legacy: optional(boolean),
+      legacySpace: optional(number),
+      legacyIndent: optional(number),
+    } satisfies ModelFields<LevelLegacy>),
+  ),
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<ListLevel>);
 
-export const abstractNumbering: Validator = object({
-  abstractNumId: integer,
+export const numberingInstance = object({
+  numId: numericId,
+  abstractNumId: numericId,
+  levelOverrides: optional(
+    array(
+      object({
+        ilvl: integer,
+        startOverride: optional(integer),
+        lvl: optional(listLevel),
+        preserved: optional(preservedMarkup),
+        preservedAttributes: optional(preservedAttributes),
+      } satisfies ModelFields<LevelOverride>),
+    ),
+  ),
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<NumberingInstance>);
+
+export const abstractNumbering = object({
+  abstractNumId: numericId,
   nsid: optional(string),
-  multiLevelType: boundedJson,
+  multiLevelType: optional(
+    literal("hybridMultilevel", "multilevel", "singleLevel"),
+  ),
   tmpl: optional(string),
   numStyleLink: optional(string),
   styleLink: optional(string),
-  levels: array(isRecord),
+  levels: array(listLevel),
   name: optional(string),
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-} satisfies RecordFields<AbstractNumbering>);
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<AbstractNumbering>);
 
-export const numberingDefinitions: Validator = object({
+export const numberingDefinitions = object({
   abstractNums: array(abstractNumbering),
   nums: array(numberingInstance),
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-  danglingNumIds: optional(array(integer)),
-} satisfies RecordFields<NumberingDefinitions>);
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+  danglingNumIds: optional(array(numericId)),
+} satisfies ModelFields<NumberingDefinitions>);
 
 export const styleDefinitions: Validator = object({
   docDefaults: boundedJson,

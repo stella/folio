@@ -511,6 +511,11 @@ jobs:
       - name: Bare reserved-value comparisons only shrink
         run: bun run check:reserved-values
 
+      # Wire checks typed as ModelFields prove each field's model type; this
+      # holds the fields and tables that prove nothing to a falling count.
+      - name: Unproven wire checks only shrink
+        run: bun run check:wire-checks
+
       # The corpus gate itself is nightly: it downloads a hundred megabytes and
       # takes the better part of an hour, so no pull request can ratchet the
       # recorded numbers. This asks the cheap question instead, over committed
