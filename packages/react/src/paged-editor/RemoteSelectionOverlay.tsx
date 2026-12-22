@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import {
   type LayoutPositions,
@@ -28,10 +28,15 @@ type RemoteSelectionOverlayProps = SharedOverlayProps & {
   remoteSelection: HiddenProseMirrorRemoteSelection;
 };
 
-type RemoteSelectionOverlaysProps = SharedOverlayProps & {
+export type RemoteSelectionLayoutArtifacts = {
   blocks: FlowBlock[];
-  layout: Layout;
+  layout: Layout | null;
   measures: Measure[];
+};
+
+type RemoteSelectionOverlaysProps = SharedOverlayProps & {
+  getLayoutArtifacts: () => RemoteSelectionLayoutArtifacts;
+  subscribeLayout: (listener: () => void) => () => void;
   remoteSelections: readonly HiddenProseMirrorRemoteSelection[];
 };
 
@@ -55,16 +60,21 @@ const getPageOverlayOffset = (pagesContainer: HTMLDivElement) => {
 
 /** Every peer's selection, read from the layout in one pass. */
 export const RemoteSelectionOverlays = ({
-  blocks,
-  layout,
-  measures,
+  getLayoutArtifacts,
+  subscribeLayout,
   getPagesContainer,
   remoteSelections,
 }: RemoteSelectionOverlaysProps) => {
-  const positions = useMemo(
-    () => readLayoutPositions(layout, blocks, measures),
-    [layout, blocks, measures],
+  const layout = useSyncExternalStore(
+    subscribeLayout,
+    () => getLayoutArtifacts().layout,
   );
+  const positions = useMemo(() => {
+    if (!layout) return null;
+    const { blocks, measures } = getLayoutArtifacts();
+    return readLayoutPositions(layout, blocks, measures);
+  }, [getLayoutArtifacts, layout]);
+  if (!positions) return null;
   return remoteSelections.map((remoteSelection) => (
     <RemoteSelectionOverlay
       key={remoteSelection.peer}
