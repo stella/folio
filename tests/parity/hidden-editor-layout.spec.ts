@@ -16,37 +16,11 @@ const MOST_LAID_OUT_BLOCKS = 1 + 2 * WINDOW_SLACK;
 const EDITOR = ".paged-editor__hidden-pm > .ProseMirror";
 const BLOCKS = `${EDITOR} > *`;
 
-declare global {
-  // eslint-disable-next-line typescript/consistent-type-definitions
-  interface Window {
-    /** Whether the browser lays out a hidden editor block. */
-    __folioBlockLaidOut?: (block: Element) => boolean;
-  }
-}
-
 forEachAdapter(
-  "the hidden editor lays out only the blocks near the selection",
+  "the hidden editor contains distant blocks and keeps native selection geometry",
   async (adapter, { page }) => {
-    // The browser reports each block it may skip as skipped or laid out,
-    // first when it decides and then on every change. A block it may not
-    // skip, or never reported skipped, is laid out, its text shaped.
-    await page.addInitScript(() => {
-      const skipped = new WeakMap<EventTarget, boolean>();
-      document.addEventListener(
-        "contentvisibilityautostatechange",
-        (event) => {
-          if (event.target !== null)
-            skipped.set(
-              event.target,
-              (event as ContentVisibilityAutoStateChangeEvent).skipped,
-            );
-        },
-        true,
-      );
-      window.__folioBlockLaidOut = (block) =>
-        getComputedStyle(block).contentVisibility !== "auto" ||
-        skipped.get(block) !== true;
-    });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
     const bytes = await buildScrollRootDocument({ fillerPages: FILLER_PAGES });
     await page.route("**/fixtures/scroll-root.docx", (route) =>
       route.fulfill({
@@ -60,13 +34,19 @@ forEachAdapter(
 
     const blocks = page.locator(BLOCKS);
     await expect.poll(() => blocks.count()).toBeGreaterThan(FILLER_PAGES);
-    const laidOut = () =>
+    const naturalBlocks = () =>
       blocks.evaluateAll(
         (elements) =>
-          elements.filter((element) => window.__folioBlockLaidOut?.(element))
-            .length,
+          elements.filter(
+            (element) => getComputedStyle(element).contain !== "strict",
+          ).length,
       );
-    await expect.poll(laidOut).toBeLessThanOrEqual(MOST_LAID_OUT_BLOCKS);
+    await expect.poll(naturalBlocks).toBeLessThanOrEqual(MOST_LAID_OUT_BLOCKS);
+    await expect(blocks.last()).toHaveCSS("content-visibility", "visible");
+    await expect(blocks.last()).toHaveCSS("height", "24px");
+    const text = () =>
+      page.evaluate(() => window.__folioParity?.getDocumentText() ?? "");
+    const before = await text();
 
     // The block that takes the selection, and its neighbours, are laid out
     // in the same update, so the browser edits and composes in laid-out text.
@@ -94,7 +74,7 @@ forEachAdapter(
                   ].map(
                     (block) =>
                       block !== null &&
-                      getComputedStyle(block).contentVisibility !== "auto",
+                      getComputedStyle(block).contain !== "strict",
                   ),
                 ),
               ),
@@ -112,6 +92,59 @@ forEachAdapter(
         }),
       )
       .toBeGreaterThan(0);
-    await expect.poll(laidOut).toBeLessThanOrEqual(MOST_LAID_OUT_BLOCKS);
+    await expect.poll(naturalBlocks).toBeLessThanOrEqual(MOST_LAID_OUT_BLOCKS);
+
+    const caret = () =>
+      page.locator(EDITOR).evaluate((root) => {
+        const selection = document.getSelection();
+        if (!selection?.focusNode) return null;
+        const index = Array.from(root.children).findIndex((child) =>
+          child.contains(selection.focusNode),
+        );
+        return {
+          index,
+          offset: selection.focusOffset,
+          collapsed: selection.isCollapsed,
+        };
+      });
+    await page.keyboard.press("Home");
+    await expect
+      .poll(caret)
+      .toEqual({ index: target, offset: 0, collapsed: true });
+    await page.keyboard.press("End");
+    await expect.poll(caret).toEqual({
+      index: target,
+      offset: (await blocks.nth(target).textContent())?.length,
+      collapsed: true,
+    });
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(caret).toMatchObject({ index: target + 1 });
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(caret).toMatchObject({ index: target });
+    for (let step = 1; step <= WINDOW_SLACK + 1; step++) {
+      await page.keyboard.press("Shift+ArrowDown");
+      await expect
+        .poll(caret)
+        .toMatchObject({ index: target + step, collapsed: false });
+    }
+    await expect(blocks.nth(target + WINDOW_SLACK + 2)).not.toHaveCSS(
+      "contain",
+      "strict",
+    );
+    expect(await text()).toBe(before);
+
+    // Jump outside the current window, click the painted text and type there.
+    await page.evaluate(() =>
+      window.__folioParity?.scrollToPage(3, "document"),
+    );
+    const far = page
+      .locator(".layout-page-content .layout-paragraph")
+      .getByText("Filler page 1", { exact: true })
+      .first();
+    await far.click();
+    await page.keyboard.type("Z");
+    await expect.poll(() => blocks.nth(2).textContent()).toContain("Z");
+    expect((await text()).replace("Z", "")).toBe(before);
+    expect(errors).toEqual([]);
   },
 );
