@@ -73,7 +73,10 @@ import {
   withCanonicalTableInsertion,
 } from "../../canonicalTableCommands";
 import type { TableAttrs, TableCellAttrs } from "../../schema/nodes";
-import { BUILTIN_TABLE_STYLES } from "../../styles/tableStylePresets";
+import {
+  BUILTIN_TABLE_STYLES,
+  TABLE_GRID_ID,
+} from "../../styles/tableStylePresets";
 import {
   isSuggestionModeActive,
   makeMarkAttrs,
@@ -1357,7 +1360,7 @@ export const TablePluginExtension: (
       const columnWidths = Array.from({ length: cols }, () => colWidthTwips);
       return types.table.create(
         {
-          styleId: "TableGrid",
+          styleId: TABLE_GRID_ID,
           columnWidths,
           width: contentWidthTwips,
           widthType: "dxa",

@@ -57,6 +57,7 @@ import {
   tabKeyAction,
 } from "../prosemirror/paragraphIndentStep";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
+import { TABLE_GRID_ID } from "../prosemirror/styles/tableStylePresets";
 import {
   CANONICAL_CONDITION,
   type CanonicalCondition,
@@ -837,9 +838,9 @@ export const prepareCanonicalCommands = (
         let edit = command.edit;
         if (
           edit.type === DOCUMENT_OP_TYPES.INSERT_TABLE &&
-          edit.table.formatting?.styleId === "TableGrid"
+          edit.table.formatting?.styleId === TABLE_GRID_ID
         ) {
-          const styleId = tableStyles.ensure({ styleId: "TableGrid" });
+          const styleId = tableStyles.ensure({ styleId: TABLE_GRID_ID });
           if (!styleId)
             return refuse(
               "TableGrid is unavailable.",

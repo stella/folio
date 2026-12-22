@@ -2,7 +2,10 @@ import { packageResourcesOpOf } from "@stll/docx-core/ops";
 
 import { ConditionalStyleTypeSchema, narrowEnum } from "../docx/parserEnums";
 import type { TableStyleCommand } from "../prosemirror/extensions/types";
-import { BUILTIN_TABLE_STYLES } from "../prosemirror/styles/tableStylePresets";
+import {
+  BUILTIN_TABLE_STYLES,
+  TABLE_GRID_ID,
+} from "../prosemirror/styles/tableStylePresets";
 import type { Document, Style, TableCellBorders } from "../types/document";
 import { createRgbColor, isValidHexColor } from "../utils/colorResolver";
 
@@ -19,7 +22,7 @@ const styleFromPreset = (
   };
   if (borders) {
     style.tblPr = { borders };
-    if (preset.styleId === "TableGrid") {
+    if (preset.styleId === TABLE_GRID_ID) {
       const automatic: TableCellBorders = {};
       for (const side of [
         "top",
@@ -83,10 +86,12 @@ const styleFromPreset = (
 /** Stage definitions beside their references so undo restores the package too. */
 export const tableStylePlan = (before: Document) => {
   const definitions = before.package.styles;
-  const added: Style[] = [];
+  const added = new Map<string, Style>();
   const ensure = (preset: TableStyleCommand): string | null | undefined => {
     const { styleId } = preset;
     const styles = definitions?.styles ?? [];
+    const pending = added.get(styleId);
+    if (pending) return pending.styleId;
     if (styles.some((s) => s.styleId === styleId && s.type === "table"))
       return styleId;
     if (
@@ -99,16 +104,16 @@ export const tableStylePlan = (before: Document) => {
         styles.find((s) => s.type === "table" && s.default)?.styleId ?? null
       );
     }
-    const ids = new Set([...styles, ...added].map((s) => s.styleId));
+    const ids = new Set([...styles, ...added.values()].map((s) => s.styleId));
     let id = styleId;
     for (let i = 1; ids.has(id); i++) id = styleId + i;
     const style = styleFromPreset(id, preset);
     if (!style) return undefined;
-    added.push(style);
+    added.set(styleId, style);
     return id;
   };
   const resources = () =>
-    added.length === 0
+    added.size === 0
       ? []
       : [
           packageResourcesOpOf({
@@ -119,7 +124,7 @@ export const tableStylePlan = (before: Document) => {
                 ...before.package,
                 styles: {
                   ...definitions,
-                  styles: [...(definitions?.styles ?? []), ...added],
+                  styles: [...(definitions?.styles ?? []), ...added.values()],
                 },
               },
             },
