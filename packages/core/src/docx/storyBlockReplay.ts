@@ -1044,8 +1044,7 @@ export const sameDocumentBody = (
 type BlockMatch = { originalIndex: number | undefined; unchanged: boolean };
 type BlockPlan = {
   matches: BlockMatch[];
-  generated: number[];
-  blocks: BlockContent[];
+  partial?: { generated: number[]; blocks: BlockContent[] };
 };
 
 const matchBlocks = (
@@ -1131,15 +1130,15 @@ export const planDocumentBlocks = ({
   const blocks: BlockContent[] = [];
   for (const [index, match] of matches.entries()) {
     const block = written.content[index];
-    if (!block) return null;
+    if (!block) return { matches };
     if (!match.unchanged || requiresGeneration(block)) {
       generated.push(index);
       blocks.push(block);
     }
   }
   return generated.length < current.content.length
-    ? { matches, generated, blocks }
-    : null;
+    ? { matches, partial: { generated, blocks } }
+    : { matches };
 };
 
 type StoryReplayOptions = {
@@ -1180,11 +1179,11 @@ const replayStoryBlocks = ({
   if (
     getLocalName(source.rootName) !== getLocalName(generated.root.name) ||
     generated.blocks.length !==
-      (plan?.generated.length ?? currentContent.length) ||
+      (plan?.partial?.generated.length ?? currentContent.length) ||
     generated.blocks.some(
       (block, index) =>
         !modelMatchesElement({
-          value: currentContent[plan?.generated[index] ?? index],
+          value: currentContent[plan?.partial?.generated[index] ?? index],
           element: block.element,
           mode: "generated",
         }),
@@ -1201,7 +1200,8 @@ const replayStoryBlocks = ({
     const original =
       originalIndex === undefined ? undefined : source.blocks[originalIndex];
     const replacement =
-      plan === undefined || plan.generated[generatedIndex] === index
+      plan?.partial === undefined ||
+      plan.partial.generated[generatedIndex] === index
         ? generated.blocks[generatedIndex++]
         : undefined;
     if (original && unchanged) {
@@ -1699,7 +1699,7 @@ export const buildDocumentBlockReplay = ({
   const generatedBlocks = storyOfElement(generatedBody, "sectPr");
   if (!generatedBlocks) return null;
   const generatedRoot =
-    plan === undefined
+    plan?.partial === undefined
       ? generated.root
       : { compactIgnorable: inheritedIgnorableOf(generated.root) };
   const placement = createKeptRootPlacement(source.rootName);

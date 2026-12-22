@@ -30,6 +30,36 @@ const parsedSource = async () => {
   return parseDocx((await zip.generate({ compression: "store" })).buffer);
 };
 
+test("an untouched tracked link that cannot be regenerated keeps its exact paragraph on save", async () => {
+  const kept = untouched.replace(
+    "<q:r>  <q:t>untouched</q:t> </q:r>",
+    '<q:ins q:id="11" q:author="A"><q:hyperlink q:anchor="outer"><q:bdo q:val="rtl"><q:hyperlink q:anchor="inner"><q:r><q:t>untouched</q:t></q:r></q:hyperlink></q:bdo></q:hyperlink></q:ins>',
+  );
+  const zip = await ZipArchive.read(
+    await createDocx(createSimpleDocument([{ text: "seed" }])),
+  );
+  zip.set("word/document.xml", source.replace(untouched, kept));
+  const document = await parseDocx(
+    (await zip.generate({ compression: "store" })).buffer,
+  );
+  const paragraph = document.package.document.content.at(1);
+  if (paragraph?.type !== "paragraph") throw new Error("Missing paragraph");
+  paragraph.content = [
+    { type: "run", content: [{ type: "text", text: "after" }] },
+  ];
+  expect(() => serializeDocument(document)).toThrow(
+    "A tracked capture containing a hyperlink requires typed content for lifting.",
+  );
+  const saved = await repackDocx(document, { bodyAuthority: "canonical" });
+  const xml = await (
+    await ZipArchive.read(saved)
+  )
+    .entry("word/document.xml")
+    ?.text();
+  expect(xml).toContain(kept);
+  expect(xml).toContain("after");
+});
+
 test("trusted body replay preserves authored shell, metadata, gaps and untouched blocks after cloning", async () => {
   const document = cloneDocumentWithParagraphPropertySources(
     await parsedSource(),

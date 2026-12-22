@@ -11,6 +11,8 @@ import type {
   ShapeContent,
 } from "../types/document";
 import { parseDocumentBody } from "./documentParser";
+import { captureDocumentSourceBaseline } from "./headerFooterVerbatim";
+import { serializeDocument } from "./serializer/documentSerializer";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 
 const NAMESPACES = [
@@ -139,6 +141,48 @@ const textOf = (shape: Shape): string =>
     .join("");
 
 describe("text boxes inside a DrawingML group", () => {
+  test("an absorbed group edit reserves the same id for a later drawing as complete generation", () => {
+    const document = documentWith(anchoredGroup(TWO_TEXT_BOXES));
+    const [first, second] = liftedShapes(firstParagraph(document));
+    if (!first?.textBody || !second) throw new Error("Missing group children");
+    first.id = "21";
+    second.id = "22";
+    first.shapeType = "rect";
+    const picture = (): Paragraph => ({
+      type: "paragraph",
+      content: [
+        {
+          type: "run",
+          content: [
+            {
+              type: "drawing",
+              image: {
+                type: "image",
+                size: { width: 100, height: 100 },
+                wrap: { type: "inline" },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    first.textBody.content = [picture()];
+    const blocks = document.package.document.content;
+    blocks.push(
+      { type: "paragraph", content: [] },
+      { type: "paragraph", content: [] },
+    );
+    const xml = serializeDocument(document);
+    captureDocumentSourceBaseline(document, { xml, stylesXml: undefined });
+    blocks[2] = picture();
+    const complete = serializeDocument(document);
+    expect(complete).toContain('<wp:docPr id="100001"');
+    const saved = serializeDocument(document, undefined, {
+      bodyAuthority: "canonical",
+    });
+    expect(saved).toContain('<wp:docPr id="100001"');
+  });
+
   test("maps each child frame through the group's child coordinate space", () => {
     const paragraph = firstParagraph(
       documentWith(anchoredGroup(TWO_TEXT_BOXES)),

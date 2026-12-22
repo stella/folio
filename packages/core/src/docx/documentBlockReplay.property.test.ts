@@ -690,6 +690,9 @@ describe("document block replay reads", () => {
     const document = await openPart(sourcePart);
     edit(document, 5, "edited");
     const expected = compareSave(document).oracleSaved;
+    const baseline = getDocumentSourceBaseline(document);
+    if (baseline.type !== "captured") throw new Error("Missing baseline");
+    const matches = spyOn(baseline.body.content, "entries");
     const replay = spyOn(
       blockReplay,
       "buildDocumentBlockReplay",
@@ -700,10 +703,28 @@ describe("document block replay reads", () => {
         serializeDocument(document, undefined, { bodyAuthority: "canonical" }),
       ).toBe(expected);
       expect(replay).toHaveBeenCalledTimes(2);
+      expect(matches).toHaveBeenCalledTimes(1);
       expect(writer).toHaveBeenCalledTimes(PARAGRAPHS + 1);
     } finally {
       writer.mockRestore();
       replay.mockRestore();
+      matches.mockRestore();
+    }
+  });
+
+  test("complete generation matches an entirely edited story only once", async () => {
+    const document = await openPart(sourcePart);
+    for (let i = 0; i < PARAGRAPHS; i++) edit(document, i, "changed");
+    const baseline = getDocumentSourceBaseline(document);
+    if (baseline.type !== "captured") throw new Error("Missing baseline");
+    const matches = spyOn(baseline.body.content, "entries");
+    try {
+      expect(
+        serializeDocument(document, undefined, { bodyAuthority: "canonical" }),
+      ).toContain("changed");
+      expect(matches).toHaveBeenCalledTimes(1);
+    } finally {
+      matches.mockRestore();
     }
   });
 

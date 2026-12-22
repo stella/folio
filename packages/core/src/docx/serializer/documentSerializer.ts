@@ -313,31 +313,31 @@ export function serializeDocumentPart(
       })
     );
   };
-  if (
+  const plan =
     baseline.type === "captured" &&
     sourceMatches &&
     baseline.body.content.length > 0
-  ) {
-    const plan = planDocumentBlocks({
+      ? planDocumentBlocks({
+          sourceXml: baseline.xml,
+          baseline: baseline.body,
+          current: doc.package.document,
+          written: current,
+          requiresGeneration: allocatesDrawingId,
+        })
+      : null;
+  if (baseline.type === "captured" && plan?.partial) {
+    // As on an untouched save, copied source need not be representable by the writer.
+    const serializedXml = write(plan.partial.blocks);
+    const replay = buildDocumentBlockReplay({
       sourceXml: baseline.xml,
       baseline: baseline.body,
       current: doc.package.document,
-      written: current,
-      requiresGeneration: allocatesDrawingId,
+      serializedXml,
+      validation: source?.fragmentValidation,
+      plan,
     });
-    if (plan) {
-      const serializedXml = write(plan.blocks);
-      const replay = buildDocumentBlockReplay({
-        sourceXml: baseline.xml,
-        baseline: baseline.body,
-        current: doc.package.document,
-        serializedXml,
-        validation: source?.fragmentValidation,
-        plan,
-      });
-      if (replay !== null) return replay;
-      resetAutoIdCounter();
-    }
+    if (replay !== null) return replay;
+    resetAutoIdCounter();
   }
   const serializedXml = write(current.content);
   const generated = { xml: serializedXml, replay: undefined };
@@ -370,6 +370,7 @@ export function serializeDocumentPart(
         return { xml: structuralPatch.xml, replay: undefined, structuralPatch };
     }
     const replay = buildDocumentBlockReplay({
+      plan: plan ? { matches: plan.matches } : undefined,
       sourceXml: baseline.xml,
       baseline: baseline.body,
       current: doc.package.document,

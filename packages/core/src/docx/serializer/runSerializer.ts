@@ -130,6 +130,11 @@ export const allocatesDrawingId = (block: BlockContent): boolean => {
     visitParagraphRuns(record, (run) => {
       for (const item of run.content) {
         if (item.type !== "drawing" && item.type !== "shape") continue;
+        // Group write-back can regenerate a child's text before drawing replay.
+        if (item.type === "shape" && item.shape.groupChild !== undefined) {
+          allocates = true;
+          return;
+        }
         if (replayDrawing(item) !== undefined) continue;
         if (
           !hasDrawingId(
