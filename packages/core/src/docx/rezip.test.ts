@@ -1378,5 +1378,18 @@ describe("the parts a save writes", () => {
     await expect(
       saveWith(source, "<root><y:added/><x:child/></root>"),
     ).rejects.toThrow(/unbound namespace prefix y/u);
+    // The carried issue comes first, and the new one is still refused.
+    await expect(
+      saveWith(source, "<root><x:child/><y:added/></root>"),
+    ).rejects.toThrow(/unbound namespace prefix y/u);
+  });
+
+  test("read a compatibility list as XML decodes it", async () => {
+    await expect(
+      saveWith(
+        undefined,
+        `<root xmlns:mc="${MC}" xmlns:x="urn:x" xmlns:y="urn:y" mc:Ignorable="x&#x20;y&#9;x"/>`,
+      ),
+    ).resolves.toBeInstanceOf(ArrayBuffer);
   });
 });

@@ -1,6 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { readXml, wellFormedXmlIssue } from "./streamingXmlParser";
+import {
+  readXml,
+  wellFormedXmlIssue,
+  wellFormedXmlIssues,
+} from "./streamingXmlParser";
 import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
 
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -60,6 +64,37 @@ describe("wellFormedXmlIssue", () => {
     expect(
       wellFormedXmlIssue(`<root xmlns:mc="${MC}" mc:Ignorable="q"/>`),
     ).toBeNull();
+  });
+
+  test("reads a markup-compatibility list as XML decodes it, split on XML whitespace", () => {
+    const options = { namespaces: "require-bound-prefixes" } as const;
+    const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    const root = (list: string) =>
+      `<root xmlns:mc="${MC}" xmlns:p="urn:p" xmlns:q="urn:q" mc:Ignorable="${list}"/>`;
+    for (const list of ["p&#x20;q", "p&#9;q", "p&#xA;q", "p&#13;&#10;q"])
+      expect(wellFormedXmlIssue(root(list), options)).toBeNull();
+    expect(wellFormedXmlIssue(root("p&#x20;z"), options)).toBe(
+      "an unbound namespace prefix z",
+    );
+    // A no-break space is no XML whitespace: the list names one prefix.
+    expect(wellFormedXmlIssue(root("p\u00a0q"), options)).toBe(
+      "an unbound namespace prefix p\u00a0q",
+    );
+  });
+
+  test("lists every namespace issue, the first one included", () => {
+    const options = { namespaces: "require-bound-prefixes" } as const;
+    expect(
+      wellFormedXmlIssues("<root><x:a/><y:b/><x:c/></root>", options),
+    ).toEqual([
+      "an unbound namespace prefix x",
+      "an unbound namespace prefix y",
+    ]);
+    expect(wellFormedXmlIssues("<root><x:a/></root><more/>", options)).toEqual([
+      "an unbound namespace prefix x",
+      "more than one root element",
+    ]);
+    expect(wellFormedXmlIssues("<root/>", options)).toEqual([]);
   });
 
   test("admits only XML whitespace beside the root", () => {

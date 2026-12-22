@@ -21,7 +21,7 @@
  * `references: "raw"` keeps each reference as written instead of decoding it,
  * for readers that compare or re-emit source spellings.
  */
-import { TaggedError, type TaggedErrorClass } from "better-result";
+import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { isOoxmlNumericIdAttributeName } from "../serialize/numericIdNames";
 import {
@@ -218,7 +218,11 @@ type StreamingXmlOptions = {
       /** Only the verdict: no tree or visitors. */
       mode: "verdict";
       visitOpenTag?: undefined;
-      namespaces?: "require-bound-prefixes";
+      /**
+       * Checks the in-scope bindings of names and compatibility lists, and
+       * hears each prefix used unbound; the read goes on past it.
+       */
+      unboundPrefix?: (prefix: string) => void;
     }
 );
 
@@ -285,18 +289,34 @@ const PREFIX_LIST_ATTRIBUTES: ReadonlySet<string> = new Set([
   "MustUnderstand",
 ]);
 
-const firstUnboundPrefix = (
-  { name, namespaceUri, attributes }: XmlElement,
-  scope: XmlNamespaceScope,
-): string | undefined => {
+/** The XML `S` production, which separates the entries of a list value. */
+const XML_WHITESPACE = /[\t\n\r ]+/u;
+
+type UnboundPrefixesOptions = {
+  element: XmlElement;
+  scope: XmlNamespaceScope;
+  /** An attribute value as XML reads it: references decoded. */
+  readValue: (value: string) => string;
+};
+
+/** Each prefix the element's names, or a compatibility list on it, use unbound. */
+const unboundPrefixes = ({
+  element: { name, namespaceUri, attributes },
+  scope,
+  readValue,
+}: UnboundPrefixesOptions): string[] => {
+  const unbound: string[] = [];
   if (!namespaceUri && name !== undefined) {
     const colon = name.indexOf(":");
-    if (colon > 0) return name.slice(0, colon);
+    if (colon > 0) unbound.push(name.slice(0, colon));
   }
   for (const [attributeName, value] of Object.entries(attributes ?? {})) {
     if (attributeName.startsWith("xmlns:")) continue;
     const prefix = unboundPrefixOf(attributeName, scope);
-    if (prefix !== undefined) return prefix;
+    if (prefix !== undefined) {
+      unbound.push(prefix);
+      continue;
+    }
     const colon = attributeName.indexOf(":");
     if (
       colon <= 0 ||
@@ -306,15 +326,11 @@ const firstUnboundPrefix = (
     )
       continue;
     // A consumer resolves each listed prefix where the attribute stands.
-    const listed = value
-      .split(/\s+/u)
-      .find(
-        (entry) =>
-          entry !== "" && resolveNamespaceUri(scope, entry) === undefined,
-      );
-    if (listed !== undefined) return listed;
+    for (const entry of readValue(value).split(XML_WHITESPACE))
+      if (entry !== "" && resolveNamespaceUri(scope, entry) === undefined)
+        unbound.push(entry);
   }
-  return undefined;
+  return unbound;
 };
 
 const parseStreamingXmlInternal = (
@@ -342,9 +358,19 @@ const parseStreamingXmlInternal = (
           references: options.references ?? "decode",
         });
   const wellFormed = rules.conformance === "well-formed";
-  const requireBoundPrefixes =
-    options.mode === "verdict" &&
-    options.namespaces === "require-bound-prefixes";
+  const unboundPrefix =
+    options.mode === "verdict" ? options.unboundPrefix : undefined;
+  const requireBoundPrefixes = unboundPrefix !== undefined;
+  // A list value read with its references kept raw is decoded the way this
+  // read's conformance decodes it, which already accepted the value.
+  const decodeValue = valueReaderFor({
+    conformance: rules.conformance,
+    references: "decode",
+  });
+  const readListValue = (value: string): string =>
+    (options.references ?? "decode") === "decode"
+      ? value
+      : (decodeValue(value) ?? panic("An accepted attribute value decodes."));
   const retainInstructions = options.instructions === "retain";
   if (wellFormed && hasIllegalXmlCharacters(xml)) {
     return reject("a character XML does not allow");
@@ -529,10 +555,12 @@ const parseStreamingXmlInternal = (
     } else {
       const elementScope = attachXmlNamespaceContext(parsedTag.element, scope);
       if (requireBoundPrefixes) {
-        const prefix = firstUnboundPrefix(parsedTag.element, elementScope);
-        if (prefix !== undefined) {
-          return reject(`an unbound namespace prefix ${prefix}`);
-        }
+        for (const prefix of unboundPrefixes({
+          element: parsedTag.element,
+          scope: elementScope,
+          readValue: readListValue,
+        }))
+          unboundPrefix(prefix);
       }
     }
     let trackRange =
@@ -674,11 +702,14 @@ export const malformedXmlReferenceError = (
   });
 };
 
+type WellFormedXmlOptions = { namespaces: "require-bound-prefixes" };
+
 /**
- * The reason `xml` is not well-formed XML, or `null` when it is.
- * `require-bound-prefixes` also checks the in-scope bindings of element and
- * attribute names, and of each prefix an `mc:Ignorable` or `mc:MustUnderstand`
- * lists.
+ * Every reason `xml` is not well-formed XML, in document order, empty when it
+ * is. `require-bound-prefixes` also checks the in-scope bindings of element
+ * and attribute names, and of each prefix an `mc:Ignorable` or
+ * `mc:MustUnderstand` lists, as XML decodes the list; each unbound prefix is
+ * listed once and the read goes on past it, while any other issue ends it.
  *
  * Stricter than XML 1.0 in one respect: an element or attribute named like a
  * built-in object property (`__proto__`, `constructor`, `toString`, ...) is
@@ -686,19 +717,33 @@ export const malformedXmlReferenceError = (
  * plain objects by name and refuses it too; a part this accepts is one they
  * can read.
  */
-export const wellFormedXmlIssue = (
+export const wellFormedXmlIssues = (
   xml: string,
-  options?: { namespaces: "require-bound-prefixes" },
-): string | null => {
+  options?: WellFormedXmlOptions,
+): string[] => {
+  const issues = new Set<string>();
   const parsed = parseStreamingXmlInternal({
     xml,
     mode: "verdict",
     conformance: "well-formed",
     references: "raw",
-    ...options,
+    ...(options === undefined
+      ? {}
+      : {
+          unboundPrefix: (prefix: string) => {
+            issues.add(`an unbound namespace prefix ${prefix}`);
+          },
+        }),
   });
-  return parsed.status === "parsed" ? null : parsed.reason;
+  if (parsed.status !== "parsed") issues.add(parsed.reason);
+  return [...issues];
 };
+
+/** The first of {@link wellFormedXmlIssues}, or `null` when there is none. */
+export const wellFormedXmlIssue = (
+  xml: string,
+  options?: WellFormedXmlOptions,
+): string | null => wellFormedXmlIssues(xml, options).at(0) ?? null;
 
 /** What a tree read answers: the tree, or why the input was refused. */
 const treeResult = (parsed: InternalParseXmlResult): ParseXmlResult =>

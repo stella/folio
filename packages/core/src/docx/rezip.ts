@@ -19,7 +19,7 @@ import {
   getXmlSourceRange,
   parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
-  wellFormedXmlIssue,
+  wellFormedXmlIssues,
 } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
@@ -1724,16 +1724,17 @@ const normalizeAppVersionInZip = async (
   }
 };
 
-const writtenPartIssue = (xml: string): string | null =>
-  wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" });
+const writtenPartIssues = (xml: string): string[] =>
+  wellFormedXmlIssues(xml, { namespaces: "require-bound-prefixes" });
 
 /**
  * Every XML part this save wrote is well-formed and binds each prefix it uses,
  * including each one a markup-compatibility list names, so a splice that
  * forgets a binding fails every save that reaches it. A part kept as read is
- * the source's own and is not judged, nor is an issue the part already had in
- * `source`, which a save that keeps its bytes carries over; the check runs
- * before the id passes rewrite kept parts.
+ * the source's own and is not judged, nor is each issue the part already had
+ * in `source`, which a save that keeps its bytes carries over: any issue the
+ * source did not have fails, whatever else it had. The check runs before the
+ * id passes rewrite kept parts.
  */
 const assertWrittenPartsWellFormed = async (
   zip: ZipArchive,
@@ -1746,12 +1747,15 @@ const assertWrittenPartsWellFormed = async (
     )
       continue;
     // oxlint-disable-next-line no-await-in-loop -- one part at a time keeps a single decoded part in memory
-    const issue = writtenPartIssue(await file.text());
-    if (issue === null) continue;
+    const issues = writtenPartIssues(await file.text());
+    if (issues.length === 0) continue;
     // oxlint-disable-next-line no-await-in-loop -- read only for a part that failed
     const previous = await source?.entry(file.path)?.text();
-    if (previous !== undefined && writtenPartIssue(previous) === issue)
-      continue;
+    const carried = new Set(
+      previous === undefined ? [] : writtenPartIssues(previous),
+    );
+    const issue = issues.find((each) => !carried.has(each));
+    if (issue === undefined) continue;
     throw new DocxPackageFidelityError(
       `The save would write ${file.path} with ${issue}.`,
     );
