@@ -3694,6 +3694,21 @@ const seedStylesXmlWith = (missing: readonly Style[]): string => {
     SEED_STYLES_XML.slice(rootClose)
   );
 };
+const stylesRoot = (xml: string) => {
+  const parsed = parseStreamingXmlWithSourceRanges(xml);
+  const root =
+    parsed.status === "parsed" &&
+    findChildByNamespaceUri(
+      parsed.value,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "styles",
+    );
+  const range = root && getXmlSourceRange(root);
+  if (!root || !range)
+    throw new DocxPackageFidelityError("Cannot locate the styles root");
+  return { root, range };
+};
+
 /**
  * The style ids `word/styles.xml` already defines.
  *
@@ -3704,11 +3719,7 @@ const seedStylesXmlWith = (missing: readonly Style[]): string => {
  * style the part already defines as missing, and
  * {@link serializeStylesIntoZip} appends it — on every save, for ever.
  */
-const definedStyleIds = (stylesXml: string): ReadonlySet<string> => {
-  const root = parseXml(stylesXml);
-  const styles =
-    findChildByNamespaceUri(root, WORDPROCESSINGML_NAMESPACE_URIS, "styles") ??
-    root;
+const definedStyleIds = (styles: XmlElement): ReadonlySet<string> => {
   const ids = new Set<string>();
   for (const style of findChildrenByNamespaceUri(
     styles,
@@ -3810,15 +3821,7 @@ const withSourceStyleReplacements = ({
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
   };
-  const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed") return fail("Cannot read the style table");
-  const root = getChildElements(parsed.value).find(
-    (element) =>
-      getLocalName(element.name ?? "") === "styles" &&
-      WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? ""),
-  );
-  const rootRange = root ? getXmlSourceRange(root) : undefined;
-  if (!root || !rootRange) return fail("Cannot find the style table root");
+  const { root, range: rootRange } = stylesRoot(xml);
   const rootClose = xml.lastIndexOf("</", rootRange.end);
   if (rootClose < rootRange.start)
     return fail("Cannot extend an empty style table");
@@ -3977,20 +3980,7 @@ export async function planStyles({
     return { type: "unchanged" };
   const file = findNotePartEntry(originalZip, STYLES_PART_PATH);
   const originalXml = file ? await file.text() : null;
-  // The root closes under whatever prefix the part binds WordprocessingML
-  // to. Reading only `</w:styles>` took an `x:styles` part for "no usable
-  // styles part" and replaced it wholesale with the model's serialization.
-  const rootName =
-    originalXml === null
-      ? undefined
-      : /<(?![?!])(?<name>[^\s/>]+)/u.exec(originalXml)?.groups?.["name"];
-  const rootClose =
-    originalXml !== null &&
-    rootName !== undefined &&
-    getLocalName(rootName) === "styles"
-      ? originalXml.lastIndexOf(`</${rootName}>`)
-      : -1;
-  if (file === null || originalXml === null || rootClose < 0) {
+  if (file === null || originalXml === null) {
     return !styles || styles.styles.length === 0
       ? { type: "unchanged" }
       : { type: "materialize", styles };
@@ -4019,6 +4009,7 @@ export async function planStyles({
   // sharing an id would otherwise both be written, and a duplicate `w:styleId`
   // makes the style a paragraph resolves to a matter of document order.
   const existing = new Set(baseline?.styles.map(({ styleId }) => styleId));
+  let target: ReturnType<typeof stylesRoot> | undefined;
   let partIds: ReadonlySet<string> | undefined;
   const added: Style[] = [];
   for (const style of spelled?.styles ?? []) {
@@ -4026,7 +4017,8 @@ export async function planStyles({
       continue;
     }
     // A tolerant parse may have skipped an id the part already declares.
-    partIds ??= definedStyleIds(originalXml);
+    target ??= stylesRoot(replaced);
+    partIds ??= definedStyleIds(target.root);
     existing.add(style.styleId);
     if (!partIds.has(style.styleId)) added.push(style);
   }
@@ -4034,7 +4026,7 @@ export async function planStyles({
   // kept root, as a replay does.
   const bound = (xml: string) =>
     withKeptRootBindings({ xml, partPath: file.path, model: spelled });
-  if (added.length === 0) {
+  if (added.length === 0 || !target) {
     return replaced === originalXml
       ? { type: "unchanged" }
       : { type: "patch", path: file.path, xml: bound(replaced) };
@@ -4044,21 +4036,23 @@ export async function planStyles({
   // root may bind `w` to another namespace, which no root placement can
   // override, so these declarations stay on each style.
   const canonical = hasCanonicalWordprocessingPrefixes(replaced);
-  const close = replaced.lastIndexOf(`</${rootName}>`);
+  const { root, range } = target;
+  const empty = replaced.slice(range.end - 2, range.end) === "/>";
+  const close = empty
+    ? range.end - 2
+    : replaced.lastIndexOf("</", range.end - 1);
+  const markup = added
+    .map((style) =>
+      canonical
+        ? serializeStyle(style)
+        : selfBoundFragment({fragment:serializeStyle(style),partPath:file.path,model:style}),
+    )
+    .join("");
   const patched =
     replaced.slice(0, close) +
-    added
-      .map((style) =>
-        canonical
-          ? serializeStyle(style)
-          : selfBoundFragment({
-              fragment: serializeStyle(style),
-              partPath: file.path,
-              model: style,
-            }),
-      )
-      .join("") +
-    replaced.slice(close);
+    (empty
+      ? `>${markup}</${root.name}>` + replaced.slice(range.end)
+      : markup + replaced.slice(close));
   return { type: "patch", path: file.path, xml: bound(patched) };
 }
 

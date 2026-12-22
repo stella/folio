@@ -240,3 +240,36 @@ for (const writer of ["repack", "selective"] as const) {
     }
   }
 }
+
+for (const prolog of ["<!-- from <template> -->", "<?from <template>?>"]) {
+  test(`a tag inside ${prolog} does not replace the styles root`, async () => {
+    const bytes = await source();
+    const zip = await ZipArchive.read(bytes);
+    const xml = new TextDecoder().decode(await styleBytes(bytes));
+    zip.set("word/styles.xml", xml.replace("<w:styles", prolog + "<w:styles"));
+    const input = (await zip.generate({ compression: "store" })).buffer;
+    const doc = await read(input);
+    expect(await styleBytes(await repackDocx(doc))).toEqual(
+      await styleBytes(input),
+    );
+    const styles = doc.package.styles ?? panic("Missing styles");
+    styles.styles.push({ ...title(doc), styleId: "Added" });
+    const output = new TextDecoder().decode(
+      await styleBytes(await repackDocx(doc)),
+    );
+    expect(output).toContain(prolog);
+    expect(output).toContain('w:styleId="Added"');
+  });
+}
+
+test("an unedited styles part without a main namespace survives repack", async () => {
+  const zip = await ZipArchive.read(await source());
+  zip.set(
+    "word/styles.xml",
+    '<styles><style type="paragraph" styleId="C"/></styles>',
+  );
+  const input = (await zip.generate({ compression: "store" })).buffer;
+  expect(await styleBytes(await repackDocx(await read(input)))).toEqual(
+    await styleBytes(input),
+  );
+});
