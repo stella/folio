@@ -10,9 +10,7 @@ import {
   getChildElements,
   getLocalName,
   getNamespaceUri,
-  OOXML_NAMESPACE_SCOPE,
   parseNumericAttribute,
-  parseXml,
   resolveAttributeNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS as word,
   type XmlElement,
@@ -67,7 +65,9 @@ const attrs = (node?: XmlElement) =>
     (node ? Object.entries(node.attributes ?? {}) : []).map(
       ([name, value]) =>
         [
-          name === "xmlns" || name.startsWith("xmlns:")
+          name === "xmlns" ||
+          name.startsWith("xmlns:") ||
+          (!node?.namespaceUri && !name.includes(":"))
             ? name
             : physicalStyleName(
                 node && nameOf(node) === "ind" ? "ind" : "",
@@ -85,8 +85,8 @@ const rendered = (node?: XmlElement) => (node ? render(node) : "");
 type StyleEdit = {
   source: XmlElement;
   xml: string;
-  before: string;
-  after: string;
+  before: XmlElement;
+  after: XmlElement;
   fail: (reason: string) => never;
 };
 type Nodes = {
@@ -108,13 +108,6 @@ export const editedStyle = ({
   after,
   fail,
 }: StyleEdit) => {
-  const model = (style: string) =>
-    getChildElements(
-      parseXml(style, {
-        bindings: OOXML_NAMESPACE_SCOPE.bindings,
-        ...(source.namespaceScope && { parent: source.namespaceScope }),
-      }),
-    ).at(0) ?? fail("Cannot read the serialized style");
   const raw = (node?: XmlElement) => {
     if (!node) return "";
     const range =
@@ -177,13 +170,12 @@ export const editedStyle = ({
       // A captured extension omitted from a rebuilt model still belongs to the source.
       if (!updated.length && id.startsWith("{")) continue;
       const matches = children.filter((child) => child.key === id);
-      const paired = matches.length === old.length;
       for (let i = 0; i < Math.max(old.length, updated.length); i++) {
         const current = updated.at(i);
         const previousChild = old.at(i);
         if (rendered(previousChild) === rendered(current)) continue;
         const match = matches.at(i);
-        if (!paired && i === 0 && old.length === 1) {
+        if (i === 0 && old.length === 1 && matches.length > 1) {
           for (const copy of matches.slice(1)) copy.text = "";
           changed ||= matches.length > 1;
         }
@@ -226,8 +218,5 @@ export const editedStyle = ({
       ? empty.slice(0, -2) + ">" + body + "</" + scope.name + ">"
       : empty;
   };
-  return patch(
-    { own: source, prior: model(before), next: model(after) },
-    source,
-  );
+  return patch({ own: source, prior: before, next: after }, source);
 };

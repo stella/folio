@@ -199,7 +199,10 @@ import {
   serializeNewFootnotesPart,
 } from "./serializer/noteSerializer";
 import { serializeNumberingXml } from "./serializer/numberingSerializer";
-import { readRootNamespaceBindings } from "./serializer/partNamespaces";
+import {
+  readRootNamespaceBindings,
+  writtenPrefixBindings,
+} from "./serializer/partNamespaces";
 import { serializeSettingsXml } from "./serializer/settingsSerializer";
 import {
   serializeDocumentDefaults,
@@ -3611,17 +3614,17 @@ async function serializeNumberingIntoZip(
 const STYLES_PART_PATH = "word/styles.xml";
 const STYLES_CLOSE_ROOT = "</w:styles>";
 
-/** Bind additions in the part's own scope, including extension namespaces. */
-const styleFragment = (markup: string, root: XmlElement) => {
-  const node = getChildElements(
-    parseXml(markup, {
-      bindings: OOXML_NAMESPACE_SCOPE.bindings,
-      ...(root.namespaceScope && { parent: root.namespaceScope }),
-    }),
-  ).at(0);
+/** Resolve generated names using the same claims as the kept root. */
+const generatedStyle = (markup: string, model: unknown) => {
+  const bindings = new Map(
+    [...writtenPrefixBindings(model, STYLES_PART_PATH)].map(
+      ([prefix, { uri }]) => [prefix, uri] as const,
+    ),
+  );
+  const node = getChildElements(parseXml(markup, { bindings })).at(0);
   if (!node)
     throw new DocxPackageFidelityError("Cannot read a generated style");
-  return captureInPlaceXml(inSourceScope(node, root));
+  return node;
 };
 
 /**
@@ -3824,8 +3827,14 @@ const withSourceStyleReplacements = ({
               : editedStyle({
                   source: child,
                   xml,
-                  before: serializeDocumentDefaults(baseline),
-                  after: serializeDocumentDefaults(current),
+                  before: generatedStyle(
+                    serializeDocumentDefaults(baseline),
+                    baseline.docDefaults,
+                  ),
+                  after: generatedStyle(
+                    serializeDocumentDefaults(current),
+                    current.docDefaults,
+                  ),
                   fail,
                 }),
         });
@@ -3844,10 +3853,16 @@ const withSourceStyleReplacements = ({
               : editedStyle({
                   source: child,
                   xml,
-                  before: baseline.latentStyles
-                    ? serializeLatentStylesAround(baseline.latentStyles, "")
-                    : "<w:latentStyles/>",
-                  after: serializeLatentStylesAround(current.latentStyles, ""),
+                  before: generatedStyle(
+                    baseline.latentStyles
+                      ? serializeLatentStylesAround(baseline.latentStyles, "")
+                      : "<w:latentStyles/>",
+                    baseline.latentStyles,
+                  ),
+                  after: generatedStyle(
+                    serializeLatentStylesAround(current.latentStyles, ""),
+                    current.latentStyles,
+                  ),
                   fail,
                 }),
         });
@@ -3877,8 +3892,8 @@ const withSourceStyleReplacements = ({
         const newXml = editedStyle({
           source: child,
           xml,
-          before: serializeStyle(before, "resolved"),
-          after: serializeStyle(after, "resolved"),
+          before: generatedStyle(serializeStyle(before, "resolved"), before),
+          after: generatedStyle(serializeStyle(after, "resolved"), after),
           fail,
         });
         if (newXml !== xml.slice(range.start, range.end))
@@ -3899,17 +3914,23 @@ const withSourceStyleReplacements = ({
   // ECMA-376 orders the defaults first, then the latent styles, then styles;
   // two elements the part lacks may land at one position, in that order.
   const insertions = new Map<number, string>();
-  const insert = (at: number, markup: string) =>
+  const insert = (at: number, node: XmlElement) =>
     insertions.set(
       at,
-      (insertions.get(at) ?? "") + styleFragment(markup, root),
+      (insertions.get(at) ?? "") + captureInPlaceXml(inSourceScope(node, root)),
     );
   if (defaultsChanged && !seen.defaults && current.docDefaults !== undefined)
-    insert(firstChild ?? rootClose, serializeDocumentDefaults(current));
+    insert(
+      firstChild ?? rootClose,
+      generatedStyle(serializeDocumentDefaults(current), current.docDefaults),
+    );
   if (latentChanged && !seen.latent && current.latentStyles !== undefined)
     insert(
       seen.firstStyle ?? rootClose,
-      serializeLatentStylesAround(current.latentStyles, ""),
+      generatedStyle(
+        serializeLatentStylesAround(current.latentStyles, ""),
+        current.latentStyles,
+      ),
     );
   for (const [at, newXml] of insertions)
     splices.push({ start: at, end: at, newXml });
@@ -4011,7 +4032,11 @@ export async function planStyles({
     ? range.end - 2
     : replaced.lastIndexOf("</", range.end - 1);
   const markup = added
-    .map((style) => styleFragment(serializeStyle(style), root))
+    .map((style) =>
+      captureInPlaceXml(
+        inSourceScope(generatedStyle(serializeStyle(style), style), root),
+      ),
+    )
     .join("");
   const patched =
     replaced.slice(0, close) +

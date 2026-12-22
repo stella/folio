@@ -55,6 +55,8 @@ for (const [kind, xml] of Object.entries({
         });
       }
       const saved = await repackDocx({ ...doc, originalBuffer: buffer });
+      if (action === "edit")
+        expect(await part(saved)).not.toContain("Original");
       const expected = action === "edit" ? "C" : "Added";
       expect(
         (await read(saved)).package.styles?.styles.find(
@@ -87,3 +89,36 @@ for (const place of ["style", "child"]) {
     ).toBe(true);
   });
 }
+
+test("edited style attributes keep distinct namespace claims under local bindings", async () => {
+  const source = entry.replace(
+    "</w:style>",
+    '<w:pPr><w:spacing xmlns:x2="urn:local" w:after="120"/></w:pPr></w:style>',
+  );
+  const doc = await read(
+    await withStyles(
+      `<w:styles xmlns:w="${uri}" xmlns:x="urn:root">${source}</w:styles>`,
+    ),
+  );
+  const child =
+    doc.package.styles?.styles.find((item) => item.styleId === "C") ??
+    panic("Missing style");
+  child.pPr = {
+    spaceAfter: 360,
+    spacingPreservedAttributes: ["x", "y"].map((preferredPrefix) => ({
+      name: "flag",
+      namespace: "urn:" + preferredPrefix,
+      value: "1",
+      foreignNamespace: { preferredPrefix, compatibility: "required" },
+    })),
+  };
+  const saved = await repackDocx(doc);
+  const reopened = (await read(saved)).package.styles?.styles.find(
+    (item) => item.styleId === "C",
+  );
+  expect(
+    reopened?.pPr?.spacingPreservedAttributes
+      ?.map((item) => item.namespace)
+      .sort(),
+  ).toEqual(["urn:x", "urn:y"]);
+});
