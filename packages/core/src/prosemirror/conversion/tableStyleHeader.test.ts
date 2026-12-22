@@ -328,3 +328,55 @@ test("clearing a direct height restores the style without saving it on the row",
   if (table?.type !== "table") return expect.unreachable("expected table");
   expect(table.rows.at(0)?.formatting?.height).toBeUndefined();
 });
+
+for (const reset of [
+  'w:val="0" w:hRule="exact"',
+  'w:hRule="auto"',
+  'w:val="0"',
+  'w:val="0" w:hRule="auto"',
+]) {
+  test.each(["child", "grandchild", "conditional", "row"])(
+    "%s height reset overrides a fixed style with " + reset,
+    (owner) => {
+      const properties = `<w:trPr><w:trHeight ${reset}/></w:trPr>`;
+      const doc = buildDocumentFromXml(
+        `<w:styles ${W_NS}>
+        <w:style w:type="table" w:styleId="Parent"><w:trPr><w:trHeight w:val="900" w:hRule="exact"/></w:trPr></w:style>
+        <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Parent"/>
+        ${owner === "child" || owner === "grandchild" ? properties : ""}
+        ${owner === "conditional" ? `<w:tblStylePr w:type="firstRow">${properties}</w:tblStylePr>` : ""}
+        </w:style>
+        <w:style w:type="table" w:styleId="Grandchild"><w:basedOn w:val="Child"/></w:style>
+      </w:styles>`,
+        `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="${owner === "grandchild" ? "Grandchild" : "Child"}"/><w:tblLook w:val="0420"/></w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(1, owner === "row" ? properties : "")}
+      </w:tbl>`,
+      );
+      const pm = toProseDoc(doc, {
+        ...(doc.package.styles ? { styles: doc.package.styles } : {}),
+      });
+      const attrs = pm.child(0).child(0).attrs;
+      expect(attrs["height"]).toBeNull();
+      expect(attrs["_resolvedHeight"]).toBeNull();
+      const row = layoutTableFragments(doc).tableBlock.rows.at(0);
+      expect(row).toBeDefined();
+      expect(row?.height).toBeUndefined();
+      expect(row?.heightRule).toBeUndefined();
+    },
+  );
+}
+
+test("a zero editor height cannot impose a fixed row", () => {
+  const doc = buildDocumentFromXml(
+    `<w:styles ${W_NS}/>`,
+    `<w:tbl ${W_NS}><w:tblGrid><w:gridCol/></w:tblGrid>${buildRowsXml(1)}</w:tbl>`,
+  );
+  const pm = new Transform(toProseDoc(doc))
+    .setNodeAttribute(1, "height", 0)
+    .setNodeAttribute(1, "heightRule", "exact").doc;
+  const block = toFlowBlocks(pm).find((b) => b.kind === "table");
+  expect(block).toBeDefined();
+  expect(block?.rows.at(0)?.height).toBeUndefined();
+  expect(block?.rows.at(0)?.heightRule).toBeUndefined();
+});

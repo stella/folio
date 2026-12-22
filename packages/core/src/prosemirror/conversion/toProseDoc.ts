@@ -24,6 +24,7 @@ import {
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 
 import { rangedCommentIds } from "../../docx/commentAnchorIndex";
+import { capturesDeclaredChild } from "../../docx/containerChildren";
 import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
 import { resolveColorValueToHex } from "../../docx/drawingUtils";
 import { withFieldWrapperCaptures } from "../../docx/fieldWrapperCaptures";
@@ -3200,7 +3201,13 @@ function convertTableRow(
   if (resolvedHeader !== undefined) {
     attrsWithoutStructuralChange._resolvedHeader = resolvedHeader;
   }
-  if (resolvedRow?.height) {
+  if (
+    resolvedRow?.height &&
+    resolvedRow.height.value > 0 &&
+    !row.formatting?.preserved?.children?.some(({ xml }) =>
+      capturesDeclaredChild(xml, "trHeight"),
+    )
+  ) {
     attrsWithoutStructuralChange._resolvedHeight = resolvedRow.height.value;
     if (resolvedRow.heightRule) {
       attrsWithoutStructuralChange._resolvedHeightRule = resolvedRow.heightRule;

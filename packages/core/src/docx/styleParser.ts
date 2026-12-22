@@ -38,6 +38,7 @@ import {
 import { mergeTableRowFormatting } from "../utils/tableRowFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
+import { CAPTURE } from "./containerChildren";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
 import { paragraphNumberingReferenceId } from "./numberingReference";
 import { parseParagraphProperties } from "./paragraphProperties";
@@ -337,7 +338,10 @@ function parseTableRowProperties(
 
   // Row height
   const trHeight = findChild(trPr, "w", "trHeight");
-  if (trHeight) readTableRowHeight(trHeight, formatting);
+  if (trHeight && readTableRowHeight(trHeight, formatting) === CAPTURE) {
+    // An explicit automatic height replaces a parent style's fixed height.
+    formatting.height = { value: 0, type: "dxa" };
+  }
 
   // Header row
   const tblHeader = findChild(trPr, "w", "tblHeader");

@@ -787,3 +787,29 @@ test("a table style row height survives an edit and reopen", async () => {
     heightRule: "exact",
   });
 });
+
+test.each(['w:hRule="auto"', 'w:val="0"', 'w:val="0" w:hRule="auto"'])(
+  "editing a table style keeps the source height reset %s",
+  async (reset) => {
+    const height = `<w:trHeight ${reset}/>`;
+    const doc = await fixture(
+      `<w:style w:type="table" w:styleId="C"><w:trPr>${height}</w:trPr></w:style>`,
+    );
+    const style = styleOf(doc, "C");
+    style.trPr = { ...style.trPr, cantSplit: true };
+    expect(await childOf(doc)).toContain(height);
+  },
+);
+
+test("editing a descendant of a height reset does not author the reset again", async () => {
+  const doc = await fixture(
+    '<w:style w:type="table" w:styleId="A"><w:trPr><w:trHeight w:val="900" w:hRule="exact"/></w:trPr></w:style>' +
+      '<w:style w:type="table" w:styleId="B"><w:basedOn w:val="A"/><w:trPr><w:trHeight w:hRule="auto"/></w:trPr></w:style>' +
+      '<w:style w:type="table" w:styleId="C"><w:basedOn w:val="B"/></w:style>',
+  );
+  const style = styleOf(doc, "C");
+  style.trPr = { ...style.trPr, cantSplit: true };
+  const child = await childOf(doc);
+  expect(child).toContain("<w:cantSplit");
+  expect(child).not.toContain("<w:trHeight");
+});

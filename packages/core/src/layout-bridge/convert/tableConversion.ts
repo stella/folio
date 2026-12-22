@@ -343,8 +343,10 @@ function convertTableRow(
   // bands across the row. Horizontal margins remain local to each cell.
   const members = context.continuations.get(context.rowIndex);
   const height = attrs.height ?? attrs._resolvedHeight;
-  const heightRule =
+  const hasHeight = height != null && height > 0;
+  const rule =
     attrs.height == null ? attrs._resolvedHeightRule : attrs.heightRule;
+  const heightRule = hasHeight ? rule : undefined;
   if (heightRule !== "exact" && (members || cells.length > 1)) {
     let top = 0;
     let bottom = 0;
@@ -377,7 +379,7 @@ function convertTableRow(
   if (gridAfter > 0) {
     row.gridAfter = gridAfter;
   }
-  if (height != null && height > 0) row.height = twipsToPixels(height);
+  if (hasHeight) row.height = twipsToPixels(height);
   if (heightRule) row.heightRule = heightRule;
   if (attrs.isHeader) {
     row.isHeader = attrs.isHeader;

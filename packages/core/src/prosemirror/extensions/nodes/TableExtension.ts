@@ -1561,11 +1561,17 @@ export const TablePluginExtension: (
       const rowNode = table.child(
         boundaryOffset === 0 ? rect.top : rect.bottom - 1,
       );
+      const attrs = expectTableRowAttrs(rowNode);
       const newRow = rowNode.type.create(
-        {
-          height: rowNode.attrs["height"] ?? 360,
-          heightRule: rowNode.attrs["heightRule"] ?? "atLeast",
-        },
+        attrs.height == null && attrs._resolvedHeight != null
+          ? {
+              _resolvedHeight: attrs._resolvedHeight,
+              _resolvedHeightRule: attrs._resolvedHeightRule,
+            }
+          : {
+              height: attrs.height ?? 360,
+              heightRule: attrs.heightRule ?? "atLeast",
+            },
         cells,
       );
 
