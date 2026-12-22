@@ -37,6 +37,7 @@ import type {
   TableRowFormatting,
 } from "../types/document";
 import {
+  LEADING_CHILD,
   malformed,
   pathsIn,
   peerBatch,
@@ -107,6 +108,7 @@ const PRESERVED = {
       index: 0,
       xml: '<w:tblHeader xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
     },
+    LEADING_CHILD,
   ],
 } satisfies PreservedMarkup;
 
@@ -636,6 +638,7 @@ test("table and row containers check preserved records and positioned bookmarks"
   const accepts = (value: unknown) =>
     peerBatch(each.name, each.op(value)).isOk();
   for (const fields of [
+    { preserved: { children: [LEADING_CHILD] } },
     { preserved: { children: [{ index: 0, xml: "x" }] } },
     { bookmarks: [{ index: 0, marker: { type: "bookmarkStart", id: 2 } }] },
   ]) {
