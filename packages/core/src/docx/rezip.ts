@@ -3848,20 +3848,20 @@ const addedStyleParent = (style: Style, styles: Map<string, Style>) => {
     seen.add(id);
     id = ancestor.basedOn;
   }
-  const parent = style.basedOn && styles.get(style.basedOn);
+  const parent = style.basedOn ? styles.get(style.basedOn) : undefined;
   return parent ? resolveStyleInheritance(parent, styles) : undefined;
 };
 
 type SourceStyleReplacementOptions = {
   changes: NonNullable<ReturnType<typeof styleChanges>>;
   target: WritableStyleRoot;
-  omissions: StyleOmissions;
+  originalZip: ZipArchive;
   xml: string;
   partPath: string;
 };
 
 /** Preserve source markup and insert all missing definitions in schema order. */
-const withSourceStyleReplacements = ({
+const withSourceStyleReplacements = async ({
   changes: {
     baseline,
     current,
@@ -3872,10 +3872,10 @@ const withSourceStyleReplacements = ({
     added,
   },
   target: { root, close: rootClose, end },
-  omissions,
+  originalZip,
   xml,
   partPath,
-}: SourceStyleReplacementOptions): string => {
+}: SourceStyleReplacementOptions): Promise<string> => {
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
   };
@@ -4014,11 +4014,21 @@ const withSourceStyleReplacements = ({
   if (added.length) {
     // A tolerant read can skip an id the source still declares.
     const existing = definedStyleIds(root);
-    const styles = new Map(currentById);
-    if (omissions === "keep")
-      for (const original of baseline.styles)
-        if (!styles.has(original.styleId))
-          styles.set(original.styleId, original);
+    // A changed ancestor can alter an untouched parent's resolved formatting.
+    // Read that result only when edits and inheriting additions share a save.
+    const effective =
+      splices.length > 0 && added.some((style) => style.basedOn)
+        ? await readSourceStyles(
+            originalZip,
+            spliceXml(xml, splices) ??
+              fail("Cannot read the updated style table"),
+          )
+        : baseline;
+    const styles = new Map(
+      effective.styles.map((style) => [style.styleId, style]),
+    );
+    for (const style of added)
+      if (!existing.has(style.styleId)) styles.set(style.styleId, style);
     for (const style of added) {
       if (existing.has(style.styleId)) continue;
       const parent = addedStyleParent(style, styles);
@@ -4123,10 +4133,10 @@ export async function planStyles({
       );
     case "empty":
     case "populated": {
-      const xml = withSourceStyleReplacements({
+      const xml = await withSourceStyleReplacements({
         changes,
         target,
-        omissions,
+        originalZip,
         xml: originalXml,
         partPath: file.path,
       });

@@ -971,3 +971,34 @@ for (const kind of ["missing", "cycle", "different type"]) {
     expect(added).toContain('w:val="FF0000"');
   });
 }
+
+test("an added style compares with the parent's inheritance after an ancestor edit", async () => {
+  const doc = await fixture(family);
+  const child = addedStyle(doc);
+  child.basedOn = "C";
+  styleOf(doc, "P").rPr = { color: { rgb: "0000FF" } };
+  const saved = await reopen(await repackDocx(doc));
+  expect(styleOf(saved, "C").rPr?.color?.rgb).toBe("0000FF");
+  expect(styleOf(saved, "Added")).toEqual(child);
+});
+
+test("a fresh document keeps equal declarations from its authored style table", async () => {
+  const doc = createEmptyDocument();
+  doc.package.styles = {
+    styles: [
+      { type: "paragraph", styleId: "P", name: "Parent", rPr: { bold: true } },
+      {
+        type: "paragraph",
+        styleId: "C",
+        name: "Child",
+        basedOn: "P",
+        rPr: { bold: true },
+      },
+    ],
+  };
+  const saved = await reopen(await createDocx(doc));
+  styleOf(saved, "P").rPr = { bold: false };
+  expect(styleOf(await reopen(await repackDocx(saved)), "C").rPr?.bold).toBe(
+    true,
+  );
+});
