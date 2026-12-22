@@ -80,6 +80,7 @@ import { serializeNumberingXml } from "./serializer/numberingSerializer";
 import { readRootNamespaceBindings } from "./serializer/partNamespaces";
 import {
   createReplayFragmentValidation,
+  spelledForKeptRoot,
   withKeptRootBindings,
 } from "./storyBlockReplay";
 import { buildStructuralDocumentPatch } from "./structuralXmlPatch";
@@ -396,7 +397,8 @@ async function patchNumberingPart(
   const baselineXml = serializeNumberingXml(
     parseNumbering(originalXml).definitions,
   );
-  const currentXml = serializeNumberingXml(numbering);
+  const spelled = spelledForKeptRoot(originalXml, numbering);
+  const currentXml = serializeNumberingXml(spelled);
   if (currentXml === baselineXml) {
     return true;
   }
@@ -414,7 +416,7 @@ async function patchNumberingPart(
       withKeptRootBindings({
         xml: patched,
         partPath: file.path,
-        model: numbering,
+        model: spelled,
       }),
     );
   }

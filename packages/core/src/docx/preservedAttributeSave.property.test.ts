@@ -7,21 +7,22 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import type {
-  BorderSpec,
-  DocDefaults,
-  Document,
-  NumberingDefinitions,
-  Paragraph,
-  ParagraphFormatting,
-  PreservedAttribute,
-  ShadingProperties,
-  Style,
-  StyleDefinitions,
-  Table,
-  TableCellFormatting,
-  TableFormatting,
-  TextFormatting,
+import {
+  type BorderSpec,
+  type DocDefaults,
+  type Document,
+  foreignAttributesOf,
+  type NumberingDefinitions,
+  type Paragraph,
+  type ParagraphFormatting,
+  type PreservedAttribute,
+  type ShadingProperties,
+  type Style,
+  type StyleDefinitions,
+  type Table,
+  type TableCellFormatting,
+  type TableFormatting,
+  type TextFormatting,
 } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
@@ -67,18 +68,31 @@ const respelled = (xml: string, prefix: Spelling): string =>
  * The base holds a styles and a numbering part of its own, so a save splices
  * definitions into the kept part rather than writing it whole.
  */
-const baseDocument = async (spelling: Spelling = "w"): Promise<Document> => {
+const baseDocument = async (
+  spelling: Spelling = "w",
+  rootDeclarations = "",
+): Promise<Document> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
-  zip.set("word/document.xml", DOCUMENT_XML);
+  // Extra declarations on the kept definition parts' roots.
+  const declared = (xml: string) =>
+    xml.replace(
+      /<([^\s?!>]+:(?:document|styles|numbering)) /u,
+      `<$1 ${rootDeclarations} `,
+    );
+  zip.set("word/document.xml", declared(DOCUMENT_XML));
   zip.set(
     "word/styles.xml",
-    respelled((await zip.entry("word/styles.xml")?.text()) ?? "", spelling),
+    declared(
+      respelled((await zip.entry("word/styles.xml")?.text()) ?? "", spelling),
+    ),
   );
   zip.set(
     "word/numbering.xml",
-    respelled(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${OOXML_NS.w}"></w:numbering>`,
-      spelling,
+    declared(
+      respelled(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${OOXML_NS.w}"></w:numbering>`,
+        spelling,
+      ),
     ),
   );
   const relationships =
@@ -599,6 +613,55 @@ test("every carrier takes a writable attribute and reopens with it", async () =>
         )
       )
         lost.push(`${spelling} ${slot}`);
+    }
+  }
+  expect(lost).toEqual([]);
+});
+
+test("a record keeps its namespace where the kept root binds its prefix to another", async () => {
+  const KEPT = "urn:example:kept";
+  const RECORD = "urn:example:record";
+  const lost: string[] = [];
+  for (const spelling of SPELLINGS) {
+    // oxlint-disable-next-line no-await-in-loop -- one base per spelling, built once
+    const base = await baseDocument(spelling, `xmlns:x="${KEPT}"`);
+    const check = async (slot: string, document: Document) => {
+      const saved = await repackDocx(document, SAVE);
+      const reopened = await parseDocx(saved, { preloadFonts: false });
+      const namespaces = remainderOf(reopened.package)
+        .filter(({ name, value }) => name === "zq" && value === "1")
+        .map(({ namespace }) => namespace);
+      if (!namespaces.includes(RECORD) || namespaces.includes(KEPT))
+        lost.push(`${spelling} ${slot}: ${namespaces.join(", ")}`);
+    };
+    for (const [slot, carrier] of CARRIER_LIST) {
+      const applied = applyDocumentOps(base, [
+        carrier(base, [
+          {
+            namespace: RECORD,
+            name: "zq",
+            value: "1",
+            foreignNamespace: {
+              preferredPrefix: "x",
+              compatibility: "required",
+            },
+          },
+        ]),
+      ]);
+      if (applied.isErr()) {
+        lost.push(`${spelling} ${slot}: ${applied.error.message}`);
+        continue;
+      }
+      const { document } = applied.value;
+      // oxlint-disable-next-line no-await-in-loop -- each carrier saves on its own
+      await check(slot, document);
+      // A host may hand the save a model no op admitted. The op's records
+      // are its own copies, respelled here with the prefix the kept roots
+      // bind elsewhere.
+      for (const { foreignNamespace } of foreignAttributesOf(document))
+        foreignNamespace.preferredPrefix = "x";
+      // oxlint-disable-next-line no-await-in-loop -- each carrier saves on its own
+      await check(`unadmitted ${slot}`, document);
     }
   }
   expect(lost).toEqual([]);

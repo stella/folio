@@ -214,7 +214,7 @@ import {
 import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
-import { withKeptRootBindings } from "./storyBlockReplay";
+import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
@@ -3542,7 +3542,8 @@ async function serializeNumberingIntoZip(
       numberingBaselines.set(doc, baseline);
     }
   }
-  const currentXml = serializeNumberingXml(numbering);
+  const spelled = spelledForKeptRoot(baseline.originalXml, numbering);
+  const currentXml = serializeNumberingXml(spelled);
   const patched = patchNumberingDefinitions({
     originalXml: baseline.originalXml,
     baselineXml: baseline.serializedXml,
@@ -3556,7 +3557,7 @@ async function serializeNumberingIntoZip(
     withKeptRootBindings({
       xml: patched,
       partPath: file.path,
-      model: numbering,
+      model: spelled,
     }),
     { level: compressionLevel },
   );
@@ -3987,9 +3988,13 @@ export async function planStyles(
       ? { type: "unchanged" }
       : { type: "materialize", styles };
   }
+  const spelled = spelledForKeptRoot(originalXml, styles);
   const replaced = replacing
     ? withSourceStyleReplacements({
-        document: doc,
+        document:
+          spelled === styles
+            ? doc
+            : { ...doc, package: { ...doc.package, styles: spelled } },
         xml: originalXml,
         partPath: file.path,
       })
@@ -3999,7 +4004,7 @@ export async function planStyles(
   // makes the style a paragraph resolves to a matter of document order.
   const existing = new Set(definedStyleIds(originalXml));
   const added: Style[] = [];
-  for (const style of styles?.styles ?? []) {
+  for (const style of spelled?.styles ?? []) {
     if (existing.has(style.styleId)) {
       continue;
     }
@@ -4009,7 +4014,7 @@ export async function planStyles(
   // Markup spliced in as the serializer wrote it binds its prefixes on the
   // kept root, as a replay does.
   const bound = (xml: string) =>
-    withKeptRootBindings({ xml, partPath: file.path, model: styles });
+    withKeptRootBindings({ xml, partPath: file.path, model: spelled });
   if (added.length === 0) {
     return replaced === originalXml
       ? { type: "unchanged" }

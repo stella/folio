@@ -1,7 +1,11 @@
 import { panic } from "better-result";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
-import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
+import {
+  claimForeignNamespaces,
+  DOCX_CONFORMANCE_CLASSES,
+  foreignAttributesOf,
+} from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
   parseStreamingXml,
@@ -312,6 +316,32 @@ export const keptRootSplices = ({
   return splices;
 };
 
+/**
+ * `model`, or a copy of it whose foreign prefixes avoid what the kept root of
+ * `xml` binds, so markup serialized from it and spliced into `xml` keeps its
+ * expanded names. A read and every op already avoid the bindings of every
+ * part root; a model handed to the save without an op may spell a prefix the
+ * root binds to another namespace, which a root declaration cannot rebind.
+ */
+export const spelledForKeptRoot = <Model>(xml: string, model: Model): Model => {
+  const rootBindings = readRootNamespaceBindings(xml);
+  const collides = foreignAttributesOf(model).some(
+    ({ namespace, foreignNamespace: { preferredPrefix } }) => {
+      const bound = rootBindings.get(preferredPrefix);
+      return bound !== undefined && bound !== namespace;
+    },
+  );
+  if (!collides) return model;
+  const copy = structuredClone(model);
+  claimForeignNamespaces({
+    records: copy,
+    rootBindings: new Map(
+      [...rootBindings].map(([prefix, uri]) => [prefix, new Set([uri])]),
+    ),
+  });
+  return copy;
+};
+
 type KeptRootBindingsOptions = {
   /** A kept part that markup the serializer wrote from `model` was spliced into. */
   xml: string;
@@ -391,11 +421,11 @@ const TABLE_NAMESPACE_URIS: ReadonlySet<string> = new Set(
  * namespace stays on the fragment, where its bounded URI keeps an untouched
  * root byte for byte.
  *
- * A read reserves every prefix a kept root or body binds and gives each
- * foreign namespace one prefix across the document, so the destination never
- * binds a foreign prefix to another namespace and no two fragments spell one
- * prefix for two. Either would put the declaration back on every fragment,
- * so it panics instead.
+ * A read and every op avoid each prefix a kept root or body binds and give
+ * each foreign namespace one prefix across the document. A model handed to
+ * the save without an op may still spell a prefix the destination binds to
+ * another namespace: no root declaration can rebind it, so that fragment
+ * declares it itself, at the cost of the URI once per such fragment.
  */
 const placeOnRoot = ({
   placement,
@@ -412,10 +442,7 @@ const placeOnRoot = ({
     return false;
   const bound =
     destination.bindings.get(prefix) ?? placement.bindings.get(prefix);
-  if (bound !== undefined && bound !== uri)
-    return panic(
-      `A replay into ${placement.root} meets the prefix ${prefix} bound to ${bound}, not ${uri}`,
-    );
+  if (bound !== undefined && bound !== uri) return false;
   placement.bindings.set(prefix, uri);
   return true;
 };
