@@ -1689,15 +1689,34 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [],
     );
 
-    // State
-    const [layout, setLayout] = useState<Layout | null>(null);
-    // The pipeline publishes the completed layout before emitting its event.
-    // Keeping that imperative snapshot avoids callback churn and lets event
-    // subscribers read the completed layout before React commits its state.
+    // State: React tracks only viewport geometry (page count and widest page
+    // width); the full layout, blocks, and measures live in one imperative
+    // holder below so edits that keep page extent trigger no React commit.
+    const [pageExtent, setPageExtent] = useEqualState<{
+      pageCount: number;
+      widestPageWidth: number;
+    } | null>(null);
     const layoutRef = useRef<Layout | null>(null);
     const layoutDocumentRef = useRef(documentIdentity);
-    const [blocks, setBlocks] = useState<FlowBlock[]>([]);
-    const [measures, setMeasures] = useState<Measure[]>([]);
+    const blocksRef = useRef<FlowBlock[]>([]);
+    const measuresRef = useRef<Measure[]>([]);
+    const updateSelectionOverlayRef = useRef<
+      ((state: EditorState) => void) | null
+    >(null);
+    const cancelPendingPaintedSelectionRef = useRef<(() => void) | null>(null);
+    const getLayoutArtifacts = useCallback(
+      () => ({
+        layout: layoutRef.current,
+        blocks: blocksRef.current,
+        measures: measuresRef.current,
+      }),
+      [],
+    );
+    const subscribeLayout = useCallback(
+      (listener: () => void) =>
+        folioEmitterRef.current.on("layoutComplete", listener),
+      [],
+    );
     // Reactive "has the hidden editor been requested" signal. The manager owns
     // the actual view creation imperatively (via ensureView); this flag only
     // drives the pre-hidden initial-layout coordination below.
@@ -2346,22 +2365,41 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         if (preview) return;
         if (outcome.blocks) {
-          setBlocks(outcome.blocks);
+          blocksRef.current = outcome.blocks;
         }
         if (outcome.measures !== undefined) {
-          setMeasures(outcome.measures);
+          measuresRef.current = outcome.measures;
         }
         if (outcome.blockLookup) {
           painterRef.current?.setBlockLookup(outcome.blockLookup);
         }
         if (outcome.layout) {
-          // Publish before the event so subscribers observe this completed
-          // layout while React is still committing its state update.
+          let widestPageWidth = outcome.layout.pages.length ? 0 : pageSize.w;
+          for (const page of outcome.layout.pages) {
+            if (page.size.w > widestPageWidth) {
+              widestPageWidth = page.size.w;
+            }
+          }
+          // Publish before emitting so subscribers read the completed layout.
           layoutRef.current = outcome.layout;
           layoutDocumentRef.current = documentIdentity;
-          setLayout(outcome.layout);
           laidOutLayoutInputSignatureRef.current = layoutInputSignature;
+          setPageExtent({
+            pageCount: outcome.layout.pages.length,
+            widestPageWidth,
+          });
+          // Update our own selection overlay before invoking host callbacks so
+          // a throwing listener cannot leave the caret stale, and cancel any
+          // redundant rAF scheduled by PAINTER_PAINTED_EVENT during this pass.
+          const currentState = hiddenPMRef.current?.getState();
+          if (currentState) {
+            cancelPendingPaintedSelectionRef.current?.();
+            updateSelectionOverlayRef.current?.(currentState);
+          }
           folioEmitterRef.current.emit("layoutComplete", outcome.layout);
+          if (layoutRef.current === outcome.layout) {
+            onPagesLayoutRef.current?.(outcome.layout, documentIdentity);
+          }
         }
       },
       [
@@ -2373,6 +2411,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         showMarginGuides,
         marginGuideColor,
         pageRenderer,
+        setPageExtent,
         readDisplayListPainter,
         syncCoordinator,
         headerContent,
@@ -2449,7 +2488,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             runLayoutPipelineRef.current(state, {
               reason: "hyphenation-ready",
             });
-            if (view) runtime.updateSelection(view.state);
           },
           onError: (error) => onErrorRef.current?.(error),
         },
@@ -2690,7 +2728,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     const paintRange = useCallback(
       (state: EditorState, isCurrentRequest: () => boolean) => {
-        if (!layout || blocks.length === 0) return;
+        const currentLayout = layoutRef.current;
+        const currentBlocks = blocksRef.current;
+        const currentMeasures = measuresRef.current;
+        if (!currentLayout || currentBlocks.length === 0) return;
         const { from, to } = state.selection;
         // Range selection - show highlight rectangles using DOM-based approach
         const overlay = pagesContainerRef.current?.parentElement?.querySelector(
@@ -2735,9 +2776,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   }
 
                   const rects = selectionToRects(
-                    layout,
-                    blocks,
-                    measures,
+                    currentLayout,
+                    currentBlocks,
+                    currentMeasures,
                     from,
                     to,
                     pages?.keys(),
@@ -2767,7 +2808,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           setSelectionRects([]);
         }
       },
-      [layout, blocks, measures, setSelectionRects],
+      [setSelectionRects],
     );
 
     /**
@@ -2851,7 +2892,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }
         }
 
-        if (!layout || blocks.length === 0) {
+        const currentLayout = layoutRef.current;
+        const currentBlocks = blocksRef.current;
+        const currentMeasures = measuresRef.current;
+        if (!currentLayout || currentBlocks.length === 0) {
           syncImeCaretAnchor({
             hiddenHost: hiddenPMRef.current?.getHostElement(),
             editorView: hiddenPMRef.current?.getView(),
@@ -2911,9 +2955,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   }
 
                   const result = getCaretPosition(
-                    layout,
-                    blocks,
-                    measures,
+                    currentLayout,
+                    currentBlocks,
+                    currentMeasures,
                     caretPos,
                   );
                   if (result.type === "shown") {
@@ -2975,9 +3019,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
-        layout,
-        blocks,
-        measures,
         getCaretFromDom,
         paintRange,
         selectionOverlayRequestGate,
@@ -2990,6 +3031,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       // NOTE: onSelectionChange removed from dependencies - accessed via ref to prevent infinite loops
     );
     useLayoutEffect(() => {
+      updateSelectionOverlayRef.current = updateSelectionOverlay;
       runtime.commitSelectionUpdate(updateSelectionOverlay);
     }, [runtime, updateSelectionOverlay]);
 
@@ -2998,8 +3040,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       if (!pagesContainer) return undefined;
 
       let animationFrame: number | null = null;
+      const cancelPending = () => {
+        if (animationFrame !== null) {
+          cancelAnimationFrame(animationFrame);
+          animationFrame = null;
+        }
+      };
+      cancelPendingPaintedSelectionRef.current = cancelPending;
       const repaintSelection = () => {
-        if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+        cancelPending();
         animationFrame = requestAnimationFrame(() => {
           animationFrame = null;
           const state = hiddenPMRef.current?.getState();
@@ -3008,7 +3057,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
       pagesContainer.addEventListener(PAINTER_PAINTED_EVENT, repaintSelection);
       return () => {
-        if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+        cancelPending();
+        if (cancelPendingPaintedSelectionRef.current === cancelPending) {
+          cancelPendingPaintedSelectionRef.current = null;
+        }
         pagesContainer.removeEventListener(
           PAINTER_PAINTED_EVENT,
           repaintSelection,
@@ -3034,14 +3086,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       }
       const pagesContainer = pagesContainerRef.current;
       if (highlights.shown.length === 0 || !pagesContainer) {
-        setAnonymizationRectGroups([]);
+        setAnonymizationRectGroups((prev) => (prev.length === 0 ? prev : []));
         return;
       }
       void projectRangesToRects(highlights.shown, {
         pagesContainer,
-        layout,
-        blocks,
-        measures,
+        layout: layoutRef.current,
+        blocks: blocksRef.current,
+        measures: measuresRef.current,
       }).then(
         (projected) => {
           if (!isCurrentRequest()) return undefined;
@@ -3060,9 +3112,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       anonymizationOverlayRequestGate,
       anonymizationTerms,
       folioEditor,
-      layout,
-      blocks,
-      measures,
       setAnonymizationRectGroups,
     ]);
 
@@ -3086,7 +3135,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         setAutocompleteIsStreaming(false);
         return;
       }
-      if (!layout || blocks.length === 0) {
+      const currentLayout = layoutRef.current;
+      const currentBlocks = blocksRef.current;
+      const currentMeasures = measuresRef.current;
+      if (!currentLayout || currentBlocks.length === 0) {
         return;
       }
       const anchor = hiddenPMRef.current?.autocomplete.editorAnchor() ?? null;
@@ -3104,7 +3156,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }
 
           const caret = autocompleteCaretPosition(
-            getCaretPosition(layout, blocks, measures, anchor),
+            getCaretPosition(
+              currentLayout,
+              currentBlocks,
+              currentMeasures,
+              anchor,
+            ),
           );
           if (!isCurrentRequest()) {
             return undefined;
@@ -3139,7 +3196,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // off the right edge. `caret.x` is page-left relative (same origin
           // as the page geometry), so the right content boundary is
           // `size.w - margins.right`; `pageOffsetX` cancels between the two.
-          const caretPage = layout.pages.at(caret.pageIndex);
+          const caretPage = currentLayout.pages.at(caret.pageIndex);
           const maxWidth = caretPage
             ? Math.max(
                 AUTOCOMPLETE_GHOST_MIN_WIDTH,
@@ -3161,9 +3218,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       );
     }, [
       autocompleteOverlayRequestGate,
-      layout,
-      blocks,
-      measures,
       setAutocompleteText,
       setAutocompleteCaret,
     ]);
@@ -3186,7 +3240,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       );
       const pagesContainer = pagesContainerRef.current;
       if (ranges.length === 0 || !pagesContainer) {
-        setDirectiveProjection({ groups: [], ranges: directivesRef.current });
+        const currentRanges = directivesRef.current;
+        setDirectiveProjection((prev) =>
+          prev.groups.length === 0 && prev.ranges === currentRanges
+            ? prev
+            : { groups: [], ranges: currentRanges },
+        );
         setDirectiveGutter(null);
         return;
       }
@@ -3194,9 +3253,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       void (async () => {
         const projected = await projectRangesToRects(ranges, {
           pagesContainer,
-          layout,
-          blocks,
-          measures,
+          layout: layoutRef.current,
+          blocks: blocksRef.current,
+          measures: measuresRef.current,
         });
         if (isCurrentRequest()) {
           setDirectiveProjection({
@@ -3207,9 +3266,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       })();
     }, [
       directivesOverlayRequestGate,
-      layout,
-      blocks,
-      measures,
       setDirectiveProjection,
       setDirectiveGutter,
     ]);
@@ -3239,7 +3295,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             to: suggestion.range.to,
             suggestion,
           })),
-          { pagesContainer, layout, blocks, measures },
+          {
+            pagesContainer,
+            layout: layoutRef.current,
+            blocks: blocksRef.current,
+            measures: measuresRef.current,
+          },
         );
         if (!isCurrentRequest()) {
           return;
@@ -3263,13 +3324,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           })),
         );
       })();
-    }, [
-      aiSuggestionsOverlayRequestGate,
-      layout,
-      blocks,
-      measures,
-      setAiSuggestionRectGroups,
-    ]);
+    }, [aiSuggestionsOverlayRequestGate, setAiSuggestionRectGroups]);
 
     // Project the current passage-highlight range (held in a ref, pushed via
     // the ref method) onto container-space rects. Shares the projection pipeline
@@ -3285,22 +3340,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       void (async () => {
         const projected = await projectRangesToRects([range], {
           pagesContainer,
-          layout,
-          blocks,
-          measures,
+          layout: layoutRef.current,
+          blocks: blocksRef.current,
+          measures: measuresRef.current,
         });
         if (!isCurrentRequest()) {
           return;
         }
         setPassageHighlightRects(projected.at(0)?.rects ?? []);
       })();
-    }, [
-      passageHighlightOverlayRequestGate,
-      layout,
-      blocks,
-      measures,
-      setPassageHighlightRects,
-    ]);
+    }, [passageHighlightOverlayRequestGate, setPassageHighlightRects]);
 
     const setPassageHighlightImpl = useCallback(
       (range: { from: number; to: number } | null) => {
@@ -3783,7 +3832,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      */
     const getPositionFromMouse = useCallback(
       (clientX: number, clientY: number): number | null => {
-        if (!pagesContainerRef.current || !layout) {
+        if (!pagesContainerRef.current || !layoutRef.current) {
           return null;
         }
 
@@ -3827,7 +3876,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const pageX = (clientX - pageRect.left) / scale;
         const pageY = (clientY - pageRect.top) / scale;
 
-        const page = layout.pages[clickedPageIndex];
+        const currentLayout = layoutRef.current;
+        const page = currentLayout.pages[clickedPageIndex];
         if (!page) {
           return null;
         }
@@ -3838,10 +3888,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           pageY,
         };
 
-        const fragmentHit = hitTestFragment(pageHit, blocks, measures, {
-          x: pageX,
-          y: pageY,
-        });
+        const currentBlocks = blocksRef.current;
+        const currentMeasures = measuresRef.current;
+        const fragmentHit = hitTestFragment(
+          pageHit,
+          currentBlocks,
+          currentMeasures,
+          {
+            x: pageX,
+            y: pageY,
+          },
+        );
 
         if (!fragmentHit) {
           return null;
@@ -3849,16 +3906,21 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         // For table fragments, do cell-level hit testing
         if (fragmentHit.fragment.kind === "table") {
-          const tableCellHit = hitTestTableCell(pageHit, blocks, measures, {
-            x: pageX,
-            y: pageY,
-          });
+          const tableCellHit = hitTestTableCell(
+            pageHit,
+            currentBlocks,
+            currentMeasures,
+            {
+              x: pageX,
+              y: pageY,
+            },
+          );
           return clickToPosition(fragmentHit, tableCellHit);
         }
 
         return clickToPosition(fragmentHit);
       },
-      [layout, blocks, measures, zoom],
+      [zoom],
     );
 
     /**
@@ -3908,7 +3970,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     const scrollToPageImpl = useCallback(
       (pageNumber: number) => {
-        const target = getPageScrollTarget(layout, pageNumber);
+        const target = getPageScrollTarget(layoutRef.current, pageNumber);
         if (!target) {
           return;
         }
@@ -3923,7 +3985,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         scrollEditorElementIntoView(shell ?? null);
       },
-      [layout, scrollToPositionImpl],
+      [scrollToPositionImpl],
     );
 
     const scrollToParaIdImpl = useCallback(
@@ -5911,9 +5973,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         resetCanvasContext();
         clearAllCaches();
         runLayoutPipeline(initialState, { reason: "initial" });
-        updateSelectionOverlay(initialState);
-        updateAnonymizationOverlay();
-        updateDirectivesOverlay();
+        if (!hiddenPMRef.current?.getState()) {
+          updateSelectionOverlay(initialState);
+        }
         runLayoutInputDeferredByFontWait();
       };
 
@@ -5962,8 +6024,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
       shouldCreateHiddenEditorView,
-      updateAnonymizationOverlay,
-      updateDirectivesOverlay,
       updateSelectionOverlay,
     ]);
 
@@ -6051,10 +6111,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           runLayoutPipelineRef.current(currentView.state, {
             reason: "initial",
           });
-          updateSelectionOverlay(currentView.state);
-          updateAnonymizationOverlay();
-          updateDirectivesOverlay();
-          updateAISuggestionsOverlay();
         };
 
         const fontWait = { doc: view.state.doc };
@@ -6144,81 +6200,137 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // the pages.
     useEffect(() => {
       updateAnonymizationOverlay();
+      return folioEmitterRef.current.on(
+        "layoutComplete",
+        updateAnonymizationOverlay,
+      );
     }, [updateAnonymizationOverlay]);
 
     // Re-paint the template-directive overlay on every fresh layout
     // (initial paint, doc edit) so chips track the markers.
     useEffect(() => {
       updateDirectivesOverlay();
+      return folioEmitterRef.current.on(
+        "layoutComplete",
+        updateDirectivesOverlay,
+      );
     }, [updateDirectivesOverlay]);
 
     // Re-paint the AI suggestion underlines + focused in-text diff on
     // every fresh layout.
     useEffect(() => {
       updateAISuggestionsOverlay();
+      return folioEmitterRef.current.on(
+        "layoutComplete",
+        updateAISuggestionsOverlay,
+      );
     }, [updateAISuggestionsOverlay]);
 
     // Re-project the passage highlight on every fresh layout so it tracks
     // reflow while it is set.
     useEffect(() => {
       updatePassageHighlightOverlay();
+      return folioEmitterRef.current.on(
+        "layoutComplete",
+        updatePassageHighlightOverlay,
+      );
     }, [updatePassageHighlightOverlay]);
 
     // Compute anchor Y positions for comments/revisions sidebar from the current
     // layout artifacts. Opening the sidebar or switching anchor modes does not
     // change page geometry, so this intentionally avoids a full layout pass.
     useEffect(() => {
-      if (!onAnchorPositionsChange || !layout) {
+      if (!onAnchorPositionsChange) {
         return undefined;
       }
 
       let cancelled = false;
-      void loadSelectionGeometry().then(
-        ({ readLayoutPositions }) => {
-          if (cancelled) {
+      let generation = 0;
+      const refresh = () => {
+        const currentLayout = layoutRef.current;
+        if (!currentLayout) return;
+        const currentBlocks = blocksRef.current;
+        const currentMeasures = measuresRef.current;
+        const ticket = ++generation;
+        void loadSelectionGeometry().then(
+          ({ readLayoutPositions }) => {
+            if (cancelled || ticket !== generation) {
+              return undefined;
+            }
+
+            try {
+              const positions = computeAnchorPositions(
+                layoutSessionRef.current.lastEditorState,
+                currentLayout,
+                currentBlocks,
+                currentMeasures,
+                pageGap,
+                {
+                  includeRevisions:
+                    anchorPositionMode === "comments-and-revisions",
+                },
+                readLayoutPositions,
+              );
+              onAnchorPositionsChange(positions);
+            } catch {
+              // Keep the previous anchor positions if layout measurement fails.
+            }
             return undefined;
-          }
+          },
+          () => undefined,
+        );
+      };
 
-          try {
-            const positions = computeAnchorPositions(
-              layoutSessionRef.current.lastEditorState,
-              layout,
-              blocks,
-              measures,
-              pageGap,
-              {
-                includeRevisions:
-                  anchorPositionMode === "comments-and-revisions",
-              },
-              readLayoutPositions,
-            );
-            onAnchorPositionsChange(positions);
-          } catch {
-            // Keep the previous anchor positions if layout measurement fails.
-          }
-          return undefined;
-        },
-        () => undefined,
-      );
-
+      refresh();
+      const unsubscribe = folioEmitterRef.current.on("layoutComplete", refresh);
       return () => {
         cancelled = true;
+        unsubscribe();
       };
-    }, [
-      anchorPositionMode,
-      blocks,
-      layout,
-      measures,
-      onAnchorPositionsChange,
-      pageGap,
-    ]);
+    }, [anchorPositionMode, onAnchorPositionsChange, pageGap]);
 
     // Same dependency on layout for the autocomplete caret — when
     // pages re-flow (content edit), the anchor's pixel
     // position changes and the ghost text needs to move with it.
     useEffect(() => {
       updateAutocompleteOverlay();
+      return folioEmitterRef.current.on(
+        "layoutComplete",
+        updateAutocompleteOverlay,
+      );
     }, [updateAutocompleteOverlay]);
+
+    // Re-measure DOM-projected overlays and the native IME caret anchor after
+    // React commits a viewport width change (e.g. portrait <-> landscape) or zoom.
+    const prevViewportGeomRef = useRef<{
+      widestPageWidth: number | undefined;
+      zoom: number;
+    }>({ widestPageWidth: pageExtent?.widestPageWidth, zoom });
+    useEffect(() => {
+      const prev = prevViewportGeomRef.current;
+      const nextWidth = pageExtent?.widestPageWidth;
+      const widthChanged = prev.widestPageWidth !== nextWidth;
+      const zoomChanged = prev.zoom !== zoom;
+      prevViewportGeomRef.current = { widestPageWidth: nextWidth, zoom };
+      if (!widthChanged && !zoomChanged) return;
+      if (widthChanged) {
+        updateAnonymizationOverlay();
+        updateDirectivesOverlay();
+        updateAISuggestionsOverlay();
+        updatePassageHighlightOverlay();
+        updateAutocompleteOverlay();
+      }
+      refreshBodyImeCaretAnchor();
+    }, [
+      pageExtent?.widestPageWidth,
+      zoom,
+      updateAnonymizationOverlay,
+      updateDirectivesOverlay,
+      updateAISuggestionsOverlay,
+      updatePassageHighlightOverlay,
+      updateAutocompleteOverlay,
+      refreshBodyImeCaretAnchor,
+    ]);
 
     // Follow the stable manager, replaying any suggestion started before binding.
     useEffect(() => {
@@ -6633,41 +6745,20 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ],
     );
 
-    useEffect(() => {
-      // A newer pass may already have published a different document.
-      if (layout && layout === layoutRef.current) {
-        onPagesLayoutRef.current?.(layout, layoutDocumentRef.current);
-      }
-    }, [layout]);
-
-    // Update selection overlay when layout changes
-    // This is needed because handleEditorViewReady calls runLayoutPipeline which
-    // sets layout asynchronously, so updateSelectionOverlay would return early
-    // if layout is still null. This effect ensures we update once layout is ready.
-    useEffect(() => {
-      const state = hiddenPMRef.current?.getState();
-      if (layout && state) {
-        updateSelectionOverlay(state);
-      }
-    }, [layout, updateSelectionOverlay]);
-
     // =========================================================================
     // Render
     // =========================================================================
 
     // Calculate total height for scroll
     const totalHeight = useMemo(() => {
-      if (!layout) {
+      if (!pageExtent) {
         return DEFAULT_PAGE_HEIGHT_PX + 48;
       }
-      const numPages = layout.pages.length;
+      const numPages = pageExtent.pageCount;
       return numPages * pageSize.h + (numPages - 1) * pageGap + 48;
-    }, [layout, pageSize.h, pageGap]);
+    }, [pageExtent, pageSize.h, pageGap]);
     const scaledViewportHeight = Math.max(1, totalHeight * zoom);
-    let widestPageWidth = layout?.pages.length ? 0 : pageSize.w;
-    for (const page of layout?.pages ?? []) {
-      widestPageWidth = Math.max(widestPageWidth, page.size.w);
-    }
+    const widestPageWidth = pageExtent?.widestPageWidth ?? pageSize.w;
     const scaledViewportWidth = Math.max(
       1,
       widestPageWidth * zoom + pageEndGutter,
@@ -6928,12 +7019,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   zoom={zoom}
                 />
               )}
-            {layout && remoteSelections.length > 0 && (
+            {pageExtent && remoteSelections.length > 0 && (
               <Suspense fallback={null}>
                 <RemoteSelectionOverlays
-                  blocks={blocks}
-                  layout={layout}
-                  measures={measures}
+                  getLayoutArtifacts={getLayoutArtifacts}
+                  subscribeLayout={subscribeLayout}
                   getPagesContainer={getPagesContainer}
                   remoteSelections={remoteSelections}
                 />

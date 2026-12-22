@@ -75,10 +75,6 @@ const RAW_STATE: Record<string, Record<string, string>> = {
   "paged-editor/PagedEditor.tsx": {
     setImageOverlayRequested: "boolean set on image selection",
     setNoteStoryActive: "boolean",
-    setLayout:
-      "a new layout on every pass; comparing it costs more than a render",
-    setBlocks: "set with the layout",
-    setMeasures: "set with the layout",
     setShouldCreateHiddenEditorView: "boolean",
     setIsFocused: "boolean",
     setAutocompleteIsStreaming: "boolean",
