@@ -6,6 +6,7 @@ import type {
   Paragraph,
   Table,
 } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation } from "../contract";
 import { compileEditorIntent, type EditorIntent } from "../editorIntent";
@@ -878,7 +879,7 @@ describe("nested tables carried by outer row revisions", () => {
           columnWidths: [600],
           formatting: {
             justification: "center",
-            gridChange: { id: 55, columnWidths: [500] },
+            gridChange: { id: 55, columns: [500].map(gridColumnOf) },
           },
           propertyChanges: [
             {

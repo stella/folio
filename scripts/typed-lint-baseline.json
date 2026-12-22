@@ -719,7 +719,6 @@
   "packages/core/src/docx/reviewResolutionProvenance.ts": {
     "typescript(no-unnecessary-condition) 066b028d012bc5f9": 1,
     "typescript(no-unnecessary-condition) 0a5668c226df1d36": 1,
-    "typescript(no-unsafe-assignment) 8f65945794b912f6": 1,
     "typescript(prefer-nullish-coalescing) c6a727ae60960a95": 1
   },
   "packages/core/src/docx/rezip.ts": {
@@ -2040,9 +2039,6 @@
   "packages/docx-core/src/ops/contentControls.ts": {
     "typescript(no-unnecessary-condition) 4273a58b58fd7091": 1,
     "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1
-  },
-  "packages/docx-core/src/ops/contract.ts": {
-    "typescript(no-unnecessary-condition) 7db16e0bd6e1a33f": 1
   },
   "packages/docx-core/src/ops/customXmlMarkup.ts": {
     "typescript(no-unnecessary-condition) f677b4c47fe44b1e": 1,

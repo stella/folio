@@ -23,6 +23,8 @@ import {
 } from "../model/document";
 import { maxOf } from "../model/extremes";
 import {
+  GRID_COLUMN_KINDS,
+  gridColumnOf,
   MAX_TABLE_GEOMETRY_HISTORY_LENGTH,
   type TableGeometryNativeMove,
   type TableGeometryNestedMove,
@@ -820,33 +822,37 @@ const columnReviews = ({
     panic("A column edit across partial records reads both decisions.");
   const gridChange = table.formatting?.gridChange;
   if (gridChange === undefined) return Result.ok(undefined);
-  if (gridChange.columnWidths.length !== grid.width - columns.inserted.size)
+  if (gridChange.columns.length !== grid.width - columns.inserted.size)
     return conflict(
       "Resolve the pending grid change before changing the table's columns.",
     );
   const earlier =
     op.column -
     [...columns.inserted].filter((column) => column < op.column).length;
-  const columnWidths = [...gridChange.columnWidths];
+  const snapshot = [...gridChange.columns];
   if (op.type === DOCUMENT_OP_TYPES.INSERT_COLUMN) {
     // A grid stating no widths at all stays one.
-    const width = columnWidths.every((stated) => stated === undefined)
-      ? undefined
-      : op.width;
-    columnWidths.splice(
+    const inserted = gridColumnOf(
+      snapshot.every(({ kind }) => kind === GRID_COLUMN_KINDS.UNSTATED)
+        ? undefined
+        : op.width,
+    );
+    snapshot.splice(
       earlier,
       0,
-      ...Array.from({ length: op.count ?? 1 }, () => width),
+      ...Array.from({ length: op.count ?? 1 }, () => inserted),
     );
-  } else if (!columns.inserted.has(op.column)) columnWidths.splice(earlier, 1);
-  return Result.ok({ ...gridChange, columnWidths });
+  } else if (!columns.inserted.has(op.column)) snapshot.splice(earlier, 1);
+  return Result.ok({ ...gridChange, columns: snapshot });
 };
 
 type ColumnOp = Extract<TableEditOp, { type: "insertColumn" | "deleteColumn" }>;
 
-const gridWidthsBeforeEdit = (table: Table, width: number) =>
-  statedTableColumnWidths(table) ??
-  Array.from({ length: width }, () => undefined);
+const gridColumnsBeforeEdit = (table: Table, width: number) =>
+  (
+    statedTableColumnWidths(table) ??
+    Array.from({ length: width }, () => undefined)
+  ).map(gridColumnOf);
 
 /** In an absolute grid, cells and omitted slots must use the same rounded
  * boundaries. Reserve a twip for each remaining column, even at narrow edges. */
@@ -1908,7 +1914,7 @@ const columnEdit = ({
       gridChange: {
         id: gridStamp.id,
         ...(geometryChange === undefined ? {} : { geometryChange }),
-        columnWidths: gridWidthsBeforeEdit(table, grid.width),
+        columns: gridColumnsBeforeEdit(table, grid.width),
       },
     };
     next.propertyChanges = [
@@ -2913,7 +2919,7 @@ const suggestCellReplacement = ({
       ...table.formatting,
       gridChange: {
         id: gridStamp.id,
-        columnWidths: gridWidthsBeforeEdit(table, grid.width),
+        columns: gridColumnsBeforeEdit(table, grid.width),
         geometryChange,
       },
     },
@@ -3310,7 +3316,7 @@ const suggestMerge = ({
       ...table.formatting,
       gridChange: {
         id: gridStamp.id,
-        columnWidths: gridWidthsBeforeEdit(table, grid.width),
+        columns: gridColumnsBeforeEdit(table, grid.width),
         geometryChange,
       },
     },
@@ -4172,7 +4178,7 @@ export const applyTableEdit = (
           ...table.formatting,
           gridChange: {
             id: gridStamp.id,
-            columnWidths: gridWidthsBeforeEdit(table, grid.value.width),
+            columns: gridColumnsBeforeEdit(table, grid.value.width),
           },
         };
         next.propertyChanges = [

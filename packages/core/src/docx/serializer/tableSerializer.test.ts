@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { gridColumnOf } from "@stll/docx-core/model";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -96,7 +97,10 @@ describe("serializeTable grid source", () => {
       type: "table",
       formatting: {
         gridSourceXml: twoColumns,
-        gridChange: { id: 4, columnWidths: [undefined, undefined] },
+        gridChange: {
+          id: 4,
+          columns: [undefined, undefined].map(gridColumnOf),
+        },
       },
       rows: [{ type: "tableRow", cells: [cell(), cell(), cell()] }],
     };

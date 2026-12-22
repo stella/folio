@@ -1,4 +1,5 @@
 import type { Table, TableCell, TableRow } from "./content";
+import { gridColumnWidth } from "./formatting";
 import { withTableColumnWidths } from "./tableColumnWidths";
 
 /** Physical cell membership and formatting while geometry review is pending. */
@@ -18,7 +19,7 @@ export const tableReviewGeometry = (
     return undefined;
   const ids = new Set(grid.geometryChange.revisionIds);
   return {
-    columnWidths: grid.columnWidths,
+    columnWidths: grid.columns.map(gridColumnWidth),
     holdsCell: (cell: TableCell) => {
       const change = cell.structuralChange;
       return change?.type !== "tableCellInsertion" || !ids.has(change.info.id);

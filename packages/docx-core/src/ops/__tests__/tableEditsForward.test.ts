@@ -15,6 +15,7 @@ import type {
   TableCell,
   TableRow,
 } from "../../model/document";
+import { gridColumnOf, gridColumnWidth } from "../../model/formatting";
 import { MAX_TABLE_GRID_COLUMNS } from "../../model/tableGridLimits";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation } from "../contract";
@@ -401,7 +402,9 @@ describe("independent table forward oracles", () => {
       const foreignTable: Table = {
         type: "table",
         columnWidths: [2400],
-        formatting: { gridChange: { id: foreignId, columnWidths: [1800] } },
+        formatting: {
+          gridChange: { id: foreignId, columns: [1800].map(gridColumnOf) },
+        },
         rows: [{ type: "tableRow", cells: [cell(30)] }],
       };
       const edited: Document = {
@@ -1068,7 +1071,7 @@ describe("independent table forward oracles", () => {
             }).unwrap();
             const pendingTable = tableOf(pending.document);
             expect(
-              pendingTable.formatting?.gridChange?.columnWidths,
+              pendingTable.formatting?.gridChange?.columns.map(gridColumnWidth),
             ).toHaveLength(kind === "resize" ? width - 1 : width);
             for (const row of pendingTable.rows) {
               if (kind === "span")
@@ -1154,7 +1157,7 @@ describe("independent table forward oracles", () => {
       type: "table",
       columnWidths: [400, 500, 600, 700],
       formatting: {
-        gridChange: { id: 81, columnWidths: [410, 510, 610, 710] },
+        gridChange: { id: 81, columns: [410, 510, 610, 710].map(gridColumnOf) },
       },
       rows: [
         { type: "tableRow", cells: [cell(10), cell(11), cell(12), cell(13)] },
@@ -1169,7 +1172,9 @@ describe("independent table forward oracles", () => {
     });
     const edited = tableOf(changed.document);
     expect(edited.columnWidths).toEqual([400, 700]);
-    expect(edited.formatting?.gridChange?.columnWidths).toEqual([410, 710]);
+    expect(edited.formatting?.gridChange?.columns.map(gridColumnWidth)).toEqual(
+      [410, 710],
+    );
     const rejected = applied(changed.document, {
       type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
       story: OP_STORIES.MAIN,
@@ -1522,7 +1527,9 @@ describe("independent table forward oracles", () => {
     const foreignTable: Table = {
       type: "table",
       columnWidths: [2400],
-      formatting: { gridChange: { id: foreignId, columnWidths: [1800] } },
+      formatting: {
+        gridChange: { id: foreignId, columns: [1800].map(gridColumnOf) },
+      },
       rows: [{ type: "tableRow", cells: [cell(30)] }],
     };
     const edited: Document = {

@@ -6,6 +6,7 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import { type Document, MAX_REVISION_ID } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { statedTableColumnWidths } from "../../model/tableColumnWidths";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { validateOpsDocument } from "../contract";
@@ -22,7 +23,12 @@ const documentOf = (
       content: [
         {
           type: "table",
-          formatting: { gridChange: { id: revisionId, columnWidths } },
+          formatting: {
+            gridChange: {
+              id: revisionId,
+              columns: columnWidths.map(gridColumnOf),
+            },
+          },
           rows: [
             {
               type: "tableRow",
@@ -120,7 +126,7 @@ test(
         const duplicate = documentOf(id);
         duplicate.package.document.content.push({
           type: "table",
-          formatting: { gridChange: { id, columnWidths: [] } },
+          formatting: { gridChange: { id, columns: [] } },
           rows: [],
         });
         const valid = validateOpsDocument(duplicate);

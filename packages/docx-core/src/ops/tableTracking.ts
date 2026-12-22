@@ -501,14 +501,8 @@ export const permitsCellFinalMark = (
       return mark.kind === "ins";
     case "tableRowDeletion":
       return mark.kind === "del";
-    case "tableCellInsertion":
-    case "tableCellDeletion":
-    case "tableCellMerge":
-      return false;
-    default: {
-      const unreachable: never = change;
-      return unreachable;
-    }
+    default:
+      return change.type satisfies never;
   }
 };
 

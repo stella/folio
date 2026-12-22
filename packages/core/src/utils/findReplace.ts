@@ -21,6 +21,7 @@ import type {
   Table,
   TableCell,
   TableRow,
+  TableStructuralChangeInfo,
 } from "../types/content";
 import type { Document } from "../types/document";
 import { itemBefore } from "./listItems";
@@ -584,7 +585,7 @@ const forEachParagraph = (
 };
 
 const isVisibleStructure = (
-  change: TableRow["structuralChange"],
+  change: TableStructuralChangeInfo | undefined,
   mode: DisplayMode | undefined,
 ): boolean => {
   if (mode === undefined || mode === "all-markup" || !change) return true;

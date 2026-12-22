@@ -3283,17 +3283,11 @@ function convertTableRow(
       case "tableRowDeletion":
         attrs = { ...attrsWithoutStructuralChange, trDel: revision };
         break;
-      // A cell-level revision rides on the cell, not on the row that holds it.
-      case "tableCellInsertion":
-      case "tableCellDeletion":
-      case "tableCellMerge":
-        break;
-      default: {
-        const unsupported: never = rowStructuralChange;
+      default:
+        rowStructuralChange.type satisfies never;
         panic(
-          `Unsupported table row structural change: ${JSON.stringify(unsupported)}`,
+          `Unsupported table row structural change: ${JSON.stringify(rowStructuralChange)}`,
         );
-      }
     }
   }
 
@@ -3638,10 +3632,6 @@ function convertTableCell({
               }
             : {}),
         };
-        break;
-      // A row-level revision rides on the row, not on the cells inside it.
-      case "tableRowInsertion":
-      case "tableRowDeletion":
         break;
       default: {
         const unsupported: never = cellStructuralChange;

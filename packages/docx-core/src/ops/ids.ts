@@ -1,4 +1,4 @@
-import type { DocxPackage } from "../model/document";
+import type { DocxPackage, TableGridChange } from "../model/document";
 /**
  * The id domains of a package.
  *
@@ -346,7 +346,7 @@ const revisionIdOf = (
   // Grid changes carry a physical revision id without author metadata.
   if (
     heldBy === "gridChange" &&
-    Array.isArray(fieldOf(entries, "columnWidths"))
+    Array.isArray(fieldOf(entries, "columns" satisfies keyof TableGridChange))
   ) {
     const id = fieldOf(entries, "id");
     return typeof id === "number" ? id : undefined;

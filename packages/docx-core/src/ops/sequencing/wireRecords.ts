@@ -1,4 +1,4 @@
-import { DRAWING_RAW_XML_MODES } from "../../model/content";
+import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 /**
  * Bounded validation of the model records operations embed on the wire.
  *
@@ -28,6 +28,7 @@ import {
   type EffectExtentSlots,
   type Endnote,
   type Footnote,
+  type GridColumn,
   type HeaderFooter,
   type Image,
   type ImageCrop,
@@ -54,6 +55,7 @@ import {
   PRESET_LINE_DASH_VALS,
   type PresetLineDashValue,
   type PreviewDescriptor,
+  type PropertyChangeInfo,
   type RecordField,
   type Relationship,
   type RelationshipId,
@@ -64,11 +66,19 @@ import {
   type Table,
   type TableCell,
   type TableCellFormatting,
+  type TableCellPropertyChange,
+  type TableCellStructuralChange,
   type TableContentCarrier,
   type TableCustomXmlWrapper,
   type TableFormatting,
+  type TableGridChange,
+  type TablePropertyChange,
+  type TablePropertyExceptionChange,
   type TableRow,
   type TableRowFormatting,
+  type TableRowPropertyChange,
+  type TableRowStructuralChange,
+  type TableStructuralChangeInfo,
   type TextFormatting,
   THEME_COLORS,
   type ThemeColorValue,
@@ -77,9 +87,11 @@ import {
   type WrapDistanceSlots,
   type WrapPolygonPoint,
 } from "../../model/document";
+import { GRID_COLUMN_KINDS } from "../../model/formatting";
 import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
+import { isTableGeometryChange } from "../../model/tableGeometryChange";
 import { isKeptCut } from "../keptCut";
 import type {
   PackageResourceCopiedPart,
@@ -346,14 +358,21 @@ export const paragraphProperties: Validator = properties(
   paragraphPropertyFields,
 );
 
-export const trackedChangeInfo: Validator = object({
+const trackedChangeInfoFields = {
   id: natural,
   author: string,
   date: optional(string),
   initials: optional(string),
   utcDate: optional(object({ attribute: string, value: string })),
   suggestionId: optional(string),
-} satisfies RecordFields<TrackedChangeInfo>);
+} satisfies RecordFields<TrackedChangeInfo>;
+
+export const trackedChangeInfo: Validator = object(trackedChangeInfoFields);
+
+const propertyChangeInfo: Validator = object({
+  ...trackedChangeInfoFields,
+  rsid: optional(string),
+} satisfies RecordFields<PropertyChangeInfo>);
 
 const paragraphMarkRecordList = array(
   object({
@@ -397,7 +416,7 @@ export const paragraphMarkChange: Validator = (value) =>
 
 export const paragraphPropertyChange: Validator = object({
   type: literal("paragraphPropertyChange"),
-  info: present,
+  info: propertyChangeInfo,
   resolvesWith: optional(natural),
   previousFormatting: optional(paragraphProperties),
   currentFormatting: optional(paragraphProperties),
@@ -405,7 +424,7 @@ export const paragraphPropertyChange: Validator = object({
 
 const paragraphMarkPropertyChange: Validator = object({
   type: literal("paragraphMarkPropertyChange"),
-  info: present,
+  info: propertyChangeInfo,
   previousFormatting: optional(
     properties({ runProperties, runInWithNext: boolean }),
   ),
@@ -960,9 +979,10 @@ const carrierStack: Validator = optional(
 const tableCellFields = {
   type: literal("tableCell"),
   id: optional(string),
-  formatting: boundedJson,
-  propertyChanges: boundedJson,
-  structuralChange: boundedJson,
+  // Declared below with the property tables; read when a cell is checked.
+  formatting: optional((value) => tableCellFormatting(value)),
+  propertyChanges: optional(array((value) => tableCellPropertyChange(value))),
+  structuralChange: optional((value) => tableCellStructuralChange(value)),
   content: blocks,
   contentControls: contentControlList,
   carrierStack,
@@ -970,11 +990,13 @@ const tableCellFields = {
 
 const tableRowFields = {
   type: literal("tableRow"),
-  formatting: boundedJson,
+  formatting: optional((value) => tableRowFormatting(value)),
   tablePropertyExceptions: boundedJson,
-  propertyChanges: boundedJson,
-  tablePropertyExceptionChanges: boundedJson,
-  structuralChange: boundedJson,
+  propertyChanges: optional(array((value) => tableRowPropertyChange(value))),
+  tablePropertyExceptionChanges: optional(
+    array((value) => tablePropertyExceptionChange(value)),
+  ),
+  structuralChange: optional((value) => tableRowStructuralChange(value)),
   cells: array(object(tableCellFields)),
   preserved: boundedJson,
   preservedAttributes: boundedJson,
@@ -1005,8 +1027,9 @@ export const tableRow: Validator = object(tableRowFields);
 
 const tableFields = {
   type: string,
-  formatting: boundedJson,
-  propertyChanges: boundedJson,
+  // Declared below with the property tables; read when a table is checked.
+  formatting: optional((value) => tableFormatting(value)),
+  propertyChanges: optional(array((value) => tablePropertyChange(value))),
   columnWidths: optional(array(number)),
   omittedColumnWidthIndices: optional(array(natural)),
   unmeasuredColumnCount: optional(
@@ -1092,7 +1115,21 @@ export const sectionPropertyFields = {
 
 export const sectionProperties: Validator = properties(sectionPropertyFields);
 
-/** Table property keys; their values stay bounded JSON. */
+const gridColumn: Validator = (value) =>
+  object({
+    kind: literal(GRID_COLUMN_KINDS.STATED),
+    width: number,
+  } satisfies RecordFields<GridColumn>)(value) ||
+  object({ kind: literal(GRID_COLUMN_KINDS.UNSTATED) })(value);
+
+/** A grid change, its snapshot columns and geometry history checked whole. */
+const tableGridChange: Validator = object({
+  id: isRevisionId,
+  columns: array(gridColumn),
+  geometryChange: optional(isTableGeometryChange),
+} satisfies RecordFields<TableGridChange>);
+
+/** Table property keys; their values stay bounded JSON but for the grid change. */
 export const tableFormattingFields = {
   width: boundedJson,
   justification: boundedJson,
@@ -1113,9 +1150,10 @@ export const tableFormattingFields = {
   columnBandSize: boundedJson,
   preserved: boundedJson,
   gridSourceXml: boundedJson,
-  gridChange: boundedJson,
+  gridChange: optional(tableGridChange),
   sourceXml: boundedJson,
 } satisfies RecordFields<TableFormatting>;
+const tableFormatting = properties(tableFormattingFields);
 
 export const tableCellFormattingFields = {
   width: boundedJson,
@@ -1124,7 +1162,7 @@ export const tableCellFormattingFields = {
   shading: boundedJson,
   verticalAlign: boundedJson,
   textDirection: boundedJson,
-  gridSpan: boundedJson,
+  gridSpan: optional(natural),
   vMerge: boundedJson,
   fitText: boundedJson,
   noWrap: boundedJson,
@@ -1135,9 +1173,9 @@ export const tableCellFormattingFields = {
 } satisfies RecordFields<TableCellFormatting>;
 
 export const tableRowFormattingFields = {
-  gridBefore: boundedJson,
+  gridBefore: optional(natural),
   widthBefore: boundedJson,
-  gridAfter: boundedJson,
+  gridAfter: optional(natural),
   widthAfter: boundedJson,
   height: boundedJson,
   heightRule: boundedJson,
@@ -1149,6 +1187,60 @@ export const tableRowFormattingFields = {
   preserved: boundedJson,
   sourceXml: boundedJson,
 } satisfies RecordFields<TableRowFormatting>;
+
+const tableRowFormatting = properties(tableRowFormattingFields);
+
+const structuralRevision = (
+  type: Exclude<TableStructuralChangeInfo["type"], "tableCellMerge">,
+) => ({ type: literal(type), info: trackedChangeInfo });
+
+const tableRowStructuralChange: Validator = kinded({
+  tableRowInsertion: structuralRevision("tableRowInsertion"),
+  tableRowDeletion: structuralRevision("tableRowDeletion"),
+} satisfies Kinds<TableRowStructuralChange>);
+
+const tableCellStructuralChange: Validator = kinded({
+  tableCellInsertion: structuralRevision("tableCellInsertion"),
+  tableCellDeletion: structuralRevision("tableCellDeletion"),
+  tableCellMerge: {
+    type: literal("tableCellMerge"),
+    info: trackedChangeInfo,
+    verticalMerge: optional(literal("continue", "rest")),
+    verticalMergeOriginal: optional(literal("continue", "rest")),
+  },
+} satisfies Kinds<TableCellStructuralChange>);
+const tableCellFormatting = properties(tableCellFormattingFields);
+
+// Rejecting a property revision writes its snapshot back as the live
+// formatting, so each snapshot is checked as the formatting it would become.
+const tablePropertyChange: Validator = object({
+  type: literal("tablePropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableFormatting),
+  currentFormatting: optional(tableFormatting),
+} satisfies RecordFields<TablePropertyChange>);
+
+const tablePropertyExceptionChange: Validator = object({
+  type: literal("tablePropertyExceptionChange"),
+  info: propertyChangeInfo,
+  previousFormatting: boundedJson,
+  currentFormatting: boundedJson,
+} satisfies RecordFields<TablePropertyExceptionChange>);
+
+const tableRowPropertyChange: Validator = object({
+  type: literal("tableRowPropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableRowFormatting),
+  currentFormatting: optional(tableRowFormatting),
+} satisfies RecordFields<TableRowPropertyChange>);
+
+const tableCellPropertyChange: Validator = object({
+  type: literal("tableCellPropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableCellFormatting),
+  currentFormatting: optional(tableCellFormatting),
+  previousStructuralChange: optional(tableCellStructuralChange),
+} satisfies RecordFields<TableCellPropertyChange>);
 
 const headerFooterType = literal("default", "first", "even");
 

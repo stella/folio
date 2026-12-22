@@ -15,6 +15,7 @@ import type {
   TableCell,
   TableRow,
 } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import { tableEditParagraphDemand } from "../tableEdits";
@@ -297,7 +298,9 @@ const SHAPES = {
     table: {
       type: "table",
       columnWidths: [2000, 3000, 4000],
-      formatting: { gridChange: { id: 9, columnWidths: [3000, 3000, 3000] } },
+      formatting: {
+        gridChange: { id: 9, columns: [3000, 3000, 3000].map(gridColumnOf) },
+      },
       rows: rows(),
     },
     outcome: ALL_APPLY,
@@ -403,7 +406,9 @@ const SHAPES = {
     table: {
       type: "table",
       columnWidths: WIDTHS,
-      formatting: { gridChange: { id: 9, columnWidths: [2000, 2000] } },
+      formatting: {
+        gridChange: { id: 9, columns: [2000, 2000].map(gridColumnOf) },
+      },
       rows: rows((r, c) =>
         c === 2
           ? {

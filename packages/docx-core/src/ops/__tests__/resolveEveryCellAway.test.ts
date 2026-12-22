@@ -10,7 +10,7 @@ import { expect, test } from "bun:test";
 import type {
   Document,
   Table,
-  TableStructuralChangeInfo,
+  TableCellStructuralChange,
 } from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation } from "../contract";
@@ -21,7 +21,7 @@ const id = (value: number) => value.toString(16).toUpperCase().padStart(8, "0");
 type TableOfOptions = {
   rows: number;
   columns: number;
-  change: TableStructuralChangeInfo["type"];
+  change: TableCellStructuralChange["type"];
 };
 const tableOf = ({ rows, columns, change }: TableOfOptions): Table => ({
   type: "table",

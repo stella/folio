@@ -8907,14 +8907,20 @@
         "columnWidths": [
           1200,
           1500,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          2
         ]
       },
       "table": {
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9088,7 +9094,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9209,7 +9218,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9247,7 +9259,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9453,7 +9468,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9576,7 +9594,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9668,7 +9689,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9791,7 +9815,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -9883,7 +9910,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10003,7 +10033,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "right",
@@ -10091,7 +10124,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10218,9 +10254,14 @@
           "styleId": "Old",
           "gridChange": {
             "id": 502,
-            "columnWidths": [
-              1200,
-              1800
+            "columns": [
+              {
+                "kind": "stated",
+                "width": 1200
+              },
+              {
+                "kind": "unstated"
+              }
             ]
           }
         },
@@ -10340,8 +10381,11 @@
         ],
         "columnWidths": [
           1200,
-          1800,
+          0,
           1300
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "propertyChanges": [
           {
@@ -10364,7 +10408,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10482,7 +10529,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10588,7 +10638,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10711,9 +10764,14 @@
           "styleId": "Old",
           "gridChange": {
             "id": 520,
-            "columnWidths": [
-              1200,
-              1800
+            "columns": [
+              {
+                "kind": "stated",
+                "width": 1200
+              },
+              {
+                "kind": "unstated"
+              }
             ]
           }
         },
@@ -10818,7 +10876,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -10941,7 +11002,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11045,7 +11109,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11168,7 +11235,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11272,7 +11342,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11395,7 +11468,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11500,7 +11576,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11624,7 +11703,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11764,7 +11846,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11877,7 +11962,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -11944,7 +12032,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -12032,7 +12123,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",
@@ -12122,7 +12216,10 @@
         "type": "table",
         "columnWidths": [
           1200,
-          1800
+          0
+        ],
+        "omittedColumnWidthIndices": [
+          1
         ],
         "formatting": {
           "justification": "center",

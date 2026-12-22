@@ -1,5 +1,6 @@
 import {
   activeNestedTableRevisionHandoffs,
+  gridColumnOf,
   PARSE_WARNING_CODES,
   tableColumnWidthFields,
 } from "@stll/docx-core/model";
@@ -25,6 +26,7 @@ import type {
   TableCellBorders,
   TableCellFormatting,
   TableCellPropertyChange,
+  TableCellStructuralChange,
   TableContentCarrier,
   TableCustomXmlWrapper,
   TableFormatting,
@@ -38,7 +40,7 @@ import type {
   TableRow,
   TableRowFormatting,
   TableRowPropertyChange,
-  TableStructuralChangeInfo,
+  TableRowStructuralChange,
   TableWidthType,
   Theme,
 } from "../types/document";
@@ -1023,7 +1025,7 @@ function parseTableCellPropertyChanges(
 
 function parseTableRowStructuralChange(
   trPrElement: XmlElement | null,
-): TableStructuralChangeInfo | undefined {
+): TableRowStructuralChange | undefined {
   if (!trPrElement) {
     return undefined;
   }
@@ -1049,7 +1051,7 @@ function parseTableRowStructuralChange(
 
 function parseTableCellStructuralChange(
   tcPrElement: XmlElement | null,
-): TableStructuralChangeInfo | undefined {
+): TableCellStructuralChange | undefined {
   if (!tcPrElement) {
     return undefined;
   }
@@ -2454,8 +2456,8 @@ export function parseTableGrid(
  * {@link parseTableGrid} reads the *live* grid, where a column with no `w:w`
  * is a column folio has no width for and a grid of nothing but those is no
  * grid at all. A snapshot is a record of what stood, so every `w:gridCol`
- * survives whether or not it stated a width, and `undefined` is what says the
- * column stated none.
+ * survives whether or not it stated a width, and an unstated entry is what
+ * says the column stated none.
  */
 export function parseTableGridChange(
   gridElement: XmlElement,
@@ -2468,7 +2470,7 @@ export function parseTableGridChange(
   return {
     id: parseTrackedChangeInfo(changeElement).id,
     ...parseTableGeometryChange(changeElement),
-    columnWidths: declaredGridColumnWidths(snapshot),
+    columns: declaredGridColumnWidths(snapshot).map(gridColumnOf),
   };
 }
 

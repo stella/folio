@@ -8,6 +8,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { gridColumnOf } from "@stll/docx-core/model";
+
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import type {
@@ -155,7 +157,9 @@ const SHAPES = {
     table: {
       type: "table",
       columnWidths: [2000, 3000, 4000],
-      formatting: { gridChange: { id: 9, columnWidths: [3000, 3000, 3000] } },
+      formatting: {
+        gridChange: { id: 9, columns: [3000, 3000, 3000].map(gridColumnOf) },
+      },
       rows: rows(),
     },
     outcome: {
@@ -308,7 +312,9 @@ const SHAPES = {
     table: {
       type: "table",
       columnWidths: [2000, 2000, 2000],
-      formatting: { gridChange: { id: 9, columnWidths: [2000, 2000] } },
+      formatting: {
+        gridChange: { id: 9, columns: [2000, 2000].map(gridColumnOf) },
+      },
       rows: rows((r, c) =>
         c === 2
           ? {

@@ -86,8 +86,7 @@ const blocksHaveOversizedTableGrid = blockListCheck({
     gridColumnsInRows(rows) > MAX_TABLE_GRID_COLUMNS ||
     (columnWidths?.length ?? 0) > MAX_TABLE_GRID_COLUMNS ||
     (unmeasuredColumnCount ?? 0) > MAX_TABLE_GRID_COLUMNS ||
-    (formatting?.gridChange?.columnWidths?.length ?? 0) >
-      MAX_TABLE_GRID_COLUMNS,
+    (formatting?.gridChange?.columns.length ?? 0) > MAX_TABLE_GRID_COLUMNS,
 });
 
 /** Check every editable story and nested block container, reusing unchanged lists. */

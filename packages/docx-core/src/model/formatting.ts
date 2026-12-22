@@ -5,6 +5,8 @@
  * are formatted in OOXML (w:rPr, w:pPr, w:tblPr, etc.).
  */
 
+import { panic } from "better-result";
+
 import type { BorderSpec, ColorValue, ShadingProperties } from "./colors";
 import type { WritableRecord } from "./deepReadonly";
 import type {
@@ -665,6 +667,42 @@ export type TableGeometryCellReplacement = {
   ])[];
 };
 
+/** Whether a grid change's snapshot column stated a width. */
+export const GRID_COLUMN_KINDS: {
+  readonly STATED: "stated";
+  readonly UNSTATED: "unstated";
+} = {
+  STATED: "stated",
+  UNSTATED: "unstated",
+};
+
+/** One `w:gridCol` of a grid change's snapshot, with its `w:w` or without one. */
+export type GridColumn =
+  | {
+      readonly kind: typeof GRID_COLUMN_KINDS.STATED;
+      readonly width: number;
+    }
+  | { readonly kind: typeof GRID_COLUMN_KINDS.UNSTATED };
+
+/** The snapshot entry for a column stating `width`, or no width. */
+export const gridColumnOf = (width: number | undefined): GridColumn =>
+  width === undefined
+    ? { kind: GRID_COLUMN_KINDS.UNSTATED }
+    : { kind: GRID_COLUMN_KINDS.STATED, width };
+
+/** The width a snapshot column states, if it states one. */
+export const gridColumnWidth = (column: GridColumn): number | undefined => {
+  switch (column.kind) {
+    case GRID_COLUMN_KINDS.STATED:
+      return column.width;
+    case GRID_COLUMN_KINDS.UNSTATED:
+      return undefined;
+    default:
+      column satisfies never;
+      return panic(`Unhandled grid column ${JSON.stringify(column)}`);
+  }
+};
+
 /**
  * The grid a reviewer replaced, as `w:tblGridChange` records it.
  *
@@ -675,14 +713,16 @@ export type TableGeometryCellReplacement = {
  * the width it stated.
  *
  * `w:w` is optional on a `w:gridCol`, and a column that stated no width is not
- * a column of width zero: `undefined` is what says the snapshot recorded a
- * column and no measure for it.
+ * a column of width zero: an {@link GRID_COLUMN_KINDS.UNSTATED} entry is what
+ * says the snapshot recorded a column and no measure for it. It is a named
+ * entry rather than `undefined` because the record crosses JSON, which turns an
+ * `undefined` array entry into `null`.
  */
 export type TableGridChange = WritableRecord & {
   /** `@w:id`: a physical revision id, re-minted on every save. */
   id: number;
   /** One entry per `w:gridCol`, in source order. */
-  columnWidths: readonly (number | undefined)[];
+  columns: readonly GridColumn[];
   /** Physical records that together change table geometry. */
   geometryChange?: { readonly revisionIds: readonly number[] } & (
     | { readonly type: "deleteColumn" }

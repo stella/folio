@@ -54,6 +54,10 @@ const STRUCTURAL_CHANGE_DECLARATIONS: Record<string, string> = {
     "a union of run wrappers that add or remove content, not a property snapshot",
   ParagraphMarkChange:
     "a paragraph break that was added or removed, keyed by `kind`",
+  TableRowStructuralChange:
+    "a row that was inserted or deleted, not a property snapshot",
+  TableCellStructuralChange:
+    "a cell that was inserted, deleted or merged, not a property snapshot",
 };
 
 const UNION_DECLARATION = "PropertyChange";

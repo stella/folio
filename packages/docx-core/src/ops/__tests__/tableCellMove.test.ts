@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Paragraph, Table } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { resolveTableMoves } from "../tableCellMove";
 
 const paragraph = (paraId: string, text = ""): Paragraph => ({
@@ -61,7 +62,7 @@ describe("table cell moves", () => {
         formatting: {
           gridChange: {
             id: 1,
-            columnWidths: [1200],
+            columns: [gridColumnOf(1200)],
             geometryChange: {
               type: "mergeCells",
               revisionIds: [1],
