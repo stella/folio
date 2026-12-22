@@ -824,9 +824,6 @@
     "typescript(no-unnecessary-condition) d937d1a30c76c573": 1,
     "typescript(strict-boolean-expressions) d937d1a30c76c573": 1
   },
-  "packages/core/src/docx/storyBlockReplay.ts": {
-    "typescript(no-unnecessary-condition) 3916f754459a6c28": 1
-  },
   "packages/core/src/docx/styleParser.ts": {
     "typescript(strict-boolean-expressions) d087c1e538d4ac53": 2
   },
