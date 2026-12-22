@@ -653,7 +653,7 @@ test("table and row containers check preserved records and positioned bookmarks"
   ).toBe(false);
 });
 
-test("reader control ids survive wire targeting and control allocation", async () => {
+test("wire targets allow signed control ids but allocations require nonnegative ids", async () => {
   const doc = await documentOf(
     `<w:sdt><w:sdtPr><w:id w:val="-42"/></w:sdtPr><w:sdtContent>${BODY_PARAGRAPH}</w:sdtContent></w:sdt>`,
   );
@@ -661,7 +661,11 @@ test("reader control ids survive wire targeting and control allocation", async (
   if (control.type !== "blockSdt") throw new Error("Missing control");
   const { properties } = control;
   expect(properties.id).toBe(-42);
-  for (const [id, accepted] of WIRE_ID_BOUNDARIES) {
+  for (const [id, accepted] of [
+    [-42, true],
+    [0, true],
+    ...WIRE_ID_BOUNDARIES,
+  ] as const) {
     expect(
       peerBatch("control-allocation", {
         type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
@@ -670,7 +674,7 @@ test("reader control ids survive wire targeting and control allocation", async (
         patch: TABLE_PATCH,
         newIds: { control: [id] },
       }).isOk(),
-    ).toBe(accepted);
+    ).toBe(accepted && id >= 0);
     expect(
       peerBatch("control-target", {
         type: DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL,
@@ -692,6 +696,37 @@ test("reader control ids survive wire targeting and control allocation", async (
       properties,
     }).isOk(),
   ).toBe(true);
+});
+
+test("a comment inverse restores a signed control id from the document", async () => {
+  const doc = await documentOf(BODY_PARAGRAPH);
+  const paragraph = itemAt(doc.package.document.content, 0);
+  if (paragraph.type !== "paragraph") throw new Error("Missing paragraph");
+  paragraph.content.push({
+    type: "inlineSdt",
+    properties: { id: -42, sdtType: "richText" },
+    content: [{ type: "commentReference", id: 1 }],
+  });
+  doc.package.document.comments = [
+    {
+      id: 1,
+      author: "A",
+      content: [{ type: "paragraph", paraId: "20000001", content: [] }],
+    },
+  ];
+  const deleted = applyDocumentOps(doc, [
+    { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id: 1, scope: "thread" },
+  ]).unwrap();
+  const inverse = itemAt(deleted.inverse, 0);
+  expect(inverse).toMatchObject({
+    type: DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE,
+    scaffoldIds: { control: [-42] },
+  });
+  const batch = peerBatch("restore-control", inverse).unwrap();
+  const restored = applyDocumentOps(deleted.document, batch.ops).unwrap();
+  expect(restored.document.package.document.content).toEqual(
+    doc.package.document.content,
+  );
 });
 
 test("generated reader tables cross with captured properties and positioned records", async () => {

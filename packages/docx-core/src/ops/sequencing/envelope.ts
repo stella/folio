@@ -427,11 +427,14 @@ const revision = optional(
     suggestionId: optional(string),
   }),
 );
-const idSet = object({
-  revision: optional(array(isRevisionId)),
-  control: optional(array(numericId)),
-});
-const newIds = optional(idSet);
+const idSet = (controlId: Validator) =>
+  object({
+    revision: optional(array(isRevisionId)),
+    control: optional(array(controlId)),
+  });
+const newIds = optional(idSet(isRevisionId));
+// Comment inverses can restore signed control ids from the document.
+const scaffoldIds = idSet(numericId);
 const half = optional(literal("first", "second"));
 const whenEmpty = optional(literal("omit", "keep"));
 /**
@@ -927,7 +930,7 @@ const operationFields = {
   restoreCommentState: {
     type: literal("restoreCommentState"),
     ids: array(natural),
-    scaffoldIds: idSet,
+    scaffoldIds,
     expected: commentState,
     state: commentState,
     createdSince: optional(array(natural)),
