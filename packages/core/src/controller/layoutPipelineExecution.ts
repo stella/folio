@@ -74,6 +74,7 @@ import {
   recordLayoutPhase,
   recordLayoutStart,
   recordMarkupViewIncomplete,
+  recordReusedMeasures,
   recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
@@ -798,10 +799,17 @@ function runLayoutPipelineMeasured<THfPMs>(
           })
         : null;
     // A mixed document still resolves fields even if only one block needed measurement.
-    let forwardMeasures =
+    const keptMeasures =
       incrementalResult?.measures ??
-      (edit && measureLocalParagraph(edit, measureBlock)) ??
-      measureBody({ fieldValues: NO_FIELD_VALUES });
+      (edit && measureLocalParagraph(edit, measureBlock));
+    if (keptMeasures && previousArtifacts)
+      recordReusedMeasures({
+        blocks: bodyBlocks,
+        measures: keptMeasures,
+        previousMeasures: previousArtifacts.measures,
+      });
+    let forwardMeasures =
+      keptMeasures ?? measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
     pendingArtifacts = {
       blocks: bodyBlocks,
