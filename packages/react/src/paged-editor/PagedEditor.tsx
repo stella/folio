@@ -3877,9 +3877,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const pageY = (clientY - pageRect.top) / scale;
 
         const currentLayout = layoutRef.current;
-        if (!currentLayout) {
-          return null;
-        }
         const page = currentLayout.pages[clickedPageIndex];
         if (!page) {
           return null;

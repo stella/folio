@@ -67,6 +67,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/canonical-text-boxes.interactions.spec.ts",
       "tests/visual/canonical-toc.interactions.spec.ts",
       "tests/visual/chart-previews.interactions.spec.ts",
+      "tests/visual/layout-store-after-typing.interactions.spec.ts",
       "tests/visual/long-footnote.interactions.spec.ts",
       "tests/visual/text-box-content.interactions.spec.ts",
       "tests/visual/typing-measure.interactions.spec.ts",
