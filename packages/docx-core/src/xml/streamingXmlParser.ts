@@ -28,6 +28,7 @@ import {
   escapeXmlAttribute,
   hasIllegalXmlCharacters,
 } from "../serialize/xmlEscape";
+import { scanXmlTag } from "./scanXmlTag";
 import type { XmlElement, XmlNamespaceScope } from "./xmlElement";
 import { isReservedXmlName, isXmlName } from "./xmlNames";
 import {
@@ -36,7 +37,12 @@ import {
   OOXML_NS,
   resolveNamespaceUri,
 } from "./xmlNamespaceContext";
-import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
+import {
+  assertXmlResourceLimits,
+  exceedsUtf8ByteLimit,
+  FOLIO_XML_RESOURCE_LIMITS,
+  type XmlResourceLimits,
+} from "./xmlResourceLimits";
 
 /**
  * How many characters of inherited namespace declarations the captures of one
@@ -218,6 +224,7 @@ type StreamingXmlOptions = {
   | {
       /** A verdict without a tree. */
       mode: "verdict";
+      limits?: XmlResourceLimits | undefined;
       visitOpenTag?: undefined;
       /** Report namespace issues without stopping the read. */
       namespaceIssues?: Set<string>;
@@ -399,6 +406,9 @@ const parseStreamingXmlInternal = (
           conformance: options.conformance ?? "ooxml",
           references: options.references ?? "decode",
         });
+  const limits = options.mode === "verdict" ? options.limits : undefined;
+  let elements = 0;
+  let attributes = 0;
   const wellFormed = rules.conformance === "well-formed";
   const namespaceIssues =
     options.mode === "verdict" ? options.namespaceIssues : undefined;
@@ -552,7 +562,7 @@ const parseStreamingXmlInternal = (
       return reject("a DOCTYPE or markup declaration");
     }
 
-    const close = findTagClose(xml, open + 1);
+    const { close, attributes: tagAttributes } = scanXmlTag(xml, open + 1);
     if (close === -1) {
       return reject("an unclosed tag");
     }
@@ -575,6 +585,19 @@ const parseStreamingXmlInternal = (
       continue;
     }
 
+    if (limits) {
+      elements++;
+      attributes += tagAttributes;
+      // The lexical preflight owns the first refusal, including simultaneous limits.
+      if (
+        elements > limits.maxElementsPerPart ||
+        elements > limits.maxElementsPerPackage ||
+        attributes > limits.maxAttributesPerPart ||
+        attributes > limits.maxAttributesPerPackage ||
+        stack.length >= limits.maxDepth
+      )
+        assertXmlResourceLimits({ xml, limits });
+    }
     openTagOptions.start = open + 1;
     openTagOptions.close = close;
     const parsedTag = parseOpenTag(openTagOptions);
@@ -769,6 +792,8 @@ type XmlObserver = {
 };
 
 type WellFormedXmlOptions = {
+  /** Enforce the resource preflight for a single part, before reporting XML issues. */
+  limits?: XmlResourceLimits;
   namespaces: "require-bound-prefixes";
   /** Observe resolved tags with decoded attributes. Discard partial facts on refusal. */
   observe?: XmlObserver;
@@ -792,7 +817,11 @@ export const wellFormedXmlIssues = (
   options?: WellFormedXmlOptions,
 ): string[] => {
   const issues = new Set<string>();
+  const limits = options?.limits;
+  if (limits && exceedsUtf8ByteLimit(xml, limits.maxBytes))
+    assertXmlResourceLimits({ xml, limits });
   const parsed = parseStreamingXmlInternal({
+    limits,
     xml,
     mode: "verdict",
     conformance: "well-formed",
@@ -801,7 +830,11 @@ export const wellFormedXmlIssues = (
       ? {}
       : { namespaceIssues: issues, observe: options.observe }),
   });
-  if (parsed.status !== "parsed") issues.add(parsed.reason);
+  if (parsed.status !== "parsed") {
+    // A stopped parse has not checked the remainder of a carried part.
+    if (limits) assertXmlResourceLimits({ xml, limits });
+    issues.add(parsed.reason);
+  }
   return [...issues];
 };
 
@@ -1245,21 +1278,6 @@ const instructionIssue = ({
   return XML_DECLARATION_VERSION.test(body)
     ? null
     : "an XML declaration without a version";
-};
-
-const findTagClose = (xml: string, start: number): number => {
-  for (let cursor = start; cursor < xml.length; cursor += 1) {
-    const code = xml.charCodeAt(cursor);
-    if (code === 34 || code === 39) {
-      cursor = xml.indexOf(code === 34 ? '"' : "'", cursor + 1);
-      if (cursor === -1) return -1;
-      continue;
-    }
-    if (code === 62) {
-      return cursor;
-    }
-  }
-  return -1;
 };
 
 const isXmlWhitespace = (code: number): boolean =>

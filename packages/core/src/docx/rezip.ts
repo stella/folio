@@ -22,6 +22,7 @@ import {
 } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
+  FOLIO_XML_RESOURCE_LIMITS,
   XmlResourceLimitError,
 } from "@stll/docx-core/xml/limits";
 import {
@@ -422,8 +423,10 @@ function assertDocumentPackageFidelity({
   sectionEndpointRemoval,
   sectionReferenceRemovals = [],
 }: AssertDocumentPackageFidelityOptions): WrittenDocument {
-  assertXmlResourceLimits({ xml: serializedDocumentXml });
-  const written = scanWrittenDocument(serializedDocumentXml);
+  const written = scanWrittenDocument(
+    serializedDocumentXml,
+    FOLIO_XML_RESOURCE_LIMITS,
+  );
   const serializedDocumentFacts = written.sectionFacts();
   const originalSectionCount = originalDocumentFacts.sectionCount;
   const serializedSectionCount = serializedDocumentFacts.sectionCount;

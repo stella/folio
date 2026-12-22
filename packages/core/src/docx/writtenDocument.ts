@@ -1,4 +1,5 @@
 import { wellFormedXmlIssues } from "@stll/docx-core/xml";
+import type { XmlResourceLimits } from "@stll/docx-core/xml/limits";
 
 import {
   readDocumentSectionFacts,
@@ -7,11 +8,15 @@ import {
 import { spellingCollector } from "./ensureParaIds";
 import { numericIdCollector } from "./numericIdNormalization";
 
-export const scanWrittenDocument = (xml: string) => {
+export const scanWrittenDocument = (
+  xml: string,
+  limits?: XmlResourceLimits,
+) => {
   const sections = sectionCollector();
   const ids = numericIdCollector();
   const spelling = spellingCollector(xml, "word/document.xml");
   const issues = wellFormedXmlIssues(xml, {
+    ...(limits && { limits }),
     namespaces: "require-bound-prefixes",
     observe: {
       visitElement: spelling.visitElement,
