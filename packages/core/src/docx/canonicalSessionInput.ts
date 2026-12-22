@@ -312,29 +312,44 @@ const openCanonical = async (
     if (resumed.isErr()) return Result.err(resumed.error);
     started = scheduler.now();
   }
-  const document = await parseDocxWithPreviewBudget(
-    prepared.value.docx,
-    options,
-    {},
-    sourceBody,
-  );
-  keepSourceIdCensus(document, prepared.value.ids);
-  const sameBuffer = (left: Uint8Array, right: Uint8Array): boolean => {
-    if (left.byteLength !== right.byteLength) return false;
-    for (let i = 0; i < left.byteLength; i += 1)
-      if (left[i] !== right[i]) return false;
-    return true;
-  };
-  const originalParts =
-    document.originalBuffer !== undefined &&
-    sameBuffer(new Uint8Array(document.originalBuffer), prepared.value.docx)
-      ? preparedOriginalParts.get(prepared.value.docx)
-      : undefined;
-  await keepNormalizedSourceParts({
-    source,
-    document,
-    ...(originalParts === undefined ? {} : { originalParts }),
+  const parsed = await Result.tryPromise({
+    try: async () => {
+      const document = await parseDocxWithPreviewBudget(
+        prepared.value.docx,
+        options,
+        {},
+        sourceBody,
+      );
+      keepSourceIdCensus(document, prepared.value.ids);
+      const sameBuffer = (left: Uint8Array, right: Uint8Array): boolean => {
+        if (left.byteLength !== right.byteLength) return false;
+        for (let i = 0; i < left.byteLength; i += 1)
+          if (left[i] !== right[i]) return false;
+        return true;
+      };
+      const originalParts =
+        document.originalBuffer !== undefined &&
+        sameBuffer(new Uint8Array(document.originalBuffer), prepared.value.docx)
+          ? preparedOriginalParts.get(prepared.value.docx)
+          : undefined;
+      await keepNormalizedSourceParts({
+        source,
+        document,
+        ...(originalParts === undefined ? {} : { originalParts }),
+      });
+      return document;
+    },
+    catch: (cause) =>
+      malformedPartCause(cause) ??
+      new CanonicalDocxInputError({
+        message:
+          cause instanceof Error
+            ? cause.message
+            : "Cannot open the canonical document.",
+        cause,
+      }),
   });
+  if (parsed.isErr()) return Result.err(parsed.error);
   if (
     scheduler !== undefined &&
     scheduler.now() - started >= EDITOR_OPEN_FRAME_BUDGET_MS
@@ -342,7 +357,10 @@ const openCanonical = async (
     const resumed = await resumeOpen(scheduler);
     if (resumed.isErr()) return Result.err(resumed.error);
   }
-  return Result.ok({ document, mintedParaIds: prepared.value.mintedParaIds });
+  return Result.ok({
+    document: parsed.value,
+    mintedParaIds: prepared.value.mintedParaIds,
+  });
 };
 
 /** Documents an editor opened for itself, which no one else holds to write. */
