@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
+import { packageParagraphIds } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -20,6 +21,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { deepFreeze } from "../__tests__/deepFreeze";
 import type {
   BlockContent,
   Comment,
@@ -29,6 +31,10 @@ import type {
 import { createEmptyDocument } from "../utils/createDocument";
 import { parseComments } from "./commentParser";
 import { applyReplyThreadMarkers } from "./commentReplyMarkers";
+import {
+  assignParagraphPropertySource,
+  getParagraphPropertySource,
+} from "./paragraphPropertySource";
 import { parseDocx } from "./parser";
 import { RELATIONSHIP_TYPES } from "./relsParser";
 import { replyToComment } from "./replyToComment";
@@ -399,6 +405,43 @@ describe("comment reply threads — round-trip", () => {
 });
 
 describe("comment reply threads — create-reply API", () => {
+  test("paragraph IDs include the newly threaded root after a standalone reply", () => {
+    const doc = createEmptyDocument();
+    const root = textParagraph("Root");
+    assignParagraphPropertySource(root, "<w:pPr><w:keepNext/></w:pPr>");
+    doc.package.document.comments = [
+      { id: PARENT_ID, author: "Alice", content: [root] },
+    ];
+    const previous = deepFreeze(doc.package);
+    const before = packageParagraphIds(previous);
+    const reply =
+      replyToComment(doc, PARENT_ID, { author: "Reviewer", text: "First" }) ??
+      panic("Expected a reply");
+    const copied = itemAt(commentById(doc, PARENT_ID)?.content ?? [], -1);
+    expect(getParagraphPropertySource(root)).toBeDefined();
+    expect(getParagraphPropertySource(copied)).toBe(
+      getParagraphPropertySource(root),
+    );
+    const rootId = copied.paraId ?? panic("Expected a root ID");
+    const replyId =
+      reply.content.at(-1)?.paraId ?? panic("Expected a reply ID");
+    const first = deepFreeze(doc.package);
+    expect(packageParagraphIds(first)).toEqual([...before, rootId, replyId]);
+    const second =
+      replyToComment(doc, reply.id, { author: "Reviewer", text: "Second" }) ??
+      panic("Expected a second reply");
+    expect(second.parentId).toBe(PARENT_ID);
+    expect(packageParagraphIds(doc.package)).toEqual([
+      ...before,
+      rootId,
+      replyId,
+      second.content.at(-1)?.paraId ?? panic("Expected a second reply ID"),
+    ]);
+    expect(packageParagraphIds(first)).toEqual([...before, rootId, replyId]);
+    expect(packageParagraphIds(previous)).toEqual(before);
+    expect(root.paraId).toBeUndefined();
+  });
+
   test("standalone replies to the maximum loaded ID remain bounded", () => {
     const document = createEmptyDocument();
     document.package.document.comments = [
@@ -617,19 +660,18 @@ describe("comment reply threads — package lifecycle + deterministic ids", () =
       { id: 2, author: "Bob", parentId: 1, content: [textParagraph("reply")] },
     ];
 
-    const comments = makeComments();
+    const comments = deepFreeze(makeComments());
     const plan = planCommentParts(comments);
-    const parentParaId = comments[0]?.content.at(-1)?.paraId;
-    const replyParaId = comments[1]?.content.at(-1)?.paraId;
+    const parentParaId = plan.byId.get(1)?.content.at(-1)?.paraId;
+    const replyParaId = plan.byId.get(2)?.content.at(-1)?.paraId;
     expect(parentParaId).toBeTruthy();
     expect(replyParaId).toBeTruthy();
     expect(replyParaId).not.toBe(parentParaId);
 
     // Deterministic: a second run mints the same ids.
-    const again = makeComments();
-    planCommentParts(again);
-    expect(again[0]?.content.at(-1)?.paraId).toBe(parentParaId);
-    expect(again[1]?.content.at(-1)?.paraId).toBe(replyParaId);
+    const again = planCommentParts(comments);
+    expect(again.threadParaIdById).toEqual(plan.threadParaIdById);
+    expect(comments).toEqual(makeComments());
 
     // The serialized commentsExtended references those real ids and threads.
     const extendedXml = serializeCommentsExtended(plan);

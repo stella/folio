@@ -126,6 +126,7 @@ export const remintRepeatedCommentParagraphIds = ({
       ordinal === undefined
         ? mintParaId(context, partPath, at, undefined)
         : mintParaId(context, partPath, ordinal, keys);
+    // These are fresh parser records, before any package reader can cache their IDs.
     paragraph.paraId = id;
     paragraph.textId = id;
   }

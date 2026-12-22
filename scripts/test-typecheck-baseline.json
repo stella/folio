@@ -581,8 +581,6 @@
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalComments.test.ts": {
-    "TS2339": 1,
-    "TS2345": 5,
     "TS2769": 2
   },
   "packages/core/src/controller/canonicalCopiedImageSave.test.ts": {
