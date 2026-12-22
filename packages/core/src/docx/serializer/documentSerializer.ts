@@ -30,7 +30,9 @@ import type { SerializedPart } from "../selectiveXmlPatch";
 import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
+  planDocumentBlocks,
   type ReplayFragmentValidation,
+  sameDocumentBody,
   spelledForKeptRoot,
 } from "../storyBlockReplay";
 import {
@@ -51,7 +53,7 @@ import {
   readRootNamespaceBindings,
   serializePartElement,
 } from "./partNamespaces";
-import { resetAutoIdCounter } from "./runSerializer";
+import { allocatesDrawingId, resetAutoIdCounter } from "./runSerializer";
 import { serializeSectionProperties } from "./sectionPropertiesSerializer";
 import { serializeTable } from "./tableSerializer";
 
@@ -259,7 +261,7 @@ export function serializeDocumentPart(
   if (
     baseline.type === "captured" &&
     sourceMatches &&
-    JSON.stringify(doc.package.document) === baseline.fingerprint
+    sameDocumentBody(doc.package.document, baseline.body)
   ) {
     const unchanged = {
       xml: baseline.xml,
@@ -291,23 +293,53 @@ export function serializeDocumentPart(
     bindings,
     bodyBindings,
   });
-  const body =
-    serializeDocumentBackground(current.background) +
-    `<w:body>${serializeDocumentBody(current)}</w:body>`;
+  const write = (content: BlockContent[]) => {
+    const body =
+      serializeDocumentBackground(current.background) +
+      `<w:body>${serializeDocumentBody({ ...current, content })}</w:body>`;
 
-  const serializedXml =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    serializePartElement({
-      partPath: "word/document.xml",
-      rootName: "w:document",
-      baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
-      sourceBindings:
-        bodyBindings !== undefined && bodyBindings.size > 0
-          ? new Map([...(bindings ?? []), ...bodyBindings])
-          : bindings,
-      model: current === doc.package.document ? attributes : current,
-      body,
+    return (
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      serializePartElement({
+        partPath: "word/document.xml",
+        rootName: "w:document",
+        baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
+        sourceBindings:
+          bodyBindings !== undefined && bodyBindings.size > 0
+            ? new Map([...(bindings ?? []), ...bodyBindings])
+            : bindings,
+        model: current === doc.package.document ? attributes : current,
+        body,
+      })
+    );
+  };
+  const plan =
+    baseline.type === "captured" &&
+    sourceMatches &&
+    baseline.body.content.length > 0
+      ? planDocumentBlocks({
+          sourceXml: baseline.xml,
+          baseline: baseline.body,
+          current: doc.package.document,
+          written: current,
+          requiresGeneration: allocatesDrawingId,
+        })
+      : null;
+  if (baseline.type === "captured" && plan?.partial) {
+    // As on an untouched save, copied source need not be representable by the writer.
+    const serializedXml = write(plan.partial.blocks);
+    const replay = buildDocumentBlockReplay({
+      sourceXml: baseline.xml,
+      baseline: baseline.body,
+      current: doc.package.document,
+      serializedXml,
+      validation: source?.fragmentValidation,
+      plan,
     });
+    if (replay !== null) return replay;
+    resetAutoIdCounter();
+  }
+  const serializedXml = write(current.content);
   const generated = { xml: serializedXml, replay: undefined };
   if (baseline.type === "missing") return generated;
   if (baseline.type === "captured" && sourceMatches) {
@@ -338,6 +370,7 @@ export function serializeDocumentPart(
         return { xml: structuralPatch.xml, replay: undefined, structuralPatch };
     }
     const replay = buildDocumentBlockReplay({
+      plan: plan ? { matches: plan.matches } : undefined,
       sourceXml: baseline.xml,
       baseline: baseline.body,
       current: doc.package.document,

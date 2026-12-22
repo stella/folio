@@ -505,11 +505,22 @@ export const replayDestinationOf = (
   };
 };
 
+// A partial part can supply the compatibility list for destination-bound
+// fragments. It cannot supply declarations contributed by omitted siblings.
+type GeneratedRoot = XmlElement | { compactIgnorable: string | null };
+
+const inheritedIgnorableOf = (root: XmlElement) =>
+  getAttributeByNamespaceUri(
+    root,
+    new Set([MARKUP_COMPATIBILITY_URI]),
+    "Ignorable",
+  );
+
 type MaterializeReplayFragmentOptions = {
   xml: string;
   element: XmlElement;
   sourceNamespace: string;
-  generatedRoot?: XmlElement;
+  generatedRoot?: GeneratedRoot;
   validation?: ReplayFragmentValidation | undefined;
   /**
    * Where the fragment goes. A declaration the destination already makes, or
@@ -527,6 +538,7 @@ export type ReplayTarget = {
 const validationToken = Symbol("replay-fragment-validation");
 export type ReplayFragmentValidation = { readonly [validationToken]: true };
 type ReplayFragmentOpening = {
+  completeRoot: boolean;
   suffix: string;
   ignorableAttribute: string | undefined;
   escapedIgnorable: string;
@@ -544,7 +556,7 @@ type ReplayFragmentState = {
   readonly valid: Set<string>;
   opening?: {
     scope: XmlNamespaceScope | undefined;
-    root: XmlElement | undefined;
+    root: GeneratedRoot | undefined;
     plan: ReplayFragmentOpening;
   };
 };
@@ -731,6 +743,9 @@ const bindFragmentOpening = ({
       xml.slice(opening.length)
     );
   }
+  // A standalone fragment (including metadata) and every Strict capture
+  // consume the full suffix. Ask the caller to retry with the complete part.
+  if (!plan.completeRoot) return null;
   if (!strict) return materialized;
   const parsed = parseStreamingXml(materialized);
   if (parsed.status !== "parsed") return null;
@@ -797,10 +812,11 @@ export const materializeReplayFragment = ({
   const markupCompatibilityUri =
     "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const ignorableUris = new Set([markupCompatibilityUri]);
-  const inheritedIgnorable =
-    generatedRoot === undefined
-      ? null
-      : getAttributeByNamespaceUri(generatedRoot, ignorableUris, "Ignorable");
+  const partial =
+    generatedRoot !== undefined && "compactIgnorable" in generatedRoot;
+  const inheritedIgnorable = partial
+    ? generatedRoot.compactIgnorable
+    : generatedRoot && inheritedIgnorableOf(generatedRoot);
   const localIgnorable = getAttributeByNamespaceUri(
     element,
     ignorableUris,
@@ -849,6 +865,7 @@ export const materializeReplayFragment = ({
   }
   const suffix = additions.join("");
   const plan = {
+    completeRoot: !partial,
     suffix,
     ignorableAttribute,
     escapedIgnorable,
@@ -903,7 +920,7 @@ const takeCandidate = (
 type ReplayScopeOptions = {
   source: XmlNamespaceScope | undefined;
   generated: XmlNamespaceScope | undefined;
-  generatedRoot: XmlElement | undefined;
+  generatedRoot: GeneratedRoot | undefined;
 };
 
 type StoryBlockReplayOptions = {
@@ -916,7 +933,7 @@ type StoryBlockReplayOptions = {
 
 /**
  * A source story whose blocks each match their baseline model block, as a
- * replay reads it: block ranges and the baseline's saved fingerprints. Only
+ * replay reads it: block ranges in source order. Only
  * container blocks keep their element, for a nested replay; a source read once
  * serves every later save of the same part without holding its tree.
  */
@@ -931,7 +948,6 @@ type SourceStory = {
   }[];
   /** Start of the ignored child, where blocks enter a story that has none. */
   readonly ignoredStart: number | undefined;
-  readonly fingerprints: readonly string[];
 };
 
 const isContainerBlock = (block: BlockContent | undefined): boolean =>
@@ -974,11 +990,159 @@ const readSourceStory = (
       element: isContainerBlock(baselineContent[index]) ? element : undefined,
     })),
     ignoredStart: ignored && getXmlSourceRange(ignored)?.start,
-    fingerprints: baselineContent.map(savedFingerprint),
   };
 };
 
+// Complete part replay also distinguishes property order. Individual blocks
+// follow savedFingerprint, which ignores order and computed list markers.
+const sameValue = (
+  left: unknown,
+  right: unknown,
+  mode: "body" | "block",
+): boolean => {
+  if (left === right) return true;
+  if (
+    left === null ||
+    right === null ||
+    typeof left !== "object" ||
+    typeof right !== "object"
+  )
+    return false;
+  if (Array.isArray(left))
+    return (
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => sameValue(item, right[index], mode))
+    );
+  if (Array.isArray(right)) return false;
+  const keys = (value: object) => {
+    const paragraph =
+      mode === "block" && "type" in value && value.type === "paragraph";
+    return Object.keys(value).filter(
+      (key) =>
+        !(paragraph && key === "listRendering") &&
+        Reflect.get(value, key) !== undefined,
+    );
+  };
+  const a = keys(left);
+  const b = keys(right);
+  return (
+    a.length === b.length &&
+    a.every(
+      (key, index) =>
+        (mode === "body" ? b[index] === key : Object.hasOwn(right, key)) &&
+        sameValue(Reflect.get(left, key), Reflect.get(right, key), mode),
+    )
+  );
+};
+
+export const sameDocumentBody = (
+  current: DocumentBody,
+  baseline: DocumentBody,
+) => sameValue(current, baseline, "body");
+
+type BlockMatch = { originalIndex: number | undefined; unchanged: boolean };
+type BlockPlan = {
+  matches: BlockMatch[];
+  partial?: { generated: number[]; blocks: BlockContent[] };
+};
+
+const matchBlocks = (
+  baselineContent: readonly BlockContent[],
+  currentContent: readonly BlockContent[],
+): BlockMatch[] => {
+  const identities = new Map<string, CandidateQueue>();
+  const byFingerprint = new Map<string, CandidateQueue>();
+  for (const [index, block] of baselineContent.entries()) {
+    const identity = paragraphIdentity(block);
+    if (identity !== undefined)
+      addCandidate({ map: identities, key: identity, index });
+  }
+  const used = new Set<number>();
+  let cursor = 0;
+  // Extend the queue only as far as the first available equal candidate.
+  const byValue = (block: BlockContent) => {
+    const key = savedFingerprint(block);
+    const queued = takeCandidate(byFingerprint.get(key), used);
+    if (queued !== undefined) return queued;
+    while (cursor < baselineContent.length) {
+      const index = cursor++;
+      if (used.has(index)) continue;
+      const fingerprint = savedFingerprint(baselineContent[index]);
+      if (key === fingerprint) return index;
+      addCandidate({ map: byFingerprint, key: fingerprint, index });
+    }
+    return undefined;
+  };
+  return currentContent.map((block, index) => {
+    const identity = paragraphIdentity(block);
+    let originalIndex =
+      takeCandidate(
+        identity === undefined ? undefined : identities.get(identity),
+        used,
+      ) ?? byValue(block);
+    if (
+      originalIndex === undefined &&
+      isContainerBlock(block) &&
+      !used.has(index) &&
+      baselineContent[index]?.type === block.type
+    )
+      originalIndex = index;
+    if (originalIndex !== undefined) used.add(originalIndex);
+    return {
+      originalIndex,
+      unchanged:
+        originalIndex !== undefined &&
+        sameValue(block, baselineContent[originalIndex], "block"),
+    };
+  });
+};
+
+type PlanDocumentBlocksOptions = {
+  sourceXml: string;
+  baseline: DocumentBody;
+  current: DocumentBody;
+  written: DocumentBody;
+  requiresGeneration: (block: BlockContent) => boolean;
+};
+
+// Avoid a speculative write when we already know a consumer needs the
+// complete root. Other replacements, including nested ones, bind only the
+// prefixes used at their destination. bindFragmentOpening enforces this too.
+export const planDocumentBlocks = ({
+  sourceXml,
+  baseline,
+  current,
+  written,
+  requiresGeneration,
+}: PlanDocumentBlocksOptions): BlockPlan | null => {
+  const source = readSourceDocument(sourceXml, baseline);
+  if (
+    !source ||
+    TRANSITIONAL_NAMESPACE_BY_STRICT_URI.has(source.story.namespace) ||
+    canonicalJson(baseline.background) !== canonicalJson(current.background) ||
+    canonicalJson(baseline.finalSectionProperties) !==
+      canonicalJson(current.finalSectionProperties)
+  )
+    return null;
+  const matches = matchBlocks(baseline.content, current.content);
+  const generated: number[] = [];
+  const blocks: BlockContent[] = [];
+  for (const [index, match] of matches.entries()) {
+    const block = written.content[index];
+    if (!block) return { matches };
+    if (!match.unchanged || requiresGeneration(block)) {
+      generated.push(index);
+      blocks.push(block);
+    }
+  }
+  return generated.length < current.content.length
+    ? { matches, partial: { generated, blocks } }
+    : { matches };
+};
+
 type StoryReplayOptions = {
+  plan?: BlockPlan | undefined;
   /** The XML the source story's offsets index. */
   sourceXml: string;
   /** The XML the generated story's offsets index. */
@@ -987,7 +1151,7 @@ type StoryReplayOptions = {
   generated: ReadStory;
   baselineContent: readonly BlockContent[];
   currentContent: readonly BlockContent[];
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
   validation?: ReplayFragmentValidation | undefined;
   /** What the source story declares where its blocks go. */
   destination: ReplayDestination;
@@ -1000,6 +1164,7 @@ type StoryReplayOptions = {
  * intervening gap. The splices are in the source story's offsets.
  */
 const replayStoryBlocks = ({
+  plan,
   sourceXml,
   serializedXml,
   source,
@@ -1013,62 +1178,36 @@ const replayStoryBlocks = ({
 }: StoryReplayOptions): XmlSplice[] | null => {
   if (
     getLocalName(source.rootName) !== getLocalName(generated.root.name) ||
-    generated.blocks.length !== currentContent.length ||
+    generated.blocks.length !==
+      (plan?.partial?.generated.length ?? currentContent.length) ||
     generated.blocks.some(
       (block, index) =>
         !modelMatchesElement({
-          value: currentContent[index],
+          value: currentContent[plan?.partial?.generated[index] ?? index],
           element: block.element,
           mode: "generated",
         }),
     )
   )
     return null;
-  const { fingerprints } = source;
-  const identities = new Map<string, CandidateQueue>();
-  const byFingerprint = new Map<string, CandidateQueue>();
-  for (const [index, block] of baselineContent.entries()) {
-    const fingerprint = fingerprints[index];
-    if (fingerprint === undefined) return null;
-    addCandidate({ map: byFingerprint, key: fingerprint, index });
-    const identity = paragraphIdentity(block);
-    if (identity !== undefined)
-      addCandidate({ map: identities, key: identity, index });
-  }
-  const used = new Set<number>();
+  const matches = plan?.matches ?? matchBlocks(baselineContent, currentContent);
   const fragments: string[] = [];
+  let generatedIndex = 0;
   for (const [index, block] of currentContent.entries()) {
-    const fingerprint = savedFingerprint(block);
-    const identity = paragraphIdentity(block);
-    let originalIndex =
-      takeCandidate(
-        identity === undefined ? undefined : identities.get(identity),
-        used,
-      ) ?? takeCandidate(byFingerprint.get(fingerprint), used);
-    // Containers have no durable block id. An unchanged wrapper at the same
-    // ordinal can still retain its source while its nested blocks are edited.
-    if (
-      originalIndex === undefined &&
-      (block.type === "table" ||
-        block.type === "blockSdt" ||
-        block.type === "blockCustomXml") &&
-      !used.has(index)
-    ) {
-      const baseline = baselineContent[index];
-      if (baseline?.type === block.type) originalIndex = index;
-    }
-    if (originalIndex !== undefined) used.add(originalIndex);
+    const match = matches[index];
+    if (!match) return null;
+    const { originalIndex, unchanged } = match;
     const original =
       originalIndex === undefined ? undefined : source.blocks[originalIndex];
-    if (
-      originalIndex !== undefined &&
-      original &&
-      fingerprints[originalIndex] === fingerprint
-    ) {
+    const replacement =
+      plan?.partial === undefined ||
+      plan.partial.generated[generatedIndex] === index
+        ? generated.blocks[generatedIndex++]
+        : undefined;
+    if (original && unchanged) {
       fragments.push(sourceXml.slice(original.start, original.end));
       continue;
     }
-    const replacement = generated.blocks[index];
     if (!replacement) return null;
     if (original && originalIndex !== undefined && original.element) {
       const nested = replayNestedBlock({
@@ -1183,7 +1322,7 @@ type NestedBlockOptions = {
   generatedElement: XmlElement;
   baseline: BlockContent | undefined;
   current: BlockContent;
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
 };
 const replayNestedBlock = ({
   sourceXml,
@@ -1371,7 +1510,7 @@ type CellContentOptions = {
   after: readonly BlockContent[];
   sourceRangeStart: number;
   splices: XmlSplice[];
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
 };
 const replayCellContent = ({
   sourceXml,
@@ -1528,6 +1667,7 @@ export const canReplayDocumentSource = (
 ): boolean => readSourceDocument(sourceXml, baseline) !== null;
 
 type DocumentBlockReplayOptions = {
+  plan?: BlockPlan | undefined;
   sourceXml: string;
   serializedXml: string;
   baseline: DocumentBody;
@@ -1544,6 +1684,7 @@ type DocumentBlockReplayOptions = {
  * background or a self-closing body, which are not children of the body.
  */
 export const buildDocumentBlockReplay = ({
+  plan,
   sourceXml,
   serializedXml,
   baseline,
@@ -1557,15 +1698,20 @@ export const buildDocumentBlockReplay = ({
   const { document: generated, body: generatedBody } = generatedStory;
   const generatedBlocks = storyOfElement(generatedBody, "sectPr");
   if (!generatedBlocks) return null;
+  const generatedRoot =
+    plan?.partial === undefined
+      ? generated.root
+      : { compactIgnorable: inheritedIgnorableOf(generated.root) };
   const placement = createKeptRootPlacement(source.rootName);
   const bodySplices = replayStoryBlocks({
+    plan,
     sourceXml,
     serializedXml,
     source: source.story,
     generated: generatedBlocks,
     baselineContent: baseline.content,
     currentContent: current.content,
-    generatedRoot: generated.root,
+    generatedRoot,
     validation,
     destination: source.destination,
     placement,
@@ -1618,7 +1764,7 @@ export const buildDocumentBlockReplay = ({
             xml: serializedXml.slice(nextRange.start, nextRange.end),
             element: next,
             sourceNamespace: getNamespaceUri(sourceContainer) ?? "",
-            generatedRoot: generated.root,
+            generatedRoot,
           })
         : "";
     if (replacement === null) return null;

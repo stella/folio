@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * Run Serializer - Serialize runs to OOXML XML
  *
@@ -70,6 +70,13 @@ import { serializeGraphicFrameLocks } from "../graphicFrameLocks";
 import { DECORATIVE_EXTENSION_URI, DECORATIVE_NAMESPACE } from "../imageParser";
 import { canReplayEditableImageRawXml } from "../imageRawXml";
 import { serializeNonVisualDrawingNames } from "../nonVisualDrawingProps";
+import {
+  BLOCK_TREE_DESCENT,
+  visitBlockTreeRecords,
+  visitDirectParagraphRuns,
+  visitInlineContentSlots,
+  visitInlineContentSlotsInContent,
+} from "../paragraphTraversal";
 import { serializeBoundaryJoins } from "../reviewResolutionProvenance";
 import { runHoldsPayload } from "../runPayload";
 import {
@@ -86,6 +93,10 @@ import { serializeParagraph } from "./paragraphSerializer";
 import { serializeCellContent } from "./tableSerializer";
 import { serializeTextFormatting } from "./textFormattingSerializer";
 import { serializeTrackedChangeAttributes } from "./trackedChangeAttributes";
+import {
+  trackedCapturedSimpleField,
+  UnrepresentableTrackedFieldChildError,
+} from "./trackedSimpleField";
 import { intAttr } from "./xmlUtils";
 
 // ============================================================================
@@ -107,11 +118,86 @@ export function resetAutoIdCounter(): void {
   nextAutoId = 100_000;
 }
 
+const hasDrawingId = (id: string | number | undefined) =>
+  id !== undefined && isValidOoxmlNumericId(id, "unsigned32");
+
+const replayDrawing = (content: DrawingContent | ShapeContent) => {
+  if (content.type === "shape") return replayableShapeAlternateContent(content);
+  return content.rawXml && canReplayEditableImageRawXml(content)
+    ? content.rawXml
+    : undefined;
+};
+
+// Replaying an outer shape also skips its entire text box.
+export const allocatesDrawingId = (block: BlockContent): boolean => {
+  let allocates = false;
+  const visitRun = (run: Run) => {
+    for (const item of run.content) {
+      if (item.type !== "drawing" && item.type !== "shape") continue;
+      // Group write-back can regenerate a child's text before drawing replay.
+      if (item.type === "shape" && item.shape.groupChild !== undefined) {
+        allocates = true;
+        return;
+      }
+      if (replayDrawing(item) !== undefined) continue;
+      if (
+        !hasDrawingId(
+          item.type === "drawing" ? item.image.id : item.shape.id,
+        ) ||
+        (item.type === "shape" &&
+          item.shape.shapeType === "textBox" &&
+          item.shape.textBody?.content.some(allocatesDrawingId))
+      ) {
+        allocates = true;
+        return;
+      }
+    }
+  };
+  visitBlockTreeRecords([block], (record) => {
+    if (record.type !== "paragraph") return BLOCK_TREE_DESCENT.descend;
+    visitInlineContentSlots(record, ({ item }) => {
+      if (allocates) return;
+      visitDirectParagraphRuns(item, visitRun);
+      if (
+        item.type !== "insertion" &&
+        item.type !== "deletion" &&
+        item.type !== "moveFrom" &&
+        item.type !== "moveTo"
+      )
+        return;
+      visitInlineContentSlotsInContent(item.content, ({ item: capture }) => {
+        if (
+          allocates ||
+          capture.type !== "preservedInline" ||
+          !/<(?:[^<>\s:]+:)?(?:drawing|pict)(?=[\s/>])/u.test(capture.xml)
+        )
+          return;
+        // An unlowerable capture stays in the source and consumes no id.
+        const lowered = Result.try(() => trackedCapturedSimpleField(capture));
+        if (lowered.isErr()) {
+          if (
+            lowered.error.cause instanceof UnrepresentableTrackedFieldChildError
+          )
+            return;
+          throw lowered.error.cause;
+        }
+        if (lowered.value)
+          allocates = allocatesDrawingId({
+            type: "paragraph",
+            content: lowered.value,
+          });
+      });
+    });
+    return BLOCK_TREE_DESCENT.prune;
+  });
+  return allocates;
+};
+
 /** Get an unsigned integer ID, using the provided value or generating one */
 function getUniqueId(id: string | number | undefined): string {
   // VML shape ids are strings; rebuilding as DrawingML must not copy that
   // lexical identity into unsigned numeric docPr/cNvPr attributes.
-  if (id !== undefined && isValidOoxmlNumericId(id, "unsigned32")) {
+  if (hasDrawingId(id)) {
     return String(id);
   }
   if (!isValidOoxmlNumericId(nextAutoId, "unsigned32")) {
@@ -1046,12 +1132,9 @@ function serializeRunContent(content: RunContent): string {
     case "preservedXml":
       return content.xml;
     case "drawing":
-      if (content.rawXml && canReplayEditableImageRawXml(content)) {
-        return content.rawXml;
-      }
-      return serializeDrawingContent(content);
+      return replayDrawing(content) ?? serializeDrawingContent(content);
     case "shape": {
-      const alternateContent = replayableShapeAlternateContent(content);
+      const alternateContent = replayDrawing(content);
       if (alternateContent !== undefined) {
         return alternateContent;
       }

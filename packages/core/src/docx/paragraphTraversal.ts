@@ -156,7 +156,7 @@ export const withRunTextBoxBlocksRewritten = (
   return changed ? { ...run, content } : run;
 };
 
-const visitDirectParagraphRuns = (
+export const visitDirectParagraphRuns = (
   content: ParagraphContent,
   visit: (run: Run) => void,
 ): void => {
