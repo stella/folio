@@ -7,6 +7,7 @@
 
 import { useCallback, useLayoutEffect, useState } from "react";
 
+import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
 import {
   computePanelLayout,
   overlayAfterLayout,
@@ -49,19 +50,11 @@ export const usePanelLayout = ({
     if (!row) {
       return undefined;
     }
-    const measure = () => {
-      const scroll = scrollContainer;
-      const scrollbar = scroll ? scroll.offsetWidth - scroll.clientWidth : 0;
-      setAvailableWidth(Math.max(0, row.clientWidth - scrollbar));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    // The scrollbar comes and goes with the document's height.
-    if (scrollContainer) {
-      observer.observe(scrollContainer);
-    }
-    return () => observer.disconnect();
+    return observePanelWidth({
+      row,
+      scrollContainer,
+      onWidth: setAvailableWidth,
+    });
   }, [row, scrollContainer]);
 
   const outlineRequest = requestedOutline(overlay, outline);
