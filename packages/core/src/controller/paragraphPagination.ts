@@ -5,7 +5,9 @@ import {
   measuredLineBaseline,
 } from "../layout-engine/lineFlow";
 import { getParagraphFragmentPmRange } from "../layout-engine/paragraphFragmentRange";
+import { isFloatingImageRun } from "../layout-engine/types";
 import type {
+  BlockId,
   FlowBlock,
   Layout,
   LayoutOptions,
@@ -17,49 +19,101 @@ import {
 } from "../paged-layout/incrementalMeasure";
 import type { LayoutArtifacts } from "./layoutSession";
 
-// Fields, wrapped objects and content controls can change placement or
-// carry positions outside a fragment's own range.
-function hasLocalPlacement(block: FlowBlock): boolean {
+// A page with a field, note or anchor can be replayed unchanged, but
+// placement within it needs its original wrap, field and note inputs.
+export function placementScope(
+  block: FlowBlock,
+): "local" | "page" | "unsupported" {
   switch (block.kind) {
     case "sectionBreak":
     case "pageBreak":
-      return true;
-    case "paragraph":
-      return (
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.fixedPosition === undefined &&
-        !block.attrs?.runInWithNext &&
-        block.runs.every(
-          (run) =>
-            run.kind !== "field" &&
-            (run.kind !== "image" ||
-              (!run.position && run.displayMode !== "float")) &&
-            !("footnoteRefId" in run) &&
-            !("endnoteRefId" in run),
-        )
-      );
-    case "table":
-      return (
-        !block.floating &&
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.rows.every((row) =>
-          row.cells.every((cell) =>
-            cell.blocks.every(
-              (child) => child.kind === "paragraph" && hasLocalPlacement(child),
-            ),
-          ),
-        )
-      );
+      return "local";
+    case "paragraph": {
+      if (
+        (block.sdtGroups?.length ?? 0) > 0 ||
+        block.fixedPosition !== undefined ||
+        block.attrs?.runInWithNext
+      )
+        return "unsupported";
+      let scope: "local" | "page" = "local";
+      for (const run of block.runs) {
+        switch (run.kind) {
+          case "field":
+            scope = "page";
+            break;
+          case "text":
+            if (
+              run.footnoteRefId !== undefined ||
+              run.endnoteRefId !== undefined
+            )
+              scope = "page";
+            break;
+          case "image":
+            if (run.position !== undefined || isFloatingImageRun(run))
+              scope = "page";
+            break;
+          case "tab":
+          case "lineBreak":
+          case "renderedPageBreak":
+          case "math":
+            break;
+          default:
+            return "unsupported";
+        }
+      }
+      return scope;
+    }
+    case "table": {
+      if ((block.sdtGroups?.length ?? 0) > 0) return "unsupported";
+      let scope: "local" | "page" = block.floating ? "page" : "local";
+      for (const row of block.rows)
+        for (const cell of row.cells)
+          for (const child of cell.blocks) {
+            if (child.kind !== "paragraph") return "unsupported";
+            const nested = placementScope(child);
+            if (nested === "unsupported") return nested;
+            if (nested === "page") scope = nested;
+          }
+      return scope;
+    }
     default:
-      return false;
+      return "unsupported";
   }
 }
 
-// Called before adding note maps. The remaining page settings are plain
-// values, including the resolved space reserved for headers and footers.
-export function paginationKey(blocks: FlowBlock[], options: LayoutOptions) {
-  return blocks.every(hasLocalPlacement) ? JSON.stringify(options) : undefined;
+// Cache the pages whose placement reads nonlocal data. A split block
+// protects every page it reaches, including continuations of a note.
+export function dependentPages(blocks: FlowBlock[], layout: Layout) {
+  const dependent = new Set<BlockId>();
+  for (const block of blocks) {
+    const scope = placementScope(block);
+    if (scope === "unsupported") return undefined;
+    if (scope === "page") dependent.add(block.id);
+  }
+  const pages = new Set<number>();
+  for (const page of layout.pages) {
+    if (
+      (page.footnoteIds?.length ?? 0) > 0 ||
+      (page.footnoteWindows?.length ?? 0) > 0 ||
+      page.fragments.some((fragment) => dependent.has(fragment.blockId))
+    )
+      pages.add(page.number);
+  }
+  return pages;
 }
+
+// Include the height and minimum head of each note, even when the map
+// changes without changing the paragraph that references it.
+export function paginationKey(options: LayoutOptions) {
+  return JSON.stringify(options, (_key, value: unknown) =>
+    value instanceof Map ? [...value] : value,
+  );
+}
+
+const touchesFloat = (line: ParagraphMeasure["lines"][number]) =>
+  line.leftOffset !== undefined ||
+  line.rightOffset !== undefined ||
+  line.floatSkipBefore !== undefined;
 
 function sameLines(before: ParagraphMeasure, after: ParagraphMeasure) {
   return (
@@ -69,6 +123,8 @@ function sameLines(before: ParagraphMeasure, after: ParagraphMeasure) {
       const next = after.lines[index];
       return (
         next !== undefined &&
+        !touchesFloat(line) &&
+        !touchesFloat(next) &&
         measuredLineAdvance(line) === measuredLineAdvance(next) &&
         measuredLineBaseline(line) === measuredLineBaseline(next) &&
         line.textHeight === next.textHeight &&
@@ -108,7 +164,7 @@ export function reuseParagraphPages({
   const old = previous.blocks[index];
   const block = current.blocks[index];
   const measured = current.measures[index];
-  const prior = previous.measures[index];
+  const prior = cached.measures[index];
   const delta = after.content.size - before.content.size;
   const { from, to } = dirtyRange;
   if (
@@ -125,6 +181,8 @@ export function reuseParagraphPages({
     prior?.kind !== "paragraph" ||
     measured?.kind !== "paragraph" ||
     !sameLines(prior, measured) ||
+    placementScope(old) !== "local" ||
+    placementScope(block) !== "local" ||
     !old.runs.every((run) => run.kind === "text") ||
     !block.runs.every((run) => run.kind === "text") ||
     JSON.stringify(old.attrs) !== JSON.stringify(block.attrs)
@@ -145,6 +203,9 @@ export function reuseParagraphPages({
   )
     return undefined;
 
+  // The committed document diff proves the other paragraphs unchanged.
+  // With identical line advances and spacing, the incoming block, line
+  // and note carry at every boundary are unchanged too.
   for (let i = 0; i < current.blocks.length; i++) {
     const a = previous.blocks[i];
     const b = current.blocks[i];
@@ -163,8 +224,13 @@ export function reuseParagraphPages({
   let found = false;
   const pages: Layout["pages"] = [];
   for (const page of cached.layout.pages) {
+    if (
+      cached.dependentPages.has(page.number) &&
+      page.fragments.some((fragment) => fragment.blockId === block.id)
+    )
+      return undefined;
     const last = page.fragments.at(-1)?.pmEnd;
-    if (last !== undefined && last < from) {
+    if (last !== undefined && last <= old.pmStart) {
       pages.push(page);
       continue;
     }

@@ -12,7 +12,12 @@ import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import { schema } from "../prosemirror/schema";
-import { paginationKey, reuseParagraphPages } from "./paragraphPagination";
+import {
+  dependentPages,
+  paginationKey,
+  placementScope,
+  reuseParagraphPages,
+} from "./paragraphPagination";
 
 const options = {
   pageSize: { w: 240, h: 120 },
@@ -35,21 +40,29 @@ function paginate(state: EditorState) {
   const blocks = resolveEffectiveParagraphSpacingTree(flow);
   const measures = measureBlocks(blocks, 220, NO_FIELD_VALUES);
   const layout = layoutResolvedDocument(blocks, measures, options);
-  const optionsKey = paginationKey(blocks, options);
-  if (optionsKey === undefined) return panic("Expected plain body flow");
+  const optionsKey = paginationKey(options);
   return {
     blocks,
     measures,
     blockWidths: blocks.map(() => 220),
-    pagination: { layout, optionsKey },
+    pagination: {
+      layout,
+      optionsKey,
+      measures,
+      dependentPages:
+        dependentPages(blocks, layout) ?? panic("Expected plain body flow"),
+    },
   };
 }
 
 describe("paragraph pagination", () => {
-  test("bypasses placement for nonlocal content even outside the edit", () => {
+  test("isolates page dependencies from ordinary paragraphs", () => {
     const [paragraph] = toFlowBlocks(initial().doc);
     if (paragraph?.kind !== "paragraph") return panic("Expected paragraph");
-    expect(paginationKey([paragraph], options)).toBeDefined();
+    expect(placementScope(paragraph)).toBe("local");
+    expect(placementScope({ kind: "columnBreak", id: "unhandled" })).toBe(
+      "unsupported",
+    );
     for (const run of [
       { kind: "field", fieldType: "PAGE", fallback: "1" },
       {
@@ -61,13 +74,18 @@ describe("paragraph pagination", () => {
       },
       { kind: "text", text: "1", footnoteRefId: 1 },
     ] as const) {
-      expect(
-        paginationKey(
-          [paragraph, { ...paragraph, id: "later", runs: [run] }],
-          options,
-        ),
-      ).toBeUndefined();
+      expect(placementScope({ ...paragraph, id: "later", runs: [run] })).toBe(
+        "page",
+      );
     }
+  });
+
+  test("note geometry participates in the placement key", () => {
+    const height = new Map([[21, 12]]);
+    const inputs = { ...options, footnoteHeightById: height };
+    const key = paginationKey(inputs);
+    height.set(21, 24);
+    expect(paginationKey(inputs)).not.toBe(key);
   });
 
   test("falls back when inserting text adds lines", () => {
