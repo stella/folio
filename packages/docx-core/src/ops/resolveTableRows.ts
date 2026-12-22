@@ -26,8 +26,9 @@ import {
   withTableColumnWidths,
 } from "../model/tableColumnWidths";
 import { gridSpanInColumns } from "../model/tableGridLimits";
+import type { BatchRecord } from "./apply";
 import { storyBody, storyParagraphs } from "./blocks";
-import { combineEdits, type DocumentEdit } from "./edits";
+import { combineEditEffects, type DocumentEdit } from "./edits";
 import { IDENTITY_SPACES, identityKeysIn, slotKey } from "./ids";
 import {
   holdsPositionedRowMarkup,
@@ -1535,7 +1536,11 @@ export const resolveTableRows = ({
   const ids = new Set(op.revisionIds);
   const reject = op.decision === REVISION_DECISIONS.REJECT;
   let current = document;
-  const edits: DocumentEdit[] = [];
+  const edits: Pick<BatchRecord, "inverse" | "touched" | "document">[] = [];
+  const append = ({ document: next, inverse, touched }: DocumentEdit) => {
+    current = next;
+    edits.push({ inverse, touched });
+  };
   const moveHandoffs = new Map<number, TableMoveHandoffs>();
   const moveRows = new Set<number>();
   const rowsAfterColumns = new Set<number>();
@@ -1544,8 +1549,7 @@ export const resolveTableRows = ({
   if (settled.length > 0) {
     const applied = applyOps(document, settled);
     if (applied.isErr()) return Result.err(applied.error);
-    edits.push(applied.value);
-    current = applied.value.document;
+    append(applied.value);
   }
 
   // Keep row insertion/deletion on its established primitive, which also
@@ -1658,8 +1662,7 @@ export const resolveTableRows = ({
     if (replacement.isErr()) return Result.err(replacement.error);
     const applied = applyOps(current, [replacement.value]);
     if (applied.isErr()) return Result.err(applied.error);
-    edits.push(applied.value);
-    current = applied.value.document;
+    append(applied.value);
   }
 
   for (const originalTable of tablesIn(current, op.story)) {
@@ -1690,8 +1693,7 @@ export const resolveTableRows = ({
         },
       ]);
       if (applied.isErr()) return Result.err(applied.error);
-      edits.push(applied.value);
-      current = applied.value.document;
+      append(applied.value);
       continue;
     }
     const grid = table.formatting?.gridChange;
@@ -1753,8 +1755,7 @@ export const resolveTableRows = ({
     if (replacement.isErr()) return Result.err(replacement.error);
     const applied = applyOps(current, [replacement.value]);
     if (applied.isErr()) return Result.err(applied.error);
-    edits.push(applied.value);
-    current = applied.value.document;
+    append(applied.value);
   }
   if (rowsAfterColumns.size > 0) {
     const applied = resolveTableRows({
@@ -1763,9 +1764,9 @@ export const resolveTableRows = ({
       applyOps,
     });
     if (applied.isErr()) return Result.err(applied.error);
-    edits.push(applied.value);
+    append(applied.value);
   }
-  return Result.ok(combineEdits(document, edits));
+  return Result.ok(combineEditEffects(current, edits));
 };
 
 /**
