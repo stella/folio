@@ -4,6 +4,8 @@ import {
 } from "@stll/docx-core/ops";
 
 import { ConditionalStyleTypeSchema, narrowEnum } from "../docx/parserEnums";
+import { inheritStyle } from "../docx/styleParser";
+import { normalTableCellMargins } from "../docx/tableCellMargins";
 import type { TableStyleCommand } from "../prosemirror/extensions/types";
 import {
   BUILTIN_TABLE_STYLES,
@@ -26,7 +28,7 @@ const styleFromPreset = (
   };
   if (borders) {
     style.tblPr = { borders };
-    if (preset.styleId === TABLE_GRID_ID) {
+    if (preset.styleId === TABLE_GRID_ID && preset.tableBorders === undefined) {
       const automatic: TableCellBorders = {};
       for (const side of [
         "top",
@@ -96,21 +98,29 @@ export const tableStylePlan = (before: Document) => {
     const styles = definitions?.styles ?? [];
     const pending = added.get(styleId);
     if (pending !== undefined) return pending.styleId;
+    const parent = styles.find((s) => s.type === "table" && s.default === true);
+    if (styleId === "TableNormal" && parent) return parent.styleId;
     if (styles.some((s) => s.styleId === styleId && s.type === "table"))
       return styleId;
-    if (
-      !preset.conditionals &&
-      !preset.tableBorders &&
-      !preset.look &&
-      !BUILTIN_TABLE_STYLES.some((s) => s.id === styleId)
-    ) {
-      return (
-        styles.find((s) => s.type === "table" && s.default === true)?.styleId ??
-        null
+    const builtin = BUILTIN_TABLE_STYLES.find((s) => s.id === styleId);
+    if (builtin) {
+      const localized = styles.find(
+        (s) =>
+          s.type === "table" &&
+          s.name?.toLowerCase() === builtin.name.toLowerCase(),
       );
+      if (localized) return localized.styleId;
+    } else if (!preset.conditionals && !preset.tableBorders && !preset.look) {
+      return parent?.styleId ?? null;
     }
-    const style = styleFromPreset(styleId, preset);
-    if (!style) return undefined;
+    const own = styleFromPreset(styleId, preset);
+    if (!own) return undefined;
+    const style = parent
+      ? inheritStyle({ ...own, basedOn: parent.styleId }, parent)
+      : {
+          ...own,
+          tblPr: { ...own.tblPr, cellMargins: normalTableCellMargins() },
+        };
     // A definition under a dangling reference would restyle unrelated tables
     // and its inverse could no longer remove the still-referenced resource.
     const name = style.name ?? styleId;

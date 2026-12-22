@@ -389,3 +389,106 @@ test("three tables reuse a single gallery definition beside a conflicting id and
     d.dispose();
   }
 });
+
+test.each([true, false])(
+  "insertion keeps cell insets live and on reopen, with default style %s",
+  async (hasDefault) => {
+    const margins = {
+      left: { type: "dxa", value: 240 },
+      right: { type: "dxa", value: 240 },
+    } as const;
+    const source = await fixture(
+      hasDefault
+        ? [
+            {
+              type: "table",
+              styleId: "NormaleTabelle",
+              default: true,
+              tblPr: { cellMargins: margins },
+            },
+          ]
+        : [],
+    );
+    const d = open(source, "editing");
+    try {
+      d.dispatch(d.state.tr.setSelection(TextSelection.create(d.state.doc, 1)));
+      expect(
+        d.execute(d.commandManager.requireCommand("insertTable")(1, 1)),
+      ).toBe(true);
+      const inset = hasDefault ? 240 : 108;
+      expect(d.state.doc.child(1).attrs["cellMargins"]).toMatchObject({
+        left: inset,
+        right: inset,
+      });
+      const { bytes } = await saveCanonicalHarnessDocument(d.snapshot());
+      const saved = await parseDocx(bytes, { preloadFonts: false });
+      expect(toProseDoc(saved).child(1).attrs["cellMargins"]).toMatchObject({
+        left: inset,
+        right: inset,
+      });
+      const styles = saved.package.styles?.styles;
+      expect(styles?.find((s) => s.styleId === "TableGrid")?.basedOn).toBe(
+        hasDefault ? "NormaleTabelle" : undefined,
+      );
+      expect(styles?.filter((s) => s.default)).toHaveLength(hasDefault ? 1 : 0);
+      if (hasDefault) {
+        d.dispatch(
+          d.state.tr.setSelection(
+            TextSelection.create(
+              d.state.doc,
+              d.state.doc.child(0).nodeSize + 4,
+            ),
+          ),
+        );
+        expect(
+          d.execute(
+            d.commandManager.requireCommand("applyTableStyle")({
+              styleId: "TableNormal",
+            }),
+          ),
+        ).toBe(true);
+        expect(d.state.doc.child(1).attrs["styleId"]).toBe("NormaleTabelle");
+      }
+    } finally {
+      d.dispose();
+    }
+  },
+);
+
+test("insertion reuses a localized built-in by name", async () => {
+  const d = open(
+    await fixture([
+      { type: "table", styleId: "Tabellenraster", name: "TABLE GRID" },
+    ]),
+    "editing",
+  );
+  try {
+    d.dispatch(d.state.tr.setSelection(TextSelection.create(d.state.doc, 1)));
+    expect(
+      d.execute(d.commandManager.requireCommand("insertTable")(1, 1)),
+    ).toBe(true);
+    expect(d.state.doc.child(1).attrs["styleId"]).toBe("Tabellenraster");
+    expect(d.snapshot().package.styles?.styles).toHaveLength(1);
+  } finally {
+    d.dispose();
+  }
+});
+
+test("an explicit TableGrid border keeps the caller's color", async () => {
+  const d = open(await fixture(), "editing");
+  try {
+    expect(
+      d.execute(
+        d.commandManager.requireCommand("applyTableStyle")({
+          styleId: "TableGrid",
+          tableBorders: { top: { style: "single", color: { rgb: "C83216" } } },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      d.state.doc.child(1).child(0).child(0).attrs["borders"],
+    ).toMatchObject({ top: { color: { rgb: "C83216" } } });
+  } finally {
+    d.dispose();
+  }
+});
