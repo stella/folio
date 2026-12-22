@@ -35,24 +35,23 @@ const isWordprocessingElement = (
   getLocalName(element.name) === localName &&
   WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "");
 
-/** Both facts from one walk of a parsed document tree. */
-export const collectDocumentSectionFacts = (
-  root: XmlElement,
-): DocumentSectionFacts => {
+/** Reverse closing order matches the source reader's right-to-left traversal. */
+export const sectionCollector = () => {
   let sectionCount = 0;
+  let changes = 0;
   const headerFooterReferences: HeaderFooterReference[] = [];
-  const pending: Array<{ element: XmlElement; insidePropertyChange: boolean }> =
-    [{ element: root, insidePropertyChange: false }];
-  for (
-    let current = pending.pop();
-    current !== undefined;
-    current = pending.pop()
-  ) {
-    const { element, insidePropertyChange } = current;
+  const open = (element: XmlElement) => {
+    if (isWordprocessingElement(element, "sectPrChange")) changes++;
+    if (changes === 0 && isWordprocessingElement(element, "sectPr"))
+      sectionCount++;
+  };
+  const close = (element: XmlElement) => {
     const localName = getLocalName(element.name);
-    if (!insidePropertyChange && isWordprocessingElement(element, "sectPr")) {
-      sectionCount += 1;
-    }
+    if (
+      localName === "sectPrChange" &&
+      isWordprocessingElement(element, localName)
+    )
+      changes--;
     if (
       (localName === "headerReference" || localName === "footerReference") &&
       isWordprocessingElement(element, localName)
@@ -79,20 +78,26 @@ export const collectDocumentSectionFacts = (
         });
       }
     }
-    const childrenInsidePropertyChange =
-      insidePropertyChange || isWordprocessingElement(element, "sectPrChange");
-    for (const child of getChildElements(element)) {
-      pending.push({
-        element: child,
-        insidePropertyChange: childrenInsidePropertyChange,
-      });
-    }
-  }
-  return { sectionCount, headerFooterReferences };
+  };
+  return {
+    open,
+    close,
+    facts: (): DocumentSectionFacts => ({
+      sectionCount,
+      headerFooterReferences: headerFooterReferences.toReversed(),
+    }),
+  };
 };
 
 /** Read the section facts of a `word/document.xml` string under the shared resource limits. */
 export const readDocumentSectionFacts = (xml: string): DocumentSectionFacts => {
   assertXmlResourceLimits({ xml });
-  return collectDocumentSectionFacts(parseXml(xml));
+  const collector = sectionCollector();
+  const visit = (element: XmlElement) => {
+    collector.open(element);
+    for (const child of getChildElements(element)) visit(child);
+    collector.close(element);
+  };
+  visit(parseXml(xml));
+  return collector.facts();
 };

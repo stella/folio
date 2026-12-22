@@ -229,6 +229,7 @@ import {
   captureVerbatimXml,
   inSourceScope,
 } from "./verbatimCapture";
+import { scanWrittenDocument, type WrittenDocument } from "./writtenDocument";
 import {
   findAttributeByNamespaceUri,
   findChildByNamespaceUri,
@@ -420,10 +421,10 @@ function assertDocumentPackageFidelity({
   doc,
   sectionEndpointRemoval,
   sectionReferenceRemovals = [],
-}: AssertDocumentPackageFidelityOptions): void {
-  const serializedDocumentFacts = readDocumentSectionFacts(
-    serializedDocumentXml,
-  );
+}: AssertDocumentPackageFidelityOptions): WrittenDocument {
+  assertXmlResourceLimits({ xml: serializedDocumentXml });
+  const written = scanWrittenDocument(serializedDocumentXml);
+  const serializedDocumentFacts = written.sectionFacts();
   const originalSectionCount = originalDocumentFacts.sectionCount;
   const serializedSectionCount = serializedDocumentFacts.sectionCount;
   const trackedRemovedSectionCount = sectionEndpointRemoval
@@ -497,6 +498,7 @@ function assertDocumentPackageFidelity({
       "Full DOCX repack would drop header/footer references. Use selective patching instead.",
     );
   }
+  return written;
 }
 
 // ============================================================================
@@ -1613,12 +1615,17 @@ const normalizePackageIdsInZip = async ({
   zip,
   compressionLevel,
   xmlParts,
+  validDocumentIds,
 }: {
   zip: ZipArchive;
   compressionLevel: number;
   xmlParts: Map<string, string>;
+  validDocumentIds: boolean;
 }): Promise<void> => {
-  for (const [path, xml] of xmlParts) assertValidOoxmlNumericIds(xml, path);
+  for (const [path, xml] of xmlParts) {
+    if (path === "word/document.xml" && validDocumentIds) continue;
+    assertValidOoxmlNumericIds(xml, path);
+  }
   const normalizedParts = normalizeParaIdRangeInXmlParts(
     normalizeRevisionIdsInXmlParts(xmlParts),
   );
@@ -1745,8 +1752,9 @@ const writtenPartIssues = (xml: string): string[] =>
  */
 const readValidatedPackageParts = async (
   zip: ZipArchive,
-  source: ZipArchive | undefined,
-): Promise<Map<string, string>> => {
+  { source, written }: PackageSource,
+) => {
+  let validDocumentIds = false;
   const xmlParts = new Map<string, string>();
   for (const file of zip.entries()) {
     const forIds = file.path.startsWith("word/") && file.path.endsWith(".xml");
@@ -1758,7 +1766,13 @@ const readValidatedPackageParts = async (
     const xml = await file.text();
     if (forIds) xmlParts.set(file.path, xml);
     if (!validate) continue;
-    const issues = writtenPartIssues(xml);
+    // Reconciliation and encoding can change the serialized text before the ZIP exit.
+    let issues: string[];
+    if (file.path === "word/document.xml") {
+      const main = written?.xml === xml ? written : scanWrittenDocument(xml);
+      validDocumentIds = main.validIds;
+      issues = main.issues;
+    } else issues = writtenPartIssues(xml);
     if (issues.length === 0) continue;
     // oxlint-disable-next-line no-await-in-loop -- read only for a part that failed
     const previous = await source?.entry(file.path)?.text();
@@ -1771,7 +1785,12 @@ const readValidatedPackageParts = async (
       `The save would write ${file.path} with ${issue}.`,
     );
   }
-  return xmlParts;
+  return { xmlParts, validDocumentIds };
+};
+
+type PackageSource = {
+  source?: ZipArchive | undefined;
+  written?: WrittenDocument | undefined;
 };
 
 /**
@@ -1781,10 +1800,10 @@ const readValidatedPackageParts = async (
 const normalizePackageOnSave = async (
   zip: ZipArchive,
   compressionLevel: number,
-  source: ZipArchive | undefined,
+  source: PackageSource,
 ): Promise<void> => {
-  const xmlParts = await readValidatedPackageParts(zip, source);
-  await normalizePackageIdsInZip({ zip, compressionLevel, xmlParts });
+  const validated = await readValidatedPackageParts(zip, source);
+  await normalizePackageIdsInZip({ zip, compressionLevel, ...validated });
   await normalizeAppVersionInZip(zip, compressionLevel);
 };
 
@@ -1796,10 +1815,10 @@ const normalizePackageOnSave = async (
 const generateDocxZip = async (
   zip: ZipArchive,
   compressionLevel: number,
-  source?: ZipArchive,
+  context: PackageSource = {},
 ): Promise<ArrayBuffer> => {
-  await reconcilePackageReferences(zip, compressionLevel, source);
-  await normalizePackageOnSave(zip, compressionLevel, source);
+  await reconcilePackageReferences(zip, compressionLevel, context.source);
+  await normalizePackageOnSave(zip, compressionLevel, context);
   return zip
     .generate({ level: compressionLevel })
     .then((bytes) => bytes.buffer);
@@ -1983,8 +2002,9 @@ const finishRepack = async ({
       : readRootNamespaceBindings(originalDocument.xml),
     { xml: originalDocument?.xml, onDiagnostic, bodyAuthority },
   );
+  let written: WrittenDocument | undefined;
   if (originalDocument?.xml) {
-    assertDocumentPackageFidelity({
+    written = assertDocumentPackageFidelity({
       originalDocumentFacts: originalDocument.sectionFacts(),
       serializedDocumentXml: documentXml,
       doc: document,
@@ -2067,7 +2087,10 @@ const finishRepack = async ({
     }
   }
 
-  return generateDocxZip(outputZip, compressionLevel, originalZip);
+  return generateDocxZip(outputZip, compressionLevel, {
+    source: originalZip,
+    written,
+  });
 };
 
 /**
@@ -2235,8 +2258,9 @@ export async function repackDocxFromRaw(
       bodyAuthority: options.bodyAuthority,
     },
   );
+  let written: WrittenDocument | undefined;
   if (rawContent.documentXml) {
-    assertDocumentPackageFidelity({
+    written = assertDocumentPackageFidelity({
       originalDocumentFacts: readDocumentSectionFacts(rawContent.documentXml),
       serializedDocumentXml: documentXml,
       doc: exportDocument,
@@ -2311,7 +2335,10 @@ export async function repackDocxFromRaw(
     });
   }
 
-  return generateDocxZip(newZip, compressionLevel, rawContent.originalZip);
+  return generateDocxZip(newZip, compressionLevel, {
+    source: rawContent.originalZip,
+    written,
+  });
 }
 
 // ============================================================================
@@ -2482,7 +2509,7 @@ export async function applyUpdatesToZip(
     );
   }
 
-  await normalizePackageOnSave(zip, compressionLevel, source);
+  await normalizePackageOnSave(zip, compressionLevel, { source });
 
   return (await zip.generate({ level: compressionLevel })).buffer;
 }

@@ -21,7 +21,7 @@ import { readPackageForSave } from "./mainDocumentPart";
 type NormalizedSourcePart = {
   source: Uint8Array<ArrayBuffer>;
   /** SHA-256 of the part as the session read it, computed lazily on save. */
-  readDigest?: string;
+  readDigest?: { size: number; hex: string };
 };
 
 type NormalizedSourceParts = ReadonlyMap<string, NormalizedSourcePart>;
@@ -100,8 +100,11 @@ export const keepNormalizedSourceParts = async ({
     ]);
     if (sameBytes(readBytes, sourceBytes)) continue;
     // oxlint-disable-next-line no-await-in-loop -- see above
-    const readDigest = await sha256Hex(readBytes);
-    parts.set(entry.path, { source: sourceBytes, readDigest });
+    const hex = await sha256Hex(readBytes);
+    parts.set(entry.path, {
+      source: sourceBytes,
+      readDigest: { size: readBytes.byteLength, hex },
+    });
   }
   if (parts.size > 0) normalizedSourceParts.set(read, parts);
 };
@@ -141,15 +144,16 @@ export const withNormalizedSourceParts = async (
       // oxlint-disable-next-line no-await-in-loop -- initialized at most once per save
       readZip ??= await readDocxZip(document.originalBuffer);
       const readEntry = readZip.entry(path);
-      if (readEntry === undefined) continue;
+      if (readEntry === undefined || readEntry.size !== entry.size) continue;
       // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds the bytes held at once
-      readDigest = await sha256Hex(await readEntry.bytes());
+      const hex = await sha256Hex(await readEntry.bytes());
+      readDigest = { size: readEntry.size, hex };
       part.readDigest = readDigest;
     }
-    if (readDigest === undefined) continue;
+    if (readDigest === undefined || readDigest.size !== entry.size) continue;
     // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds the bytes held at once
     const savedDigest = await sha256Hex(await entry.bytes());
-    if (savedDigest !== readDigest) continue;
+    if (savedDigest !== readDigest.hex) continue;
     zip.set(path, part.source, { modified: entry.modified });
     restored += 1;
   }

@@ -191,3 +191,40 @@ test("quoted attribute width does not add JavaScript character probes", () => {
     expect(readXml(xml, { conformance: "ooxml" }).status).toBe("rejected");
   }
 });
+
+test("verdict events expose decoded attributes and balanced namespace-resolved elements without changing issues", () => {
+  const options = { namespaces: "require-bound-prefixes" } as const;
+  const xml =
+    '<r xmlns:t="urn:&#120;"><t:p t:key="&amp;lt;"><t:leaf/></t:p></r>';
+  for (const input of [
+    xml,
+    xml + "<extra/>",
+    "<x:a><y:b/></x:a>",
+    "<a>&bad;</a>",
+    "&#32;<a/>",
+    '<x a="1" a="2"/>',
+    '<x a="&lt;"/>',
+  ]) {
+    const events: string[] = [];
+    const issues = wellFormedXmlIssues(input, {
+      ...options,
+      observe: {
+        open: (element) =>
+          events.push(
+            `+${element.name} ${element.namespaceUri ?? ""} ${element.attributes?.["t:key"] ?? ""}`,
+          ),
+        close: (element) => events.push("-" + element.name),
+      },
+    });
+    expect(issues).toEqual(wellFormedXmlIssues(input, options));
+    if (input === xml)
+      expect(events).toEqual([
+        "+r  ",
+        "+t:p urn:x &lt;",
+        "+t:leaf urn:x ",
+        "-t:leaf",
+        "-t:p",
+        "-r",
+      ]);
+  }
+});

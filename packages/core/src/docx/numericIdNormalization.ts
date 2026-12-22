@@ -76,25 +76,49 @@ const identitySpace = ({
   }
 };
 
+const numericDomain = (element: XmlElement, name: string) => {
+  const elementName = element.name ?? "";
+  if (!isOoxmlNumericIdAttributeName({ elementName, attributeName: name }))
+    return undefined;
+  return ooxmlNumericIdDomain({
+    elementName,
+    elementNamespace: getNamespaceUri(element),
+    attributeName: name,
+    attributeNamespace: resolveAttributeNamespaceUri(element, name),
+  });
+};
+
+/** An invalid candidate still goes through the package validator in part order. */
+export const numericIdCollector = () => {
+  let valid = true;
+  const open = (element: XmlElement) => {
+    const attributes = element.attributes;
+    if (!valid || !attributes) return;
+    for (const name in attributes) {
+      if (!Object.hasOwn(attributes, name)) continue;
+      const domain = numericDomain(element, name);
+      if (
+        domain !== undefined &&
+        !isValidOoxmlNumericId(String(attributes[name]), domain)
+      ) {
+        valid = false;
+        return;
+      }
+    }
+  };
+  return { open, valid: () => valid };
+};
+
 const identifiedAttributes = (element: XmlElement) => {
   const attributes = [];
   for (const [name, value] of Object.entries(element.attributes ?? {})) {
+    const domain = numericDomain(element, name);
     if (
-      !isOoxmlNumericIdAttributeName({
-        elementName: element.name ?? "",
-        attributeName: name,
-      })
+      domain === undefined ||
+      value === undefined ||
+      !/^[+-]?\d+$/u.test(String(value).trim())
     )
       continue;
-    if (value === undefined || !/^[+-]?\d+$/u.test(String(value).trim()))
-      continue;
-    const domain = ooxmlNumericIdDomain({
-      elementName: element.name ?? "",
-      elementNamespace: getNamespaceUri(element),
-      attributeName: name,
-      attributeNamespace: resolveAttributeNamespaceUri(element, name),
-    });
-    if (domain === undefined) continue;
     attributes.push({
       name,
       value,
