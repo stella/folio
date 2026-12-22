@@ -68,25 +68,34 @@ const send = async ({ mode, operations, dryRun }: Sent) => {
   return { blocks, put, blockIdsOf };
 };
 
-test("a table after the last paragraph names the new id for its words first", async () => {
-  const { blocks, blockIdsOf } = await send({
-    mode: "direct",
-    operations: [
-      {
-        id: "table",
-        type: "insertTable",
-        blockId: B,
-        position: "after",
-        rows: [["Cell"]],
-      },
-    ],
-  });
-  const words = itemAt(blocks, 1);
-  expect(words.text).toBe("Bravo");
-  expect(words.id).not.toBe(B);
-  expect(blocks.at(-1)).toMatchObject({ id: B, text: "" });
-  expect(blockIdsOf("table")).toEqual([words.id, itemAt(blocks, 2).id]);
-});
+test.each(["direct", "tracked-changes"] as const)(
+  "a table after the last paragraph names the cell and closing paragraph (%s)",
+  async (mode) => {
+    const { blocks, blockIdsOf } = await send({
+      mode,
+      operations: [
+        {
+          id: "table",
+          type: "insertTable",
+          blockId: B,
+          position: "after",
+          rows: [["Cell"]],
+        },
+      ],
+    });
+    expect(blocks.map(({ text }) => text)).toEqual([
+      "Alpha",
+      "Bravo",
+      "Cell",
+      "",
+    ]);
+    expect(itemAt(blocks, 1).id).toBe(B);
+    expect(blockIdsOf("table")).toEqual([
+      itemAt(blocks, 2).id,
+      itemAt(blocks, 3).id,
+    ]);
+  },
+);
 
 describe.each(["direct", "tracked-changes"] as const)("%s", (mode) => {
   test("a block insertion names each paragraph it put in", async () => {

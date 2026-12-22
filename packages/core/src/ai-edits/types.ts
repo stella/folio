@@ -874,8 +874,6 @@ export type FolioAIEditAppliedOperation = {
    * Paragraph ids newly listed in the snapshot, in document order, including
    * paragraphs nested in tables, content controls and text boxes. A split
    * names its second half. A preview names the ids it would introduce.
-   * Inserting a table after the final paragraph lists the new id for its words
-   * first and leaves the old id on the empty closing paragraph.
    * Absent when there are none. A later operation may remove a named paragraph.
    */
   blockIds?: readonly string[];
