@@ -31,6 +31,18 @@ forEachAdapter(
     );
     await openCanonicalEditor(page, adapter, "scroll-root.docx");
     await ensureLiveView(page);
+    // In WebKit, the Vue scroll panel can change height a second time
+    // during the initial observer delivery. Only allow that opening warning.
+    if (
+      adapter.name === "vue" &&
+      page.context().browser()?.browserType().name() === "webkit" &&
+      errors.length > 0
+    ) {
+      expect(errors).toEqual([
+        "ResizeObserver loop completed with undelivered notifications.",
+      ]);
+      errors.length = 0;
+    }
 
     const blocks = page.locator(BLOCKS);
     await expect.poll(() => blocks.count()).toBeGreaterThan(FILLER_PAGES);
