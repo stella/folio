@@ -492,3 +492,33 @@ test("an explicit TableGrid border keeps the caller's color", async () => {
     d.dispose();
   }
 });
+
+test("the first table style in a file without styles preserves body spacing", async () => {
+  const zip = await ZipArchive.read(await createDocx(await fixture()));
+  zip.delete("word/styles.xml");
+  const source = await parseDocx(
+    (await zip.generate({ compression: "store" })).buffer,
+    { preloadFonts: false },
+  );
+  expect(source.package.styles).toBeUndefined();
+  const d = open(source, "editing");
+  try {
+    const before = d.state.doc.child(0).attrs;
+    expect(before["spaceAfter"]).toBe(160);
+    d.dispatch(d.state.tr.setSelection(TextSelection.create(d.state.doc, 1)));
+    expect(
+      d.execute(d.commandManager.requireCommand("insertTable")(1, 1)),
+    ).toBe(true);
+    const { bytes } = await saveCanonicalHarnessDocument(d.snapshot());
+    const saved = await parseDocx(bytes, { preloadFonts: false });
+    expect(toProseDoc(saved).child(0).attrs).toMatchObject({
+      spaceAfter: before["spaceAfter"],
+      lineSpacing: before["lineSpacing"],
+    });
+    expect(
+      await (await ZipArchive.read(bytes)).entry("word/styles.xml")?.text(),
+    ).not.toContain("<w:docDefaults");
+  } finally {
+    d.dispose();
+  }
+});

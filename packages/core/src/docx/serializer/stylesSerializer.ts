@@ -11,7 +11,10 @@ import {
 import { serializeTextFormatting } from "./textFormattingSerializer";
 
 export const serializeStylesXml = (definitions: StyleDefinitions): string => {
-  const docDefaults = serializeDocumentDefaults(definitions);
+  const docDefaults =
+    definitions.docDefaults === undefined
+      ? ""
+      : serializeDocumentDefaults(definitions);
   const latentStyles = serializeLatentStyles(definitions);
   const styles = definitions.styles
     .map((style) => serializeStyle(style))
