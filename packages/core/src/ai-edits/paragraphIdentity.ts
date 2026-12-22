@@ -9,10 +9,13 @@ import type { FolioAIEditParagraphIdentity } from "./types";
  * paragraph whose own words remain. A join one operation made is a plain join
  * to every other operation it names.
  */
-export const JOIN_CAUSES = {
+export const JOIN_CAUSES: {
+  readonly JOIN: "join";
+  readonly FINAL_DELETION: "finalDeletion";
+} = {
   JOIN: "join",
   FINAL_DELETION: "finalDeletion",
-} as const;
+};
 export type JoinCause = (typeof JOIN_CAUSES)[keyof typeof JOIN_CAUSES];
 
 type JoinedParagraphIdentityOptions = {

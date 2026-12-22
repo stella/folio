@@ -2,11 +2,11 @@
 import { orderBatchOperations } from "@stll/docx-core/ops";
 import type { FolioDocxReviewer } from "@stll/folio-core/ai-edits/headless";
 
-import { sequentialGroups } from "../consumer-scenarios/support/batch-replay-order.ts";
+import { sequentialGroups } from "../consumer-scenarios/support/batch-replay-order";
 
-export type { Row } from "../consumer-scenarios/support/oracle.ts";
+export type { Row } from "../consumer-scenarios/support/oracle";
 
-void import("../consumer-scenarios/support/paragraph-identity.ts");
+void import("../consumer-scenarios/support/paragraph-identity");
 
 declare const reviewer: FolioDocxReviewer;
 void reviewer;

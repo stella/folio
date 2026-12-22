@@ -6,8 +6,8 @@
 //
 // Flagged in the oracle:
 //   import { orderBatchOperations } from "@stll/docx-core/ops";
-//   import { sequentialGroups } from "./batch-replay-order.ts";
-//   import type { Row } from "./oracle.ts";
+//   import { sequentialGroups } from "./batch-replay-order";
+//   import type { Row } from "./oracle";
 //
 // Not flagged:
 //   import { panic } from "better-result";
