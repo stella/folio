@@ -119,7 +119,7 @@ const paragraphHeadingOf = (
   if (level === undefined) return undefined;
   const text = headingText(node);
   if (!text.trim()) return undefined;
-  const rawId = node.attrs["paraId"];
+  const rawId: unknown = node.attrs["paraId"];
   return {
     localPos,
     paraId: typeof rawId === "string" && rawId !== "" ? rawId : undefined,
