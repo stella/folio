@@ -2429,7 +2429,7 @@ type CanonicalSaveBaseline = {
 };
 type PendingSaveBaseline = {
   version: number;
-  blockIds: readonly string[];
+  blockIds: readonly string[] | undefined;
   headerFooters: CanonicalSaveHeaderFooters;
   touched: Set<string>;
   structure: CanonicalSaveSnapshot["structure"];
@@ -2526,6 +2526,9 @@ class CanonicalSession {
    * version. Holding only the latest releases every earlier one.
    */
   private saveBaseline: CanonicalSaveBaseline | null;
+  /** Only a snapshot knows which editor-only closing paragraphs reached the package. */
+  private capturedIds:
+    Pick<CanonicalSaveBaseline, "version" | "blockIds"> | undefined;
   /** A save whose package is being read to become the baseline. */
   private pendingSaveBaseline: PendingSaveBaseline | null = null;
   private mutationOps: CanonicalMutationOps | null;
@@ -2913,13 +2916,6 @@ class CanonicalSession {
         message:
           "Composition must finish before saving the canonical document.",
       });
-    const retainedBlockIdKeys = new Set(
-      [
-        ...this.sourceBlockIds,
-        ...(this.saveBaseline?.blockIds ?? []),
-        ...packageParagraphIds(this.currentDocument.package),
-      ].map((blockId) => blockId.toUpperCase()),
-    );
     const blocks = this.saveBaseline?.sourceBlocks ?? this.sourceBlocks;
     // Compare the story before restoring any individual block changes its spelling.
     const stories = withUneditedSourceRestored(
@@ -2944,8 +2940,17 @@ class CanonicalSession {
       );
       copyNormalizedSourceParts(restored, this.currentDocument);
     }
+    const blockIds = packageParagraphIds(restored.package);
+    const retainedBlockIdKeys = new Set(
+      [
+        ...this.sourceBlockIds,
+        ...(this.saveBaseline?.blockIds ?? []),
+        ...blockIds,
+      ].map((blockId) => blockId.toUpperCase()),
+    );
     const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
+    this.capturedIds = { version: this.currentVersion, blockIds };
     return {
       document,
       ...(this.saveBaseline === null
@@ -3062,7 +3067,10 @@ class CanonicalSession {
     if (this.isComposing || version !== this.currentVersion) return false;
     this.pendingSaveBaseline = {
       version,
-      blockIds: packageParagraphIds(this.currentDocument.package),
+      blockIds:
+        this.capturedIds?.version === version
+          ? this.capturedIds.blockIds
+          : undefined,
       headerFooters: headerFootersOf(this.currentDocument),
       touched: new Set(),
       structure: "stable",
@@ -3075,22 +3083,24 @@ class CanonicalSession {
    * later saves patch it and count changes from that version, and an undo
    * past it counts as a change like any other edit. Declined, keeping the
    * previous baseline and its counts, when a later save started, or when
-   * `saved` does not hold the body paragraphs the session held at `version`
-   * in the same order, or the same headers and footers.
+   * no snapshot was captured for that version, or when `saved` does not hold
+   * the snapshot's paragraphs in the same order or the same headers and footers.
    */
   completeSaveBaseline(version: number, saved: Document): boolean {
     const pending = this.pendingSaveBaseline;
     if (pending?.version !== version) return false;
     this.pendingSaveBaseline = null;
+    const expected = pending.blockIds;
+    if (expected === undefined) return false;
     const blockIds = packageParagraphIds(saved.package);
     const buffer = saved.originalBuffer;
     if (
       buffer === undefined ||
       getDocumentSourceBaseline(saved).type !== "captured" ||
-      blockIds.length !== pending.blockIds.length ||
+      blockIds.length !== expected.length ||
       blockIds.some(
         (blockId, index) =>
-          blockId.toUpperCase() !== pending.blockIds[index]?.toUpperCase(),
+          blockId.toUpperCase() !== expected[index]?.toUpperCase(),
       ) ||
       !sameStoryParts(saved, this.currentDocument)
     )

@@ -115,6 +115,65 @@ describe("text boxes in the canonical session", () => {
     expect(xml).toContain(original);
   });
 
+  test("a table at the end of a text box allows two baselines and undo across them", async () => {
+    const table = `<w:tbl><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc>${BOX_TEXT}</w:tc></w:tr></w:tbl>`;
+    const current = await sessionWithHost(
+      HOSTS.inline.replace(BOX_TEXT, table),
+    );
+    const original = current.document;
+    let state = stateFor(current);
+    const save = async () => {
+      const snapshot = current.captureSaveSnapshot();
+      const saved = await serializeCanonicalSave({
+        snapshot,
+        options: { mode: "full" },
+      });
+      const xml = await (
+        await ZipArchive.read(saved.buffer)
+      )
+        .entry("word/document.xml")
+        ?.text();
+      expect(xml).toContain(`<w:txbxContent>${table}</w:txbxContent>`);
+      expect(current.beginSaveBaseline(snapshot.version)).toBe(true);
+      const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
+      expect(current.completeSaveBaseline(snapshot.version, reopened)).toBe(
+        true,
+      );
+      expect(current.captureSaveSnapshot().saveBaseline?.buffer).toBe(
+        reopened.originalBuffer,
+      );
+      return xml;
+    };
+    const end = at(state, "Next");
+    state = accept(
+      state,
+      current.prepareReplace(state, { from: end, to: end, text: "!" }).unwrap(),
+    );
+    expect(await save()).toContain("Next!");
+    expect(await save()).toContain("Next!");
+    accept(state, current.prepareUndo(state).unwrap());
+    expect(current.document).toEqual(original);
+    expect(await savedXml(current)).toContain(">Next<");
+  });
+
+  test("a baseline needs a snapshot of its own version", async () => {
+    const current = await session("inline");
+    const doc = await parseDocx(await boxedPackage(HOSTS.inline), {
+      preloadFonts: false,
+    });
+    expect(current.beginSaveBaseline(current.version)).toBe(true);
+    expect(current.completeSaveBaseline(current.version, doc)).toBe(false);
+    current.captureSaveSnapshot();
+    const state = stateFor(current);
+    const end = at(state, "Next");
+    accept(
+      state,
+      current.prepareReplace(state, { from: end, to: end, text: "!" }).unwrap(),
+    );
+    expect(current.beginSaveBaseline(current.version)).toBe(true);
+    expect(current.completeSaveBaseline(current.version, doc)).toBe(false);
+  });
+
   for (const host of ["inline", "standalone"] as const) {
     test(`a box ${host === "inline" ? "beside text" : "on its own"} opens, and typing beside it saves the box as it was`, async () => {
       const current = await session(host);
