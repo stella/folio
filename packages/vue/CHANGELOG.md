@@ -1,5 +1,12 @@
 # @stll/folio-vue
 
+## 0.47.3
+
+### Patch Changes
+
+- Updated dependencies [[`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77), [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77)]:
+  - @stll/folio-core@0.104.0
+
 ## 0.47.2
 
 ### Patch Changes
