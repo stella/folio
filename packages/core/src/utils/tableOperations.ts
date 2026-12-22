@@ -391,7 +391,7 @@ const editColumn = (table: Table, edit: ColumnEdit): Table => {
   const { column, delta } = edit;
   const rows = table.rows.map((row) => editRowColumn(row, edit));
   const result = { ...table, rows };
-  if (table.columnWidths?.length) {
+  if (table.columnWidths && table.columnWidths.length > 0) {
     const widths = table.columnWidths;
     result.columnWidths =
       delta === 1
