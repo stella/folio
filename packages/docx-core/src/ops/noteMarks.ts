@@ -50,18 +50,63 @@ export const automaticNoteMarkRuns = (nodes: readonly InlineNode[]): Run[] =>
  * ({@link nestedRecords}), nested fields included. A field's instruction
  * is not content and holds none.
  */
+const collectNoteReferenceSpans = (
+  nodes: readonly InlineNode[],
+  stack: InlineNode[],
+  out: NoteReferenceSpan[],
+): void => {
+  for (const node of nodes) {
+    if (node.type === "footnoteRef" || node.type === "endnoteRef") {
+      out.push({ node, ancestors: stack.slice() });
+      continue;
+    }
+    const nested = nestedRecords(node);
+    if (nested === undefined || nested.length === 0) continue;
+    stack.push(node);
+    collectNoteReferenceSpans(nested, stack, out);
+    stack.pop();
+  }
+};
+
 export const noteReferenceSpans = (
   nodes: readonly InlineNode[],
   ancestors: readonly InlineNode[] = [],
-): NoteReferenceSpan[] =>
-  nodes.flatMap((node): NoteReferenceSpan[] => {
-    if (node.type === "footnoteRef" || node.type === "endnoteRef")
-      return [{ node, ancestors }];
+): NoteReferenceSpan[] => {
+  const out: NoteReferenceSpan[] = [];
+  const stack = ancestors.length === 0 ? [] : [...ancestors];
+  collectNoteReferenceSpans(nodes, stack, out);
+  return out;
+};
+
+const collectCustomMarkNoteKeys = (
+  nodes: readonly InlineNode[],
+  out: Set<string>,
+): void => {
+  for (const node of nodes) {
+    if (node.type === "footnoteRef") {
+      if (node.customMarkFollows === true)
+        out.add(noteReferenceKey("footnote", node.id));
+      continue;
+    }
+    if (node.type === "endnoteRef") {
+      if (node.customMarkFollows === true)
+        out.add(noteReferenceKey("endnote", node.id));
+      continue;
+    }
     const nested = nestedRecords(node);
-    return nested === undefined
-      ? []
-      : noteReferenceSpans(nested, [...ancestors, node]);
-  });
+    if (nested !== undefined && nested.length > 0)
+      collectCustomMarkNoteKeys(nested, out);
+  }
+};
+
+/** Every note referenced with `customMarkFollows: true`, scanned in one pass. */
+export const customMarkNoteKeys = (document: Document): ReadonlySet<string> => {
+  const keys = new Set<string>();
+  for (const story of documentStories(document))
+    for (const { paragraph } of storyParagraphs(storyBody(document, story)))
+      collectCustomMarkNoteKeys(paragraph.content, keys);
+  return keys;
+};
 
 type NoteMarkOptions = { note: Footnote | Endnote; customMark: boolean };
 export const noteContentWithAutomaticMark = ({

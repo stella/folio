@@ -54,7 +54,11 @@ import {
   leafSpans,
   rebuildNode,
 } from "./leaves";
-import { noteContentWithAutomaticMark, noteUsesCustomMark } from "./noteMarks";
+import {
+  customMarkNoteKeys,
+  noteContentWithAutomaticMark,
+  noteReferenceKey,
+} from "./noteMarks";
 import {
   DOCUMENT_OP_REFUSAL_REASONS,
   type DocumentOpRefusalReason,
@@ -330,6 +334,10 @@ const normalizeBlocks = (blocks: readonly BlockContent[]): BlockContent[] => {
  */
 export const normalizeForOps = (document: Document): Document => {
   let current = document;
+  const hasNotes =
+    (document.package.footnotes?.length ?? 0) > 0 ||
+    (document.package.endnotes?.length ?? 0) > 0;
+  const customMarks = hasNotes ? customMarkNoteKeys(document) : undefined;
   for (const story of documentStories(document)) {
     if (
       story !== "main" &&
@@ -346,7 +354,9 @@ export const normalizeForOps = (document: Document): Document => {
           body: {
             content: noteContentWithAutomaticMark({
               note,
-              customMark: noteUsesCustomMark(current, note),
+              customMark:
+                customMarks?.has(noteReferenceKey(story.kind, story.id)) ??
+                false,
             }),
           },
         });
