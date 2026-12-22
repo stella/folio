@@ -702,7 +702,6 @@ export type ForeignNamespacePrefixes = ReadonlyMap<string, ForeignNamespaceBindi
 // @public
 export type ForeignNamespaces = {
     readonly prefixes: ForeignNamespacePrefixes;
-    readonly rootBindings: RootNamespaceBindings;
 };
 
 // @public
@@ -1822,9 +1821,6 @@ export const REVIEW_CARRIERS: {
 
 // @public
 export type ReviewCarrier = (typeof REVIEW_CARRIERS)[keyof typeof REVIEW_CARRIERS];
-
-// @public
-export type RootNamespaceBindings = ReadonlyMap<string, ReadonlySet<string>>;
 
 // @public
 export type Run = WritableRecord & {
