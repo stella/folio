@@ -154,6 +154,9 @@ test(
         "FOLIO_SCENARIO_NEW",
         "FOLIO_SCENARIO_TRACKED",
       ]);
+      expect(() => consumerScenarioFiles(cwd, "missing/*.ts")).toThrow(
+        `No files in ${cwd} matching missing/*.ts`,
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

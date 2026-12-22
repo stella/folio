@@ -12,7 +12,7 @@ export const consumerScenarioFiles = (cwd: string, ...paths: string[]) => {
     ),
   );
   if (listed.exitCode !== 0) throw new TypeError(listed.stderr);
-  return listed.stdout
+  const files = listed.stdout
     .split("\0")
     .filter(
       (file) =>
@@ -20,4 +20,9 @@ export const consumerScenarioFiles = (cwd: string, ...paths: string[]) => {
         statSync(path.join(cwd, file), { throwIfNoEntry: false })?.isFile() ===
           true,
     );
+  if (files.length === 0)
+    throw new TypeError(
+      `No files in ${cwd} matching ${paths.join(", ") || "*"}`,
+    );
+  return files;
 };
