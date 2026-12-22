@@ -51,7 +51,9 @@ const containers = new Map<string, readonly string[]>([
 const expanded = (uri: string | undefined, name: string) =>
   word.has(uri ?? "") ? getLocalName(name) : `{${uri}}${getLocalName(name)}`;
 const nameOf = (node: XmlElement) =>
-  expanded(getNamespaceUri(node), node.name ?? "");
+  node.namespaceUri === undefined && !node.name?.includes(":")
+    ? (node.name ?? "")
+    : expanded(getNamespaceUri(node), node.name ?? "");
 const keyOf = (node: XmlElement, parent: string) => {
   const name = physicalStyleName(parent, nameOf(node));
   if (name === "tblStylePr")
@@ -174,40 +176,43 @@ export const editedStyle = ({
       const updated = later.get(id) ?? [];
       // A captured extension omitted from a rebuilt model still belongs to the source.
       if (!updated.length && id.startsWith("{")) continue;
-      const index = updated.findIndex(
-        (entry, i) => rendered(old.at(i)) !== render(entry),
-      );
-      if (index < 0 && old.length === updated.length) continue;
-      const [match, ...copies] = children.filter((child) => child.key === id);
-      for (const copy of copies) copy.text = "";
-      changed ||= copies.length > 0;
-      const current = updated.at(Math.max(0, index));
-      const previousChild = old.at(Math.max(0, index));
-      let text = "";
-      if (sequence)
-        text = patch(
-          { own: match?.source, prior: previousChild, next: current },
-          scope,
+      const matches = children.filter((child) => child.key === id);
+      const paired = matches.length === old.length;
+      for (let i = 0; i < Math.max(old.length, updated.length); i++) {
+        const current = updated.at(i);
+        const previousChild = old.at(i);
+        if (rendered(previousChild) === rendered(current)) continue;
+        const match = matches.at(i);
+        if (!paired && i === 0 && old.length === 1) {
+          for (const copy of matches.slice(1)) copy.text = "";
+          changed ||= matches.length > 1;
+        }
+        let text = "";
+        if (sequence)
+          text = patch(
+            { own: match?.source, prior: previousChild, next: current },
+            scope,
+          );
+        else if (current) text = render(inSourceScope(current, scope));
+        if (text === (match?.text ?? "")) continue;
+        changed = true;
+        if (match) {
+          match.text = text;
+          continue;
+        }
+        if (!current || !text) continue;
+        const local = nameOf(current);
+        const at = children.findIndex(
+          (child) =>
+            rank(child.rank) !== Infinity && rank(child.rank) > rank(local),
         );
-      else if (current) text = render(inSourceScope(current, scope));
-      if (text === (match?.text ?? "")) continue;
-      changed = true;
-      if (match) {
-        match.text = text;
-        continue;
+        children.splice(at < 0 ? children.length : at, 0, {
+          source: current,
+          key: id,
+          rank: local,
+          text,
+        });
       }
-      if (!current || !text) continue;
-      const local = nameOf(current);
-      const at = children.findIndex(
-        (child) =>
-          rank(child.rank) !== Infinity && rank(child.rank) > rank(local),
-      );
-      children.splice(at < 0 ? children.length : at, 0, {
-        source: current,
-        key: id,
-        rank: local,
-        text,
-      });
     }
     if (
       !changed &&
@@ -216,15 +221,9 @@ export const editedStyle = ({
       return original;
     const body = children.map((child) => child.text).join("");
     if (sequence && !body && !Object.keys(attributes).length) return "";
-    const base = scope;
-    const empty = render(
-      cloneElement(base, {
-        attributes,
-        elements: [],
-      }),
-    );
+    const empty = render(cloneElement(scope, { attributes, elements: [] }));
     return body
-      ? empty.slice(0, -2) + ">" + body + "</" + base.name + ">"
+      ? empty.slice(0, -2) + ">" + body + "</" + scope.name + ">"
       : empty;
   };
   return patch(

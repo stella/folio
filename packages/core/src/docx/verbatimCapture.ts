@@ -1104,9 +1104,6 @@ export const inSourceScope = (generated: XmlElement, target: XmlElement) => {
   });
 };
 
-/** The element stays in its own part, with all inherited bindings still in scope. */
-export const captureInPlaceXml = (element: XmlElement) => {
-  if (!hasBoundNamespaces(element))
-    panic("In-place markup requires bound namespaces");
-  return elementToXml(element);
-};
+/** Existing names stay in their own part, even if a source prefix was never
+ * declared. The package writer checks the assembled part after binding additions. */
+export const captureInPlaceXml = (element: XmlElement) => elementToXml(element);

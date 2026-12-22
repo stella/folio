@@ -3669,17 +3669,18 @@ const seedStylesXmlWith = (missing: readonly Style[]): string => {
 };
 const stylesRoot = (xml: string) => {
   const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed")
-    throw new DocxPackageFidelityError("Cannot read the style table");
-  const root = findChildByNamespaceUri(
-    parsed.value,
-    WORDPROCESSINGML_NAMESPACE_URIS,
-    "styles",
-  );
+  if (parsed.status !== "parsed") return undefined;
+  const root =
+    findChildByNamespaceUri(
+      parsed.value,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "styles",
+    ) ??
+    getChildElements(parsed.value).find(
+      (node) => node.name === "styles" && !getNamespaceUri(node),
+    );
   const range = root && getXmlSourceRange(root);
-  if (!root || !range)
-    throw new DocxPackageFidelityError("Cannot locate the styles root");
-  return { root, range };
+  return root && range ? { root, range } : undefined;
 };
 
 /**
@@ -3794,7 +3795,8 @@ const withSourceStyleReplacements = ({
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
   };
-  const { root, range: rootRange } = stylesRoot(xml);
+  const { root, range: rootRange } =
+    stylesRoot(xml) ?? fail("Cannot locate the styles root");
   const rootClose = xml.lastIndexOf("</", rootRange.end);
   if (rootClose < rootRange.start)
     return fail("Cannot extend an empty style table");
@@ -3855,11 +3857,15 @@ const withSourceStyleReplacements = ({
       "style",
       (child, range) => {
         seen.firstStyle ??= range.start;
-        const styleId = getAttributeByNamespaceUri(
-          child,
-          WORDPROCESSINGML_NAMESPACE_URIS,
-          "styleId",
-        );
+        const styleId =
+          getAttributeByNamespaceUri(
+            child,
+            WORDPROCESSINGML_NAMESPACE_URIS,
+            "styleId",
+          ) ??
+          (!getNamespaceUri(child)
+            ? getAttribute(child, null, "styleId")
+            : null);
         if (styleId === null) return;
         const before = changedStyles.get(styleId);
         if (!before) return;
@@ -3884,7 +3890,10 @@ const withSourceStyleReplacements = ({
     const range = getXmlSourceRange(child);
     if (!range) return fail("Cannot locate a style table element");
     firstChild ??= range.start;
-    if (WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? ""))
+    if (
+      WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? "") ||
+      (!getNamespaceUri(root) && !getNamespaceUri(child))
+    )
       rewrite.get(getLocalName(child.name ?? ""))?.(child, range);
   }
   // ECMA-376 orders the defaults first, then the latent styles, then styles;
@@ -3977,18 +3986,18 @@ export async function planStyles({
   let target: ReturnType<typeof stylesRoot> | undefined;
   let partIds: ReadonlySet<string> | undefined;
   const added: Style[] = [];
-  for (const style of spelled?.styles ?? []) {
-    if (existing.has(style.styleId)) {
-      continue;
+  if (spelled)
+    for (const style of spelled.styles) {
+      if (existing.has(style.styleId)) {
+        continue;
+      }
+      // A tolerant parse may have skipped an id the part already declares.
+      target ??= stylesRoot(replaced);
+      if (!target) return { type: "materialize", styles: spelled };
+      partIds ??= definedStyleIds(target.root);
+      existing.add(style.styleId);
+      if (!partIds.has(style.styleId)) added.push(style);
     }
-    // A tolerant parse may have skipped an id the part already declares.
-    target ??= stylesRoot(replaced);
-    partIds ??= definedStyleIds(target.root);
-    existing.add(style.styleId);
-    if (!partIds.has(style.styleId)) added.push(style);
-  }
-  // Markup spliced in as the serializer wrote it binds its prefixes on the
-  // kept root, as a replay does.
   const bound = (xml: string) =>
     withKeptRootBindings({ xml, partPath: file.path, model: spelled });
   if (added.length === 0 || !target) {

@@ -642,7 +642,7 @@ test("removing the final tab removes the empty containers", async () => {
   styleOf(doc, "C").pPr = { tabs: [] };
   expect(await childOf(doc)).not.toContain("<w:pPr");
 });
-test("duplicate keys collapse on edit and disappear on removal, leaving unedited copies intact", async () => {
+test("separate tab entries keep their positions and single-valued duplicates disappear on removal", async () => {
   const doc = await singleStyle(
     '<w:pPr><w:tabs><w:tab w:pos="0720" w:val="left"/><w:tab w:pos="720" w:val="right"/></w:tabs></w:pPr><w:rPr><w:b/><w:b/><w:i/><w:i/></w:rPr>',
   );
@@ -650,12 +650,13 @@ test("duplicate keys collapse on edit and disappear on removal, leaving unedited
   itemAt(child.pPr?.tabs ?? [], 0).alignment = "center";
   delete child.rPr?.bold;
   const xml = await childOf(doc);
-  expect(xml.match(/<w:tab\b/gu)).toHaveLength(1);
+  expect(xml.match(/<w:tab\b/gu)).toHaveLength(2);
+  expect(xml).toContain('<w:tab w:pos="720" w:val="right"/>');
   expect(xml).toContain('w:val="center"');
   expect(xml).not.toContain("<w:b");
   expect(xml).toContain("<w:i/><w:i/>");
 });
-test("the first edited conditional group replaces repeated groups of its type", async () => {
+test("editing the first conditional group retains its unedited peer", async () => {
   const group =
     '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>';
   const doc = await fixture(
@@ -664,7 +665,8 @@ test("the first edited conditional group replaces repeated groups of its type", 
   const child = styleOf(doc, "C");
   itemAt(child.tblStylePr ?? [], 0).rPr = { bold: false };
   const xml = await childOf(doc);
-  expect(xml.match(/<w:tblStylePr/gu)).toHaveLength(1);
+  expect(xml.match(/<w:tblStylePr/gu)).toHaveLength(2);
+  expect(xml).toContain(group);
   expect(xml).toContain('w:val="0"');
 });
 test("extensions do not move a new run property ahead of earlier siblings", async () => {
@@ -746,4 +748,20 @@ test("new Strict directions use the source profile beside a foreign attribute", 
   expect(xml).toContain('x:end="360"');
   expect(xml).toContain('e:end="kept"');
   expect(parseStyles(xml, null).get("C")?.pPr).toEqual(child.pPr);
+});
+
+test("editing the second conditional group preserves both entries and their other properties", async () => {
+  const first =
+    '<w:tblStylePr w:type="firstRow"><w:rPr><w:i   /></w:rPr></w:tblStylePr>';
+  const other = '<w:color w:val="123456"/>';
+  const doc = await fixture(
+    `<w:style w:type="table" w:styleId="C">${first}<w:tblStylePr w:type="firstRow"><w:rPr><w:b/>${other}</w:rPr></w:tblStylePr></w:style>`,
+  );
+  const child = styleOf(doc, "C");
+  const second = itemAt(child.tblStylePr ?? [], 1);
+  second.rPr = { ...second.rPr, bold: false };
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml).toContain(first);
+  expect(xml).toContain(other);
+  expect(parseStyles(xml, null).get("C")?.tblStylePr).toEqual(child.tblStylePr);
 });
