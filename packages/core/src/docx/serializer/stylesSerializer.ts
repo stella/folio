@@ -96,7 +96,7 @@ export const serializeLatentStylesAround = (
 };
 
 /** ECMA-376 `CT_Style` child order. */
-const STYLE_CHILD_ORDER: readonly string[] = [
+export const STYLE_CHILD_ORDER: readonly string[] = [
   "name",
   "aliases",
   "basedOn",
@@ -121,51 +121,9 @@ const STYLE_CHILD_ORDER: readonly string[] = [
   "tblStylePr",
 ];
 
-/** The `w:style` children and attributes the model holds. */
-export const MODELED_STYLE_CHILDREN: readonly (keyof Style & string)[] = [
-  "name",
-  "basedOn",
-  "next",
-  "link",
-  "uiPriority",
-  "hidden",
-  "semiHidden",
-  "unhideWhenUsed",
-  "qFormat",
-  "personal",
-  "pPr",
-  "rPr",
-  "tblPr",
-  "trPr",
-  "tcPr",
-  "tblStylePr",
-];
-export const MODELED_STYLE_ATTRIBUTES: ReadonlySet<string> = new Set([
-  "type",
-  "styleId",
-  "default",
-]);
-
-// A child of another namespace has no schema slot and goes last.
-const styleChildRank = (localName: string): number => {
-  const rank = STYLE_CHILD_ORDER.indexOf(localName);
-  return rank < 0 ? STYLE_CHILD_ORDER.length : rank;
-};
-
-/**
- * Only changed children use the serializer. The source supplies unmodeled
- * attributes and all other children, ranked by their CT_Style local name
- * (empty for a child of another namespace).
- */
-export type StyleSourceMarkup = {
-  changed: ReadonlySet<string>;
-  attributes: readonly string[];
-  children: readonly { localName: string; xml: string }[];
-};
-
 export const serializeStyle = (
   style: Style,
-  source?: StyleSourceMarkup,
+  mode: "authored" | "resolved" = "authored",
 ): string => {
   const attrs = [
     `w:type="${style.type}"`,
@@ -174,29 +132,21 @@ export const serializeStyle = (
   if (style.default) {
     attrs.push('w:default="1"');
   }
-  const named: { localName: string; xml: string }[] = [];
-  const push = (localName: string, xml: string) => {
-    if (xml !== "" && (!source || source.changed.has(localName)))
-      named.push({ localName, xml });
-  };
-  push(
-    "name",
+  const parts: string[] = [];
+  parts.push(
     `<w:name w:val="${escapeXmlAttribute(style.name ?? style.styleId)}"/>`,
   );
   if (style.basedOn) {
-    push(
-      "basedOn",
-      `<w:basedOn w:val="${escapeXmlAttribute(style.basedOn)}"/>`,
-    );
+    parts.push(`<w:basedOn w:val="${escapeXmlAttribute(style.basedOn)}"/>`);
   }
   if (style.next) {
-    push("next", `<w:next w:val="${escapeXmlAttribute(style.next)}"/>`);
+    parts.push(`<w:next w:val="${escapeXmlAttribute(style.next)}"/>`);
   }
   if (style.link) {
-    push("link", `<w:link w:val="${escapeXmlAttribute(style.link)}"/>`);
+    parts.push(`<w:link w:val="${escapeXmlAttribute(style.link)}"/>`);
   }
   if (style.uiPriority !== undefined) {
-    push("uiPriority", `<w:uiPriority w:val="${style.uiPriority}"/>`);
+    parts.push(`<w:uiPriority w:val="${style.uiPriority}"/>`);
   }
   for (const name of [
     "hidden",
@@ -205,33 +155,23 @@ export const serializeStyle = (
     "qFormat",
     "personal",
   ] as const) {
-    const parts: string[] = [];
     pushOnOffElement(parts, style[name], name);
-    push(name, parts.join(""));
   }
-  push("pPr", serializeStyleParagraphFormatting(style));
-  push("rPr", serializeTextFormatting(style.rPr));
-  push("tblPr", serializeTableFormatting(style.tblPr));
-  push("trPr", serializeTableRowFormatting(style.trPr));
-  push("tcPr", serializeTableCellFormatting(style.tcPr));
+  parts.push(
+    mode === "resolved"
+      ? serializeParagraphFormatting(style.pPr)
+      : serializeStyleParagraphFormatting(style),
+  );
+  parts.push(serializeTextFormatting(style.rPr));
+  parts.push(serializeTableFormatting(style.tblPr));
+  parts.push(serializeTableRowFormatting(style.trPr));
+  parts.push(serializeTableCellFormatting(style.tcPr));
   for (const conditional of style.tblStylePr ?? []) {
-    push(
-      "tblStylePr",
+    parts.push(
       `<w:tblStylePr w:type="${conditional.type}">${serializeParagraphFormatting(conditional.pPr)}${serializeTextFormatting(conditional.rPr)}${serializeTableFormatting(conditional.tblPr)}${serializeTableRowFormatting(conditional.trPr)}${serializeTableCellFormatting(conditional.tcPr)}</w:tblStylePr>`,
     );
   }
-  // Each kept source child goes before the first written child that follows
-  // it in schema order; the model's own children keep their order.
-  for (const child of source?.children ?? []) {
-    const rank = styleChildRank(child.localName);
-    const at = named.findIndex(
-      (written) => styleChildRank(written.localName) > rank,
-    );
-    named.splice(at < 0 ? named.length : at, 0, child);
-  }
-  attrs.push(...(source?.attributes ?? []));
-  const children = named.map(({ xml }) => xml).join("");
-  return `<w:style ${attrs.join(" ")}>${children}</w:style>`;
+  return `<w:style ${attrs.join(" ")}>${parts.join("")}</w:style>`;
 };
 
 const pushBooleanAttr = (

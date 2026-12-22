@@ -23,6 +23,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document } from "../types/document";
@@ -46,48 +47,7 @@ setDefaultTimeout(propertyTestTimeout(30_000));
  * the children the reader marks `OWNED_ELSEWHERE`, and they are here for the
  * same reason: their owners have to write them back too.
  */
-const DECLARED_CHILD_SAMPLES = {
-  pStyle: '<w:pStyle w:val="Heading1"/>',
-  keepNext: "<w:keepNext/>",
-  keepLines: "<w:keepLines/>",
-  pageBreakBefore: '<w:pageBreakBefore w:val="0"/>',
-  // Attributes in the order the writer emits them: a modelled child comes
-  // back rebuilt from the model, so the sample is what the model spells.
-  framePr:
-    '<w:framePr w:dropCap="drop" w:lines="3" w:vAnchor="text" w:wrap="around"/>',
-  widowControl: "<w:widowControl/>",
-  numPr: '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="4"/></w:numPr>',
-  suppressLineNumbers: "<w:suppressLineNumbers/>",
-  pBdr: '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr>',
-  shd: '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>',
-  tabs: '<w:tabs><w:tab w:val="left" w:pos="1440"/></w:tabs>',
-  suppressAutoHyphens: "<w:suppressAutoHyphens/>",
-  kinsoku: "<w:kinsoku/>",
-  wordWrap: '<w:wordWrap w:val="0"/>',
-  overflowPunct: "<w:overflowPunct/>",
-  topLinePunct: "<w:topLinePunct/>",
-  autoSpaceDE: '<w:autoSpaceDE w:val="0"/>',
-  autoSpaceDN: '<w:autoSpaceDN w:val="0"/>',
-  bidi: "<w:bidi/>",
-  adjustRightInd: '<w:adjustRightInd w:val="0"/>',
-  snapToGrid: "<w:snapToGrid/>",
-  spacing: '<w:spacing w:before="240" w:after="120"/>',
-  ind: '<w:ind w:left="720" w:firstLine="360"/>',
-  contextualSpacing: "<w:contextualSpacing/>",
-  mirrorIndents: "<w:mirrorIndents/>",
-  suppressOverlap: "<w:suppressOverlap/>",
-  jc: '<w:jc w:val="center"/>',
-  textDirection: '<w:textDirection w:val="tbRl"/>',
-  textAlignment: '<w:textAlignment w:val="baseline"/>',
-  textboxTightWrap: '<w:textboxTightWrap w:val="allLines"/>',
-  outlineLvl: '<w:outlineLvl w:val="2"/>',
-  divId: '<w:divId w:val="1234567"/>',
-  cnfStyle: '<w:cnfStyle w:val="000000100000" w:oddHBand="1"/>',
-  rPr: '<w:rPr><w:sz w:val="21"/></w:rPr>',
-  sectPr: '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>',
-  pPrChange:
-    '<w:pPrChange w:id="9" w:author="Reviewer" w:date="2024-01-01T00:00:00Z"><w:pPr><w:jc w:val="both"/></w:pPr></w:pPrChange>',
-} as const satisfies Record<DeclaredChild<"paragraph-properties">, string>;
+const DECLARED_CHILD_SAMPLES = stylePropertySamples.pPr;
 
 /** The markup a child must still be spelled with after the round trip. */
 const evidenceOf = (child: DeclaredChild<"paragraph-properties">): string => {

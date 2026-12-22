@@ -7,7 +7,6 @@ import {
 
 import {
   assertValidOoxmlNumericIds,
-  escapeXmlAttribute,
   escapeXmlText,
   validateDocxPackage,
 } from "@stll/docx-core";
@@ -206,8 +205,6 @@ import {
 } from "./serializer/partNamespaces";
 import { serializeSettingsXml } from "./serializer/settingsSerializer";
 import {
-  MODELED_STYLE_ATTRIBUTES,
-  MODELED_STYLE_CHILDREN,
   serializeDocumentDefaults,
   serializeLatentStylesAround,
   serializeStyle,
@@ -217,8 +214,8 @@ import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
-import { definitionDiffers, editedStyle } from "./styleEdits";
-import { parseAuthoredStyle, parseStylesPackage } from "./styleParser";
+import { editedStyle } from "./styleEdits";
+import { parseStylesPackage } from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
@@ -235,7 +232,6 @@ import {
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
   OOXML_NAMESPACE_SCOPE,
   parseXml,
-  resolveAttributeNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
@@ -3765,61 +3761,9 @@ type AddedStylesPlan =
   | { type: "materialize"; styles: StyleDefinitions }
   | { type: "patch"; path: string; xml: string };
 
-/**
- * The attributes of a source `w:style` the model does not hold, such as
- * `w:customStyle`, spelled for an element the serializer writes under `w:`.
- */
-const unmodeledStyleAttributes = (element: XmlElement): string[] =>
-  Object.entries(element.attributes ?? {}).flatMap(([name, value]) => {
-    if (name === "xmlns" || name.startsWith("xmlns:")) return [];
-    const local = getLocalName(name);
-    const word = WORDPROCESSINGML_NAMESPACE_URIS.has(
-      resolveAttributeNamespaceUri(element, name) ?? "",
-    );
-    if (word && MODELED_STYLE_ATTRIBUTES.has(local)) return [];
-    return [
-      `${word ? `w:${local}` : name}="${escapeXmlAttribute(String(value))}"`,
-    ];
-  });
-
-type KeptStyleChildrenOptions = {
-  changed: ReadonlySet<string>;
-  element: XmlElement;
-  xml: string;
-  canonicalPrefixes: boolean;
-};
-
-/**
- * Unchanged and unmodeled children of a source `w:style` (`w:aliases`,
- * `w:locked`, `w:rsid`, extensions): byte for byte from a part spelled with
- * the serializer's prefixes, otherwise with their own namespace bindings.
- */
-const keptStyleChildren = ({
-  changed,
-  element,
-  xml,
-  canonicalPrefixes,
-}: KeptStyleChildrenOptions): { localName: string; xml: string }[] =>
-  getChildElements(element).flatMap((child) => {
-    const word = WORDPROCESSINGML_NAMESPACE_URIS.has(
-      getNamespaceUri(child) ?? "",
-    );
-    const local = getLocalName(child.name ?? "");
-    if (word && changed.has(local)) return [];
-    const range = getXmlSourceRange(child);
-    if (!range)
-      throw new DocxPackageFidelityError(
-        "Cannot locate a style definition child in word/styles.xml",
-      );
-    return [
-      {
-        localName: word ? local : "",
-        xml: canonicalPrefixes
-          ? xml.slice(range.start, range.end)
-          : captureVerbatimXml(child),
-      },
-    ];
-  });
+const definitionDiffers = (before: unknown, after: unknown) =>
+  JSON.stringify(before) !== JSON.stringify(after) &&
+  canonicalJson(before) !== canonicalJson(after);
 
 type StyleOmissions = "keep" | "remove";
 
@@ -3958,34 +3902,16 @@ const withSourceStyleReplacements = ({
           splices.push({ ...range, newXml: "" });
           return;
         }
-        const own = parseAuthoredStyle(child, null);
-        const edited = editedStyle({ own, before, after });
-        const changed = new Set<string>(
-          MODELED_STYLE_CHILDREN.filter((key) =>
-            definitionDiffers(own[key], edited[key]),
-          ),
-        );
-        if (
-          changed.size === 0 &&
-          own.default === edited.default &&
-          own.type === edited.type
-        )
-          return;
-        splices.push({
-          ...range,
-          newXml: fragment(
-            serializeStyle(edited, {
-              changed,
-              attributes: unmodeledStyleAttributes(child),
-              children: keptStyleChildren({
-                element: child,
-                xml,
-                canonicalPrefixes,
-                changed,
-              }),
-            }),
-          ),
+        const newXml = editedStyle({
+          source: child,
+          xml,
+          before,
+          after,
+          fragment,
+          fail,
         });
+        if (newXml !== xml.slice(range.start, range.end))
+          splices.push({ ...range, newXml });
       },
     ],
   ]);

@@ -22,13 +22,11 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Table } from "../types/document";
-import {
-  CONTAINER_CHILDREN,
-  type DeclaredChild,
-} from "./containerChildren.gen";
+import { CONTAINER_CHILDREN } from "./containerChildren.gen";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializeTable } from "./serializer/tableSerializer";
 import { parseTable } from "./tableParser";
@@ -47,29 +45,7 @@ const DECLARED = CONTAINER_CHILDREN["table-properties"];
  * child added to `CT_TblPr` fails the compile here before it can be dropped
  * silently at run time.
  */
-const SAMPLES = {
-  tblStyle: '<w:tblStyle w:val="TableGrid"/>',
-  tblpPr: '<w:tblpPr w:leftFromText="180" w:vertAnchor="text" w:tblpX="100"/>',
-  tblOverlap: '<w:tblOverlap w:val="never"/>',
-  bidiVisual: "<w:bidiVisual/>",
-  tblStyleRowBandSize: '<w:tblStyleRowBandSize w:val="2"/>',
-  tblStyleColBandSize: '<w:tblStyleColBandSize w:val="3"/>',
-  tblW: '<w:tblW w:w="5000" w:type="pct"/>',
-  jc: '<w:jc w:val="center"/>',
-  tblCellSpacing: '<w:tblCellSpacing w:w="15" w:type="dxa"/>',
-  tblInd: '<w:tblInd w:w="120" w:type="dxa"/>',
-  tblBorders:
-    '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders>',
-  shd: '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>',
-  tblLayout: '<w:tblLayout w:type="fixed"/>',
-  tblCellMar: '<w:tblCellMar><w:top w:w="57" w:type="dxa"/></w:tblCellMar>',
-  tblLook: '<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0"/>',
-  tblCaption: '<w:tblCaption w:val="Quarterly totals"/>',
-  tblDescription: '<w:tblDescription w:val="Totals per quarter"/>',
-  tblPrChange:
-    '<w:tblPrChange w:id="7" w:author="Reviewer" w:date="2026-05-15T12:00:00Z">' +
-    '<w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr></w:tblPrChange>',
-} as const satisfies Record<DeclaredChild<"table-properties">, string>;
+const SAMPLES = stylePropertySamples.tblPr;
 
 /**
  * Children the reader states nothing about, one per way of stating nothing.

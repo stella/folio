@@ -2,6 +2,10 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import {
+  getXmlSourceRange,
+  parseStreamingXmlWithSourceRanges,
+} from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -9,6 +13,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
@@ -18,6 +23,12 @@ import {
   serializeStylesXml,
 } from "../docx/serializer/stylesSerializer";
 import { parseStyles } from "../docx/styleParser";
+import {
+  getAttribute,
+  getChildElements,
+  getLocalName,
+  type XmlElement,
+} from "../docx/xmlParser";
 import type { Document, Style } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 
@@ -25,9 +36,10 @@ const path = "word/styles.xml";
 const xmlOf = async (bytes: ArrayBuffer) =>
   (await (await ZipArchive.read(bytes)).entry(path)?.text()) ??
   panic("Missing styles");
-const fixture = async (styles: string) => {
+const fixture = async (styles: string, setup?: (zip: ZipArchive) => void) => {
   const bytes = await createDocx(createEmptyDocument());
   const zip = await ZipArchive.read(bytes);
+  setup?.(zip);
   zip.set(
     path,
     (await xmlOf(bytes)).replace("</w:styles>", styles + "</w:styles>"),
@@ -249,3 +261,286 @@ test(
   },
   propertyTestTimeout(30000),
 );
+
+test("editing inherited line spacing states its rule on the child", async () => {
+  const doc = await fixture(
+    family.replace('w:before="240"', 'w:line="240" w:lineRule="exact"'),
+  );
+  const paragraph = styleOf(doc, "C").pPr ?? panic("Missing inherited spacing");
+  expect(paragraph.lineSpacingRule).toBe("exact");
+  paragraph.lineSpacing = 300;
+  const xml = itemAt(
+    (await xmlOf(await save(doc, "repack"))).split('w:styleId="C"'),
+    1,
+  );
+  const child = itemAt(xml.split("</w:style>"), 0);
+  expect(child).toContain('w:line="300"');
+  expect(child).toContain('w:lineRule="exact"');
+});
+
+const childOf = async (doc: Document) => {
+  const part = await xmlOf(await save(doc, "repack"));
+  return itemAt(itemAt(part.split('w:styleId="C"'), 1).split("</w:style>"), 0);
+};
+test("an inherited hanging indent keeps its direction when its amount changes", async () => {
+  const doc = await fixture(
+    family.replace(
+      '<w:spacing w:before="240"/>',
+      '<w:ind w:left="720" w:hanging="360"/>',
+    ),
+  );
+  const child = styleOf(doc, "C");
+  child.pPr = { ...child.pPr, indentFirstLine: -720 };
+  expect(await childOf(doc)).toContain('w:hanging="720"');
+});
+test("an inherited row height rule accompanies the new height", async () => {
+  const doc = await fixture(
+    family
+      .replaceAll('w:type="paragraph"', 'w:type="table"')
+      .replace(
+        "</w:style>",
+        '<w:trPr><w:trHeight w:val="400" w:hRule="exact"/></w:trPr></w:style>',
+      ),
+  );
+  const child = styleOf(doc, "C");
+  expect(child.trPr?.heightRule).toBe("exact");
+  child.trPr = { ...child.trPr, height: { value: 600, type: "dxa" } };
+  expect(await childOf(doc)).toContain(
+    '<w:trHeight w:val="600" w:hRule="exact"/>',
+  );
+});
+test("a numbered style retains a newly authored indent", async () => {
+  const doc = await fixture(
+    family.replace(
+      "<w:rPr><w:i",
+      '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:rPr><w:i',
+    ),
+    (zip) =>
+      zip.set(
+        "word/numbering.xml",
+        '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+      ),
+  );
+  const child = styleOf(doc, "C");
+  expect(child.pPr?.numPr?.kind).toBe("reference");
+  child.pPr = { ...child.pPr, indentLeft: 720 };
+  expect(await childOf(doc)).toContain('w:left="720"');
+});
+test("an explicit font can replace a theme slot with the same resolved family", async () => {
+  const doc = await fixture(
+    family.replace("<w:i   />", '<w:rFonts w:asciiTheme="majorHAnsi"/>'),
+    (zip) =>
+      zip.set(
+        "word/theme/theme1.xml",
+        '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Theme"><a:themeElements><a:clrScheme name="Colors"/><a:fontScheme name="Fonts"><a:majorFont><a:latin typeface="Example"/></a:majorFont></a:fontScheme></a:themeElements></a:theme>',
+      ),
+  );
+  const child = styleOf(doc, "C");
+  expect(child.rPr?.fontFamily?.ascii).toBe("Example");
+  child.rPr = { ...child.rPr, fontFamily: { ascii: "Example" } };
+  expect(await childOf(doc)).toContain('w:ascii="Example"');
+});
+test("table edits retain unmodeled bands and untouched conditions", async () => {
+  const band =
+    '<w:tblStylePr w:type="band1Horz"><w:rPr><w:i  /></w:rPr></w:tblStylePr>';
+  const sizes =
+    '<w:tblStyleRowBandSize w:val="2"/><w:tblStyleColBandSize w:val="3"/>';
+  const doc = await fixture(
+    `<w:style w:type="table" w:styleId="C"><w:tblPr>${sizes}</w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>${band}</w:style>`,
+  );
+  const child = styleOf(doc, "C");
+  child.tblPr = { ...child.tblPr, justification: "center" };
+  const first = itemAt(child.tblStylePr ?? [], 0);
+  first.rPr = { bold: false };
+  const result = await childOf(doc);
+  expect(result).toContain(sizes);
+  expect(result).toContain(band);
+});
+test("a changed language keeps all resolved slots and unknown attributes", async () => {
+  const doc = await fixture(
+    family
+      .replace(
+        '<w:color w:val="FF0000"/>',
+        '<w:lang w:val="en-US" w:eastAsia="ja-JP"/>',
+      )
+      .replace(
+        "<w:i   />",
+        '<w:lang xmlns:x="urn:extra" x:hint="kept" w:val="de-DE"/>',
+      ),
+  );
+  const child = styleOf(doc, "C");
+  child.rPr = {
+    ...child.rPr,
+    language: { ...child.rPr?.language, val: "fr-FR" },
+  };
+  const result = await childOf(doc);
+  expect(result).toContain('w:val="fr-FR"');
+  expect(result).toContain('w:eastAsia="ja-JP"');
+  expect(result).toContain('x:hint="kept"');
+});
+
+const styleFields = {
+  meta: {
+    name: '<w:name w:val="Edited"/>',
+    link: '<w:link w:val="Other"/>',
+    next: '<w:next w:val="Normal"/>',
+    uiPriority: '<w:uiPriority w:val="7"/>',
+    hidden: "<w:hidden/>",
+    semiHidden: "<w:semiHidden/>",
+    unhideWhenUsed: "<w:unhideWhenUsed/>",
+    qFormat: "<w:qFormat/>",
+    personal: "<w:personal/>",
+  },
+  ...stylePropertySamples,
+};
+const draw = (samples: Record<string, string>) =>
+  fc.subarray(Object.values(samples));
+const selection = fc.record({
+  meta: draw(styleFields.meta),
+  pPr: draw(styleFields.pPr),
+  rPr: draw(styleFields.rPr),
+  tblPr: draw(styleFields.tblPr),
+  trPr: draw(styleFields.trPr),
+  tcPr: draw(styleFields.tcPr),
+} satisfies Record<keyof typeof styleFields, fc.Arbitrary<string[]>>);
+const chainXml = (tiers: readonly Record<string, string[]>[]) => {
+  // Each revision in the chain, including repeated conditions, needs its own id.
+  const allSamples: readonly string[] = Object.values(styleFields).flatMap(
+    (samples) => Object.values(samples),
+  );
+  return tiers
+    .map((fields, index) => {
+      const last = index === tiers.length - 1;
+      const id = last ? "C" : `Base${index}`;
+      const mark = last ? ' x:mark="kept"' : "";
+      const extra = last ? '<x:extra x:id="local"/>' : "";
+      const groups = (offset: number) =>
+        Object.keys(stylePropertySamples)
+          .map((name) => {
+            const body =
+              fields[name]
+                ?.map((sample) =>
+                  sample.replaceAll(
+                    /w:id="\d+"/gu,
+                    `w:id="${index * 1000 + offset + allSamples.indexOf(sample)}"`,
+                  ),
+                )
+                .join("") ?? "";
+            return `<w:${name}${mark}>${body}${extra}</w:${name}>`;
+          })
+          .join("");
+      return `<w:style xmlns:x="urn:extras" w:type="table" w:styleId="${id}"${mark}>${index ? `<w:basedOn w:val="Base${index - 1}"/>` : ""}${fields["meta"]?.join("") ?? ""}${groups(1)}<w:tblStylePr w:type="firstRow"${mark}>${groups(500)}${extra}</w:tblStylePr>${extra}</w:style>`;
+    })
+    .join("");
+};
+
+const partsOf = (xml: string) => {
+  const parsed = parseStreamingXmlWithSourceRanges(xml);
+  if (parsed.status !== "parsed") return panic("Cannot inspect style");
+  const root = itemAt(getChildElements(parsed.value), 0);
+  const style =
+    getLocalName(root.name) === "style"
+      ? root
+      : getChildElements(root).find(
+          (item) => getAttribute(item, "w", "styleId") === "C",
+        );
+  if (!style) return panic("Missing child style");
+  const parts = new Map<string, string>();
+  const visit = (element: XmlElement, prefix: string) => {
+    for (const child of getChildElements(element)) {
+      const range = getXmlSourceRange(child) ?? panic("Missing source range");
+      const pathKey = prefix + "/" + child.name;
+      parts.set(pathKey, xml.slice(range.start, range.end));
+      visit(child, pathKey);
+    }
+  };
+  visit(style, "");
+  return parts;
+};
+
+test(
+  "style element edits preserve unchanged source bytes and extensions",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.array(selection, { maxLength: 3 }),
+        selection,
+        async (parents, additions) => {
+          const retained = Object.fromEntries(
+            Object.entries(additions).map(([name, samples]) => [
+              name,
+              samples.filter((_, index) => index % 2 === 1),
+            ]),
+          );
+          const original = chainXml([...parents, retained]);
+          const doc = await fixture(original);
+          const desired = await fixture(chainXml([...parents, additions]));
+          const before = partsOf(serializeStyle(styleOf(doc, "C"), "resolved"));
+          const wanted = partsOf(
+            serializeStyle(styleOf(desired, "C"), "resolved"),
+          );
+          doc.package.styles =
+            desired.package.styles ?? panic("No replacement table");
+          const buffer = await save(doc, "repack");
+          const xml = await xmlOf(buffer);
+          const saved = partsOf(xml);
+          const reopened = await parseDocx(buffer, { preloadFonts: false });
+          const actual = partsOf(
+            serializeStyle(styleOf(reopened, "C"), "resolved"),
+          );
+          const initial = partsOf(
+            `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${original}</w:styles>`,
+          );
+          for (const [key, value] of initial)
+            if (before.get(key) === wanted.get(key))
+              expect(saved.get(key), key).toBe(value);
+          for (const [key, value] of wanted)
+            // An empty container (for example an unread row height) states no values.
+            if (
+              before.get(key) !== value &&
+              !value.includes("</w:") &&
+              !Object.keys(stylePropertySamples).some((name) =>
+                key.endsWith("/w:" + name),
+              )
+            )
+              expect(actual.get(key), key).toEqual(value);
+          for (const marker of ['x:mark="kept"', '<x:extra x:id="local"/>'])
+            expect(xml.split(marker).length).toBe(
+              original.split(marker).length,
+            );
+        },
+      ),
+      {
+        numRuns: 30,
+        id: "style element edits preserve unchanged source bytes and extensions",
+      },
+    );
+  },
+  propertyTestTimeout(30000),
+);
+
+test("clearing an inherited tab makes no local declaration", async () => {
+  const doc = await fixture(
+    family.replace(
+      '<w:spacing w:before="240"/>',
+      '<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>',
+    ),
+  );
+  const child = styleOf(doc, "C");
+  const original = await xmlOf(doc.originalBuffer ?? panic("No original"));
+  expect(child.pPr?.tabs).toHaveLength(1);
+  child.pPr = { ...child.pPr, tabs: [] };
+  expect(await xmlOf(await save(doc, "repack"))).toBe(original);
+});
+
+test("editing another row property preserves unread row height", async () => {
+  const height = '<w:trHeight w:val="480" w:hRule="atLeast"/>';
+  const doc = await fixture(
+    `<w:style w:type="table" w:styleId="C"><w:trPr>${height}</w:trPr></w:style>`,
+  );
+  const child = styleOf(doc, "C");
+  child.trPr = { ...child.trPr, cantSplit: true };
+  const saved = await childOf(doc);
+  expect(saved).toContain(height);
+  expect(saved).toContain("<w:cantSplit");
+});

@@ -23,13 +23,11 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Table } from "../types/document";
-import {
-  CONTAINER_CHILDREN,
-  type DeclaredChild,
-} from "./containerChildren.gen";
+import { CONTAINER_CHILDREN } from "./containerChildren.gen";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializeTable } from "./serializer/tableSerializer";
 import { parseTable } from "./tableParser";
@@ -42,32 +40,7 @@ const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const DECLARED = CONTAINER_CHILDREN["cell-properties"];
 
 /** One authored instance per declared child, each stating something. */
-const SAMPLES = {
-  cnfStyle: '<w:cnfStyle w:val="000100000000"/>',
-  tcW: '<w:tcW w:w="2400" w:type="dxa"/>',
-  gridSpan: '<w:gridSpan w:val="2"/>',
-  hMerge: '<w:hMerge w:val="restart"/>',
-  vMerge: '<w:vMerge w:val="restart"/>',
-  tcBorders:
-    '<w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tcBorders>',
-  shd: '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>',
-  noWrap: "<w:noWrap/>",
-  tcMar: '<w:tcMar><w:top w:w="57" w:type="dxa"/></w:tcMar>',
-  textDirection: '<w:textDirection w:val="tbRl"/>',
-  tcFitText: "<w:tcFitText/>",
-  vAlign: '<w:vAlign w:val="center"/>',
-  hideMark: "<w:hideMark/>",
-  headers: '<w:headers><w:header w:val="TopLeft"/></w:headers>',
-  cellIns:
-    '<w:cellIns w:id="11" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  cellDel:
-    '<w:cellDel w:id="12" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  cellMerge:
-    '<w:cellMerge w:id="13" w:author="Reviewer" w:date="2026-05-15T12:00:00Z" w:vMerge="cont"/>',
-  tcPrChange:
-    '<w:tcPrChange w:id="14" w:author="Reviewer" w:date="2026-05-15T12:00:00Z">' +
-    '<w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr></w:tcPrChange>',
-} as const satisfies Record<DeclaredChild<"cell-properties">, string>;
+const SAMPLES = stylePropertySamples.tcPr;
 
 /**
  * `EG_CellMarkupElements` is a choice, so the three structural revisions are

@@ -25,6 +25,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type {
@@ -34,10 +35,7 @@ import type {
   TextFormatting,
 } from "../types/document";
 import { mergeTextFormatting } from "../utils/textFormattingMerge";
-import {
-  CONTAINER_CHILDREN,
-  type DeclaredChild,
-} from "./containerChildren.gen";
+import { CONTAINER_CHILDREN } from "./containerChildren.gen";
 import { parseParagraph } from "./paragraphParser";
 import { parseRun, parseRunProperties, RUN_PROPERTY_OWNERS } from "./runParser";
 import { serializeParagraphFormatting } from "./serializer/paragraphSerializer";
@@ -58,57 +56,7 @@ const DECLARED = CONTAINER_CHILDREN["run-properties"];
  * child added to `EG_RPrBase` fails the compile here before it can be dropped
  * silently at run time.
  */
-const SAMPLES = {
-  ins: '<w:ins w:id="11" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  del: '<w:del w:id="12" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  moveFrom:
-    '<w:moveFrom w:id="13" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  moveTo:
-    '<w:moveTo w:id="14" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  rStyle: '<w:rStyle w:val="Emphasis"/>',
-  rFonts: '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/>',
-  b: "<w:b/>",
-  bCs: "<w:bCs/>",
-  i: "<w:i/>",
-  iCs: "<w:iCs/>",
-  caps: "<w:caps/>",
-  smallCaps: "<w:smallCaps/>",
-  strike: "<w:strike/>",
-  dstrike: "<w:dstrike/>",
-  outline: "<w:outline/>",
-  shadow: "<w:shadow/>",
-  emboss: "<w:emboss/>",
-  imprint: "<w:imprint/>",
-  noProof: "<w:noProof/>",
-  snapToGrid: '<w:snapToGrid w:val="0"/>',
-  vanish: "<w:vanish/>",
-  webHidden: "<w:webHidden/>",
-  color: '<w:color w:val="1F4E79"/>',
-  spacing: '<w:spacing w:val="20"/>',
-  w: '<w:w w:val="110"/>',
-  kern: '<w:kern w:val="18"/>',
-  position: '<w:position w:val="6"/>',
-  sz: '<w:sz w:val="22"/>',
-  szCs: '<w:szCs w:val="22"/>',
-  highlight: '<w:highlight w:val="yellow"/>',
-  u: '<w:u w:val="single"/>',
-  effect: '<w:effect w:val="shimmer"/>',
-  bdr: '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>',
-  shd: '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>',
-  fitText: '<w:fitText w:val="1440" w:id="3"/>',
-  vertAlign: '<w:vertAlign w:val="superscript"/>',
-  rtl: "<w:rtl/>",
-  cs: "<w:cs/>",
-  em: '<w:em w:val="dot"/>',
-  lang: '<w:lang w:val="cs-CZ" w:eastAsia="ja-JP"/>',
-  eastAsianLayout: '<w:eastAsianLayout w:id="5" w:combine="1"/>',
-  specVanish: "<w:specVanish/>",
-  oMath: "<w:oMath/>",
-  rPrChange:
-    '<w:rPrChange w:id="7" w:author="Reviewer" w:date="2026-05-15T12:00:00Z">' +
-    '<w:rPr><w:b/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:rPr>' +
-    "</w:rPrChange>",
-} as const satisfies Record<DeclaredChild<"run-properties">, string>;
+const SAMPLES = stylePropertySamples.rPr;
 
 /**
  * Children the reader states nothing about, one per way of stating nothing.

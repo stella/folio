@@ -23,13 +23,11 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { stylePropertySamples } from "../__tests__/stylePropertySamples";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Table } from "../types/document";
-import {
-  CONTAINER_CHILDREN,
-  type DeclaredChild,
-} from "./containerChildren.gen";
+import { CONTAINER_CHILDREN } from "./containerChildren.gen";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializeTable } from "./serializer/tableSerializer";
@@ -43,25 +41,7 @@ const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const DECLARED = CONTAINER_CHILDREN["row-properties"];
 
 /** One authored instance per declared child, each stating something. */
-const SAMPLES = {
-  cnfStyle: '<w:cnfStyle w:val="100000000000"/>',
-  divId: '<w:divId w:val="7"/>',
-  gridBefore: '<w:gridBefore w:val="2"/>',
-  gridAfter: '<w:gridAfter w:val="1"/>',
-  wBefore: '<w:wBefore w:w="900" w:type="dxa"/>',
-  wAfter: '<w:wAfter w:w="450" w:type="dxa"/>',
-  cantSplit: "<w:cantSplit/>",
-  trHeight: '<w:trHeight w:val="480" w:hRule="atLeast"/>',
-  tblHeader: "<w:tblHeader/>",
-  tblCellSpacing: '<w:tblCellSpacing w:w="15" w:type="dxa"/>',
-  jc: '<w:jc w:val="center"/>',
-  hidden: "<w:hidden/>",
-  ins: '<w:ins w:id="4" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  del: '<w:del w:id="5" w:author="Reviewer" w:date="2026-05-15T12:00:00Z"/>',
-  trPrChange:
-    '<w:trPrChange w:id="6" w:author="Reviewer" w:date="2026-05-15T12:00:00Z">' +
-    "<w:trPr><w:tblHeader/></w:trPr></w:trPrChange>",
-} as const satisfies Record<DeclaredChild<"row-properties">, string>;
+const SAMPLES = stylePropertySamples.trPr;
 
 /**
  * `w:ins` and `w:del` are one slot in the model: a row is inserted or deleted,
