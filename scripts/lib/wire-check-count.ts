@@ -1,11 +1,12 @@
 import type { Node } from "./oxc-ast";
 import { parseSourceModule, walkAst } from "./oxc-ast";
 
-/** The modules that check sequenced operations and their records on the wire. */
-export const WIRE_CHECK_FILES = [
-  "packages/docx-core/src/ops/sequencing/envelope.ts",
-  "packages/docx-core/src/ops/sequencing/wireRecords.ts",
-] as const;
+export const WIRE_DIRECTORY = "packages/docx-core/src/ops/sequencing";
+export const isWireSource = (file: string): boolean =>
+  file.startsWith(WIRE_DIRECTORY + "/") &&
+  file.endsWith(".ts") &&
+  !file.endsWith(".test.ts") &&
+  !file.includes("/__tests__/");
 
 /**
  * How much of a module's wire checking proves nothing about the model:
@@ -25,9 +26,6 @@ const UNTYPED_TABLE_TYPES = new Set([
 ]);
 /** Calls that build a validator from a table literal. */
 const TABLE_BUILDERS = new Set(["object", "properties", "kinded"]);
-
-const named = (node: Node | null | undefined, name: string): boolean =>
-  node?.type === "Identifier" && node.name === name;
 
 const typeName = (node: Node): string | undefined =>
   node.type === "TSTypeReference" && node.typeName.type === "Identifier"
@@ -73,18 +71,46 @@ const provenByAncestor = (ancestors: readonly Node[]): boolean => {
   return false;
 };
 
-/** A reference to `boundedJson`, not its declaration or an import of it. */
-const isBoundedJsonUse = (node: Node, parent: Node | undefined): boolean => {
-  if (!named(node, "boundedJson")) return false;
-  switch (parent?.type) {
-    case "ImportSpecifier":
-    case "ExportSpecifier":
-      return false;
-    case "VariableDeclarator":
-      return parent.id !== node;
-    default:
-      return true;
-  }
+/** Resolve direct bindings without following calls or evaluating expressions. */
+const bindingsIn = (program: Node) => {
+  const aliases = new Map<string, string>();
+  const proven = new Set<string>();
+  walkAst(program, (node) => {
+    if (
+      node.type === "ImportDeclaration" &&
+      /(?:^|\/)wireRecords(?:\.[jt]s)?$/u.test(node.source.value) &&
+      node.specifiers.some(
+        (specifier) => specifier.type === "ImportNamespaceSpecifier",
+      )
+    )
+      throw new Error("Use named imports from wireRecords");
+    if (node.type === "ImportSpecifier" && node.imported.type === "Identifier")
+      aliases.set(node.local.name, node.imported.name);
+    if (node.type !== "VariableDeclarator" || node.id.type !== "Identifier")
+      return;
+    let init = node.init;
+    while (
+      init?.type === "TSAsExpression" ||
+      init?.type === "ParenthesizedExpression"
+    )
+      init = init.expression;
+    if (init?.type === "Identifier") aliases.set(node.id.name, init.name);
+    if (init?.type === "TSSatisfiesExpression" && provenByAncestor([init]))
+      proven.add(node.id.name);
+  });
+  const resolve = (name: string) => {
+    if (!aliases.has(name)) return name;
+    const seen = new Set<string>();
+    let current = name;
+    while (!seen.has(current)) {
+      seen.add(current);
+      const next = aliases.get(current);
+      if (next === undefined) break;
+      current = next;
+    }
+    return current;
+  };
+  return { resolve, proven };
 };
 
 /** Count what `text` checks without proof; see {@link WireCheckCounts}. */
@@ -94,21 +120,39 @@ export const wireCheckCounts = (
 ): WireCheckCounts => {
   let boundedJson = 0;
   let untypedTables = 0;
-  walkAst(parseSourceModule(fileName, text).program, (node, ancestors) => {
-    if (isBoundedJsonUse(node, ancestors.at(-1))) boundedJson += 1;
+  const { program } = parseSourceModule(fileName, text);
+  const { resolve, proven } = bindingsIn(program);
+  walkAst(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (
+      node.type === "Identifier" &&
+      resolve(node.name) === "boundedJson" &&
+      parent?.type !== "ImportSpecifier" &&
+      parent?.type !== "ExportSpecifier" &&
+      parent?.type !== "VariableDeclarator" &&
+      !(parent?.type === "Property" && parent.key === node && !parent.computed)
+    )
+      boundedJson += 1;
     if (
       node.type === "TSSatisfiesExpression" &&
       isUntypedTableType(node.typeAnnotation)
     )
       untypedTables += 1;
     if (
-      node.type === "CallExpression" &&
-      node.callee.type === "Identifier" &&
-      TABLE_BUILDERS.has(node.callee.name) &&
-      node.arguments.at(0)?.type === "ObjectExpression" &&
-      !provenByAncestor(ancestors)
+      node.type !== "CallExpression" ||
+      node.callee.type !== "Identifier" ||
+      !TABLE_BUILDERS.has(resolve(node.callee.name)) ||
+      provenByAncestor(ancestors)
     )
-      untypedTables += 1;
+      return;
+    const table = node.arguments.at(0);
+    if (table?.type === "Identifier" && proven.has(resolve(table.name))) return;
+    if (
+      table?.type === "TSSatisfiesExpression" &&
+      (provenByAncestor([table]) || isUntypedTableType(table.typeAnnotation))
+    )
+      return;
+    untypedTables += 1;
   });
   return { boundedJson, untypedTables };
 };

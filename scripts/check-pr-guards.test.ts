@@ -21,6 +21,7 @@ describe("check:pr-guards selection", () => {
     for (const file of [
       "packages/docx-core/src/ops/sequencing/wireRecords.ts",
       "packages/docx-core/src/ops/sequencing/envelope.ts",
+      "packages/docx-core/src/ops/sequencing/newFields.ts",
       "scripts/lib/wire-check-count.ts",
       "scripts/wire-check-baseline.json",
     ])

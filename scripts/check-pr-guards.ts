@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { WIRE_CHECK_FILES } from "./lib/wire-check-count";
+import { isWireSource } from "./lib/wire-check-count";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -65,12 +65,6 @@ const JOINING_TYPES_INPUTS = new Set([
   "scripts/generate-joining-types.ts",
   "packages/core/src/utils/joiningTypes.gen.ts",
   "specifications/sources.json",
-]);
-
-/** The wire check modules and the counter that reads them. */
-const WIRE_CHECK_INPUTS: ReadonlySet<string> = new Set([
-  ...WIRE_CHECK_FILES,
-  "scripts/lib/wire-check-count.ts",
 ]);
 
 const hasScript = (
@@ -165,7 +159,9 @@ export const selectPrGuards = (
   if (
     touches(
       (file) =>
-        WIRE_CHECK_INPUTS.has(file) || file.startsWith("scripts/wire-check-"),
+        isWireSource(file) ||
+        file === "scripts/lib/wire-check-count.ts" ||
+        file.startsWith("scripts/wire-check-"),
     )
   ) {
     guards.push({

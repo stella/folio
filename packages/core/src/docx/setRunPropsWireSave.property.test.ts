@@ -185,3 +185,19 @@ describe("a setRunProps from the wire", () => {
     );
   });
 });
+
+test("attribute names must be local names and cannot declare a namespace", () => {
+  for (const [name, accepted] of [
+    ["kept", true],
+    ["xmlns", false],
+    ["a b", false],
+  ] as const) {
+    const preservedAttributes = [{ name, value: "1" }];
+    expect(
+      peerBatch(
+        "attribute-name",
+        opWith({ shading: { preservedAttributes } }),
+      ).isOk(),
+    ).toBe(accepted);
+  }
+});

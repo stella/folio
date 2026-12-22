@@ -115,6 +115,7 @@ import {
   PARAGRAPH_ALIGNMENTS,
   TAB_STOP_ALIGNMENTS,
 } from "../../model/ooxmlEnumerations.gen";
+import { isValidOoxmlNumericId } from "../../model/ooxmlNumericId";
 import { HEADING_OUTLINE_LEVELS } from "../../model/outlineLevel";
 import { isParagraphNumberingOverride } from "../../model/paragraphNumbering";
 import { isRelationshipId } from "../../model/relationshipId";
@@ -182,6 +183,8 @@ export const natural: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 export const integer: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
+const numericId: Check<number> = (value): value is number =>
+  typeof value === "number" && isValidOoxmlNumericId(value);
 export const blockId: Validator = (value) =>
   typeof value === "string" && /^[0-9A-F]{8}$/u.test(value);
 export const absent: Check<undefined> = (value): value is undefined =>
@@ -267,7 +270,7 @@ type RequiredField<Value> = {
  * stated field's check refuses `undefined`, and no field takes a check that
  * proves less than its type, so every nested record is checked to its leaves.
  */
-type ModelFields<Value> = {
+export type ModelFields<Value> = {
   readonly [Key in RecordField<Value>]-?: Key extends RequiredField<Value>
     ? Check<Value[Key]>
     : Check<Value[Key] | undefined>;
@@ -336,10 +339,11 @@ const preservedAttributeShape = object({
   ),
 } satisfies ModelFields<PreservedAttribute>);
 
-const preservedAttributes = array(
-  (value: unknown): value is PreservedAttribute =>
-    preservedAttributeShape(value) && isAdmissiblePreservedAttribute(value),
-);
+const preservedAttribute: Check<PreservedAttribute> = (
+  value,
+): value is PreservedAttribute =>
+  preservedAttributeShape(value) && isAdmissiblePreservedAttribute(value);
+const preservedAttributes = array(preservedAttribute);
 
 const preservedMarkupShape = object({
   children: optional(
@@ -683,7 +687,7 @@ export const paragraphProperties = properties(
 ) satisfies Check<ParagraphFormatting>;
 
 const trackedChangeInfoFields = {
-  id: natural,
+  id: isRevisionId,
   author: string,
   date: optional(string),
   initials: optional(string),
@@ -1634,7 +1638,7 @@ const listLevel = object({
     literal("tab", "space", "nothing") satisfies Check<LevelSuffix>,
   ),
   pStyle: optional(string),
-  lvlPicBulletId: optional(integer),
+  lvlPicBulletId: optional(numericId),
   pPr: optional(paragraphProperties),
   rPr: optional(runProperties),
   lvlRestart: optional(integer),
@@ -1651,8 +1655,8 @@ const listLevel = object({
 } satisfies ModelFields<ListLevel>);
 
 export const numberingInstance = object({
-  numId: integer,
-  abstractNumId: integer,
+  numId: numericId,
+  abstractNumId: numericId,
   levelOverrides: optional(
     array(
       object({
@@ -1669,7 +1673,7 @@ export const numberingInstance = object({
 } satisfies ModelFields<NumberingInstance>);
 
 export const abstractNumbering = object({
-  abstractNumId: integer,
+  abstractNumId: numericId,
   nsid: optional(string),
   multiLevelType: optional(
     literal("hybridMultilevel", "multilevel", "singleLevel"),
@@ -1688,7 +1692,7 @@ export const numberingDefinitions = object({
   nums: array(numberingInstance),
   preserved: optional(preservedMarkup),
   preservedAttributes: optional(preservedAttributes),
-  danglingNumIds: optional(array(integer)),
+  danglingNumIds: optional(array(numericId)),
 } satisfies ModelFields<NumberingDefinitions>);
 
 export const styleDefinitions: Validator = object({

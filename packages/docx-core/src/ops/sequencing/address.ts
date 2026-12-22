@@ -1,11 +1,16 @@
 import { structurallyEqual } from "../equality";
-import { OP_STORIES, type OpStory } from "../types";
+import {
+  type HeaderFooterStory,
+  type NoteStory,
+  OP_STORIES,
+  type OpStory,
+} from "../types";
 import {
   literal,
+  type ModelFields,
   natural,
   nonemptyString,
   object,
-  type Validator,
 } from "./wireRecords";
 
 /** Compare story identities without depending on their representation. */
@@ -13,15 +18,15 @@ export const sameStory = (left: OpStory, right: OpStory): boolean =>
   structurallyEqual(left, right);
 
 /** A header or footer part's story, by its relationship id. */
-export const headerFooterStory: Validator = object({
+export const headerFooterStory = object({
   kind: literal("header", "footer"),
   rId: nonemptyString,
-});
+} satisfies ModelFields<HeaderFooterStory>);
 /** A footnote's or an endnote's story, by its id. */
-export const noteStory: Validator = object({
+export const noteStory = object({
   kind: literal("footnote", "endnote"),
   id: natural,
-});
+} satisfies ModelFields<NoteStory>);
 
 /**
  * The wire decoder accepts every story the operation contract names: the

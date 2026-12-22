@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { WritableRecord } from "./deepReadonly";
+import { isValidOoxmlNumericId } from "./ooxmlNumericId";
 
 /**
  * `w:numPr`: what a tier states about a paragraph's numbering, and what the
@@ -126,8 +127,27 @@ const isLevel = (value: unknown): value is number =>
 /** A `w:numId` as the reader states one: any integer but the reserved id. */
 const isReferenceId = (value: unknown): value is number =>
   typeof value === "number" &&
-  Number.isSafeInteger(value) &&
+  isValidOoxmlNumericId(value) &&
   isNumberingReference(value);
+
+type OverrideFields<Arm> = {
+  [Field in Exclude<keyof Arm & string, "kind">]-?: (
+    value: unknown,
+  ) => value is Arm[Field];
+};
+type OverrideChecks = {
+  [Arm in ParagraphNumberingOverride as Arm["kind"]]: OverrideFields<Arm>;
+};
+
+const overrideChecks: OverrideChecks = {
+  none: {},
+  levelOnly: { ilvl: isLevel },
+  reference: {
+    numId: isReferenceId,
+    ilvl: (value: unknown): value is number | undefined =>
+      value === undefined || isLevel(value),
+  },
+};
 
 /**
  * Whether `value` is a numbering override as the model states one: the check
@@ -139,23 +159,15 @@ export const isParagraphNumberingOverride = (
   value: unknown,
 ): value is ParagraphNumberingOverride => {
   if (!isRecordValue(value)) return false;
-  const fields = Object.keys(value);
-  const only = (...allowed: readonly string[]): boolean =>
-    fields.every((field) => allowed.includes(field));
-  switch (value["kind"]) {
-    case "none":
-      return only("kind");
-    case "levelOnly":
-      return only("kind", "ilvl") && isLevel(value["ilvl"]);
-    case "reference":
-      return (
-        only("kind", "numId", "ilvl") &&
-        isReferenceId(value["numId"]) &&
-        (value["ilvl"] === undefined || isLevel(value["ilvl"]))
-      );
-    default:
-      return false;
+  for (const [kind, fields] of Object.entries(overrideChecks)) {
+    if (value["kind"] !== kind) continue;
+    return (
+      Object.keys(value).every(
+        (key) => key === "kind" || Object.hasOwn(fields, key),
+      ) && Object.entries(fields).every(([key, check]) => check(value[key]))
+    );
   }
+  return false;
 };
 
 /**

@@ -17,13 +17,14 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
 import { UNNAMED_BASE } from "./lib/comparison-base";
 import {
-  WIRE_CHECK_FILES,
+  isWireSource,
+  WIRE_DIRECTORY,
   type WireCheckCounts,
   wireCheckCounts,
 } from "./lib/wire-check-count";
@@ -36,7 +37,7 @@ const countsSchema = z.strictObject({
   boundedJson: z.number().int().nonnegative(),
   untypedTables: z.number().int().nonnegative(),
 });
-const baselineSchema = z.record(z.enum(WIRE_CHECK_FILES), countsSchema);
+const baselineSchema = z.record(z.string().refine(isWireSource), countsSchema);
 
 const COUNT_NAMES = [
   "boundedJson",
@@ -63,6 +64,10 @@ export const compareWireChecks = ({
   current,
   mergeBase,
 }: CompareWireChecksOptions): Comparison => {
+  for (const file of [...Object.keys(baseline), ...Object.keys(mergeBase)]) {
+    if (!Object.hasOwn(current, file))
+      throw new Error(`Missing wire module: ${file}`);
+  }
   const raised: string[] = [];
   const lowered: string[] = [];
   for (const [file, counts] of Object.entries(current)) {
@@ -89,14 +94,56 @@ const measureBase = () => {
   const ref =
     requested && requested !== UNNAMED_BASE ? requested : "origin/main";
   const base = git("merge-base", "HEAD", ref).trim();
-  return measure((file) => git("show", `${base}:${file}`));
+  const files = git(
+    "ls-tree",
+    "-r",
+    "--name-only",
+    base,
+    "--",
+    WIRE_DIRECTORY,
+  ).split("\n");
+  return recordedCounts(
+    measure(files, (file) => git("show", `${base}:${file}`)),
+  );
 };
 
-const measure = (
+const requiredFiles = [
+  WIRE_DIRECTORY + "/envelope.ts",
+  WIRE_DIRECTORY + "/wireRecords.ts",
+];
+
+// Inspect every production sibling. Zero-count helpers need no allowance.
+export const measure = (
+  files: readonly string[],
   read: (file: string) => string,
-): Record<string, WireCheckCounts> =>
+) => {
+  const counts: Record<string, WireCheckCounts> = {};
+  for (const file of files.filter(isWireSource).sort()) {
+    const result = wireCheckCounts(file, read(file));
+    counts[file] = result;
+  }
+  for (const file of requiredFiles)
+    if (!Object.hasOwn(counts, file))
+      throw new Error(`Missing wire module: ${file}`);
+  return counts;
+};
+
+export const recordedCounts = (counts: Record<string, WireCheckCounts>) =>
   Object.fromEntries(
-    WIRE_CHECK_FILES.map((file) => [file, wireCheckCounts(file, read(file))]),
+    Object.entries(counts).filter(
+      ([file, result]) =>
+        requiredFiles.includes(file) ||
+        result.boundedJson > 0 ||
+        result.untypedTables > 0,
+    ),
+  );
+
+export const measureCheckout = () =>
+  measure(
+    readdirSync(path.join(REPO_ROOT, WIRE_DIRECTORY), { recursive: true }).map(
+      (file) => WIRE_DIRECTORY + "/" + file.split(path.sep).join("/"),
+    ),
+    (file) => readFileSync(path.join(REPO_ROOT, file), "utf8"),
   );
 
 const readBaseline = (): Record<string, WireCheckCounts | undefined> =>
@@ -107,9 +154,7 @@ const readBaseline = (): Record<string, WireCheckCounts | undefined> =>
   );
 
 if (import.meta.main) {
-  const current = measure((file) =>
-    readFileSync(path.join(REPO_ROOT, file), "utf8"),
-  );
+  const current = measureCheckout();
   if (
     process.argv.includes("--check") ||
     process.argv.includes("--write-baseline")
@@ -130,7 +175,7 @@ if (import.meta.main) {
     if (process.argv.includes("--write-baseline")) {
       writeFileSync(
         path.join(REPO_ROOT, BASELINE_RELATIVE_PATH),
-        `${JSON.stringify(current, null, 2)}\n`,
+        `${JSON.stringify(recordedCounts(current), null, 2)}\n`,
       );
       console.log(`Wrote ${BASELINE_RELATIVE_PATH}`);
       process.exit(0);
@@ -144,7 +189,7 @@ if (import.meta.main) {
       process.exit(1);
     }
   } else {
-    for (const [file, counts] of Object.entries(current))
+    for (const [file, counts] of Object.entries(recordedCounts(current)))
       console.log(
         `${file}: ${counts.boundedJson} boundedJson, ${counts.untypedTables} untyped tables`,
       );

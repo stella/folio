@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
-import { WIRE_CHECK_FILES, wireCheckCounts } from "./lib/wire-check-count";
-import { compareWireChecks } from "./wire-check-baseline";
+import { WIRE_DIRECTORY, wireCheckCounts } from "./lib/wire-check-count";
+import {
+  compareWireChecks,
+  measure,
+  measureCheckout,
+  recordedCounts,
+} from "./wire-check-baseline";
 import baseline from "./wire-check-baseline.json";
 
 const count = (text: string) => wireCheckCounts("wire.ts", text);
@@ -36,7 +40,7 @@ describe("unproven wire checks", () => {
   test("a ModelFields table, or a record of non-validators, is not counted", () => {
     expect(
       count(`
-        const a = object({ x: string } satisfies ModelFields<A>);
+        const a = { x: string } satisfies ModelFields<A>;
         const b = { x: true } as const satisfies Record<Kind, true>;
         const c = object(a);
       `),
@@ -116,15 +120,62 @@ test("raising the recorded baseline cannot hide a rise over the merge base", () 
 });
 
 test("the committed counts match every wire module", () => {
+  expect(recordedCounts(measureCheckout())).toEqual(baseline);
+});
+
+test("follows local and imported aliases and counts each use", () => {
   expect(
-    Object.fromEntries(
-      WIRE_CHECK_FILES.map((file) => [
-        file,
-        wireCheckCounts(
-          file,
-          readFileSync(new URL("../" + file, import.meta.url), "utf8"),
-        ),
-      ]),
-    ),
-  ).toEqual(baseline);
+    count(`
+    import { boundedJson as json } from "./wireRecords";
+    const anyValue = json;
+    const table = { x: anyValue, y: optional(json), z: anyValue };
+    object(table);
+  `),
+  ).toEqual({ boundedJson: 3, untypedTables: 1 });
+  expect(
+    count(`
+    const anyValue = boundedJson;
+    const fields = { x: anyValue, y: anyValue };
+    const alias = fields;
+    properties(alias, true);
+  `),
+  ).toEqual({ boundedJson: 2, untypedTables: 1 });
+});
+
+test("a missing module cannot silently remove a recorded count", () => {
+  const prior = { "gone.ts": { boundedJson: 1, untypedTables: 0 } };
+  expect(() =>
+    compareWireChecks({ baseline: prior, current: {}, mergeBase: prior }),
+  ).toThrow("gone.ts");
+});
+
+test("a sibling starts at zero and the two entry modules are required", () => {
+  const sibling = WIRE_DIRECTORY + "/newFields.ts";
+  const files = [...Object.keys(baseline), sibling];
+  const read = (file: string) =>
+    file === sibling ? "object({x: boundedJson})" : "";
+  const current = measure(files, read);
+  expect(current[sibling]).toEqual({ boundedJson: 1, untypedTables: 1 });
+  expect(
+    compareWireChecks({ baseline, mergeBase: baseline, current }).raised,
+  ).toHaveLength(2);
+  expect(() => measure([sibling], read)).toThrow("envelope.ts");
+});
+
+test("unresolved builder inputs count once per call", () => {
+  expect(
+    count(`
+    import { imported } from "./fields";
+    object(imported);
+    properties(makeFields());
+    object({...imported});
+    kinded(branches.current);
+  `).untypedTables,
+  ).toBe(4);
+});
+
+test("wire helpers require named imports", () => {
+  expect(() =>
+    count('import * as checks from "./wireRecords"; checks.object({});'),
+  ).toThrow("wireRecords");
 });

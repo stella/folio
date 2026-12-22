@@ -35,6 +35,7 @@ import {
   pathsIn,
   peerBatch,
   REPLACEMENTS,
+  WIRE_ID_BOUNDARIES,
 } from "./__tests__/wireMutations";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
@@ -188,4 +189,46 @@ describe("a createNumberingInstance from the wire", () => {
       },
     );
   });
+});
+
+test("attribute names must be local names and cannot declare a namespace", () => {
+  for (const [name, accepted] of [
+    ["kept", true],
+    ["xmlns", false],
+    ["a b", false],
+  ] as const) {
+    const preservedAttributes = [{ name, value: "1" }];
+    expect(
+      peerBatch(
+        "attribute-name",
+        opWith({ num: { ...STATED_IN_FULL.num, preservedAttributes } }),
+      ).isOk(),
+    ).toBe(accepted);
+  }
+});
+
+test("every numbering identity uses the writer's signed domain", () => {
+  const { num, abstractNum } = STATED_IN_FULL;
+  for (const [id, accepted] of WIRE_ID_BOUNDARIES) {
+    for (const fields of [
+      { num: { ...num, numId: id } },
+      { num: { ...num, abstractNumId: id } },
+      { num, abstractNum: { ...abstractNum, abstractNumId: id } },
+      {
+        num,
+        abstractNum: {
+          ...abstractNum,
+          levels: [{ ...LEVEL, lvlPicBulletId: id }],
+        },
+      },
+      {
+        num,
+        expected: {
+          type: "definitions",
+          value: { nums: [], abstractNums: [], danglingNumIds: [id] },
+        },
+      },
+    ])
+      expect(peerBatch("numbering-id", opWith(fields)).isOk()).toBe(accepted);
+  }
 });

@@ -34,6 +34,7 @@ import {
   pathsIn,
   peerBatch,
   REPLACEMENTS,
+  WIRE_ID_BOUNDARIES,
 } from "./__tests__/wireMutations";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
@@ -212,4 +213,32 @@ describe("a setParagraphProps from the wire", () => {
       },
     );
   });
+});
+
+test("attribute names must be local names and cannot declare a namespace", () => {
+  for (const [name, accepted] of [
+    ["kept", true],
+    ["xmlns", false],
+    ["a b", false],
+  ] as const) {
+    const preservedAttributes = [{ name, value: "1" }];
+    expect(
+      peerBatch(
+        "attribute-name",
+        opWith({ spacingPreservedAttributes: preservedAttributes }),
+      ).isOk(),
+    ).toBe(accepted);
+  }
+});
+
+test("direct and inherited references use the writer's signed id domain", () => {
+  for (const [numId, accepted] of WIRE_ID_BOUNDARIES) {
+    for (const key of ["numPr", "numPrFromStyle"])
+      expect(
+        peerBatch(
+          "numbering-reference",
+          opWith({ [key]: { kind: "reference", numId } }),
+        ).isOk(),
+      ).toBe(accepted);
+  }
 });

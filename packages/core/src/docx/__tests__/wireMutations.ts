@@ -89,3 +89,11 @@ export const peerBatch = (opId: string, op: unknown) =>
       }),
     ),
   );
+
+/** Signed OOXML ids at and just outside the writer's two limits. */
+export const WIRE_ID_BOUNDARIES = [
+  [-2147483648, true],
+  [2147483647, true],
+  [-2147483649, false],
+  [2147483648, false],
+] as const;

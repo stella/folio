@@ -1,6 +1,11 @@
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import { MAX_REVISION_ID } from "../model/content";
+import {
+  isValidOoxmlNumericId,
+  MAX_UNSIGNED_ID,
+  MIN_SIGNED_ID,
+} from "../model/ooxmlNumericId";
 import { readXml, XmlReadError } from "../xml/streamingXmlParser";
 import type { XmlElement } from "../xml/xmlElement";
 import {
@@ -9,6 +14,7 @@ import {
   NUMBERING_ATTRIBUTES,
 } from "./numericIdNames";
 
+export { isValidOoxmlNumericId } from "../model/ooxmlNumericId";
 export { isOoxmlNumericIdAttributeName } from "./numericIdNames";
 
 const WORD_NAMESPACES = new Set([
@@ -25,9 +31,6 @@ const DRAWING_NAMESPACES = new Set([
   "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
 ]);
 const STRING_ID_ELEMENTS = new Set(["permStart", "permEnd"]);
-const MAX_UNSIGNED_ID = 0xffff_ffff;
-const MIN_SIGNED_ID = -0x8000_0000;
-
 const InvalidOoxmlNumericIdErrorBase: TaggedErrorClass<"InvalidOoxmlNumericIdError"> =
   TaggedError("InvalidOoxmlNumericIdError");
 
@@ -46,22 +49,6 @@ type NumericIdOptions = {
   elementName: string;
   attributeName: string;
   domain?: "signed32" | "unsigned32";
-};
-
-export const isValidOoxmlNumericId = (
-  value: string | number,
-  domain: "signed32" | "unsigned32" = "signed32",
-): boolean => {
-  const spelling = String(value).trim();
-  const numeric = Number(spelling);
-  const min = domain === "unsigned32" ? 0 : MIN_SIGNED_ID;
-  const max = domain === "unsigned32" ? MAX_UNSIGNED_ID : MAX_REVISION_ID;
-  return (
-    /^[+-]?\d+$/u.test(spelling) &&
-    Number.isInteger(numeric) &&
-    numeric >= min &&
-    numeric <= max
-  );
 };
 
 export const assertValidOoxmlNumericId = ({
