@@ -10,6 +10,24 @@ import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>';
 
 describe("wellFormedXmlIssue", () => {
+  test("namespace checks compare expanded attribute names within each element", () => {
+    const options = { namespaces: "require-bound-prefixes" } as const;
+    for (const binding of ["urn:x", "urn:&#120;"]) {
+      const root = `<root xmlns="urn:x" xmlns:a="urn:x" xmlns:b="${binding}">`;
+      const repeated = `${root}<item a:k="1" b:k="2"/></root>`;
+      expect(wellFormedXmlIssue(repeated)).toBeNull();
+      expect(wellFormedXmlIssues(repeated, options)).toEqual([
+        "the repeated expanded attribute b:k",
+      ]);
+      expect(
+        wellFormedXmlIssues(
+          `${root}<item a:k="1" k="2" b:j="3"/><item b:k="4"/><item a:k="5" b:k="6" xmlns:b="urn:y"/></root>`,
+          options,
+        ),
+      ).toEqual([]);
+    }
+  });
+
   test("checks in-scope namespace prefixes when requested", () => {
     const options = { namespaces: "require-bound-prefixes" } as const;
     expect(

@@ -222,6 +222,7 @@ test("inherited scopes and explicit declarations give identical namespace issues
           wellFormedXmlIssues(render(' xmlns:extra="urn:unused"'), options),
         );
         expect(inherited).toContain("an unbound namespace prefix unbound");
+        expect(inherited).toContain("the repeated expanded attribute b:k");
       },
     ),
     { id: "inherited-namespace-verdict", numRuns: 100 },

@@ -219,11 +219,8 @@ type StreamingXmlOptions = {
       /** Only the verdict: no tree or visitors. */
       mode: "verdict";
       visitOpenTag?: undefined;
-      /**
-       * Checks the in-scope bindings of names and compatibility lists, and
-       * hears each prefix used unbound; the read goes on past it.
-       */
-      unboundPrefix?: (prefix: string) => void;
+      /** Report namespace issues without stopping the read. */
+      namespaceIssues?: Set<string>;
     }
 );
 
@@ -284,10 +281,20 @@ const unboundPrefixOf = (
   return resolveNamespaceUri(scope, prefix) ? undefined : prefix;
 };
 
-const declaresNamespaces = ({ attributes }: XmlElement): boolean => {
-  for (const name in attributes)
-    if (name === "xmlns" || name.startsWith("xmlns:")) return true;
-  return false;
+/** A verdict keeps values raw, but namespace names compare after decoding. */
+const readDeclarations = (
+  { attributes }: XmlElement,
+  readValue: (value: string) => string,
+): boolean => {
+  let declared = false;
+  for (const name in attributes) {
+    if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
+    declared = true;
+    const value = attributes[name];
+    if (typeof value === "string" && value.includes("&"))
+      attributes[name] = readValue(value);
+  }
+  return declared;
 };
 
 /** Markup-compatibility attributes whose value is a list of prefixes. */
@@ -299,51 +306,72 @@ const PREFIX_LIST_ATTRIBUTES: ReadonlySet<string> = new Set([
 /** The XML `S` production, which separates the entries of a list value. */
 const XML_WHITESPACE = /[\t\n\r ]+/u;
 
-type UnboundPrefixesOptions = {
+type NamespaceIssuesOptions = {
+  issues: Set<string>;
   element: XmlElement;
   scope: XmlNamespaceScope;
   /** An attribute value as XML reads it: references decoded. */
   readValue: (value: string) => string;
 };
 
-/** Each prefix the element's names, or a compatibility list on it, use unbound. */
-const unboundPrefixes = ({
+const unbound = (prefix: string) => `an unbound namespace prefix ${prefix}`;
+
+const collectNamespaceIssues = ({
+  issues,
   element: { name, namespaceUri, attributes },
   scope,
   readValue,
-}: UnboundPrefixesOptions): string[] => {
-  const unbound: string[] = [];
+}: NamespaceIssuesOptions): void => {
   if (!namespaceUri && name !== undefined) {
     const prefix = unboundPrefixOf(name, scope);
-    if (prefix !== undefined) unbound.push(prefix);
+    if (prefix !== undefined) issues.add(unbound(prefix));
   }
-  if (!attributes) return unbound;
+  if (!attributes) return;
+  // Keep the first name inline. Most elements have at most one prefixed
+  // attribute. Never concatenate a potentially long URI into every key.
+  let firstUri: string | undefined;
+  let firstLocal = "";
+  let names: Map<string, Set<string>> | undefined;
   for (const attributeName in attributes) {
     if (
       !Object.hasOwn(attributes, attributeName) ||
       attributeName.startsWith("xmlns:")
     )
       continue;
-    const prefix = unboundPrefixOf(attributeName, scope);
-    if (prefix !== undefined) {
-      unbound.push(prefix);
+    const colon = attributeName.indexOf(":");
+    // Default namespaces never apply to attributes. The tag reader already
+    // rejects identical spellings.
+    if (colon <= 0) continue;
+    const prefix = attributeName.slice(0, colon);
+    const uri = resolveNamespaceUri(scope, prefix);
+    if (!uri) {
+      issues.add(unbound(prefix));
       continue;
     }
-    const colon = attributeName.indexOf(":");
+    const local = attributeName.slice(colon + 1);
+    if (firstUri === undefined) {
+      firstUri = uri;
+      firstLocal = local;
+    } else {
+      names ??= new Map([[firstUri, new Set([firstLocal])]]);
+      const locals = names.get(uri);
+      if (locals === undefined) names.set(uri, new Set([local]));
+      else if (locals.has(local))
+        issues.add(`the repeated expanded attribute ${attributeName}`);
+      else locals.add(local);
+    }
     const value = attributes[attributeName];
     if (
-      colon <= 0 ||
       typeof value !== "string" ||
-      !PREFIX_LIST_ATTRIBUTES.has(attributeName.slice(colon + 1)) ||
-      resolveNamespaceUri(scope, attributeName.slice(0, colon)) !== OOXML_NS.mc
+      !PREFIX_LIST_ATTRIBUTES.has(local) ||
+      uri !== OOXML_NS.mc
     )
       continue;
     // A consumer resolves each listed prefix where the attribute stands.
     for (const entry of readValue(value).split(XML_WHITESPACE))
       if (entry !== "" && resolveNamespaceUri(scope, entry) === undefined)
-        unbound.push(entry);
+        issues.add(unbound(entry));
   }
-  return unbound;
 };
 
 const parseStreamingXmlInternal = (
@@ -371,16 +399,16 @@ const parseStreamingXmlInternal = (
           references: options.references ?? "decode",
         });
   const wellFormed = rules.conformance === "well-formed";
-  const unboundPrefix =
-    options.mode === "verdict" ? options.unboundPrefix : undefined;
-  const requireBoundPrefixes = unboundPrefix !== undefined;
+  const namespaceIssues =
+    options.mode === "verdict" ? options.namespaceIssues : undefined;
+  const requireBoundPrefixes = namespaceIssues !== undefined;
   // A list value read with its references kept raw is decoded the way this
   // read's conformance decodes it, which already accepted the value.
   const decodeValue = valueReaderFor({
     conformance: rules.conformance,
     references: "decode",
   });
-  const readListValue = (value: string): string =>
+  const readNamespaceValue = (value: string): string =>
     (options.references ?? "decode") === "decode"
       ? value
       : (decodeValue(value) ?? panic("An accepted attribute value decodes."));
@@ -569,18 +597,19 @@ const parseStreamingXmlInternal = (
       // A verdict never exposes the tree. Without declarations the parent
       // scope suffices for every prefix check, including compatibility lists.
       const inherited =
-        requireBoundPrefixes && !declaresNamespaces(parsedTag.element);
+        requireBoundPrefixes &&
+        !readDeclarations(parsedTag.element, readNamespaceValue);
       const elementScope = inherited
         ? scope
         : attachXmlNamespaceContext(parsedTag.element, scope);
       if (inherited) parsedTag.element.namespaceScope = scope;
       if (requireBoundPrefixes) {
-        for (const prefix of unboundPrefixes({
+        collectNamespaceIssues({
+          issues: namespaceIssues,
           element: parsedTag.element,
           scope: elementScope,
-          readValue: readListValue,
-        }))
-          unboundPrefix(prefix);
+          readValue: readNamespaceValue,
+        });
       }
     }
     let trackRange =
@@ -728,8 +757,8 @@ type WellFormedXmlOptions = { namespaces: "require-bound-prefixes" };
  * Every reason `xml` is not well-formed XML, in document order, empty when it
  * is. `require-bound-prefixes` also checks the in-scope bindings of element
  * and attribute names, and of each prefix an `mc:Ignorable` or
- * `mc:MustUnderstand` lists, as XML decodes the list; each unbound prefix is
- * listed once and the read goes on past it, while any other issue ends it.
+ * `mc:MustUnderstand` lists, and requires unique expanded attribute names.
+ * Namespace issues are listed once and the read continues past them.
  *
  * Stricter than XML 1.0 in one respect: an element or attribute named like a
  * built-in object property (`__proto__`, `constructor`, `toString`, ...) is
@@ -747,13 +776,7 @@ export const wellFormedXmlIssues = (
     mode: "verdict",
     conformance: "well-formed",
     references: "raw",
-    ...(options === undefined
-      ? {}
-      : {
-          unboundPrefix: (prefix: string) => {
-            issues.add(`an unbound namespace prefix ${prefix}`);
-          },
-        }),
+    ...(options === undefined ? {} : { namespaceIssues: issues }),
   });
   if (parsed.status !== "parsed") issues.add(parsed.reason);
   return [...issues];
