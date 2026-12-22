@@ -144,16 +144,46 @@ export type TableContext = {
 // Table manipulation utilities
 // ---------------------------------------------------------------------------
 
-export const getColumnCount = (table: DeepReadonly<Table>): number => {
-  let maxCols = 0;
-  for (const row of table.rows) {
-    let colCount = 0;
-    for (const cell of row.cells) {
-      colCount += gridSpanInColumns(cell.formatting?.gridSpan);
-    }
-    maxCols = Math.max(maxCols, colCount);
+type GridRow<Cell extends DeepReadonly<TableCell>> = {
+  readonly cells: readonly Cell[];
+  readonly formatting?: DeepReadonly<TableRow>["formatting"];
+};
+
+const rowStart = (row: GridRow<DeepReadonly<TableCell>>) =>
+  row.formatting?.gridBefore ?? 0;
+
+/** Half-open intervals keep cell boundaries distinct from slots inside a span. */
+function* cellRanges<Cell extends DeepReadonly<TableCell>>(row: GridRow<Cell>) {
+  let start = rowStart(row);
+  for (const [index, cell] of row.cells.entries()) {
+    const end = start + gridSpanInColumns(cell.formatting?.gridSpan);
+    yield { cell, index, start, end };
+    start = end;
   }
-  return maxCols;
+}
+
+const cellRangeAt = <Cell extends DeepReadonly<TableCell>>(
+  row: GridRow<Cell>,
+  column: number,
+) => {
+  for (const range of cellRanges(row)) {
+    if (range.start <= column && column < range.end) return range;
+  }
+  return undefined;
+};
+
+export const getColumnCount = (table: DeepReadonly<Table>): number => {
+  let widest = Math.max(
+    table.columnWidths?.length ?? 0,
+    table.unmeasuredColumnCount ?? 0,
+  );
+  for (const row of table.rows) {
+    let width = rowStart(row) + (row.formatting?.gridAfter ?? 0);
+    for (const cell of row.cells)
+      width += gridSpanInColumns(cell.formatting?.gridSpan);
+    widest = Math.max(widest, width);
+  }
+  return widest;
 };
 
 /** The cell at a grid position: a writable table gives a writable cell. */
@@ -163,18 +193,7 @@ export const getCellAt = <Cell extends DeepReadonly<TableCell>>(
   columnIndex: number,
 ): Cell | null => {
   const row = table.rows[rowIndex];
-  if (!row) {
-    return null;
-  }
-  let currentCol = 0;
-  for (const cell of row.cells) {
-    const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
-    if (columnIndex >= currentCol && columnIndex < currentCol + colspan) {
-      return cell;
-    }
-    currentCol += colspan;
-  }
-  return null;
+  return row ? (cellRangeAt(row, columnIndex)?.cell ?? null) : null;
 };
 
 export const createTableContext = (
@@ -195,6 +214,7 @@ export const createTableContext = (
   );
   const canSplitCell = !!(
     currentCell &&
+    currentCell.formatting?.vMerge !== "continue" &&
     (gridSpanInColumns(currentCell.formatting?.gridSpan) > 1 ||
       currentCell.formatting?.vMerge === "restart")
   );
@@ -223,25 +243,43 @@ const createEmptyCell = (): TableCell => ({
   formatting: {},
 });
 
-const createEmptyRow = (
-  templateRow: TableRow,
-  columnCount: number,
-): TableRow => {
+const mergeColumns = (
+  row: TableRow | undefined,
+  merge: "restart" | "continue",
+) => {
+  const starts = new Set<number>();
+  if (!row) return starts;
+  for (const { cell, start } of cellRanges(row)) {
+    if (cell.formatting?.vMerge === merge) starts.add(start);
+  }
+  return starts;
+};
+
+type EmptyRowOptions = {
+  templateRow: TableRow;
+  columnCount: number;
+  below: TableRow | undefined;
+};
+
+const createEmptyRow = ({
+  templateRow,
+  columnCount,
+  below,
+}: EmptyRowOptions): TableRow => {
   const cells: TableCell[] = [];
-  let colIndex = 0;
-  for (const templateCell of templateRow.cells) {
+  const continuing = mergeColumns(below, "continue");
+  let colIndex =
+    rowStart(templateRow) + (templateRow.formatting?.gridAfter ?? 0);
+  for (const { cell, start, end } of cellRanges(templateRow)) {
+    const { vMerge: _previous, ...formatting } = cell.formatting ?? {};
     cells.push({
       type: "tableCell",
       content: [emptyCellParagraph()],
-      formatting: (() => {
-        if (!templateCell.formatting) {
-          return {};
-        }
-        const { vMerge: _vm, ...rest } = templateCell.formatting;
-        return rest;
-      })(),
+      formatting: continuing.has(start)
+        ? { ...formatting, vMerge: "continue" }
+        : formatting,
     });
-    colIndex += gridSpanInColumns(templateCell.formatting?.gridSpan);
+    colIndex += end - start;
   }
   while (colIndex < columnCount) {
     cells.push(createEmptyCell());
@@ -268,7 +306,11 @@ export const addRow = (
   newRows.splice(
     insertIndex,
     0,
-    createEmptyRow(templateRow, getColumnCount(table)),
+    createEmptyRow({
+      templateRow,
+      columnCount: getColumnCount(table),
+      below: table.rows[insertIndex],
+    }),
   );
   return { ...table, rows: newRows };
 };
@@ -277,122 +319,179 @@ export const deleteRow = (table: Table, rowIndex: number): Table => {
   if (table.rows.length <= 1) {
     return table;
   }
-  return { ...table, rows: table.rows.filter((_, i) => i !== rowIndex) };
+  const removed = table.rows[rowIndex];
+  if (!removed) return table;
+  const rows = table.rows.toSpliced(rowIndex, 1);
+  const below = rows[rowIndex];
+  const owners = mergeColumns(removed, "restart");
+  if (below && owners.size > 0) {
+    const continuing = mergeColumns(rows[rowIndex + 1], "continue");
+    const cells = [...below.cells];
+    for (const { cell, index, start } of cellRanges(below)) {
+      if (!owners.has(start) || cell.formatting?.vMerge !== "continue")
+        continue;
+      const { vMerge: _previous, ...formatting } = cell.formatting;
+      cells[index] = {
+        ...cell,
+        formatting: continuing.has(start)
+          ? { ...formatting, vMerge: "restart" }
+          : formatting,
+      };
+    }
+    rows[rowIndex] = { ...below, cells };
+  }
+  return { ...table, rows };
+};
+
+type ColumnEdit =
+  | { column: number; delta: 1; template: number }
+  | { column: number; delta: -1 };
+
+const editRowColumn = (
+  row: TableRow,
+  { column, delta }: ColumnEdit,
+): TableRow => {
+  const before = rowStart(row);
+  if (column < before)
+    return {
+      ...row,
+      formatting: { ...row.formatting, gridBefore: before + delta },
+    };
+  let end = before;
+  for (const range of cellRanges(row)) {
+    end = range.end;
+    if (column >= end) continue;
+    const { index, cell, start } = range;
+    if (delta === 1 && column === start)
+      return {
+        ...row,
+        cells: row.cells.toSpliced(index, 0, createEmptyCell()),
+      };
+    const span = end - start + delta;
+    const cells = [...row.cells];
+    if (span === 0) cells.splice(index, 1);
+    else
+      cells[index] = {
+        ...cell,
+        formatting: { ...cell.formatting, gridSpan: span },
+      };
+    return { ...row, cells };
+  }
+  if (delta === 1 && column === end)
+    return { ...row, cells: [...row.cells, createEmptyCell()] };
+  const after = row.formatting?.gridAfter ?? 0;
+  if (delta === 1 ? column > end + after : column >= end + after) return row;
+  return {
+    ...row,
+    formatting: { ...row.formatting, gridAfter: after + delta },
+  };
+};
+
+const editColumn = (table: Table, edit: ColumnEdit): Table => {
+  const { column, delta } = edit;
+  const rows = table.rows.map((row) => editRowColumn(row, edit));
+  const result = { ...table, rows };
+  if (table.columnWidths?.length) {
+    const widths = table.columnWidths;
+    result.columnWidths =
+      delta === 1
+        ? widths.toSpliced(
+            column,
+            0,
+            widths[edit.template] ?? widths[0] ?? 1440,
+          )
+        : widths.toSpliced(column, 1);
+  }
+  if (table.unmeasuredColumnCount !== undefined)
+    result.unmeasuredColumnCount = table.unmeasuredColumnCount + delta;
+  if (table.omittedColumnWidthIndices) {
+    const omitted = table.omittedColumnWidthIndices;
+    const indices = omitted
+      .filter((i) => delta === 1 || i !== column)
+      .map((i) => (i < column ? i : i + delta));
+    if (delta === 1 && omitted.includes(edit.template)) indices.push(column);
+    if (indices.length === 0) delete result.omittedColumnWidthIndices;
+    else result.omittedColumnWidthIndices = indices.sort((a, b) => a - b);
+  }
+  return result;
 };
 
 export const addColumn = (
   table: Table,
   atIndex: number,
   position: "before" | "after" = "after",
-): Table => {
-  const insertIndex = position === "before" ? atIndex : atIndex + 1;
-  const newRows = table.rows.map((row) => {
-    const newCells = [...row.cells];
-    let currentCol = 0;
-    let insertCellIndex = 0;
-    for (let i = 0; i < row.cells.length; i++) {
-      const colspan = gridSpanInColumns(row.cells[i]?.formatting?.gridSpan);
-      if (insertIndex <= currentCol + colspan) {
-        insertCellIndex = position === "before" ? i : i + 1;
-        break;
-      }
-      currentCol += colspan;
-      insertCellIndex = i + 1;
-    }
-    newCells.splice(insertCellIndex, 0, createEmptyCell());
-    return { ...row, cells: newCells };
+): Table =>
+  editColumn(table, {
+    column: position === "before" ? atIndex : atIndex + 1,
+    delta: 1,
+    template: atIndex,
   });
-  let newColumnWidths = table.columnWidths;
-  if (table.columnWidths && table.columnWidths.length > 0) {
-    newColumnWidths = [...table.columnWidths];
-    const templateWidth =
-      table.columnWidths[atIndex] ?? table.columnWidths[0] ?? 1440;
-    newColumnWidths.splice(insertIndex, 0, templateWidth);
-  }
-  return {
-    ...table,
-    rows: newRows,
-    ...(newColumnWidths !== undefined ? { columnWidths: newColumnWidths } : {}),
-  };
-};
 
-export const deleteColumn = (table: Table, columnIndex: number): Table => {
-  if (getColumnCount(table) <= 1) {
-    return table;
-  }
-  const newRows = table.rows.map((row) => {
-    let currentCol = 0;
-    const newCells: TableCell[] = [];
-    for (const cell of row.cells) {
-      const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
-      if (columnIndex >= currentCol && columnIndex < currentCol + colspan) {
-        if (colspan > 1) {
-          newCells.push({
-            ...cell,
-            formatting: { ...cell.formatting, gridSpan: colspan - 1 },
-          });
-        }
-      } else {
-        newCells.push(cell);
-      }
-      currentCol += colspan;
-    }
-    return { ...row, cells: newCells };
-  });
-  let newColumnWidths = table.columnWidths;
-  if (table.columnWidths && table.columnWidths.length > columnIndex) {
-    newColumnWidths = table.columnWidths.filter((_, i) => i !== columnIndex);
-  }
-  return {
-    ...table,
-    rows: newRows,
-    ...(newColumnWidths !== undefined ? { columnWidths: newColumnWidths } : {}),
-  };
-};
+export const deleteColumn = (table: Table, columnIndex: number): Table =>
+  getColumnCount(table) <= 1
+    ? table
+    : editColumn(table, {
+        column: columnIndex,
+        delta: -1,
+      });
 
 export const mergeCells = (table: Table, selection: TableSelection): Table => {
-  if (!selection.selectedCells) {
-    return table;
-  }
+  if (!selection.selectedCells) return table;
   const { startRow, startCol, endRow, endCol } = selection.selectedCells;
-  const rowSpan = endRow - startRow + 1;
-  const colSpan = endCol - startCol + 1;
-  const newRows = table.rows.map((row, rowIndex) => {
-    if (rowIndex < startRow || rowIndex > endRow) {
-      return row;
-    }
-    const newCells: TableCell[] = [];
-    let currentCol = 0;
-    for (const cell of row.cells) {
-      const cellColSpan = gridSpanInColumns(cell.formatting?.gridSpan);
-      const cellEndCol = currentCol + cellColSpan - 1;
-      const inSelection = currentCol <= endCol && cellEndCol >= startCol;
-      if (!inSelection) {
-        newCells.push(cell);
-      } else if (rowIndex === startRow && currentCol === startCol) {
-        newCells.push({
-          ...cell,
-          formatting: {
-            ...cell.formatting,
-            gridSpan: colSpan,
-            ...(rowSpan > 1 ? { vMerge: "restart" as const } : {}),
-          },
-        });
-      } else if (rowIndex > startRow && currentCol === startCol) {
-        newCells.push({
-          ...cell,
-          formatting: {
-            ...cell.formatting,
-            gridSpan: colSpan,
-            vMerge: "continue" as const,
-          },
-        });
-      }
-      currentCol += cellColSpan;
-    }
-    return { ...row, cells: newCells };
-  });
-  return { ...table, rows: newRows };
+  const rows = [...table.rows];
+  for (let i = startRow; i <= endRow; i++) {
+    const row = rows[i];
+    if (!row) return table;
+    const first = cellRangeAt(row, startCol);
+    const last = cellRangeAt(row, endCol);
+    // A partial span or omission cannot form a rectangular selection.
+    if (
+      !first ||
+      !last ||
+      first.start !== startCol ||
+      last.end !== endCol + 1 ||
+      first.index > last.index
+    )
+      return table;
+    const selected = row.cells.slice(first.index, last.index + 1);
+    if (
+      i === startRow &&
+      selected.some((cell) => cell.formatting?.vMerge === "continue")
+    )
+      return table;
+    const below = rows[i + 1];
+    if (
+      i === endRow &&
+      below &&
+      [...cellRanges(below)].some(
+        ({ start, end, cell }) =>
+          start <= endCol &&
+          end > startCol &&
+          cell.formatting?.vMerge === "continue",
+      )
+    )
+      return table;
+    const { vMerge: _vertical, ...rest } = first.cell.formatting ?? {};
+    const merged: TableCell = {
+      ...first.cell,
+      content: selected.flatMap((cell) => cell.content),
+      formatting: {
+        ...rest,
+        gridSpan: endCol - startCol + 1,
+        ...(startRow === endRow
+          ? {}
+          : {
+              vMerge:
+                i === startRow ? ("restart" as const) : ("continue" as const),
+            }),
+      },
+    };
+    rows[i] = {
+      ...row,
+      cells: row.cells.toSpliced(first.index, selected.length, merged),
+    };
+  }
+  return { ...table, rows };
 };
 
 export const splitCell = (
@@ -400,72 +499,35 @@ export const splitCell = (
   rowIndex: number,
   columnIndex: number,
 ): Table => {
-  const cell = getCellAt(table, rowIndex, columnIndex);
-  if (!cell) {
-    return table;
+  const row = table.rows[rowIndex];
+  if (!row) return table;
+  const owner = cellRangeAt(row, columnIndex);
+  if (!owner || owner.cell.formatting?.vMerge === "continue") return table;
+  const vertical = owner.cell.formatting?.vMerge === "restart";
+  const span = owner.end - owner.start;
+  if (span === 1 && !vertical) return table;
+  const rows = [...table.rows];
+  for (let i = rowIndex; i < rows.length; i++) {
+    const current = table.rows[i];
+    if (!current) break;
+    const range = cellRangeAt(current, owner.start);
+    if (!range || range.start !== owner.start || range.end !== owner.end) break;
+    if (i !== rowIndex && range.cell.formatting?.vMerge !== "continue") break;
+    const {
+      gridSpan: _span,
+      vMerge: _merge,
+      ...formatting
+    } = range.cell.formatting ?? {};
+    const cells = Array.from({ length: span }, (_, index) =>
+      index === 0
+        ? { ...range.cell, formatting }
+        : { ...createEmptyCell(), formatting: { ...formatting } },
+    );
+    rows[i] = {
+      ...current,
+      cells: current.cells.toSpliced(range.index, 1, ...cells),
+    };
+    if (!vertical) break;
   }
-  const gridSpan = gridSpanInColumns(cell.formatting?.gridSpan);
-  const isVMergeStart = cell.formatting?.vMerge === "restart";
-  if (gridSpan <= 1 && !isVMergeStart) {
-    return table;
-  }
-  const newRows = table.rows.map((row, rIndex) => {
-    if (rIndex !== rowIndex && !isVMergeStart) {
-      return row;
-    }
-    const newCells: TableCell[] = [];
-    let currentCol = 0;
-    for (const rowCell of row.cells) {
-      const cellColSpan = gridSpanInColumns(rowCell.formatting?.gridSpan);
-      if (
-        currentCol === columnIndex ||
-        (currentCol <= columnIndex && columnIndex < currentCol + cellColSpan)
-      ) {
-        if (gridSpan > 1) {
-          for (let i = 0; i < gridSpan; i++) {
-            newCells.push({
-              type: "tableCell",
-              content: i === 0 ? rowCell.content : [emptyCellParagraph()],
-              formatting: (() => {
-                if (!rowCell.formatting) {
-                  return {};
-                }
-                const {
-                  gridSpan: _gs,
-                  vMerge: _vm,
-                  ...rest
-                } = rowCell.formatting;
-                return rest;
-              })(),
-            });
-          }
-        } else if (isVMergeStart && rIndex === rowIndex) {
-          newCells.push({
-            ...rowCell,
-            formatting: (() => {
-              if (!rowCell.formatting) {
-                return {};
-              }
-              const { vMerge: _vm, ...rest } = rowCell.formatting;
-              return rest;
-            })(),
-          });
-        } else if (rowCell.formatting?.vMerge === "continue") {
-          const { vMerge: _vm, ...restFormatting } = rowCell.formatting;
-          newCells.push({
-            type: "tableCell",
-            content: [emptyCellParagraph()],
-            formatting: restFormatting,
-          });
-        } else {
-          newCells.push(rowCell);
-        }
-      } else {
-        newCells.push(rowCell);
-      }
-      currentCol += cellColSpan;
-    }
-    return { ...row, cells: newCells };
-  });
-  return { ...table, rows: newRows };
+  return { ...table, rows };
 };
