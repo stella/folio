@@ -216,11 +216,12 @@ type StreamingXmlOptions = {
       retainAttribute?: (options: AttributeNameOptions) => boolean;
     }
   | {
-      /** Only the verdict: no tree or visitors. */
+      /** A verdict without a tree. */
       mode: "verdict";
       visitOpenTag?: undefined;
       /** Report namespace issues without stopping the read. */
       namespaceIssues?: Set<string>;
+      observe?: XmlObserver | undefined;
     }
 );
 
@@ -408,8 +409,9 @@ const parseStreamingXmlInternal = (
     conformance: rules.conformance,
     references: "decode",
   });
+  const observe = options.mode === "verdict" ? options.observe : undefined;
   const readNamespaceValue = (value: string): string =>
-    (options.references ?? "decode") === "decode"
+    observe !== undefined || (options.references ?? "decode") === "decode"
       ? value
       : (decodeValue(value) ?? panic("An accepted attribute value decodes."));
   const retainInstructions = options.instructions === "retain";
@@ -426,7 +428,8 @@ const parseStreamingXmlInternal = (
     start: 0,
     close: 0,
     spanMode,
-    rules,
+    // Verdict text stays raw, including whitespace references outside the root.
+    rules: observe === undefined ? rules : { ...rules, readValue: decodeValue },
     retainAttribute:
       options.mode === "attributes" ? options.retainAttribute : undefined,
   } satisfies ParseOpenTagOptions;
@@ -562,6 +565,7 @@ const parseStreamingXmlInternal = (
       if (!frame || frame.name !== name) {
         return reject("an end tag that does not match its start tag");
       }
+      observe?.close(frame.element);
       if (frame.start !== undefined) {
         sourceRanges.set(frame.element, { start: frame.start, end: close + 1 });
       }
@@ -598,6 +602,7 @@ const parseStreamingXmlInternal = (
       // scope suffices for every prefix check, including compatibility lists.
       const inherited =
         requireBoundPrefixes &&
+        observe === undefined &&
         !readDeclarations(parsedTag.element, readNamespaceValue);
       const elementScope = inherited
         ? scope
@@ -655,14 +660,17 @@ const parseStreamingXmlInternal = (
     }
     if (options.mode === "tree")
       appendElement(parent ?? root, parsedTag.element);
+    observe?.open(parsedTag.element);
     if (!parsedTag.selfClosing) {
       stack.push(
         trackRange
           ? { element: parsedTag.element, name: parsedTag.name, start: open }
           : { element: parsedTag.element, name: parsedTag.name },
       );
-    } else if (trackRange) {
-      sourceRanges.set(parsedTag.element, { start: open, end: close + 1 });
+    } else {
+      observe?.close(parsedTag.element);
+      if (trackRange)
+        sourceRanges.set(parsedTag.element, { start: open, end: close + 1 });
     }
     cursor = close + 1;
     mergeAdjacentText = false;
@@ -751,7 +759,16 @@ export const malformedXmlReferenceError = (
   });
 };
 
-type WellFormedXmlOptions = { namespaces: "require-bound-prefixes" };
+type XmlObserver = {
+  open: (element: XmlElement) => void;
+  close: (element: XmlElement) => void;
+};
+
+type WellFormedXmlOptions = {
+  namespaces: "require-bound-prefixes";
+  /** Observe resolved tags with decoded attributes. Discard partial facts on refusal. */
+  observe?: XmlObserver;
+};
 
 /**
  * Every reason `xml` is not well-formed XML, in document order, empty when it
@@ -776,7 +793,9 @@ export const wellFormedXmlIssues = (
     mode: "verdict",
     conformance: "well-formed",
     references: "raw",
-    ...(options === undefined ? {} : { namespaceIssues: issues }),
+    ...(options === undefined
+      ? {}
+      : { namespaceIssues: issues, observe: options.observe }),
   });
   if (parsed.status !== "parsed") issues.add(parsed.reason);
   return [...issues];
