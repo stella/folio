@@ -311,17 +311,18 @@ test("an inherited row height rule accompanies the new height", async () => {
     '<w:trHeight w:val="600" w:hRule="exact"/>',
   );
 });
+const addNumbering = (zip: ZipArchive) =>
+  zip.set(
+    "word/numbering.xml",
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+  );
 test("a numbered style retains a newly authored indent", async () => {
   const doc = await fixture(
     family.replace(
       "<w:rPr><w:i",
       '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:rPr><w:i',
     ),
-    (zip) =>
-      zip.set(
-        "word/numbering.xml",
-        '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
-      ),
+    addNumbering,
   );
   const child = styleOf(doc, "C");
   expect(child.pPr?.numPr?.kind).toBe("reference");
@@ -813,3 +814,87 @@ test("editing a descendant of a height reset does not author the reset again", a
   expect(child).toContain("<w:cantSplit");
   expect(child).not.toContain("<w:trHeight");
 });
+
+const reopen = (bytes: ArrayBuffer) =>
+  parseDocx(bytes, { preloadFonts: false });
+const addedStyle = (doc: Document) => {
+  const added = {
+    ...structuredClone(styleOf(doc, "C")),
+    styleId: "Added",
+    name: "Added",
+  };
+  const definitions = doc.package.styles ?? panic("No style table");
+  definitions.styles.push(added);
+  return added;
+};
+
+test(
+  "a cloned style inherits every unchanged formatting element after reopen",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 100, max: 900 }),
+        fc.boolean(),
+        fc.constantFrom("repack", "full", "prefer-selective", "create"),
+        async (amount, bold, mode) => {
+          const tab = (pos: number, alignment: string) =>
+            `<w:tab w:val="${alignment}" w:pos="${pos}"/>`;
+          const paragraph = await fixture(
+            `<w:style w:type="paragraph" w:styleId="P"><w:name w:val="Parent"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:pBdr><w:top w:val="single"/></w:pBdr><w:tabs>${tab(720, "left")}${tab(1440, "right")}</w:tabs><w:ind w:left="${amount}"/></w:pPr><w:rPr><w:b w:val="${Number(bold)}"/></w:rPr></w:style>` +
+              `<w:style w:type="paragraph" w:styleId="C"><w:name w:val="Child"/><w:basedOn w:val="P"/><w:pPr><w:pBdr><w:bottom w:val="double"/></w:pBdr><w:tabs>${tab(1440, "clear")}</w:tabs></w:pPr><w:rPr><w:i/></w:rPr></w:style>`,
+            addNumbering,
+          );
+          const table = await fixture(
+            '<w:style w:type="table" w:styleId="P"><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>' +
+              '<w:style w:type="table" w:styleId="C"><w:basedOn w:val="P"/><w:tblStylePr w:type="firstRow"><w:rPr><w:i/></w:rPr></w:tblStylePr></w:style>',
+          );
+          for (const doc of [paragraph, table]) {
+            const added = addedStyle(doc);
+            const saved = await reopen(
+              mode === "create" ? await createDocx(doc) : await save(doc, mode),
+            );
+            expect(styleOf(saved, "Added")).toEqual(added);
+            const parent = styleOf(saved, "P");
+            if (doc === paragraph) {
+              parent.rPr = { bold: !bold };
+              parent.pPr = {
+                ...parent.pPr,
+                indentLeft: amount + 1,
+                tabs: [
+                  { position: 720, alignment: "center" },
+                  { position: 1440, alignment: "center" },
+                ],
+                borders: { top: { style: "double" } },
+              };
+            } else {
+              itemAt(parent.tblStylePr ?? [], 0).rPr = { bold: false };
+            }
+            const later = await reopen(await repackDocx(saved));
+            const result = styleOf(later, "Added");
+            if (doc === paragraph) {
+              expect(result.rPr).toMatchObject({ bold: !bold, italic: true });
+              expect(result.pPr?.indentLeft).toBe(amount + 1);
+              expect(result.pPr?.tabs).toEqual([
+                { position: 720, alignment: "center" },
+                { position: 1440, alignment: "clear" },
+              ]);
+              expect(result.pPr?.borders).toMatchObject({
+                top: { style: "double" },
+                bottom: { style: "double" },
+              });
+            } else
+              expect(itemAt(result.tblStylePr ?? [], 0).rPr).toMatchObject({
+                bold: false,
+                italic: true,
+              });
+          }
+        },
+      ),
+      {
+        id: "a cloned style inherits every unchanged formatting element after reopen",
+        numRuns: 12,
+      },
+    );
+  },
+  propertyTestTimeout(30000),
+);
