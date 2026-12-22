@@ -298,6 +298,43 @@ describe("comment reply threads — parse", () => {
 });
 
 describe("comment reply threads — round-trip", () => {
+  test("a reply preserves earlier comment paragraph identities through a rewrite", async () => {
+    const zip = await ZipArchive.read(
+      await buildThreadedDocx({ includeReplyMarkers: true, parentDone: true }),
+    );
+    zip.set(
+      "word/comments.xml",
+      commentsXml
+        .replace("/2010/wordml", "/2008/9/12/wordml")
+        .replace("<w:p ", '<w:p w14:textId="11223344" '),
+    );
+    const buffer = (await zip.generate()).buffer;
+    const doc = await parse(buffer);
+    const reply =
+      replyToComment(doc, PARENT_ID, {
+        author: "Reviewer",
+        text: "A new reply",
+      }) ?? panic("Missing reply");
+    const saved = await repackDocx({ ...doc, originalBuffer: buffer });
+    const reopened = await parse(saved);
+    expect(commentById(reopened, reply.id)?.parentId).toBe(PARENT_ID);
+    assertRepliesThreaded(reopened);
+    for (const source of [doc, reopened]) {
+      const parent = commentById(source, PARENT_ID);
+      const first = parent?.content?.at(0);
+      expect(first?.paraId).toBe(PARENT_PARA_ID);
+      expect(first?.textId).toBe("11223344");
+      expect(
+        first?.preservedAttributes?.filter(
+          (a) => a.name === "paraId" || a.name === "textId",
+        ) ?? [],
+      ).toEqual([]);
+      expect(commentById(source, REPLY1_ID)?.content?.at(0)?.paraId).toBe(
+        REPLY1_PARA_ID,
+      );
+    }
+  });
+
   test("full repack keeps replies threaded and anchored", async () => {
     const buffer = await buildThreadedDocx({
       includeReplyMarkers: true,

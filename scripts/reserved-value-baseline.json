@@ -5,7 +5,7 @@
   "packages/core/src/docx/documentGrid.ts": 1,
   "packages/core/src/docx/sectionReferenceHistory.ts": 1,
   "packages/core/src/docx/serializer/runSerializer.ts": 2,
-  "packages/core/src/docx/serializer/tableSerializer.ts": 3,
+  "packages/core/src/docx/serializer/tableSerializer.ts": 2,
   "packages/core/src/internal/paragraphFormattingSerialization.ts": 1,
   "packages/core/src/layout-bridge/convert/textFormattingConversion.ts": 3,
   "packages/core/src/layout-engine/headerFooterRefs.ts": 2,

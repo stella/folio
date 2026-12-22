@@ -8,7 +8,11 @@ import {
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
 import { canonicalHexId } from "../utils/hexId";
-import { paraIdAttribute, textIdAttribute } from "./paraIdAttribute";
+import {
+  commentParaIdAttribute,
+  paraIdAttribute,
+  textIdAttribute,
+} from "./paraIdAttribute";
 import type { ParseContext } from "./parseContext";
 import { REVISION_ELEMENT_NAMES } from "./revisionIdNormalization";
 import { scanSelectedStreamingXmlElements } from "./selectedXmlIdentityScan";
@@ -41,7 +45,9 @@ const paragraphIdentityForKind = (
 ) => {
   switch (kind) {
     case IMPORTED_ID_COLLISION_KINDS.paraId:
-      return paraIdAttribute(element);
+      return element.name !== undefined && getLocalName(element.name) === "p"
+        ? paraIdAttribute(element)
+        : commentParaIdAttribute(element);
     case IMPORTED_ID_COLLISION_KINDS.textId:
       return textIdAttribute(element);
     default:

@@ -112,7 +112,13 @@ import {
 } from "./paragraphMarkPropertyPresence";
 import { parseParagraphProperties } from "./paragraphProperties";
 import { assignParagraphPropertySource } from "./paragraphPropertySource";
-import { paraIdAttribute, textIdAttribute } from "./paraIdAttribute";
+import {
+  commentParaIdAttribute,
+  commentTextIdAttribute,
+  isParagraphIdentityAttribute,
+  paraIdAttribute,
+  textIdAttribute,
+} from "./paraIdAttribute";
 import { paraIdInRange } from "./paraIdRangeNormalization";
 import {
   preservedInlineCapture,
@@ -2801,20 +2807,15 @@ const commentReferenceIdsOf = (runElement: XmlElement): number[] =>
 // ============================================================================
 
 /**
- * Attribute local names `w:p` has a model field for.
- *
- * `w14:paraId` and `w14:textId` are read below and written by
- * `serializeParagraph`; `folio:reviewCarrier` is folio's own. Everything else
- * the element carried is the attribute remainder.
+ * The paragraph's own markers. Identity attributes are resolved by URI.
  */
 const PARAGRAPH_ATTRIBUTES: ReadonlySet<string> = new Set([
-  "paraId",
-  "textId",
   "reviewCarrier",
   EMPTY_MARK_PROPERTIES_ATTRIBUTE,
 ]);
 
 type ParseParagraphOptions = {
+  identityUsage?: "paragraph" | "comment";
   fieldSeparators?: boolean[];
   inHeaderFooter?: boolean;
   rootXmlns?: Record<string, string>;
@@ -2859,25 +2860,28 @@ export function parseParagraph(
   // fresh id when one is missing (see ensureThreadedCommentParaIds).
   // An id above the type's maximum is brought into range here rather than at
   // save, so the id this paragraph answers to is the id the file will carry.
-  const paraId = paraIdAttribute(node);
+  const usage = options?.identityUsage ?? "paragraph";
+  const paraId =
+    usage === "comment" ? commentParaIdAttribute(node) : paraIdAttribute(node);
   if (paraId && isValidHexId(paraId)) {
     paragraph.paraId = paraIdInRange(paraId);
   } else {
     readUnnamedParagraphId(paragraph, node);
   }
 
-  const textId = textIdAttribute(node);
+  const textId =
+    usage === "comment" ? commentTextIdAttribute(node) : textIdAttribute(node);
   if (textId && isValidHexId(textId)) {
     paragraph.textId = paraIdInRange(textId);
   }
 
-  // Everything else `w:p` carried, `w:rsidR` and its family above all. The
-  // three names below are the ones the reads above and `serializeParagraph`
-  // own; an id folio rejected as malformed is still one of them, so it is not
-  // written back from the remainder either.
+  // A malformed identity is still owned by the reader. A foreign attribute
+  // with the same local name belongs to the source and survives an edit.
   const remainder = attributeRemainder({
     element: node,
     modelled: PARAGRAPH_ATTRIBUTES,
+    modelledByUri: (attribute) =>
+      isParagraphIdentityAttribute(attribute, usage),
   });
   if (remainder) {
     paragraph.preservedAttributes = remainder;
