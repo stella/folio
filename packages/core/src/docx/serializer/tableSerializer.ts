@@ -896,7 +896,7 @@ export function serializeTableCellFormatting(
     ["tcW", serializeMeasurement(formatting?.width, "tcW")],
     [
       "gridSpan",
-      formatting?.gridSpan && formatting.gridSpan > 1
+      formatting?.gridSpan !== undefined
         ? `<w:gridSpan w:val="${intAttr(formatting.gridSpan)}"/>`
         : "",
     ],

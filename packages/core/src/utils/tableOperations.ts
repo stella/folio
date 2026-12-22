@@ -361,6 +361,17 @@ export const deleteRow = (table: Table, rowIndex: number): Table => {
   return { ...table, rows };
 };
 
+/** Only author a horizontal span when an edit joins columns. */
+const withSpan = (
+  formatting: TableCellFormatting | undefined,
+  span: number,
+): TableCellFormatting => {
+  const result = { ...formatting };
+  if (span === 1) delete result.gridSpan;
+  else result.gridSpan = span;
+  return result;
+};
+
 type ColumnEdit =
   | { column: number; delta: 1; template: number }
   | { column: number; delta: -1 };
@@ -391,7 +402,7 @@ const editRowColumn = (
     else
       cells[index] = {
         ...cell,
-        formatting: { ...cell.formatting, gridSpan: span },
+        formatting: withSpan(cell.formatting, span),
       };
     return { ...row, cells };
   }
@@ -499,8 +510,7 @@ export const mergeCells = (table: Table, selection: TableSelection): Table => {
       ...first.cell,
       content: selected.flatMap((cell) => cell.content),
       formatting: {
-        ...rest,
-        gridSpan: endCol - startCol + 1,
+        ...withSpan(rest, endCol - startCol + 1),
         ...(startRow === endRow
           ? {}
           : {
