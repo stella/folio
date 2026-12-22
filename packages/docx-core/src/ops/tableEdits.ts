@@ -3992,8 +3992,9 @@ const editProperties = ({
       return Result.ok({ ...table, rows });
     }
     case DOCUMENT_OP_TYPES.SET_CELL_PROPS: {
-      const stamps = stampsFor(op, op.cells.length);
-      if (stamps.isErr()) return Result.err(stamps.error);
+      // Resolve in physical order, but allocate revisions in request order.
+      // Compilation trims unused ids, so replay can only consume ids for changes.
+      const changes: ({ cell: TableCell; next: TableCell } | undefined)[] = [];
       const addresses = new Map<string, number>();
       for (const [index, target] of op.cells.entries()) {
         const key = idKey(target.blockId);
@@ -4046,23 +4047,7 @@ const editProperties = ({
           const next = { ...cell };
           if (formatting === undefined) delete next.formatting;
           else next.formatting = authored(formatting);
-          const stamp = stamps.value[targetIndex];
-          if (stamp) {
-            const pending = cell.propertyChanges?.at(0);
-            const previousFormatting =
-              pending === undefined
-                ? cell.formatting
-                : pending.previousFormatting;
-            next.propertyChanges = [
-              {
-                type: "tableCellPropertyChange",
-                info: stampInfo(stamp),
-                ...(previousFormatting === undefined
-                  ? {}
-                  : { previousFormatting }),
-              },
-            ];
-          }
+          changes[targetIndex] = { cell, next };
           cells ??= [...row.cells];
           cells[cellIndex] = next;
         }
@@ -4074,6 +4059,24 @@ const editProperties = ({
           reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
           message: "Each cell must belong to the addressed table.",
         });
+      const changed = changes.filter((entry) => entry !== undefined);
+      if (!changed.length) return Result.ok(table);
+      const stamps = stampsFor(op, changed.length);
+      if (stamps.isErr()) return Result.err(stamps.error);
+      for (const [index, stamp] of stamps.value.entries()) {
+        const { cell, next } =
+          changed[index] ?? panic("Missing changed cell for revision.");
+        const pending = cell.propertyChanges?.at(0);
+        const previousFormatting =
+          pending === undefined ? cell.formatting : pending.previousFormatting;
+        next.propertyChanges = [
+          {
+            type: "tableCellPropertyChange",
+            info: stampInfo(stamp),
+            ...(previousFormatting === undefined ? {} : { previousFormatting }),
+          },
+        ];
+      }
       return Result.ok({ ...table, rows });
     }
     default: {

@@ -1079,33 +1079,45 @@ test("cell batches preserve target order, revisions and exact undo", () => {
       ),
       fc.boolean(),
       fc.boolean(),
-      (ids, tracked, pending) => {
+      fc.array(fc.boolean(), { maxLength: 6 }),
+      (ids, tracked, pending, skip) => {
         const original = documentOf(tableOf());
         const before = pending
           ? applied(original, propertyEdit("cell", revision(20))).document
           : original;
         const [first, ...rest] = ids.map((blockId, index) => ({
           blockId,
-          patch: { fitText: index % 2 === 0 },
+          patch: { fitText: skip[index] ? null : index % 2 === 0 },
         }));
         if (!first) throw new Error("Missing first cell");
         const common = {
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
           story: OP_STORIES.MAIN,
         } as const;
-        const result = applied(before, {
-          ...common,
-          cells: [first, ...rest],
-          ...(tracked
-            ? {
-                revision: revision(30),
-                newIds: { revision: rest.map((_, i) => 31 + i) },
-              }
-            : {}),
-        });
-        expect(result.inverse.map((op) => op.type)).toEqual([
-          DOCUMENT_OP_TYPES.SET_TABLE,
-        ]);
+        const intent = {
+          type: "table",
+          operation: { ...common, cells: [first, ...rest] },
+        } as const;
+        const { revisionId, newIds } = allocateEditorIntentIds(
+          before,
+          intent,
+        ).unwrap();
+        const plan = compileEditorIntent(before, {
+          intent,
+          mode: tracked
+            ? { type: "suggesting", revision: revision(revisionId), newIds }
+            : { type: "editing", newIds },
+        }).unwrap();
+        expect(plan.ops).toHaveLength(1);
+        const compiled = plan.ops.at(0);
+        if (!compiled) throw new Error("Missing compiled operation");
+        const result = appliedWithWireHistory(before, compiled);
+        const changes = ids.filter((_, index) => !skip[index]).length;
+        expect(result.inverse.map((op) => op.type)).toEqual(
+          changes ? [DOCUMENT_OP_TYPES.SET_TABLE] : [],
+        );
+        const stamps = [revisionId, ...newIds.revision];
+        let used = 0;
         const singles = applyDocumentOps(
           before,
           [first, ...rest].map((cell, index): DocumentOp => {
@@ -1114,9 +1126,11 @@ test("cell batches preserve target order, revisions and exact undo", () => {
               story: common.story,
               cells: [cell],
             } as const;
-            return tracked
-              ? Object.assign({}, op, { revision: revision(30 + index) })
-              : op;
+            if (!tracked) return op;
+            const id = stamps[used];
+            if (id === undefined) throw new Error("Missing revision id");
+            if (!skip[index]) used++;
+            return Object.assign({}, op, { revision: revision(id) });
           }),
         ).unwrap();
         exact(result.document, singles.document);
@@ -1126,7 +1140,22 @@ test("cell batches preserve target order, revisions and exact undo", () => {
         );
       },
     ),
-    { id: "cell batches preserve single cell edits and undo", numRuns: 48 },
+    {
+      id: "cell batches preserve single cell edits and undo",
+      numRuns: 48,
+      examples: [
+        [false, false, false],
+        [true, false, false],
+        [false, true, false],
+        [false, false, true],
+        [true, true, true],
+      ].map((skip): [string[], boolean, boolean, boolean[]] => [
+        ["00000022", "00000010", "00000012"],
+        true,
+        true,
+        skip,
+      ]),
+    },
   );
 });
 
