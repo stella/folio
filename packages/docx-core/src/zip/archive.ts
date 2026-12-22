@@ -233,7 +233,9 @@ class ArchiveEntry implements ZipEntry {
 
   /** The entry as text ({@link decodePartText}), keeping a UTF-8 byte-order mark. */
   async text(): Promise<string> {
-    return decodePartText(await this.bytes());
+    return decodePartText(
+      this.#stored.type === "data" ? this.#stored.bytes : await this.bytes(),
+    );
   }
 
   /** The entry's bytes in an `ArrayBuffer` of exactly their length. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -235,6 +235,21 @@ describe("writing", () => {
     archive.set("word/document.xml", text);
     const reread = await ZipArchive.read(await archive.generate());
     expect(await reread.entry("word/document.xml")?.text()).toBe(text);
+  });
+
+  test("written text reads bypass the public byte copy and keep the entry private", async () => {
+    const archive = new ZipArchive();
+    archive.set("text.xml", "<original/>");
+    const entry = archive.entry("text.xml");
+    if (!entry) throw new Error("Missing text");
+    (await entry.bytes()).fill(0);
+    const bytes = spyOn(entry, "bytes");
+    try {
+      expect(await entry.text()).toBe("<original/>");
+      expect(bytes).not.toHaveBeenCalled();
+    } finally {
+      bytes.mockRestore();
+    }
   });
 
   test("a byte-order mark survives a text read", async () => {

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import {
   normalizeParaIdRangeInXmlParts,
@@ -17,7 +17,29 @@ test("leaves a package whose ids already fit byte-identical", () => {
   const parts = new Map([
     ["word/document.xml", `<w:p w14:paraId="12AB34CD" w14:textId="12AB34CD"/>`],
   ]);
-  expect(normalizeParaIdRangeInXmlParts(parts)).toEqual(parts);
+  const replace = spyOn(String.prototype, "replaceAll");
+  try {
+    const normalized = normalizeParaIdRangeInXmlParts(parts);
+    expect(replace).not.toHaveBeenCalled();
+    expect(normalized).toEqual(parts);
+  } finally {
+    replace.mockRestore();
+  }
+});
+
+test("screens both quote styles and every leading hex digit for a lone text marker", () => {
+  for (const digit of "0123456789ABCDEFabcdef") {
+    const id = digit + "0000000";
+    for (const quote of ["'", '"']) {
+      const xml = `<w:p w14:textId=${quote}${id}${quote}/>`;
+      const normalized = normalizeParaIdRangeInXmlParts(
+        new Map([["word/document.xml", xml]]),
+      );
+      expect(normalized.get("word/document.xml")).toBe(
+        xml.replace(id, paraIdInRange(id)),
+      );
+    }
+  }
 });
 
 test("brings an out-of-range paragraph id inside the 31-bit range", () => {

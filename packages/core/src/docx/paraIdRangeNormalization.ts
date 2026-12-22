@@ -38,9 +38,9 @@ const MAX_PARA_ID_EXCLUSIVE = 0x8000_0000;
 const PARA_ID_ATTRIBUTE =
   /\b(w|w14|w15|w16cid):(paraId|paraIdParent|textId)=(?<quote>["'])([0-9A-Fa-f]{8})\k<quote>/gu;
 
-/** A candidate part is one that mentions any of those attributes at all. */
+/** Only ids with the high bit set need rewriting. */
 const PARA_ID_CANDIDATE =
-  /\b(?:w|w14|w15|w16cid):(?:paraId|paraIdParent|textId)=/u;
+  /\b(?:w|w14|w15|w16cid):(?:paraId|paraIdParent|textId)=["'][89A-Fa-f]/u;
 
 /**
  * `value` when it already fits, and a value derived from it when it does not.
