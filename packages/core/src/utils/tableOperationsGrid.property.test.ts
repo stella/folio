@@ -5,7 +5,12 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import {
+  getTableFromDocument,
+  TableSelectionManager,
+} from "../managers/TableSelectionManager";
 import type { Table, TableCell, TableRow } from "../types/document";
+import { createEmptyDocument } from "./createDocument";
 import {
   addColumn,
   addRow,
@@ -232,6 +237,58 @@ const checkCells = (table: Table, rowIndex: number) => {
   );
 };
 
+const checkInsertionSides = (table: Table) => {
+  const document = createEmptyDocument();
+  document.package.document.content = [table];
+  for (const [rowIndex, row] of table.rows.entries()) {
+    const grid = slots(row);
+    for (const [columnIndex, cell] of grid.entries()) {
+      if (!cell) continue;
+      const start = grid.indexOf(cell);
+      const end = grid.lastIndexOf(cell) + 1;
+      if (end - start < 2) continue;
+      for (const action of ["addColumnLeft", "addColumnRight"] as const) {
+        const manager = new TableSelectionManager();
+        manager.selectCell(document, { tableIndex: 0, rowIndex, columnIndex });
+        const result = manager.handleAction(document, action);
+        if (result.type !== "updated")
+          return expect.unreachable("expected an inserted column");
+        const updated = getTableFromDocument(result.document, 0);
+        const selectedRow = updated?.rows.at(rowIndex);
+        if (!updated || !selectedRow)
+          return expect.unreachable("expected the selected row");
+        const left = action === "addColumnLeft";
+        const at = left ? start : end;
+        const index = row.cells.indexOf(cell) + (left ? 0 : 1);
+        expect(selectedRow.cells).toHaveLength(row.cells.length + 1);
+        expect(selectedRow.cells.toSpliced(index, 1)).toEqual(row.cells);
+        expect(result.context.columnCount).toBe(grid.length + 1);
+        expect(result.context.selection.columnIndex).toBe(
+          columnIndex + (left ? 1 : 0),
+        );
+        expect(
+          slots(selectedRow).at(result.context.selection.columnIndex),
+        ).toEqual(cell);
+        expect(updated.columnWidths?.toSpliced(at, 1)).toEqual(
+          table.columnWidths,
+        );
+        expect(updated.rows.map((r) => contents(r).toSpliced(at, 1))).toEqual(
+          table.rows.map(contents),
+        );
+      }
+    }
+  }
+};
+
+test("column actions use either edge of a two-slot cell beside a single cell", () => {
+  checkInsertionSides(
+    buildTable(3, [
+      { before: 0, after: 0, spans: [2, 1], vertical: false },
+      { before: 0, after: 0, spans: [3], vertical: false },
+    ]),
+  );
+});
+
 test("table operations preserve the slots and content outside their selection", async () => {
   await assertProperty(
     fc.property(
@@ -241,6 +298,7 @@ test("table operations preserve the slots and content outside their selection", 
       (width, plans, choice) => {
         const table = buildTable(width, plans);
         const original = structuredClone(table);
+        checkInsertionSides(table);
         checkColumns(table, choice % width);
         checkRows(table, choice % table.rows.length);
         checkCells(table, choice % table.rows.length);

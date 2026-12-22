@@ -165,7 +165,7 @@ function* cellRanges<Cell extends DeepReadonly<TableCell>>(row: GridRow<Cell>) {
   }
 }
 
-const cellRangeAt = <Cell extends DeepReadonly<TableCell>>(
+export const cellRangeAt = <Cell extends DeepReadonly<TableCell>>(
   row: GridRow<Cell>,
   column: number,
 ) => {
