@@ -1663,6 +1663,26 @@ const joinedParagraphsOf = (
       });
 };
 
+/**
+ * The join a tracked operation made at once: a paragraph mark it took was a
+ * pending insertion of the same author, which goes without review, and the
+ * paragraph after it keeps its id.
+ */
+const trackedJoinOf = (
+  operation: FolioDocumentOperation,
+  absorbed: readonly ParagraphAbsorption[] | undefined,
+): FolioAIEditParagraphIdentity | undefined => {
+  const join = absorbed?.at(0);
+  return join === undefined
+    ? undefined
+    : joinedParagraphIdentity({
+        deletedBlockId:
+          operation.type === "deleteBlock" ? operation.blockId : undefined,
+        blockId: join.survivor,
+        retiredBlockId: join.absorbed,
+      });
+};
+
 const SPACING_FIELDS = [
   "spaceBefore",
   "spaceAfter",
@@ -8517,7 +8537,7 @@ export class CanonicalPublicOperations {
       const joined =
         batch.mode === "direct"
           ? joinedParagraphsOf(operation, prepared.intents)
-          : undefined;
+          : trackedJoinOf(operation, prepared.absorbed);
       appliedById.set(operation.id, {
         id: operation.id,
         ...(commentId === undefined ? {} : { commentId }),
