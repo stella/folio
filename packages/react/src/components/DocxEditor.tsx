@@ -681,6 +681,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: commentsProp,
       onCommentsPanelOpenChange,
       onCommentsChange,
+      onCommentSubmitted,
       collaboration,
       plugins,
       featureFlags,
@@ -4656,18 +4657,27 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
     const handleCommentReply = useCallback(
       (id: number, text: string) => {
-        if (
-          applyCanonicalComment({
-            type: "create",
-            text,
-            author,
-            anchor: { kind: "reply", parentId: id },
-          }) !== null
-        )
-          return;
-        notifyReadonlyEditAttempt();
+        const result = applyCanonicalComment({
+          type: "create",
+          text,
+          author,
+          anchor: { kind: "reply", parentId: id },
+        });
+        if (result === null) {
+          notifyReadonlyEditAttempt();
+        } else if (
+          result.status === "applied" &&
+          result.commentId !== undefined
+        ) {
+          onCommentSubmitted?.({ commentId: result.commentId, text });
+        }
       },
-      [applyCanonicalComment, author, notifyReadonlyEditAttempt],
+      [
+        applyCanonicalComment,
+        author,
+        notifyReadonlyEditAttempt,
+        onCommentSubmitted,
+      ],
     );
     const handleAddComment = useCallback(
       (addText: string) => {
@@ -4696,8 +4706,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             if (created) next.add(getCommentAuthorKey(created.author));
             return next;
           });
-          if (result.commentId !== undefined)
+          if (result.commentId !== undefined) {
             setActiveCommentId(result.commentId);
+            onCommentSubmitted?.({
+              commentId: result.commentId,
+              text: addText,
+            });
+          }
           setIsAddingComment(false);
           setCommentSelectionRange(null);
           setAddCommentYPosition(null);
@@ -4711,6 +4726,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         applyCanonicalComment,
         commentSelectionRange,
         notifyReadonlyEditAttempt,
+        onCommentSubmitted,
         setActiveCommentId,
         setAddCommentYPosition,
         setCommentSelectionRange,

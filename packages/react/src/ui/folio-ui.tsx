@@ -4,9 +4,11 @@ import type {
   ComponentType,
   CSSProperties,
   JSX,
+  KeyboardEventHandler,
   ReactElement,
   ReactNode,
   RefAttributes,
+  RefCallback,
   RefObject,
 } from "react";
 
@@ -260,6 +262,32 @@ export type FolioCheckboxProps = {
 };
 
 // ============================================================================
+// CommentComposerInput
+// ============================================================================
+
+/**
+ * The text field of a comment composer: `comment` starts a thread, `reply`
+ * answers one. A host injects it to add its own suggestions, such as a mention
+ * picker; Folio keeps the text, the buttons and the submission.
+ */
+export type FolioCommentComposerInputProps = {
+  kind: "comment" | "reply";
+  value: string;
+  /** Takes the whole next text, typed or inserted by a picker. */
+  onChange: (value: string) => void;
+  /** Attach to the native field, which Folio focuses when it mounts. */
+  inputRef: RefCallback<HTMLInputElement | HTMLTextAreaElement>;
+  /**
+   * Submits on Enter (Shift+Enter is left to the field in a `comment`) and
+   * cancels on Escape. A key the host handles itself, such as Enter on a
+   * suggestion, is ignored once its default is prevented.
+   */
+  onKeyDown: KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+  placeholder: string;
+  "aria-label": string;
+};
+
+// ============================================================================
 // ColorPicker
 // ============================================================================
 
@@ -380,6 +408,8 @@ export type FolioUIComponents = {
   ColorPicker: ComponentType<FolioColorPickerProps>;
   DatePickerPopover: ComponentType<FolioDatePickerPopoverProps>;
   OutlineRail: ComponentType<FolioOutlineRailProps>;
+  /** Without one, the comment composers render their own native fields. */
+  CommentComposerInput?: ComponentType<FolioCommentComposerInputProps>;
 };
 
 export const DEFAULT_COMPONENTS: FolioUIComponents = {
@@ -423,8 +453,9 @@ export const DEFAULT_COMPONENTS: FolioUIComponents = {
 };
 
 /**
- * Merge a consumer's partial overrides over the built-in defaults: every key is
- * present (defaults fill the gaps), and each provided override wins. Pure, so
+ * Merge a consumer's partial overrides over the built-in defaults: every
+ * required key is present (defaults fill the gaps), and each provided override
+ * wins. Pure, so
  * the resolution contract is unit-tested independently of React.
  */
 export function resolveFolioComponents(

@@ -29,6 +29,7 @@ Known Vue gaps (React-only chrome/components not yet ported to Vue):
 - `ZOOM_PRESETS` — standalone zoom preset table (React-only re-export).
 - `UseWheelZoomOptions` — React `useWheelZoom` hook option type.
 - `UseWheelZoomReturn` — React `useWheelZoom` hook return type.
+- `FolioCommentComposerInputProps` — props of the optional `CommentComposerInput` slot; Vue's comment composers have no such slot yet.
 
 Vue-native runtime (no React equivalent — React consumes `use-intl` directly):
 
