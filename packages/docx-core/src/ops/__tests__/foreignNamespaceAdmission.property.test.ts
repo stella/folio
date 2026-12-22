@@ -190,7 +190,7 @@ test("foreign namespace admission is deterministic and leaves its inputs alone",
       )) {
         for (const bound of testCase.rootBindings)
           if (bound.prefix === foreignNamespace.preferredPrefix)
-            expect(bound.uri).toBe(namespace);
+            expect(namespace).toBe(bound.uri);
       }
       // Every admitted record spells its namespace's prefix, and the map says
       // ignorable when any record did.

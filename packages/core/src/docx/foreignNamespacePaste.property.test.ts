@@ -14,6 +14,7 @@ import {
   type Document,
   foreignAttributesOf,
   type Paragraph,
+  type PreservedAttribute,
 } from "@stll/docx-core/model";
 import {
   applyDocumentOp,
@@ -270,18 +271,21 @@ test("each story respells a conflicting pasted attribute only in its own part", 
           const type = note ? root : name;
           const paraId = "100000" + index + "0";
           const paragraphs = sourceParagraphs(paraId);
+          let second = "";
           if (note) {
+            const first = paragraphs.at(0);
+            if (first === undefined)
+              throw new TypeError("Expected first note paragraph");
             const style =
               name === "footnote" ? "FootnoteReference" : "EndnoteReference";
-            paragraphs[0] = paragraphs[0].replace(
+            const marked = first.replace(
               "<w:r >",
               `<w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:${name}Ref/></w:r><w:r >`,
             );
+            paragraphs[0] = marked;
+            second = `<w:${name}  w:id="2">${marked.replace(paraId, "300000" + index + "0")}</w:${name}>`;
           }
           const paragraph = paragraphs.join("");
-          const second = note
-            ? `<w:${name}  w:id="2">${paragraphs[0].replace(paraId, "300000" + index + "0")}</w:${name}>`
-            : "";
           return {
             name,
             paragraphs,
@@ -456,17 +460,16 @@ for (const part of [
             ["x2", { uri: "urn:other", compatibility: "required" }],
           ]),
         };
-      const preservedAttributes = [
-        {
-          name: "flag",
-          namespace: "urn:pasted",
-          value: "1",
-          foreignNamespace: {
-            preferredPrefix: "x",
-            compatibility: "required" as const,
-          },
+      const attribute = {
+        name: "flag",
+        namespace: "urn:pasted",
+        value: "1",
+        foreignNamespace: {
+          preferredPrefix: "x",
+          compatibility: "required",
         },
-      ];
+      } satisfies PreservedAttribute;
+      const preservedAttributes = [attribute];
       const paragraph: Paragraph = {
         type: "paragraph",
         content: [],
@@ -521,7 +524,7 @@ for (const part of [
       expect(
         foreignAttributesOf(reopened.package).map((a) => a.namespace),
       ).toContain("urn:pasted");
-      expect(preservedAttributes[0].foreignNamespace.preferredPrefix).toBe("x");
+      expect(attribute.foreignNamespace.preferredPrefix).toBe("x");
     });
 
 test("a claim used only in the body leaves unrelated story and definition models alone", async () => {
