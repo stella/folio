@@ -2205,7 +2205,7 @@ export const TablePluginExtension: (
 
           // Apply all accumulated changes to the transaction
           for (const [pos, attrs] of modified) {
-            tr.setNodeMarkup(tr.mapping.map(pos), undefined, attrs);
+            tr.setNodeMarkup(pos, undefined, attrs);
           }
           dispatch(tr.scrollIntoView());
         }
@@ -2298,7 +2298,7 @@ export const TablePluginExtension: (
 
           for (const { pos, node } of cells) {
             tr.setNodeMarkup(
-              tr.mapping.map(pos),
+              pos,
               undefined,
               mergeTableCellAttrs(node, { backgroundColor: bgColor }),
             );
@@ -2403,7 +2403,7 @@ export const TablePluginExtension: (
           }
 
           for (const [p, a] of modified) {
-            tr.setNodeMarkup(tr.mapping.map(p), undefined, a);
+            tr.setNodeMarkup(p, undefined, a);
           }
           dispatch(tr.scrollIntoView());
         }
@@ -2428,7 +2428,7 @@ export const TablePluginExtension: (
           const cells = getTargetCellPositions(state);
           for (const { pos, node } of cells) {
             tr.setNodeMarkup(
-              tr.mapping.map(pos),
+              pos,
               undefined,
               mergeTableCellAttrs(node, { verticalAlign: align }),
             );
@@ -2463,7 +2463,7 @@ export const TablePluginExtension: (
             const currentMargins = expectTableCellAttrs(node).margins ?? {};
             const newMargins = { ...currentMargins, ...margins };
             tr.setNodeMarkup(
-              tr.mapping.map(pos),
+              pos,
               undefined,
               mergeTableCellAttrs(node, { margins: newMargins }),
             );
@@ -2498,7 +2498,7 @@ export const TablePluginExtension: (
           const cells = getTargetCellPositions(state);
           for (const { pos, node } of cells) {
             tr.setNodeMarkup(
-              tr.mapping.map(pos),
+              pos,
               undefined,
               mergeTableCellAttrs(node, {
                 textDirection: direction ?? undefined,
@@ -2529,7 +2529,7 @@ export const TablePluginExtension: (
           for (const { pos, node } of cells) {
             const attrs = expectTableCellAttrs(node);
             tr.setNodeMarkup(
-              tr.mapping.map(pos),
+              pos,
               undefined,
               mergeTableCellAttrs(node, { noWrap: attrs.noWrap !== true }),
             );
@@ -2929,7 +2929,7 @@ export const TablePluginExtension: (
           }
 
           for (const [p, a] of modified) {
-            tr.setNodeMarkup(tr.mapping.map(p), undefined, a);
+            tr.setNodeMarkup(p, undefined, a);
           }
           dispatch(tr.scrollIntoView());
         }
@@ -3021,7 +3021,7 @@ export const TablePluginExtension: (
           }
 
           for (const [p, a] of modified) {
-            tr.setNodeMarkup(tr.mapping.map(p), undefined, a);
+            tr.setNodeMarkup(p, undefined, a);
           }
           dispatch(tr.scrollIntoView());
         }
