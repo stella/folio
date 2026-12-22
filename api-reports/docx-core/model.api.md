@@ -2291,6 +2291,7 @@ export type TableCellFormatting = WritableRecord & {
     noWrap?: boolean;
     hideMark?: boolean;
     conditionalFormat?: ConditionalFormatStyle;
+    preservedAttributes?: PreservedAttribute[];
     preserved?: PreservedMarkup;
     sourceXml?: string;
 };
@@ -2361,6 +2362,9 @@ export type TableFormatting = WritableRecord & {
     gridChange?: TableGridChange;
     sourceXml?: string;
 };
+
+// @public
+export const tableFormattingForNewRecord: <T extends TableCellFormatting | TableRowFormatting>(formatting: T) => Omit<T, "sourceXml" | "preservedAttributes">;
 
 // @public
 export type TableGridChange = WritableRecord & {
@@ -2460,6 +2464,7 @@ export type TableRowFormatting = WritableRecord & {
     justification?: TableAlignment;
     hidden?: boolean;
     conditionalFormat?: ConditionalFormatStyle;
+    preservedAttributes?: PreservedAttribute[];
     preserved?: PreservedMarkup;
     sourceXml?: string;
 };
