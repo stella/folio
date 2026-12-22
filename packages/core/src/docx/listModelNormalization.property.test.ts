@@ -246,6 +246,11 @@ describe("list normalization of a parsed package", () => {
             const cache = new ListNormalizationCache();
             const first = normalizeListModelRendering(parsed, { cache });
             expect(bodyRenderings(first.document)).toEqual(expected);
+            const settled = first.document.package.document.content;
+            expect(
+              normalizeListModelRendering(first.document).document.package
+                .document.content,
+            ).toBe(settled);
             const again = normalizeListModelRendering(
               withLastParagraphReplaced(first.document),
               { cache },
