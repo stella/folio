@@ -227,9 +227,7 @@ test.describe("ref-backed layout store stays current after typing", () => {
     // Wait for initial sidebar card positioning (column mode, not drawer).
     await expect
       .poll(async () =>
-        page
-          .locator('[aria-label="Comments"]')
-          .getAttribute("data-folio-scroll"),
+        page.getByTestId("folio-comments").getAttribute("data-folio-scroll"),
       )
       .toBeNull();
     await page.waitForTimeout(450);
