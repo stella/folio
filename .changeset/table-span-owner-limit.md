@@ -6,4 +6,4 @@
 "@stll/folio-vue": patch
 ---
 
-Preserve table spans up to 4,096 columns through edits and saves. Each table can use up to one million extra slots beyond the first 63 columns per row, including tracked alternatives. Column insertion and cell splitting keep the 63-column authoring limit.
+Preserve table spans up to 4,096 columns through edits and saves. A table wider than 63 columns can hold up to 4,000,000 grid slots, counted as rows times the widest row, including tracked alternatives. Column insertion and cell splitting keep the 63-column authoring limit.

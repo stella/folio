@@ -646,12 +646,11 @@ test("a previous table grid counts toward the limit", () => {
 });
 
 test.each([
-  [63, 16000, false],
-  [64, 15625, false],
-  [64, 15626, false],
-  [127, 15625, false],
-  [127, 15626, true],
-  [4096, 1000, true],
+  [63, 100_000, false],
+  [64, 62_500, false],
+  [64, 62_501, true],
+  [4096, 976, false],
+  [4096, 977, true],
 ] as const)(
   "a %i-column table with %i rows respects the wide grid budget",
   (gridSpan, count, oversized) => {
@@ -671,6 +670,19 @@ test.each([
     ).toBe(oversized);
   },
 );
+
+test("one wide row counts for every row of a long table", () => {
+  const row = (gridSpan: number) => ({
+    type: "tableRow" as const,
+    cells: [
+      { type: "tableCell" as const, content: [], formatting: { gridSpan } },
+    ],
+  });
+  const narrow = Array.from({ length: 19_999 }, () => row(1));
+  expect(tableGridIsOversized({ rows: [...narrow, row(63)] })).toBe(false);
+  expect(tableGridIsOversized({ rows: [...narrow, row(200)] })).toBe(false);
+  expect(tableGridIsOversized({ rows: [...narrow, row(4096)] })).toBe(true);
+});
 
 test("one row of tracked replacements does not widen every row", () => {
   const ordinary = { type: "tableCell" as const, content: [] };

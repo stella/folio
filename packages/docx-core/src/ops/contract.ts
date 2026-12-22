@@ -7,8 +7,8 @@ import type {
   TableRow,
 } from "../model/document";
 import {
-  MAX_EXCESS_TABLE_GRID_SLOTS,
   MAX_TABLE_GRID_COLUMNS,
+  MAX_WIDE_TABLE_GRID_SLOTS,
   tableGridIsOversized,
   WORD_MAX_TABLE_COLUMNS,
 } from "../model/tableGridLimits";
@@ -129,7 +129,7 @@ const violation = (
   )
     return new DocumentOpsContractError({
       reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
-      message: `A table grid can hold at most ${MAX_TABLE_GRID_COLUMNS} columns. Rows can use at most ${MAX_EXCESS_TABLE_GRID_SLOTS} extra slots in total beyond the first ${WORD_MAX_TABLE_COLUMNS} columns per row.`,
+      message: `A table grid can hold at most ${MAX_TABLE_GRID_COLUMNS} columns. A table wider than ${WORD_MAX_TABLE_COLUMNS} columns can hold at most ${MAX_WIDE_TABLE_GRID_SLOTS} slots, counted as rows times the widest row.`,
     });
   const body = document.package.document;
   const paragraphs = documentStories(document).flatMap((story) =>

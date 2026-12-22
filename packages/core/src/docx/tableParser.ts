@@ -3,8 +3,8 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import {
   activeNestedTableRevisionHandoffs,
   gridColumnOf,
-  MAX_EXCESS_TABLE_GRID_SLOTS,
   MAX_TABLE_GRID_COLUMNS,
+  MAX_WIDE_TABLE_GRID_SLOTS,
   PARSE_WARNING_CODES,
   tableColumnWidthFields,
   tableGridIsOversized,
@@ -1130,7 +1130,7 @@ class TableGridTooWideError extends TableGridTooWideErrorBase<{
 }> {
   constructor() {
     super({
-      message: `A table needs more than ${MAX_TABLE_GRID_COLUMNS} grid columns or more than ${MAX_EXCESS_TABLE_GRID_SLOTS} extra slots in total beyond the first ${WORD_MAX_TABLE_COLUMNS} columns per row. Split it into narrower tables to open the document.`,
+      message: `A table needs more than ${MAX_TABLE_GRID_COLUMNS} grid columns or, being wider than ${WORD_MAX_TABLE_COLUMNS} columns, more than ${MAX_WIDE_TABLE_GRID_SLOTS} slots (rows times the widest row). Split it into narrower tables to open the document.`,
     });
   }
 }

@@ -7,8 +7,13 @@ export const MAX_TABLE_GRID_COLUMNS = 4096;
 /** The widest table that can be authored, in columns. */
 export const WORD_MAX_TABLE_COLUMNS = 63;
 
-/** Bound span expansion across rows without charging ordinary rows for a wider neighbour or grid snapshot. */
-export const MAX_EXCESS_TABLE_GRID_SLOTS = 1_000_000;
+/**
+ * The most grid slots (rows times the widest row) a table wider than
+ * {@link WORD_MAX_TABLE_COLUMNS} can take. A table map holds one entry per
+ * slot, so one wide row sizes every row's share of it. A table within the
+ * authoring width has no such limit, however many rows it has.
+ */
+export const MAX_WIDE_TABLE_GRID_SLOTS = 4_000_000;
 
 /** A zero gridSpan occupies one column (MS-OI29500 §2.1.130). */
 export const gridSpanInColumns = (span: number | undefined): number =>
@@ -78,12 +83,14 @@ export const tableGridIsOversized = ({
       change.currentFormatting?.gridChange?.columns.length ?? 0,
     );
   if (width > MAX_TABLE_GRID_COLUMNS) return true;
-  let excess = 0;
+  let widest = 0;
   for (const row of rows) {
     const columns = rowWidth(row, "history");
     if (columns > MAX_TABLE_GRID_COLUMNS) return true;
-    excess += Math.max(0, columns - WORD_MAX_TABLE_COLUMNS);
-    if (excess > MAX_EXCESS_TABLE_GRID_SLOTS) return true;
+    widest = Math.max(widest, columns);
   }
-  return false;
+  return (
+    widest > WORD_MAX_TABLE_COLUMNS &&
+    widest * rows.length > MAX_WIDE_TABLE_GRID_SLOTS
+  );
 };
