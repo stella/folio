@@ -301,9 +301,10 @@ export function serializeDocumentPart(
       partPath: "word/document.xml",
       rootName: "w:document",
       baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
-      sourceBindings: bodyBindings?.size
-        ? new Map([...(bindings ?? []), ...bodyBindings])
-        : bindings,
+      sourceBindings:
+        bodyBindings !== undefined && bodyBindings.size > 0
+          ? new Map([...(bindings ?? []), ...bodyBindings])
+          : bindings,
       model: current === doc.package.document ? attributes : current,
       body,
     });
