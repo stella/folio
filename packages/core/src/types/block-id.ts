@@ -27,6 +27,8 @@
  * every stored citation after the first blank line in a document.
  */
 
+import { idKey } from "@stll/docx-core/ops";
+
 import { paraIdInRange } from "../docx/paraIdRangeNormalization";
 import { isValidHexId } from "../utils/hexId";
 
@@ -162,7 +164,9 @@ export const getFolioParaIdFromBlockId = (id: string): string | null =>
  */
 export const currentFolioBlockId = (id: string): string => {
   const paraId = getFolioParaIdFromBlockId(id);
-  return paraId !== null && isValidHexId(paraId) ? paraIdInRange(paraId) : id;
+  return paraId !== null && isValidHexId(paraId)
+    ? paraIdInRange(idKey(paraId))
+    : id;
 };
 
 /**

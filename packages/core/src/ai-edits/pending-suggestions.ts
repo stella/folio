@@ -22,6 +22,7 @@ import { getSuggestionRanges } from "../prosemirror/suggestionQueries";
 import { getFolioParaIdFromBlockId } from "../types/block-id";
 import type { Document } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
+import { canonicalHexId } from "../utils/hexId";
 import { persistedBlock } from "./block-identity";
 import {
   buildCleanBlockText,
@@ -909,7 +910,7 @@ const parseRecord = (value: unknown): FolioPendingSuggestionRecord | null => {
     return null;
   }
   if (
-    operationBlockId(operation) !== anchor["blockId"] ||
+    operationBlockId(operation) !== canonicalHexId(anchor["blockId"]) ||
     (operation.suggestionId ?? operation.id) !== value["suggestionId"] ||
     getFolioParaIdFromBlockId(anchor["blockId"]) !== anchor["paraId"]
   ) {
@@ -1372,6 +1373,9 @@ export class FolioPendingSuggestionRegistry {
       const record = parseRecord(value);
       if (!record)
         return { status: "stale", suggestionId, reason: "invalidRecord" };
+      // The persisted fingerprint covers the spelling of every block id.
+      if (record.anchor.blockId !== operationBlockId(record.operation))
+        return { status: "stale", suggestionId, reason: "documentChanged" };
       const key = recordKey(record);
       const existing = this.records.get(key);
       if (existing && activeSuggestionIds().has(record.suggestionId)) {

@@ -15,6 +15,7 @@ import {
   getFolioParaIdFromBlockId,
   getSequentialFolioBlockIdIndex,
 } from "../types/block-id";
+import { canonicalHexId } from "../utils/hexId";
 import { buildCleanBlockText, resolveCleanTextRange } from "./clean-text";
 import {
   collectNoteReferenceLabels,
@@ -37,10 +38,11 @@ type ResolveFolioAIBlockRangeOptions = {
 };
 
 export const resolveFolioAIBlockRange = ({
-  blockId,
+  blockId: recordedId,
   doc,
   snapshot,
 }: ResolveFolioAIBlockRangeOptions): DocPositionRange | null => {
+  const blockId = canonicalHexId(recordedId);
   const paraId = getFolioParaIdFromBlockId(blockId);
   if (paraId !== null) {
     const liveRange = findParagraphByParaId(doc, paraId);

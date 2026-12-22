@@ -213,6 +213,16 @@ export const blockId: Validator = (value) =>
 const identityChecks = new WeakSet<Validator>([blockId]);
 const identityOwners = new WeakMap<object, string[]>();
 
+const wrappedCheck = <T extends Validator>(inner: Validator, wrapper: T): T => {
+  if (identityChecks.has(inner)) identityChecks.add(wrapper);
+  return wrapper;
+};
+
+const normalizeIdentity = (field: unknown): unknown => {
+  if (typeof field === "string") return idKey(field);
+  return Array.isArray(field) ? field.map(normalizeIdentity) : field;
+};
+
 /** Apply the checked identity fields to the decoder's private batch copy. */
 export const normalizeBatchIds = (value: unknown): void => {
   if (Array.isArray(value)) {
@@ -221,9 +231,7 @@ export const normalizeBatchIds = (value: unknown): void => {
   }
   if (!isRecord(value)) return;
   for (const key of identityOwners.get(value) ?? []) {
-    const field = value[key];
-    if (typeof field === "string") value[key] = idKey(field);
-    else if (Array.isArray(field)) value[key] = field.map(idKey);
+    if (value[key] !== undefined) value[key] = normalizeIdentity(value[key]);
   }
   for (const child of Object.values(value)) normalizeBatchIds(child);
 };
@@ -235,14 +243,10 @@ export const present: Validator = (value) => value !== undefined;
 export function optional<Value>(check: Check<Value>): Check<Value | undefined>;
 export function optional(check: Validator): Validator;
 export function optional(check: Validator): Validator {
-  const result: Validator = (value) => value === undefined || check(value);
-  if (identityChecks.has(check)) identityChecks.add(result);
-  return result;
+  return wrappedCheck(check, (value) => value === undefined || check(value));
 }
-export const nullable =
-  (check: Validator): Validator =>
-  (value) =>
-    value === null || check(value);
+export const nullable = (check: Validator): Validator =>
+  wrappedCheck(check, (value) => value === null || check(value));
 export const literal =
   <const Values extends readonly unknown[]>(
     ...values: Values
@@ -252,16 +256,20 @@ export const literal =
 export function array<Value>(check: Check<Value>): Check<Value[]>;
 export function array(check: Validator): Validator;
 export function array(check: Validator): Validator {
-  const result: Validator = (value) =>
-    Array.isArray(value) && value.every(check);
-  if (identityChecks.has(check)) identityChecks.add(result);
-  return result;
+  return wrappedCheck(
+    check,
+    (value) => Array.isArray(value) && value.every(check),
+  );
 }
 /** {@link array} for a model field typed as a readonly array. */
-export const readonlyArray =
-  <Value>(check: Check<Value>): Check<readonly Value[]> =>
-  (value): value is readonly Value[] =>
-    Array.isArray(value) && value.every(check);
+export const readonlyArray = <Value>(
+  check: Check<Value>,
+): Check<readonly Value[]> =>
+  wrappedCheck(
+    check,
+    (value): value is readonly Value[] =>
+      Array.isArray(value) && value.every(check),
+  );
 /** A value any one of `checks` admits. */
 export const oneOf =
   <const Checks extends readonly AnyCheck[]>(

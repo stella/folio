@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "prosemirror-model";
 
+import { findParagraphByParaId } from "../prosemirror/utils/findParagraphByParaId";
 import {
   clampRangeToDocSize,
   resolveFolioAIBlockRange,
@@ -83,6 +84,19 @@ describe("clampRangeToDocSize", () => {
 });
 
 describe("resolveFolioAIBlockRange", () => {
+  test("a recorded lowercase id resolves in the live document", () => {
+    const doc = makeDoc([{ paraId: "12ABCDEF", text: "Live" }]);
+    expect(findParagraphByParaId(doc, "12abcdef")?.node).toBe(doc.firstChild);
+  });
+  test("a recorded lowercase id resolves against a canonical snapshot key", () => {
+    const snapshot = createFolioAIEditSnapshot(
+      makeDoc([{ paraId: "12ABCDEF", text: "Live" }]),
+    );
+    const doc = makeDoc([{ paraId: null, text: "Live" }]);
+    expect(
+      resolveFolioAIBlockRange({ doc, snapshot, blockId: "12abcdef" }),
+    ).toEqual({ from: 0, to: 6 });
+  });
   test("resolves paraId block ids against the live document before snapshot positions", () => {
     const snapshot = createFolioAIEditSnapshot(
       makeDoc([

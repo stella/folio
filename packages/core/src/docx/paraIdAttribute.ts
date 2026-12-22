@@ -225,9 +225,13 @@ export type ResolveParagraphIdentitiesOptions = {
  * source does not write at all is `minted`.
  */
 export const resolveParagraphIdentities = ({
-  sourceParaIds,
-  serializedParaIds,
+  sourceParaIds: source,
+  serializedParaIds: serialized,
 }: ResolveParagraphIdentitiesOptions): ParagraphIdentityPlan => {
+  const key = (id: string | undefined) =>
+    id === undefined ? undefined : canonicalHexId(id);
+  const sourceParaIds = source.map(key);
+  const serializedParaIds = serialized.map(key);
   const sourceIdentities = sourceParaIds.map(
     (paraId, ordinal): ParagraphIdentity =>
       paraId === undefined

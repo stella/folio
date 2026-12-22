@@ -75,6 +75,40 @@ const stage = async (text: string, replacement: string) => {
 };
 
 describe("host-persisted pending suggestions", () => {
+  test("a stored lowercase anchor reports documentChanged without applying", async () => {
+    const document = createEmptyDocument();
+    document.package.document.content = [
+      { ...paragraph(FIRST_TEXT), paraId: "12ABCDEF" },
+    ];
+    const bytes = await createDocx(document);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
+    reviewer.applyOperations(
+      [
+        {
+          id: "proposal-1",
+          type: "replaceInBlock",
+          blockId: "12ABCDEF",
+          find: "First",
+          replace: "New",
+        },
+      ],
+      { undefinedReferences: "refuse", mode: "suggested" },
+    );
+    const serialized = JSON.stringify(reviewer.exportPendingSuggestions());
+    expect(serialized).toContain('"paraId":"12ABCDEF"');
+    const records = JSON.parse(serialized.replaceAll("12ABCDEF", "12abcdef"));
+    const reopened = await FolioDocxReviewer.fromBuffer(bytes);
+    const before = projection(reopened);
+    expect(reopened.loadPendingSuggestions(records)).toEqual([
+      {
+        status: "stale",
+        suggestionId: "proposal-1",
+        reason: "documentChanged",
+      },
+    ]);
+    expect(projection(reopened)).toEqual(before);
+    expect(reopened.exportPendingSuggestions()).toEqual([]);
+  });
   test(
     "export, JSON save, reopen, and load restore the live projection",
     async () => {

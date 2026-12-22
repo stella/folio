@@ -574,6 +574,34 @@ describe("selective patch routes each changed paragraph locally", () => {
     ).toBe(original.replace("Box", "Box!"));
   });
 
+  test("a lowercase authored id witnesses a reordered unnamed paragraph", () => {
+    const original = routingDoc(
+      para("12abcdef", "Named") + para(undefined, "Unnamed"),
+    );
+    const serialized = routingDoc(
+      para("0000000C", "Edited") + para("12ABCDEF", "Named"),
+    );
+    expect(refusalOf(original, serialized, "0000000C")).toBe(
+      "unaligned-paragraph-ordinals: 0000000C",
+    );
+  });
+
+  test("two spellings of an authored id invalidate an unnamed neighbour's ordinal", () => {
+    const original = routingDoc(
+      para("12ABCDEF", "First") +
+        para("12abcdef", "Second") +
+        para(undefined, "Unnamed"),
+    );
+    const serialized = routingDoc(
+      para("12ABCDEF", "First") +
+        para("0000000B", "Second") +
+        para("0000000C", "Edited"),
+    );
+    expect(refusalOf(original, serialized, "0000000C")).toBe(
+      "unaligned-paragraph-ordinals: 0000000C",
+    );
+  });
+
   test("refuses an id-less paragraph whose story's ordinals no longer line up", () => {
     const original = routingDoc(
       para(undefined, "One") + para(undefined, "Two"),
