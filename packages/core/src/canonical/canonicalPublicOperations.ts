@@ -286,6 +286,7 @@ import {
   insertedCommentRange,
   plainInsertedParagraphIds,
 } from "./canonicalInsertedCommentRange";
+import { paragraphsPutIn } from "./canonicalInsertedParagraphs";
 import {
   planReplayParagraphIds,
   startParagraphAdmissionCursor,
@@ -8508,6 +8509,9 @@ export class CanonicalPublicOperations {
     type OperationAttempt = ReturnType<typeof prepareOperation>;
     /** The operations that resolved but were declined as they ran. */
     const declinedAsRun = new Set<string>();
+    const bodyOf = (read: Document) =>
+      findStoryBody(read, story) ??
+      panic("A committed public operation lost its story.");
     const commitOperation = (
       resolvedOperation: AdmittedOperation,
       prepared: OperationAttempt,
@@ -8534,6 +8538,10 @@ export class CanonicalPublicOperations {
         document,
       );
       recordInsertedParagraphs(committedSurvivors, operation, prepared.batches);
+      const blockIds = paragraphsPutIn({
+        before: bodyOf(document),
+        after: bodyOf(prepared.document),
+      });
       const { commentId, suggestionId, revisionIds, retiredCommentIds } =
         prepared;
       normalizations.push(...adjustments);
@@ -8562,6 +8570,7 @@ export class CanonicalPublicOperations {
         ...(revisionId === undefined ? {} : { revisionId, revisionIds }),
         ...(suggestionId === undefined ? {} : { suggestionId }),
         ...(retiredCommentIds.length === 0 ? {} : { retiredCommentIds }),
+        ...(blockIds.length === 0 ? {} : { blockIds }),
       });
     };
     const inputOrder = new Map(
@@ -9297,6 +9306,9 @@ export class CanonicalPublicOperations {
               ...(entry.retiredCommentIds === undefined
                 ? {}
                 : { retiredCommentIds: entry.retiredCommentIds }),
+              ...(entry.blockIds === undefined
+                ? {}
+                : { blockIds: entry.blockIds }),
             }
           : entry,
       ];

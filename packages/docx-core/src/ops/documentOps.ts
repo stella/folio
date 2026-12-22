@@ -403,6 +403,7 @@ export {
   packageHoldsRevisionId,
   packageParagraphIds,
   paragraphIdsIn,
+  storyBodyParagraphIds,
 } from "./ids";
 
 export { sharedSpaceIds, sharedSpaceTaken } from "./editorIntentCensus";

@@ -944,6 +944,7 @@ export type FolioAIEditAppliedOperation = {
     revisionIds?: readonly number[];
     suggestionId?: string;
     paragraphIdentity?: FolioAIEditParagraphIdentity;
+    blockIds?: readonly string[];
 };
 
 // @public

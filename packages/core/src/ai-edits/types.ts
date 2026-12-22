@@ -870,6 +870,13 @@ export type FolioAIEditAppliedOperation = {
   suggestionId?: string;
   /** The paragraph identity a direct operation leaves after the batch settles. */
   paragraphIdentity?: FolioAIEditParagraphIdentity;
+  /**
+   * Paragraph ids newly listed in the snapshot, in document order, including
+   * paragraphs nested in tables, content controls and text boxes. A split
+   * names its second half. A preview names the ids it would introduce.
+   * Absent when there are none. A later operation may remove a named paragraph.
+   */
+  blockIds?: readonly string[];
 };
 
 /** A direct operation's surviving paragraph, with a retired id only when one is gone. */

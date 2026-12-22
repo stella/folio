@@ -28,6 +28,9 @@ import {
   type FolioDocumentOperationResult,
 } from "@stll/folio-core/server";
 
+// Paragraph ids are hexadecimal. Keep this comparison independent of the engine.
+const idKey = (id: string) => id.toUpperCase();
+
 /** What a replay sends to: a reviewer, or any session that reads and applies like one. */
 export type ReplayTarget = {
   getContent(): readonly FolioAIBlock[];
@@ -137,7 +140,7 @@ class ReplayModel {
 
   private byId(id: string): Paragraph {
     return (
-      this.paragraphs.find((paragraph) => paragraph.id === id) ??
+      this.paragraphs.find((paragraph) => idKey(paragraph.id) === idKey(id)) ??
       panic("The replay lost a paragraph a receipt names", { id })
     );
   }
@@ -234,19 +237,39 @@ class ReplayModel {
     sent,
     mode,
     identity,
+    blockIds,
     after,
   }: {
     operation: ModeledOperation;
     sent: ModeledOperation;
     mode: FolioDocumentOperationMode;
     identity: ParagraphIdentity | undefined;
+    blockIds: readonly string[] | undefined;
     after: readonly FolioAIBlock[];
   }): void {
-    const known = new Set(this.paragraphs.map(({ id }) => id));
+    const known = new Set(this.paragraphs.map(({ id }) => idKey(id)));
     const textOf = (id: string): string =>
-      after.find((block) => block.id === id)?.text ??
+      after.find((block) => idKey(block.id) === idKey(id))?.text ??
       panic("The document lost a paragraph the replay expects", { id });
-    const put = after.filter(({ id }) => !known.has(id)).map(({ id }) => id);
+    const put = after
+      .filter(({ id }) => !known.has(idKey(id)))
+      .map(({ id }) => id);
+    // The receipt names every paragraph the call put in, and no other.
+    const expected = put.map(idKey);
+    if (
+      blockIds === undefined
+        ? put.length !== 0
+        : blockIds.length === 0 ||
+          blockIds.length !== put.length ||
+          blockIds.some((id, index) => idKey(id) !== expected[index])
+    )
+      return panic(
+        "A receipt's blockIds differ from the paragraphs its call put in",
+        {
+          put,
+          blockIds,
+        },
+      );
     switch (sent.type) {
       case "mergeBlockWithNext": {
         const first = this.byId(sent.blockId);
@@ -280,7 +303,7 @@ class ReplayModel {
       }
       case "deleteBlock": {
         const deleted = this.byId(sent.blockId);
-        const remains = after.some(({ id }) => id === deleted.id);
+        const remains = after.some(({ id }) => idKey(id) === idKey(deleted.id));
         const keep = () => {
           if (!remains) this.remove(deleted);
           else if (mode === "direct") deleted.characters = [];
@@ -296,7 +319,7 @@ class ReplayModel {
             break;
           }
           case "joined": {
-            if (identity.retiredBlockId === deleted.id) {
+            if (idKey(identity.retiredBlockId) === idKey(deleted.id)) {
               this.remove(deleted);
               break;
             }
@@ -393,15 +416,16 @@ class ReplayModel {
    * model does not cover, never one to paper over.
    */
   private agreeWith(after: readonly FolioAIBlock[]): void {
-    const order = after.map(({ id }) => id);
-    const ids = this.paragraphs.map(({ id }) => id);
+    const order = after.map(({ id }) => idKey(id));
+    const ids = this.paragraphs.map(({ id }) => idKey(id));
     if (order.length !== ids.length || ids.some((id) => !order.includes(id)))
       panic("The replay's paragraphs differ from the document's", {
         order,
         ids,
       });
     this.paragraphs.sort(
-      (left, right) => order.indexOf(left.id) - order.indexOf(right.id),
+      (left, right) =>
+        order.indexOf(idKey(left.id)) - order.indexOf(idKey(right.id)),
     );
     for (const block of after) {
       const paragraph = this.byId(block.id);
@@ -529,6 +553,7 @@ export const replayInListedOrder = <Reading>({
           sent,
           mode,
           identity: applied.paragraphIdentity,
+          blockIds: applied.blockIds,
           after: mainParagraphs(target),
         });
         outcomes.push(
