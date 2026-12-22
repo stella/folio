@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
 
 import {
+  capturedRootName,
   captureSourceProfileXml,
   captureVerbatimXml,
   UntranslatableStrictNamespaceError,
@@ -156,3 +157,14 @@ describe("generated source-profile capture", () => {
     ).toBe(xml);
   });
 });
+
+test.each(["vAligné", "gridSpané", "別名", "alias", "tagé"])(
+  "reads the complete captured name %s",
+  (name) => {
+    for (const prefix of ["", "w:", "別:"]) {
+      for (const end of ["/>", ">", ' attr="1"/>']) {
+        expect(capturedRootName(`<${prefix}${name}${end}`)).toBe(name);
+      }
+    }
+  },
+);

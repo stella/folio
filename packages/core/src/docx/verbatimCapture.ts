@@ -474,8 +474,10 @@ const materializeInheritedNamespaceBindings = (
  * start tag is the first thing in the string and reading its name off the
  * front is exact rather than a guess about arbitrary markup.
  */
-export const capturedRootName = (xml: string): string | undefined =>
-  /^<(?:[\w.-]+:)?(?<local>[\w.-]+)/u.exec(xml)?.groups?.["local"];
+export const capturedRootName = (xml: string): string | undefined => {
+  const name = /^<([^\s/>]+)/u.exec(xml)?.at(1);
+  return name === undefined ? undefined : getLocalName(name);
+};
 
 export const captureVerbatimXml = (element: XmlElement): string => {
   const replayableElement = materializeInheritedNamespaceBindings(element);

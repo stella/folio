@@ -15,7 +15,10 @@ import { escapeXmlAttribute, serializeOnOffElement } from "@stll/docx-core";
  * - Cell properties: w:tcPr
  */
 import { gridSpanInColumns } from "@stll/docx-core/model";
-import { serializeSequenceChildren } from "@stll/docx-core/schema";
+import {
+  assertSafePreservedMarkup,
+  serializeSequenceChildren,
+} from "@stll/docx-core/schema";
 
 import type {
   BorderSpec,
@@ -850,6 +853,7 @@ export function serializeTableCellFormatting(
   propertyChanges?: TableCellPropertyChange[],
   structuralChange?: TableCellStructuralChange,
 ): string {
+  assertSafePreservedMarkup(formatting?.preserved);
   const cellStructuralChange = cellStructuralChangeXml(structuralChange);
 
   // See `serializeTableFormatting`: the source element is written back while
