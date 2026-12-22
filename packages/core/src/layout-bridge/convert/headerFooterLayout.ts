@@ -1,4 +1,3 @@
-import type { Node as PMNode } from "prosemirror-model";
 /**
  * Header / Footer Layout Utilities
  *
@@ -18,6 +17,8 @@ import type { Node as PMNode } from "prosemirror-model";
  * The render side uses the ORIGINAL block list (full data: floating images,
  * inherited spacing). Measurement uses the normalized copy.
  */
+
+import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
 import {

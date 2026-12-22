@@ -229,11 +229,11 @@ export class StyleResolver {
     if (overlay) {
       const { alignmentPrecedence, ...properties } = overlay;
       formatting = mergeParagraphFormatting(formatting, properties);
-      // MS-DOCX §2.3.1. Only the default paragraph style's left alignment
+      // MS-DOCX §2.3.1. The default paragraph style’s left or start alignment
       // yields to the table. Direct formatting is applied after this merge.
       if (
         alignmentPrecedence === "tableOverDefaultLeft" &&
-        style?.alignment === "left" &&
+        (style?.alignment === "left" || style?.alignment === "start") &&
         style === this.defaultParagraphStyle?.pPr
       ) {
         return {

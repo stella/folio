@@ -16,7 +16,8 @@ const properties = {
   pageBreakBefore: ["pageBreakBefore"],
   framePr: ["frame"],
   widowControl: ["widowControl"],
-  numPr: ["numPr"],
+  // Numbering and outline readers operate on the model without table context.
+  numPr: { context: "numPr" },
   suppressLineNumbers: ["suppressLineNumbers"],
   pBdr: ["borders"],
   shd: ["shading"],
@@ -47,17 +48,18 @@ const properties = {
   textDirection: "capture",
   textAlignment: "capture",
   textboxTightWrap: "capture",
-  outlineLvl: ["outlineLevel"],
+  outlineLvl: { context: "outlineLevel" },
   divId: "capture",
   cnfStyle: "capture",
   pPrChange: "revision",
 } as const satisfies Record<
   StyleChild,
-  readonly Field[] | "capture" | "reference" | "revision"
+  readonly Field[] | { context: Field } | "capture" | "reference" | "revision"
 >;
 
 type Disposition = (typeof properties)[StyleChild];
-type Projected = Exclude<Disposition, string>[number];
+type Projected = Extract<Disposition, readonly Field[]>[number];
+type ContextField = Extract<Disposition, { context: Field }>["context"];
 type Metadata =
   | "styleId"
   | "preserved"
@@ -70,13 +72,13 @@ type Metadata =
   | "numberingInsertionXml"
   | "runProperties"
   | "runInWithNext";
-// A new model field must either have a source child above or be metadata.
+// A new model field must have a disposition above or be metadata.
 type ProjectedFields<Key extends Projected> = Pick<ParagraphFormatting, Key>;
-type Overlay = ProjectedFields<Exclude<Field, Metadata>>;
+type Overlay = ProjectedFields<Exclude<Field, Metadata | ContextField>>;
 export type TableParagraphOverlay = DeepReadonly<Overlay>;
 
 const fields = Object.values(properties).flatMap<Projected>((value) =>
-  typeof value === "string" ? [] : value,
+  typeof value === "string" || "context" in value ? [] : value,
 );
 
 export function extractTableParagraphOverlay(

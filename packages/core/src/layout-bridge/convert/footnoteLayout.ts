@@ -1,4 +1,3 @@
-import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 /**
  * Footnote Layout Utilities
  *
@@ -6,6 +5,8 @@ import { NO_READER_CAPTURES } from "@stll/docx-core/model";
  * converting footnote content to measurable FlowBlocks, and measuring the
  * separator stories a footnote area opens with.
  */
+
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";

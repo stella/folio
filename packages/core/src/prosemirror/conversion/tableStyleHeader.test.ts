@@ -549,6 +549,22 @@ test.each([undefined, false, true])(
         ),
       ).toBe(true);
       check(driver.state.doc, false);
+      expect(
+        driver.execute(driver.commandManager.requireCommand("addRowBelow")()),
+      ).toBe(true);
+      const inserted = (doc: PMNode) =>
+        doc.child(0).child(1).child(0).child(0).attrs[
+          "_styleResolvedFormatting"
+        ];
+      const live = inserted(driver.state.doc);
+      expect(live).toMatchObject({ indentLeft: 220 });
+      const saved = await saveCanonicalHarnessDocument(driver.snapshot());
+      expect(
+        inserted(
+          toProseDoc(await parseDocx(saved.bytes, { preloadFonts: false })),
+        ),
+      ).toEqual(live);
+      expect(driver.history.undo()).toBe(true);
       const second = driver.state.doc.child(0).child(0).nodeSize + 4;
       driver.dispatch(
         driver.state.tr.setSelection(
@@ -594,3 +610,39 @@ test.each([undefined, false, true])(
     }
   },
 );
+
+test.each([false, true])(
+  "default start yields to table alignment with bidi=%s",
+  (rtl) => {
+    const source = buildDocumentFromXml(
+      `<w:styles ${W_NS}>
+    <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:pPr><w:jc w:val="start"/></w:pPr></w:style>
+    <w:style w:type="table" w:styleId="Banner"><w:pPr><w:jc w:val="center"/></w:pPr></w:style>
+   </w:styles>`,
+      `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="Banner"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+   <w:tr><w:tc><w:p><w:pPr><w:bidi w:val="${rtl ? 1 : 0}"/></w:pPr></w:p></w:tc></w:tr></w:tbl>`,
+    );
+    const paragraph = toProseDoc(source).child(0).child(0).child(0).child(0);
+    expect(paragraph.attrs["alignment"]).toBe("center");
+    expect(paragraph.attrs["direction"]).toEqual({
+      source: "manual",
+      value: rtl ? "rtl" : "ltr",
+    });
+  },
+);
+
+test("table styles do not assign paragraph numbering or outline levels", () => {
+  const source = buildDocumentFromXml(
+    `<w:styles ${W_NS}>
+    <w:style w:type="table" w:styleId="Banner"><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+     <w:tblStylePr w:type="firstRow"><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:tblStylePr></w:style>
+   </w:styles>`,
+    `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="Banner"/><w:tblLook w:firstRow="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+   <w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`,
+  );
+  const paragraph = toProseDoc(source).child(0).child(0).child(0).child(0);
+  expect(paragraph.attrs).toMatchObject({
+    numPrFromStyle: null,
+    outlineLevel: null,
+  });
+});

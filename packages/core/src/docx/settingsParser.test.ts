@@ -467,6 +467,7 @@ test.each([
         <f:compatSetting q:name="${name}" q:uri="${uri}" q:val="1"/>
         <q:compatSetting q:name="${name}" q:uri="urn:other" q:val="1"/>
         <q:compatSetting q:name="${name}" q:uri="${uri}" q:val="${raw}"/>
+        <q:compatSetting q:name="${name}" q:uri="${uri}" q:val="0"/>
       </q:compat></q:settings>`,
       );
       expect(settings[name]).toBe(value);
