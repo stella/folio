@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  GRID_COLUMN_KINDS,
+  type GridColumn,
+  gridColumnOf,
+  MAX_TABLE_GRID_COLUMNS,
+  tableGridIsOversized,
+} from "@stll/docx-core/model";
+
 import { parseBlockContent } from "./blockContentParser";
 import {
   serializeTableCellFormatting,
@@ -115,13 +123,82 @@ describe("table cell marker visibility", () => {
 });
 
 describe("table cell grid span cap", () => {
-  test("clamps a hostile gridSpan to the practical column cap", () => {
+  test("refuses a span wider than any grid rather than narrowing it", () => {
     const root = parseXmlDocument(
       `<w:tcPr ${NS}><w:gridSpan w:val="2000000000"/></w:tcPr>`,
     );
-    const formatting = parseTableCellProperties(root);
 
-    expect(formatting?.gridSpan).toBe(63);
+    expect(() => parseTableCellProperties(root)).toThrow(
+      `more than ${MAX_TABLE_GRID_COLUMNS} grid columns`,
+    );
+  });
+
+  const OVER = MAX_TABLE_GRID_COLUMNS + 1;
+  const cellXml = (tcPr = "") => `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p/></w:tc>`;
+  const snapshotColumns = {
+    [GRID_COLUMN_KINDS.STATED]: '<w:gridCol w:w="20"/>',
+    [GRID_COLUMN_KINDS.UNSTATED]: "<w:gridCol/>",
+  } as const satisfies Record<GridColumn["kind"], string>;
+
+  test.each(Object.entries(snapshotColumns))(
+    "counts %s snapshot columns at the grid limit",
+    (_kind, column) => {
+      const read = (count: number) =>
+        parseTableXml(
+          `<w:tbl ${NS}><w:tblGrid><w:gridCol/><w:tblGridChange w:id="1"><w:tblGrid>${column.repeat(count)}</w:tblGrid></w:tblGridChange></w:tblGrid><w:tr>${cellXml()}</w:tr></w:tbl>`,
+        );
+      expect(
+        read(MAX_TABLE_GRID_COLUMNS)?.formatting?.gridChange?.columns,
+      ).toHaveLength(MAX_TABLE_GRID_COLUMNS);
+      expect(() => read(OVER)).toThrow(
+        `more than ${MAX_TABLE_GRID_COLUMNS} grid columns`,
+      );
+    },
+  );
+
+  test.each([
+    [
+      "skipped columns after a row",
+      `<w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:gridAfter w:val="${OVER}"/></w:trPr>${cellXml()}</w:tr>`,
+    ],
+    [
+      "a row property snapshot's skipped columns",
+      `<w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:trPrChange w:id="1" w:author="A"><w:trPr><w:gridBefore w:val="${OVER}"/></w:trPr></w:trPrChange></w:trPr>${cellXml()}</w:tr>`,
+    ],
+    [
+      "a cell property snapshot's span",
+      `<w:tblGrid><w:gridCol/></w:tblGrid><w:tr>${cellXml(`<w:tcPrChange w:id="1" w:author="A"><w:tcPr><w:gridSpan w:val="${OVER}"/></w:tcPr></w:tcPrChange>`)}</w:tr>`,
+    ],
+    [
+      "spans that together outgrow the grid",
+      `<w:tblGrid><w:gridCol/></w:tblGrid><w:tr>${cellXml(`<w:gridSpan w:val="${MAX_TABLE_GRID_COLUMNS}"/>`)}${cellXml()}</w:tr>`,
+    ],
+    [
+      "combined previous row offsets",
+      `<w:tr><w:trPr><w:trPrChange w:id="1" w:author="A"><w:trPr><w:gridBefore w:val="3000"/><w:gridAfter w:val="2000"/></w:trPr></w:trPrChange></w:trPr>${cellXml()}</w:tr>`,
+    ],
+    [
+      "a previous span beside a live cell",
+      `<w:tr>${cellXml('<w:tcPrChange w:id="1" w:author="A"><w:tcPr><w:gridSpan w:val="4096"/></w:tcPr></w:tcPrChange>')}${cellXml()}</w:tr>`,
+    ],
+    [
+      "a grid change snapshot",
+      `<w:tblGrid><w:gridCol/><w:tblGridChange w:id="1"><w:tblGrid>${"<w:gridCol/>".repeat(OVER)}</w:tblGrid></w:tblGridChange></w:tblGrid><w:tr>${cellXml()}</w:tr>`,
+    ],
+  ])("refuses %s wider than any grid", (_case, children) => {
+    expect(() => parseTableXml(`<w:tbl ${NS}>${children}</w:tbl>`)).toThrow(
+      `more than ${MAX_TABLE_GRID_COLUMNS} grid columns`,
+    );
+  });
+
+  test("models a span up to the widest grid as stated", () => {
+    const root = parseXmlDocument(
+      `<w:tcPr ${NS}><w:gridSpan w:val="${MAX_TABLE_GRID_COLUMNS}"/></w:tcPr>`,
+    );
+
+    expect(parseTableCellProperties(root)?.gridSpan).toBe(
+      MAX_TABLE_GRID_COLUMNS,
+    );
   });
 });
 
@@ -544,4 +621,119 @@ describe("a cell's closing paragraph", () => {
       ["paragraph"],
     );
   });
+});
+
+test("a previous table grid counts toward the limit", () => {
+  expect(
+    tableGridIsOversized({
+      rows: [],
+      propertyChanges: [
+        {
+          type: "tablePropertyChange",
+          info: { id: 1, author: "A" },
+          previousFormatting: {
+            gridChange: {
+              id: 2,
+              columns: Array.from({ length: 4097 }, () =>
+                gridColumnOf(undefined),
+              ),
+            },
+          },
+        },
+      ],
+    }),
+  ).toBe(true);
+});
+
+test.each([
+  [63, 100_000, false],
+  [64, 62_500, false],
+  [64, 62_501, true],
+  [4096, 976, false],
+  [4096, 977, true],
+] as const)(
+  "a %i-column table with %i rows respects the wide grid budget",
+  (gridSpan, count, oversized) => {
+    expect(
+      tableGridIsOversized({
+        rows: Array.from({ length: count }, () => ({
+          type: "tableRow" as const,
+          cells: [
+            {
+              type: "tableCell" as const,
+              content: [],
+              formatting: { gridSpan },
+            },
+          ],
+        })),
+      }),
+    ).toBe(oversized);
+  },
+);
+
+test("one wide row counts for every row of a long table", () => {
+  const row = (gridSpan: number) => ({
+    type: "tableRow" as const,
+    cells: [
+      { type: "tableCell" as const, content: [], formatting: { gridSpan } },
+    ],
+  });
+  const narrow = Array.from({ length: 19_999 }, () => row(1));
+  expect(tableGridIsOversized({ rows: [...narrow, row(63)] })).toBe(false);
+  expect(tableGridIsOversized({ rows: [...narrow, row(200)] })).toBe(false);
+  expect(tableGridIsOversized({ rows: [...narrow, row(4096)] })).toBe(true);
+});
+
+test("one row of tracked replacements does not widen every row", () => {
+  const ordinary = { type: "tableCell" as const, content: [] };
+  const rows = Array.from({ length: 19999 }, () => ({
+    type: "tableRow" as const,
+    cells: Array.from({ length: 40 }, () => ordinary),
+  }));
+  const replacements = Array.from({ length: 50 }, (_, id) => ({
+    type: "tableCell" as const,
+    content: [],
+    structuralChange: {
+      type:
+        id < 25
+          ? ("tableCellDeletion" as const)
+          : ("tableCellInsertion" as const),
+      info: { id, author: "A" },
+    },
+  }));
+  expect(
+    tableGridIsOversized({
+      rows: [
+        ...rows,
+        {
+          type: "tableRow",
+          cells: [
+            ...Array.from({ length: 15 }, () => ordinary),
+            ...replacements,
+          ],
+        },
+      ],
+    }),
+  ).toBe(false);
+});
+
+test("declared and historical grid widths do not multiply narrow rows", () => {
+  const rows = Array.from({ length: 20000 }, () => ({
+    type: "tableRow" as const,
+    cells: [
+      { type: "tableCell" as const, content: [], formatting: { gridSpan: 5 } },
+    ],
+  }));
+  expect(tableGridIsOversized({ rows, unmeasuredColumnCount: 64 })).toBe(false);
+  expect(
+    tableGridIsOversized({
+      rows,
+      formatting: {
+        gridChange: {
+          id: 1,
+          columns: Array.from({ length: 64 }, () => gridColumnOf(undefined)),
+        },
+      },
+    }),
+  ).toBe(false);
 });

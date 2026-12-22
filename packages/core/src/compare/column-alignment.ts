@@ -6,7 +6,12 @@ import type {
   FolioContentTableLocation,
 } from "./content-types";
 
-const MAX_TABLE_GRID_COLUMNS = 63;
+/**
+ * Narrower than the model's `MAX_TABLE_GRID_COLUMNS`: a row's occupancy fits
+ * one 63-bit mask and the column embedding is quadratic in width, so a wider
+ * table is compared without column alignment.
+ */
+const MAX_ALIGNED_TABLE_COLUMNS = 63;
 const MAX_TABLE_GRID_AREA = 1_000_000;
 
 type GridCell<Block extends FolioContentBlockIdentity> = {
@@ -86,7 +91,7 @@ const extractTableGrid = <Block extends FolioContentBlockIdentity>(
       location.rowIndex < 0 ||
       location.columnSpan < 1 ||
       location.rowSpan < 1 ||
-      right > MAX_TABLE_GRID_COLUMNS
+      right > MAX_ALIGNED_TABLE_COLUMNS
     ) {
       return null;
     }

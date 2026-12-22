@@ -1143,6 +1143,9 @@ export const MAX_TABLE_GRID_COLUMNS = 4096;
 export const MAX_TABLE_PICTURE_ID = 2147483646;
 
 // @public
+export const MAX_WIDE_TABLE_GRID_SLOTS = 4000000;
+
+// @public
 export type MediaFile = WritableRecord & {
     path: string;
     filename?: string;
@@ -2331,6 +2334,9 @@ export type TableGridChange = WritableRecord & {
 };
 
 // @public
+export const tableGridIsOversized: (input: Pick<Table, "rows" | "columnWidths" | "unmeasuredColumnCount" | "formatting" | "propertyChanges">) => boolean;
+
+// @public
 export type TableLook = WritableRecord & {
     val?: string;
     firstColumn?: boolean;
@@ -2696,6 +2702,9 @@ export type VerticalAlign = "top" | "center" | "both" | "bottom";
 
 // @public
 export type Watermark = TextWatermark | PictureWatermark;
+
+// @public
+export const WORD_MAX_TABLE_COLUMNS = 63;
 
 // @public
 export type WrapDistances = WritableRecord & {

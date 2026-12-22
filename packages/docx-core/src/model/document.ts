@@ -30,7 +30,13 @@ export {
   TABLE_CELL_VERTICAL_MERGES,
   tableCellVerticalMerge,
 } from "./tableCellVerticalMerge";
-export { gridColumnsInRows, MAX_TABLE_GRID_COLUMNS } from "./tableGridLimits";
+export {
+  gridColumnsInRows,
+  MAX_TABLE_GRID_COLUMNS,
+  MAX_WIDE_TABLE_GRID_SLOTS,
+  WORD_MAX_TABLE_COLUMNS,
+  tableGridIsOversized,
+} from "./tableGridLimits";
 export { isTableGeometryChange } from "./tableGeometryChange";
 export {
   tableReviewGeometry,

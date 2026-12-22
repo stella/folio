@@ -7,8 +7,10 @@ import type {
   TableRow,
 } from "../model/document";
 import {
-  gridColumnsInRows,
   MAX_TABLE_GRID_COLUMNS,
+  MAX_WIDE_TABLE_GRID_SLOTS,
+  tableGridIsOversized,
+  WORD_MAX_TABLE_COLUMNS,
 } from "../model/tableGridLimits";
 import { blockListCheck } from "./blockListCheck";
 
@@ -82,11 +84,7 @@ const blocksHaveMultiplePropertyChanges = blockListCheck({
 
 const blocksHaveOversizedTableGrid = blockListCheck({
   paragraph: () => false,
-  table: ({ rows, columnWidths, unmeasuredColumnCount, formatting }) =>
-    gridColumnsInRows(rows) > MAX_TABLE_GRID_COLUMNS ||
-    (columnWidths?.length ?? 0) > MAX_TABLE_GRID_COLUMNS ||
-    (unmeasuredColumnCount ?? 0) > MAX_TABLE_GRID_COLUMNS ||
-    (formatting?.gridChange?.columns.length ?? 0) > MAX_TABLE_GRID_COLUMNS,
+  table: tableGridIsOversized,
 });
 
 /** Check every editable story and nested block container, reusing unchanged lists. */
@@ -131,7 +129,7 @@ const violation = (
   )
     return new DocumentOpsContractError({
       reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
-      message: `A table grid can hold at most ${MAX_TABLE_GRID_COLUMNS} columns.`,
+      message: `A table grid can hold at most ${MAX_TABLE_GRID_COLUMNS} columns. A table wider than ${WORD_MAX_TABLE_COLUMNS} columns can hold at most ${MAX_WIDE_TABLE_GRID_SLOTS} slots, counted as rows times the widest row.`,
     });
   const body = document.package.document;
   const paragraphs = documentStories(document).flatMap((story) =>

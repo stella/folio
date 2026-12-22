@@ -1,6 +1,7 @@
 import {
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
+  FOLIO_MAX_TABLE_COLUMN_COUNT,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
 } from "@stll/folio-core/document-operations";
 import type {
@@ -167,7 +168,7 @@ const OPERATION_PROPERTY_SCHEMAS = {
   columnCount: {
     type: "integer",
     minimum: 1,
-    maximum: 63,
+    maximum: FOLIO_MAX_TABLE_COLUMN_COUNT,
     description:
       "For column insertion, how many adjacent columns to insert (default 1); they are one change, accepted or rejected together.",
   },

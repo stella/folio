@@ -314,7 +314,12 @@ const TABLE_DELIMITER_CELL = "---";
 /** GFM cannot nest tables; an inner table joins its cells inside the outer cell. */
 const NESTED_TABLE_CELL_SEPARATOR = " / ";
 
-/** Word supports 63 table columns; cap well above that so a hostile `w:gridSpan` cannot balloon a row. */
+/**
+ * Text extraction's own column bound, narrower than the model's
+ * `MAX_TABLE_GRID_COLUMNS`: extraction pads every span and skipped column
+ * into a cell of its own for each of up to {@link MAX_TABLE_ROWS} rows, so the
+ * model's width would allow tens of millions of cells for one table.
+ */
 const MAX_TABLE_COLUMNS = 256;
 
 /** Bound the mutual recursion between a cell and the tables nested inside it. */

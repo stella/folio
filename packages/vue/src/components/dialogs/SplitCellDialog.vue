@@ -51,6 +51,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
+import { FOLIO_MAX_TABLE_COLUMN_COUNT } from "@stll/folio-core/document-operations";
+
 import { useFolioUI } from "../../ui/folio-ui";
 import { submitOnEnter } from "./dialogEnter";
 
@@ -63,7 +65,7 @@ export type SplitCellDialogData = {
 };
 
 const MIN_PARTS = 1;
-const MAX_PARTS = 63;
+const MAX_PARTS = FOLIO_MAX_TABLE_COLUMN_COUNT;
 
 const props = withDefaults(
   defineProps<{
