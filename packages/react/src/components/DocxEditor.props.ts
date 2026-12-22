@@ -372,6 +372,12 @@ export type DocxEditorProps = {
   comments?: Comment[];
   /** Fires whenever the comments array changes (controlled and uncontrolled). */
   onCommentsChange?: (comments: Comment[]) => void;
+  /** A local composer created a comment or reply. Does not fire for loaded,
+   * synchronized or programmatically applied comments. Persistence is separate. */
+  onCommentSubmitted?: (submission: {
+    commentId: number;
+    text: string;
+  }) => void;
   /** Initial visibility and changes of the actual comments column or drawer. */
   onCommentsPanelOpenChange?: (open: boolean) => void;
   /** Callback with the parsed document's editing compatibility report. */

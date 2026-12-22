@@ -135,6 +135,7 @@ import { isFolioBlockId } from '@stll/folio-core/types/block-id';
 import { isSequentialFolioBlockId } from '@stll/folio-core/types/block-id';
 import { isSuggestionStale } from '@stll/folio-core/ai-suggestions/conflict';
 import { JSX } from 'react';
+import type { KeyboardEventHandler } from 'react';
 import { KeyboardShortcutScope } from '@stll/folio-core/managers/editorShortcuts';
 import type { Layout } from '@stll/folio-core/layout-engine/types';
 import { ListState } from '@stll/folio-core/prosemirror';
@@ -155,6 +156,7 @@ import type { ReactElement } from 'react';
 import type { ReactNode } from 'react';
 import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import type { RefAttributes } from 'react';
+import type { RefCallback } from 'react';
 import type { RefObject } from 'react';
 import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
 import { ReplaceEligibility } from '@stll/folio-core/utils/findReplace';
@@ -404,6 +406,10 @@ export type DocxEditorProps = {
     onReadonlyEditAttempt?: (reason: EditorReadOnlyReason) => void;
     comments?: Comment_2[];
     onCommentsChange?: (comments: Comment_2[]) => void;
+    onCommentSubmitted?: (submission: {
+        commentId: number;
+        text: string;
+    }) => void;
     onCommentsPanelOpenChange?: (open: boolean) => void;
     onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
     onEditorViewReady?: (view: EditorView | null) => void;
@@ -641,6 +647,17 @@ export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMou
     title?: never;
 });
 
+// @public
+export type FolioCommentComposerInputProps = {
+    kind: "comment" | "reply";
+    value: string;
+    onChange: (value: string) => void;
+    inputRef: RefCallback<HTMLInputElement | HTMLTextAreaElement>;
+    onKeyDown: KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+    placeholder: string;
+    "aria-label": string;
+};
+
 export { FolioDerivedFields }
 
 export { FolioFieldInsertion }
@@ -663,6 +680,7 @@ export type FolioUIComponents = {
     ColorPicker: ComponentType<FolioColorPickerProps>;
     DatePickerPopover: ComponentType<FolioDatePickerPopoverProps>;
     OutlineRail: ComponentType<FolioOutlineRailProps>;
+    CommentComposerInput?: ComponentType<FolioCommentComposerInputProps>;
 };
 
 // @public (undocumented)

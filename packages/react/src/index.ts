@@ -29,6 +29,7 @@ export type { FontDefinition } from "./paged-editor/hostFonts";
 export type {
   ColorPreset,
   FolioButtonProps,
+  FolioCommentComposerInputProps,
   FolioUIComponents,
   OutlineItem,
 } from "./ui/folio-ui";

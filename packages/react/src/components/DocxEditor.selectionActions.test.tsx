@@ -289,12 +289,46 @@ function panelProbe() {
   return { panels, onPanel: (open: boolean) => panels.push(open) };
 }
 
+const testComposer = {
+  CommentComposerInput: ({
+    inputRef,
+    onChange,
+    onKeyDown,
+    placeholder,
+    value,
+  }) => (
+    <textarea
+      ref={inputRef}
+      value={value}
+      placeholder={placeholder}
+      onInput={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={onKeyDown}
+    />
+  ),
+} satisfies NonNullable<DocxEditorProps["components"]>;
+
+const submissionProbe = () => {
+  const submissions: { commentId: number; text: string }[] = [];
+  const onSubmission: NonNullable<DocxEditorProps["onCommentSubmitted"]> = (
+    submission,
+  ) => {
+    submissions.push(submission);
+    throw observerError;
+  };
+  const observerError = new TypeError("Observer unavailable");
+  const errors: Error[] = [];
+  const onError = (error: Error) => errors.push(error);
+  return { submissions, onSubmission, observerError, errors, onError };
+};
+
 test("comments panel follows host state and captured actions use the opening range and stable IDs", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   const editor = createRef<DocxEditorRef>();
   const { panels, onPanel } = panelProbe();
+  const { submissions, onSubmission, observerError, errors, onError } =
+    submissionProbe();
   try {
     await act(async () => {
       root.render(
@@ -308,7 +342,10 @@ test("comments panel follows host state and captured actions use the opening ran
             accessibleName="Document editor"
             document={createEmptyDocument({ initialText: "Hello" })}
             showToolbar={false}
+            components={testComposer}
             onCommentsPanelOpenChange={onPanel}
+            onError={onError}
+            onCommentSubmitted={onSubmission}
           />
         </IntlProvider>,
       );
@@ -386,7 +423,7 @@ test("comments panel follows host state and captured actions use the opening ran
     const draft = document.querySelector<HTMLTextAreaElement>(
       '[data-folio-comments-surface] textarea[placeholder="Add a comment..."]',
     );
-    if (!draft) throw new TypeError("Expected the native comment composer.");
+    if (!draft) throw new TypeError("Expected the hosted comment composer.");
     expect(api.getCanonicalComments()?.length).toBe(2);
     await act(async () => {
       draft.dispatchEvent(
@@ -396,6 +433,34 @@ test("comments panel follows host state and captured actions use the opening ran
     expect(draft.isConnected).toBe(false);
     expect(api.getCanonicalComments()?.length).toBe(2);
     expect(panels).toEqual([false, true, false, true]);
+    expect(submissions).toEqual([]);
+    await act(async () => {
+      api.setSelection(1, 4);
+      expect(held.openCommentComposer()).toBe(true);
+    });
+    const field = document.querySelector<HTMLTextAreaElement>(
+      '[data-folio-comments-surface] textarea[placeholder="Add a comment..."]',
+    );
+    if (!field) throw new TypeError("Missing new comment input.");
+    await act(async () => {
+      field.value = "A local comment";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(errors).toContain(observerError);
+    expect(field.isConnected).toBe(false);
+    expect(submissions).toEqual([
+      { commentId: expect.any(Number), text: "A local comment" },
+    ]);
+    expect(
+      api
+        .getCanonicalComments()
+        ?.some(({ id }) => id === submissions.at(0)?.commentId),
+    ).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -10,6 +10,7 @@
  */
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -30,6 +31,8 @@ import { getFindParagraphText } from "@stll/folio-core/utils/findReplace";
 import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
+import type { FolioCommentComposerInputProps } from "../ui/folio-ui";
+import { FolioUIOverridesContext } from "../ui/folio-ui-context";
 import { containedHandler } from "../utils/contained-handler";
 import { CheckIcon, MoreVerticalIcon } from "./editorIcons";
 import { useDrawerFocus } from "./panelDrawer";
@@ -110,7 +113,7 @@ export type CommentsSidebarProps = {
   comments: Comment[];
   activeCommentId: number | null;
   onCommentClick: (commentId: number | null) => void;
-  onCommentReply?: (commentId: number, text: string) => void;
+  onCommentReply?: (commentId: number, text: string) => boolean | undefined;
   onCommentResolve?: (commentId: number) => void;
   onCommentDelete?: (commentId: number) => void;
   onAddComment?: (text: string) => boolean | undefined;
@@ -213,6 +216,35 @@ const CANCEL_BUTTON_STYLE: React.CSSProperties = {
   fontFamily: "inherit",
 };
 
+type CommentComposerSlotProps = FolioCommentComposerInputProps & {
+  component: React.ComponentType<FolioCommentComposerInputProps>;
+};
+
+/**
+ * Renders the host's composer input. Keys stay inside it, whether or not the
+ * host forwards them, so Escape in a host picker cannot close the drawer. A
+ * key the host has consumed neither submits nor cancels.
+ */
+const CommentComposerSlot = ({
+  component: Component,
+  onKeyDown,
+  ...props
+}: CommentComposerSlotProps) => {
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (!event.defaultPrevented) {
+        onKeyDown(event);
+      }
+    },
+    [onKeyDown],
+  );
+  return (
+    <div role="presentation" onKeyDown={(event) => event.stopPropagation()}>
+      <Component {...props} onKeyDown={handleKeyDown} />
+    </div>
+  );
+};
+
 export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   comments,
   onCommentClick,
@@ -271,6 +303,23 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     onClose: isDrawer && onDismiss ? onDismiss : null,
     initial: "container",
   });
+
+  const CommentComposerInput = useContext(
+    FolioUIOverridesContext,
+  )?.CommentComposerInput;
+  const commentField = useComposerField();
+  const replyField = useComposerField();
+  // useDrawerFocus moves focus to the drawer as it opens, after the field has
+  // mounted. This effect follows it and returns focus to the field.
+  const drawerActive = isDrawer && onDismiss !== undefined;
+  const refocusComposer = useEffectEvent((_drawerActive: boolean) => {
+    const reply = replyField.ref.current;
+    const field = reply?.isConnected ? reply : commentField.ref.current;
+    if (field?.isConnected) field.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    refocusComposer(drawerActive);
+  }, [drawerActive]);
 
   // A column's start is computed from the layout (columnStart); only a
   // drawer, pinned to the visible viewport, is measured.
@@ -672,14 +721,61 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     };
   }, [expandedCard, updateCardPositions]);
 
-  const handleNewCommentSubmit = () => {
+  const handleNewCommentSubmit = useCallback(() => {
     if (newCommentText.trim()) {
       const submitted = onAddComment?.(newCommentText.trim());
       if (submitted !== false) {
         setNewCommentText("");
       }
     }
-  };
+  }, [newCommentText, onAddComment]);
+
+  const handleNewCommentKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.nativeEvent.isComposing) {
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleNewCommentSubmit();
+      }
+      if (e.key === "Escape") {
+        onCancelAddComment?.();
+        setNewCommentText("");
+      }
+    },
+    [handleNewCommentSubmit, onCancelAddComment],
+  );
+
+  const closeReply = useCallback(() => {
+    setReplyingTo(null);
+    setReplyText("");
+  }, []);
+
+  const submitReply = useCallback(() => {
+    if (replyingTo !== null && replyText.trim()) {
+      if (onCommentReply?.(replyingTo, replyText.trim()) === false) return;
+    }
+    closeReply();
+  }, [replyingTo, replyText, onCommentReply, closeReply]);
+
+  const handleReplyKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.nativeEvent.isComposing) {
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitReply();
+      }
+      if (e.key === "Escape") {
+        closeReply();
+      }
+    },
+    [submitReply, closeReply],
+  );
 
   const handleCardClick = (cardId: string, commentId: number) => {
     const nextExpandedCard = expandedCard === cardId ? null : cardId;
@@ -887,10 +983,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   };
 
   // Reply input renderer (used by comment cards)
-  const renderReplySection = (
-    replyKey: number,
-    submitFn?: (id: number, text: string) => void,
-  ) => (
+  const renderReplySection = (replyKey: number) => (
     <div
       onClick={(e) => e.stopPropagation()}
       role="presentation"
@@ -899,40 +992,39 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     >
       {replyingTo === replyKey ? (
         <div>
-          <input
-            ref={(el) => el?.focus({ preventScroll: true })}
-            type="text"
-            value={replyText}
-            onChange={(e) => setReplyText(e.target.value)}
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (replyText.trim() && submitFn) {
-                  submitFn(replyKey, replyText.trim());
-                }
-                setReplyText("");
-                setReplyingTo(null);
-              }
-              if (e.key === "Escape") {
-                setReplyingTo(null);
-                setReplyText("");
-              }
-            }}
-            placeholder={t("comments.replyPlaceholder")}
-            style={{
-              width: "100%",
-              border: "1px solid var(--doc-primary)",
-              borderRadius: 6,
-              outline: "none",
-              fontSize: 12,
-              padding: "7px 10px",
-              boxSizing: "border-box",
-              color: "var(--doc-text)",
-              backgroundColor: "var(--doc-page)",
-            }}
-          />
+          {CommentComposerInput ? (
+            <CommentComposerSlot
+              component={CommentComposerInput}
+              kind="reply"
+              value={replyText}
+              onChange={setReplyText}
+              inputRef={replyField.attach}
+              onKeyDown={handleReplyKeyDown}
+              placeholder={t("comments.replyPlaceholder")}
+              aria-label={t("comments.replyPlaceholder")}
+            />
+          ) : (
+            <input
+              ref={(el) => el?.focus({ preventScroll: true })}
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              onMouseDown={(e) => e.stopPropagation()}
+              onKeyDown={handleReplyKeyDown}
+              placeholder={t("comments.replyPlaceholder")}
+              style={{
+                width: "100%",
+                border: "1px solid var(--doc-primary)",
+                borderRadius: 6,
+                outline: "none",
+                fontSize: 12,
+                padding: "7px 10px",
+                boxSizing: "border-box",
+                color: "var(--doc-text)",
+                backgroundColor: "var(--doc-page)",
+              }}
+            />
+          )}
           <div
             style={{
               display: "flex",
@@ -945,8 +1037,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setReplyingTo(null);
-                setReplyText("");
+                closeReply();
               }}
               style={CANCEL_BUTTON_STYLE}
             >
@@ -956,11 +1047,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (replyText.trim() && submitFn) {
-                  submitFn(replyKey, replyText.trim());
-                }
-                setReplyText("");
-                setReplyingTo(null);
+                submitReply();
               }}
               disabled={!replyText.trim()}
               style={submitButtonStyle(!!replyText.trim())}
@@ -1160,9 +1247,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
         {renderReplies(replies, isExpanded)}
 
         {/* Reply input */}
-        {isExpanded &&
-          !comment.done &&
-          renderReplySection(comment.id, onCommentReply)}
+        {isExpanded && !comment.done && renderReplySection(comment.id)}
       </div>
     );
   };
@@ -1256,39 +1341,42 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
               zIndex: 50,
             }}
           >
-            <textarea
-              ref={(el) => el?.focus({ preventScroll: true })}
-              value={newCommentText}
-              onChange={(e) => setNewCommentText(e.target.value)}
-              onMouseDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleNewCommentSubmit();
-                }
-                if (e.key === "Escape") {
-                  onCancelAddComment?.();
-                  setNewCommentText("");
-                }
-              }}
-              placeholder={t("comments.addPlaceholder")}
-              style={{
-                width: "100%",
-                border: "1px solid var(--input, var(--doc-border-input))",
-                borderRadius: 6,
-                outline: "none",
-                resize: "none",
-                fontSize: 13,
-                lineHeight: "18px",
-                padding: "8px 9px",
-                fontFamily: "inherit",
-                minHeight: 64,
-                boxSizing: "border-box",
-                color: "var(--foreground, var(--doc-text))",
-                background: "var(--background, var(--doc-page))",
-              }}
-            />
+            {CommentComposerInput ? (
+              <CommentComposerSlot
+                component={CommentComposerInput}
+                kind="comment"
+                value={newCommentText}
+                onChange={setNewCommentText}
+                inputRef={commentField.attach}
+                onKeyDown={handleNewCommentKeyDown}
+                placeholder={t("comments.addPlaceholder")}
+                aria-label={t("comments.addPlaceholder")}
+              />
+            ) : (
+              <textarea
+                ref={(el) => el?.focus({ preventScroll: true })}
+                value={newCommentText}
+                onChange={(e) => setNewCommentText(e.target.value)}
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={handleNewCommentKeyDown}
+                placeholder={t("comments.addPlaceholder")}
+                style={{
+                  width: "100%",
+                  border: "1px solid var(--input, var(--doc-border-input))",
+                  borderRadius: 6,
+                  outline: "none",
+                  resize: "none",
+                  fontSize: 13,
+                  lineHeight: "18px",
+                  padding: "8px 9px",
+                  fontFamily: "inherit",
+                  minHeight: 64,
+                  boxSizing: "border-box",
+                  color: "var(--foreground, var(--doc-text))",
+                  background: "var(--background, var(--doc-page))",
+                }}
+              />
+            )}
             <div
               style={{
                 display: "flex",
@@ -1342,4 +1430,17 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       </div>
     </aside>
   );
+};
+
+// Keep each field's ref stable so a rerender cannot steal focus from its picker.
+const useComposerField = () => {
+  const ref = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const attach = useCallback(
+    (element: HTMLInputElement | HTMLTextAreaElement | null) => {
+      ref.current = element;
+      element?.focus({ preventScroll: true });
+    },
+    [],
+  );
+  return { ref, attach };
 };

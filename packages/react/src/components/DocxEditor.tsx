@@ -681,6 +681,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: commentsProp,
       onCommentsPanelOpenChange,
       onCommentsChange,
+      onCommentSubmitted,
       collaboration,
       plugins,
       featureFlags,
@@ -4654,20 +4655,49 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setActiveCommentId,
       ],
     );
+    // A host observer cannot undo the edit. Report its failure separately so
+    // both composers still finish their successful submission.
+    const notifyCommentSubmitted = useCallback(
+      (commentId: number, text: string) => {
+        if (!onCommentSubmitted) return;
+        const notified = Result.try(() =>
+          onCommentSubmitted({ commentId, text }),
+        );
+        if (Result.isError(notified)) {
+          const { cause } = notified.error;
+          const error = cause instanceof Error ? cause : notified.error;
+          queueMicrotask(() => {
+            if (onError) onError(error);
+            else globalThis.reportError(error);
+          });
+        }
+      },
+      [onCommentSubmitted, onError],
+    );
     const handleCommentReply = useCallback(
       (id: number, text: string) => {
-        if (
-          applyCanonicalComment({
-            type: "create",
-            text,
-            author,
-            anchor: { kind: "reply", parentId: id },
-          }) !== null
-        )
-          return;
-        notifyReadonlyEditAttempt();
+        const result = applyCanonicalComment({
+          type: "create",
+          text,
+          author,
+          anchor: { kind: "reply", parentId: id },
+        });
+        if (result === null) {
+          notifyReadonlyEditAttempt();
+          return false;
+        }
+        if (result.status !== "applied") return false;
+        if (result.commentId !== undefined) {
+          notifyCommentSubmitted(result.commentId, text);
+        }
+        return true;
       },
-      [applyCanonicalComment, author, notifyReadonlyEditAttempt],
+      [
+        applyCanonicalComment,
+        author,
+        notifyReadonlyEditAttempt,
+        notifyCommentSubmitted,
+      ],
     );
     const handleAddComment = useCallback(
       (addText: string) => {
@@ -4696,8 +4726,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             if (created) next.add(getCommentAuthorKey(created.author));
             return next;
           });
-          if (result.commentId !== undefined)
+          if (result.commentId !== undefined) {
             setActiveCommentId(result.commentId);
+            notifyCommentSubmitted(result.commentId, addText);
+          }
           setIsAddingComment(false);
           setCommentSelectionRange(null);
           setAddCommentYPosition(null);
@@ -4711,6 +4743,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         applyCanonicalComment,
         commentSelectionRange,
         notifyReadonlyEditAttempt,
+        notifyCommentSubmitted,
         setActiveCommentId,
         setAddCommentYPosition,
         setCommentSelectionRange,
