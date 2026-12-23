@@ -42,7 +42,7 @@ export const createControlledComments = (): ControlledComments => {
       const load = loadOf(committedVersion);
       if (seen === null || seen.load !== load) {
         seen = { load, requested };
-        return { type: current === requested ? "none" : "report" };
+        return { type: current === requested ? "unchanged" : "report" };
       }
       // Journal changes and same-value host renders cannot replay a stale list.
       if (seen.requested === requested) return { type: "unchanged" };
