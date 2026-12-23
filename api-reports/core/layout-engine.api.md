@@ -539,6 +539,7 @@ export type LayoutOptions = {
 // @public
 export type LineBreakRun = {
     kind: "lineBreak";
+    clear?: "none" | "left" | "right" | "all";
     pmStart?: number;
     pmEnd?: number;
 };
