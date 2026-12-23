@@ -552,6 +552,7 @@
 </template>
 
 <script setup lang="ts">
+import { panic } from "better-result";
 import {
   computed,
   defineAsyncComponent,
@@ -568,6 +569,7 @@ import {
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
+import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
 import { forwardMountKeyDown } from "@stll/folio-core/controller/forwardMountKeyDown";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
@@ -640,6 +642,7 @@ import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperati
 import type { Watermark } from "@stll/folio-core/watermark";
 
 import { documentChrome } from "../composables/documentChrome";
+import { useTrackedChangesFromState } from "../composables/trackedChangesInternal";
 import { useColorMode } from "../composables/useColorMode";
 import { useCommentLifecycle } from "../composables/useCommentLifecycle";
 import { useCommentManagement } from "../composables/useCommentManagement";
@@ -660,7 +663,6 @@ import { provideDocxPortalClass } from "../composables/usePortalClass";
 import { useRemoteSelectionSync } from "../composables/useRemoteSelectionSync";
 import { useSelectionSync } from "../composables/useSelectionSync";
 import { useTableResize } from "../composables/useTableResize";
-import { useTrackedChanges } from "../composables/useTrackedChanges";
 import { useTransientNotice } from "../composables/useTransientNotice";
 import { useViewportPages } from "../composables/useViewportPages";
 import { useZoom } from "../composables/useZoom";
@@ -993,7 +995,6 @@ const {
   headerFooterSelection,
   activeNoteStory,
   isReady,
-  preparedDocVersion,
   isDirty,
   parseError,
   layout,
@@ -1017,7 +1018,6 @@ const {
   getActiveNoteView,
   getCommands,
   reLayout,
-  internalEditor,
   setEmbeddedFontFamilies,
 } = useDocxEditor({
   onAutocompleteChange: (state) => {
@@ -1087,6 +1087,10 @@ const {
     ? (result) => props.onSelectiveSaveTripwire?.(result)
     : undefined,
 });
+
+const internalEditor =
+  readInternalFolioEditor(editor) ??
+  panic("useDocxEditor must return an internal folio editor");
 
 const readAnonymizationHighlights = () =>
   internalEditor.getAnonymizationHighlights();
@@ -1376,8 +1380,8 @@ const {
 // core's extractTrackedChanges, re-running whenever a transaction bumps
 // stateTick. `entries` is core's TrackedChangeEntry, which the sidebar's
 // (re-exported) type now matches exactly, so no reconciliation is needed.
-const trackedChangesResult = useTrackedChanges(
-  internalEditor,
+const trackedChangesResult = useTrackedChangesFromState(
+  () => internalEditor.readCurrentState(),
   stateTick,
   internalEditor,
 );
@@ -1996,8 +2000,8 @@ watch(isReady, (ready) => {
 });
 
 // Recompute the open outline when a document's state is prepared or its view
-// mounts (never on selection/caret changes).
-watch(preparedDocVersion, () => {
+// mounts (never on selection/caret changes, where editorState.doc is unchanged).
+watch([editorView, () => editorState.value?.doc ?? null], () => {
   outlineSidebar.recomputeHeadingsIfOpen();
 });
 

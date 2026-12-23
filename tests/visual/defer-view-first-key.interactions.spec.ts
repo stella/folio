@@ -274,11 +274,11 @@ const CASES: readonly KeyCase[] = [
       await page.keyboard.press("PageDown");
     },
     assertVue: (snap, base) => {
+      // On Linux Chromium moves the caret with PageDown; on macOS it does not.
+      // Assert the document is unchanged and the viewport scrolled.
       expect(snap.mounted).toBe(true);
       expect(snap.text).toBe(base.text);
       expect(snap.paragraphs).toBe(base.paragraphs);
-      expect(snap.anchor).toBe(1);
-      expect(snap.head).toBe(1);
       expect(snap.scrollTop).toBeGreaterThan(0);
     },
   },
@@ -348,10 +348,10 @@ const CASES: readonly KeyCase[] = [
   },
 ];
 
-test("first key in the gap matches after-mount snapshot identically [React]", async ({
-  browser,
-}) => {
-  for (const keyCase of CASES) {
+for (const keyCase of CASES) {
+  test(`first key in the gap (${keyCase.name}) matches after-mount snapshot [React]`, async ({
+    browser,
+  }) => {
     const ctxGap = await browser.newContext();
     const pageGap = await ctxGap.newPage();
     const ctxMounted = await browser.newContext();
@@ -378,40 +378,45 @@ test("first key in the gap matches after-mount snapshot identically [React]", as
       await ctxGap.close();
       await ctxMounted.close();
     }
-  }
-});
+  });
+}
 
-test("first key in the gap produces expected document and selection per key [Vue]", async ({
-  browser,
-}) => {
-  const ctxBase = await browser.newContext();
-  const pageBase = await ctxBase.newPage();
+test.describe("first key in the gap [Vue]", () => {
   let base: Snapshot;
-  try {
-    await openInMode(pageBase, "Vue", vuePort, "mounted");
-    base = await readSnapshot(pageBase, "Vue");
-  } finally {
-    await ctxBase.close();
-  }
+
+  test.beforeAll(async ({ browser }) => {
+    const ctxBase = await browser.newContext();
+    const pageBase = await ctxBase.newPage();
+    try {
+      await openInMode(pageBase, "Vue", vuePort, "mounted");
+      base = await readSnapshot(pageBase, "Vue");
+    } finally {
+      await ctxBase.close();
+    }
+  });
 
   for (const keyCase of CASES) {
-    const ctxGap = await browser.newContext();
-    const pageGap = await ctxGap.newPage();
-    try {
-      await openInMode(pageGap, "Vue", vuePort, "gap");
+    test(`first key in the gap (${keyCase.name}) produces expected snapshot [Vue]`, async ({
+      browser,
+    }) => {
+      const ctxGap = await browser.newContext();
+      const pageGap = await ctxGap.newPage();
+      try {
+        await openInMode(pageGap, "Vue", vuePort, "gap");
 
-      const mountedBefore =
-        (await pageGap.locator(HIDDEN_PM_SELECTOR).count()) > 0;
-      expect(mountedBefore).toBe(false);
+        const mountedBefore =
+          (await pageGap.locator(HIDDEN_PM_SELECTOR).count()) > 0;
+        expect(mountedBefore).toBe(false);
 
-      await keyCase.run(pageGap, "Vue");
-      await pageGap.waitForTimeout(50);
+        await keyCase.run(pageGap, "Vue");
+        await pageGap.waitForTimeout(50);
 
-      const gapSnap = await readSnapshot(pageGap, "Vue");
-      keyCase.assertVue(gapSnap, base);
-    } finally {
-      await ctxGap.close();
-    }
+        const gapSnap = await readSnapshot(pageGap, "Vue");
+        keyCase.assertVue(gapSnap, base);
+      } finally {
+        await ctxGap.close();
+      }
+    });
   }
 });
 

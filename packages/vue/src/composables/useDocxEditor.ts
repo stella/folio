@@ -490,8 +490,6 @@ export type UseDocxEditorReturn = {
   activeNoteStory: Ref<NoteStoryKey | null>;
   /** True once the hidden view is mounted and a document is loaded. */
   isReady: Ref<boolean>;
-  /** Monotonic counter bumped when a document's state is prepared or its view mounts (never on selection changes). */
-  preparedDocVersion: Ref<number>;
   /**
    * True when the live PM state has doc edits not yet committed by `save()`.
    * Set on every doc-changing transaction, cleared on a successful host-facing
@@ -572,8 +570,6 @@ export type UseDocxEditorReturn = {
   focus: () => void;
   /** Force a re-layout without a doc change (e.g. after page-setup edits). */
   reLayout: () => void;
-  /** Non-ensuring internal accessor for package-internal Vue readers. */
-  internalEditor: InternalFolioEditor;
   /** Destroy the editor view and clean up listeners. */
   destroy: () => void;
 };
@@ -659,7 +655,6 @@ export function useDocxEditor(
   const blocks = shallowRef<FlowBlock[]>([]);
   const measures = shallowRef<Measure[]>([]);
   const isReady = ref(false);
-  const preparedDocVersion = ref(0);
   const parseError = ref<string | null>(null);
   // "Live PM state has edits not yet committed by a host-facing save" flag,
   // backing `hasPendingChanges`. Set on every doc-changing transaction (the
@@ -1160,7 +1155,6 @@ export function useDocxEditor(
   function handleEditorViewReady(view: EditorView): void {
     editorView.value = view;
     editorState.value = view.state;
-    preparedDocVersion.value += 1;
     isReady.value = true;
     syncSecondaryStoryEditors();
 
@@ -1342,7 +1336,6 @@ export function useDocxEditor(
           reason: "mount",
         });
       editorState.value = initialState;
-      preparedDocVersion.value += 1;
       const sequence = loadSequence;
       const waitId = ++initialFontWaitId;
       initialFontWaitPending = true;
@@ -1686,7 +1679,6 @@ export function useDocxEditor(
     headerFooterSelection,
     activeNoteStory,
     isReady,
-    preparedDocVersion,
     isDirty,
     parseError,
     modelDocument: docModel,
@@ -1712,7 +1704,6 @@ export function useDocxEditor(
     getCommands,
     focus,
     reLayout,
-    internalEditor,
     destroy,
   };
 }
