@@ -10,7 +10,7 @@ import { panic } from "better-result";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { replayOperationsInTurn } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import {
   coversMode,
   distanceOf,
@@ -438,8 +438,8 @@ export const pairInTurn = async (
   run: PairRun,
 ): Promise<PairOutcome | Unmapped> => {
   const reviewer = await open(run.bytes);
-  const { answers } = replayOperationsInTurn({
-    reviewer,
+  const { outcomes } = replayInListedOrder({
+    target: reviewer,
     operations: run.edits.map(operationBefore),
     mode: run.mode,
     ...(run.container === "footnote" ? { story: STORY } : {}),
@@ -447,7 +447,11 @@ export const pairInTurn = async (
       date: "2026-01-02T03:04:05Z",
       idSeed: 100 * (order + 1),
     }),
+    read: () => undefined,
   });
+  const answers = outcomes.map((outcome) =>
+    outcome.status === "applied" ? "applied" : outcome.reason,
+  );
   return outcomeOf(reviewer, run, answers);
 };
 
