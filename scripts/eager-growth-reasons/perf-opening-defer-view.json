@@ -1,0 +1,5 @@
+{
+  "reason": "Scheduling the view after the first paint, mounting it for the first input, and the list of methods that work without it all run while a document opens.",
+  "react": { "minified": 7941, "gzip": 2600 },
+  "vue": { "minified": 8220, "gzip": 2550 }
+}
