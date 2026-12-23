@@ -80,7 +80,7 @@ for (const mode of ["direct", "tracked-changes"] as const) {
   for (const firstKind of kinds)
     for (const secondKind of kinds)
       for (const sides of ["before-after", "after-before"] as const)
-        test(`${mode} ${firstKind}/${secondKind} ${sides}: a shared gap retains input order`, async () => {
+        test(`${mode} ${firstKind}/${secondKind} ${sides}: after-anchor lands ahead of before-next in listed order`, async () => {
           const bytes = (
             await prepareCanonicalDocxInput(
               await createDocx(fromMarkdown("Left.\n\nRight.")),

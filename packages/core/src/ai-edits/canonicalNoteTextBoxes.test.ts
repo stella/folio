@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   buildRawPackage,
   SECTION,
@@ -181,9 +182,31 @@ for (const kind of ["footnote", "endnote"] as const) {
           },
           undefinedReferences: "refuse",
         });
-      // Under listed-order execution (batch contract §1), inserting before
-      // removing the marker-only paragraph agrees with sequential `[insert]`
-      // then `[remove]`.
+      // Both orders match single-call replay; inserting before removing leaves
+      // the inserted paragraphs without a trailing empty paragraph.
+      for (const [orderName, operations] of [
+        ["insert-first", [...insert, remove]],
+        ["remove-first", [remove, ...insert]],
+      ] as const) {
+        const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+          bytes,
+          story,
+          mode: "direct",
+          operations,
+          author: "Reviewer",
+        });
+        if (orderName === "insert-first") {
+          expect(batchResult.skipped).toEqual([]);
+        } else {
+          expect(
+            batchResult.skipped.map(({ id, reason }) => ({ id, reason })),
+          ).toEqual([{ id: "delete", reason: "noopOperation" }]);
+        }
+        expect(
+          (await savedPart(batchReviewer, kind)).split(`<w:${kind}Ref`).length -
+            1,
+        ).toBe(1);
+      }
       expect(apply(batched, [...insert, remove]).skipped).toEqual([]);
       expect(apply(sequential, insert).skipped).toEqual([]);
       expect(apply(sequential, [remove]).skipped).toEqual([]);

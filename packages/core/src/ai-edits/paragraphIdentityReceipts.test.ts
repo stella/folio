@@ -117,52 +117,59 @@ describe("final-paragraph deletion identities in a direct batch", () => {
     blockId: C,
   };
 
-  test.each([
-    ["reference", viaReference],
-    ["canonical", viaCanonical],
-  ] as const)(
-    "an insertion that leaves the previous paragraph standing settles the deletion as retained (%s)",
-    async (engine, apply) => {
-      const applied = await apply(
-        "direct",
-        engine === "canonical"
-          ? [
-              {
-                id: "insert",
-                type: "insertBeforeBlock",
-                blockId: C,
-                text: "X",
-              },
-              deleteFinal,
-            ]
-          : [
-              deleteFinal,
-              {
-                id: "insert",
-                type: "insertBeforeBlock",
-                blockId: C,
-                text: "X",
-              },
-            ],
-      );
-      expect(applied.ids).toContain(B);
-      if (engine === "canonical") {
-        // Under listed-order execution (batch contract §3.1), `insertBefore(C)`
-        // runs first, then `deleteFinal(C)` takes the newly inserted
-        // paragraph's break (`deletedFinalHoldsPrevious`), leaving `B` standing.
-        expect(identityOf(applied, "final")).toEqual({
-          type: "deletedFinalHoldsPrevious",
+  // Step 6 removes the pre-batch planner from the reference editor; until then,
+  // reference reorders `[deleteFinal, insert]` as `[insert, deleteFinal]` and
+  // reports `retained` when `B` survives.
+  const expectedFinalIdentity = (
+    engine: "reference" | "canonical",
+    order: "insert-first" | "delete-first",
+  ) => {
+    if (engine === "reference") {
+      return { type: "retained" as const, blockId: C };
+    }
+    if (order === "delete-first") {
+      return {
+        type: "deletedFinalHoldsPrevious" as const,
+        blockId: C,
+        retiredBlockId: B,
+      };
+    }
+    return {
+      type: "deletedFinalHoldsPrevious" as const,
+      blockId: C,
+      retiredBlockId: expect.any(String),
+    };
+  };
+
+  for (const order of ["insert-first", "delete-first"] as const) {
+    test.each([
+      ["reference", viaReference],
+      ["canonical", viaCanonical],
+    ] as const)(
+      `final-paragraph deletion with insertBefore reports its identity (${order}, %s)`,
+      async (engine, apply) => {
+        const insertBefore: FolioDocumentOperation = {
+          id: "insert",
+          type: "insertBeforeBlock",
           blockId: C,
-          retiredBlockId: expect.any(String),
-        });
-      } else {
-        expect(identityOf(applied, "final")).toEqual({
-          type: "retained",
-          blockId: C,
-        });
-      }
-    },
-  );
+          text: "X",
+        };
+        const operations =
+          order === "insert-first"
+            ? [insertBefore, deleteFinal]
+            : [deleteFinal, insertBefore];
+        const applied = await apply("direct", operations);
+        expect(identityOf(applied, "final")).toEqual(
+          expectedFinalIdentity(engine, order),
+        );
+        if (order === "insert-first" || engine === "reference") {
+          expect(applied.ids).toContain(B);
+        } else {
+          expect(applied.ids).not.toContain(B);
+        }
+      },
+    );
+  }
 
   // The canonical engine runs the two deletions in another order today; the
   // batch contract replay lists that case.

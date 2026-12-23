@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -49,21 +50,42 @@ const splitDocument = async () => {
   return reviewer;
 };
 
-// Before a table the batch puts after it, the paragraph's deletion takes its
-// words only, as it does once that table stands: tracked, in any order.
-test("a deletion before a table its batch inserts reads as after that table stands", async () => {
+const PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
+
+test("a deletion and insertions around a split paragraph match single-call replay in every order", async () => {
+  const base = await splitDocument();
+  const baseBytes = await base.toBuffer();
   const sequential = await splitDocument();
   for (const operation of OPERATIONS)
     expect(tracked(sequential, [operation]).skipped).toEqual([]);
   sequential.acceptAll();
   const expected = sequential.getContent().map(({ text }) => text);
-  // Under listed-order execution (batch contract §1), the batch matches
-  // applying its operations one at a time in the order listed.
-  const reviewer = await splitDocument();
-  const result = tracked(reviewer, OPERATIONS);
-  expect(result.skipped).toEqual([]);
-  reviewer.acceptAll();
-  expect(reviewer.getContent().map(({ text }) => text)).toEqual(expected);
+
+  for (const order of PERMUTATIONS) {
+    const operations = order.map(
+      (index) => OPERATIONS[index] ?? panic("Missing operation"),
+    );
+    const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+      bytes: baseBytes,
+      mode: "tracked-changes",
+      operations,
+      author: "Reviewer",
+    });
+    expect(batchResult.skipped).toEqual([]);
+    if (order[0] === 0 && order[1] === 1 && order[2] === 2) {
+      batchReviewer.acceptAll();
+      expect(batchReviewer.getContent().map(({ text }) => text)).toEqual(
+        expected,
+      );
+    }
+  }
 });
 
 for (const before of [

@@ -10,6 +10,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -183,30 +184,53 @@ describe.each(SESSIONS)(
           const original = (await open(source))
             .snapshot()
             .blocks.map(({ text }) => text);
-          const outcomes: Row[][] = [];
+          const insertFirstOutcomes: Row[][] = [];
           for (const mode of ["direct", "tracked-changes"] as const) {
-            // Under listed-order execution (batch contract §1), `[insert, deletion]`
-            // settles the insertion before the deletion (matching single calls in
-            // that order).
-            const reviewer = await open(source);
-            const { insert, deletion } = operationsFor(
-              reviewer,
-              fixture,
-              insertion,
-            );
-            apply(reviewer, mode, [insert, deletion]);
-            if (mode === "tracked-changes") {
-              expect(await rejected(open, reviewer)).toEqual(original);
+            for (const deletionFirst of [false, true] as const) {
+              const probe = await open(source);
+              const { insert, deletion } = operationsFor(
+                probe,
+                fixture,
+                insertion,
+              );
+              const operations = deletionFirst
+                ? [deletion, insert]
+                : [insert, deletion];
+              const { batchReviewer, batchResult } =
+                await expectBatchEqualsReplay({
+                  bytes: source,
+                  mode,
+                  operations,
+                  author: "Test",
+                });
+              if (
+                deletionFirst &&
+                mode === "tracked-changes" &&
+                insert.type === "insertTable"
+              ) {
+                expect(
+                  batchResult.skipped.map(({ id, reason }) => ({ id, reason })),
+                ).toEqual([
+                  { id: "insert", reason: "pendingParagraphMarkDeletion" },
+                ]);
+              } else {
+                expect(batchResult.skipped).toEqual([]);
+              }
+              if (mode === "tracked-changes") {
+                expect(await rejected(open, batchReviewer)).toEqual(original);
+              }
+              if (!deletionFirst) {
+                insertFirstOutcomes.push(await settled(open, batchReviewer));
+              }
             }
-            outcomes.push(await settled(open, reviewer));
             // One at a time, with the insertion settled before the deletion.
             const sequential = await open(source);
             const seqOps = operationsFor(sequential, fixture, insertion);
             apply(sequential, mode, [seqOps.insert]);
             apply(sequential, mode, [seqOps.deletion]);
-            outcomes.push(await settled(open, sequential));
+            insertFirstOutcomes.push(await settled(open, sequential));
           }
-          const [first, ...rest] = outcomes;
+          const [first, ...rest] = insertFirstOutcomes;
           for (const outcome of rest) expect(outcome).toEqual(first);
 
           // The container still ends with a paragraph, and an emptied one only
@@ -306,7 +330,8 @@ describe.each(SESSIONS)(
             apply(direct, "direct", [operation]);
           const expected = await settled(open, direct);
           expect(expected.at(-1)?.inTable).toBe(false);
-          // Tracked, with insertion before deletions (matching listed order).
+          // Tracked, in every order: all batched orders match single-call
+          // replay, and orders with insertion first agree with direct.
           const orders: Record<
             string,
             (
@@ -316,15 +341,54 @@ describe.each(SESSIONS)(
             "insertion first": ({ insert, deletions }) => [
               [insert, ...deletions],
             ],
+            "insertion last": ({ insert, deletions }) => [
+              [...deletions, insert],
+            ],
+            "deletions backwards": ({ insert, deletions }) => [
+              [...deletions.toReversed(), insert],
+            ],
             "one at a time": ({ insert, deletions }) =>
               [insert, ...deletions].map((operation) => [operation]),
           };
-          for (const batches of Object.values(orders)) {
+          for (const [orderName, batches] of Object.entries(orders)) {
             const reviewer = await open(source);
-            for (const batch of batches(operationsOf(reviewer)))
-              apply(reviewer, "tracked-changes", batch);
-            expect(await rejected(open, reviewer)).toEqual(original);
-            expect(await settled(open, reviewer)).toEqual(expected);
+            const built = batches(operationsOf(reviewer));
+            if (built.length === 1) {
+              const singleBatch = built.at(0);
+              if (singleBatch !== undefined) {
+                const { batchReviewer, batchResult } =
+                  await expectBatchEqualsReplay({
+                    bytes: source,
+                    mode: "tracked-changes",
+                    operations: singleBatch,
+                    author: "Test",
+                  });
+                if (
+                  orderName !== "insertion first" &&
+                  singleBatch.at(-1)?.type === "insertTable"
+                ) {
+                  expect(
+                    batchResult.skipped.map(({ id, reason }) => ({
+                      id,
+                      reason,
+                    })),
+                  ).toEqual([
+                    { id: "insert", reason: "pendingParagraphMarkDeletion" },
+                  ]);
+                } else {
+                  expect(batchResult.skipped).toEqual([]);
+                }
+                expect(await rejected(open, batchReviewer)).toEqual(original);
+                if (orderName === "insertion first") {
+                  expect(await settled(open, batchReviewer)).toEqual(expected);
+                }
+              }
+            } else {
+              for (const batch of built)
+                apply(reviewer, "tracked-changes", batch);
+              expect(await rejected(open, reviewer)).toEqual(original);
+              expect(await settled(open, reviewer)).toEqual(expected);
+            }
           }
         });
   },

@@ -13,6 +13,7 @@ import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -173,8 +174,19 @@ const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
 
 const checkCase = async (drawn: Case) => {
   const { tables, deletions } = operationsOf(drawn);
-  // Under listed-order execution (batch contract §1), tables listed before
-  // deletions keep the tables apart, matching single calls in listed order.
+  const all = [...tables, ...deletions];
+  const inDrawnOrder = drawn.order.map(
+    (index) => all[index] ?? panic("Missing operation in permutation"),
+  );
+  // Every drawn permutation matches single-call replay in listed order.
+  await expectBatchEqualsReplay({
+    bytes: await source(),
+    mode: "direct",
+    operations: inDrawnOrder,
+    author: "Reviewer",
+  });
+  // When tables precede deletions in listed order, they keep the tables apart
+  // with the run's last paragraph emptied as divider.
   const ordered = [...tables, ...deletions];
   const batch = await run([ordered]);
   expect(batch.skipped).toEqual([]);
@@ -344,19 +356,23 @@ const deletion = (id: string, block: number): FolioDocumentOperation => ({
 });
 
 describe("a direct batch beside a deletion run", () => {
-  test("refuses a table put after a merged paragraph and resolves the rest without it", async () => {
+  test("applies tables put after a merged and deleted paragraph in listed order", async () => {
     // Under batch contract §3.3, an insertion after a paragraph a join retired
     // restates beside the joined paragraph (and through its deletion hole), so
     // all four operations apply in listed order.
-    const batch = await run([
-      [
-        merge("op-0", 0),
-        deletion("op-1", 1),
-        table("op-2", 0, "after"),
-        table("op-3", 1, "after"),
-      ],
-    ]);
-    expect(batch.skipped).toEqual([]);
+    const operations = [
+      merge("op-0", 0),
+      deletion("op-1", 1),
+      table("op-2", 0, "after"),
+      table("op-3", 1, "after"),
+    ];
+    const { batchResult } = await expectBatchEqualsReplay({
+      bytes: await source(),
+      mode: "direct",
+      operations,
+      author: "Reviewer",
+    });
+    expect(batchResult.skipped).toEqual([]);
   });
 
   test("removes the run whole when a table past it goes too", async () => {

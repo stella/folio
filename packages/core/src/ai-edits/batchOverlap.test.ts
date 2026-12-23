@@ -135,7 +135,7 @@ describe("an operation inside a block another operation of the batch deletes", (
     ]);
 
   test.each(MODES)(
-    "is refused and never edits the next paragraph (%s, saved and reopened)",
+    "runs before the deletion in listed order and never edits the next paragraph (%s, saved and reopened)",
     async (mode) => {
       const reviewer = await openReviewer(await threeClauses());
       const blockId = reviewer.snapshot().blocks[0]?.id ?? "";
@@ -163,7 +163,7 @@ describe("an operation inside a block another operation of the batch deletes", (
   );
 
   test.each(MODES)(
-    "refuses the later one whichever comes first (%s)",
+    "refuses a replace after a deletion of the same block (%s)",
     async (mode) => {
       const reviewer = await openReviewer(await threeClauses());
       const blockId = reviewer.snapshot().blocks[0]?.id ?? "";

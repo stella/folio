@@ -10,6 +10,7 @@ import { panic } from "better-result";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { replayOperationsInTurn } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   coversMode,
   distanceOf,
@@ -303,61 +304,6 @@ export const operationBefore = (edit: PairEdit): FolioDocumentOperation =>
     ? edit.operation
     : edit.operationAt(edit.place, PAIR_BLOCKS[edit.at].text);
 
-/** Where a place of `before` stands in `after`, or nothing once changed. */
-const movedWithin = (
-  before: string,
-  after: string,
-  { from, to }: Pick<Place, "from" | "to">,
-): Pick<Place, "from" | "to"> | undefined => {
-  const limit = Math.min(before.length, after.length);
-  let prefix = 0;
-  while (prefix < limit && before[prefix] === after[prefix]) prefix += 1;
-  if (to <= prefix) return { from, to };
-  let suffix = 0;
-  while (
-    suffix < limit - prefix &&
-    before.at(-1 - suffix) === after.at(-1 - suffix)
-  )
-    suffix += 1;
-  const shift = after.length - before.length;
-  return from >= before.length - suffix
-    ? { from: from + shift, to: to + shift }
-    : undefined;
-};
-
-type Block = { id: string; text: string };
-/**
- * The place an edit named before the batch, in the document the edit before
- * it left: in its own paragraph, or in the one that took its text over.
- */
-const placeNow = (
-  edit: PairEdit & PlacedEdit,
-  blocks: readonly Block[],
-): { place: Place; text: string } | undefined => {
-  const { text: before } = PAIR_BLOCKS[edit.at];
-  const own = blocks.find(({ id }) => id === edit.place.blockId);
-  const within = own && movedWithin(before, own.text, edit.place);
-  if (own && within)
-    return { place: { blockId: own.id, ...within }, text: own.text };
-  // No paragraph shares a word with another, so its words find the text.
-  const words = before.slice(edit.place.from).trimStart();
-  const other = blocks.find(
-    ({ id, text }) => id !== edit.place.blockId && text.includes(words),
-  );
-  if (other === undefined) return undefined;
-  const from = other.text.indexOf(before.slice(edit.place.from));
-  return from < 0
-    ? undefined
-    : {
-        place: {
-          blockId: other.id,
-          from,
-          to: from + edit.place.to - edit.place.from,
-        },
-        text: other.text,
-      };
-};
-
 /** One edit's answer, and the saved parts as they stand after both. */
 export type PairOutcome = {
   answers: string[];
@@ -488,78 +434,21 @@ export const pairAsBatch = async (run: PairRun): Promise<PairOutcome> => {
   return outcomeOf(reviewer, run, answers);
 };
 
-/**
- * What an edit inserts after: its paragraph or, for a table put after a
- * paragraph in a cell, the table that cell is in. Nothing for other edits.
- */
-const insertsAfter = (
-  { kind, at }: PairEdit,
-  container: PairContainer,
-): string | null => {
-  if (kind === "insertAfter") return at;
-  if (kind !== "tableAfter") return null;
-  return container === "cell" ? "table" : at;
-};
-
 export const pairInTurn = async (
   run: PairRun,
 ): Promise<PairOutcome | Unmapped> => {
-  const [first, second] = run.edits;
-  const anchor = insertsAfter(first, run.container);
-  if (anchor === null || anchor !== insertsAfter(second, run.container))
-    return sentInTurn(run);
-  // A table inserted after the final paragraph creates a trailing empty
-  // paragraph; inserting a paragraph after the table in listed order leaves
-  // that trailing paragraph, whereas reversing to `[insertAfter, tableAfter]`
-  // omits it. Replay `[tableAfter, insertAfter]` in listed order beside the
-  // inserted table.
-  if (
-    first.kind === "tableAfter" &&
-    second.kind === "insertAfter" &&
-    run.container === "body"
-  ) {
-    const reviewer = await open(run.bytes);
-    const firstAnswers = send(reviewer, run, [operationBefore(first)], 0);
-    const tableCell = reviewer
-      .snapshot()
-      .blocks.find((block) => block.table !== undefined)?.id;
-    if (tableCell === undefined) return { unmapped: true };
-    const secondOp = operationBefore(second);
-    if (secondOp.type !== "insertAfterBlock") return sentInTurn(run);
-    const secondAnswers = send(
-      reviewer,
-      run,
-      [{ ...secondOp, blockId: tableCell, tablePlacement: "besideTable" }],
-      1,
-    );
-    return outcomeOf(reviewer, run, [...firstAnswers, ...secondAnswers]);
-  }
-  // Sent alone, each lands right after the anchor, before what stands there.
-  // Neither reads the other, so the later one sent first leaves them in the
-  // order listed.
-  const turn = await sentInTurn({ ...run, edits: [second, first] });
-  return "unmapped" in turn
-    ? turn
-    : { ...turn, answers: turn.answers.toReversed() };
-};
-
-const sentInTurn = async (run: PairRun): Promise<PairOutcome | Unmapped> => {
   const reviewer = await open(run.bytes);
-  const [first, second] = run.edits;
-  const answers = send(reviewer, run, [operationBefore(first)], 0);
-  let operation = operationBefore(second);
-  if (second.type === "placed") {
-    const snapshot =
-      run.container === "footnote"
-        ? reviewer.snapshotStory(STORY)
-        : reviewer.snapshot();
-    const now = placeNow(second, snapshot?.blocks ?? []);
-    if (now === undefined) return { unmapped: true };
-    operation = second.operationAt(now.place, now.text);
-  }
-  const [answer = "applied"] = send(reviewer, run, [operation], 1);
-  if (answer === "missingBlock") return { unmapped: true };
-  return outcomeOf(reviewer, run, [...answers, answer]);
+  const { answers } = replayOperationsInTurn({
+    reviewer,
+    operations: run.edits.map(operationBefore),
+    mode: run.mode,
+    ...(run.container === "footnote" ? { story: STORY } : {}),
+    stampForIndex: (order) => ({
+      date: "2026-01-02T03:04:05Z",
+      idSeed: 100 * (order + 1),
+    }),
+  });
+  return outcomeOf(reviewer, run, answers);
 };
 
 /** The message each way to differ fails with. */

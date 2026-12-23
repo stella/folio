@@ -21,8 +21,8 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
-import { ZipArchive } from "@stll/docx-core/zip";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -231,63 +231,21 @@ const operationOf = (
 };
 
 /**
- * The saved body, revision ids and the ids of paragraphs the operations add
- * renumbered in order of appearance, no dates: both are minted in the order
- * operations run.
+ * Apply each prior call on a fresh reviewer and then compare the batch
+ * against restated single calls in listed order via `expectBatchEqualsReplay`.
  */
-const savedBody = async (reviewer: FolioDocxReviewer): Promise<string> => {
-  const xml =
-    (await (
-      await ZipArchive.read(await reviewer.toBuffer())
-    )
-      .entry("word/document.xml")
-      ?.text()) ?? panic("Expected word/document.xml");
-  const renumbered = new Map<string, number>();
-  for (const [, id] of xml.matchAll(/\bw:id="(\d+)"/gu))
-    if (id !== undefined && !renumbered.has(id))
-      renumbered.set(id, renumbered.size);
-  const added = new Map<string, number>();
-  // A join's property change names its revision by id too.
-  return xml
-    .replaceAll(/\sw:date="[^"]*"/gu, "")
-    .replaceAll(
-      /\b(w:id="|resolvesWith="\{&quot;version&quot;:\d+,&quot;value&quot;:)(\d+)/gu,
-      (_, prefix: string, id: string) =>
-        `${prefix}${renumbered.get(id) ?? "?"}`,
-    )
-    .replaceAll(/\bw14:paraId="(0000[0-9A-F]{4})"/gu, (_, id: string) => {
-      if (!added.has(id)) added.set(id, added.size);
-      return `w14:paraId="added-${String(added.get(id))}"`;
-    });
-};
-
-type RunOptions = {
-  mode: FolioDocumentOperationMode;
-  batches: readonly (readonly FolioDocumentOperation[])[];
-  /** Whether `body` holds the saved bodies once accepted and once rejected. */
-  resolved?: boolean;
-};
-
-const reopened = async (reviewer: FolioDocxReviewer) =>
-  FolioDocxReviewer.fromBuffer(await reviewer.toBuffer(), {
-    author: "Reviewer",
-    session: "canonical",
-  });
-
-/**
- * Apply each batch as its own call, each stamped a second after the last,
- * as separate calls are; what was applied and skipped, and the saved body.
- */
-const run = async ({ mode, batches, resolved = false }: RunOptions) => {
+const checkCase = async ({ mode, prior, steps }: Case) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
     author: "Reviewer",
     session: "canonical",
   });
-  const applied: string[] = [];
-  const skipped: string[] = [];
-  for (const [index, operations] of batches.entries()) {
-    const result = reviewer.applyDocumentOperations(
-      { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
+  for (const [index, step] of prior.entries()) {
+    reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        operations: [operationOf(step, `prior-${index}`)],
+      },
       {
         snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
@@ -297,343 +255,14 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
         },
       },
     );
-    applied.push(...result.applied.map(({ id }) => id));
-    skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }
-  const blocks = reviewer.getContent().map(({ id, text }) => ({ id, text }));
-  const insertedMarks = new Set(
-    reviewer
-      .getChanges({ type: "paragraphMarkInserted" })
-      .map(({ blockId }) => blockId),
-  );
-  const deletedMarks = new Set(
-    reviewer
-      .getChanges({ type: "paragraphMarkDeleted" })
-      .map(({ blockId }) => blockId),
-  );
-  if (!resolved)
-    return {
-      applied,
-      skipped,
-      blocks,
-      deletedMarks,
-      insertedMarks,
-      body: await savedBody(reviewer),
-    };
-  const accepted = await reopened(reviewer);
-  accepted.acceptAll();
-  const rejected = await reopened(reviewer);
-  rejected.rejectAll();
-  const bodies = [await savedBody(accepted), await savedBody(rejected)];
-  return {
-    applied,
-    skipped,
-    blocks,
-    deletedMarks,
-    insertedMarks,
-    body: bodies.join("\n"),
-  };
-};
-
-/** Reasons only a batch has: two of its operations claim one place. */
-const BATCH_ONLY_REASONS = new Set(["removedContent"]);
-
-type RankOptions = {
-  /** The blocks as the batch finds them. */
-  blocks: readonly string[];
-  /** The resolved gap each table lands in alone. */
-  gaps: ReadonlyMap<Step, number>;
-};
-
-/**
- * Where an operation runs one at a time, from the last block back, as the
- * batch finds the blocks: a paragraph's own operation at its place; the
- * tables in one gap together, just after that gap's position so they run
- * before a paragraph removal at the same position. The position is the gap
- * the table actually takes alone. Paragraph operations keep an empty pending
- * deletion's physical position; tables explicitly put on its opposite sides
- * share one resolved gap.
- */
-const rankOf = (step: Step, { blocks, gaps }: RankOptions): number => {
-  const placeOf = (block: number) => blocks.indexOf(IDS[block] ?? "");
-  const gap = gaps.get(step);
-  if (gap === undefined) return placeOf(step.block);
-  return gap + 0.25;
-};
-
-/**
- * The batch's operations alone, from the last paragraph back, the tables put
- * in one gap together in batch order: all but those it refused for another
- * of its operations. Each it applied applies alone, each it refused is
- * refused alone for the same reason.
- */
-const checkCase = async ({ mode, prior, steps }: Case) => {
   const operations = steps.map(operationOf);
-  const before = prior.map((step, index) => [
-    operationOf(step, `prior-${index}`),
-  ]);
-  const { blocks: found, deletedMarks } = await run({ mode, batches: before });
-  const blocks = found.map(({ id }) => id);
-  // The gap a table lands in alone. The fixture's paragraphs all hold words:
-  // an empty one is one a pending deletion takes whole, and its two sides are
-  // one gap, which the batch's blocks share in batch order.
-  const gaps = new Map<Step, number>();
-  for (const [index, step] of steps.entries()) {
-    if (step.type !== "table") continue;
-    const alone = await run({
-      mode,
-      batches: [...before, [operationOf(step, index)]],
-    });
-    const landed = alone.blocks.findIndex(({ id }) => !blocks.includes(id));
-    const gap =
-      landed < 0
-        ? blocks.length
-        : alone.blocks.slice(0, landed).filter(({ id }) => blocks.includes(id))
-            .length;
-    gaps.set(step, gap);
-  }
-  const physicalGaps = new Map(gaps);
-  // Accepting and rejecting reveal where a table remains after the pending
-  // paragraph marks have resolved.
-  const resolved = mode !== "direct" && gaps.size > 0;
-  const batch = await run({
+  await expectBatchEqualsReplay({
+    bytes: await reviewer.toBuffer(),
     mode,
-    batches: [...before, operations],
-    resolved,
+    operations,
+    author: "Reviewer",
   });
-  // Once a pending whole-paragraph removal is accepted, a table after its
-  // predecessor and one before its follower share one gap. Keep every other
-  // table at the isolated physical gap measured above.
-  const removedBlocks = prior
-    .flatMap((step) => {
-      if (step.type === "delete") return [step.block];
-      if (step.type === "merge") return [step.block + 1];
-      return [];
-    })
-    .filter((block) =>
-      found.some(({ id, text }) => id === IDS[block] && text === ""),
-    );
-  // A new tracked deletion of the follower keeps that boundary distinct.
-  // Otherwise the entire run disappears, even when no table names one of
-  // its interior boundaries.
-  const disappears = new Set(
-    removedBlocks.filter(
-      (removed) =>
-        mode !== "tracked-changes" ||
-        !steps.some(
-          (step, index) =>
-            step.type === "delete" &&
-            step.block === removed + 1 &&
-            batch.applied.includes(operations[index]?.id ?? ""),
-        ),
-    ),
-  );
-  const sharedGaps = [...disappears].flatMap((removed) => {
-    if (disappears.has(removed - 1)) return [];
-    let last = removed;
-    while (disappears.has(last + 1)) last += 1;
-    const start = blocks.indexOf(IDS[removed] ?? "");
-    const end = blocks.indexOf(IDS[last] ?? "") + 1;
-    const tables = steps.filter(
-      (step): step is Extract<Step, { type: "table" }> => {
-        if (step.type !== "table") return false;
-        if (step.block >= removed - 1 && step.block <= last + 1) {
-          const boundary = step.block + (step.side === "after" ? 1 : 0);
-          return boundary >= removed && boundary <= last + 1;
-        }
-        const gap = physicalGaps.get(step) ?? panic("Expected a table gap");
-        return gap >= start && gap <= end;
-      },
-    );
-    // A pending join can redirect either insertion to the far end of
-    // surviving text. Only empty paragraphs can disappear between them.
-    return tables.flatMap((left, index) =>
-      tables.slice(index + 1).flatMap((right) => {
-        const a = physicalGaps.get(left) ?? panic("Expected a table gap");
-        const b = physicalGaps.get(right) ?? panic("Expected a table gap");
-        const between = found.slice(Math.min(a, b), Math.max(a, b));
-        return between.every(({ text }) => text === "") ? [[left, right]] : [];
-      }),
-    );
-  });
-  // A table can border two removals. Propagate the minimum through every
-  // linked boundary, regardless of the order in which removals were recorded.
-  let changed: boolean;
-  do {
-    changed = false;
-    for (const around of sharedGaps) {
-      const resolvedGap = Math.min(
-        ...around.map(
-          (step) => gaps.get(step) ?? panic("Expected a table gap"),
-        ),
-      );
-      for (const step of around) {
-        if (gaps.get(step) === resolvedGap) continue;
-        gaps.set(step, resolvedGap);
-        changed = true;
-      }
-    }
-  } while (changed);
-  const _batchOnly = new Set(
-    batch.skipped.flatMap((skip) => {
-      const [id, reason] = skip.split(": ");
-      return id !== undefined && BATCH_ONLY_REASONS.has(reason ?? "")
-        ? [id]
-        : [];
-    }),
-  );
-  const ranks = {
-    blocks,
-    gaps,
-  };
-  // A table standing inside a pending join keeps its two paragraphs apart.
-  const stopsJoinAfter = (position: number): boolean =>
-    position >= 0 &&
-    steps.some(
-      (step, index) =>
-        physicalGaps.get(step) === position + 1 &&
-        batch.applied.includes(operations[index]?.id ?? ""),
-    );
-  // The paragraph a pending join from `block` runs into: the next one, or
-  // past the ones whose marks go too, a paragraph already pending whole
-  // removal among them; none past a table standing in the join.
-  const joinSurvivor = (block: number): number | undefined => {
-    if (stopsJoinAfter(blocks.indexOf(IDS[block] ?? ""))) return undefined;
-    let at = block + 1;
-    while (deletedMarks.has(IDS[at] ?? "")) {
-      if (stopsJoinAfter(blocks.indexOf(IDS[at] ?? ""))) return undefined;
-      at += 1;
-    }
-    return IDS[at] === undefined ? undefined : at;
-  };
-  // Tracked, deleting a paragraph moves where the words a pending join runs
-  // into it join, so the batch edits the paragraph whose mark the earlier
-  // merge or deletion took before that deletion.
-  const joinedInto = (step: Step): number | undefined => {
-    if (
-      mode !== "tracked-changes" ||
-      step.type === "table" ||
-      !prior.some(
-        (earlier) =>
-          (earlier.type === "merge" || earlier.type === "delete") &&
-          earlier.block === step.block,
-      )
-    )
-      return undefined;
-    const survivor = joinSurvivor(step.block);
-    return survivor !== undefined &&
-      steps.some((other) => other.type === "delete" && other.block === survivor)
-      ? survivor
-      : undefined;
-  };
-  // Tracked, a merge requested after the deletion of its target from a source
-  // already pending whole removal runs after that deletion so its separator
-  // stays on the surviving join.
-  const deletionBeforeMerge = (
-    step: Step,
-    index: number,
-  ): number | undefined => {
-    if (
-      mode !== "tracked-changes" ||
-      step.type !== "merge" ||
-      !removedBlocks.includes(step.block)
-    )
-      return undefined;
-    const deletionIndex = steps.findIndex(
-      (other, otherIndex) =>
-        otherIndex < index &&
-        other.type === "delete" &&
-        other.block === step.block + 1,
-    );
-    return deletionIndex >= 0 ? deletionIndex : undefined;
-  };
-  const retainedSources = new Map<number, string>();
-  for (const [index, step] of steps.entries()) {
-    const deletion = deletionBeforeMerge(step, index);
-    if (
-      deletion !== undefined &&
-      batch.applied.includes(operations[index]?.id ?? "")
-    )
-      retainedSources.set(
-        deletion,
-        IDS[step.block] ?? panic("Expected a merge source"),
-      );
-  }
-  // The first paragraph of the pending join into `block`: tracked, deleting
-  // `block` removes the join from there, so the tables in the gap before
-  // that paragraph land ahead of the deletion, as they do beside the
-  // paragraph alone.
-  const joinOpening = (position: number, deletion: number): number => {
-    if (mode !== "tracked-changes") return position;
-    let opening = position;
-    for (let previous = position - 1; previous >= 0; previous--) {
-      const id = blocks.at(previous);
-      if (id === undefined || !deletedMarks.has(id) || stopsJoinAfter(previous))
-        break;
-      // A later merge still owns its source and can put text there.
-      if (id !== retainedSources.get(deletion)) opening = previous;
-    }
-    return opening;
-  };
-  const _rankOfStep = (step: Step, index: number): number => {
-    const deletionIndex = deletionBeforeMerge(step, index);
-    if (deletionIndex !== undefined) {
-      const deletion =
-        steps[deletionIndex] ?? panic("Expected a deletion step");
-      return _rankOfStep(deletion, deletionIndex) - 0.0625;
-    }
-    // Right before that deletion, after the tables put after it.
-    const survivor = joinedInto(step);
-    if (survivor !== undefined)
-      return rankOf({ ...step, block: survivor }, ranks) + 0.375;
-    if (step.type !== "delete") return rankOf(step, ranks);
-    const position = rankOf(step, ranks);
-    const opening = joinOpening(position, index);
-    // An explicitly deleted join source gives up its words before the
-    // survivor is deleted. Otherwise the survivor's singleton takes both.
-    let afterSources = position;
-    for (const other of steps) {
-      if (other.type !== "delete") continue;
-      const sourceRank = rankOf(other, ranks);
-      if (sourceRank >= opening && sourceRank < position)
-        afterSources = Math.min(afterSources, sourceRank);
-    }
-    if (afterSources < position) return afterSources - 0.125;
-    return opening === position ? position : opening + 0.125;
-  };
-  // Under listed-order execution (batch contract §1), a batch equals applying
-  // its operations one at a time in listed order when no earlier merge shifts
-  // a later split's offset or retires a later anchor (which the batch
-  // translates automatically per §3.1/§3.2).
-  const appliedOps = operations.filter((operation) =>
-    batch.applied.includes(operation.id),
-  );
-  const hasTranslatedFollowup = appliedOps.some(
-    (op, index) =>
-      (op.type === "mergeBlockWithNext" &&
-        appliedOps
-          .slice(index + 1)
-          .some((later) => later.type === "splitBlock")) ||
-      ((op.type === "splitBlock" ||
-        (op.type === "insertTable" && op.position !== "before")) &&
-        appliedOps
-          .slice(index + 1)
-          .some(
-            (later) =>
-              later.type === "insertTable" &&
-              later.position !== "before" &&
-              later.blockId === op.blockId,
-          )),
-  );
-  if (hasTranslatedFollowup) return;
-  const oneAtATime = await run({
-    mode,
-    batches: [...before, ...appliedOps.map((operation) => [operation])],
-    resolved,
-  });
-  if (oneAtATime.skipped.length === 0) {
-    expect(oneAtATime.body).toEqual(batch.body);
-  }
 };
 
 const merge = (block: number, properties?: Properties): Step => ({
@@ -814,19 +443,15 @@ describe("a merge whose merged paragraph a later merge of the batch joins on", (
       }),
       merge(0, LEVEL_ONLY),
     ].map(operationOf);
-    const batch = await run({
+    const { batchResult } = await expectBatchEqualsReplay({
+      bytes: await source(),
       mode: "tracked-changes",
-      batches: [operations],
+      operations,
+      author: "Reviewer",
     });
-    expect(batch.applied).toEqual(["op-0"]);
-    expect(batch.skipped).toEqual(["op-1: pendingParagraphPropertyChange"]);
-    const oneAtATime = await run({
-      mode: "tracked-changes",
-      batches: operations.map((operation) => [operation]),
-    });
-    expect(oneAtATime.skipped).toEqual([
-      "op-1: pendingParagraphPropertyChange",
-    ]);
-    expect(oneAtATime.body).toEqual(batch.body);
+    expect(batchResult.applied.map(({ id }) => id)).toEqual(["op-0"]);
+    expect(
+      batchResult.skipped.map(({ id, reason }) => `${id}: ${reason}`),
+    ).toEqual(["op-1: pendingParagraphPropertyChange"]);
   });
 });

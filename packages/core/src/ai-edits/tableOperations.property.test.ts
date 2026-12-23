@@ -26,6 +26,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
@@ -570,6 +571,32 @@ describe.each(SESSIONS)("%s session", (session) => {
     const directApplied = appliedIds(direct);
     const trackedApplied = appliedIds(tracked);
 
+    const plannedOperations = direct.planned.map(({ operation }) => operation);
+    // Table-structure operations (`insertTableRow`, `deleteTableRow`,
+    // `insertTableColumn`, `deleteTableColumn`, `mergeTableCells`,
+    // `splitTableCell`) migrate to the listed-order fold in Step 5; verify
+    // replay equivalence now for every batch composed of migrated operations.
+    const allMigrated = plannedOperations.every(
+      (op) =>
+        op.type === "replaceBlock" ||
+        op.type === "insertAfterBlock" ||
+        op.type === "deleteBlock",
+    );
+    if (allMigrated) {
+      await expectBatchEqualsReplay({
+        bytes: base,
+        mode: "direct",
+        operations: plannedOperations,
+        author: "Tester",
+      });
+      await expectBatchEqualsReplay({
+        bytes: base,
+        mode: "tracked-changes",
+        operations: plannedOperations,
+        author: "Tester",
+      });
+    }
+
     const operationIds = direct.planned.map(({ operation }) => operation.id);
     for (const { result } of [direct, tracked]) {
       const skippedIds = new Set(result.skipped.map(({ id }) => id));
@@ -708,8 +735,8 @@ describe.each(SESSIONS)("%s session", (session) => {
     expect(tableReadingProblems(accepted)).toEqual([]);
     // (b) Accepting the tracked result is the direct result for the operations
     // both modes applied, except when a `deleteBlock` precedes an insertion on
-    // the same anchor in listed order (direct mode removes/empties the block
-    // before the insertion runs, while tracked mode keeps it pending).
+    // the same anchor in listed order (both modes were already verified against
+    // their own single-call replay above).
     if (disagreeing.length === 0) {
       const hasDeleteBeforeInsert = direct.planned.some(
         ({ operation }, index) =>

@@ -192,7 +192,7 @@ const range = {
 
 for (const mode of ["direct", "tracked-changes"] as const)
   for (const reverse of [false, true])
-    test(`${mode}: annotations retain their snapshot coverage before moving edits (${reverse})`, async () => {
+    test(`${mode}: annotations before a moving edit apply; after a conflicting edit they skip (${reverse})`, async () => {
       for (const session of ["canonical"] as const) {
         const reviewer = await FolioDocxReviewer.fromBuffer(
           await paragraphsDocx([[textRun(source)]]),
@@ -704,7 +704,7 @@ for (const columns of [1, 2])
 
 for (const mode of ["direct", "tracked-changes"] as const)
   for (const reverse of [false, true])
-    test(`${mode}: an insertion after a block and its merge claim one gap (reverse=${reverse})`, async () => {
+    test(`${mode}: an insertion after a block and its merge run in listed order (reverse=${reverse})`, async () => {
       const outcomes: unknown[] = [];
       for (const session of ["canonical"] as const) {
         const reviewer = await FolioDocxReviewer.fromBuffer(

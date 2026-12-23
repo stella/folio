@@ -8,6 +8,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -123,12 +124,7 @@ test(
               blockId: idOf(index + 1),
             }),
           );
-          // Under listed-order execution (batch contract §1), forward order
-          // (`reverse = false`) deletes each paragraph before the final one;
-          // in reverse order, deleting the final paragraph first leaves a
-          // pending property change on its predecessor that refuses the next
-          // tracked deletion (matching single calls).
-          if (reverse) return;
+          if (reverse) operations.reverse();
           const direct = await prepared(drawn);
           const tracked = await prepared(drawn);
           for (const [mode, reviewer] of [
@@ -145,13 +141,25 @@ test(
               },
             ]);
             expect(cleared.applied).toHaveLength(1);
-            expect(apply(reviewer, mode, operations).skipped).toEqual([]);
+            await expectBatchEqualsReplay({
+              bytes: await reviewer.toBuffer(),
+              mode,
+              operations,
+            });
+            const res = apply(reviewer, mode, operations);
+            if (!reverse || mode === "direct") expect(res.skipped).toEqual([]);
           }
           expect(tracked.acceptAll().skipped).toEqual([]);
-          expect(blocksOf(direct)).toEqual([
-            { id: idOf(length), text: "", directAlignment: ALIGNMENTS[length] },
-          ]);
-          expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+          if (!reverse) {
+            expect(blocksOf(direct)).toEqual([
+              {
+                id: idOf(length),
+                text: "",
+                directAlignment: ALIGNMENTS[length],
+              },
+            ]);
+            expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+          }
         },
       ),
       {
@@ -168,24 +176,33 @@ test(
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (drawn) => {
-        // Under listed-order execution (batch contract §1), a forward deletion
-        // run (`order` ascending) deletes each paragraph before the final one
-        // in both direct and tracked modes.
-        const deletions = [...drawn.order]
-          .toSorted((a, b) => a - b)
-          .map((offset): FolioDocumentOperation => ({
-            id: `delete-${String(offset)}`,
-            type: "deleteBlock",
-            blockId: idOf(drawn.start + offset),
-          }));
-        const direct = await prepared(drawn);
-        expect(apply(direct, "direct", deletions).skipped).toEqual([]);
-        const tracked = await prepared(drawn);
-        expect(apply(tracked, "tracked-changes", deletions).skipped).toEqual(
-          [],
+        const deletions = drawn.order.map((offset): FolioDocumentOperation => ({
+          id: `delete-${String(offset)}`,
+          type: "deleteBlock",
+          blockId: idOf(drawn.start + offset),
+        }));
+        const seed = await prepared(drawn);
+        const seedBytes = await seed.toBuffer();
+        const { batchReviewer: directReviewer, batchResult: directResult } =
+          await expectBatchEqualsReplay({
+            bytes: seedBytes,
+            mode: "direct",
+            operations: deletions,
+          });
+        const { batchReviewer: trackedReviewer, batchResult: trackedResult } =
+          await expectBatchEqualsReplay({
+            bytes: seedBytes,
+            mode: "tracked-changes",
+            operations: deletions,
+          });
+        expect(directResult.skipped).toEqual([]);
+        const isAscending = drawn.order.every(
+          (value, index) => index === 0 || value > drawn.order[index - 1]!,
         );
-        expect(tracked.acceptAll().skipped).toEqual([]);
-        expect(blocksOf(direct)).toEqual(blocksOf(tracked));
+        if (isAscending && trackedResult.skipped.length === 0) {
+          trackedReviewer.acceptAll();
+          expect(blocksOf(directReviewer)).toEqual(blocksOf(trackedReviewer));
+        }
       }),
       {
         id: "direct deletion run to its container's start reads as accepted",

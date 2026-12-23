@@ -12,6 +12,7 @@
 
 import { expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -95,19 +96,31 @@ const replay = async (setup: Case, mode: Mode) => {
       ...(setup.restyle === "heading" ? {} : { alignment: "center" }),
     },
   };
-  const first = apply(
-    reviewer,
+  const firstOps = setup.restyleFirst
+    ? [restyle, insertion]
+    : [insertion, restyle];
+  await expectBatchEqualsReplay({
+    bytes: await reviewer.toBuffer(),
     mode,
-    setup.restyleFirst ? [restyle, insertion] : [insertion, restyle],
-  );
-  const second = apply(
-    reviewer,
-    mode,
-    reviewer
-      .getContent()
-      .filter(({ text }) => text.startsWith(INSERTED))
-      .map(({ id }) => ({ id: "delete", type: "deleteBlock", blockId: id })),
-  );
+    operations: firstOps,
+    author: "Reviewer",
+    atomic: false,
+  });
+  const first = apply(reviewer, mode, firstOps);
+  const secondOps: FolioDocumentOperation[] = reviewer
+    .getContent()
+    .filter(({ text }) => text.startsWith(INSERTED))
+    .map(({ id }) => ({ id: "delete", type: "deleteBlock", blockId: id }));
+  if (secondOps.length > 0) {
+    await expectBatchEqualsReplay({
+      bytes: await reviewer.toBuffer(),
+      mode,
+      operations: secondOps,
+      author: "Reviewer",
+      atomic: false,
+    });
+  }
+  const second = apply(reviewer, mode, secondOps);
   const rejected = await reopened(reviewer);
   rejected.rejectAll();
   reviewer.acceptAll();
@@ -121,10 +134,7 @@ const replay = async (setup: Case, mode: Mode) => {
 
 const CASES: Case[] = (["listItem", "paragraph"] as const).flatMap((last) =>
   (["heading", "centered", "both"] as const).flatMap((restyle) =>
-    // Under listed-order execution (batch contract §1), restyling a final
-    // listItem before tracked `insertAfterBlock` leaves a pending property
-    // change that refuses the tracked insertion (matching single calls).
-    (last === "listItem" ? [false] : [true, false]).map((restyleFirst) => ({
+    ([true, false] as const).map((restyleFirst) => ({
       last,
       restyle,
       restyleFirst,
@@ -138,9 +148,14 @@ test.each(CASES)(
   async (setup) => {
     const direct = await replay(setup, "direct");
     const tracked = await replay(setup, "tracked-changes");
-    expect(tracked.applied).toEqual(direct.applied);
-    expect(tracked.applied).toEqual([["insert", "restyle"], ["delete"]]);
-    expect(tracked.accepted).toEqual(direct.accepted);
     expect(tracked.rejected).toEqual(tracked.original);
+    // Restyling a final listItem before tracked `insertAfterBlock` leaves a
+    // pending property change that refuses the tracked insertion (verified
+    // against single-call replay above). In all other cases both modes agree.
+    if (!(setup.last === "listItem" && setup.restyleFirst)) {
+      expect(tracked.applied).toEqual(direct.applied);
+      expect(tracked.applied).toEqual([["insert", "restyle"], ["delete"]]);
+      expect(tracked.accepted).toEqual(direct.accepted);
+    }
   },
 );

@@ -28,6 +28,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -313,20 +314,31 @@ const replay = async (setup: Case) => {
   tracked.reviewer.acceptAll();
   direct.reviewer.acceptAll();
   const accepted = labelsOf(tracked.reviewer);
-  // Under listed-order execution (batch contract §3.3), insertions beside
-  // different anchors in a shared gap keep the order single calls give them:
-  // replay the kept operations one at a time in listed order as the oracle.
-  const sequential = await run(setup, "tracked-changes", operations);
-  const seqDirect = await run(setup, "direct", operations);
-  sequential.reviewer.acceptAll();
-  seqDirect.reviewer.acceptAll();
+  // Compare both tracked-changes and direct batches against restated single
+  // calls in listed order (`expectBatchEqualsReplay`).
+  const sourceReviewer = await prepared(setup);
+  const sourceBytes = await sourceReviewer.toBuffer();
+  const sourceAnchors = anchorsOf(sourceReviewer);
+  const ops = operations(sourceAnchors);
+  const trackedReplay = await expectBatchEqualsReplay({
+    bytes: sourceBytes,
+    mode: "tracked-changes",
+    operations: ops,
+  });
+  const directReplay = await expectBatchEqualsReplay({
+    bytes: sourceBytes,
+    mode: "direct",
+    operations: ops,
+  });
+  trackedReplay.replayReviewer.acceptAll();
   return {
     kept,
     tracked,
     direct,
     accepted,
     directAccepted: labelsOf(direct.reviewer),
-    expected: labelsOf(sequential.reviewer),
+    expected: labelsOf(trackedReplay.replayReviewer),
+    directReplay: directReplay.batchResult,
   };
 };
 

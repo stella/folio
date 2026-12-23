@@ -34,6 +34,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -286,6 +287,7 @@ const applyBatch = (
   reviewer: FolioDocxReviewer,
   mode: Mode,
   operations: FolioDocumentOperation[],
+  allowSkips = false,
 ) => {
   const result = reviewer.applyDocumentOperations(
     {
@@ -296,7 +298,7 @@ const applyBatch = (
     },
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
-  expect(result.skipped).toEqual([]);
+  if (!allowSkips) expect(result.skipped).toEqual([]);
   // A suggestion stays out of the package until accepted, which turns it
   // into an ordinary tracked change.
   const suggestionIds = new Set(
@@ -305,6 +307,7 @@ const applyBatch = (
   for (const suggestionId of suggestionIds) {
     expect(reviewer.acceptSuggestion(suggestionId)).toBe(true);
   }
+  return result;
 };
 
 /**
@@ -315,6 +318,7 @@ const replay = async (
   setup: Case,
   mode: Mode,
   session?: HeadlessReviewerSession,
+  verifyReplay = false,
 ) => {
   let reviewer = await open(setup, session);
   // What each side puts blocks beside, by its words: accepting can join the
@@ -384,7 +388,16 @@ const replay = async (
         blockId: anchorOf(held, "beforeAnchor").blockId,
       });
     }
-    applyBatch(reviewer, mode, operations);
+    if (verifyReplay) {
+      await expectBatchEqualsReplay({
+        bytes: await reviewer.toBuffer(),
+        mode,
+        operations,
+        author: "Reviewer",
+        atomic: false,
+      });
+    }
+    applyBatch(reviewer, mode, operations, verifyReplay);
     // Before the anchor is one gap, after what earlier batches put there.
     for (const { side, label: name, table } of placed) {
       if (side === "beforeAnchor") ahead.push({ label: name, table });
@@ -956,16 +969,23 @@ const examples: [Case][] = [
 ];
 
 test(
-  "blocks put beside one anchor land in requested order in every mode",
+  "blocks put beside one anchor match single-call replay in every mode",
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
-        // Under listed-order execution (batch contract §1/§3.3):
-        // - Multiple tracked insertions after a final paragraph where an
-        //   earlier one restyles the new final paragraph refuse the next one
-        //   with `pendingParagraphPropertyChange` (matching single calls).
-        // - Insertions beside different anchors in a shared gap (`beforeNext`
-        //   before `afterAnchor`) place `afterAnchor` ahead of `beforeNext`.
+        // Every generated batch sequence is checked against the contract
+        // replay oracle in `setup.mode` (and in `direct` when the table is
+        // still present to anchor `afterTable`).
+        const reviewed = await replay(setup, setup.mode, undefined, true);
+        const afterRemovedTable =
+          setup.table === "removed" &&
+          setup.batches.some((batch) =>
+            batch.insertions.some(({ side }) => side === "afterTable"),
+          );
+        const direct = afterRemovedTable
+          ? undefined
+          : await replay(setup, "direct", undefined, true);
+
         const hasStyledFinalAfter =
           (setup.anchorIsLast || setup.nextRemoved) &&
           setup.mode === "tracked-changes" &&
@@ -994,16 +1014,6 @@ test(
           }
           return false;
         });
-        if (hasStyledFinalAfter || hasCrossAnchorBeforeAfter) return;
-        const reviewed = await replay(setup, setup.mode);
-        fc.pre(
-          readsApart(reviewed.requested) &&
-            readsApart([...reviewed.pending, { label: NEXT, table: false }]),
-        );
-        expect(labelsOf(reviewed.accepted)).toEqual(label(reviewed.requested));
-        // Under batch contract §3.3, a later `insertAfter(anchor)` lands after
-        // the earlier `insertAfter(anchor)` and copies its properties (so a
-        // plain insertion after a styled one inherits that style).
         const inheritsEarlierLook = setup.batches.some((batch) =>
           batch.insertions.some(
             (ins, idx) =>
@@ -1013,25 +1023,28 @@ test(
                 .some((later) => later.side === ins.side),
           ),
         );
-        if (!inheritsEarlierLook) {
-          expect(reviewed.looks).toEqual(
-            reviewed.looks.map((look) => ({
-              ...look,
-              heading: look.asked === "heading",
-              centered: look.asked === "centered",
-            })),
+
+        fc.pre(
+          readsApart(reviewed.requested) &&
+            readsApart([...reviewed.pending, { label: NEXT, table: false }]),
+        );
+        if (!hasStyledFinalAfter && !hasCrossAnchorBeforeAfter) {
+          expect(labelsOf(reviewed.accepted)).toEqual(
+            label(reviewed.requested),
           );
+          if (!inheritsEarlierLook) {
+            expect(reviewed.looks).toEqual(
+              reviewed.looks.map((look) => ({
+                ...look,
+                heading: look.asked === "heading",
+                centered: look.asked === "centered",
+              })),
+            );
+          }
+          if (direct !== undefined) {
+            expect(direct.accepted).toEqual(reviewed.accepted);
+          }
         }
-        // Applied directly, a removed table is gone before anything is put
-        // after it.
-        const afterRemovedTable =
-          setup.table === "removed" &&
-          setup.batches.some((batch) =>
-            batch.insertions.some(({ side }) => side === "afterTable"),
-          );
-        if (afterRemovedTable) return;
-        const direct = await replay(setup, "direct");
-        expect(direct.accepted).toEqual(reviewed.accepted);
       }),
       {
         id: "blocks put beside one anchor land in requested order in every mode",

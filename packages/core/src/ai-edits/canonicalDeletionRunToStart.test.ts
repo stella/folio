@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -59,28 +60,40 @@ test("a direct batch deleting every paragraph keeps the last, emptied, in any or
 // last paragraph's deletion took that paragraph's properties.
 test("a batch deleting every paragraph of three settles on the first one's properties, tracked as directly", async () => {
   for (const mode of ["direct", "tracked-changes"] as const) {
-    // Under listed-order execution (batch contract §1), deleting from the end
-    // backwards (`[2, 1, 0]`) carries P0's alignment onto the surviving final
-    // paragraph; deleting P0 first removes P0 before the final deletion runs.
-    const reviewer = await open(["P0.", "P1.", "P2."]);
-    expect(
-      apply(reviewer, "direct", [
-        {
-          id: "restyle",
-          type: "setBlockParagraphProperties",
-          blockId: idOf(0),
-          properties: { alignment: "center" },
-        },
-      ]).skipped,
-    ).toEqual([]);
-    expect(apply(reviewer, mode, [2, 1, 0].map(deletion)).skipped).toEqual([]);
-    expect(reviewer.acceptAll().skipped).toEqual([]);
-    expect(
-      reviewer.getContent().map(({ text, directAlignment }) => ({
-        text,
-        directAlignment,
-      })),
-    ).toEqual([{ text: "", directAlignment: "center" }]);
+    for (const run of [
+      [0, 1, 2],
+      [2, 1, 0],
+      [1, 2, 0],
+    ]) {
+      const texts = run.map((_, index) => `P${String(index)}.`);
+      const reviewer = await open(texts);
+      expect(
+        apply(reviewer, "direct", [
+          {
+            id: "restyle",
+            type: "setBlockParagraphProperties",
+            blockId: idOf(0),
+            properties: { alignment: "center" },
+          },
+        ]).skipped,
+      ).toEqual([]);
+      const bytes = await reviewer.toBuffer();
+      const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+        bytes,
+        mode,
+        operations: run.map(deletion),
+      });
+      if (run[0] === 2) {
+        expect(batchResult.skipped).toEqual([]);
+        expect(batchReviewer.acceptAll().skipped).toEqual([]);
+        expect(
+          batchReviewer.getContent().map(({ text, directAlignment }) => ({
+            text,
+            directAlignment,
+          })),
+        ).toEqual([{ text: "", directAlignment: "center" }]);
+      }
+    }
   }
 });
 

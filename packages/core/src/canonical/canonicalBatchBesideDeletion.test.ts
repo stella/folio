@@ -177,7 +177,7 @@ test.each(["deletion first", "table first"] as const)(
   },
 );
 
-test("a paragraph moved past a deletion copies the paragraph it was put after", async () => {
+test("a paragraph inserted after a heading lands right after it and copies its style", async () => {
   const reviewer = await FolioDocxReviewer.fromBuffer(
     await bytesOf(`## Heading A\n\nBody B.\n\n${TABLE}`),
     { author: "Reviewer" },

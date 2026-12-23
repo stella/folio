@@ -28,7 +28,7 @@ const insert: FolioDocumentOperation = {
 // leaving `["Before."]`. `[remove, insert]` empties the sole paragraph first
 // and then puts "Before." ahead of it, leaving `["Before.", ""]`.
 for (const mode of ["direct", "tracked-changes"] as const)
-  test(`${mode}: a sole paragraph deleted beside an insertion before it goes, in either input order`, async () => {
+  test(`${mode}: a sole paragraph deleted beside an insertion before it follows listed order`, async () => {
     for (const [operations, expected] of [
       [
         [remove, insert],

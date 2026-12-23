@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import type { FolioDocumentOperationBatchInput } from "../document-operations";
 import { paragraphNumberingReference } from "../docx/numberingReference";
 import { createDocx } from "../docx/rezip";
@@ -85,15 +86,32 @@ describe.each(["canonical"] as const)("on the %s session", (session) => {
         ).toEqual([]);
       // The list item goes whole before a table; the body text keeps its
       // words, but its break stays pending, running into the list item.
-      apply(pending, "tracked-changes", [
-        {
-          id: "table",
-          type: "insertTable",
-          blockId: clause,
-          rows: [["Term", "Value"]],
-        },
-        { id: "delete", type: "deleteBlock", blockId: clause },
-      ]);
+      // Verify both `[table, delete]` and `[delete, table]` match single-call replay.
+      const tableOp = {
+        id: "table",
+        type: "insertTable" as const,
+        blockId: clause,
+        rows: [["Term", "Value"]],
+      };
+      const deleteOp = {
+        id: "delete",
+        type: "deleteBlock" as const,
+        blockId: clause,
+      };
+      const baseBytes = await pending.toBuffer();
+      await expectBatchEqualsReplay({
+        bytes: baseBytes,
+        mode: "tracked-changes",
+        operations: [deleteOp, tableOp],
+        author: "Reviewer",
+      });
+      await expectBatchEqualsReplay({
+        bytes: baseBytes,
+        mode: "tracked-changes",
+        operations: [tableOp, deleteOp],
+        author: "Reviewer",
+      });
+      apply(pending, "tracked-changes", [tableOp, deleteOp]);
       const row = pending
         .getChanges()
         .find(({ type }) => type === "rowInserted");
