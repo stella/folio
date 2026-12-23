@@ -23,6 +23,12 @@ export type AddNoteOp = {
 };
 
 // @public
+export const adjacentEditorParagraphGroups: (document: Document_2, story: OpStory, blockId: string, direction: "backward" | "forward") => {
+    first: EditorParagraphGroup;
+    second: EditorParagraphGroup;
+} | undefined;
+
+// @public
 export const allocateCommentAnchorIds: (document: Document_2, op: CreateCommentOp, lease?: IdLease) => Result<NewIds, DocumentOpRefusal>;
 
 // @public
@@ -787,6 +793,9 @@ export type EditorIntentMode = {
 });
 
 // @public
+export const editorParagraphGroupAt: (document: Document_2, story: StoryAddress, blockId: string, includeTextBoxes?: boolean) => EditorParagraphGroup | undefined;
+
+// @public
 export const editorParagraphGroups: (document: Document_2, story: OpStory) => {
     blockId: string;
     paragraphs: Paragraph[];
@@ -1238,6 +1247,9 @@ export const packageDrawingIdentities: (pkg: DocxPackage) => DrawingIdentities;
 
 // @public
 export const packageHoldsRevisionId: (pkg: DocxPackage, id: number) => boolean;
+
+// @public
+export const packageParagraphIdIndex: (pkg: DocxPackage) => IdentityKeyIndex;
 
 // @public
 export const packageParagraphIds: (pkg: DocxPackage) => string[];
