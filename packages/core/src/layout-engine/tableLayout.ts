@@ -558,10 +558,7 @@ export function layoutTable({
     if (!multiRow && row.heightSource === "minimum" && !oversized) {
       return false;
     }
-    if (
-      !oversized &&
-      (state.footnoteHeight > 0 || bandFootnoteIds(rowIndex).length > 0)
-    ) {
+    if (!oversized && bandFootnoteIds(rowIndex).length > 0) {
       return false;
     }
 
