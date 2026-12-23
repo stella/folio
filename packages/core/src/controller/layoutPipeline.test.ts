@@ -14,7 +14,15 @@ import { panic } from "better-result";
  * browser. Globals are swapped per-test and restored, and the canvas context +
  * measure caches are reset so nothing leaks across files.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -1994,6 +2002,193 @@ describe("runLayoutPipeline", () => {
     expect(session.lastMeasureInputs).toBeDefined();
     expect(session.lastMeasureInputs?.automaticHyphenation).toBeUndefined();
   });
+
+  test("reuses unchanged footnote content across body edits and re-measures only changed or field-bearing notes", () => {
+    const noteCount = 20;
+    const document = createEmptyDocument();
+    const footnotes: Footnote[] = [];
+    const bodyParagraphs = [];
+    for (let i = 1; i <= noteCount; i++) {
+      const noteDoc = schema.node("doc", null, [
+        schema.node("paragraph", null, [
+          schema.text(`Footnote body number ${i}`),
+        ]),
+      ]);
+      footnotes.push({
+        type: "footnote",
+        id: i,
+        noteType: "normal",
+        content: proseDocToBlocks(noteDoc, []),
+      });
+      bodyParagraphs.push(
+        schema.node("paragraph", null, [
+          schema.text(`Body paragraph ${i}`),
+          schema.text(String(i), [
+            schema.mark("footnoteRef", {
+              occurrenceId: `fn-occ-${i}`,
+              id: String(i),
+              noteType: "footnote",
+            }),
+          ]),
+        ]),
+      );
+    }
+    document.package.footnotes = footnotes;
+
+    const initialState = EditorState.create({
+      doc: schema.node("doc", null, bodyParagraphs),
+    });
+    const session = createLayoutSession();
+    const pagesContainer = asContainer(fakeDocument.createElement("div"));
+    const painter = new LayoutPainter();
+    let captured: Map<number, FootnoteContent> | undefined;
+    const buildDeps = (contentWidth?: number) =>
+      makeDeps(session, {
+        document,
+        painter,
+        pagesContainer,
+        ...(contentWidth === undefined ? {} : { contentWidth }),
+        buildFootnoteRenderItems: (_pageMap, contentMap) => {
+          captured = contentMap;
+          return new Map();
+        },
+      });
+
+    const resolveSpy = spyOn(fieldResolution, "resolveNoteFieldValues");
+    try {
+      // Run 1: cold cache measures all 20 footnotes.
+      runLayoutPipeline(buildDeps(), initialState);
+      expect(resolveSpy).toHaveBeenCalledTimes(noteCount);
+      expect(captured?.size).toBe(noteCount);
+
+      // Run 2: body-only text edit reuses all 20 footnotes (0 footnote conversions).
+      resolveSpy.mockClear();
+      const editedState = initialState.apply(
+        initialState.tr.insertText(" edited", 2),
+      );
+      runLayoutPipeline(buildDeps(), editedState);
+      expect(resolveSpy).toHaveBeenCalledTimes(0);
+
+      // Exact equality with a fresh uncached run on the edited state.
+      let freshCaptured: Map<number, FootnoteContent> | undefined;
+      runLayoutPipeline(
+        makeDeps(createLayoutSession(), {
+          document,
+          painter: new LayoutPainter(),
+          pagesContainer: asContainer(fakeDocument.createElement("div")),
+          buildFootnoteRenderItems: (_pageMap, contentMap) => {
+            freshCaptured = contentMap;
+            return new Map();
+          },
+        }),
+        editedState,
+      );
+      expect(captured).toEqual(freshCaptured);
+
+      // Run 3: editing one footnote re-measures only that single footnote.
+      resolveSpy.mockClear();
+      const updatedNoteDoc = schema.node("doc", null, [
+        schema.node("paragraph", null, [schema.text("Updated footnote 5")]),
+      ]);
+      const updatedFootnotes = [...footnotes];
+      updatedFootnotes[4] = {
+        type: "footnote",
+        id: 5,
+        noteType: "normal",
+        content: proseDocToBlocks(updatedNoteDoc, []),
+      };
+      document.package.footnotes = updatedFootnotes;
+      runLayoutPipeline(buildDeps(), editedState);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+
+      // Run 4: changing contentWidth invalidates and re-measures all 20 footnotes.
+      resolveSpy.mockClear();
+      runLayoutPipeline(buildDeps(500), editedState);
+      expect(resolveSpy).toHaveBeenCalledTimes(noteCount);
+    } finally {
+      resolveSpy.mockRestore();
+    }
+    expect(layoutErrors).toHaveLength(0);
+  });
+
+  test("does not skip footnotes with dynamic fields across body edits", () => {
+    const document = createEmptyDocument();
+    const plainNoteDoc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("Plain footnote")]),
+    ]);
+    const fieldNoteDoc = schema.node("doc", null, [
+      schema.node("paragraph", null, [
+        schema.node("field", {
+          fieldType: "PAGE",
+          instruction: " PAGE ",
+          displayText: "1",
+          fieldKind: "simple",
+        }),
+      ]),
+    ]);
+    document.package.footnotes = [
+      {
+        type: "footnote",
+        id: 1,
+        noteType: "normal",
+        content: proseDocToBlocks(plainNoteDoc, []),
+      },
+      {
+        type: "footnote",
+        id: 2,
+        noteType: "normal",
+        content: proseDocToBlocks(fieldNoteDoc, []),
+      },
+    ];
+    const state = EditorState.create({
+      doc: schema.node("doc", null, [
+        schema.node("paragraph", null, [
+          schema.text("Body "),
+          schema.text("1", [
+            schema.mark("footnoteRef", {
+              occurrenceId: "fn-1",
+              id: "1",
+              noteType: "footnote",
+            }),
+          ]),
+          schema.text("2", [
+            schema.mark("footnoteRef", {
+              occurrenceId: "fn-2",
+              id: "2",
+              noteType: "footnote",
+            }),
+          ]),
+        ]),
+      ]),
+    });
+    const session = createLayoutSession();
+    const deps = makeDeps(session, {
+      document,
+      painter: new LayoutPainter(),
+      pagesContainer: asContainer(fakeDocument.createElement("div")),
+    });
+
+    const resolveSpy = spyOn(fieldResolution, "resolveNoteFieldValues");
+    try {
+      runLayoutPipeline(deps, state);
+      const firstRunIds = new Set(
+        resolveSpy.mock.calls.map(([, note]) => note?.noteId),
+      );
+      expect(firstRunIds).toEqual(new Set([1, 2]));
+
+      resolveSpy.mockClear();
+      const editedState = state.apply(state.tr.insertText("more ", 2));
+      runLayoutPipeline(deps, editedState);
+      // Plain footnote 1 is reused; field-bearing footnote 2 is still evaluated.
+      const secondRunIds = new Set(
+        resolveSpy.mock.calls.map(([, note]) => note?.noteId),
+      );
+      expect(secondRunIds).toEqual(new Set([2]));
+    } finally {
+      resolveSpy.mockRestore();
+    }
+    expect(layoutErrors).toHaveLength(0);
+  });
 });
 
 describe("createLayoutSession", () => {
@@ -2005,6 +2200,7 @@ describe("createLayoutSession", () => {
       lastMeasureInputs: null,
       lastTemplatePreview: { entries: [], hidden: [], mode: "plain" },
       lastNoteFields: null,
+      footnoteLayoutCache: null,
       paragraphBlocks: expect.any(ParagraphBlockCache),
     });
   });

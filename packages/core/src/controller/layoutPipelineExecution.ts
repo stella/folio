@@ -51,7 +51,11 @@ import {
   measureFootnoteSeparatorBand,
   remapNoteMarkerText,
 } from "../layout-bridge/convert/footnoteLayout";
-import type { MeasureBlocksFn } from "../layout-bridge/convert/footnoteLayout";
+import type {
+  CachedFootnoteEntry,
+  CachedFootnoteSeparatorBand,
+  MeasureBlocksFn,
+} from "../layout-bridge/convert/footnoteLayout";
 import { bodyMarginsClearHeaderFooter } from "../layout-bridge/convert/headerFooterBodyClearance";
 import type {
   ConvertHeaderFooterOptions,
@@ -141,6 +145,7 @@ import type {
 } from "../prosemirror/plugins/templatePreviewValues";
 import type {
   Document,
+  Footnote,
   HeaderFooter,
   SectionProperties,
   StyleDefinitions,
@@ -158,6 +163,7 @@ import { clearCommittedLine } from "./committedLinePaint";
 import type { HyphenationReadiness } from "./hyphenationReadiness";
 import { LAYOUT_MEASURE, type LayoutRunOptions } from "./layoutRunOptions";
 import type {
+  FootnoteLayoutCache,
   LayoutArtifacts,
   LayoutMeasureInputs,
   LayoutSession,
@@ -423,6 +429,7 @@ function runLayoutPipelineMeasured<THfPMs>(
   let pendingArtifacts: LayoutArtifacts;
   let pendingTemplatePreview: LayoutTemplatePreview;
   let pendingNoteFields: NoteFieldInputs | null = null;
+  let pendingFootnoteCache: FootnoteLayoutCache | null = null;
   // Composition root for text measurement: install the canvas backend
   // before any layout/measure runs. Idempotent; the engine measures
   // through the pure provider seam, which throws until a backend is set.
@@ -1013,25 +1020,92 @@ function runLayoutPipelineMeasured<THfPMs>(
     let layoutOptsUsed: Parameters<typeof layoutResolvedDocument>[2] =
       layoutOpts;
 
+    const canReuseFootnotes =
+      session.footnoteLayoutCache !== null &&
+      session.lastMeasureInputs !== null &&
+      sameMeasureInputs(session.lastMeasureInputs, flowOpts) &&
+      session.footnoteLayoutCache.contentWidth === contentWidth &&
+      session.footnoteLayoutCache.numbering === document?.package.numbering &&
+      session.footnoteLayoutCache.overrideTableStyleFontSizeAndJustification ===
+        resolvedDocumentSettings.storyFlowOptions
+          .overrideTableStyleFontSizeAndJustification;
+    let activeFootnoteCache: FootnoteLayoutCache | null = canReuseFootnotes
+      ? session.footnoteLayoutCache
+      : null;
+
+    const measureCachedSeparator = (
+      separator: Footnote | undefined,
+      cached: CachedFootnoteSeparatorBand | undefined,
+      noteOptions: ReturnType<typeof buildNoteOptions>,
+    ): CachedFootnoteSeparatorBand => {
+      if (
+        cached !== undefined &&
+        cached.separator === separator &&
+        !cached.hasFields
+      ) {
+        return cached;
+      }
+      let hasFields = false;
+      const resolveFields = noteOptions.resolveFields;
+      const band = measureFootnoteSeparatorBand(
+        separator,
+        contentWidth,
+        resolveFields === undefined
+          ? noteOptions
+          : {
+              ...noteOptions,
+              resolveFields: (blocks, note) => {
+                const values = resolveFields(blocks, note);
+                if (values.size > 0) {
+                  hasFields = true;
+                }
+                return values;
+              },
+            },
+      );
+      return { separator, band, hasFields };
+    };
+
     const prepareFootnotes = (
       footnotes: Parameters<typeof buildFootnoteContentMap>[0],
     ): void => {
+      const noteOptions = buildNoteOptions();
+      const nextEntries = new Map<number, CachedFootnoteEntry>();
       footnoteContentMap = buildFootnoteContentMap(
         footnotes,
         footnoteRefs,
         contentWidth,
-        buildNoteOptions(),
+        noteOptions,
+        {
+          ...(activeFootnoteCache === null
+            ? {}
+            : { previous: activeFootnoteCache.entries }),
+          next: nextEntries,
+        },
       );
-      footnoteSeparator = measureFootnoteSeparatorBand(
+      const nextSeparator = measureCachedSeparator(
         document?.package.footnoteSeparator,
-        contentWidth,
-        buildNoteOptions(),
+        activeFootnoteCache?.separator,
+        noteOptions,
       );
-      footnoteContinuationSeparator = measureFootnoteSeparatorBand(
+      const nextContinuationSeparator = measureCachedSeparator(
         document?.package.footnoteContinuationSeparator,
-        contentWidth,
-        buildNoteOptions(),
+        activeFootnoteCache?.continuationSeparator,
+        noteOptions,
       );
+      footnoteSeparator = nextSeparator.band;
+      footnoteContinuationSeparator = nextContinuationSeparator.band;
+      activeFootnoteCache = {
+        contentWidth,
+        numbering: document?.package.numbering,
+        overrideTableStyleFontSizeAndJustification:
+          resolvedDocumentSettings.storyFlowOptions
+            .overrideTableStyleFontSizeAndJustification,
+        entries: nextEntries,
+        separator: nextSeparator,
+        continuationSeparator: nextContinuationSeparator,
+      };
+      pendingFootnoteCache = activeFootnoteCache;
     };
 
     if (hasFootnotes) {
@@ -1555,6 +1629,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     session.lastPmDoc = state.doc;
     session.lastMeasureInputs = { ...flowOpts, fontSet: measuredFontSet };
     session.lastNoteFields = pendingNoteFields;
+    session.footnoteLayoutCache = pendingFootnoteCache;
     recordLayoutComplete(reason);
   } catch (error) {
     const invalidHighlights = describeInvalidHighlightMarks(state.doc);
