@@ -249,7 +249,7 @@ export function useCommentManagement(
         current: document,
         requested: serialized,
       });
-      if (step.type === "none") return;
+      if (step.type === "unchanged") return;
       if (step.type === "report") {
         reportComments(current, document);
         return;

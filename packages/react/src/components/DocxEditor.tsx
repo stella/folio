@@ -1940,7 +1940,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           current: currentCanonicalSerialized,
           requested,
         });
-        if (step.type === "none") return;
+        if (step.type === "unchanged") return;
         if (step.type === "report") {
           // Reported here, so the change report below has nothing to add.
           canonicalCommentsSnapshotRef.current = currentCanonicalSerialized;

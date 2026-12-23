@@ -8,7 +8,7 @@
  */
 export type ControlledCommentsStep =
   /** Nothing to do. */
-  | { type: "none" }
+  | { type: "unchanged" }
   /** Tell the host which comments the loaded document has. */
   | { type: "report" }
   /** Make the document's comments match the host's list. */
@@ -45,10 +45,10 @@ export const createControlledComments = (): ControlledComments => {
         return { type: current === requested ? "none" : "report" };
       }
       // Journal changes and same-value host renders cannot replay a stale list.
-      if (seen.requested === requested) return { type: "none" };
+      if (seen.requested === requested) return { type: "unchanged" };
       if (current === requested) {
         seen = { load, requested };
-        return { type: "none" };
+        return { type: "unchanged" };
       }
       return { type: "write" };
     },
