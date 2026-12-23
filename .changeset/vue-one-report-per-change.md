@@ -2,4 +2,9 @@
 "@stll/folio-vue": patch
 ---
 
-A host that passes `onChange`, `onCommentsChange`, `onError` or `onModeChange`, or listens to the matching event, is called once for each change.
+A Vue host that passes one of these callbacks, or listens to the matching event, gets one call where it got two:
+
+- `onChange` (`@change`): one call for each document change.
+- `onCommentsChange` (`@comments-change`): one call for each change of the comments, and one for each loaded document whose comments differ from the host's list.
+- `onError` (`@error`): one call for each error.
+- `onModeChange` (`@mode-change`): one call for each change of the editing mode.
