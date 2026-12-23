@@ -762,14 +762,9 @@ export const createTrackedPlan = ({
     ) {
       controlCursor += 1;
     }
-    if (controlCursor >= controlPool.length) return [];
-    if (usedControl.size === 0) return controlPool.slice(controlCursor);
-    const available: number[] = [];
-    for (let i = controlCursor; i < controlPool.length; i += 1) {
-      const id = controlPool[i];
-      if (id !== undefined && !usedControl.has(id)) available.push(id);
-    }
-    return available;
+    return controlPool.filter(
+      (id, index) => index >= controlCursor && !usedControl.has(id),
+    );
   };
   let taken = 0;
   let remaining = pool.length;

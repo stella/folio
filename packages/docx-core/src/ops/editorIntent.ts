@@ -6864,42 +6864,19 @@ const finishInStory = ({
     const steps: BatchRecord[] = [];
     const takenRevision = new Set<number>();
     const takenControl = new Set<number>();
-    const batchRevisionPool = mode.newIds?.revision ?? [];
-    const batchControlPool = mode.newIds?.control ?? [];
-    let revCursor = 0;
-    let ctrlCursor = 0;
-    const remainingBatchNewIds = (): NewIds => {
-      while (
-        revCursor < batchRevisionPool.length &&
-        takenRevision.has(batchRevisionPool[revCursor] ?? -1)
-      ) {
-        revCursor += 1;
-      }
-      while (
-        ctrlCursor < batchControlPool.length &&
-        takenControl.has(batchControlPool[ctrlCursor] ?? -1)
-      ) {
-        ctrlCursor += 1;
-      }
-      const next: NewIds = {};
-      if (mode.newIds?.revision !== undefined) {
-        next.revision =
-          takenRevision.size === 0
-            ? batchRevisionPool.slice(revCursor)
-            : batchRevisionPool
-                .slice(revCursor)
-                .filter((id) => !takenRevision.has(id));
-      }
-      if (mode.newIds?.control !== undefined) {
-        next.control =
-          takenControl.size === 0
-            ? batchControlPool.slice(ctrlCursor)
-            : batchControlPool
-                .slice(ctrlCursor)
-                .filter((id) => !takenControl.has(id));
-      }
-      return next;
-    };
+    const remainingPool = (
+      pool: readonly number[],
+      taken: ReadonlySet<number>,
+    ): number[] =>
+      taken.size === 0 ? [...pool] : pool.filter((id) => !taken.has(id));
+    const remainingBatchNewIds = (): NewIds => ({
+      ...(mode.newIds?.revision === undefined
+        ? {}
+        : { revision: remainingPool(mode.newIds.revision, takenRevision) }),
+      ...(mode.newIds?.control === undefined
+        ? {}
+        : { control: remainingPool(mode.newIds.control, takenControl) }),
+    });
     const sourceRunSeams: TextPosition[] = [];
     const replacesSourceContent =
       intent.type === "replaceText" &&
@@ -7784,24 +7761,13 @@ const continuedSlice = (
   return { openStart, openEnd, content: wrapped };
 };
 
-type FormatParagraphIntent = Extract<EditorIntent, { type: "formatParagraph" }>;
-
 type CompileParagraphFormatIntentsOptions = {
-  intents: readonly FormatParagraphIntent[];
+  intents: readonly Extract<EditorIntent, { type: "formatParagraph" }>[];
   mode:
     { type: "editing" } | { type: "suggesting"; author: string; date: string };
 };
 
-/**
- * Compile a contiguous run of `formatParagraph` intents (without `newList`)
- * targeting distinct paragraph-mark owners into one `SET_PARAGRAPH_PROPS`
- * batch, resolving mark owners and free revision ids once against `document`.
- *
- * Returns `null` when any intent in the run targets a duplicate resolved mark
- * owner (so the later intent depends on the document produced by the earlier
- * one), carries `newList`, or addresses a text box; callers fall back to the
- * sequential per-intent path in those cases.
- */
+/** Compile a run of distinct-owner `formatParagraph` intents into one batch, or `null` to fall back. */
 export const compileParagraphFormatIntents = (
   document: Document,
   { intents, mode }: CompileParagraphFormatIntentsOptions,
@@ -7809,105 +7775,80 @@ export const compileParagraphFormatIntents = (
   if (intents.length === 0) return Result.ok([]);
   const paragraphMarkOwner = createParagraphMarkOwnerLookup(document);
   const seenOwners = new Set<string>();
-  const resolved: {
-    intent: FormatParagraphIntent;
-    blockId: string;
-    paragraph: Paragraph | undefined;
-  }[] = [];
+  const ops: DocumentOp[] = [];
+  const isRevTaken =
+    mode.type === "suggesting" ? sharedSpaceTaken(document) : undefined;
+  let nextRevId = 1;
+  const freeRevId = (consume: boolean): number | undefined => {
+    while (nextRevId <= MAX_REVISION_ID && isRevTaken?.(nextRevId) === true) {
+      nextRevId += 1;
+    }
+    if (nextRevId > MAX_REVISION_ID) return undefined;
+    const id = nextRevId;
+    if (consume) nextRevId += 1;
+    return id;
+  };
+  const noFreeId = () =>
+    Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+        message: "No free revision id remains for tracked formatting.",
+        opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+      }),
+    );
 
   for (const intent of intents) {
-    if (intent.newList !== undefined) return Result.ok(null);
-    if (textBoxOfIntent(document, intent) !== undefined) return Result.ok(null);
+    if (
+      intent.newList !== undefined ||
+      textBoxOfIntent(document, intent) !== undefined
+    ) {
+      return Result.ok(null);
+    }
     const owner = paragraphMarkOwner(intent.at);
     const blockId = owner?.paraId ?? intent.at.blockId;
     const ownerKey = `${JSON.stringify(intent.at.story)}:${idKey(blockId)}`;
     if (seenOwners.has(ownerKey)) return Result.ok(null);
     seenOwners.add(ownerKey);
-    resolved.push({
-      intent,
-      blockId,
-      paragraph: owner ?? paragraphAt(document, { ...intent.at, blockId }),
-    });
-  }
 
-  if (mode.type === "editing") {
-    return Result.ok(
-      resolved.map(({ intent, blockId }) => ({
+    if (mode.type === "editing") {
+      ops.push({
         type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
         story: intent.at.story,
         blockId,
         patch: intent.patch,
-      })),
-    );
-  }
+      });
+      continue;
+    }
 
-  const isRevTaken = sharedSpaceTaken(document);
-  let nextRevId = 1;
-  const takeFreeRevId = (): number | undefined => {
-    while (nextRevId <= MAX_REVISION_ID && isRevTaken(nextRevId)) {
-      nextRevId += 1;
-    }
-    if (nextRevId > MAX_REVISION_ID) return undefined;
-    const id = nextRevId;
-    nextRevId += 1;
-    return id;
-  };
-  const peekFreeRevId = (): number | undefined => {
-    while (nextRevId <= MAX_REVISION_ID && isRevTaken(nextRevId)) {
-      nextRevId += 1;
-    }
-    return nextRevId <= MAX_REVISION_ID ? nextRevId : undefined;
-  };
-
-  const ops: DocumentOp[] = [];
-  for (const { intent, blockId, paragraph } of resolved) {
-    let needsParaRev = false;
-    let needsMarkRev = false;
-    if (paragraph !== undefined) {
-      const currentFmt = finalizeParagraphFormatting(paragraph.formatting);
-      const nextFmt = finalizeParagraphFormatting(
-        patchedSet(paragraph.formatting, intent.patch, undefined),
-      );
-      if (!structurallyEqual(nextFmt, currentFmt)) {
-        if (
-          namesParagraphFormatting(intent.patch) &&
-          !sameParagraphProperties(nextFmt, currentFmt) &&
-          paragraph.propertyChanges === undefined
-        ) {
-          needsParaRev = true;
-        }
-        if (
-          namesMarkFormatting(intent.patch) &&
-          !sameMarkFormatting(nextFmt, currentFmt) &&
-          paragraph.markPropertyChange === undefined
-        ) {
-          needsMarkRev = true;
-        }
-      }
-    }
-    const stampId =
-      needsParaRev || needsMarkRev ? takeFreeRevId() : peekFreeRevId();
-    if (stampId === undefined) {
-      return Result.err(
-        new DocumentOpRefusal({
-          reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
-          message: "No free revision id remains for tracked formatting.",
-          opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
-        }),
-      );
-    }
-    let extraRevId: number | undefined;
-    if (needsParaRev && needsMarkRev) {
-      extraRevId = takeFreeRevId();
-      if (extraRevId === undefined) {
-        return Result.err(
-          new DocumentOpRefusal({
-            reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
-            message: "No free revision id remains for tracked formatting.",
-            opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
-          }),
-        );
-      }
+    const paragraph = owner ?? paragraphAt(document, { ...intent.at, blockId });
+    const currentFmt =
+      paragraph === undefined
+        ? undefined
+        : finalizeParagraphFormatting(paragraph.formatting);
+    const nextFmt =
+      paragraph === undefined
+        ? undefined
+        : finalizeParagraphFormatting(
+            patchedSet(paragraph.formatting, intent.patch, undefined),
+          );
+    const changed =
+      paragraph !== undefined && !structurallyEqual(nextFmt, currentFmt);
+    const needsParaRev =
+      changed &&
+      paragraph.propertyChanges === undefined &&
+      namesParagraphFormatting(intent.patch) &&
+      !sameParagraphProperties(nextFmt, currentFmt);
+    const needsMarkRev =
+      changed &&
+      paragraph.markPropertyChange === undefined &&
+      namesMarkFormatting(intent.patch) &&
+      !sameMarkFormatting(nextFmt, currentFmt);
+    const stampId = freeRevId(needsParaRev || needsMarkRev);
+    if (stampId === undefined) return noFreeId();
+    const extraRevId =
+      needsParaRev && needsMarkRev ? freeRevId(true) : undefined;
+    if (needsParaRev && needsMarkRev && extraRevId === undefined) {
+      return noFreeId();
     }
     ops.push({
       type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,

@@ -328,6 +328,9 @@ export const compareGaps: (left: Gap, right: Gap) => number;
 export const compileEditorIntent: (document: Document_2, input: CompileEditorIntentOptions) => Result<CompiledEditorIntent, DocumentOpRefusal>;
 
 // @public
+export const compileParagraphFormatIntents: (document: Document_2, input: CompileParagraphFormatIntentsOptions) => Result<readonly DocumentOp[] | null, DocumentOpRefusal>;
+
+// @public
 export const contentRank: (operation: ContentRankOperation, target: {
     hasDeletedSplit: boolean;
 }) => number;
@@ -1795,9 +1798,13 @@ export type SetParagraphPropsOp = {
     patch: ParagraphPropsPatch;
     whenEmpty?: EmptyPropertySet;
     expected?: ParagraphPropsPatch;
+} & ({
+    revision?: undefined;
+    newIds?: never;
+} | {
+    revision: RevisionStamp;
     newIds?: NewIds;
-    revision?: RevisionStamp;
-};
+});
 
 // @public
 export type SetParagraphReviewOp = {
