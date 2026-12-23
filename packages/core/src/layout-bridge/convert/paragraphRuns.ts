@@ -364,7 +364,8 @@ export function paragraphToRuns(
       return;
     }
     if (child.type.name === "hardBreak") {
-      if (expectHardBreakAttrs(child).breakType === "column") {
+      const breakAttrs = expectHardBreakAttrs(child);
+      if (breakAttrs.breakType === "column") {
         if (_options.paragraphContext === "tableCell") {
           return;
         }
@@ -383,6 +384,7 @@ export function paragraphToRuns(
       }
       runs.push({
         kind: "lineBreak",
+        ...(breakAttrs.clear !== undefined ? { clear: breakAttrs.clear } : {}),
         pmStart: childPos,
         pmEnd: childPos + child.nodeSize,
       });
