@@ -3751,6 +3751,236 @@ describe("tracked operations and their resolution", () => {
     expect(tally.get("fresh-split") ?? 0).toBeGreaterThan(0);
     expect(tally.get("loaded-comments") ?? 0).toBeGreaterThan(0);
   });
+
+  test("L3: containers cut or emptied beside every kind of range marker resolve identically in every order", () => {
+    const markerArb = fc.constantFrom<ParagraphContent>(
+      { type: "bookmarkStart", id: 1, name: "_M" },
+      { type: "bookmarkEnd", id: 1 },
+      { type: "commentRangeStart", id: 7 },
+      { type: "commentRangeEnd", id: 7 },
+      { type: "moveFromRangeStart", id: 2, name: "moveFrom2", author: "A" },
+      { type: "moveFromRangeEnd", id: 2 },
+      { type: "moveToRangeStart", id: 1, name: "move1", author: "A" },
+      { type: "moveToRangeEnd", id: 1 },
+    );
+    const wrapInContainer = (
+      kind:
+        | "inlineSdt"
+        | "hyperlink"
+        | "bidi"
+        | "smartTag"
+        | "simpleField"
+        | "complexField",
+      children: ParagraphContent[],
+    ): ParagraphContent => {
+      switch (kind) {
+        case "inlineSdt":
+          return {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: 1, tag: "clause" },
+            content: children,
+          };
+        case "hyperlink":
+          return {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children,
+          };
+        case "bidi":
+          return {
+            type: "inlineWrapper",
+            kind: "bidi",
+            control: "embedding",
+            content: children,
+          };
+        case "smartTag":
+          return {
+            type: "inlineWrapper",
+            kind: "smartTag",
+            element: "date",
+            content: children,
+          };
+        case "simpleField":
+          return {
+            type: "simpleField",
+            instruction: "DATE",
+            content: children,
+          };
+        case "complexField":
+          return {
+            type: "complexField",
+            instruction: "DATE",
+            fieldType: "DATE",
+            fieldCode: [
+              { type: "run", content: [{ type: "instrText", text: " DATE " }] },
+            ],
+            fieldResult: children,
+          };
+      }
+    };
+    const containerKindArb = fc.constantFrom(
+      "inlineSdt" as const,
+      "hyperlink" as const,
+      "bidi" as const,
+      "smartTag" as const,
+      "simpleField" as const,
+      "complexField" as const,
+    );
+    const wrapperKindArb = fc.constantFrom(
+      "hyperlink" as const,
+      "bidi" as const,
+      "smartTag" as const,
+      "inlineSdt" as const,
+    );
+    const law = fc.property(
+      fc.record({
+        standingKind: containerKindArb,
+        wrapperKind: wrapperKindArb,
+        firstMarker: markerArb,
+        secondMarker: fc.option(markerArb, { nil: undefined }),
+        standingPosition: fc.constantFrom("before" as const, "after" as const),
+        thirdOp: fc.constantFrom(
+          "insertBetween" as const,
+          "emptyContainer" as const,
+          "cutContainer" as const,
+        ),
+        decision: fc.constantFrom(
+          REVISION_DECISIONS.REJECT,
+          REVISION_DECISIONS.ACCEPT,
+        ),
+      }),
+      ({
+        standingKind,
+        wrapperKind,
+        firstMarker,
+        secondMarker,
+        standingPosition,
+        thirdOp,
+        decision,
+      }) => {
+        const standingText = thirdOp === "cutContainer" ? "ab" : "a";
+        const standingContainer = wrapInContainer(standingKind, [
+          { type: "run", content: [{ type: "text", text: standingText }] },
+        ]);
+        const initial: Document = {
+          package: {
+            document: {
+              content: [
+                {
+                  type: "paragraph",
+                  paraId: "00000001",
+                  content: [standingContainer],
+                },
+              ],
+              comments: [
+                {
+                  id: 7,
+                  author: "A",
+                  content: [
+                    { type: "paragraph", paraId: "7FFFFFF0", content: [] },
+                  ],
+                },
+              ],
+            },
+          },
+        };
+        const insertOffset =
+          standingPosition === "after" ? 0 : standingText.length;
+        const wrappedMarker = wrapInContainer(wrapperKind, [firstMarker]);
+        const insertedSlice: ParagraphContent[] = [
+          wrappedMarker,
+          { type: "run", content: [{ type: "text", text: "c" }] },
+          ...(secondMarker === undefined ? [] : [secondMarker]),
+        ];
+        const ops: DocumentOp[] = [
+          {
+            type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+            at: {
+              story: OP_STORIES.MAIN,
+              blockId: "00000001",
+              offset: insertOffset,
+            },
+            slice: { content: insertedSlice, openStart: 0, openEnd: 0 },
+            newIds: { revision: [10, 11, 12], control: [100, 101] },
+            revision: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+          },
+          {
+            type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+            at: {
+              story: OP_STORIES.MAIN,
+              blockId: "00000001",
+              offset: insertOffset,
+            },
+            text: "x",
+            runProps: {},
+            newIds: { revision: [20, 21, 22], control: [200, 201] },
+            revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+          },
+          thirdOp === "insertBetween"
+            ? {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset + 1,
+                },
+                text: "y",
+                runProps: {},
+                newIds: { revision: [30, 31, 32], control: [300, 301] },
+                revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+              }
+            : {
+                type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                from: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: standingPosition === "after" ? 2 : 0,
+                },
+                to: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset:
+                    standingPosition === "after"
+                      ? 2 + (thirdOp === "emptyContainer" ? 1 : 1)
+                      : 1,
+                },
+                newIds: { revision: [30, 31, 32], control: [300, 301] },
+                revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+              },
+        ];
+        let current = initial;
+        const stamps: RevisionStamp[] = [];
+        for (const op of ops) {
+          const applied = applyDocumentOp(current, op);
+          if (applied.isErr()) continue;
+          const stamp = stampOf(op);
+          if (stamp === undefined) continue;
+          stamps.push(stamp);
+          current = applied.value.document;
+        }
+        const perOp = stamps.map((stamp) => stampedIds(current, [stamp]));
+        const all = perOp.flat();
+        if (all.length === 0) return;
+        const atOnce = resolved(current, all, decision);
+        const expected = projectedWithCuts(atOnce);
+        expectSettled(atOnce);
+        foldEveryOrder({
+          items: perOp,
+          initial: current,
+          step: (before, ids) => resolved(before, ids, decision),
+          visit: (folded) => {
+            assertExactModel(projectedWithCuts(folded), expected);
+            expectSettled(folded);
+          },
+        });
+      },
+    );
+    assertProperty(law, {
+      numRuns: NUM_RUNS / 5,
+      id: "L3: containers cut or emptied beside every kind of range marker resolve identically in every order",
+    });
+  });
 });
 
 /** The paragraphs an operation names. */

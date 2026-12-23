@@ -5601,12 +5601,57 @@ const resolveList = ({
    * it on.
    */
   /**
+   * How deep a join recorded on `side` of `node` reaches once earlier
+   * insertions removed in this resolution on that side are gone. An insertion
+   * made inside an earlier removed insertion loses that wrapper level and is
+   * capped by that earlier insertion's own outer join on `side`.
+   */
+  const carriedJoinOn = (
+    node: TrackedWrapper,
+    index: number,
+    side: SourceOwnerSide,
+    depth: number,
+  ): number => {
+    let remaining = depth;
+    if (remaining === 0) return 0;
+    const step = side === "after" ? 1 : -1;
+    let date = node.info.date ?? "";
+    for (
+      let at = index + step;
+      at >= 0 && at < pending.length && remaining > 0;
+      at += step
+    ) {
+      const candidate = pending[at];
+      if (candidate === undefined) break;
+      if (standsInKeptCut(candidate)) continue;
+      if (
+        !isTrackedWrapper(candidate) ||
+        !isAddedRevision(candidate) ||
+        !resolution.ids.has(candidate.info.id) ||
+        !removesContent(candidate, resolution.decision)
+      )
+        break;
+      const candidateDate = candidate.info.date ?? "";
+      if (candidateDate > date) continue;
+      if (candidateDate < date) {
+        const outer =
+          candidate.resolutionJoins === undefined
+            ? remaining - 1
+            : recordJoin(candidate.resolutionJoins, side);
+        remaining = Math.min(Math.max(0, remaining - 1), outer);
+        date = candidateDate;
+      }
+    }
+    return remaining;
+  };
+  /**
    * The join a removed insertion joined on one side only carries to kept
    * markers on its other side that name it as their cut's piece: they stood
    * inside the record that join belongs to, across content made beside it.
    */
   const heldAcrossJoin = (
     node: TrackedWrapper,
+    index: number,
     joins: NonNullable<TrackedWrapper["resolutionJoins"]>,
     before: InlineNode | undefined,
     after: InlineNode | undefined,
@@ -5616,13 +5661,13 @@ const resolveList = ({
       after !== undefined &&
       keptCutHeldBy(after, { side: "before", id: node.info.id })
     )
-      return recordJoin(joins, "before");
+      return carriedJoinOn(node, index, "before", recordJoin(joins, "before"));
     if (
       recordJoin(joins, "before") === 0 &&
       before !== undefined &&
       keptCutHeldBy(before, { side: "after", id: node.info.id })
     )
-      return recordJoin(joins, "after");
+      return carriedJoinOn(node, index, "after", recordJoin(joins, "after"));
     return 0;
   };
   /**
@@ -5899,7 +5944,13 @@ const resolveList = ({
    */
   const exactKept = new Map<
     number,
-    { from: string; count?: number; piece?: "before" | "after" }
+    {
+      from: string;
+      count?: number;
+      before?: number;
+      after?: number;
+      piece?: "before" | "after";
+    }
   >();
   /**
    * The kept markers standing in a row from `from`, stepping by `step`, that
@@ -5949,12 +6000,21 @@ const resolveList = ({
     before: number;
     takesSeam: boolean;
     handed: KeptRunSides;
-  }): { from: string; count: number; piece?: SourceOwnerSide } | undefined => {
+  }):
+    | {
+        from: string;
+        count: number;
+        before: number;
+        after: number;
+        piece?: SourceOwnerSide;
+      }
+    | undefined => {
     const holder = pending[index];
     if (holder === undefined || !isTrackedWrapper(holder)) return undefined;
     const dates: string[] = [];
     let count = 0;
     const counted = { before: 0, after: 0 };
+    const boundaries = { before: 0, after: 0 };
     const take = (
       at: (position: number) => InlineNode | undefined,
       from: number,
@@ -5980,8 +6040,10 @@ const resolveList = ({
         }
         const date = keptCutFrom(node);
         if (date !== undefined) dates.push(date);
-        count += keptBoundaryCount([node]);
+        const boundaryCount = keptBoundaryCount([node]);
+        count += boundaryCount;
         counted[piece] += 1;
+        boundaries[piece === "after" ? "before" : "after"] += boundaryCount;
         put(
           position,
           withKeptCutPieceConsumed(node, resolution.relocated.nodes),
@@ -6041,8 +6103,19 @@ const resolveList = ({
         recordJoin(joins, side) > 0,
     );
     return piece === undefined
-      ? { from: earliest, count }
-      : { from: earliest, count, piece };
+      ? {
+          from: earliest,
+          count,
+          before: boundaries.before,
+          after: boundaries.after,
+        }
+      : {
+          from: earliest,
+          count,
+          before: boundaries.before,
+          after: boundaries.after,
+          piece,
+        };
   };
   /**
    * Boundaries kept from removed content just before a seam, and its depth.
@@ -7074,11 +7147,21 @@ const resolveList = ({
               ? Math.max(
                   joins.remove === 0
                     ? Math.min(
-                        recordJoin(joins, "before"),
-                        recordJoin(joins, "after"),
+                        carriedJoinOn(
+                          node,
+                          index,
+                          "before",
+                          recordJoin(joins, "before"),
+                        ),
+                        carriedJoinOn(
+                          node,
+                          index,
+                          "after",
+                          recordJoin(joins, "after"),
+                        ),
                       )
                     : 0,
-                  heldAcrossJoin(node, joins, before, after),
+                  heldAcrossJoin(node, index, joins, before, after),
                 )
               : 0;
           const removalCut = Math.max(
@@ -7260,7 +7343,12 @@ const resolveList = ({
               })
             : undefined;
         if (keptBefore !== undefined)
-          exactKept.set(out.length, { ...keptBefore, piece: "after" });
+          exactKept.set(out.length, {
+            ...keptBefore,
+            before: keptBefore.count,
+            after: 0,
+            piece: "after",
+          });
       }
       // An accepted insertion joined to nothing on a side ends there every
       // join made inside its content: no seam reaches past that edge, as
@@ -7365,7 +7453,12 @@ const resolveList = ({
               })
             : undefined;
         if (keptAfter !== undefined)
-          exactKept.set(out.length, { ...keptAfter, piece: "before" });
+          exactKept.set(out.length, {
+            ...keptAfter,
+            before: 0,
+            after: keptAfter.count,
+            piece: "before",
+          });
       }
       continue;
     }
@@ -8323,12 +8416,16 @@ const resolveList = ({
         deferred.from === keptFromIn(recorded - entry.count, recorded)
       )
         continue;
-      const after = keptRun({
-        at: (index) => out[index]?.node,
-        from: recorded,
-        step: 1,
-        limit: deferred.count,
-      });
+      const deferredAfterLimit = deferred.after ?? deferred.count;
+      const after =
+        deferredAfterLimit === 0
+          ? NO_KEPT_RUN
+          : keptRun({
+              at: (index) => out[index]?.node,
+              from: recorded,
+              step: 1,
+              limit: deferredAfterLimit,
+            });
       // Boundaries the removal kept from content made after the deferred
       // ones' revision were put beside the cut, not made inside the record
       // it split: they stand, and only the deferred ones float.
@@ -8345,12 +8442,18 @@ const resolveList = ({
         floating.delete(recorded);
       } else {
         // Or just before them, kept as of an earlier revision.
-        const before = keptRun({
-          at: (index) => (floated.has(index) ? undefined : out[index]?.node),
-          from: recorded - entry.count - 1,
-          step: -1,
-          limit: deferred.count - after.boundaries,
-        }).records;
+        const deferredBeforeLimit =
+          deferred.before ?? deferred.count - after.boundaries;
+        const before =
+          deferredBeforeLimit <= 0
+            ? 0
+            : keptRun({
+                at: (index) =>
+                  floated.has(index) ? undefined : out[index]?.node,
+                from: recorded - entry.count - 1,
+                step: -1,
+                limit: deferredBeforeLimit,
+              }).records;
         if (after.records === 0 && before === 0) continue;
         const end = recorded + after.records;
         floating.delete(recorded);
@@ -8407,21 +8510,25 @@ const resolveList = ({
     // Only those the rejection kept, nearest the seam: boundaries another
     // removal kept beside them stand where they are, as resolving both at
     // once leaves them.
-    const limit = kept?.count ?? Number.POSITIVE_INFINITY;
+    const afterLimit = kept?.after ?? kept?.count ?? Number.POSITIVE_INFINITY;
     // A kept revision's own content beside the seam its join recorded is
     // authored content, not boundaries kept there: it stays where it is.
-    const afterRun = ownContentAfter.has(recorded)
-      ? NO_KEPT_RUN
-      : standingAt(recorded, 1, limit);
+    const afterRun =
+      ownContentAfter.has(recorded) || afterLimit === 0
+        ? NO_KEPT_RUN
+        : standingAt(recorded, 1, afterLimit);
     const after = afterRun.records;
     // A counted provenance can name boundaries on both sides: the seam's own
     // and those of a seam deferred into it, kept from the same revision.
+    let beforeLimit = Number.POSITIVE_INFINITY;
+    if (kept?.before !== undefined) beforeLimit = kept.before;
+    else if (afterRun.boundaries > 0)
+      beforeLimit =
+        kept?.count === undefined ? 0 : kept.count - afterRun.boundaries;
     const before =
-      ownContentBefore.has(recorded) ||
-      (afterRun.boundaries > 0 &&
-        (kept?.count === undefined || afterRun.boundaries >= kept.count))
+      ownContentBefore.has(recorded) || beforeLimit <= 0
         ? 0
-        : standingAt(recorded - 1, -1, limit - afterRun.boundaries).records;
+        : standingAt(recorded - 1, -1, beforeLimit).records;
     // Those nearest the seam kept from content made after the revision its
     // provenance names were put beside the cut, not made in the record it
     // split: where the records around them are not its pieces, they stand.
