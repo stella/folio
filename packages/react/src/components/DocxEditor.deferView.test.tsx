@@ -31,6 +31,8 @@ import {
   saveBytes,
 } from "../../../../test/deferViewProofTable";
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import * as embeddedFontsMod from "../paged-editor/embeddedFonts";
+import * as hostFontsMod from "../paged-editor/hostFonts";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -886,5 +888,103 @@ test("React: with fallback held, painted, waiting->ready, painter load failure, 
     }
   } finally {
     holdFallback.mockRestore();
+  }
+});
+
+const TEST_HOST_FONTS = [
+  { family: "CustomHostFont", source: new ArrayBuffer(8) },
+];
+
+test("React: embedded and host fonts arriving in the pre-mount gap re-layout before mount", async () => {
+  const { buffer } = await createProofDocument("Font gap body");
+  const holdFallback = holdFallbackTimers();
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => () => {});
+
+  let resolveEmbedded!: (res: {
+    faces: FontFace[];
+    familyMap: Map<string, string>;
+  }) => void;
+  const embeddedPromise = new Promise<{
+    faces: FontFace[];
+    familyMap: Map<string, string>;
+  }>((resolve) => {
+    resolveEmbedded = resolve;
+  });
+  let resolveHost!: (faces: FontFace[]) => void;
+  const hostPromise = new Promise<FontFace[]>((resolve) => {
+    resolveHost = resolve;
+  });
+
+  const embeddedSpy = spyOn(
+    embeddedFontsMod,
+    "loadEmbeddedFontFaces",
+  ).mockImplementation(() => embeddedPromise);
+  const hostSpy = spyOn(hostFontsMod, "loadHostFontFaces").mockImplementation(
+    () => hostPromise,
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editorRef = createRef<DocxEditorRef>();
+
+  await act(async () => {
+    root.render(
+      <IntlProvider
+        locale="en"
+        timeZone="UTC"
+        messages={getFolioMessages("en")}
+      >
+        <DocxEditor
+          ref={editorRef}
+          accessibleName="Document editor"
+          buffer={buffer}
+          fonts={TEST_HOST_FONTS}
+          showToolbar={false}
+        />
+      </IntlProvider>,
+    );
+  });
+
+  try {
+    await waitFor(() => (editorRef.current?.getTotalPages() ?? 0) > 0, 2000);
+    const ref = editorRef.current;
+    expect(ref).not.toBeNull();
+    expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+
+    let layoutEvents = 0;
+    const unsub = ref?.onLayoutChange(() => {
+      layoutEvents += 1;
+    });
+    try {
+      // 1. Embedded font map arrives in the gap -> triggers re-layout before mount.
+      const beforeEmbedded = layoutEvents;
+      resolveEmbedded({
+        faces: [],
+        familyMap: new Map([["Calibri", "folio-embedded-calibri"]]),
+      });
+      await waitFor(() => layoutEvents > beforeEmbedded, 1000);
+      expect(layoutEvents).toBeGreaterThan(beforeEmbedded);
+      expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+
+      // 2. Host font face arrives in the gap -> triggers re-layout before mount.
+      const beforeHost = layoutEvents;
+      resolveHost([{ family: "CustomHostFont" } as FontFace]);
+      await waitFor(() => layoutEvents > beforeHost, 1000);
+      expect(layoutEvents).toBeGreaterThan(beforeHost);
+      expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+    } finally {
+      unsub?.();
+    }
+  } finally {
+    embeddedSpy.mockRestore();
+    hostSpy.mockRestore();
+    holdAfterPaint.mockRestore();
+    holdFallback.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
   }
 });

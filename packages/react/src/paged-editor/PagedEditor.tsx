@@ -2310,6 +2310,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       },
       [],
     );
+    const readLayoutState = useCallback(
+      () =>
+        hiddenPMRef.current?.readCurrentState() ??
+        readPrecomputedInitialStateRef.current() ??
+        layoutSessionRef.current.lastEditorState,
+      [],
+    );
     const displayListPainterLoaderRef = useRef<ReturnType<
       typeof createDisplayListPainterLoader
     > | null>(null);
@@ -2322,9 +2329,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             pendingInitialFontWaitsRef.current.size > 0
           )
             return;
-          const state =
-            hiddenPMRef.current?.readCurrentState() ??
-            readPrecomputedInitialStateRef.current();
+          const state = readLayoutState();
           if (state)
             runLayoutPipelineRef.current(state, { reason: "layout-input" });
         },
@@ -2509,12 +2514,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       )
         return;
       layoutInputDeferredByFontWaitRef.current = false;
-      const state =
-        hiddenPMRef.current?.getView()?.state ??
-        layoutSessionRef.current.lastEditorState;
+      const state = readLayoutState();
       if (state)
         runLayoutPipelineRef.current(state, { reason: "layout-input" });
-    }, []);
+    }, [readLayoutState]);
 
     const documentIORef = useRef(documentIO);
     useLayoutEffect(() => {
@@ -2531,9 +2534,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         },
         hyphenation: {
           relayout: () => {
-            const state =
-              hiddenPMRef.current?.readCurrentState() ??
-              layoutSessionRef.current.lastEditorState;
+            const state = readLayoutState();
             if (!state) return;
             runLayoutPipelineRef.current(state, {
               reason: "hyphenation-ready",
@@ -2545,7 +2546,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           hiddenPMRef.current?.readCurrentState() ??
           readPrecomputedInitialStateRef.current(),
       });
-    }, [runtime]);
+    }, [runtime, readLayoutState]);
     const getActiveEditorStory = useCallback(
       () =>
         resolveActiveEditorStory({
@@ -4002,13 +4003,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     const findCellPosFromPmPos = useCallback(
       (pmPos: number): number | null => {
-        const view = hiddenPMRef.current?.getView();
-        if (!view) {
+        const state = readLayoutState();
+        if (!state) {
           return null;
         }
-        return findCellPosInDoc(view.state.doc, pmPos);
+        return findCellPosInDoc(state.doc, pmPos);
       },
-      [findCellPosInDoc],
+      [findCellPosInDoc, readLayoutState],
     );
 
     /** Scroll visible pages to a ProseMirror position. */
@@ -6487,14 +6488,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // registered on `document.fonts` (see `fonts/embeddedFonts.ts`).
           layoutSessionRef.current.embeddedFontFamilyMap = new Map(familyMap);
           hiddenPMRef.current?.refreshFonts();
-          const view = hiddenPMRef.current?.getView();
-          if (!view) {
+          if (pendingInitialFontWaitsRef.current.size > 0) {
+            layoutInputDeferredByFontWaitRef.current = true;
+            return undefined;
+          }
+          const state = readLayoutState();
+          if (!state) {
             return undefined;
           }
           resetCanvasContext();
           clearAllCaches();
-          runLayoutPipelineRef.current(view.state, { reason: "font-ready" });
-          runtime.updateSelection(view.state);
+          runLayoutPipelineRef.current(state, { reason: "font-ready" });
+          runtime.updateSelection(state);
           return undefined;
         },
       );
@@ -6503,7 +6508,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         removeFontFaces(registered);
         delete layoutSessionRef.current.embeddedFontFamilyMap;
       };
-    }, [embeddedFontBuffer, runtime]);
+    }, [embeddedFontBuffer, runtime, readLayoutState]);
 
     const hostFontLifecycleRef = useRef<FontFaceLifecycle<FontFace> | null>(
       null,
@@ -6512,14 +6517,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const lifecycle = new FontFaceLifecycle(removeFontFaces);
       hostFontLifecycleRef.current = lifecycle;
       const remeasureForFontChange = () => {
-        const view = hiddenPMRef.current?.getView();
-        if (!view) {
+        if (pendingInitialFontWaitsRef.current.size > 0) {
+          layoutInputDeferredByFontWaitRef.current = true;
+          return;
+        }
+        const state = readLayoutState();
+        if (!state) {
           return;
         }
         resetCanvasContext();
         clearAllCaches();
-        runLayoutPipelineRef.current(view.state, { reason: "font-ready" });
-        runtime.updateSelection(view.state);
+        runLayoutPipelineRef.current(state, { reason: "font-ready" });
+        runtime.updateSelection(state);
       };
 
       const unsubscribe = lifecycle.subscribe(remeasureForFontChange);
@@ -6528,7 +6537,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         lifecycle.destroy();
         hostFontLifecycleRef.current = null;
       };
-    }, [runtime]);
+    }, [runtime, readLayoutState]);
 
     useEffect(() => {
       const lifecycle = hostFontLifecycleRef.current;

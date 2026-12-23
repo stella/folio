@@ -852,11 +852,14 @@ export function useDocxEditor(
     }
   }
 
+  const readLayoutState = (): EditorState | null =>
+    editorView.value?.state ?? manager.readCurrentState();
+
   const readDisplayListPainter = createDisplayListPainterLoader({
     onReady: () => {
       if (destroyed || toValue(pageRenderer) !== PAGE_RENDERER.displayList)
         return;
-      const state = editorView.value?.state ?? manager.readCurrentState();
+      const state = readLayoutState();
       if (state) runLayoutPipeline(state, { reason: "layout-input" });
     },
     onError: (error) => {
@@ -1642,7 +1645,7 @@ export function useDocxEditor(
   }
 
   function reLayout(): void {
-    const state = editorView.value?.state ?? manager.readCurrentState();
+    const state = readLayoutState();
     if (state) {
       runLayoutPipeline(state, { reason: "manual" });
     }

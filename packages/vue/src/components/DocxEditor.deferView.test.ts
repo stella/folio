@@ -32,6 +32,8 @@ import {
   VUE_LAYOUT_INPUT_KEYS,
   type VueLayoutInputKey,
 } from "../composables/layoutInputsInternal";
+import * as embeddedFontsMod from "../utils/embeddedFonts";
+import * as hostFontsMod from "../utils/hostFonts";
 import type { DocxEditorRef } from "./DocxEditor/types";
 
 // Compile-time check: every key of Vue's DocxEditorRef is covered by the shared proof table.
@@ -1240,6 +1242,97 @@ test("Vue: reLayout after a document swap with no prepared state never lays out 
     }
   } finally {
     sessionSpy.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});
+
+test("Vue: embedded and host fonts arriving in the pre-mount gap re-layout before mount", async () => {
+  const { buffer } = await createProofDocument("Font gap body");
+  const holdFallback = holdFallbackTimers();
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => () => {});
+
+  let resolveEmbedded!: (res: {
+    faces: FontFace[];
+    familyMap: Map<string, string>;
+  }) => void;
+  const embeddedPromise = new Promise<{
+    faces: FontFace[];
+    familyMap: Map<string, string>;
+  }>((resolve) => {
+    resolveEmbedded = resolve;
+  });
+  let resolveHost!: (faces: FontFace[]) => void;
+  const hostPromise = new Promise<FontFace[]>((resolve) => {
+    resolveHost = resolve;
+  });
+
+  const embeddedSpy = spyOn(
+    embeddedFontsMod,
+    "loadEmbeddedFontFaces",
+  ).mockImplementation(() => embeddedPromise);
+  const hostSpy = spyOn(hostFontsMod, "loadHostFontFaces").mockImplementation(
+    () => hostPromise,
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const editorRef = shallowRef<DocxEditorRef | null>(null);
+  const app = createApp(
+    defineComponent({
+      setup() {
+        return () =>
+          h(DocxEditor, {
+            ref: editorRef,
+            accessibleName: "Document editor",
+            buffer,
+            fonts: [{ family: "CustomHostFont", source: new ArrayBuffer(8) }],
+            showToolbar: false,
+          });
+      },
+    }),
+  );
+  app.mount(container);
+
+  try {
+    await nextTick();
+    await waitFor(() => (editorRef.value?.getTotalPages() ?? 0) > 0, 2000);
+    const ref = editorRef.value;
+    expect(ref).not.toBeNull();
+    expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+
+    let layoutEvents = 0;
+    const unsub = ref?.onLayoutChange(() => {
+      layoutEvents += 1;
+    });
+    try {
+      // 1. Embedded font map arrives in the gap -> triggers re-layout before mount.
+      const beforeEmbedded = layoutEvents;
+      resolveEmbedded({
+        faces: [],
+        familyMap: new Map([["Calibri", "folio-embedded-calibri"]]),
+      });
+      await waitFor(() => layoutEvents > beforeEmbedded, 1000);
+      expect(layoutEvents).toBeGreaterThan(beforeEmbedded);
+      expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+
+      // 2. Host font face arrives in the gap -> triggers re-layout before mount.
+      const beforeHost = layoutEvents;
+      resolveHost([{ family: "CustomHostFont" } as FontFace]);
+      await waitFor(() => layoutEvents > beforeHost, 1000);
+      expect(layoutEvents).toBeGreaterThan(beforeHost);
+      expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+    } finally {
+      unsub?.();
+    }
+  } finally {
+    embeddedSpy.mockRestore();
+    hostSpy.mockRestore();
+    holdAfterPaint.mockRestore();
+    holdFallback.mockRestore();
     app.unmount();
     container.remove();
   }
