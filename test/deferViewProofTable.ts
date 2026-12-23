@@ -22,10 +22,10 @@ export type DeferViewDocxEditorRef = {
   getEditor: () => {
     isViewRequested: () => boolean;
     getView: () => {
-      dom?: HTMLElement;
+      dom: HTMLElement;
       state: {
         selection: { from: number; to: number };
-        doc: { textContent: string };
+        doc: { textContent: string; childCount: number };
       };
     } | null;
   } | null;
@@ -940,7 +940,7 @@ export const runGapKeyAndEventProof = async (
       }
       const gapView = gap.ref.getEditor()?.getView();
       if (eventCase.expectFocusOnView) {
-        expect(document.activeElement).toBe(gapView?.dom);
+        expect(gapView?.dom === document.activeElement).toBe(true);
       }
       eventCase.dispatch(mountedTarget);
 
