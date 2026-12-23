@@ -226,6 +226,21 @@ const CASES: readonly KeyCase[] = [
     },
   },
   {
+    // The modifier's own keydown mounts the view, so Delete reaches it as usual.
+    name: "word Delete",
+    run: async (page) => {
+      const word = process.platform === "darwin" ? "Alt" : "Control";
+      await page.keyboard.press(`${word}+Delete`);
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(base.text.endsWith(snap.text)).toBe(true);
+      expect(base.text.length - snap.text.length).toBeGreaterThan(1);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(1);
+    },
+  },
+  {
     name: "ArrowRight",
     run: async (page) => {
       await page.keyboard.press("ArrowRight");

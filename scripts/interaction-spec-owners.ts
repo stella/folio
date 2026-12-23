@@ -161,6 +161,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/canonical-session.interactions.spec.ts",
       "tests/visual/canonical-story-operations.interactions.spec.ts",
       "tests/visual/canonical-timer-probe.interactions.spec.ts",
+      "tests/visual/defer-view-first-key.interactions.spec.ts",
     ],
   },
   shell: {
