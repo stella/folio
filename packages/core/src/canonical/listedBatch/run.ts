@@ -8,7 +8,6 @@ import { panic } from "better-result";
 import {
   BatchAddressTranslator,
   type BatchAppliedIdentity,
-  DOCUMENT_OP_TYPES,
   type DocumentOp,
   type OpStory,
 } from "@stll/docx-core/ops";
@@ -195,9 +194,8 @@ export const runListedBatch = ({
   // Phase B: translate and apply each bound operation in listed order.
   let document = snapshotDocument;
   let liveProjection = snapshotProjection;
-  let liveNoteReferences: NoteReferenceLabels | undefined;
   const getLiveNoteReferences = (): NoteReferenceLabels =>
-    (liveNoteReferences ??= collectNoteReferenceLabels(liveProjection.doc));
+    collectNoteReferenceLabels(liveProjection.doc);
   const translator = BatchAddressTranslator.fromDocument(document, story);
   const liveReservedBlockIds = new Set(session.reservedBlockIds);
 
@@ -294,14 +292,6 @@ export const runListedBatch = ({
       }
       liveProjection = nextProjection.value;
     }
-    if (
-      outcome.flatOps.some(
-        (op) =>
-          op.type === DOCUMENT_OP_TYPES.ADD_NOTE ||
-          op.type === DOCUMENT_OP_TYPES.REMOVE_NOTE,
-      )
-    )
-      liveNoteReferences = undefined;
   }
 
   if (batch.atomic && skipped.length > 0) {

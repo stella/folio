@@ -176,6 +176,7 @@ export const translateBoundOperation = ({
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };
+      // An insertTable anchored in a cell always goes beside the outermost table (types.ts), so moved.address.target is intentionally unused.
       return {
         status: "ok",
         operation: {
