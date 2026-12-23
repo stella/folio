@@ -3795,11 +3795,11 @@ describe("tracked operations and their resolution", () => {
       "chainedJoin",
     ] as const;
     const positions = ["before", "after"] as const;
-    const decisions = [
-      REVISION_DECISIONS.REJECT,
-      REVISION_DECISIONS.ACCEPT,
+    const decisionModes = [
+      "allReject",
+      "allAccept",
+      "rejectTwoAcceptThird",
     ] as const;
-    const stampModes = ["distinctDates", "sameDateDifferentAuthors"] as const;
 
     const wrapInContainer = (
       kind: (typeof standingKinds)[number],
@@ -3853,6 +3853,35 @@ describe("tracked operations and their resolution", () => {
       }
     };
 
+    const markersInsideContainers = (
+      nodes: readonly InlineNode[],
+      inside = false,
+    ): InlineNode[] => {
+      const found: InlineNode[] = [];
+      for (const node of nodes) {
+        const children = childNodes(node);
+        if (children !== undefined) {
+          const isContainer = !isTrackedWrapper(node) && node.type !== "run";
+          found.push(
+            ...markersInsideContainers(children, inside || isContainer),
+          );
+        } else if (
+          inside &&
+          (node.type === "bookmarkStart" ||
+            node.type === "bookmarkEnd" ||
+            node.type === "commentRangeStart" ||
+            node.type === "commentRangeEnd" ||
+            node.type === "moveFromRangeStart" ||
+            node.type === "moveFromRangeEnd" ||
+            node.type === "moveToRangeStart" ||
+            node.type === "moveToRangeEnd")
+        ) {
+          found.push(node);
+        }
+      }
+      return found;
+    };
+
     const tally: Tally = new Map();
     const law = fc.property(
       fc.record({
@@ -3864,8 +3893,7 @@ describe("tracked operations and their resolution", () => {
         }),
         standingPosition: fc.constantFrom(...positions),
         thirdOp: fc.constantFrom(...thirdOps),
-        decision: fc.constantFrom(...decisions),
-        stampMode: fc.constantFrom(...stampModes),
+        decisionMode: fc.constantFrom(...decisionModes),
       }),
       ({
         standingKind,
@@ -3874,8 +3902,7 @@ describe("tracked operations and their resolution", () => {
         secondMarker,
         standingPosition,
         thirdOp,
-        decision,
-        stampMode,
+        decisionMode,
       }) => {
         // `emptyContainer` deletes the sole character `"a"` (emptying the
         // container); `cutContainer` deletes `"a"` from `"ab"` (cutting the
@@ -3917,24 +3944,11 @@ describe("tracked operations and their resolution", () => {
         const rev = (
           id: number,
           step: 0 | 1 | 2,
-        ): { id: number; author: string; date: string } => {
-          if (stampMode === "sameDateDifferentAuthors") {
-            const authors = ["A", "B", "D"] as const;
-            // In `chainedJoin`, op 0 and op 1 share the same second under
-            // different authors (testing `carriedJoinOn` on equal dates), while
-            // op 2 cuts op 1 one second later.
-            const date =
-              thirdOp === "chainedJoin" && step === 2
-                ? "2026-03-04T05:00:01Z"
-                : "2026-03-04T05:00:00Z";
-            return { id, author: authors[step], date };
-          }
-          return {
-            id,
-            author: "C",
-            date: `2026-03-04T05:00:0${step}Z`,
-          };
-        };
+        ): { id: number; author: string; date: string } => ({
+          id,
+          author: "C",
+          date: `2026-03-04T05:00:0${step}Z`,
+        });
         const insertOffset =
           standingPosition === "after" ? 0 : paragraphLength(initialParagraph);
         const wrappedMarker = wrapInContainer(wrapperKind, [firstMarker], 2);
@@ -4067,17 +4081,62 @@ describe("tracked operations and their resolution", () => {
         }
         expect(stamps.length).toBe(3);
         const perOp = stamps.map((stamp) => stampedIds(current, [stamp]));
-        const all = perOp.flat();
-        expect(all.length).toBeGreaterThan(0);
+        const [ids0, ids1, ids2] = perOp;
+        if (ids0 === undefined || ids1 === undefined || ids2 === undefined)
+          panic("Three operations produce three revision id sets.");
+        expect(perOp.flat().length).toBeGreaterThan(0);
         count(tally, `container:${standingKind}`);
         count(tally, `marker:${firstMarker.type}`);
         count(tally, `thirdOp:${thirdOp}`);
         count(tally, `side:${standingPosition}`);
-        count(tally, `decision:${decision}`);
-        count(tally, `stampMode:${stampMode}`);
-        const atOnce = resolved(current, all, decision);
+        count(tally, `decisionMode:${decisionMode}`);
+        if (decisionMode === "rejectTwoAcceptThird") {
+          // Mixed decision: reject [0, 1] as a 2-of-3 batch then accept [2],
+          // compared against rejecting [0] then [1] then accepting [2] and
+          // accepting [2] first then rejecting [0, 1].
+          const batchTwo = resolved(
+            resolved(current, [...ids0, ...ids1], REVISION_DECISIONS.REJECT),
+            ids2,
+            REVISION_DECISIONS.ACCEPT,
+          );
+          const expected = projectedWithCuts(batchTwo);
+          expectSettled(batchTwo);
+          const seq = resolved(
+            resolved(
+              resolved(current, ids0, REVISION_DECISIONS.REJECT),
+              ids1,
+              REVISION_DECISIONS.REJECT,
+            ),
+            ids2,
+            REVISION_DECISIONS.ACCEPT,
+          );
+          assertExactModel(projectedWithCuts(seq), expected);
+          expectSettled(seq);
+          const acceptFirst = resolved(
+            resolved(current, ids2, REVISION_DECISIONS.ACCEPT),
+            [...ids0, ...ids1],
+            REVISION_DECISIONS.REJECT,
+          );
+          assertExactModel(projectedWithCuts(acceptFirst), expected);
+          expectSettled(acceptFirst);
+          return;
+        }
+        const decision =
+          decisionMode === "allReject"
+            ? REVISION_DECISIONS.REJECT
+            : REVISION_DECISIONS.ACCEPT;
+        const atOnce = resolved(current, perOp.flat(), decision);
         const expected = projectedWithCuts(atOnce);
         expectSettled(atOnce);
+        // Direct claim: a range marker that was in no container before the
+        // operations is in none after rejecting them all.
+        if (decision === REVISION_DECISIONS.REJECT) {
+          const finalParagraph = paragraphById(atOnce, "00000001");
+          expect(
+            markersInsideContainers(finalParagraph?.content ?? []),
+          ).toStrictEqual([]);
+        }
+        // All 1+1+1 orders:
         foldEveryOrder({
           items: perOp,
           initial: current,
@@ -4087,6 +4146,20 @@ describe("tracked operations and their resolution", () => {
             expectSettled(folded);
           },
         });
+        // All three 2-of-3 batch + 1 orders:
+        for (const [pair, last] of [
+          [[...ids0, ...ids1], ids2],
+          [[...ids0, ...ids2], ids1],
+          [[...ids1, ...ids2], ids0],
+        ] as const) {
+          const twoThenOne = resolved(
+            resolved(current, pair, decision),
+            last,
+            decision,
+          );
+          assertExactModel(projectedWithCuts(twoThenOne), expected);
+          expectSettled(twoThenOne);
+        }
       },
     );
     assertProperty(law, {
@@ -4101,10 +4174,154 @@ describe("tracked operations and their resolution", () => {
       expect(tally.get(`thirdOp:${op}`) ?? 0).toBeGreaterThan(0);
     for (const side of positions)
       expect(tally.get(`side:${side}`) ?? 0).toBeGreaterThan(0);
-    for (const dec of decisions)
-      expect(tally.get(`decision:${dec}`) ?? 0).toBeGreaterThan(0);
-    for (const mode of stampModes)
-      expect(tally.get(`stampMode:${mode}`) ?? 0).toBeGreaterThan(0);
+    for (const mode of decisionModes)
+      expect(tally.get(`decisionMode:${mode}`) ?? 0).toBeGreaterThan(0);
+  });
+
+  test("L3: equal-date, undated loaded, one-sided and partial-batch joins preserve container boundaries", () => {
+    const link = (text: string): Hyperlink => ({
+      type: "hyperlink",
+      rId: "rId9",
+      href: "https://example.org",
+      children: [{ type: "run", content: [{ type: "text", text }] }],
+    });
+    const docOf = (content: ParagraphContent[]): Document => ({
+      package: {
+        document: {
+          content: [{ type: "paragraph", paraId: "00000001", content }],
+        },
+      },
+    });
+    // 1. Equal-date and undated loaded revisions never cap or retire a join
+    // on date alone (both orders and undated without `resolutionJoins`).
+    for (const equalSide of ["before", "after"] as const) {
+      for (const loaded of [false, true]) {
+        const insB: Insertion = loaded
+          ? {
+              type: "insertion",
+              info: { id: 2, author: "B" },
+              content: [
+                { type: "run", content: [{ type: "text", text: "y" }] },
+              ],
+            }
+          : {
+              type: "insertion",
+              info: { id: 2, author: "B", date: "2026-03-04T05:00:00Z" },
+              content: [
+                { type: "run", content: [{ type: "text", text: "y" }] },
+              ],
+              resolutionJoins: { before: 0, after: 0, remove: 0 },
+            };
+        const insA: Insertion = {
+          type: "insertion",
+          info: loaded
+            ? { id: 1, author: "A" }
+            : { id: 1, author: "A", date: "2026-03-04T05:00:00Z" },
+          content: [link("x")],
+          resolutionJoins: { before: 1, after: 1, remove: 0 },
+        };
+        const content: ParagraphContent[] =
+          equalSide === "before"
+            ? [link("a"), insB, insA, link("b")]
+            : [link("a"), insA, insB, link("b")];
+        const tracked = docOf(content);
+        const rejBThenAccA = resolved(
+          resolved(tracked, [2], REVISION_DECISIONS.REJECT),
+          [1],
+          REVISION_DECISIONS.ACCEPT,
+        );
+        const accAThenRejB = resolved(
+          resolved(tracked, [1], REVISION_DECISIONS.ACCEPT),
+          [2],
+          REVISION_DECISIONS.REJECT,
+        );
+        if (!loaded)
+          assertExactModel(
+            projectedWithCuts(rejBThenAccA),
+            projectedWithCuts(accAThenRejB),
+          );
+        // Accepting insA after rejecting insB must still rejoin the hyperlink.
+        const para = paragraphById(rejBThenAccA, "00000001");
+        expect(para?.content.length).toBe(1);
+        expect(para?.content[0]?.type).toBe("hyperlink");
+      }
+    }
+    // 2. One-sided kept-marker insertion into an earlier removed insertion
+    // beside a container leaves the marker outside the container.
+    const oneSided = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "bookmarkStart", id: 1, name: "_M" }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+    ]);
+    const oneSidedBatch = resolved(oneSided, [1, 2], REVISION_DECISIONS.REJECT);
+    const oneSidedSeq = resolved(
+      resolved(oneSided, [1], REVISION_DECISIONS.REJECT),
+      [2],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(oneSidedBatch),
+      projectedWithCuts(oneSidedSeq),
+    );
+    expect(paragraphById(oneSidedBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      { type: "bookmarkStart", id: 1, name: "_M" },
+    ]);
+    // 3. Partial-batch rejection of [ins0, ins1] retires ins2's facing join
+    // so accepting ins2 does not merge it into the adjacent hyperlink.
+    const partial = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [link("z")],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+    ]);
+    const partialBatch = resolved(
+      resolved(partial, [1, 2], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.ACCEPT,
+    );
+    const partialSeq = resolved(
+      resolved(
+        resolved(partial, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [3],
+      REVISION_DECISIONS.ACCEPT,
+    );
+    assertExactModel(
+      projectedWithCuts(partialBatch),
+      projectedWithCuts(partialSeq),
+    );
+    expect(paragraphById(partialBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      link("z"),
+    ]);
   });
 });
 

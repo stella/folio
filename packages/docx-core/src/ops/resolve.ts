@@ -3600,13 +3600,161 @@ const withAcceptedOpenSeams = (
   return opened ?? nodes;
 };
 
+/**
+ * Bounds removed insertions' `before` and `after` joins in one linear pass per
+ * direction by strictly earlier removed insertions on that side. An equal or
+ * missing date never caps a join.
+ *
+ * When no earlier removed insertion on `side` keeps range markers, the bounded
+ * depth replaces `resolutionJoins[side]` on `nodes` directly so every reader in
+ * `resolveList` sees the effective join. When an earlier removed insertion on
+ * `side` does keep range markers, `resolutionJoins[side]` stays intact so
+ * pending or surviving pieces on the opposite side can still receive those
+ * markers, while `effectiveJoin` records the O(1) record-join depth beyond
+ * those removed insertions.
+ */
+const withEffectiveRemovedJoins = (
+  nodes: readonly InlineNode[],
+  resolution: Resolution,
+): {
+  nodes: readonly InlineNode[];
+  effectiveJoin: (
+    index: number,
+    side: SourceOwnerSide,
+    fallback: number,
+  ) => number;
+} => {
+  const passthrough = (
+    _index: number,
+    _side: SourceOwnerSide,
+    fallback: number,
+  ): number => fallback;
+  if (resolution.decision !== REVISION_DECISIONS.REJECT)
+    return { nodes, effectiveJoin: passthrough };
+  const sweep = (
+    side: SourceOwnerSide,
+  ): {
+    rewrite: Map<number, number>;
+    effective: Map<number, number>;
+  } => {
+    const rewrite = new Map<number, number>();
+    const effectiveMap = new Map<number, number>();
+    const stack: (
+      | {
+          pending: false;
+          date: string;
+          effectiveOuter: number;
+          removedDepth: number;
+          anyKeptMarkers: boolean;
+        }
+      | { pending: true; date: string }
+    )[] = [];
+    const start = side === "before" ? 0 : nodes.length - 1;
+    const end = side === "before" ? nodes.length : -1;
+    const step = side === "before" ? 1 : -1;
+    for (let index = start; index !== end; index += step) {
+      const node = nodes[index];
+      if (node === undefined || standsInKeptCut(node)) continue;
+      if (!isTrackedWrapper(node) || !isAddedRevision(node)) {
+        stack.length = 0;
+        continue;
+      }
+      if (
+        !resolution.ids.has(node.info.id) ||
+        !removesContent(node, resolution.decision)
+      ) {
+        const pendingDate = node.info.date ?? "";
+        if (pendingDate === "") {
+          stack.length = 0;
+        } else {
+          while (stack.length > 0 && (stack.at(-1)?.date ?? "") >= pendingDate)
+            stack.pop();
+          stack.push({ pending: true, date: pendingDate });
+        }
+        continue;
+      }
+      const date = node.info.date ?? "";
+      if (date === "") {
+        stack.length = 0;
+        continue;
+      }
+      while (stack.length > 0 && (stack.at(-1)?.date ?? "") >= date)
+        stack.pop();
+      const joins = node.resolutionJoins;
+      const raw =
+        joins === undefined
+          ? Number.POSITIVE_INFINITY
+          : recordJoin(joins, side);
+      const top = stack.at(-1);
+      const activeTop = top !== undefined && !top.pending ? top : undefined;
+      const effective =
+        activeTop === undefined
+          ? raw
+          : Math.max(
+              0,
+              Math.min(raw - activeTop.removedDepth, activeTop.effectiveOuter),
+            );
+      if (joins !== undefined && effective < raw) {
+        effectiveMap.set(index, effective);
+        if (joins.remove === 0 && !(activeTop?.anyKeptMarkers ?? false))
+          rewrite.set(index, effective);
+      }
+      stack.push({
+        pending: false,
+        date,
+        effectiveOuter: effective,
+        removedDepth: (activeTop?.removedDepth ?? 0) + 1,
+        anyKeptMarkers:
+          (activeTop?.anyKeptMarkers ?? false) ||
+          paragraphRemains(node.content).length > 0,
+      });
+    }
+    return { rewrite, effective: effectiveMap };
+  };
+  const before = sweep("before");
+  const after = sweep("after");
+  const effectiveJoin = (
+    index: number,
+    side: SourceOwnerSide,
+    fallback: number,
+  ): number => {
+    const map = side === "before" ? before.effective : after.effective;
+    const bounded = map.get(index);
+    return bounded === undefined ? fallback : Math.min(bounded, fallback);
+  };
+  if (before.rewrite.size === 0 && after.rewrite.size === 0)
+    return { nodes, effectiveJoin };
+  const rewritten = nodes.map((node, index) => {
+    const nextBefore = before.rewrite.get(index);
+    const nextAfter = after.rewrite.get(index);
+    if (
+      (nextBefore === undefined && nextAfter === undefined) ||
+      !isTrackedWrapper(node) ||
+      node.resolutionJoins === undefined
+    )
+      return node;
+    const joins = node.resolutionJoins;
+    const nextJoins = {
+      ...joins,
+      ...(nextBefore === undefined ? {} : { before: nextBefore }),
+      ...(nextAfter === undefined ? {} : { after: nextAfter }),
+    };
+    if (resolution.deferredOnlyRemovals.has(joins))
+      resolution.deferredOnlyRemovals.add(nextJoins);
+    const updated: InlineNode = { ...node, resolutionJoins: nextJoins };
+    carryResolutionState(resolution, node, updated);
+    return updated;
+  });
+  return { nodes: rewritten, effectiveJoin };
+};
+
 const resolveList = ({
   nodes: listed,
   resolution,
   path,
 }: ResolveListOptions): ResolvedList => {
-  const nodes = withAcceptedOpenSeams(
-    withRemovedPiecesMet(listed, resolution),
+  const { nodes, effectiveJoin } = withEffectiveRemovedJoins(
+    withAcceptedOpenSeams(withRemovedPiecesMet(listed, resolution), resolution),
     resolution,
   );
   const out: SourceOccurrence[] = [];
@@ -4009,62 +4157,6 @@ const resolveList = ({
    * means that the enclosing cut goes with its pieces in this resolution.
    * `undefined` means no such record encloses the change.
    */
-  /**
-   * How deep a join recorded on `side` of `node` reaches once earlier
-   * insertions removed in this resolution on that side are gone. An insertion
-   * made inside an earlier removed insertion loses that wrapper level and is
-   * capped by that earlier insertion's own outer join on `side`. For another
-   * author's removed insertion with the same date, one joining toward the
-   * current node was made inside or beside it and is skipped; otherwise the
-   * join reached into it and is capped the same way.
-   */
-  const carriedJoinOn = (
-    node: TrackedWrapper,
-    index: number,
-    side: SourceOwnerSide,
-    depth: number,
-  ): number => {
-    let remaining = depth;
-    if (remaining === 0) return 0;
-    const step = side === "after" ? 1 : -1;
-    const toward = side === "after" ? "before" : "after";
-    let current = node;
-    let date = node.info.date ?? "";
-    for (
-      let at = index + step;
-      at >= 0 && at < pending.length && remaining > 0;
-      at += step
-    ) {
-      const candidate = pending[at];
-      if (candidate === undefined) break;
-      if (standsInKeptCut(candidate)) continue;
-      if (
-        !isTrackedWrapper(candidate) ||
-        !isAddedRevision(candidate) ||
-        !resolution.ids.has(candidate.info.id) ||
-        !removesContent(candidate, resolution.decision)
-      )
-        break;
-      const candidateDate = candidate.info.date ?? "";
-      if (candidateDate > date) continue;
-      if (candidateDate === date) {
-        if (sameStamp(candidate, current)) continue;
-        if (
-          candidate.resolutionJoins !== undefined &&
-          recordJoin(candidate.resolutionJoins, toward) > 0
-        )
-          continue;
-      }
-      const outer =
-        candidate.resolutionJoins === undefined
-          ? remaining - 1
-          : recordJoin(candidate.resolutionJoins, side);
-      remaining = Math.min(Math.max(0, remaining - 1), outer);
-      date = candidateDate;
-      current = candidate;
-    }
-    return remaining;
-  };
   const enclosingRecordCut = (
     node: TrackedWrapper,
     index: number,
@@ -4135,19 +4227,10 @@ const resolveList = ({
     };
     const outer = {
       before:
-        carriedJoinOn(
-          before,
-          beforeAt ?? index - 1,
-          "before",
-          before.resolutionJoins?.before ?? 0,
-        ) || heldFromBeyond(before, "before"),
+        (before.resolutionJoins?.before ?? 0) ||
+        heldFromBeyond(before, "before"),
       after:
-        carriedJoinOn(
-          after,
-          afterAt ?? index + 1,
-          "after",
-          after.resolutionJoins?.after ?? 0,
-        ) || heldFromBeyond(after, "after"),
+        (after.resolutionJoins?.after ?? 0) || heldFromBeyond(after, "after"),
       remove: 0,
     };
     const side = oneSidedKeptPiece(outer);
@@ -4161,46 +4244,31 @@ const resolveList = ({
    */
   const madeInNewContent = (node: TrackedWrapper, index: number): boolean => {
     const made = node.info.date ?? "";
-    const piece = (
-      step: 1 | -1,
-    ): { node: TrackedWrapper; at: number } | "edge" | undefined => {
+    const piece = (step: 1 | -1): TrackedWrapper | "edge" | undefined => {
       for (let at = index + step; ; at += step) {
         const candidate = at < 0 ? undefined : pending[at];
         if (candidate === undefined) return "edge";
         if (!isAddedRevision(candidate)) return undefined;
         if ((candidate.info.date ?? "") < made)
-          return isTrackedWrapper(candidate)
-            ? { node: candidate, at }
-            : undefined;
+          return isTrackedWrapper(candidate) ? candidate : undefined;
       }
     };
     const before = piece(-1);
     const after = piece(1);
     if (before === undefined || after === undefined) return false;
     const pieces = [before, after].filter(
-      (side): side is { node: TrackedWrapper; at: number } => side !== "edge",
+      (side): side is TrackedWrapper => side !== "edge",
     );
     const [first, second] = pieces;
     return (
       first !== undefined &&
-      (second === undefined || sameStamp(first.node, second.node)) &&
+      (second === undefined || sameStamp(first, second)) &&
       pieces.every(
-        ({ node: pieceNode, at }) =>
-          resolution.ids.has(pieceNode.info.id) &&
-          pieceNode.resolutionJoins !== undefined &&
-          pieceNode.resolutionJoins.remove === 0 &&
-          carriedJoinOn(
-            pieceNode,
-            at,
-            "before",
-            recordJoin(pieceNode.resolutionJoins, "before"),
-          ) === 0 &&
-          carriedJoinOn(
-            pieceNode,
-            at,
-            "after",
-            recordJoin(pieceNode.resolutionJoins, "after"),
-          ) === 0,
+        ({ info, resolutionJoins }) =>
+          resolution.ids.has(info.id) &&
+          resolutionJoins?.before === 0 &&
+          resolutionJoins.after === 0 &&
+          resolutionJoins.remove === 0,
       )
     );
   };
@@ -5066,21 +5134,18 @@ const resolveList = ({
         holdsSeamJoin(neighbour, side)
       )
         return false;
-      const toward = side === "after" ? "before" : "after";
-      const own = joins?.[toward] ?? 0;
       const neighbourDate = neighbour.info.date ?? "";
-      const neighbourLater =
-        neighbourDate > date ||
-        (neighbourDate === date && !sameStamp(neighbour, node) && own === 0);
-      if (made === "later") return neighbourLater;
+      if (made === "later") return neighbourDate > date;
       // A join closed to records there counts no wrapper: it takes the kept
       // boundaries that name its side.
       if (made === "laterInWrapper")
         return (
-          neighbourLater &&
+          neighbourDate > date &&
           neighbour.resolutionJoins?.[side] === 1 &&
           neighbour.resolutionJoins.plainSides?.includes(side) !== true
         );
+      const toward = side === "after" ? "before" : "after";
+      const own = joins?.[toward] ?? 0;
       if (neighbourDate >= date || own === 0) return false;
       // An asymmetric source cut joins its own deeper piece on the far
       // side. Removing the insertion made in that piece exposes the
@@ -5700,13 +5765,13 @@ const resolveList = ({
       after !== undefined &&
       keptCutHeldBy(after, { side: "before", id: node.info.id })
     )
-      return carriedJoinOn(node, index, "before", recordJoin(joins, "before"));
+      return effectiveJoin(index, "before", recordJoin(joins, "before"));
     if (
       recordJoin(joins, "before") === 0 &&
       before !== undefined &&
       keptCutHeldBy(before, { side: "after", id: node.info.id })
     )
-      return carriedJoinOn(node, index, "after", recordJoin(joins, "after"));
+      return effectiveJoin(index, "after", recordJoin(joins, "after"));
     return 0;
   };
   /**
@@ -7186,14 +7251,12 @@ const resolveList = ({
               ? Math.max(
                   joins.remove === 0
                     ? Math.min(
-                        carriedJoinOn(
-                          node,
+                        effectiveJoin(
                           index,
                           "before",
                           recordJoin(joins, "before"),
                         ),
-                        carriedJoinOn(
-                          node,
+                        effectiveJoin(
                           index,
                           "after",
                           recordJoin(joins, "after"),
@@ -7219,8 +7282,16 @@ const resolveList = ({
               removalDates.set(out.length, made);
             if (joins !== undefined)
               removalJoins.set(out.length, {
-                before: recordJoin(joins, "before"),
-                after: recordJoin(joins, "after"),
+                before: effectiveJoin(
+                  index,
+                  "before",
+                  recordJoin(joins, "before"),
+                ),
+                after: effectiveJoin(
+                  index,
+                  "after",
+                  recordJoin(joins, "after"),
+                ),
                 type: carriedJoin > 0 ? "carriedJoin" : "cut",
               });
           }
