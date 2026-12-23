@@ -23,7 +23,7 @@ import type {
   TableRow,
   TableStructuralChangeInfo,
 } from "../types/content";
-import type { Document } from "../types/document";
+import type { Comment, Document } from "../types/document";
 import { itemBefore } from "./listItems";
 import { decodeOoxmlSymbolCharacter } from "./ooxmlSymbol";
 
@@ -116,9 +116,112 @@ export type FindResult = {
   currentIndex: number;
 };
 
+/** Reusable per-session search cache passed via `FindSearchContext`. */
+export type FindDocumentCache = {
+  clear: () => void;
+};
+
 /** Rendering eligibility supplied by the view; matching remains owned here. */
 export type FindSearchContext = {
   renderedStories?: readonly OpStory[];
+  /** Optional session cache to reuse matches for unchanged blocks across edits. */
+  cache?: FindDocumentCache;
+};
+
+const NON_BODY_REPLACEMENT_BLOCKED: ReplaceEligibility = {
+  status: "blocked",
+  reason: "non-body-story",
+};
+
+type RelativeBlockMatch =
+  | (Omit<ParagraphFindMatch, "paragraphIndex"> & {
+      paragraphOffset: number;
+      textBoxOffset?: never;
+      anchorParagraphOffset?: never;
+    })
+  | (Omit<ParagraphFindMatch, "paragraphIndex"> & {
+      shapeParagraphIndex: number;
+      textBoxOffset: number;
+      anchorParagraphOffset: number;
+      paragraphOffset?: never;
+    });
+
+type CachedBlockSearch = {
+  paragraphCount: number;
+  textBoxCount: number;
+  matches: readonly RelativeBlockMatch[];
+  lastStory?: OpStory;
+  lastBaseParagraphIndex: number;
+  lastBaseTextBoxIndex: number;
+  lastMatches?: readonly (FindMatch & { story: OpStory })[];
+};
+
+type CachedStorySearch = {
+  story: OpStory;
+  matches: readonly (FindMatch & { story: OpStory })[];
+};
+
+type CachedCommentSearch = {
+  commentId: number;
+  matches: readonly (FindMatch & { story: OpStory })[];
+};
+
+type FindDocumentCacheState = {
+  queryKey: string | null;
+  blocks: WeakMap<BlockContent, CachedBlockSearch>;
+  stories: WeakMap<readonly BlockContent[], CachedStorySearch>;
+  comments: WeakMap<Comment, CachedCommentSearch>;
+};
+
+const findDocumentCacheStates = new WeakMap<
+  FindDocumentCache,
+  FindDocumentCacheState
+>();
+
+const createEmptyFindCacheState = (): FindDocumentCacheState => ({
+  queryKey: null,
+  blocks: new WeakMap(),
+  stories: new WeakMap(),
+  comments: new WeakMap(),
+});
+
+/** Create a session-scoped cache that reuses matches for unchanged blocks across edits. */
+export const createFindDocumentCache = (): FindDocumentCache => {
+  const state = createEmptyFindCacheState();
+  const cache: FindDocumentCache = {
+    clear: () => {
+      state.queryKey = null;
+      state.blocks = new WeakMap();
+      state.stories = new WeakMap();
+      state.comments = new WeakMap();
+    },
+  };
+  findDocumentCacheStates.set(cache, state);
+  return cache;
+};
+
+const syncFindDocumentCache = (
+  cache: FindDocumentCache | undefined,
+  searchText: string,
+  options: FindOptions,
+): FindDocumentCacheState | undefined => {
+  if (!cache) return undefined;
+  const state = findDocumentCacheStates.get(cache);
+  if (!state) return undefined;
+  const queryKey = JSON.stringify([
+    searchText,
+    options.matchCase,
+    options.matchWholeWord,
+    options.useRegex ?? false,
+    options.displayMode ?? "all-markup",
+  ]);
+  if (state.queryKey !== queryKey) {
+    state.queryKey = queryKey;
+    state.blocks = new WeakMap();
+    state.stories = new WeakMap();
+    state.comments = new WeakMap();
+  }
+  return state;
 };
 
 export const createDefaultFindOptions = (): FindOptions => ({
@@ -149,16 +252,14 @@ export const createSearchPattern = (
   }
 };
 
-export const findAllMatches = (
+const findAllMatchesWithPattern = (
   content: string,
-  searchText: string,
-  options: FindOptions,
+  pattern: RegExp,
 ): Array<{ start: number; end: number }> => {
-  if (!content || !searchText) {
+  if (!content) {
     return [];
   }
-  const pattern = createSearchPattern(searchText, options);
-  if (!pattern) return [];
+  pattern.lastIndex = 0;
 
   const matches: Array<{ start: number; end: number }> = [];
   let match: RegExpExecArray | null;
@@ -174,6 +275,155 @@ export const findAllMatches = (
   return matches;
 };
 
+export const findAllMatches = (
+  content: string,
+  searchText: string,
+  options: FindOptions,
+): Array<{ start: number; end: number }> => {
+  if (!content || !searchText) {
+    return [];
+  }
+  const pattern = createSearchPattern(searchText, options);
+  if (!pattern) return [];
+  return findAllMatchesWithPattern(content, pattern);
+};
+
+const searchSingleTopLevelBlock = (
+  block: BlockContent,
+  pattern: RegExp,
+  options: FindOptions,
+): CachedBlockSearch => {
+  let paragraphCount = 0;
+  let textBoxCount = 0;
+  const relativeMatches: RelativeBlockMatch[] = [];
+
+  const searchBlocks = (
+    items: readonly BlockContent[],
+    shapeAddress?: {
+      textBoxOffset: number;
+      anchorParagraphOffset: number;
+    },
+    visible = true,
+  ): void => {
+    forEachParagraph(
+      items,
+      (paragraph, paragraphIndex, structureVisible) => {
+        if (shapeAddress === undefined) {
+          paragraphCount = paragraphIndex + 1;
+        }
+        const paragraphVisible = visible && structureVisible;
+        if (paragraphVisible) {
+          for (const match of findInParagraphWithPattern(
+            paragraph,
+            pattern,
+            options,
+            paragraphIndex,
+          )) {
+            if (shapeAddress) {
+              relativeMatches.push({
+                contentIndex: match.contentIndex,
+                replacement: match.replacement,
+                startOffset: match.startOffset,
+                endOffset: match.endOffset,
+                text: match.text,
+                shapeParagraphIndex: match.paragraphIndex,
+                textBoxOffset: shapeAddress.textBoxOffset,
+                anchorParagraphOffset: shapeAddress.anchorParagraphOffset,
+              });
+            } else {
+              relativeMatches.push({
+                contentIndex: match.contentIndex,
+                replacement: match.replacement,
+                startOffset: match.startOffset,
+                endOffset: match.endOffset,
+                text: match.text,
+                paragraphOffset: match.paragraphIndex,
+              });
+            }
+          }
+        }
+        for (const { shape, visible: shapeVisible } of paragraphShapes(
+          paragraph.content,
+          options.displayMode,
+        )) {
+          if (!shape.textBody) continue;
+          searchBlocks(
+            shape.textBody.content,
+            {
+              textBoxOffset: textBoxCount++,
+              anchorParagraphOffset:
+                shapeAddress?.anchorParagraphOffset ?? paragraphIndex,
+            },
+            paragraphVisible && shapeVisible,
+          );
+        }
+      },
+      options.displayMode,
+    );
+  };
+
+  searchBlocks([block]);
+  return {
+    paragraphCount,
+    textBoxCount,
+    matches: relativeMatches,
+    lastBaseParagraphIndex: -1,
+    lastBaseTextBoxIndex: -1,
+  };
+};
+
+const materializeBlockMatches = (
+  entry: CachedBlockSearch,
+  story: OpStory,
+  baseParagraphIndex: number,
+  baseTextBoxIndex: number,
+): readonly (FindMatch & { story: OpStory })[] => {
+  if (entry.matches.length === 0) {
+    return [];
+  }
+  if (
+    entry.lastMatches !== undefined &&
+    entry.lastBaseParagraphIndex === baseParagraphIndex &&
+    entry.lastBaseTextBoxIndex === baseTextBoxIndex &&
+    entry.lastStory !== undefined &&
+    sameStory(entry.lastStory, story)
+  ) {
+    return entry.lastMatches;
+  }
+  const materialized: Array<FindMatch & { story: OpStory }> = [];
+  for (const match of entry.matches) {
+    if (match.textBoxOffset !== undefined) {
+      materialized.push({
+        paragraphIndex: match.shapeParagraphIndex,
+        contentIndex: match.contentIndex,
+        replacement: NON_BODY_REPLACEMENT_BLOCKED,
+        startOffset: match.startOffset,
+        endOffset: match.endOffset,
+        text: match.text,
+        story,
+        textBoxIndex: baseTextBoxIndex + match.textBoxOffset,
+        anchorParagraphIndex: baseParagraphIndex + match.anchorParagraphOffset,
+      });
+    } else {
+      materialized.push({
+        paragraphIndex: baseParagraphIndex + match.paragraphOffset,
+        contentIndex: match.contentIndex,
+        replacement:
+          story === "main" ? match.replacement : NON_BODY_REPLACEMENT_BLOCKED,
+        startOffset: match.startOffset,
+        endOffset: match.endOffset,
+        text: match.text,
+        story,
+      });
+    }
+  }
+  entry.lastStory = story;
+  entry.lastBaseParagraphIndex = baseParagraphIndex;
+  entry.lastBaseTextBoxIndex = baseTextBoxIndex;
+  entry.lastMatches = materialized;
+  return materialized;
+};
+
 export const findInDocument = (
   document: Document | null | undefined,
   searchText: string,
@@ -187,7 +437,12 @@ export const findInDocument = (
   if (!isRecord(body) || !Array.isArray(body.content)) {
     return [];
   }
+  const pattern = createSearchPattern(searchText, options);
+  if (!pattern) {
+    return [];
+  }
 
+  const cacheState = syncFindDocumentCache(context?.cache, searchText, options);
   const matches: Array<FindMatch & { story: OpStory }> = [];
   // One package part contributes one story, even when rendered on many pages.
   // Main, headers, footers, footnotes, endnotes, then opt-in comments;
@@ -213,78 +468,80 @@ export const findInDocument = (
       const noteType = notes?.find(({ id }) => id === story.id)?.noteType;
       if (noteType && noteType !== "normal") continue;
     }
-    let textBoxIndex = 0;
-    const searchBlocks = (
-      items: readonly BlockContent[],
-      shapeAddress?: {
-        textBoxIndex: number;
-        anchorParagraphIndex: number;
-      },
-      visible = true,
-    ): void => {
-      forEachParagraph(
-        items,
-        (paragraph, paragraphIndex, structureVisible) => {
-          const paragraphVisible = visible && structureVisible;
-          if (paragraphVisible) {
-            for (const match of findInParagraph(
-              paragraph,
-              searchText,
-              options,
-              paragraphIndex,
-            )) {
-              if (shapeAddress) {
-                matches.push({
-                  ...match,
-                  story,
-                  textBoxIndex: shapeAddress.textBoxIndex,
-                  anchorParagraphIndex: shapeAddress.anchorParagraphIndex,
-                });
-              } else {
-                matches.push({ ...match, story });
-              }
-            }
-          }
-          for (const { shape, visible: shapeVisible } of paragraphShapes(
-            paragraph.content,
-            options.displayMode,
-          )) {
-            if (!shape.textBody) continue;
-            searchBlocks(
-              shape.textBody.content,
-              {
-                textBoxIndex: textBoxIndex++,
-                anchorParagraphIndex:
-                  shapeAddress?.anchorParagraphIndex ?? paragraphIndex,
-              },
-              paragraphVisible && shapeVisible,
-            );
-          }
-        },
-        options.displayMode,
-      );
-    };
-    searchBlocks(blocks);
+    const cachedStory = cacheState?.stories.get(blocks);
+    if (cachedStory !== undefined && sameStory(cachedStory.story, story)) {
+      for (const match of cachedStory.matches) {
+        matches.push(match);
+      }
+      continue;
+    }
+    const storyMatches: Array<FindMatch & { story: OpStory }> = [];
+    let baseParagraphIndex = 0;
+    let baseTextBoxIndex = 0;
+    for (const block of blocks) {
+      let entry = cacheState?.blocks.get(block);
+      if (entry === undefined) {
+        entry = searchSingleTopLevelBlock(block, pattern, options);
+        cacheState?.blocks.set(block, entry);
+      }
+      for (const match of materializeBlockMatches(
+        entry,
+        story,
+        baseParagraphIndex,
+        baseTextBoxIndex,
+      )) {
+        storyMatches.push(match);
+        matches.push(match);
+      }
+      baseParagraphIndex += entry.paragraphCount;
+      baseTextBoxIndex += entry.textBoxCount;
+    }
+    cacheState?.stories.set(blocks, { story, matches: storyMatches });
   }
   if (options.includeComments) {
+    const commentOptions: FindOptions = {
+      ...options,
+      displayMode: "all-markup",
+    };
     for (const comment of document.package.document.comments ?? []) {
+      const cachedComment = cacheState?.comments.get(comment);
+      if (
+        cachedComment !== undefined &&
+        cachedComment.commentId === comment.id
+      ) {
+        for (const match of cachedComment.matches) {
+          matches.push(match);
+        }
+        continue;
+      }
+      const commentMatches: Array<FindMatch & { story: OpStory }> = [];
       forEachParagraph(
         comment.content,
         (paragraph, paragraphIndex, visible) => {
           if (!visible) return;
-          for (const match of findInParagraph(
+          for (const match of findInParagraphWithPattern(
             paragraph,
-            searchText,
-            { ...options, displayMode: "all-markup" },
+            pattern,
+            commentOptions,
             paragraphIndex,
           )) {
-            matches.push({ ...match, story: "main", commentId: comment.id });
+            const commentMatch: FindMatch & { story: OpStory } = {
+              ...match,
+              replacement: NON_BODY_REPLACEMENT_BLOCKED,
+              story: "main",
+              commentId: comment.id,
+            };
+            commentMatches.push(commentMatch);
+            matches.push(commentMatch);
           }
         },
       );
+      cacheState?.comments.set(comment, {
+        commentId: comment.id,
+        matches: commentMatches,
+      });
     }
   }
-  for (const match of matches) match.replacement = replaceEligibility(match);
   return matches;
 };
 
@@ -450,9 +707,9 @@ const getVisibleParagraphProjection = (
 export const getFindParagraphText = (paragraph: Paragraph): string =>
   getVisibleParagraphProjection(paragraph, undefined).text;
 
-export const findInParagraph = (
+const findInParagraphWithPattern = (
   paragraph: Paragraph,
-  searchText: string,
+  pattern: RegExp,
   options: FindOptions,
   paragraphIndex: number,
 ): ParagraphFindMatch[] => {
@@ -464,7 +721,7 @@ export const findInParagraph = (
     return [];
   }
 
-  return findAllMatches(projection.text, searchText, options)
+  return findAllMatchesWithPattern(projection.text, pattern)
     .filter(
       ({ start, end }) =>
         !projection.pageBreakOffsets.some(
@@ -485,6 +742,24 @@ export const findInParagraph = (
       endOffset: (itemBefore(projection.offsets, end) ?? end - 1) + 1,
       text: projection.text.slice(start, end),
     }));
+};
+
+export const findInParagraph = (
+  paragraph: Paragraph,
+  searchText: string,
+  options: FindOptions,
+  paragraphIndex: number,
+): ParagraphFindMatch[] => {
+  const pattern = createSearchPattern(searchText, options);
+  if (!pattern) {
+    return [];
+  }
+  return findInParagraphWithPattern(
+    paragraph,
+    pattern,
+    options,
+    paragraphIndex,
+  );
 };
 
 type ReplacementProjectionOptions = {

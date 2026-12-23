@@ -28,6 +28,7 @@ import {
 } from "@stll/folio-core/utils/findMatchView";
 import {
   createDefaultFindOptions,
+  createFindDocumentCache,
   type FindMatch,
   type FindOptions,
   type FindResult,
@@ -66,6 +67,7 @@ export function useFindReplace({
   onResultChange,
 }: UseFindReplaceOptions) {
   const manager = new FindReplaceManager<FindMatch>();
+  const findCache = createFindDocumentCache();
   const searchText = ref("");
   const replaceText = ref("");
   const options = reactive(createDefaultFindOptions());
@@ -138,6 +140,7 @@ export function useFindReplace({
     currentIndex.value = -1;
   };
   const clear = (): void => {
+    findCache.clear();
     clearResults();
     searchText.value = "";
     notify();
@@ -165,7 +168,7 @@ export function useFindReplace({
       state: editorView.value?.state ?? null,
       searchText: input.query,
       options: input.options,
-      context: input.context,
+      context: { ...input.context, cache: findCache },
     });
     if (nextMatches === null) {
       // A review view reads its body from the mounted editor; keep the query
@@ -270,6 +273,7 @@ export function useFindReplace({
 
   onScopeDispose(() => {
     cancelSearch();
+    findCache.clear();
     matchView?.destroy();
   });
   return {

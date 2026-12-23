@@ -41,7 +41,10 @@ import {
   createFindMatchView,
   getRenderedSearchStories,
 } from "@stll/folio-core/utils/findMatchView";
-import { replaceEligibility } from "@stll/folio-core/utils/findReplace";
+import {
+  createFindDocumentCache,
+  replaceEligibility,
+} from "@stll/folio-core/utils/findReplace";
 import type {
   FindSearchContext,
   ReplaceAllSummary,
@@ -141,6 +144,7 @@ export function useFindReplace({
     readOnlyReason ??
     null;
   const manager = useMemo(() => new FindReplaceManager<FindMatch>(), []);
+  const findCache = useMemo(() => createFindDocumentCache(), []);
   const [publishedResult, setPublishedResult] = useState<PublishedFindResult>({
     status: "cleared",
   });
@@ -167,7 +171,13 @@ export function useFindReplace({
     resultCallback.current?.(result);
   }, []);
 
-  useEffect(() => () => matchView.current?.destroy(), []);
+  useEffect(
+    () => () => {
+      matchView.current?.destroy();
+      findCache.clear();
+    },
+    [findCache],
+  );
 
   const clearFindResult = useCallback(() => {
     manager.clear();
@@ -179,8 +189,9 @@ export function useFindReplace({
   }, [manager, setMatches, publish]);
   const resetFindResult = useCallback(() => {
     query.current = null;
+    findCache.clear();
     clearFindResult();
-  }, [clearFindResult]);
+  }, [clearFindResult, findCache]);
 
   const readDocumentState = useCallback(
     () => getDocumentState?.() ?? documentState ?? null,
@@ -233,9 +244,12 @@ export function useFindReplace({
         includeComments: true,
         ...(displayMode && { displayMode }),
       };
-      const context = getLayout
-        ? { renderedStories: getRenderedSearchStories(getLayout()) }
-        : undefined;
+      const context: FindSearchContext = {
+        ...(getLayout && {
+          renderedStories: getRenderedSearchStories(getLayout()),
+        }),
+        cache: findCache,
+      };
       const matches = findDisplayedMatches(
         currentDocument,
         searchText,
@@ -254,7 +268,7 @@ export function useFindReplace({
         options: effectiveOptions,
         document: readModel(currentDocument),
         ...(bodyDoc && { bodyVersion: bodyDoc }),
-        ...(context && { context }),
+        context,
       });
       const refresh = searchSource.current?.query === nextSource.query;
       const currentIndex = refresh
@@ -301,6 +315,7 @@ export function useFindReplace({
       getBodyDoc,
       getLayout,
       publish,
+      findCache,
     ],
   );
 
