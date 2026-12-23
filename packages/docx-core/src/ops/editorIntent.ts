@@ -6446,56 +6446,11 @@ const compileGeneralIntent = (
         if (partitioned.isErr()) return Result.err(partitioned.error);
         survivorId =
           partitioned.value.at(0)?.at(-1)?.paragraph.paraId ?? from.blockId;
-        const isBulkDeletableInteriorParagraph = (item: Paragraph): boolean => {
-          if (
-            item.paraId === undefined ||
-            item.sectionProperties !== undefined ||
-            item.pPrMark !== undefined ||
-            item.propertyChanges !== undefined ||
-            item.markPropertyChange !== undefined
-          ) {
-            return false;
-          }
-          for (const node of item.content) {
-            if (node.type !== "run" || node.propertyChanges !== undefined) {
-              return false;
-            }
-            for (const child of node.content) {
-              if (
-                child.type !== "text" &&
-                child.type !== "tab" &&
-                child.type !== "break"
-              ) {
-                return false;
-              }
-            }
-          }
-          return true;
-        };
         for (const run of partitioned.value.toReversed()) {
           const last = run.at(-1)?.paragraph;
           if (!last)
             panic("A selected paragraph run must contain its survivor.");
-          // Interior paragraphs with plain content and no section/review
-          // metadata can be removed in one DELETE_BLOCKS instead of a
-          // DELETE_RANGE + JOIN_BLOCKS pair per paragraph.
-          const bulkDeletable = new Set<number>();
-          if (run.length >= 3) {
-            for (let idx = 1; idx < run.length - 1; idx += 1) {
-              const entry = run[idx];
-              if (
-                entry !== undefined &&
-                isBulkDeletableInteriorParagraph(entry.paragraph)
-              ) {
-                bulkDeletable.add(idx);
-              }
-            }
-          }
-          for (let idx = run.length - 1; idx >= 0; idx -= 1) {
-            if (bulkDeletable.has(idx)) continue;
-            const entry = run[idx];
-            if (entry === undefined) continue;
-            const item = entry.paragraph;
+          for (const { paragraph: item } of run.toReversed()) {
             const blockId = item.paraId ?? "";
             const start =
               idKey(blockId) === idKey(from.blockId)
@@ -6550,41 +6505,14 @@ const compileGeneralIntent = (
           if (properties.isErr()) return Result.err(properties.error);
           if (properties.value !== undefined)
             joinedProperties.push(properties.value);
-          // Emit maximal contiguous DELETE_BLOCKS runs for clean interior
-          // paragraphs and JOIN_BLOCKS for the remaining boundaries, from end
-          // toward start so block adjacency matches the one-by-one fold.
-          let cursor = run.length - 2;
-          while (cursor >= 0) {
-            if (bulkDeletable.has(cursor)) {
-              const endIdx = cursor;
-              while (cursor > 0 && bulkDeletable.has(cursor - 1)) {
-                cursor -= 1;
-              }
-              const blockIds: string[] = [];
-              for (let k = cursor; k <= endIdx; k += 1) {
-                const id = run[k]?.paragraph.paraId;
-                if (id !== undefined) blockIds.push(id);
-              }
-              if (blockIds.length > 0) {
-                ops.push({
-                  type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-                  story: from.story,
-                  blockIds,
-                });
-              }
-            } else {
-              const item = run[cursor]?.paragraph;
-              if (item !== undefined) {
-                ops.push({
-                  type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
-                  story: from.story,
-                  blockId: item.paraId ?? "",
-                  nextBlockId: last.paraId ?? "",
-                  sectionBoundary: SECTION_BOUNDARY_POLICIES.REMOVE,
-                });
-              }
-            }
-            cursor -= 1;
+          for (const { paragraph: item } of run.slice(0, -1).toReversed()) {
+            ops.push({
+              type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+              story: from.story,
+              blockId: item.paraId ?? "",
+              nextBlockId: last.paraId ?? "",
+              sectionBoundary: SECTION_BOUNDARY_POLICIES.REMOVE,
+            });
           }
         }
       }
@@ -6976,8 +6904,10 @@ const finishInStory = ({
     const replacesSourceContent =
       intent.type === "replaceText" &&
       ops.some((op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE);
+    const opNewIds = (target: DocumentOp): NewIds | undefined =>
+      "newIds" in target ? target.newIds : undefined;
     for (const input of ops) {
-      const hasExplicitIds = "newIds" in input && input.newIds !== undefined;
+      const hasExplicitIds = opNewIds(input) !== undefined;
       let op: DocumentOp =
         hasExplicitIds && (takenRevision.size > 0 || takenControl.size > 0)
           ? filterNewIds(
@@ -7016,9 +6946,10 @@ const finishInStory = ({
               story,
             })
           : op;
-      if ("newIds" in trimmed && trimmed.newIds !== undefined) {
-        for (const id of trimmed.newIds.revision ?? []) takenRevision.add(id);
-        for (const id of trimmed.newIds.control ?? []) takenControl.add(id);
+      const trimmedIds = opNewIds(trimmed);
+      if (trimmedIds !== undefined) {
+        for (const id of trimmedIds.revision ?? []) takenRevision.add(id);
+        for (const id of trimmedIds.control ?? []) takenControl.add(id);
       }
       compact.push(trimmed);
       steps.push(batchRecord(applied.value));

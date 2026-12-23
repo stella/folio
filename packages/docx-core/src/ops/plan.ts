@@ -843,8 +843,10 @@ export const createTrackedPlan = ({
     const finalOp =
       trimmed ??
       trimAppliedNewIds({ before, op, applied: applied.value, story });
-    if ("newIds" in finalOp && finalOp.newIds?.control !== undefined) {
-      for (const id of finalOp.newIds.control) usedControl.add(id);
+    const finalIds: NewIds | undefined =
+      "newIds" in finalOp ? finalOp.newIds : undefined;
+    if (finalIds?.control !== undefined) {
+      for (const id of finalIds.control) usedControl.add(id);
     }
     ops.push(finalOp);
     return Result.ok(undefined);

@@ -3,4 +3,4 @@
 "@stll/folio-core": patch
 ---
 
-Speed up whole-document formatting, deletion, and paste on large selections by keeping id pools at the batch level, coalescing paragraph formatting intents, and removing interior paragraphs in one block operation.
+Speed up whole-document formatting on large selections by keeping id pools at the batch level and coalescing paragraph formatting intents.
