@@ -578,7 +578,7 @@ export const DOCX_EDITOR_REF_GAP_PROBES = {
   updateFields: {
     expectMounted: true,
     compareBytes: true,
-    run: async ({ ref }) => ref.updateFields(),
+    run: ({ ref }) => ref.updateFields(),
   },
   getBlockRect: {
     expectMounted: true,
