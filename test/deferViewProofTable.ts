@@ -724,13 +724,13 @@ export const runCaptureEventsEquivalence = async (options: {
         const stopFocus = (e: Event): void => {
           e.stopImmediatePropagation();
         };
-        gapHarness.container.addEventListener("focusin", stopFocus, true);
-        gapHarness.container.addEventListener("focus", stopFocus, true);
+        window.addEventListener("focusin", stopFocus, true);
+        window.addEventListener("focus", stopFocus, true);
         try {
           gapInput.focus();
         } finally {
-          gapHarness.container.removeEventListener("focusin", stopFocus, true);
-          gapHarness.container.removeEventListener("focus", stopFocus, true);
+          window.removeEventListener("focusin", stopFocus, true);
+          window.removeEventListener("focus", stopFocus, true);
         }
         expect(gapHarness.ref.getEditor()?.isViewRequested()).toBe(false);
         dispatch(gapInput);
