@@ -38,6 +38,7 @@ import {
   type DocumentOpRefusal,
   documentStories,
   leasedIdCensus,
+  normalizeForOps,
   OP_STORIES,
   storyBody,
   storyParagraphs,
@@ -251,8 +252,9 @@ const viewLaws = async (
   }
   const before = canonical.toDocument();
   // The rules resolve the model the session holds: the document read in the
-  // session's own form (a story that ends in a table closed by a paragraph).
-  const held = normalizeCanonicalSource(before).document;
+  // session's own form (a story that ends in a table closed by a paragraph),
+  // without the empty records an untouched block has in its source.
+  const held = normalizeForOps(normalizeCanonicalSource(before).document);
   const ruled = {
     original: resolvedByRules(held, "reject"),
     final: resolvedByRules(held, "accept"),
