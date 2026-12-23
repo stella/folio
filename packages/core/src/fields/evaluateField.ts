@@ -108,7 +108,9 @@ export function evaluateField(
       const page = parsed.argument
         ? ctx.bookmarkPages.get(parsed.argument)
         : undefined;
-      return page === undefined ? fallback : computePageNumber(page, parsed);
+      return page === undefined
+        ? fallback
+        : computePageNumber(page.number, parsed, page.format);
     }
 
     case "REF": {

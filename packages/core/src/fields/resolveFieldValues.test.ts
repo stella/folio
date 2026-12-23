@@ -231,7 +231,7 @@ describe("resolveFieldValues", () => {
       blocks,
       pages,
       shared({
-        bookmarkPages: new Map([["_Ref1", 7]]),
+        bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
         seqValues: new Map([[20, 3]]),
       }),
     );
@@ -257,7 +257,7 @@ describe("resolveFieldValues", () => {
     const { values } = resolve(
       blocks,
       pages,
-      shared({ bookmarkPages: new Map([["_Ref1", 9]]) }),
+      shared({ bookmarkPages: new Map([["_Ref1", { number: 9 }]]) }),
     );
 
     expect(values.get(10)).toEqual(fixed("cached page"));
@@ -342,7 +342,7 @@ describe("resolveFieldValues", () => {
     const stable = resolve(
       [para("a", [matching])],
       [page(2, ["a"])],
-      shared({ bookmarkPages: new Map([["_Ref1", 2]]) }),
+      shared({ bookmarkPages: new Map([["_Ref1", { number: 2 }]]) }),
     );
     expect(stable.changed).toBe(false);
 
@@ -412,7 +412,7 @@ describe("buildStoryFieldValues", () => {
     ];
 
     const values = furnitureFields(blocks, 4, {
-      bookmarkPages: new Map([["_x", 12]]),
+      bookmarkPages: new Map([["_x", { number: 12 }]]),
       bookmarkText: new Map([["_caption", "Figure 2: Caption"]]),
       seqValues: new Map([[40, 3]]),
     });
@@ -507,7 +507,7 @@ describe("resolveNoteFieldValues", () => {
     const values = resolveNoteFieldValues(blocks, note, {
       places,
       shared: shared({
-        bookmarkPages: new Map([["_Ref1", 7]]),
+        bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
         sectionPageCounts: new Map([
           [0, 1],
           [1, 2],

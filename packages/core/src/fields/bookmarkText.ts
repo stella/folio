@@ -13,7 +13,7 @@ type BookmarkTextInputs = {
   seqValues?: ReadonlyMap<number, number>;
 };
 
-const EMPTY_STRING_NUMBER: ReadonlyMap<string, number> = new Map();
+const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 
@@ -100,7 +100,7 @@ function bookmarkFieldText(
     pageNumber: 1,
     totalPages: 1,
     sectionPages: 1,
-    bookmarkPages: EMPTY_STRING_NUMBER,
+    bookmarkPages: NO_BOOKMARK_PAGES,
     bookmarkText: EMPTY_STRING_STRING,
     seqValues: inputs.seqValues ?? EMPTY_NUMBER_NUMBER,
     // SEQ reads no clock.
