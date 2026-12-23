@@ -1,5 +1,7 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { wellFormedXmlIssues } from "./streamingXmlParser";
 import {
   assertXmlResourceLimits,
   createXmlPackageBudget,
@@ -131,4 +133,43 @@ describe("assertXmlResourceLimits", () => {
       maxDepth: 2,
     });
   });
+});
+
+test("the verdict preserves the first resource refusal, including simultaneous limits", () => {
+  const refusal = (check: () => unknown) => {
+    const result = Result.try({ try: check, catch: (cause) => cause });
+    if (result.isOk()) return undefined;
+    if (!(result.error instanceof XmlResourceLimitError)) throw result.error;
+    const { limit, observed, allowed, message } = result.error;
+    return { limit, observed, allowed, message };
+  };
+  const xml = '<a><!-- <ignore/> --><b x="="><c y="é" z=">"/></b></a>';
+  for (const [part, bounds, first] of [
+    [xml, { maxBytes: 2, maxElementsPerPart: 1 }, "bytes"],
+    [xml, { maxDepth: 2 }, "depth"],
+    [xml, { maxElementsPerPart: 2, maxAttributesPerPart: 2 }, "elements"],
+    [
+      xml,
+      { maxElementsPerPackage: 2, maxAttributesPerPart: 2 },
+      "package-elements",
+    ],
+    [xml, { maxAttributesPerPart: 2, maxDepth: 2 }, "attributes"],
+    [xml, { maxAttributesPerPackage: 2, maxDepth: 2 }, "package-attributes"],
+    ["<a><b></a>", {}, "syntax"],
+    ['<a><b c="1"/><broken', { maxElementsPerPart: 1 }, "elements"],
+    ["<a></b><c/>", { maxElementsPerPart: 1 }, "elements"],
+    [xml, {}, undefined],
+  ] as const) {
+    const options = { xml: part, limits: { ...limits, ...bounds } };
+    const expected = refusal(() => assertXmlResourceLimits(options));
+    expect(expected?.limit).toBe(first);
+    expect(
+      refusal(() =>
+        wellFormedXmlIssues(part, {
+          namespaces: "require-bound-prefixes",
+          limits: options.limits,
+        }),
+      ),
+    ).toEqual(expected);
+  }
 });

@@ -1,5 +1,7 @@
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
+import { scanXmlTag } from "./scanXmlTag";
+
 const MEBIBYTE = 1024 * 1024;
 
 const XmlResourceLimitErrorBase: TaggedErrorClass<"XmlResourceLimitError"> =
@@ -155,41 +157,6 @@ export const exceedsUtf8ByteLimit = (
 const isXmlWhitespace = (code: number): boolean =>
   code === 9 || code === 10 || code === 13 || code === 32;
 
-/**
- * The tag's closing `>` and how many attributes it declares.
- *
- * Attributes are counted in the same pass that finds the close: outside a
- * quoted value an `=` in a tag is an attribute assignment and nothing else, so
- * the count is exact for markup the scan accepts, and free.
- */
-type TagScan = { close: number; attributes: number };
-
-const scanTag = (xml: string, start: number): TagScan => {
-  let quote = 0;
-  let attributes = 0;
-  for (let cursor = start; cursor < xml.length; cursor += 1) {
-    const code = xml.charCodeAt(cursor);
-    if (quote !== 0) {
-      if (code === quote) {
-        quote = 0;
-      }
-      continue;
-    }
-    if (code === 34 || code === 39) {
-      quote = code;
-      continue;
-    }
-    if (code === 61) {
-      attributes += 1;
-      continue;
-    }
-    if (code === 62) {
-      return { close: cursor, attributes };
-    }
-  }
-  return { close: -1, attributes };
-};
-
 const throwSyntaxLimit = (): never => {
   throw new XmlResourceLimitError({
     message: "XML resource preflight could not safely scan malformed markup",
@@ -293,7 +260,7 @@ export const assertXmlResourceLimits = ({
       throwSyntaxLimit();
     }
 
-    const { close, attributes: tagAttributes } = scanTag(xml, open + 1);
+    const { close, attributes: tagAttributes } = scanXmlTag(xml, open + 1);
     if (close === -1) {
       throwSyntaxLimit();
     }

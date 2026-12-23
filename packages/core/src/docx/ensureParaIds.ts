@@ -273,118 +273,164 @@ type PartSpelling = {
 };
 
 /** Resolve every element and attribute in its own scope; retain source offsets for splices. */
-const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
+export const spellingCollector = (xml: string, partPath: string) => {
   let root: XmlElement | undefined;
   let rootNameEnd = 0;
   let ignorable: AttributeSpan | undefined;
   const paragraphs: ParagraphOpenTag[] = [];
   // Only cells can add implied slots beyond the explicit paragraph tags.
   // Leave their ordinal accounting to storyParagraphSlots.
-  const mintElements: XmlElement[] | undefined = CELL_OPEN.test(xml)
-    ? undefined
-    : [];
+  let mintElements: XmlElement[] | undefined = [];
   const fallbacks = new WeakSet<XmlElement>();
   const alternateContents = new WeakMap<XmlElement, XmlElement>();
   const bindings = new Map<string, Set<string>>();
+  // Spelling is optional during a verdict. Only the standalone reader owns refusals.
+  let failure: EnsureParaIdsError | undefined;
+  const decline = (error: EnsureParaIdsError) => {
+    failure = error;
+  };
   const unboundPrefix = () =>
     new EnsureParaIdsError({
       reason: ENSURE_PARA_IDS_REASONS.NAMESPACE_INVALID,
       message: `Undeclared namespace prefix in ${partPath}`,
     });
-  const scanned = scanStreamingXmlElements(
-    xml,
-    ({
-      element,
-      attributeValueSpans: spans,
-      nameEnd,
-      parent,
-      trackSourceRange,
-    }) => {
-      const elementName = element.name ?? "";
-      if (elementName.includes(":") && getNamespaceUri(element) === undefined)
-        throw unboundPrefix();
-      const localElementName = getLocalName(elementName);
-      const paragraph = isWordprocessingElement(element, "p");
-      const inFallback =
-        (parent !== undefined && fallbacks.has(parent)) ||
-        (localElementName === "Fallback" &&
-          getNamespaceUri(element) === MC_NAMESPACE_URI);
-      if (inFallback) fallbacks.add(element);
-      const alternateContent =
-        localElementName === "AlternateContent" &&
-        getNamespaceUri(element) === MC_NAMESPACE_URI
-          ? element
-          : parent && alternateContents.get(parent);
-      if (alternateContent) alternateContents.set(element, alternateContent);
-      let paraId: AttributeSpan | undefined;
-      let textId: AttributeSpan | undefined;
-      let declarations: ParagraphOpenTag["declarations"];
-      for (const [name, span] of spans) {
-        if (name === "xmlns" || name.startsWith("xmlns:")) {
-          const prefix = name === "xmlns" ? "" : name.slice(6);
-          let uris = bindings.get(prefix);
-          if (uris === undefined) {
-            uris = new Set();
-            bindings.set(prefix, uris);
-          }
-          const uri =
-            element.attributes?.[name] ??
-            panic("A namespace declaration span has no attribute value");
-          uris.add(String(uri));
-          if (paragraph) {
-            declarations ??= { end: 0, prefixes: new Set<string>() };
-            // The value's span ends at its closing quote.
-            declarations.end = Math.max(declarations.end, span.end + 1);
-            declarations.prefixes.add(prefix);
-          }
-          continue;
+  const visitElement: Parameters<typeof scanStreamingXmlElements>[1] = ({
+    element,
+    attributeValueSpans: spans,
+    nameEnd,
+    parent,
+    trackSourceRange,
+  }) => {
+    if (failure) return;
+    const elementName = element.name ?? "";
+    if (elementName.includes(":") && getNamespaceUri(element) === undefined)
+      return decline(unboundPrefix());
+    const localElementName = getLocalName(elementName);
+    if (localElementName === "tc") mintElements = undefined;
+    const paragraph = isWordprocessingElement(element, "p");
+    const inFallback =
+      (parent !== undefined && fallbacks.has(parent)) ||
+      (localElementName === "Fallback" &&
+        getNamespaceUri(element) === MC_NAMESPACE_URI);
+    if (inFallback) fallbacks.add(element);
+    const alternateContent =
+      localElementName === "AlternateContent" &&
+      getNamespaceUri(element) === MC_NAMESPACE_URI
+        ? element
+        : parent && alternateContents.get(parent);
+    if (alternateContent) alternateContents.set(element, alternateContent);
+    let paraId: AttributeSpan | undefined;
+    let textId: AttributeSpan | undefined;
+    let declarations: ParagraphOpenTag["declarations"];
+    for (const [name, span] of spans) {
+      if (name === "xmlns" || name.startsWith("xmlns:")) {
+        const prefix = name === "xmlns" ? "" : name.slice(6);
+        let uris = bindings.get(prefix);
+        if (uris === undefined) {
+          uris = new Set();
+          bindings.set(prefix, uris);
         }
-        // Every attribute needs validation, even on tags we never edit.
-        const namespace = resolveAttributeNamespaceUri(element, name);
-        if (namespace === undefined && name.includes(":"))
-          throw unboundPrefix();
-        if (!paragraph && parent !== undefined) continue;
-        const localName = getLocalName(name);
-        const value = String(element.attributes?.[name] ?? "");
-        if (
-          parent === undefined &&
-          namespace === MC_NAMESPACE_URI &&
-          localName === "Ignorable"
-        )
-          ignorable = { ...span, value };
-        if (
-          namespace !== W14_NAMESPACE_URI &&
-          !WORDPROCESSINGML_NAMESPACE_URIS.has(namespace ?? "")
-        )
-          continue;
-        if (localName === "paraId") {
-          if (paraId === undefined || namespace === W14_NAMESPACE_URI)
-            paraId = { ...span, value };
+        const uri = element.attributes?.[name];
+        if (uri === undefined)
+          return decline(
+            createEnsureParaIdsError(`Missing namespace value in ${partPath}`),
+          );
+        uris.add(String(uri));
+        if (paragraph) {
+          declarations ??= { end: 0, prefixes: new Set<string>() };
+          // The value's span ends at its closing quote.
+          declarations.end = Math.max(declarations.end, span.end + 1);
+          declarations.prefixes.add(prefix);
         }
-        if (localName === "textId") textId = { ...span, value };
+        continue;
       }
-      if (parent === undefined) {
-        if (root !== undefined)
-          throw createEnsureParaIdsError(`Multiple roots in ${partPath}`);
-        root = element;
-        rootNameEnd = nameEnd;
+      // Every attribute needs validation, even on tags we never edit.
+      const namespace = resolveAttributeNamespaceUri(element, name);
+      if (namespace === undefined && name.includes(":"))
+        return decline(unboundPrefix());
+      if (!paragraph && parent !== undefined) continue;
+      const localName = getLocalName(name);
+      const value = String(element.attributes?.[name] ?? "");
+      if (
+        parent === undefined &&
+        namespace === MC_NAMESPACE_URI &&
+        localName === "Ignorable"
+      )
+        ignorable = { ...span, value };
+      if (
+        namespace !== W14_NAMESPACE_URI &&
+        !WORDPROCESSINGML_NAMESPACE_URIS.has(namespace ?? "")
+      )
+        continue;
+      if (localName === "paraId") {
+        if (paraId === undefined || namespace === W14_NAMESPACE_URI)
+          paraId = { ...span, value };
       }
-      if (paragraph) {
-        if (mintElements && !inFallback) {
-          trackSourceRange();
-          mintElements.push(element);
-        }
-        paragraphs.push({
-          nameEnd,
-          declarations,
-          inFallback,
-          alternateContent,
-          paraId,
-          textId,
-        });
+      if (localName === "textId") textId = { ...span, value };
+    }
+    if (parent === undefined) {
+      if (root !== undefined)
+        return decline(
+          createEnsureParaIdsError(`Multiple roots in ${partPath}`),
+        );
+      root = element;
+      rootNameEnd = nameEnd;
+    }
+    if (paragraph) {
+      if (mintElements && !inFallback) {
+        trackSourceRange();
+        mintElements.push(element);
       }
+      paragraphs.push({
+        nameEnd,
+        declarations,
+        inFallback,
+        alternateContent,
+        paraId,
+        textId,
+      });
+    }
+  };
+  const finish = (): PartSpelling | undefined => {
+    if (failure || root === undefined) return undefined;
+    const rootElement = root;
+    const prefixFor = (uri: string, preferred: string): string => {
+      for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
+        []) {
+        if (prefix === "" || boundUri !== uri) continue;
+        if (uri !== W14_NAMESPACE_URI || bindings.get(prefix)?.size === 1)
+          return prefix;
+      }
+      let candidate = preferred;
+      for (let suffix = 1; bindings.has(candidate); suffix += 1)
+        candidate = `${preferred}_${suffix}`;
+      return candidate;
+    };
+    return {
+      xml,
+      root,
+      rootNameEnd,
+      ignorable,
+      paragraphs,
+      mintElements,
+      w14Prefix: prefixFor(W14_NAMESPACE_URI, MC_IGNORABLE_W14),
+      mcPrefix: prefixFor(MC_NAMESPACE_URI, "mc"),
+    };
+  };
+
+  return {
+    visitElement,
+    finish,
+    get failure() {
+      return failure;
     },
-  );
+  };
+};
+
+const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
+  const collector = spellingCollector(xml, partPath);
+  const scanned = scanStreamingXmlElements(xml, collector.visitElement);
+  if (collector.failure) throw collector.failure;
   const malformedPart = () =>
     createEnsureParaIdsError(`Malformed XML in ${partPath}`);
   if (scanned.status === "unsupported") {
@@ -409,30 +455,9 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         return panic("An XML refusal has no handling");
     }
   }
-  if (root === undefined) throw malformedPart();
-  const rootElement = root;
-  const prefixFor = (uri: string, preferred: string): string => {
-    for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
-      []) {
-      if (prefix === "" || boundUri !== uri) continue;
-      if (uri !== W14_NAMESPACE_URI || bindings.get(prefix)?.size === 1)
-        return prefix;
-    }
-    let candidate = preferred;
-    for (let suffix = 1; bindings.has(candidate); suffix += 1)
-      candidate = `${preferred}_${suffix}`;
-    return candidate;
-  };
-  return {
-    xml,
-    root,
-    rootNameEnd,
-    ignorable,
-    paragraphs,
-    mintElements,
-    w14Prefix: prefixFor(W14_NAMESPACE_URI, MC_IGNORABLE_W14),
-    mcPrefix: prefixFor(MC_NAMESPACE_URI, "mc"),
-  };
+  const spelling = collector.finish();
+  if (!spelling) throw malformedPart();
+  return spelling;
 };
 
 export const isWordprocessingElement = (
@@ -1040,7 +1065,10 @@ const scanPackageParaIds = ({
   partTexts,
   documentPartName,
   isTargetPart,
-}: AssignPackageParaIdsOptions): ReadonlyMap<string, PartParaIdScan> => {
+  written,
+}: AssignPackageParaIdsOptions & {
+  written?: PartSpelling | undefined;
+}): ReadonlyMap<string, PartParaIdScan> => {
   const taken = new Set<string>();
   for (const text of partTexts.values()) {
     collectExistingParaIds(text, taken);
@@ -1066,7 +1094,11 @@ const scanPackageParaIds = ({
   const seen = new Set<string>();
   for (const [partPath, xml] of partTexts) {
     if (partPath === documentPartName || isTargetPart(partPath)) {
-      const spelling = partSpelling(withImpliedCellParagraphs(xml), partPath);
+      const text = withImpliedCellParagraphs(xml);
+      const spelling =
+        partPath === "word/document.xml" && written?.xml === xml && text === xml
+          ? written
+          : partSpelling(text, partPath);
       spellings.set(partPath, spelling);
       collectFallbackParaIds(spelling, seen);
     } else {
@@ -1192,9 +1224,11 @@ const planPackageParaIdsInternal = async (
  * a package already open, as a save holds it.
  */
 export const planParaIdsReading = async ({
+  written,
   entries,
   read,
 }: {
+  written?: PartSpelling | undefined;
   entries: readonly string[];
   read: (name: string) => Promise<string | null>;
 }): Promise<PackageParaIdPlan> => {
@@ -1240,7 +1274,12 @@ export const planParaIdsReading = async ({
     partTexts,
     ...packageParaIdUpdates(
       partTexts,
-      scanPackageParaIds({ partTexts, documentPartName, isTargetPart }),
+      scanPackageParaIds({
+        partTexts,
+        documentPartName,
+        isTargetPart,
+        written,
+      }),
     ),
   };
 };
