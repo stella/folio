@@ -3826,6 +3826,17 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
   return null;
 };
 
+/** `nodeBeforeBoundaries`, past paragraphs that go whole once accepted. */
+const nodeBeforePendingDeletions = ($pos: ResolvedPos): PMNode | null => {
+  for (let index = $pos.index() - 1; index >= 0; index -= 1) {
+    const node = $pos.parent.child(index);
+    if (standsBesideBlocks(node)) continue;
+    if (node.type.name === "paragraph" && goesWholeOnAcceptance(node)) continue;
+    return node;
+  }
+  return null;
+};
+
 /** Whether every row of `table` is pending deletion. */
 const pendingDeletionWhole = (table: PMNode): boolean => {
   let rows = 0;
@@ -9497,6 +9508,14 @@ export class CanonicalPublicOperations {
       precedesRemovedTable &&
       paragraph.node.attrs["_sectionProperties"] != null &&
       operation.moveId === undefined;
+    // Paragraphs already pending whole deletion are gone once this one is
+    // accepted too (`sectionEndDeletionAsItRuns`).
+    const standingBefore = tracked
+      ? nodeBeforePendingDeletions(doc.resolve(paragraph.start - 1))
+      : before;
+    const previousStanding = followsInsertedTable
+      ? undefined
+      : neighbour(standingBefore);
     // The paragraph before it is the one that stands there when the deletion
     // runs, whichever the batch inserts or deletes there
     // (`sectionEndDeletionAsItRuns`).
@@ -9504,9 +9523,9 @@ export class CanonicalPublicOperations {
       keepsSectionMark &&
       !keepsTablesApart &&
       (followsInsertedParagraph ||
-        (previous !== undefined &&
+        (previousStanding !== undefined &&
           (previousGainsFollower ||
-            previous.node.attrs["_sectionProperties"] == null)));
+            previousStanding.node.attrs["_sectionProperties"] == null)));
     const keepsSectionBreakBeforeBlock = tracked && joinsIntoSectionMark;
     // After a block, no paragraph can take that mark over: it keeps the mark
     // and loses its words, as deleting it directly does.
@@ -9514,7 +9533,7 @@ export class CanonicalPublicOperations {
       keepsSectionMark &&
       !followsInsertedParagraph &&
       (followsInsertedTable ||
-        (before !== null && before.type.name !== "paragraph"));
+        (standingBefore !== null && standingBefore.type.name !== "paragraph"));
     const tracking = (
       resolved: Omit<
         Extract<PreparedOperation, { type: "plain" }>,
@@ -9715,7 +9734,7 @@ export class CanonicalPublicOperations {
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
             (paragraph.node.attrs["_sectionProperties"] == null ||
-              previous?.node.attrs["_sectionProperties"] != null)))
+              previousStanding?.node.attrs["_sectionProperties"] != null)))
       )
         return tracking({
           intents: [
