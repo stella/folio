@@ -11,7 +11,6 @@ import {
   projectedFootnoteReserveGrowth,
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
-import { measuredLineAdvance } from "./lineFlow";
 import {
   hasRaisedTableWrap,
   resolveFloatingTablePageX,
@@ -53,7 +52,6 @@ import { tableSliceOpening } from "./tableSliceOpening";
 import type {
   FlowBlock,
   LayoutOptions,
-  Measure,
   TableBlock,
   TableCell,
   TableFragment,
@@ -203,18 +201,9 @@ export function layoutTable({
     breakInfo.bandEnds[rowIndex] ?? rowIndex + 1;
   const bandHeight = (rowIndex: number): number =>
     tableBandHeight(breakInfo, rowIndex);
-  const rowLineFootnotes = block.rows.map((row, rowIndex) =>
-    collectTableRowLineFootnotes(row, rows[rowIndex], footnoteHeightById),
+  const rowFootnoteIds = block.rows.map((row) =>
+    collectTableRowFootnoteIds(row, footnoteHeightById),
   );
-  const rowFootnoteIds = rowLineFootnotes.map((notes) => {
-    const ids: number[] = [];
-    for (const { id } of notes) {
-      if (!ids.includes(id)) {
-        ids.push(id);
-      }
-    }
-    return ids;
-  });
   const bandFootnoteIds = (rowIndex: number): number[] => [
     ...new Set(rowFootnoteIds.slice(rowIndex, bandEnd(rowIndex)).flat()),
   ];
@@ -693,31 +682,24 @@ export function layoutTable({
         .map(({ cells }) => cells.map(() => 0));
       // Footnotes of rows starting above this are on an earlier page.
       let notedThrough = 0;
-      // Band-relative line positions for every footnote in this band, built
-      // once per band from the single per-row walk above.
-      const bandLineNotes = band.rows.flatMap(({ top }, index) =>
-        (rowLineFootnotes[bandStart + index] ?? []).map((note) => ({
-          id: note.id,
-          y: top + note.y,
-        })),
-      );
-      // The not yet placed footnotes whose referencing lines fall in [from, to).
+      // The not yet placed footnotes of the band rows starting in [from, to).
       const rowNotesFrom = (from: number, to: number, onPage: Set<number>) => {
         const ids: number[] = [];
         let height = 0;
-        const atBandEnd = to >= band.height - BREAK_OFFSET_EPSILON;
-        for (const note of bandLineNotes) {
-          if (note.y < from - BREAK_OFFSET_EPSILON) {
-            continue;
+        band.rows.forEach(({ top }, index) => {
+          if (
+            top < from - BREAK_OFFSET_EPSILON ||
+            top >= to - BREAK_OFFSET_EPSILON
+          ) {
+            return;
           }
-          if (!atBandEnd && note.y >= to - BREAK_OFFSET_EPSILON) {
-            continue;
+          for (const id of rowFootnoteIds[bandStart + index] ?? []) {
+            if (!onPage.has(id) && !ids.includes(id)) {
+              ids.push(id);
+              height += footnoteHeightById?.get(id) ?? 0;
+            }
           }
-          if (!onPage.has(note.id) && !ids.includes(note.id)) {
-            ids.push(note.id);
-            height += footnoteHeightById?.get(note.id) ?? 0;
-          }
-        }
+        });
         return { ids, height };
       };
       // Rendered break hints below `consumed` the flow already broke the
@@ -1230,178 +1212,54 @@ export function layoutTable({
   }
 }
 
-type LineFootnotePosition = { id: number; y: number };
-
-function cellContentHeight(
-  measuredBlocks: readonly Measure[] | undefined,
-): number {
-  if (!measuredBlocks) {
-    return 0;
+function collectTableRowFootnoteIds(
+  row: TableBlock["rows"][number] | undefined,
+  footnoteHeightById: Map<number, number> | undefined,
+): number[] {
+  // A footnote referenced only from a hidden row must not reserve or paint
+  // its body — Word never renders a hidden row, so its footnote reference
+  // never becomes visible either.
+  if (!row || !footnoteHeightById || row.hidden) {
+    return [];
   }
-  let total = 0;
-  for (const m of measuredBlocks) {
-    if (m.kind === "paragraph") {
-      total += m.totalHeight;
-    } else if (m.kind === "table") {
-      total += m.totalHeight;
-    } else if (m.kind === "image" || m.kind === "textBox") {
-      total += m.height;
-    }
-  }
-  return total;
-}
 
-function collectCellLineFootnotes(
-  blocks: readonly FlowBlock[],
-  measuredBlocks: readonly Measure[] | undefined,
-  originY: number,
-  footnoteHeightById: Map<number, number>,
-  out: LineFootnotePosition[],
-): void {
-  let y = originY;
-  for (let b = 0; b < blocks.length; b += 1) {
-    const block = blocks[b];
-    const mBlock = measuredBlocks?.[b];
-    if (!block) continue;
-
-    if (block.kind === "paragraph") {
-      if (mBlock?.kind === "paragraph" && mBlock.lines.length > 0) {
-        const seenRuns = new Set<number>();
-        for (const line of mBlock.lines) {
-          const adv = measuredLineAdvance(line);
-          const lineMid = y + adv / 2;
-          const from = Math.max(0, line.fromRun);
-          const to = Math.min(block.runs.length - 1, line.toRun);
-          for (let r = from; r <= to; r += 1) {
-            seenRuns.add(r);
-            const run = block.runs[r];
-            if (
-              run?.kind === "text" &&
-              run.footnoteRefId !== undefined &&
-              footnoteHeightById.has(run.footnoteRefId)
-            ) {
-              out.push({ id: run.footnoteRefId, y: lineMid });
-            }
-          }
-          y += adv;
-        }
-        for (let r = 0; r < block.runs.length; r += 1) {
-          if (seenRuns.has(r)) continue;
-          const run = block.runs[r];
-          if (
-            run?.kind === "text" &&
-            run.footnoteRefId !== undefined &&
-            footnoteHeightById.has(run.footnoteRefId)
-          ) {
-            out.push({ id: run.footnoteRefId, y: originY });
-          }
-        }
-      } else {
+  const ids: number[] = [];
+  const walk = (blocks: FlowBlock[]): void => {
+    for (const block of blocks) {
+      if (block.kind === "paragraph") {
         for (const run of block.runs) {
           if (
             run.kind === "text" &&
             run.footnoteRefId !== undefined &&
-            footnoteHeightById.has(run.footnoteRefId)
+            footnoteHeightById.has(run.footnoteRefId) &&
+            !ids.includes(run.footnoteRefId)
           ) {
-            out.push({ id: run.footnoteRefId, y });
+            ids.push(run.footnoteRefId);
           }
         }
-        if (mBlock?.kind === "paragraph") {
-          y += mBlock.totalHeight;
-        }
+        continue;
       }
-      continue;
-    }
-
-    if (block.kind === "table") {
-      const mTable = mBlock?.kind === "table" ? mBlock : undefined;
-      let nestedRowY = y;
-      for (let nr = 0; nr < block.rows.length; nr += 1) {
-        const nestedRow = block.rows[nr];
-        const mNestedRow = mTable?.rows[nr];
-        if (!nestedRow || nestedRow.hidden) {
-          continue;
+      if (block.kind === "table") {
+        for (const nestedRow of block.rows) {
+          if (nestedRow.hidden) {
+            continue;
+          }
+          for (const cell of nestedRow.cells) {
+            walk(cell.blocks);
+          }
         }
-        const nestedNotes = collectTableRowLineFootnotes(
-          nestedRow,
-          mNestedRow,
-          footnoteHeightById,
-        );
-        for (const note of nestedNotes) {
-          out.push({ id: note.id, y: nestedRowY + note.y });
-        }
-        nestedRowY += mNestedRow?.height ?? 0;
+        continue;
       }
-      y += mTable?.totalHeight ?? 0;
-      continue;
+      if (block.kind === "textBox") {
+        walk(block.content);
+      }
     }
+  };
 
-    if (block.kind === "textBox") {
-      const mBox = mBlock?.kind === "textBox" ? mBlock : undefined;
-      collectCellLineFootnotes(
-        block.content,
-        mBox?.innerMeasures,
-        y,
-        footnoteHeightById,
-        out,
-      );
-      y += mBox?.height ?? 0;
-      continue;
-    }
-
-    if (mBlock?.kind === "image") {
-      y += mBlock.height;
-    }
+  for (const cell of row.cells) {
+    walk(cell.blocks);
   }
-}
-
-/**
- * Single walk over a table row returning each footnote reference's ID and
- * row-relative line midpoint Y (accounting for cell vertical alignment and
- * nested-table measured line positions). Hidden rows emit nothing.
- */
-function collectTableRowLineFootnotes(
-  row: TableBlock["rows"][number] | undefined,
-  measuredRow: TableMeasure["rows"][number] | undefined,
-  footnoteHeightById: Map<number, number> | undefined,
-): LineFootnotePosition[] {
-  // A footnote referenced only from a hidden row must not reserve or paint
-  // its body — Word never renders a hidden row, so its footnote reference
-  // never becomes visible either.
-  if (
-    !row ||
-    !footnoteHeightById ||
-    footnoteHeightById.size === 0 ||
-    row.hidden
-  ) {
-    return [];
-  }
-
-  const out: LineFootnotePosition[] = [];
-  for (let c = 0; c < row.cells.length; c += 1) {
-    const cell = row.cells[c];
-    const mCell = measuredRow?.cells[c];
-    if (!cell) continue;
-    const padTop = cell.padding?.top ?? 0;
-    const padBottom = cell.padding?.bottom ?? 0;
-    const boxHeight = mCell?.height ?? measuredRow?.height ?? 0;
-    const innerAvail = Math.max(0, boxHeight - padTop - padBottom);
-    const contentH = cellContentHeight(mCell?.blocks);
-    let alignOffset = 0;
-    if (cell.verticalAlign === "center") {
-      alignOffset = Math.max(0, (innerAvail - contentH) / 2);
-    } else if (cell.verticalAlign === "bottom") {
-      alignOffset = Math.max(0, innerAvail - contentH);
-    }
-    collectCellLineFootnotes(
-      cell.blocks,
-      mCell?.blocks,
-      padTop + alignOffset,
-      footnoteHeightById,
-      out,
-    );
-  }
-  return out;
+  return ids;
 }
 
 /**

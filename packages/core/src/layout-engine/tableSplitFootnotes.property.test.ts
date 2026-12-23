@@ -217,7 +217,7 @@ function makeTable(
 
 describe("table splitting with footnotes (property)", () => {
   test(
-    "random tables and footnotes keep positive slices, preserve rows, avoid overlap, and place notes on their reference line's page",
+    "random tables and footnotes keep positive slices, preserve rows, avoid overlap, and place notes on their reference row's page",
     () => {
       const itemArb = fc.oneof(
         fc.record({
@@ -445,14 +445,14 @@ describe("table splitting with footnotes (property)", () => {
               }
             }
 
-            // 4. Every footnote is placed on the page of the LINE that refers to it.
+            // 4. Every footnote is placed on a page containing its referring row or line.
             for (const [noteId, owner] of noteOwner) {
               const placedOn = notePage.get(noteId);
               if (placedOn === undefined) {
                 throw new Error(`footnote ${noteId} not placed on any page`);
               }
               const page = layout.pages.find((p) => p.number === placedOn);
-              const hasOwnerLine = page?.fragments.some((f) => {
+              const hasOwner = page?.fragments.some((f) => {
                 if (owner.kind === "para") {
                   return (
                     f.kind === "paragraph" &&
@@ -461,36 +461,16 @@ describe("table splitting with footnotes (property)", () => {
                     owner.lineIndex < f.toLine
                   );
                 }
-                if (
-                  f.kind !== "table" ||
-                  f.blockId !== owner.blockId ||
-                  owner.row < f.fromRow ||
-                  owner.row >= f.toRow
-                ) {
-                  return false;
-                }
-                const isClippedExactRow =
-                  f.toRow === f.fromRow + 1 &&
-                  blocks.some(
-                    (b) =>
-                      b.kind === "table" &&
-                      b.id === f.blockId &&
-                      b.rows[owner.row]?.heightRule === "exact",
-                  );
-                if (isClippedExactRow) {
-                  return true;
-                }
-                const tops = tableRowTops.get(owner.blockId) ?? [];
-                const bandOrigin = tops[f.fromRow] ?? 0;
-                const rowOffset = (tops[owner.row] ?? 0) - bandOrigin;
-                const lineMid = rowOffset + owner.lineTopInBand + LINE / 2;
-                const sliceTop = f.topClip ?? 0;
-                const sliceBottom = f.bottomClip ?? Number.POSITIVE_INFINITY;
-                return lineMid >= sliceTop && lineMid <= sliceBottom;
+                return (
+                  f.kind === "table" &&
+                  f.blockId === owner.blockId &&
+                  owner.row >= f.fromRow &&
+                  owner.row < f.toRow
+                );
               });
-              if (!hasOwnerLine) {
+              if (!hasOwner) {
                 throw new Error(
-                  `footnote ${noteId} on page ${placedOn} without referencing line ${JSON.stringify(owner)}`,
+                  `footnote ${noteId} on page ${placedOn} without referencing block ${JSON.stringify(owner)}`,
                 );
               }
             }
@@ -543,31 +523,210 @@ describe("table splitting with footnotes (property)", () => {
     ).toBe(true);
   });
 
-  test("attributes footnotes using cell vertical alignment and nested table line positions", () => {
-    // Tall 2-column row (16 lines = 256px > 220px body):
-    // Col 0 has 16 lines so the row splits at ~192px onto page 2.
-    // Col 1 is bottom-aligned with a 1-line paragraph citing footnote 1 ->
-    // its line sits at y = 240..256 (page 2), so footnote 1 must land on page 2.
-    const col0 = makeParagraph("c0-p", 16);
-    const col1 = makeParagraph("c1-p", 1, 1);
-    const rowHeight = 16 * LINE;
-    const table: TableBlock = {
+  test("2-column oversized split row with two footnotes followed by a footnote paragraph settles without overlap", () => {
+    const H = 400;
+    const rowLineHeight = 20;
+    const lineCount = 30; // 600px oversized row
+    const para = makeParagraph("c0-p", lineCount);
+    // Attach footnote 1 at line 14 (y=280..300) and footnote 2 at line 20 (y=400..420).
+    const runs = para.block.runs.map((run, idx) => {
+      if (run.kind === "text" && idx === 14) {
+        return { ...run, footnoteRefId: 1 };
+      }
+      if (run.kind === "text" && idx === 20) {
+        return { ...run, footnoteRefId: 2 };
+      }
+      return run;
+    });
+    const scaledLines = para.measure.lines.map((line) => ({
+      ...line,
+      height: rowLineHeight,
+      lineHeight: rowLineHeight,
+    }));
+    const rowBlock: TableBlock = {
       kind: "table",
-      id: "t-valign",
-      columnWidths: [180, 180],
+      id: "t-2col",
+      columnWidths: [170],
       rows: [
         {
           id: "r0",
           cells: [
             {
               id: "c0",
-              blocks: [col0.block],
+              blocks: [{ ...para.block, runs }],
               padding: { top: 0, right: 0, bottom: 0, left: 0 },
             },
+          ],
+        },
+      ],
+    };
+    const rowMeasure: TableMeasure = {
+      kind: "table",
+      columnWidths: [170],
+      totalWidth: 170,
+      totalHeight: lineCount * rowLineHeight,
+      rows: [
+        {
+          height: lineCount * rowLineHeight,
+          cells: [
+            {
+              width: 170,
+              height: lineCount * rowLineHeight,
+              blocks: [
+                {
+                  kind: "paragraph",
+                  lines: scaledLines,
+                  totalHeight: lineCount * rowLineHeight,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const tail = makeParagraph("tail", 1, 3);
+    const footnoteHeights = new Map([
+      [1, 90],
+      [2, 160],
+      [3, 60],
+    ]);
+    const layout = layoutDocument(
+      [rowBlock, tail.block],
+      [rowMeasure, tail.measure],
+      {
+        pageSize: { w: 460, h: H + 80 },
+        margins: { top: 40, bottom: 40, left: 40, right: 40 },
+        columns: { count: 2, gap: 20 },
+        footnoteHeightById: footnoteHeights,
+        footnoteSeparator: { height: 10, ruleTop: 5 },
+      },
+    );
+
+    const placedIds: number[] = [];
+    for (const page of layout.pages) {
+      const ids = page.footnoteIds ?? [];
+      placedIds.push(...ids);
+      const reserved =
+        ids.length > 0
+          ? 10 +
+            ids.reduce((sum, id) => sum + (footnoteHeights.get(id) ?? 0), 0)
+          : 0;
+      const bodyBottom = page.size.h - page.margins.bottom - reserved;
+      for (const frag of page.fragments) {
+        if (frag.kind !== "table" && frag.kind !== "paragraph") {
+          continue;
+        }
+        expect(frag.y + frag.height).toBeLessThanOrEqual(bodyBottom + 0.5);
+      }
+    }
+    expect(placedIds.sort((a, b) => a - b)).toEqual([1, 2, 3]);
+  });
+
+  test("single-column oversized split row places its footnote on the row start page without phantom blank space", () => {
+    const H = 500;
+    const rowLineHeight = 20;
+    const lineCount = 30; // 600px oversized row
+    const para = makeParagraph("c0-p", lineCount);
+    const runs = para.block.runs.map((run, idx) =>
+      run.kind === "text" && idx === 20 ? { ...run, footnoteRefId: 1 } : run,
+    );
+    const scaledLines = para.measure.lines.map((line) => ({
+      ...line,
+      height: rowLineHeight,
+      lineHeight: rowLineHeight,
+    }));
+    const rowBlock: TableBlock = {
+      kind: "table",
+      id: "t-1col",
+      columnWidths: [360],
+      rows: [
+        {
+          id: "r0",
+          cells: [
+            {
+              id: "c0",
+              blocks: [{ ...para.block, runs }],
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+          ],
+        },
+      ],
+    };
+    const rowMeasure: TableMeasure = {
+      kind: "table",
+      columnWidths: [360],
+      totalWidth: 360,
+      totalHeight: lineCount * rowLineHeight,
+      rows: [
+        {
+          height: lineCount * rowLineHeight,
+          cells: [
+            {
+              width: 360,
+              height: lineCount * rowLineHeight,
+              blocks: [
+                {
+                  kind: "paragraph",
+                  lines: scaledLines,
+                  totalHeight: lineCount * rowLineHeight,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const layout = layoutDocument([rowBlock], [rowMeasure], {
+      pageSize: { w: 460, h: H + 80 },
+      margins: { top: 40, bottom: 40, left: 40, right: 40 },
+      footnoteHeightById: new Map([[1, 150]]),
+    });
+
+    // Footnote 1 lands on page 1 where the row starts, so page 1 does not
+    // reserve 150px of blank space for a footnote moved to page 2.
+    expect(layout.pages[0]?.footnoteIds).toEqual([1]);
+    expect(layout.pages[1]?.footnoteIds ?? []).toEqual([]);
+    const p1Frag = layout.pages[0]?.fragments.find(
+      (f): f is TableFragment => f.kind === "table",
+    );
+    expect(p1Frag).toBeDefined();
+    expect((p1Frag?.y ?? 0) + (p1Frag?.height ?? 0)).toBeLessThanOrEqual(
+      40 + H - 150 + 0.5,
+    );
+  });
+
+  test("footnote on the last line of a clipped exact-height row is placed exactly once", () => {
+    // Vertically merged band ending in an exact-height inner row (160px) that
+    // gets clipped on page 1 (body height = 220px), with a footnote on its last
+    // line (line 9 of 10).
+    const r0 = makeParagraph("r0-p", 6); // 96px
+    const r1 = makeParagraph("r1-p", 10); // 160px exact row -> total band = 256px > 220px
+    const r1Runs = r1.block.runs.map((run, idx) =>
+      run.kind === "text" && idx === 9 ? { ...run, footnoteRefId: 7 } : run,
+    );
+    const table: TableBlock = {
+      kind: "table",
+      id: "t-exact-fn",
+      columnWidths: [360],
+      rows: [
+        {
+          id: "r0",
+          cells: [
+            {
+              id: "c0",
+              rowSpan: 2,
+              blocks: [r0.block],
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+          ],
+        },
+        {
+          id: "r1",
+          heightRule: "exact",
+          cells: [
             {
               id: "c1",
-              verticalAlign: "bottom",
-              blocks: [col1.block],
+              blocks: [{ ...r1.block, runs: r1Runs }],
               padding: { top: 0, right: 0, bottom: 0, left: 0 },
             },
           ],
@@ -576,25 +735,28 @@ describe("table splitting with footnotes (property)", () => {
     };
     const measure: TableMeasure = {
       kind: "table",
-      columnWidths: [180, 180],
+      columnWidths: [360],
       totalWidth: 360,
-      totalHeight: rowHeight,
+      totalHeight: 16 * LINE,
       rows: [
         {
-          height: rowHeight,
-          cells: [
-            { width: 180, height: rowHeight, blocks: [col0.measure] },
-            { width: 180, height: rowHeight, blocks: [col1.measure] },
-          ],
+          height: 6 * LINE,
+          cells: [{ width: 360, height: 6 * LINE, blocks: [r0.measure] }],
+        },
+        {
+          height: 10 * LINE,
+          cells: [{ width: 360, height: 10 * LINE, blocks: [r1.measure] }],
         },
       ],
     };
     const layout = layoutDocument([table], [measure], {
       ...OPTIONS,
-      footnoteHeightById: new Map([[1, 20]]),
+      footnoteHeightById: new Map([[7, 24]]),
     });
-    expect(layout.pages.length).toBe(2);
-    expect(layout.pages[0]?.footnoteIds ?? []).toEqual([]);
-    expect(layout.pages[1]?.footnoteIds).toEqual([1]);
+
+    const occurrences = layout.pages.flatMap((p) =>
+      (p.footnoteIds ?? []).filter((id) => id === 7),
+    );
+    expect(occurrences).toEqual([7]);
   });
 });

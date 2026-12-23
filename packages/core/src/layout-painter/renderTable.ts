@@ -84,6 +84,7 @@ import {
   intersectBands,
   isOutsideBand,
   repeatedHeaderRowTops,
+  tableFragmentHasFloatingCellContent,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -1743,11 +1744,12 @@ export function renderTableFragment(
   tableEl.style.position = "absolute";
   tableEl.style.width = `${fragment.width}px`;
   tableEl.style.height = `${fragment.height}px`;
-  const hasFloatingCellContent = tableHasFloatingCellContent(block);
   const isClippedFragment =
     fragment.topClip !== undefined || fragment.bottomClip !== undefined;
-  tableEl.style.overflow =
-    hasFloatingCellContent && !isClippedFragment ? "visible" : "hidden";
+  const hasFloatingCellContent = isClippedFragment
+    ? tableFragmentHasFloatingCellContent(block, fragment)
+    : tableHasFloatingCellContent(block);
+  tableEl.style.overflow = hasFloatingCellContent ? "visible" : "hidden";
 
   // Store metadata
   tableEl.dataset["blockId"] = String(fragment.blockId);

@@ -7,7 +7,7 @@
 
 import { panic } from "better-result";
 
-import type { TableBlock, TableCell, TableRow } from "../types";
+import type { TableBlock, TableCell, TableFragment, TableRow } from "../types";
 import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
 
 /** A vertical span in the coordinates of whatever is being painted. */
@@ -109,17 +109,44 @@ const cellFloatsOwnContent = (cell: TableCell): boolean =>
         )),
   );
 
+function tableRowHasFloatingCellContent(
+  row: TableBlock["rows"][number],
+): boolean {
+  return row.cells.some(
+    (cell) =>
+      cellFloatsOwnContent(cell) ||
+      cell.blocks.some(
+        (cellBlock) =>
+          cellBlock.kind === "table" && tableHasFloatingCellContent(cellBlock),
+      ),
+  );
+}
+
 /** Floating cell content can paint outside the row it is anchored in. */
 export function tableHasFloatingCellContent(block: TableBlock): boolean {
-  return block.rows.some((row) =>
-    row.cells.some(
-      (cell) =>
-        cellFloatsOwnContent(cell) ||
-        cell.blocks.some(
-          (cellBlock) =>
-            cellBlock.kind === "table" &&
-            tableHasFloatingCellContent(cellBlock),
-        ),
-    ),
-  );
+  return block.rows.some(tableRowHasFloatingCellContent);
+}
+
+/**
+ * Floating cell content in any row painted by a fragment: its body range
+ * (`fromRow..toRow`) plus any repeated header rows (`0..headerRowCount`).
+ */
+export function tableFragmentHasFloatingCellContent(
+  block: TableBlock,
+  fragment: Pick<TableFragment, "fromRow" | "toRow" | "headerRowCount">,
+): boolean {
+  const repeatedHeaders = fragment.headerRowCount ?? 0;
+  for (let rowIndex = 0; rowIndex < repeatedHeaders; rowIndex++) {
+    const row = block.rows[rowIndex];
+    if (row && tableRowHasFloatingCellContent(row)) {
+      return true;
+    }
+  }
+  for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
+    const row = block.rows[rowIndex];
+    if (row && tableRowHasFloatingCellContent(row)) {
+      return true;
+    }
+  }
+  return false;
 }
