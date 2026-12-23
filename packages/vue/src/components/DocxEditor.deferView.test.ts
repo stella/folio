@@ -3,6 +3,10 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
+import {
+  PAGE_RENDERER,
+  type PageRendererName,
+} from "@stll/folio-core/display-list/editor/pageRenderer";
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import type { Document } from "@stll/folio-core/types/document";
 
@@ -805,7 +809,7 @@ test("Vue: every watched layout input change in the pre-mount gap repaints pages
 
   const showMarginGuides = shallowRef(false);
   const marginGuideColor = shallowRef<string | undefined>(undefined);
-  const pageRenderer = shallowRef<"dom" | "display-list">("dom");
+  const pageRenderer = shallowRef<PageRendererName>(PAGE_RENDERER.legacy);
   const markupView = shallowRef<"all-markup" | "no-markup" | "original">(
     "all-markup",
   );
@@ -820,7 +824,7 @@ test("Vue: every watched layout input change in the pre-mount gap repaints pages
       marginGuideColor.value = "rgb(10, 20, 30)";
     },
     pageRenderer: () => {
-      pageRenderer.value = "display-list";
+      pageRenderer.value = PAGE_RENDERER.displayList;
     },
     markupView: () => {
       markupView.value = "no-markup";
