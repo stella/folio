@@ -51,6 +51,7 @@ export type BoundListedOperation = {
   listStart?: ListedListStartPlace;
   logicalPoint?: TextPosition;
   logicalRange?: { from: TextPosition; to: TextPosition };
+  boundCleanText?: string;
 };
 
 export type BindResult =
@@ -175,7 +176,11 @@ const skipped = (
 });
 
 type BoundSpanResult =
-  | { status: "range"; range: { from: TextPosition; to: TextPosition } }
+  | {
+      status: "range";
+      range: { from: TextPosition; to: TextPosition };
+      cleanText: string;
+    }
   | { status: "point"; point: TextPosition }
   | BindResult;
 
@@ -228,7 +233,11 @@ const bindCleanSpan = ({
   if (allowPoint && end === start) {
     return { status: "point", point: from.value };
   }
-  return { status: "range", range: { from: from.value, to: to.value } };
+  return {
+    status: "range",
+    range: { from: from.value, to: to.value },
+    cleanText: clean.text.slice(start, end),
+  };
 };
 
 const boundEntryFromSpan = ({
@@ -254,6 +263,7 @@ const boundEntryFromSpan = ({
           snapshotBlockId,
           ...(listStart === undefined ? {} : { listStart }),
           logicalRange: span.range,
+          boundCleanText: span.cleanText,
         },
       };
     case "point":

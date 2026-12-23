@@ -120,6 +120,15 @@ const translateToLiveCleanRange = ({
     livePara.start + endGap.position,
   );
   const liveText = liveClean.text.slice(startOffset, endOffset);
+  if (
+    entry.boundCleanText !== undefined &&
+    entry.boundCleanText.length > 0 &&
+    (startOffset >= endOffset ||
+      (!entry.boundCleanText.includes("[^") &&
+        liveText !== entry.boundCleanText))
+  ) {
+    return { status: "skipped", reason: "removedContent" };
+  }
   return {
     status: "ok",
     blockId: liveBlockId,

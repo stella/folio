@@ -84,6 +84,7 @@ export type RunListedBatchOptions = {
   snapshotAnchors: BindListedOperationOptions["snapshotAnchors"];
   suggestedSupportedTypes: BindListedOperationOptions["suggestedSupportedTypes"];
   checkUndefinedReference: BindListedOperationOptions["checkUndefinedReference"];
+  checkAuthorIssue?: (operation: FolioDocumentOperation) => string | undefined;
   restateBesideEmptyControl: BindListedOperationOptions["restateBesideEmptyControl"];
   holdsParagraph: BindListedOperationOptions["holdsParagraph"];
   initialNextRevisionId: number;
@@ -130,6 +131,7 @@ export const runListedBatch = ({
   snapshotAnchors,
   suggestedSupportedTypes,
   checkUndefinedReference,
+  checkAuthorIssue,
   restateBesideEmptyControl,
   holdsParagraph,
   initialNextRevisionId,
@@ -174,6 +176,16 @@ export const runListedBatch = ({
       skipped.push(bound.skip);
       if (bound.refusal !== undefined)
         refusals.set(operation.id, bound.refusal);
+      boundEntries.push(null);
+      continue;
+    }
+    const authorIssue = checkAuthorIssue?.(operation);
+    if (authorIssue !== undefined) {
+      skipped.push({
+        id: operation.id,
+        reason: "invalidResult",
+        message: authorIssue,
+      });
       boundEntries.push(null);
       continue;
     }
@@ -250,6 +262,7 @@ export const runListedBatch = ({
     translator.record({
       ops: outcome.flatOps,
       before: document,
+      after: outcome.nextDocument,
       ...(operation.type === "insertAfterBlock" ||
       ((operation.type === "insertTable" ||
         operation.type === "insertSignatureTable") &&

@@ -7328,6 +7328,14 @@ export class CanonicalPublicOperations {
             undefinedReferences: options.undefinedReferences,
           });
         },
+        checkAuthorIssue: (operation) =>
+          (batch.mode === "direct"
+            ? undefined
+            : trackedChangeAuthorIssue(author)) ??
+          (operation.type === "commentOnBlock" ||
+          operation.type === "commentOnRange"
+            ? commentAuthorIssue(author)
+            : undefined),
         restateBesideEmptyControl: (operation) =>
           this.restatedBesideEmptyControl({
             operation,
@@ -7560,18 +7568,38 @@ export class CanonicalPublicOperations {
           const operationBatches: (readonly DocumentOp[])[] = [
             ...compiledIntents.value.batches,
           ];
+          if (
+            translatedOperation.type === "mergeBlockWithNext" &&
+            tracked &&
+            batch.existingRevisions === "refuse-cross-author" &&
+            overwritesForeignMergeFormatting({
+              before: document,
+              after: nextDocument,
+              story,
+              ops: operationBatches.flat(),
+              author,
+            })
+          ) {
+            return {
+              status: "skipped",
+              skip: {
+                id: originalOperation.id,
+                reason: "existingRevisionConflict",
+                message: EXISTING_REVISION_CONFLICT_MESSAGE,
+              },
+            };
+          }
           const stepVerifiedBatches: VerifiedOperation[] = [
             ...compiledIntents.value.verifiedBatches,
           ];
           let commentId: number | undefined;
           if (resolvedOp.type === "commented") {
             const { comment } = resolvedOp;
-            const commentLease = batchLease;
+            const commentLease =
+              session.idLease === undefined ? undefined : batchLease;
             const id = freshCommentId(nextDocument, commentLease);
             const proposedBy =
-              suggestionId === undefined
-                ? {}
-                : { proposedBySuggestionId: suggestionId };
+              suggestionId === undefined ? {} : { suggestionId };
             if (id.isErr()) {
               return {
                 status: "skipped",
