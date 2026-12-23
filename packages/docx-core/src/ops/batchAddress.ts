@@ -573,6 +573,31 @@ export class BatchAddressTranslator {
           this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
           return;
         }
+        const identity = meta.paragraphIdentity;
+        if (identity?.type === "deletedFinalHoldsPrevious") {
+          const deletedFinal = this.paragraphByLiveId.get(
+            idKey(identity.blockId),
+          );
+          const retired = this.paragraphByLiveId.get(
+            idKey(identity.retiredBlockId),
+          );
+          if (deletedFinal !== undefined && retired !== undefined) {
+            const deletedLive = new Set<string>([idKey(deletedFinal.id)]);
+            this.removeBlock(deletedFinal);
+            const retiredOldKey = idKey(retired.id);
+            recorded.deletedLiveIds = deletedLive;
+            recorded.renamedLiveBlock = {
+              fromKey: retiredOldKey,
+              toId: identity.blockId,
+            };
+            this.indexStepForBlock(retiredOldKey, stepIdx);
+            this.indexStepForBlock(idKey(deletedFinal.id), stepIdx);
+            this.paragraphByLiveId.delete(retiredOldKey);
+            retired.id = identity.blockId;
+            this.paragraphByLiveId.set(idKey(retired.id), retired);
+            return;
+          }
+        }
         const selected = op.blockIds
           .map((id) => this.paragraphByLiveId.get(idKey(id)))
           .filter((p): p is TrackedParagraph => p !== undefined);
@@ -703,10 +728,18 @@ export class BatchAddressTranslator {
         if (added.length === 0) return;
         slot.list.splice(slot.insertAt, 0, ...added);
         if (meta.insertedAfterSnapshotId !== undefined) {
-          this.recordPutAfter(
-            idKey(meta.insertedAfterSnapshotId),
-            added.map(({ key }) => key),
-          );
+          const anchorKey = idKey(meta.insertedAfterSnapshotId);
+          const anchorPara = this.paragraphByKey.get(anchorKey);
+          const isFinalRotationBeforeSelf =
+            op.at.type === "before" &&
+            anchorPara !== undefined &&
+            idKey(op.at.blockId) === idKey(anchorPara.id);
+          if (!isFinalRotationBeforeSelf) {
+            this.recordPutAfter(
+              anchorKey,
+              added.map(({ key }) => key),
+            );
+          }
         }
         return;
       }
@@ -1112,6 +1145,13 @@ export class BatchAddressTranslator {
     return this.gapAfter(targetKey);
   }
 
+  private isNestedTable(block: TrackedBlock): boolean {
+    return (
+      block.kind === "table" &&
+      this.tableByCellContainer.has(block.containerKey)
+    );
+  }
+
   private gapAfter(key: string): TranslationResult<LiveGapAddress> {
     const standing = this.blockByKey.get(key);
     if (standing !== undefined) {
@@ -1123,7 +1163,17 @@ export class BatchAddressTranslator {
     const gone = this.gone.get(key);
     if (gone === undefined) return { status: "missingBlock" };
     if (gone.type === "joined") return this.gapAfter(gone.into);
-    if (gone.before !== undefined) return this.gapAfter(gone.before);
+    if (gone.before !== undefined) {
+      const beforeBlock = this.blockByKey.get(gone.before);
+      if (
+        beforeBlock !== undefined &&
+        this.isNestedTable(beforeBlock) &&
+        gone.after !== undefined
+      ) {
+        return this.gapBefore(gone.after);
+      }
+      return this.gapAfter(gone.before);
+    }
     const first = this.containers.get(gone.containerKey)?.at(0);
     if (first === undefined) return { status: "missingBlock" };
     const address = this.gapAddressOf(first, "before");
@@ -1143,7 +1193,17 @@ export class BatchAddressTranslator {
     const gone = this.gone.get(key);
     if (gone === undefined) return { status: "missingBlock" };
     if (gone.type === "joined") return this.gapBefore(gone.into);
-    if (gone.after !== undefined) return this.gapBefore(gone.after);
+    if (gone.after !== undefined) {
+      const afterBlock = this.blockByKey.get(gone.after);
+      if (
+        afterBlock !== undefined &&
+        this.isNestedTable(afterBlock) &&
+        gone.before !== undefined
+      ) {
+        return this.gapAfter(gone.before);
+      }
+      return this.gapBefore(gone.after);
+    }
     const last = this.containers.get(gone.containerKey)?.at(-1);
     if (last === undefined) return { status: "missingBlock" };
     const address = this.gapAddressOf(last, "after");
