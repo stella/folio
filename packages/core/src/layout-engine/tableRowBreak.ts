@@ -1326,13 +1326,28 @@ export function getRowContinuationSkip(
 ): number {
   const offsets = info.breakOffsets[rowIndex];
   const skips = info.continuationSkips[rowIndex];
-  const index = offsets?.findIndex(
-    (candidate) => Math.abs(candidate - offset) <= BREAK_OFFSET_EPSILON,
-  );
-  if (index === undefined || index < 0) {
+  if (!offsets || offsets.length === 0 || !skips) {
     return 0;
   }
-  return skips?.[index] ?? 0;
+  const target = offset - BREAK_OFFSET_EPSILON;
+  let lo = 0;
+  let hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((offsets[mid] ?? 0) < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  const candidate = offsets[lo];
+  if (
+    candidate === undefined ||
+    Math.abs(candidate - offset) > BREAK_OFFSET_EPSILON
+  ) {
+    return 0;
+  }
+  return skips[lo] ?? 0;
 }
 
 /**
@@ -1375,16 +1390,18 @@ function snapToOffsets(
     return 0;
   }
   const limit = fromOffset + maxSlice;
-  let best = 0;
-  for (const off of offsets) {
-    if (off <= fromOffset) {
-      continue;
-    }
-    if (off <= limit) {
-      best = off - fromOffset;
+  let lo = 0;
+  let hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((offsets[mid] ?? 0) <= limit) {
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid;
     }
   }
-  return best;
+  const candidate = lo > 0 ? offsets[lo - 1] : undefined;
+  return candidate !== undefined && candidate > fromOffset
+    ? candidate - fromOffset
+    : 0;
 }

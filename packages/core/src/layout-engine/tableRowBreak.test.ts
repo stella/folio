@@ -3500,3 +3500,137 @@ describe("tableRowFieldLines", () => {
     ]);
   });
 });
+
+describe("split-row break caching and binary search", () => {
+  test("computes cell break geometry once per band across many page slices", () => {
+    const countParagraphs = 200;
+    const lineHeight = 20;
+    const paras: ParagraphBlock[] = [];
+    const cellMeasures: ParagraphMeasure[] = [];
+    for (let i = 0; i < countParagraphs; i++) {
+      paras.push({
+        kind: "paragraph",
+        id: `p-${i}`,
+        runs: [{ kind: "text", text: `Line ${i}` }],
+      });
+      cellMeasures.push({
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: 6,
+            width: 100,
+            ascent: 16,
+            descent: 4,
+            lineHeight,
+          },
+        ],
+        totalHeight: lineHeight,
+      });
+    }
+    let cellBlockReads = 0;
+    const countedBlocks = new Proxy(cellMeasures, {
+      get(target, prop, receiver) {
+        if (prop === "0") cellBlockReads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const tableBlock: TableBlock = {
+      kind: "table",
+      id: "split-cache-tbl",
+      columnWidths: [450],
+      rows: [
+        {
+          id: "row-0",
+          cantSplit: false,
+          isHeader: false,
+          cells: [
+            {
+              id: "cell-0",
+              colSpan: 1,
+              rowSpan: 1,
+              width: 450,
+              blocks: paras,
+            },
+          ],
+        },
+      ],
+    };
+    const tableMeasure: TableMeasure = {
+      kind: "table",
+      columnWidths: [450],
+      totalWidth: 450,
+      totalHeight: countParagraphs * lineHeight,
+      rows: [
+        {
+          height: countParagraphs * lineHeight,
+          cells: [
+            {
+              width: 450,
+              height: countParagraphs * lineHeight,
+              blocks: countedBlocks,
+            },
+          ],
+        },
+      ],
+    };
+    const layout = layoutDocument([tableBlock], [tableMeasure], {
+      pageSize: { w: 612, h: 792 },
+      margins: { top: 72, bottom: 72, left: 72, right: 72 },
+    });
+    // 200 lines * 20px = 4000px across 648px pages -> 7 pages (32 lines/page, 8 on last).
+    expect(layout.pages.length).toBe(7);
+    expect(
+      layout.pages.map((page) => {
+        const frag = page.fragments.at(0);
+        return frag?.kind === "table" ? [frag.topClip ?? 0, frag.height] : null;
+      }),
+    ).toEqual([
+      [0, 640],
+      [640, 640],
+      [1280, 640],
+      [1920, 640],
+      [2560, 640],
+      [3200, 640],
+      [3840, 160],
+    ]);
+    // Without band-level caching, bandCellBreaks walks cellMeasures on every
+    // page slice (+14 reads -> 28 total). Caching on the band computes
+    // bandCellBreaks once (2 reads), leaving 16 total (2 initial + 2 cached +
+    // 6 * 2 tableSliceOpening).
+    expect(cellBlockReads).toBeLessThanOrEqual(18);
+  });
+
+  test("snapRowBreak and getRowContinuationSkip binary-search sorted break offsets", () => {
+    const count = 5000;
+    const rawOffsets = Array.from({ length: count }, (_, i) => (i + 1) * 20);
+    const rawSkips = Array.from({ length: count }, (_, i) =>
+      i % 7 === 0 ? 4 : 0,
+    );
+    let reads = 0;
+    const countedOffsets = new Proxy(rawOffsets, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const info = {
+      rowHeights: [count * 20],
+      rowTops: [0],
+      bandEnds: [1],
+      breakOffsets: [countedOffsets],
+      oversizedBreakOffsets: [countedOffsets],
+      continuationSkips: [rawSkips],
+      renderedBreakHints: [[]],
+    };
+    expect(snapRowBreak(info, 0, 90_000, 648)).toBe(640);
+    expect(getRowContinuationSkip(info, 0, 90_000)).toBe(
+      rawSkips[90_000 / 20 - 1] ?? 0,
+    );
+    // Linear scans from index 0 would read ~9,000 elements across both calls;
+    // binary search reads O(log 5000) (~13 per call).
+    expect(reads).toBeLessThan(60);
+  });
+});

@@ -623,12 +623,18 @@ export function layoutTable({
       // its own opening gives, and carries that opening.
       const bandLayoutOf = (placed: TableFragmentOpening | undefined) => {
         const info = bandBreakInfo(placed);
+        const source =
+          placed === undefined
+            ? geometrySource
+            : tableGeometrySource(block, measure, placed);
+        let cachedCellBreaks: ReturnType<typeof bandCellBreaks> | undefined;
+        let cachedFlatCellBreaks:
+          ReturnType<typeof bandCellBreaks>[number] | undefined;
+        const cellBreaks = () =>
+          (cachedCellBreaks ??= bandCellBreaks(source, bandStart, splitEnd));
         return {
           info,
-          source:
-            placed === undefined
-              ? geometrySource
-              : tableGeometrySource(block, measure, placed),
+          source,
           height: tableBandHeight(info, bandStart),
           rows: tableBandRows(block, info, bandStart),
           renderedBreakHints: tableRowsHaveTrackedChanges(
@@ -638,6 +644,8 @@ export function layoutTable({
           )
             ? []
             : (info.renderedBreakHints[bandStart] ?? []),
+          cellBreaks,
+          flatCellBreaks: () => (cachedFlatCellBreaks ??= cellBreaks().flat()),
         };
       };
       const bandStartIn = (state: PageState): TablePlacementStart =>
@@ -785,7 +793,7 @@ export function layoutTable({
         let perCellCut: { cut: number; nextTop: number } | null = null;
         // Where the band resumes when an exact-height row's box is clipped.
         let clippedThrough: number | undefined;
-        const cellBreaks = bandCellBreaks(band.source, bandStart, splitEnd);
+        const cellBreaks = band.cellBreaks();
         const cellResume = {
           rows: band.rows,
           shown: cellsShown,
@@ -793,7 +801,7 @@ export function layoutTable({
         };
         const cellStarts = bandCellStarts(cellResume);
         const cellCutFrom = {
-          cells: cellBreaks.flat(),
+          cells: band.flatCellBreaks(),
           starts: cellStarts.flat(),
           bandTop: consumed,
         };
