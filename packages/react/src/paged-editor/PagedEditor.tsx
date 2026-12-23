@@ -2292,6 +2292,24 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // inputs the layout-input effect below has not seen.
     const laidOutLayoutInputSignatureRef = useRef<string | null>(null);
     const pageRendererRef = useRef(pageRenderer);
+    const reportLayoutOutcome = useCallback(
+      (
+        outcome: "painted" | "waiting" | "failed",
+        stage: FirstPaintStage = "firstPaint",
+      ) => {
+        switch (outcome) {
+          case "painted":
+            hiddenPMRef.current?.notifyFirstPaint(stage);
+            return;
+          case "failed":
+            hiddenPMRef.current?.notifyLayoutFailed();
+            return;
+          case "waiting":
+            return;
+        }
+      },
+      [],
+    );
     const displayListPainterLoaderRef = useRef<ReturnType<
       typeof createDisplayListPainterLoader
     > | null>(null);
@@ -2307,20 +2325,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           const state =
             hiddenPMRef.current?.readCurrentState() ??
             readPrecomputedInitialStateRef.current();
-          if (
-            state &&
-            runLayoutPipelineRef.current(state, { reason: "layout-input" }) ===
-              "painted"
-          ) {
-            hiddenPMRef.current?.notifyFirstPaint("firstPaint");
-          }
+          if (state)
+            runLayoutPipelineRef.current(state, { reason: "layout-input" });
         },
         onError: (error) => {
           if (
             pagesContainerRef.current &&
             pageRendererRef.current === PAGE_RENDERER.displayList
-          )
+          ) {
             onErrorRef.current?.(error);
+            reportLayoutOutcome("failed");
+          }
         },
       });
       return displayListPainterLoaderRef.current();
@@ -2330,7 +2345,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         state: EditorState,
         options: LayoutRunOptions = {},
         preview?: typeof runLayoutPipelineCompute,
-      ): "painted" | "waiting" => {
+      ): void => {
         const displayListPagePainter =
           pageRenderer === PAGE_RENDERER.displayList
             ? readDisplayListPainter()
@@ -2338,95 +2353,105 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         if (
           pageRenderer === PAGE_RENDERER.displayList &&
           !displayListPagePainter
-        )
-          return "waiting";
-        const outcome = (preview ?? runLayoutPipelineCompute)(
-          {
-            contentWidth,
-            columns,
-            pageSize,
-            margins,
-            pageGap,
-            showMarginGuides,
-            marginGuideColor,
-            ...(displayListPagePainter ? { displayListPagePainter } : {}),
-            syncCoordinator,
-            headerContent,
-            footerContent,
-            firstPageHeaderContent,
-            firstPageFooterContent,
-            headerContentRId,
-            footerContentRId,
-            firstPageHeaderContentRId,
-            firstPageFooterContentRId,
-            sectionHeaderFooterRefs,
-            theme: _theme,
-            sectionProperties,
-            document,
-            defaultTabStop,
-            mirrorMargins,
-            styles,
-            layout: layoutRef.current,
-            hfPMs: hfPMsRef.current,
-            painter: painterRef.current,
-            pagesContainer: pagesContainerRef.current,
-            session: layoutSessionRef.current,
-            renderHfFromContentOrPm,
-            renderHeaderFooterContentByRId,
-            readFontSetSignature,
-            buildFootnoteRenderItems,
-            describeInvalidHighlightMarks,
-            emptyTemplatePreviewEntries: EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-            emptyTemplatePreviewHidden: EMPTY_TEMPLATE_PREVIEW_HIDDEN,
-            hyphenationReadiness,
-            markupView,
-            showCommentHighlights,
-            ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
-          },
-          state,
-          options,
-        );
-        if (preview) return "painted";
-        if (outcome.blocks) {
-          blocksRef.current = outcome.blocks;
+        ) {
+          reportLayoutOutcome("waiting");
+          return;
         }
-        if (outcome.measures !== undefined) {
-          measuresRef.current = outcome.measures;
-        }
-        if (outcome.blockLookup) {
-          painterRef.current?.setBlockLookup(outcome.blockLookup);
-        }
-        if (outcome.layout) {
-          let widestPageWidth = outcome.layout.pages.length ? 0 : pageSize.w;
-          for (const page of outcome.layout.pages) {
-            if (page.size.w > widestPageWidth) {
-              widestPageWidth = page.size.w;
+        try {
+          const outcome = (preview ?? runLayoutPipelineCompute)(
+            {
+              contentWidth,
+              columns,
+              pageSize,
+              margins,
+              pageGap,
+              showMarginGuides,
+              marginGuideColor,
+              ...(displayListPagePainter ? { displayListPagePainter } : {}),
+              syncCoordinator,
+              headerContent,
+              footerContent,
+              firstPageHeaderContent,
+              firstPageFooterContent,
+              headerContentRId,
+              footerContentRId,
+              firstPageHeaderContentRId,
+              firstPageFooterContentRId,
+              sectionHeaderFooterRefs,
+              theme: _theme,
+              sectionProperties,
+              document,
+              defaultTabStop,
+              mirrorMargins,
+              styles,
+              layout: layoutRef.current,
+              hfPMs: hfPMsRef.current,
+              painter: painterRef.current,
+              pagesContainer: pagesContainerRef.current,
+              session: layoutSessionRef.current,
+              renderHfFromContentOrPm,
+              renderHeaderFooterContentByRId,
+              readFontSetSignature,
+              buildFootnoteRenderItems,
+              describeInvalidHighlightMarks,
+              emptyTemplatePreviewEntries: EMPTY_TEMPLATE_PREVIEW_ENTRIES,
+              emptyTemplatePreviewHidden: EMPTY_TEMPLATE_PREVIEW_HIDDEN,
+              hyphenationReadiness,
+              markupView,
+              showCommentHighlights,
+              ...(altChunkMarkerText === undefined
+                ? {}
+                : { altChunkMarkerText }),
+            },
+            state,
+            options,
+          );
+          if (preview) return;
+          if (outcome.blocks) {
+            blocksRef.current = outcome.blocks;
+          }
+          if (outcome.measures !== undefined) {
+            measuresRef.current = outcome.measures;
+          }
+          if (outcome.blockLookup) {
+            painterRef.current?.setBlockLookup(outcome.blockLookup);
+          }
+          if (outcome.layout) {
+            let widestPageWidth = outcome.layout.pages.length ? 0 : pageSize.w;
+            for (const page of outcome.layout.pages) {
+              if (page.size.w > widestPageWidth) {
+                widestPageWidth = page.size.w;
+              }
+            }
+            // Publish before emitting so subscribers read the completed layout.
+            layoutRef.current = outcome.layout;
+            layoutDocumentRef.current = documentIdentity;
+            laidOutLayoutInputSignatureRef.current = layoutInputSignature;
+            setPageExtent({
+              pageCount: outcome.layout.pages.length,
+              widestPageWidth,
+            });
+            // Update our own selection overlay before invoking host callbacks so
+            // a throwing listener cannot leave the caret stale, and cancel any
+            // redundant rAF scheduled by PAINTER_PAINTED_EVENT during this pass.
+            const currentState = hiddenPMRef.current?.getState();
+            if (currentState) {
+              cancelPendingPaintedSelectionRef.current?.();
+              updateSelectionOverlayRef.current?.(currentState);
+            }
+            folioEmitterRef.current.emit("layoutComplete", outcome.layout);
+            if (layoutRef.current === outcome.layout) {
+              onPagesLayoutRef.current?.(outcome.layout, documentIdentity);
             }
           }
-          // Publish before emitting so subscribers read the completed layout.
-          layoutRef.current = outcome.layout;
-          layoutDocumentRef.current = documentIdentity;
-          laidOutLayoutInputSignatureRef.current = layoutInputSignature;
-          setPageExtent({
-            pageCount: outcome.layout.pages.length,
-            widestPageWidth,
-          });
-          // Update our own selection overlay before invoking host callbacks so
-          // a throwing listener cannot leave the caret stale, and cancel any
-          // redundant rAF scheduled by PAINTER_PAINTED_EVENT during this pass.
-          const currentState = hiddenPMRef.current?.getState();
-          if (currentState) {
-            cancelPendingPaintedSelectionRef.current?.();
-            updateSelectionOverlayRef.current?.(currentState);
-          }
-          folioEmitterRef.current.emit("layoutComplete", outcome.layout);
-          if (layoutRef.current === outcome.layout) {
-            onPagesLayoutRef.current?.(outcome.layout, documentIdentity);
-          }
+          reportLayoutOutcome("painted", options.firstPaintStage);
+        } catch (error) {
+          reportLayoutOutcome("failed");
+          throw error;
         }
-        return "painted";
       },
       [
+        reportLayoutOutcome,
         contentWidth,
         columns,
         pageSize,
@@ -6015,20 +6040,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         resetCanvasContext();
         clearAllCaches();
-        let paintResult: "painted" | "waiting" = "waiting";
-        try {
-          paintResult = runLayoutPipeline(initialState, { reason: "initial" });
-          if (!hiddenPMRef.current?.getState()) {
-            updateSelectionOverlay(initialState);
-          }
-          runLayoutInputDeferredByFontWait();
-        } catch (error) {
-          hiddenPMRef.current?.notifyLayoutFailed();
-          throw error;
+        runLayoutPipeline(initialState, {
+          reason: "initial",
+          firstPaintStage: stage,
+        });
+        if (!hiddenPMRef.current?.getState()) {
+          updateSelectionOverlay(initialState);
         }
-        if (paintResult === "painted") {
-          hiddenPMRef.current?.notifyFirstPaint(stage);
-        }
+        runLayoutInputDeferredByFontWait();
       };
 
       let cancelPreview: (() => void) | undefined;

@@ -832,21 +832,40 @@ export function useDocxEditor(
     }
   }
 
+  function reportLayoutOutcome(
+    outcome: "painted" | "waiting" | "failed",
+    stage: FirstPaintStage = "firstPaint",
+  ): void {
+    switch (outcome) {
+      case "painted":
+        if (manager.readCurrentState() !== null) {
+          isReady.value = true;
+        }
+        manager.notifyFirstPaint(stage);
+        return;
+      case "failed":
+        if (manager.readCurrentState() !== null) {
+          isReady.value = true;
+        }
+        manager.notifyLayoutFailed();
+        return;
+      case "waiting":
+        return;
+    }
+  }
+
   const readDisplayListPainter = createDisplayListPainterLoader({
     onReady: () => {
       if (destroyed || toValue(pageRenderer) !== PAGE_RENDERER.displayList)
         return;
       const state = editorView.value?.state ?? manager.readCurrentState();
-      if (
-        state &&
-        runLayoutPipeline(state, { reason: "layout-input" }) === "painted"
-      ) {
-        manager.notifyFirstPaint("firstPaint");
-      }
+      if (state) runLayoutPipeline(state, { reason: "layout-input" });
     },
     onError: (error) => {
-      if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList)
+      if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList) {
         onError?.(error);
+        reportLayoutOutcome("failed");
+      }
     },
   });
 
@@ -860,9 +879,10 @@ export function useDocxEditor(
     state: EditorState,
     runOptions: LayoutRunOptions = {},
     preview?: typeof runLayoutPipelineCompute,
-  ): "painted" | "waiting" {
+  ): void {
     if (initialFontWaitPending && !preview) {
-      return "waiting";
+      reportLayoutOutcome("waiting");
+      return;
     }
     const selectedRenderer = toValue(pageRenderer);
     const displayListPagePainter =
@@ -872,8 +892,10 @@ export function useDocxEditor(
     if (
       selectedRenderer === PAGE_RENDERER.displayList &&
       !displayListPagePainter
-    )
-      return "waiting";
+    ) {
+      reportLayoutOutcome("waiting");
+      return;
+    }
     const container = pagesContainer.value;
     // The pipeline paints into an HTMLDivElement; narrow without a cast so a
     // non-div host (or a not-yet-mounted ref) simply computes without painting.
@@ -950,12 +972,14 @@ export function useDocxEditor(
         state,
         runOptions,
       );
-      if (!preview) applyOutcome(outcome);
-      return "painted";
+      if (!preview) {
+        applyOutcome(outcome);
+        reportLayoutOutcome("painted", runOptions.firstPaintStage);
+      }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       onError?.(error);
-      return "waiting";
+      reportLayoutOutcome("failed");
     }
   }
 
@@ -1363,19 +1387,10 @@ export function useDocxEditor(
         ) {
           return;
         }
-        let paintResult: "painted" | "waiting" = "waiting";
-        try {
-          paintResult = runLayoutPipeline(initialState, { reason: "initial" });
-        } catch (error) {
-          manager.notifyLayoutFailed();
-          throw error;
-        }
-        if (preparedState !== null) {
-          isReady.value = true;
-        }
-        if (paintResult === "painted") {
-          manager.notifyFirstPaint(stage);
-        }
+        runLayoutPipeline(initialState, {
+          reason: "initial",
+          firstPaintStage: stage,
+        });
       };
       const start = () => {
         if (
@@ -1628,7 +1643,7 @@ export function useDocxEditor(
   }
 
   function reLayout(): void {
-    const state = editorView.value?.state ?? editorState.value;
+    const state = editorView.value?.state ?? manager.readCurrentState();
     if (state) {
       runLayoutPipeline(state, { reason: "manual" });
     }
