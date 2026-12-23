@@ -170,10 +170,11 @@ import {
   VUE_LAYOUT_INPUT_KEYS,
   type VueLayoutInputKey,
 } from "./layoutInputsInternal";
+import { useVisualLineNavigation } from "./useVisualLineNavigation";
+
 // ============================================================================
 // CONSTANTS (mirror React PagedEditor.tsx)
 // ============================================================================
-import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 const DEFAULT_PAGE_GAP = 24;
 const DEFAULT_SUGGESTION_AUTHOR = "User";
