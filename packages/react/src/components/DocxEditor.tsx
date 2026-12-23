@@ -69,8 +69,10 @@ import {
   FOLIO_DOCX_SERIALIZATION_MODE,
   type FolioGetDocxOptions,
   type FolioSaveOptions,
+  type InternalFolioEditor,
   OP_STORIES,
   type OpStory,
+  readInternalFolioEditor,
 } from "@stll/folio-core/controller/folioEditor";
 import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
 import {
@@ -84,6 +86,10 @@ import {
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import {
+  bindRefWithViewPolicy,
+  DOCX_EDITOR_REF_NO_VIEW_KEYS,
+} from "@stll/folio-core/controller/refViewPolicy";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
@@ -785,14 +791,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       ...(reviewDisplayMode === undefined ? {} : { reviewDisplayMode }),
     });
 
+    const [internalEditor, setInternalEditor] =
+      useState<InternalFolioEditor | null>(null);
+    const internalEditorRef = useRef<InternalFolioEditor | null>(null);
+
     const syncCanonicalMode = useCallback(() => {
-      pagedEditorRef.current
-        ?.getEditor()
-        .setCanonicalMode(
-          editingMode === "suggesting"
-            ? { type: "suggesting", author }
-            : { type: "editing" },
-        );
+      internalEditorRef.current?.setCanonicalMode(
+        editingMode === "suggesting"
+          ? { type: "suggesting", author }
+          : { type: "editing" },
+      );
     }, [editingMode, author]);
     useEffect(() => {
       syncCanonicalMode();
@@ -803,13 +811,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       typeof setTimeout
     > | null>(null);
 
-    // Extract tracked changes from ProseMirror state
+    // Extract tracked changes from ProseMirror state (mounted view or prepared
+    // session state during the pre-mount gap).
     const extractTrackedChanges = useCallback(() => {
-      const view = pagedEditorRef.current?.getView();
-      if (!view) {
+      const editorState = internalEditorRef.current?.readCurrentState() ?? null;
+      if (!editorState) {
         return;
       }
-      const { doc, schema } = view.state;
+      const { doc, schema } = editorState;
       const insertionType = schema.marks["insertion"];
       const deletionType = schema.marks["deletion"];
       if (!insertionType && !deletionType) {
@@ -1019,15 +1028,26 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [onEditorViewReady, initialScrollTop],
     );
+    // The body view is created lazily (first click or `ensureEditorView`), after
+    // the document loads; readers of its state, such as the outline's heading
+    // collection, re-run when it appears.
+    const [bodyViewEpoch, setBodyViewEpoch] = useState(0);
+    const [bodyEditorView, setBodyEditorView] = useState<EditorView | null>(
+      null,
+    );
+    const bodyEditorViewRef = useRef<EditorView | null>(null);
     useLayoutEffect(() => {
       if (!onEditorViewReady) {
         return;
       }
-      const view = history.state
-        ? (pagedEditorRef.current?.getView() ?? null)
-        : null;
+      const view = history.state ? bodyEditorView : null;
       reportEditorViewReady(view);
-    }, [onEditorViewReady, reportEditorViewReady, history.state]);
+    }, [
+      onEditorViewReady,
+      reportEditorViewReady,
+      history.state,
+      bodyEditorView,
+    ]);
     useEffect(() => {
       if (!onEditorViewReady) {
         return;
@@ -1036,13 +1056,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         reportEditorViewReady(null);
       };
     }, [onEditorViewReady, reportEditorViewReady]);
-    // The body view is created lazily (first click or `ensureEditorView`), after
-    // the document loads; readers of its state, such as the outline's heading
-    // collection, re-run when it appears.
-    const [bodyViewEpoch, setBodyViewEpoch] = useState(0);
-    const [bodyEditorView, setBodyEditorView] = useState<EditorView | null>(
-      null,
-    );
     const handleBodyViewReady = useCallback(
       (view: EditorView | null) => {
         if (view) {
@@ -1056,6 +1069,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             history.reset(model);
           }
         }
+        bodyEditorViewRef.current = view;
         reportEditorViewReady(view);
         setBodyEditorView(view);
         setBodyViewEpoch((epoch) => epoch + 1);
@@ -1068,50 +1082,53 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // an edit never lists a heading without its page number, and an edit that
     // moves no heading leaves the list (and every entry) as it was.
     useEffect(() => {
-      const pagedEditor = pagedEditorRef.current;
-      if (!showOutline || bodyViewEpoch === 0 || !pagedEditor) {
-        return;
+      const internal = internalEditor;
+      if (!showOutline || !internal) {
+        return undefined;
       }
       let collectedDoc: EditorView["state"]["doc"] | null = null;
       let collected: HeadingInfo[] = [];
       const refresh = (layout: Layout | null) => {
-        const view = pagedEditor.getView();
-        if (!view) {
+        const editorState = internal.readCurrentState();
+        if (!editorState) {
           return;
         }
-        if (view.state.doc !== collectedDoc) {
-          collectedDoc = view.state.doc;
+        if (editorState.doc !== collectedDoc) {
+          collectedDoc = editorState.doc;
           collected = collectHeadings(
-            view.state.doc,
-            getDocumentBuiltInStyles(view.state),
+            editorState.doc,
+            getDocumentBuiltInStyles(editorState),
           );
         }
         setHeadingInfos((previous) =>
           resolveOutlineHeadings({ collected, layout, previous }),
         );
       };
-      refresh(pagedEditor.getLayout());
-      return pagedEditor.getEditor().on("layoutComplete", refresh);
-    }, [showOutline, bodyViewEpoch, setHeadingInfos]);
+      refresh(internal.getLayout());
+      return internal.on("layoutComplete", refresh);
+    }, [showOutline, internalEditor, setHeadingInfos]);
 
     // Refs
 
-    const [editorController, setEditorController] = useState<ReturnType<
-      PagedEditorRef["getEditor"]
-    > | null>(null);
     const attachPagedEditor = useCallback(
       (editor: PagedEditorRef | null) => {
         assignRef(pagedEditorRef, editor);
         pagedEditorBinding.attach(editor);
-        // The handle is rebuilt as layout/selection change; publish only its stable controller.
-        if (editor) {
-          setEditorController(editor.getEditor());
+        // The handle is rebuilt as layout/selection change; publish only its
+        // stable non-ensuring internal accessor.
+        const internal = readInternalFolioEditor(editor?.getEditor());
+        if (internal) {
+          internalEditorRef.current = internal;
+          setInternalEditor(internal);
           return;
         }
         // Handle replacement detaches and reattaches in one commit. Clear only a
         // real detach so selection updates never publish a transient null controller.
         queueMicrotask(() => {
-          if (pagedEditorRef.current === null) setEditorController(null);
+          if (pagedEditorRef.current === null) {
+            internalEditorRef.current = null;
+            setInternalEditor(null);
+          }
         });
       },
       [pagedEditorBinding],
@@ -1151,17 +1168,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     >(null);
     const hasDocument = history.state !== null;
     useEffect(() => {
-      const pagedEditor = pagedEditorRef.current;
+      const internal = internalEditorRef.current;
       if (
-        !pagedEditor ||
+        !internal ||
         !hasDocument ||
         (state.documentLoad.status !== "ready" && !preserveDocumentWhileLoading)
       ) {
         setWidestLaidOutPageWidth(null);
-        return;
+        return undefined;
       }
       const updatePageWidth = () => {
-        const pages = pagedEditor.getLayout()?.pages;
+        const pages = internal.getLayout()?.pages;
         if (!pages) {
           setWidestLaidOutPageWidth(null);
           return;
@@ -1175,7 +1192,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       updatePageWidth();
       // Painter notifications precede publication of the new layout. Read only
       // after the controller commits it, including later document replacements.
-      return pagedEditor.getEditor().on("layoutComplete", updatePageWidth);
+      return internal.on("layoutComplete", updatePageWidth);
     }, [state.documentLoad.status, hasDocument, preserveDocumentWhileLoading]);
 
     // Format painter: "armed" paints the next selection once then disarms;
@@ -1216,7 +1233,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       size: 4,
       color: { rgb: "000000" },
     });
-    const canonicalCommentApi = history.state ? editorController : null;
+    const canonicalCommentApi = history.state ? internalEditor : null;
     const canonicalCommentsVersion =
       canonicalCommentApi?.getCanonicalCommittedVersion() ?? null;
     const canonicalComments = useMemo(
@@ -1304,7 +1321,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       scrollContainerRef,
       scrollContainer,
       pagedEditorRef,
-      editorController,
+      editorController: internalEditor,
       initialZoom,
     });
 
@@ -1344,8 +1361,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     const refreshBodyHistoryAvailability = useCallback(() => {
-      const canUndo = pagedEditorRef.current?.canUndo() ?? false;
-      const canRedo = pagedEditorRef.current?.canRedo() ?? false;
+      const canUndo = internalEditorRef.current?.canUndo() ?? false;
+      const canRedo = internalEditorRef.current?.canRedo() ?? false;
       setBodyHistoryAvailability((prev) =>
         prev.canUndo === canUndo && prev.canRedo === canRedo
           ? prev
@@ -1448,7 +1465,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     const readActiveEditorStory = useCallback(() => {
-      const bodyView = pagedEditorRef.current?.getView() ?? null;
+      const bodyView = bodyEditorViewRef.current;
       return resolveActiveEditorStory({
         bodyView,
         headerFooterView:
@@ -1513,14 +1530,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         const story = canonicalStoryFor(activeStory);
         if (story === null) return;
         const held = canonicalReviewHeldRevisionIds({
-          editor: getCanonicalApi(),
+          editor: internalEditorRef.current,
           state: activeStory.view.state,
           story,
           target: { type: "range", from, to },
         });
         return { accept: held.accept.size > 0, reject: held.reject.size > 0 };
       },
-      [canonicalStoryFor, getCanonicalApi],
+      [canonicalStoryFor],
     );
 
     // Helper to focus the active editor
@@ -3619,27 +3636,27 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     // Expose ref methods
-    useImperativeHandle(
-      ref,
-      () => ({
+    useImperativeHandle(ref, () => {
+      const raw: DocxEditorRef = {
         getReadOnlyReason: () => readOnlyReason,
         getDocument: () => buildCurrentDocument(),
         find: (searchText, options) =>
-          handleFind(searchText, { ...createDefaultFindOptions(), ...options }),
+          handleFind(searchText, {
+            ...createDefaultFindOptions(),
+            ...options,
+          }),
         findNext: handleFindNext,
         findPrevious: handleFindPrevious,
         getFindResult,
         clearFind: resetFindResult,
         hasPendingChanges: () => {
-          const pagedEditor = pagedEditorRef.current;
-          if (!pagedEditor?.getView()) {
-            return false;
+          if (getCommentsDirty()) {
+            return true;
           }
-          // A view exists only with a canonical session, whose journal is the
-          // document's dirty signal.
+          // The canonical session's journal is the document's dirty signal,
+          // both during the pre-mount gap and after EditorView mounts.
           return (
-            getCommentsDirty() ||
-            pagedEditor.getEditor().hasCanonicalPendingChanges() === true
+            internalEditorRef.current?.hasCanonicalPendingChanges() === true
           );
         },
         getEditorRef: () => pagedEditorRef.current,
@@ -3966,7 +3983,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           const paraId = getFolioParaIdFromBlockId(blockId);
           if (
             paraId !== null &&
-            pagedEditorRef.current?.scrollToParaId(paraId, { highlight: {} })
+            pagedEditorRef.current?.scrollToParaId(paraId, {
+              highlight: {},
+            })
           ) {
             return "block";
           }
@@ -4310,43 +4329,45 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             );
           return removeContentControlEdit(view, filter, options);
         },
-      }),
-      [
-        author,
-        buildCurrentDocument,
-        displayMode,
-        readOnlyReason,
-        notifyReadonlyEditAttempt,
-        scrollPageInfo,
-        handleFind,
-        handleFindNext,
-        handleFindPrevious,
-        getFindResult,
-        resetFindResult,
-        handleSave,
-        setZoomWithViewportAnchor,
-        zoomRef,
-        handleDirectPrint,
-        openFind,
-        openReplace,
-        getCanonicalApi,
-        commentsPanel,
-        composer,
-        author,
-        loadParsedDocument,
-        loadBuffer,
-        updateComments,
-        replaceComments,
-        applyCanonicalComment,
-        commentsRef,
-        getCommentsDirty,
-        setCommentsDirty,
-        getActiveEditorStory,
-        canonicalStoryFor,
-        headerFooterCallback,
-        refreshBodyHistoryAvailability,
-      ],
-    );
+      };
+      return bindRefWithViewPolicy(raw, DOCX_EDITOR_REF_NO_VIEW_KEYS, () =>
+        pagedEditorRef.current?.getEditor().ensureViewIfLoaded(),
+      );
+    }, [
+      author,
+      buildCurrentDocument,
+      displayMode,
+      readOnlyReason,
+      notifyReadonlyEditAttempt,
+      scrollPageInfo,
+      handleFind,
+      handleFindNext,
+      handleFindPrevious,
+      getFindResult,
+      resetFindResult,
+      handleSave,
+      setZoomWithViewportAnchor,
+      zoomRef,
+      handleDirectPrint,
+      openFind,
+      openReplace,
+      getCanonicalApi,
+      commentsPanel,
+      composer,
+      author,
+      loadParsedDocument,
+      loadBuffer,
+      updateComments,
+      replaceComments,
+      applyCanonicalComment,
+      commentsRef,
+      getCommentsDirty,
+      setCommentsDirty,
+      getActiveEditorStory,
+      canonicalStoryFor,
+      headerFooterCallback,
+      refreshBodyHistoryAvailability,
+    ]);
 
     // The display-mode Select derives its trigger label from `items` (Base UI),
     // so feed it the same translated labels the popup renders. Memoized per
@@ -4507,8 +4528,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // Extract full selection state from whichever PM is active. When the
         // user is editing HF the persistent hidden HF view owns the selection;
         // reading body PM here would leave the toolbar showing stale body state.
-        const view =
-          getActiveEditorView() ?? pagedEditorRef.current?.getView() ?? null;
+        const view = getActiveEditorView() ?? bodyEditorViewRef.current;
         handleSelectionChange(view ? extractSelectionState(view.state) : null);
       },
       [getActiveEditorView, handleSelectionChange],
@@ -4902,10 +4922,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [handleContextMenuAction],
     );
-    const getBodyEditorView = useCallback(
-      () => pagedEditorRef.current?.getView() ?? null,
-      [],
-    );
+    const getBodyEditorView = useCallback(() => bodyEditorViewRef.current, []);
+    const getInteractionContainer = useCallback(() => containerRef.current, []);
     const getContentControlEventRoot = useCallback(() => {
       if (readOnly) {
         return null;
@@ -5307,7 +5325,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             onOutlineDepthChange={handleOutlineDepthChange}
                             scrollContainerRef={scrollContainerRef}
                             docSize={
-                              editorController?.getView()?.state.doc.content
+                              internalEditor?.readCurrentState()?.doc.content
                                 .size ?? 0
                             }
                             activeId={activeHeadingId}
@@ -5501,6 +5519,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                               : {})}
                             {...(onOpeningPreview ? { onOpeningPreview } : {})}
                             onEditorViewReady={handleBodyViewReady}
+                            getInteractionContainer={getInteractionContainer}
                             externalPlugins={editorPlugins}
                             showTemplateDirectives={showTemplateDirectives}
                             {...(canonicalRoom !== undefined

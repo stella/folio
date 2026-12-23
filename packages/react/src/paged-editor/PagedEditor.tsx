@@ -43,6 +43,7 @@ import type {
   CanonicalHistoryEffect,
 } from "@stll/folio-core/canonical/canonicalSession";
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
+import type { FirstPaintStage } from "@stll/folio-core/controller/afterFirstPaint";
 import {
   type FolioAnonymizationMatch,
   type FolioAnonymizationTerm,
@@ -59,7 +60,10 @@ import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canoni
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
-import { createFolioEditor } from "@stll/folio-core/controller/folioEditor";
+import {
+  createFolioEditor,
+  readInternalFolioEditor,
+} from "@stll/folio-core/controller/folioEditor";
 import type {
   FolioEditor,
   FolioEditorDocumentIO,
@@ -70,6 +74,7 @@ import {
   waitForInitialLayoutFonts,
   watchLayoutFontLoads,
 } from "@stll/folio-core/controller/fontReadiness";
+import { forwardMountKeyDown } from "@stll/folio-core/controller/forwardMountKeyDown";
 import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
 import type { HiddenEditorTransactionUpdate } from "@stll/folio-core/controller/hiddenEditorManager";
 import { createHyphenationReadiness } from "@stll/folio-core/controller/hyphenationReadiness";
@@ -84,6 +89,10 @@ import {
 import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
+import {
+  bindRefWithViewPolicy,
+  PAGED_EDITOR_REF_NO_VIEW_KEYS,
+} from "@stll/folio-core/controller/refViewPolicy";
 import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
@@ -572,6 +581,8 @@ export type PagedEditorProps = {
   selectedAnonymizationCanonical?: string | null | undefined;
   /** Monotonic counter from the bridge store; drives the re-scroll. */
   anonymizationSelectionSeq?: number | undefined;
+  /** Outer editor container for capture-phase deferred view mount listeners. */
+  getInteractionContainer?: () => EventTarget | null;
 };
 
 export type PagedEditorRef = {
@@ -1518,6 +1529,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onSelectionChange,
       onSelectionTextChange,
       onEditorViewReady,
+      getInteractionContainer,
       onCanonicalHistory,
       onCanonicalHistoryDrop,
       onCanonicalPasteWarnings,
@@ -1717,11 +1729,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         folioEmitterRef.current.on("layoutComplete", listener),
       [],
     );
-    // Reactive "has the hidden editor been requested" signal. The manager owns
-    // the actual view creation imperatively (via ensureView); this flag only
-    // drives the pre-hidden initial-layout coordination below.
-    const [shouldCreateHiddenEditorView, setShouldCreateHiddenEditorView] =
-      useState(false);
+    // Reactive "has the hidden editor been requested" signal scoped to the
+    // current document identity so a document swap starts unrequested again.
+    const [requestedViewIdentity, setRequestedViewIdentity] = useState<
+      string | null
+    >(null);
+    const documentIdentityRef = useRef(documentIdentity);
+    useLayoutEffect(() => {
+      documentIdentityRef.current = documentIdentity;
+    }, [documentIdentity]);
+    const shouldCreateHiddenEditorView =
+      requestedViewIdentity === documentIdentity;
     const shouldFocusHiddenEditorOnReadyRef = useRef(false);
     const layoutSessionRef = useRef(createLayoutSession());
     const readPrecomputedInitialStateRef = useRef<() => EditorState | null>(
@@ -1978,7 +1996,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         // Creation is synchronous now, so the former `sync`/flushSync path is
         // gone; the `sync` option is accepted (and ignored) for call-site compat.
-        setShouldCreateHiddenEditorView(true);
+        setRequestedViewIdentity(documentIdentityRef.current);
         hiddenPMRef.current?.ensureView();
       },
       [],
@@ -2287,7 +2305,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           )
             return;
           const state =
-            hiddenPMRef.current?.getView()?.state ??
+            hiddenPMRef.current?.readCurrentState() ??
             readPrecomputedInitialStateRef.current();
           if (state)
             runLayoutPipelineRef.current(state, { reason: "layout-input" });
@@ -2481,9 +2499,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         },
         hyphenation: {
           relayout: () => {
-            const view = hiddenPMRef.current?.getView();
             const state =
-              view?.state ?? layoutSessionRef.current.lastEditorState;
+              hiddenPMRef.current?.readCurrentState() ??
+              layoutSessionRef.current.lastEditorState;
             if (!state) return;
             runLayoutPipelineRef.current(state, {
               reason: "hyphenation-ready",
@@ -2492,21 +2510,21 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           onError: (error) => onErrorRef.current?.(error),
         },
         readState: () =>
-          hiddenPMRef.current?.getState() ??
+          hiddenPMRef.current?.readCurrentState() ??
           readPrecomputedInitialStateRef.current(),
       });
     }, [runtime]);
     const getActiveEditorStory = useCallback(
       () =>
         resolveActiveEditorStory({
-          bodyView: folioEditor.getView(),
+          bodyView: hiddenPMRef.current?.getView() ?? null,
           headerFooterView:
             hfEditMode && activeHeaderFooterRId
               ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
               : null,
           noteView: noteEditorRef.current?.getActiveView() ?? null,
         }),
-      [activeHeaderFooterRId, folioEditor, hfEditMode],
+      [activeHeaderFooterRId, hfEditMode],
     );
 
     const getCanonicalActiveStory = useCallback((): OpStory => {
@@ -3079,7 +3097,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const highlights =
         anonymizationTerms === undefined
           ? NO_ANONYMIZATION_HIGHLIGHTS
-          : folioEditor.getAnonymizationHighlights();
+          : (readInternalFolioEditor(
+              folioEditor,
+            )?.getAnonymizationHighlights() ?? NO_ANONYMIZATION_HIGHLIGHTS);
       if (highlights.matches !== anonymizationMatchesRef.current) {
         anonymizationMatchesRef.current = highlights.matches;
         onAnonymizationMatchesChangeRef.current?.(highlights.matches);
@@ -5812,6 +5832,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           return;
         }
 
+        if (hiddenPMRef.current?.mountedBy(e.nativeEvent)) {
+          forwardMountKeyDown({
+            view,
+            event: e.nativeEvent,
+            applyPendingSelection: () => applyPendingHiddenEditorInput(view),
+          });
+          return;
+        }
+
         if (
           pendingHiddenEditorSelectionRef.current ||
           queuedInputBeforeHiddenEditorRef.current.length > 0
@@ -5928,7 +5957,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       }
 
       if (!document) {
-        hiddenPMRef.current?.ensureView();
         return undefined;
       }
 
@@ -5947,7 +5975,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         viewLayoutIdentityRef.current = documentIdentity;
         return undefined;
       }
-      const initialState = view?.state ?? readPrecomputedInitialState();
+      const preparedState = view
+        ? null
+        : (hiddenPMRef.current?.prepareSession() ?? null);
+      hfPMsRef.current?.sync();
+      noteEditorRef.current?.sync();
+      const initialState =
+        view?.state ?? preparedState ?? readPrecomputedInitialState();
       if (!initialState) return undefined;
       precomputedInitialDocumentRef.current = document;
       directivesRef.current =
@@ -5957,12 +5991,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const fontWait = { doc: initialState.doc };
       pendingInitialFontWaitsRef.current.add(fontWait);
       const fontWaitStartedAt = performance.now();
-      const runAfterFontWait = () => {
+      const runAfterFontWait = (stage: FirstPaintStage) => {
         if (cancelled) {
           return;
         }
 
         pendingInitialFontWaitsRef.current.delete(fontWait);
+        if (!view && hiddenPMRef.current?.getView()) {
+          return;
+        }
         if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
         recordLayoutPhase(
@@ -5972,11 +6009,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         resetCanvasContext();
         clearAllCaches();
-        runLayoutPipeline(initialState, { reason: "initial" });
-        if (!hiddenPMRef.current?.getState()) {
-          updateSelectionOverlay(initialState);
+        try {
+          runLayoutPipeline(initialState, { reason: "initial" });
+          if (!hiddenPMRef.current?.getState()) {
+            updateSelectionOverlay(initialState);
+          }
+          runLayoutInputDeferredByFontWait();
+        } catch (error) {
+          hiddenPMRef.current?.notifyLayoutFailed();
+          throw error;
         }
-        runLayoutInputDeferredByFontWait();
+        hiddenPMRef.current?.notifyFirstPaint(stage);
       };
 
       let cancelPreview: (() => void) | undefined;
@@ -5987,14 +6030,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       pendingOpening.current = { identity: documentIdentity, cancel };
       const start = () => {
         if (cancelled) return;
+        if (!view && hiddenPMRef.current?.getView()) {
+          pendingInitialFontWaitsRef.current.delete(fontWait);
+          return;
+        }
         const show = openingRef.current;
-        if (
-          !show ||
-          view ||
-          hiddenPMRef.current?.getView() ||
-          initialState.doc.childCount < 2
-        ) {
-          runAfterFontWait();
+        if (!show || view || initialState.doc.childCount < 2) {
+          runAfterFontWait("firstPaint");
           return;
         }
         cancelPreview = stageOpening({
@@ -6032,6 +6074,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      */
     const handleEditorViewReady = useCallback(
       (view: EditorView) => {
+        hfPMsRef.current?.sync();
+        noteEditorRef.current?.sync();
         onEditorViewReadyRef.current?.(view);
         const suggestion = folioEditor.autocomplete.get();
         autocompleteSuggestionRef.current = suggestion;
@@ -6587,149 +6631,154 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     useImperativeHandle(
       ref,
-      () => ({
-        getEditor() {
-          return folioEditor;
-        },
-        readDocumentModel() {
-          return hiddenPMRef.current?.readCanonicalDocument() ?? null;
-        },
-        getDocument() {
-          // A write-back still pending may owe the notes a restore or a
-          // deletion: write it back now, and read the notes it wrote even
-          // before the host hands the document back.
-          if (documentChangeNotifyTimerRef.current !== null) {
-            flushDocumentChangeNotification();
-          }
-          return folioEditor.getDocument();
-        },
-        getState() {
-          return folioEditor.getState();
-        },
-        getView() {
-          return folioEditor.getView();
-        },
-        getActiveView() {
-          return getActiveEditorStory().view;
-        },
-        closeNoteStory() {
-          noteEditorRef.current?.close();
-        },
-        insertHeaderFooterPageField(rId: string, field: PageField) {
-          return hfPMsRef.current?.insertPageField(rId, field) ?? false;
-        },
-        getHfView(rId: string) {
-          return hfPMsRef.current?.getView(rId) ?? null;
-        },
-        ensureView(options?: { focus?: boolean }) {
-          // Async (no flushSync) so this is safe to call from a consumer's
-          // useEffect during a concurrent render — flushSync inside a
-          // commit-phase effect throws "flushSync was called from inside
-          // a lifecycle method". The state setter still schedules a
-          // re-render that runs createView in the next layout effect;
-          // callers that need the view immediately can poll.
-          ensureHiddenEditorView(options);
-        },
-        focus() {
-          const target = getActiveEditorStory();
-          target.view?.focus();
-          if (target.type === "body") {
-            refreshBodyImeCaretAnchor();
-          }
-          setIsFocused(true);
-        },
-        blur() {
-          const view = getActiveEditorStory().view;
-          if (view?.hasFocus() && view.dom instanceof HTMLElement)
-            view.dom.blur();
-          setIsFocused(false);
-        },
-        isFocused() {
-          return getActiveEditorStory().view?.hasFocus() ?? false;
-        },
-        undo() {
-          const target = getActiveEditorStory();
-          if (target.type === "none") return false;
-          return (
-            hiddenPMRef.current?.applyCanonicalStoryHistory({
-              view: target.view,
-              story: getCanonicalActiveStory(),
-              direction: "undo",
-            }) ?? false
-          );
-        },
-        redo() {
-          const target = getActiveEditorStory();
-          if (target.type === "none") return false;
-          return (
-            hiddenPMRef.current?.applyCanonicalStoryHistory({
-              view: target.view,
-              story: getCanonicalActiveStory(),
-              direction: "redo",
-            }) ?? false
-          );
-        },
-        canUndo() {
-          const target = getActiveEditorStory();
-          if (target.type === "none") return false;
-          return hiddenPMRef.current?.canUndo() ?? false;
-        },
-        canRedo() {
-          const target = getActiveEditorStory();
-          if (target.type === "none") return false;
-          return hiddenPMRef.current?.canRedo() ?? false;
-        },
-        setSelection(anchor: number, head?: number) {
-          folioEditor.setSelection(anchor, head);
-        },
-        getLayout() {
-          return folioEditor.getLayout();
-        },
-        relayout() {
-          folioEditor.relayout();
-        },
-        scrollToPosition: scrollToPositionImpl,
-        scrollToPage: scrollToPageImpl,
-        scrollToParaId: scrollToParaIdImpl,
-        setPassageHighlight: setPassageHighlightImpl,
-        getBlockRect(blockId) {
-          const state = folioEditor.getState();
-          const pagesContainer = pagesContainerRef.current;
-          const scrollRoot = getScrollContainer();
-          if (!state || !pagesContainer || !scrollRoot) {
-            return null;
-          }
-          return (
-            readBlockRects({
-              blockIds: [blockId],
-              snapshot: createFolioAIEditSnapshot(state.doc),
-              pagesContainer,
-              scrollRoot,
-            }).get(blockId) ?? null
-          );
-        },
-        getBlockRects(blockIds) {
-          const state = folioEditor.getState();
-          const pagesContainer = pagesContainerRef.current;
-          const scrollRoot = getScrollContainer();
-          if (!state || !pagesContainer || !scrollRoot) {
-            return new Map();
-          }
-          return readBlockRects({
-            blockIds,
-            snapshot: createFolioAIEditSnapshot(state.doc),
-            pagesContainer,
-            scrollRoot,
-          });
-        },
-        getScrollRoot: getScrollContainer,
-        onLayoutChange(listener) {
-          const pagesContainer = pagesContainerRef.current;
-          return pagesContainer
-            ? onPaintedLayoutChange(pagesContainer, listener)
-            : () => {};
-        },
-      }),
+      () =>
+        bindRefWithViewPolicy(
+          {
+            getEditor() {
+              return folioEditor;
+            },
+            readDocumentModel() {
+              return hiddenPMRef.current?.readCanonicalDocument() ?? null;
+            },
+            getDocument() {
+              // A write-back still pending may owe the notes a restore or a
+              // deletion: write it back now, and read the notes it wrote even
+              // before the host hands the document back.
+              if (documentChangeNotifyTimerRef.current !== null) {
+                flushDocumentChangeNotification();
+              }
+              return folioEditor.getDocument();
+            },
+            getState() {
+              return folioEditor.getState();
+            },
+            getView() {
+              return folioEditor.getView();
+            },
+            getActiveView() {
+              return getActiveEditorStory().view;
+            },
+            closeNoteStory() {
+              noteEditorRef.current?.close();
+            },
+            insertHeaderFooterPageField(rId: string, field: PageField) {
+              return hfPMsRef.current?.insertPageField(rId, field) ?? false;
+            },
+            getHfView(rId: string) {
+              return hfPMsRef.current?.getView(rId) ?? null;
+            },
+            ensureView(options?: { focus?: boolean }) {
+              // Async (no flushSync) so this is safe to call from a consumer's
+              // useEffect during a concurrent render — flushSync inside a
+              // commit-phase effect throws "flushSync was called from inside
+              // a lifecycle method". The state setter still schedules a
+              // re-render that runs createView in the next layout effect;
+              // callers that need the view immediately can poll.
+              ensureHiddenEditorView(options);
+            },
+            focus() {
+              const target = getActiveEditorStory();
+              target.view?.focus();
+              if (target.type === "body") {
+                refreshBodyImeCaretAnchor();
+              }
+              setIsFocused(true);
+            },
+            blur() {
+              const view = getActiveEditorStory().view;
+              if (view?.hasFocus() && view.dom instanceof HTMLElement)
+                view.dom.blur();
+              setIsFocused(false);
+            },
+            isFocused() {
+              return getActiveEditorStory().view?.hasFocus() ?? false;
+            },
+            undo() {
+              const target = getActiveEditorStory();
+              if (target.type === "none") return false;
+              return (
+                hiddenPMRef.current?.applyCanonicalStoryHistory({
+                  view: target.view,
+                  story: getCanonicalActiveStory(),
+                  direction: "undo",
+                }) ?? false
+              );
+            },
+            redo() {
+              const target = getActiveEditorStory();
+              if (target.type === "none") return false;
+              return (
+                hiddenPMRef.current?.applyCanonicalStoryHistory({
+                  view: target.view,
+                  story: getCanonicalActiveStory(),
+                  direction: "redo",
+                }) ?? false
+              );
+            },
+            canUndo() {
+              const target = getActiveEditorStory();
+              if (target.type === "none") return false;
+              return hiddenPMRef.current?.canUndo() ?? false;
+            },
+            canRedo() {
+              const target = getActiveEditorStory();
+              if (target.type === "none") return false;
+              return hiddenPMRef.current?.canRedo() ?? false;
+            },
+            setSelection(anchor: number, head?: number) {
+              folioEditor.setSelection(anchor, head);
+            },
+            getLayout() {
+              return folioEditor.getLayout();
+            },
+            relayout() {
+              folioEditor.relayout();
+            },
+            scrollToPosition: scrollToPositionImpl,
+            scrollToPage: scrollToPageImpl,
+            scrollToParaId: scrollToParaIdImpl,
+            setPassageHighlight: setPassageHighlightImpl,
+            getBlockRect(blockId) {
+              const state = folioEditor.getState();
+              const pagesContainer = pagesContainerRef.current;
+              const scrollRoot = getScrollContainer();
+              if (!state || !pagesContainer || !scrollRoot) {
+                return null;
+              }
+              return (
+                readBlockRects({
+                  blockIds: [blockId],
+                  snapshot: createFolioAIEditSnapshot(state.doc),
+                  pagesContainer,
+                  scrollRoot,
+                }).get(blockId) ?? null
+              );
+            },
+            getBlockRects(blockIds) {
+              const state = folioEditor.getState();
+              const pagesContainer = pagesContainerRef.current;
+              const scrollRoot = getScrollContainer();
+              if (!state || !pagesContainer || !scrollRoot) {
+                return new Map();
+              }
+              return readBlockRects({
+                blockIds,
+                snapshot: createFolioAIEditSnapshot(state.doc),
+                pagesContainer,
+                scrollRoot,
+              });
+            },
+            getScrollRoot: getScrollContainer,
+            onLayoutChange(listener) {
+              const pagesContainer = pagesContainerRef.current;
+              return pagesContainer
+                ? onPaintedLayoutChange(pagesContainer, listener)
+                : () => {};
+            },
+          },
+          PAGED_EDITOR_REF_NO_VIEW_KEYS,
+          () => hiddenPMRef.current?.ensureViewIfLoaded(),
+        ),
       [
         ensureHiddenEditorView,
         flushDocumentChangeNotification,
@@ -6813,6 +6862,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         containedHandler(handlePagesClick)(event),
       [handlePagesClick],
     );
+    const readInteractionContainer = useCallback(
+      () => getInteractionContainer?.() ?? containerRef.current,
+      [getInteractionContainer],
+    );
 
     return (
       <div
@@ -6833,36 +6886,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         onKeyDown={handleKeyDown}
         onMouseDown={handleContainedContainerMouseDown}
       >
-        {/* Persistent off-screen ProseMirror per HF rId — the painter reads
-          from these views when a slot's view exists (see HF unification port,
-          eigenpal#611). Currently shadow instances: the inline overlay still
-          owns user input. Switching the layout pipeline to source from these
-          views is the next phase. */}
-        <HiddenHeaderFooterPMs
-          ref={hfPMsRef}
-          document={document}
-          readOnly={readOnly}
-          onTransaction={handleHfPmTransaction}
-          getCanonicalApi={getCanonicalApi}
-          readCanonicalDocument={readCanonicalDocument}
-          onSessionRefusal={handleSessionRefusal}
-          {...(styles !== undefined ? { styles } : {})}
-        />
-
-        <NoteStoryEditor
-          ref={noteEditorRef}
-          document={document}
-          readOnly={readOnly}
-          onActiveChange={handleActiveNoteStoryChange}
-          getCanonicalApi={getCanonicalApi}
-          readCanonicalDocument={readCanonicalDocument}
-          onSessionRefusal={handleSessionRefusal}
-          onDocumentChange={handleNoteDocumentChange}
-          onStoryChange={handleNoteStoryTransaction}
-          {...(styles !== undefined ? { styles } : {})}
-        />
-
-        {/* Hidden ProseMirror for keyboard input */}
+        {/* Hidden ProseMirror for keyboard input — mounted before secondary
+          story editors so its syncExternalDocument() prepares the canonical
+          session before header/footer and note editors sync. */}
         <HiddenProseMirror
           ref={hiddenPMRef}
           anonymizationTerms={anonymizationTerms}
@@ -6896,11 +6922,44 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           {...(onPaste !== undefined ? { onPaste } : {})}
           {...(styles !== undefined ? { styles } : {})}
           externalPlugins={externalPlugins}
+          deferView={
+            canonicalRoom === undefined && !shouldCreateHiddenEditorView
+          }
+          getInteractionContainer={readInteractionContainer}
           {...(canonicalRoom !== undefined ? { canonicalRoom } : {})}
           {...(extensionManager !== undefined ? { extensionManager } : {})}
           {...(onReadOnlyEditAttempt !== undefined
             ? { onReadOnlyEditAttempt }
             : {})}
+        />
+
+        {/* Persistent off-screen ProseMirror per HF rId — the painter reads
+          from these views when a slot's view exists (see HF unification port,
+          eigenpal#611). Currently shadow instances: the inline overlay still
+          owns user input. Switching the layout pipeline to source from these
+          views is the next phase. */}
+        <HiddenHeaderFooterPMs
+          ref={hfPMsRef}
+          document={document}
+          readOnly={readOnly}
+          onTransaction={handleHfPmTransaction}
+          getCanonicalApi={getCanonicalApi}
+          readCanonicalDocument={readCanonicalDocument}
+          onSessionRefusal={handleSessionRefusal}
+          {...(styles !== undefined ? { styles } : {})}
+        />
+
+        <NoteStoryEditor
+          ref={noteEditorRef}
+          document={document}
+          readOnly={readOnly}
+          onActiveChange={handleActiveNoteStoryChange}
+          getCanonicalApi={getCanonicalApi}
+          readCanonicalDocument={readCanonicalDocument}
+          onSessionRefusal={handleSessionRefusal}
+          onDocumentChange={handleNoteDocumentChange}
+          onStoryChange={handleNoteStoryTransaction}
+          {...(styles !== undefined ? { styles } : {})}
         />
 
         {/* Viewport for visible pages */}
