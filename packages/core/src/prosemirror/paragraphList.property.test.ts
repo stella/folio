@@ -458,6 +458,105 @@ describe("paragraph list reader agreement", () => {
       reference: paragraphNumberingReference({ numId: 5, ilvl: 8 }),
       source: "authored",
     });
+
+    const nextLabel = createListLabelCounter(numbering);
+    expect(
+      nextLabel({
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 5, ilvl: 8 }),
+        ),
+        _propertyChanges: [
+          {
+            type: "paragraphPropertyChange",
+            info: { id: 1, author: "Reviewer", date: "2026-01-01T00:00:00Z" },
+            previousFormatting: {
+              numPr: paragraphNumberingAttr(
+                paragraphNumberingReference({ numId: 5, ilvl: 0 }),
+              ),
+            },
+          },
+        ],
+      }),
+    ).toEqual({
+      kind: "markerless",
+      label: undefined,
+      numbering: paragraphNumberingReference({ numId: 5, ilvl: 8 }),
+    });
+  });
+
+  test("suggested insertions with a level beyond the definition stay paragraphs across consecutive edits", async () => {
+    const definitions: NumberingDefinitions = {
+      abstractNums: [
+        {
+          abstractNumId: 1,
+          levels: [{ ilvl: 0, numFmt: "decimal", lvlText: "(%1)" }],
+        },
+      ],
+      nums: [{ numId: 7, abstractNumId: 1 }],
+    };
+    const document = fromMarkdown("seed");
+    document.package.numbering = definitions;
+    document.package.document.content = [paragraph("Item", 7, 0)];
+    const source = await createDocx(document);
+    const reviewer = await FolioDocxReviewer.fromBuffer(source, {
+      author: "Reviewer",
+    });
+    const firstId = reviewer.snapshot().blocks.at(0)?.id;
+    expect(firstId).toBeDefined();
+
+    const firstStep = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode: "suggested",
+        operations: [
+          {
+            id: "s0-1",
+            type: "insertAfterBlock",
+            blockId: firstId!,
+            text: "First",
+            numbering: paragraphNumberingReference({ numId: 7, ilvl: 8 }),
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "keep" },
+    );
+    expect(firstStep.applied.length).toBe(1);
+    const insertedFirst = reviewer
+      .snapshot()
+      .blocks.find((block) => block.text === "First");
+    expect(insertedFirst?.kind).toBe("paragraph");
+    if (insertedFirst?.kind === "paragraph") {
+      expect(insertedFirst.listReference).toBeUndefined();
+    }
+
+    const secondStep = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode: "suggested",
+        operations: [
+          {
+            id: "s1-1",
+            type: "insertAfterBlock",
+            blockId: insertedFirst!.id,
+            text: "Second",
+            numbering: paragraphNumberingReference({ numId: 7, ilvl: 8 }),
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "keep" },
+    );
+    expect(secondStep.applied.length).toBe(1);
+    const blocks = reviewer.snapshot().blocks;
+    const afterFirst = blocks.find((block) => block.text === "First");
+    const afterSecond = blocks.find((block) => block.text === "Second");
+    expect(afterFirst?.kind).toBe("paragraph");
+    if (afterFirst?.kind === "paragraph") {
+      expect(afterFirst.listReference).toBeUndefined();
+    }
+    expect(afterSecond?.kind).toBe("paragraph");
+    if (afterSecond?.kind === "paragraph") {
+      expect(afterSecond.listReference).toBeUndefined();
+    }
   });
 
   test("all readers and save/reopen follow the numbering-level owner", async () => {

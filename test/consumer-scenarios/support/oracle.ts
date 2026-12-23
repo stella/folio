@@ -3435,7 +3435,8 @@ const insertBlock =
     if (
       first !== undefined &&
       shown?.kind === "listItem" &&
-      "numbering" in operation &&
+      isRecord(operation["numbering"]) &&
+      operation["numbering"]["kind"] === "inherit" &&
       first.fields.listLevel === undefined &&
       takesFinalMarkWhileSuggested(model, named, position)
     ) {
