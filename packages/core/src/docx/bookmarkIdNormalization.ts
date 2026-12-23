@@ -4,29 +4,73 @@
 import { panic } from "better-result";
 
 import { sharedIdsInParts } from "./ensureUniqueRevisionIds";
-import { scanSelectedStreamingXmlElements } from "./selectedXmlIdentityScan";
+import type { IdentityTag } from "./importedIdCollisions";
+import type { PackageXmlScan } from "./packageXmlScan";
 import {
   findAttributeByNamespaceUri,
   getLocalName,
   getNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
-  type XmlElement,
 } from "./xmlParser";
 
-const bookmarkIdentity = (element: XmlElement) => {
-  if (!WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? ""))
-    return null;
-  const name = getLocalName(element.name);
-  if (name !== "bookmarkStart" && name !== "bookmarkEnd") return null;
+const BOOKMARK_MARKER = /bookmark(?:Start|End)/u;
+
+/** One end of a bookmark range, with where its id stands in the part. */
+export type BookmarkMarker = {
+  readonly type: "bookmarkStart" | "bookmarkEnd";
+  readonly id: number;
+  readonly start: number;
+  readonly end: number;
+};
+
+/** Whether a part may hold a bookmark; one that may not needs no reading. */
+export const mayHoldBookmarks = (xml: string): boolean =>
+  BOOKMARK_MARKER.test(xml);
+
+const isMarkerName = (name: string): name is BookmarkMarker["type"] =>
+  name === "bookmarkStart" || name === "bookmarkEnd";
+
+/** Whether {@link bookmarkMarker} reads where this attribute stands. */
+export const isBookmarkIdAttribute = ({
+  elementLocalName,
+  attributeName,
+}: {
+  elementLocalName: string;
+  attributeName: string;
+}): boolean =>
+  isMarkerName(elementLocalName) && getLocalName(attributeName) === "id";
+
+export const bookmarkMarker = ({
+  element,
+  localName: type,
+  attributeValueSpans,
+}: IdentityTag): BookmarkMarker | undefined => {
+  if (
+    !isMarkerName(type) ||
+    !WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "")
+  )
+    return undefined;
   const attribute = findAttributeByNamespaceUri(
     element,
     WORDPROCESSINGML_NAMESPACE_URIS,
     "id",
   );
-  if (!attribute) return null;
+  if (!attribute) return undefined;
   const id = Number(attribute.value);
-  if (!Number.isSafeInteger(id) || id < 0) return null;
-  return { name, attribute: attribute.name, id };
+  if (!Number.isSafeInteger(id) || id < 0) return undefined;
+  const span = attributeValueSpans.get(attribute.name);
+  if (!span) panic("Missing bookmark identity source span");
+  return { type, id, start: span.start, end: span.end };
+};
+
+const repeatsBookmark = (markers: readonly BookmarkMarker[]): boolean => {
+  const starts = new Set<number>();
+  for (const { type, id } of markers) {
+    if (type !== "bookmarkStart") continue;
+    if (starts.has(id)) return true;
+    starts.add(id);
+  }
+  return false;
 };
 
 /**
@@ -34,58 +78,25 @@ const bookmarkIdentity = (element: XmlElement) => {
  * The first range keeps its id. Ends close starts in encounter order, including
  * overlapping ambiguous ranges. Only colliding ids are repaired: those require
  * unique XML ids for a valid save. Every other source byte stays verbatim.
+ * `scan` is what the pass read of `parts`.
  */
-export const normalizeBookmarkIdsInXmlParts = (
+export const normalizeBookmarkIds = (
   parts: ReadonlyMap<string, string>,
+  scan: Pick<PackageXmlScan, "parts">,
 ): ReadonlyMap<string, string> => {
-  const candidates = [...parts].filter(([, xml]) =>
-    /bookmark(?:Start|End)/u.test(xml),
+  // Unsupported syntax belongs to the regular XML parser's boundary.
+  const repeated = [...scan.parts].filter(
+    ([, { status, bookmarks }]) =>
+      status === "read" && repeatsBookmark(bookmarks),
   );
-  const reserved = new Set<number>();
-  const repeated = new Set<string>();
-  const markersByPart = new Map<
-    string,
-    {
-      marker: NonNullable<ReturnType<typeof bookmarkIdentity>>;
-      start: number;
-      end: number;
-    }[]
-  >();
-  for (const [path, xml] of candidates) {
-    const starts = new Set<number>();
-    const markers: {
-      marker: NonNullable<ReturnType<typeof bookmarkIdentity>>;
-      start: number;
-      end: number;
-    }[] = [];
-    const scanned = scanSelectedStreamingXmlElements(
-      xml,
-      ({ element, attributeValueSpans }) => {
-        const marker = bookmarkIdentity(element);
-        if (!marker) return;
-        const span = attributeValueSpans.get(marker.attribute);
-        if (!span) panic("Missing bookmark identity source span");
-        markers.push({ marker, ...span });
-        reserved.add(marker.id);
-        if (marker.name === "bookmarkStart") {
-          if (starts.has(marker.id)) repeated.add(path);
-          starts.add(marker.id);
-        }
-      },
-    );
-    // Unsupported syntax belongs to the regular XML parser's boundary.
-    if (scanned.status === "unsupported") {
-      repeated.delete(path);
-      continue;
-    }
-    markersByPart.set(path, markers);
-  }
-  if (repeated.size === 0) return parts;
+  if (repeated.length === 0) return parts;
   // A bookmark shares its id space with revisions and every other
   // annotation; a part that does not scan may hold any id, so none is minted.
   const shared = sharedIdsInParts(parts);
   if (shared === undefined) return parts;
-  for (const id of shared) reserved.add(id);
+  const reserved = new Set(shared);
+  for (const { bookmarks } of scan.parts.values())
+    for (const { id } of bookmarks) reserved.add(id);
   let next = 0;
   const allocate = () => {
     while (reserved.has(next)) next += 1;
@@ -94,15 +105,16 @@ export const normalizeBookmarkIdsInXmlParts = (
     return id;
   };
   const normalized = new Map(parts);
-  for (const [path, xml] of candidates) {
-    if (!repeated.has(path)) continue;
+  for (const [path, { bookmarks }] of repeated) {
+    const xml = parts.get(path);
+    if (xml === undefined) panic(`Missing repeated bookmark part: ${path}`);
     const seen = new Set<number>();
     const open = new Map<number, { ids: number[]; cursor: number }>();
     const chunks: string[] = [];
     let cursor = 0;
-    for (const { marker, start, end } of markersByPart.get(path) ?? []) {
+    for (const marker of bookmarks) {
       let id = marker.id;
-      if (marker.name === "bookmarkStart") {
+      if (marker.type === "bookmarkStart") {
         if (seen.has(id)) id = allocate();
         seen.add(marker.id);
         let queue = open.get(marker.id);
@@ -120,8 +132,8 @@ export const normalizeBookmarkIdsInXmlParts = (
         }
       }
       if (id === marker.id) continue;
-      chunks.push(xml.slice(cursor, start), String(id));
-      cursor = end;
+      chunks.push(xml.slice(cursor, marker.start), String(id));
+      cursor = marker.end;
     }
     chunks.push(xml.slice(cursor));
     normalized.set(path, chunks.join(""));

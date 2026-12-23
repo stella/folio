@@ -5,9 +5,11 @@ import {
   type ImportedIdCollisionKind,
   PARSE_WARNING_CODES,
 } from "@stll/docx-core/model";
+import type { scanStreamingXmlElements } from "@stll/docx-core/xml";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
 import { canonicalHexId } from "../utils/hexId";
+import type { PackageXmlScan } from "./packageXmlScan";
 import {
   commentParaIdAttribute,
   paraIdAttribute,
@@ -15,7 +17,6 @@ import {
 } from "./paraIdAttribute";
 import type { ParseContext } from "./parseContext";
 import { REVISION_ELEMENT_NAMES } from "./revisionIdNormalization";
-import { scanSelectedStreamingXmlElements } from "./selectedXmlIdentityScan";
 import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
 import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import {
@@ -369,73 +370,120 @@ const normalizedIdentity = (
     : `${spelling.startsWith("-") ? "-" : ""}${digits}`;
 };
 
+/** A start tag as the readers of its identities take it. */
+export type IdentityTag = Pick<
+  Parameters<Parameters<typeof scanStreamingXmlElements>[1]>[0],
+  "element" | "attributeValueSpans"
+> & {
+  /** The element's local name, resolved once for all of them. */
+  localName: string;
+};
+
+/** One definition a rule reads, with where its value stands in the part. */
+export type ImportedIdDefinition = {
+  readonly kind: ImportedIdCollisionKind;
+  readonly scope: CollisionRule["scope"];
+  readonly element: string;
+  readonly identity: string;
+  readonly value: string;
+  readonly offset: number;
+};
+
+/** Whether a part may define an identity; one that may not needs no reading. */
+export const mayDefineImportedIds = (xml: string): boolean =>
+  IDENTITY_ASSIGNMENT.test(xml);
+
+/** Whether {@link importedIdDefinitions} reads where this attribute stands. */
+export const isImportedIdAttribute = ({
+  elementLocalName,
+  attributeName,
+}: {
+  elementLocalName: string;
+  attributeName: string;
+}): boolean =>
+  RULES_BY_LOCAL_NAME.get(elementLocalName)?.some(
+    ({ rule }) => rule.attribute === getLocalName(attributeName),
+  ) ?? false;
+
+const NO_DEFINITIONS: readonly ImportedIdDefinition[] = [];
+
+/** The identities an element defines, one at most by each rule. */
+export const importedIdDefinitions = ({
+  element,
+  localName,
+  attributeValueSpans,
+}: IdentityTag): readonly ImportedIdDefinition[] => {
+  const candidates = RULES_BY_LOCAL_NAME.get(localName);
+  if (candidates === undefined || element.name === undefined)
+    return NO_DEFINITIONS;
+  const namespace = toTransitionalNamespaceUri(getNamespaceUri(element) ?? "");
+  const definitions: ImportedIdDefinition[] = [];
+  for (const { rule, namespaces } of candidates) {
+    const kind = rule.kind;
+    if (!namespaces.has(namespace)) continue;
+    const paragraphIdentity = paragraphIdentityForKind(kind, element);
+    for (const [name, rawValue] of Object.entries(element.attributes ?? {})) {
+      if (getLocalName(name) !== rule.attribute || rawValue === undefined)
+        continue;
+      const colon = name.indexOf(":");
+      const attributeNamespace =
+        colon < 0
+          ? null
+          : toTransitionalNamespaceUri(
+              resolveNamespaceUri(
+                element.namespaceScope,
+                name.slice(0, colon),
+              ) ?? "",
+            );
+      const value = String(rawValue);
+      if (rule.encoding === "hex") {
+        if (canonicalHexId(value) !== paragraphIdentity) continue;
+      } else if (attributeNamespace !== rule.attributeNamespace) continue;
+      const identity = normalizedIdentity(value, rule.encoding);
+      if (identity === undefined) continue;
+      const span = attributeValueSpans.get(name);
+      if (span === undefined) panic("Missing imported identity source span");
+      definitions.push({
+        kind,
+        scope: rule.scope,
+        element: element.name,
+        identity,
+        value,
+        offset: span.start,
+      });
+      break;
+    }
+  }
+  return definitions;
+};
+
 /** Reports repeated source definitions without changing the package or choosing a winner. */
 export const diagnoseImportedIdCollisions = (
-  parts: ReadonlyMap<string, string>,
+  { parts }: Pick<PackageXmlScan, "parts">,
   context: ParseContext,
 ): void => {
   const packageSeen = new Map<string, { part: string; offset: number }>();
-  for (const [part, xml] of parts) {
-    if (!IDENTITY_ASSIGNMENT.test(xml)) continue;
+  for (const [part, { idDefinitions }] of parts) {
+    if (idDefinitions.length === 0) continue;
     const partSeen = new Map<string, { part: string; offset: number }>();
     const scoped = context.scoped({ part });
-    scanSelectedStreamingXmlElements(
-      xml,
-      ({ element, attributeValueSpans }) => {
-        if (element.name === undefined) return;
-        const candidates = RULES_BY_LOCAL_NAME.get(getLocalName(element.name));
-        if (candidates === undefined) return;
-        const namespace = toTransitionalNamespaceUri(
-          getNamespaceUri(element) ?? "",
-        );
-        for (const { rule, namespaces } of candidates) {
-          const kind = rule.kind;
-          if (!namespaces.has(namespace)) continue;
-          const paragraphIdentity = paragraphIdentityForKind(kind, element);
-          const seen = rule.scope === "package" ? packageSeen : partSeen;
-          for (const [name, rawValue] of Object.entries(
-            element.attributes ?? {},
-          )) {
-            if (getLocalName(name) !== rule.attribute || rawValue === undefined)
-              continue;
-            const colon = name.indexOf(":");
-            const attributeNamespace =
-              colon < 0
-                ? null
-                : toTransitionalNamespaceUri(
-                    resolveNamespaceUri(
-                      element.namespaceScope,
-                      name.slice(0, colon),
-                    ) ?? "",
-                  );
-            const value = String(rawValue);
-            if (rule.encoding === "hex") {
-              if (canonicalHexId(value) !== paragraphIdentity) continue;
-            } else if (attributeNamespace !== rule.attributeNamespace) continue;
-            const identity = normalizedIdentity(value, rule.encoding);
-            if (identity === undefined) continue;
-            const key = `${kind}:${identity}`;
-            const span = attributeValueSpans.get(name);
-            if (span === undefined)
-              panic("Missing imported identity source span");
-            const offset = span.start;
-            const first = seen.get(key);
-            if (first === undefined) {
-              seen.set(key, { part, offset });
-              break;
-            }
-            scoped.warn({
-              code: PARSE_WARNING_CODES.duplicateImportedId,
-              identityKind: kind,
-              element: element.name,
-              at: `offset ${offset}`,
-              value,
-              detail: `${kind} identity repeats the definition at offset ${first.offset} in ${first.part}.`,
-            });
-            break;
-          }
-        }
-      },
-    );
+    for (const definition of idDefinitions) {
+      const { kind, offset } = definition;
+      const seen = definition.scope === "package" ? packageSeen : partSeen;
+      const key = `${kind}:${definition.identity}`;
+      const first = seen.get(key);
+      if (first === undefined) {
+        seen.set(key, { part, offset });
+        continue;
+      }
+      scoped.warn({
+        code: PARSE_WARNING_CODES.duplicateImportedId,
+        identityKind: kind,
+        element: definition.element,
+        at: `offset ${offset}`,
+        value: definition.value,
+        detail: `${kind} identity repeats the definition at offset ${first.offset} in ${first.part}.`,
+      });
+    }
   }
 };

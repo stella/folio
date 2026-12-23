@@ -152,6 +152,17 @@ type NumericIdNormalizationOptions = {
 };
 
 /**
+ * Whether any part may hold an out-of-range integer id, read from its text
+ * alone: a package it answers `false` for needs no repair.
+ */
+export const mayNeedNumericIdRepair = (
+  parts: ReadonlyMap<string, string>,
+): boolean =>
+  [...parts.values()].some((xml) =>
+    mayContainInvalidOoxmlNumericIds(xml, "range"),
+  );
+
+/**
  * Repair out-of-range imported integers before any model or opaque XML is captured.
  * Reserve the complete package first, then remap each old value once per space.
  * Source splices preserve unrelated XML bytes; a valid package takes the fast path.
@@ -160,12 +171,7 @@ export const normalizeImportedNumericIds = (
   parts: ReadonlyMap<string, string>,
   options: NumericIdNormalizationOptions = {},
 ): ReadonlyMap<string, string> => {
-  if (
-    ![...parts.values()].some((xml) =>
-      mayContainInvalidOoxmlNumericIds(xml, "range"),
-    )
-  )
-    return parts;
+  if (!mayNeedNumericIdRepair(parts)) return parts;
   const normalized = new Map(parts);
   const candidates = [...parts]
     .filter(([, xml]) => mayContainOoxmlNumericIds(xml))

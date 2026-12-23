@@ -237,6 +237,7 @@ export const collectExistingParaIds = (
   xml: string,
   into: Set<string>,
 ): void => {
+  if (!xml.includes(":paraId")) return;
   for (const match of xml.matchAll(ANY_PARA_ID_PATTERN)) {
     // SAFETY: named group `id` always present when the pattern matches
     const id = decodedAttributeValue(match.groups!["id"]!);
@@ -244,6 +245,19 @@ export const collectExistingParaIds = (
       into.add(idKey(id));
     }
   }
+};
+
+/** Every paragraph id each part holds, by part. */
+export const heldParaIdsByPart = (
+  parts: ReadonlyMap<string, string>,
+): ReadonlyMap<string, ReadonlySet<string>> => {
+  const held = new Map<string, ReadonlySet<string>>();
+  for (const [name, xml] of parts) {
+    const ids = new Set<string>();
+    collectExistingParaIds(xml, ids);
+    held.set(name, ids);
+  }
+  return held;
 };
 
 type AttributeSpan = { start: number; end: number; value: string };
@@ -270,6 +284,16 @@ type PartSpelling = {
   mintElements: XmlElement[] | undefined;
   w14Prefix: string;
   mcPrefix: string;
+};
+
+/** What one reading of a story part's text gives the assignment. */
+export type StoryPartReading = {
+  spelling: PartSpelling;
+  /**
+   * The part's tree under the `ooxml` rules, when the reading built one, with
+   * the source range of every paragraph and table cell.
+   */
+  tree?: XmlElement;
 };
 
 /** Resolve every element and attribute in its own scope; retain source offsets for splices. */
@@ -578,18 +602,26 @@ export const cellsVisiblyEndInParagraphs = (xml: string): boolean => {
   return true;
 };
 
+const rangedTree = (xml: string): XmlElement | undefined => {
+  const parsed = parseStreamingXmlWithSourceRanges(xml);
+  return parsed.status === "parsed" ? parsed.value : undefined;
+};
+
 /**
  * A cell must end in a paragraph. One that ends in a table, or holds none,
  * is read with the empty paragraph it implies there; that paragraph is
  * written into the part so it can carry an id as every other paragraph does.
  */
-const withImpliedCellParagraphs = (xml: string): string => {
+const withImpliedCellParagraphs = (
+  xml: string,
+  tree: XmlElement | undefined,
+): string => {
   if (!CELL_OPEN.test(xml)) return xml;
   if (cellsVisiblyEndInParagraphs(xml)) return xml;
-  const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed") return xml;
+  const root = tree ?? rangedTree(xml);
+  if (root === undefined) return xml;
   const edits: { start: number; end: number; text: string }[] = [];
-  for (const slot of storyParagraphSlots(parsed.value)) {
+  for (const slot of storyParagraphSlots(root)) {
     if (slot.type !== "impliedCellParagraph") continue;
     const { cell } = slot;
     const range = getXmlSourceRange(cell);
@@ -676,10 +708,16 @@ export type MintContext = {
 export const paragraphMintKeys = (
   xml: string,
 ): readonly string[] | undefined => {
-  const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed") return undefined;
+  const root = rangedTree(xml);
+  return root && mintKeysFromTree(xml, root);
+};
+
+const mintKeysFromTree = (
+  xml: string,
+  root: XmlElement,
+): readonly string[] | undefined => {
   const paragraphs: XmlElement[] = [];
-  for (const slot of storyParagraphSlots(parsed.value)) {
+  for (const slot of storyParagraphSlots(root)) {
     if (slot.type !== "paragraph") return undefined;
     paragraphs.push(slot.element);
   }
@@ -747,14 +785,14 @@ type PartScanResult = {
  */
 type ScanPartOptions = {
   partPath: string;
-  spelling: PartSpelling;
+  reading: StoryPartReading;
   context: MintContext;
   seen: Set<string>;
 };
 
 const scanPart = ({
   partPath,
-  spelling,
+  reading: { spelling, tree },
   context,
   seen,
 }: ScanPartOptions): PartScanResult => {
@@ -766,9 +804,10 @@ const scanPart = ({
   let keys: readonly string[] | undefined | null = null;
   const mint = (ordinal: number): string => {
     if (keys === null) {
-      keys = spelling.mintElements
-        ? mintKeysFromElements(spelling.xml, spelling.mintElements)
-        : paragraphMintKeys(spelling.xml);
+      if (spelling.mintElements)
+        keys = mintKeysFromElements(spelling.xml, spelling.mintElements);
+      else if (tree) keys = mintKeysFromTree(spelling.xml, tree);
+      else keys = paragraphMintKeys(spelling.xml);
     }
     return mintParaId(context, partPath, ordinal, keys);
   };
@@ -1047,6 +1086,10 @@ type AssignPackageParaIdsOptions = {
   documentPartName: string;
   /** Whether a part other than the main one holds stories whose paragraphs get ids. */
   isTargetPart: (name: string) => boolean;
+  /** Story parts already read; each serves while its text is the part's. */
+  readings?: ReadonlyMap<string, StoryPartReading> | undefined;
+  /** {@link heldParaIdsByPart} of `partTexts`, when already collected. */
+  heldParaIds?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
 };
 
 /** One story part as it scanned, and what the scan gave its paragraphs. */
@@ -1065,14 +1108,11 @@ const scanPackageParaIds = ({
   partTexts,
   documentPartName,
   isTargetPart,
-  written,
-}: AssignPackageParaIdsOptions & {
-  written?: PartSpelling | undefined;
-}): ReadonlyMap<string, PartParaIdScan> => {
+  readings,
+  heldParaIds = heldParaIdsByPart(partTexts),
+}: AssignPackageParaIdsOptions): ReadonlyMap<string, PartParaIdScan> => {
   const taken = new Set<string>();
-  for (const text of partTexts.values()) {
-    collectExistingParaIds(text, taken);
-  }
+  for (const ids of heldParaIds.values()) for (const id of ids) taken.add(id);
 
   if (!partTexts.has(documentPartName))
     throw createEnsureParaIdsError("officeDocument part is unreadable");
@@ -1090,29 +1130,31 @@ const scanPackageParaIds = ({
   // IDs in parts or fallback branches that this pass deliberately leaves
   // untouched own their values. Seed duplicate resolution with them so an
   // editable paragraph cannot preserve a conflicting ID.
-  const spellings = new Map<string, PartSpelling>();
+  const stories = new Map<string, StoryPartReading>();
   const seen = new Set<string>();
   for (const [partPath, xml] of partTexts) {
     if (partPath === documentPartName || isTargetPart(partPath)) {
-      const text = withImpliedCellParagraphs(xml);
-      const spelling =
-        partPath === "word/document.xml" && written?.xml === xml && text === xml
-          ? written
-          : partSpelling(text, partPath);
-      spellings.set(partPath, spelling);
-      collectFallbackParaIds(spelling, seen);
+      const known = readings?.get(partPath);
+      const read = known?.spelling.xml === xml ? known : undefined;
+      const text = withImpliedCellParagraphs(xml, read?.tree);
+      const story =
+        read !== undefined && text === xml
+          ? read
+          : { spelling: partSpelling(text, partPath) };
+      stories.set(partPath, story);
+      collectFallbackParaIds(story.spelling, seen);
     } else {
-      collectExistingParaIds(xml, seen);
+      for (const id of heldParaIds.get(partPath) ?? []) seen.add(id);
     }
   }
 
   const parts = new Map<string, PartParaIdScan>();
   for (const partPath of targetParts) {
-    // SAFETY: every target part was given a spelling above
-    const spelling = spellings.get(partPath)!;
+    // SAFETY: every target part was given a reading above
+    const reading = stories.get(partPath)!;
     parts.set(partPath, {
-      spelling,
-      scan: scanPart({ partPath, spelling, context, seen }),
+      spelling: reading.spelling,
+      scan: scanPart({ partPath, reading, context, seen }),
     });
   }
   return parts;
@@ -1278,7 +1320,8 @@ export const planParaIdsReading = async ({
         partTexts,
         documentPartName,
         isTargetPart,
-        written,
+        readings:
+          written && new Map([["word/document.xml", { spelling: written }]]),
       }),
     ),
   };
