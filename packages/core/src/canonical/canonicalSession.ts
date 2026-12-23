@@ -185,8 +185,8 @@ import {
   type ParagraphSlot,
   type ProjectedBlock,
   sameIdOrder,
-  storyFactContributions,
   type StoryProjectionFacts,
+  updatedStoryFacts,
 } from "./canonicalProjectionBlocks";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 import {
@@ -1671,9 +1671,11 @@ const projectEveryBlock = ({
   const pairedBookmarkIds = collectPairedBookmarkIds(content);
   const rangedIds = new Set<number>();
   const referencedIds = new Set<number>();
+  const commentIds = new Set<number>();
   const commentWalk = {
     markersOf,
     visit(item: { type: string; id: number }) {
+      commentIds.add(item.id);
       if (item.type === "commentRangeStart") rangedIds.add(item.id);
       if (item.type === "commentReference") referencedIds.add(item.id);
     },
@@ -1689,6 +1691,7 @@ const projectEveryBlock = ({
     pairedBookmarkIds,
     rangedIds,
     pointIds: new Set([...referencedIds].filter((id) => !rangedIds.has(id))),
+    commentIds,
   };
   const open = new OpenComments([]);
   const passComments = commentPasser(markersOf, open);
@@ -1832,14 +1835,15 @@ const projectChangedBlocks = (
   const end = before.length - after;
   const newEnd = count - after;
   // The bookmarks paired and the comments ranged across the story stay the
-  // same when the walked blocks contribute what the ones they replace did.
-  if (
-    !sameIdOrder(
-      storyFactContributions(previous.content.slice(start, end), markersOf),
-      storyFactContributions(content.slice(start, newEnd), markersOf),
-    )
-  )
-    return undefined;
+  // same when the walked blocks contribute what the ones they replace did, or
+  // only introduce brand-new comment ids closed inside the replaced window.
+  const facts = updatedStoryFacts({
+    previous: previous.facts,
+    before: previous.content.slice(start, end),
+    after: content.slice(start, newEnd),
+    markersOf,
+  });
+  if (facts === undefined) return undefined;
   const removed = new Set<string>();
   for (let index = start; index < end; index += 1)
     for (const id of before[index]?.sourceIds ?? []) removed.add(id);
@@ -1857,7 +1861,7 @@ const projectChangedBlocks = (
   const projectedSources = new Set<Paragraph>();
   const projectedBoxed = new Set<Paragraph>();
   const walk: BlockWalk = {
-    facts: previous.facts,
+    facts,
     open,
     content,
     locate: (paraId) => sources.get(paraId),
@@ -1916,7 +1920,7 @@ const projectChangedBlocks = (
     content,
     blocks,
     index: previous.index.replaced({ start, end, removed, window, blocks }),
-    facts: previous.facts,
+    facts,
     reusable: true,
   });
 };
@@ -3386,7 +3390,10 @@ class CanonicalSession {
     if (mode.isErr()) return refuseOp(mode.error);
     const compiled = this.requireMutationOps().compileEditorIntent(
       this.currentDocument,
-      { intent, mode: mode.value },
+      {
+        intent,
+        mode: mode.value,
+      },
     );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE

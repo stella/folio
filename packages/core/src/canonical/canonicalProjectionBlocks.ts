@@ -72,6 +72,8 @@ export type StoryProjectionFacts = {
   pairedBookmarkIds: ReadonlySet<number>;
   rangedIds: ReadonlySet<number>;
   pointIds: ReadonlySet<number>;
+  /** Every comment id appearing in any marker in the story. */
+  commentIds: ReadonlySet<number>;
 };
 
 /** Where a paragraph id stands: its block, and its paragraph there or -1 when it has no address. */
@@ -180,15 +182,8 @@ export const sameIdOrder = (
 ): boolean =>
   left.length === right.length && left.every((id, at) => right[at] === id);
 
-/**
- * The story-wide facts `blocks` contribute, in document order: each bookmark
- * boundary and its placement, each comment range start and each comment reference. Two runs of
- * blocks contributing the same sequence leave the story's facts as they were
- * when one stands in for the other.
- */
-export const storyFactContributions = (
+const bookmarkFactContributions = (
   blocks: readonly BlockContent[],
-  markersOf: ParagraphCommentMarkers,
 ): number[] => {
   const contributions: number[] = [];
   visitBookmarkBoundaries(blocks, ({ id, type, placement }) =>
@@ -198,14 +193,82 @@ export const storyFactContributions = (
       id,
     ),
   );
-  visitCommentMarkerItems(blocks, {
+  return contributions;
+};
+
+type UpdatedStoryFactsOptions = {
+  previous: StoryProjectionFacts;
+  before: readonly BlockContent[];
+  after: readonly BlockContent[];
+  markersOf: ParagraphCommentMarkers;
+};
+
+/**
+ * The story-wide facts when `after` replaces `before` inside a reusable
+ * projection, or undefined when the change can affect kept blocks outside the
+ * replaced window.
+ *
+ * Brand-new comment ids (absent from `previous.commentIds`) cannot be
+ * referenced by any kept block; as long as `projectChangedBlocks` also checks
+ * that `openAfter` matches `following.openBefore`, adding a self-contained
+ * comment inside the window updates `facts` incrementally without re-walking
+ * the rest of the story.
+ */
+export const updatedStoryFacts = ({
+  previous,
+  before,
+  after,
+  markersOf,
+}: UpdatedStoryFactsOptions): StoryProjectionFacts | undefined => {
+  if (
+    !sameIdOrder(
+      bookmarkFactContributions(before),
+      bookmarkFactContributions(after),
+    )
+  )
+    return undefined;
+  const beforeComments: number[] = [];
+  visitCommentMarkerItems(before, {
     markersOf,
     visit(item, position) {
-      if (item.type === "commentRangeStart") contributions.push(2, item.id);
-      if (item.type === "commentReference") contributions.push(3, item.id);
+      if (item.type === "commentRangeStart") beforeComments.push(2, item.id);
+      if (item.type === "commentReference") beforeComments.push(3, item.id);
       if (item.type === "commentRangeEnd" && position === "positioned")
-        contributions.push(4, item.id);
+        beforeComments.push(4, item.id);
     },
   });
-  return contributions;
+  const existingAfter: number[] = [];
+  const addedIds = new Set<number>();
+  const addedRanged = new Set<number>();
+  const addedReferenced = new Set<number>();
+  visitCommentMarkerItems(after, {
+    markersOf,
+    visit(item, position) {
+      if (previous.commentIds.has(item.id)) {
+        if (item.type === "commentRangeStart") existingAfter.push(2, item.id);
+        if (item.type === "commentReference") existingAfter.push(3, item.id);
+        if (item.type === "commentRangeEnd" && position === "positioned")
+          existingAfter.push(4, item.id);
+        return;
+      }
+      addedIds.add(item.id);
+      if (item.type === "commentRangeStart") addedRanged.add(item.id);
+      if (item.type === "commentReference") addedReferenced.add(item.id);
+    },
+  });
+  if (!sameIdOrder(beforeComments, existingAfter)) return undefined;
+  if (addedIds.size === 0) return previous;
+  const addedPoint = [...addedReferenced].filter((id) => !addedRanged.has(id));
+  return {
+    pairedBookmarkIds: previous.pairedBookmarkIds,
+    rangedIds:
+      addedRanged.size === 0
+        ? previous.rangedIds
+        : new Set([...previous.rangedIds, ...addedRanged]),
+    pointIds:
+      addedPoint.length === 0
+        ? previous.pointIds
+        : new Set([...previous.pointIds, ...addedPoint]),
+    commentIds: new Set([...previous.commentIds, ...addedIds]),
+  };
 };

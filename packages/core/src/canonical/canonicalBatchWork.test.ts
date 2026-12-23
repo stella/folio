@@ -3,9 +3,11 @@ import { expect, spyOn, test } from "bun:test";
 import * as nativeOps from "@stll/docx-core/ops";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
+import * as commentAnchorIndex from "../docx/commentAnchorIndex";
 import { createDocx } from "../docx/rezip";
 import * as capture from "../docx/verbatimCapture";
 import * as parser from "../docx/xmlParser";
+import { fromMarkdown } from "../markdown/fromMarkdown";
 import { createEmptyDocument } from "../utils/createDocument";
 
 const structuralSaveWork = async (reviewer: FolioDocxReviewer) => {
@@ -91,4 +93,51 @@ test("tracked insertion batches bound story visits, review resolutions and struc
   expect(large.validatedCharacters).toBeLessThanOrEqual(
     5 * small.validatedCharacters,
   );
+});
+
+test("commentOnBlock reuses unchanged block projections instead of re-walking the story", async () => {
+  const commentWork = async (paragraphCount: number) => {
+    const markdown = Array.from(
+      { length: paragraphCount },
+      (_, index) => `Clause ${String(index + 1)}. The supplier shall deliver.`,
+    ).join("\n\n");
+    const bytes = await createDocx(fromMarkdown(markdown));
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      session: "canonical",
+    });
+    const target = reviewer
+      .snapshot()
+      .blocks.at(Math.floor(paragraphCount / 2));
+    if (target === undefined) throw new Error("Expected a middle paragraph");
+    const visits = spyOn(commentAnchorIndex, "visitCommentMarkerItems");
+    try {
+      const result = reviewer.applyOperations(
+        [
+          {
+            id: "c1",
+            type: "commentOnBlock",
+            blockId: target.id,
+            comment: { text: "Check this." },
+          },
+        ],
+        {
+          undefinedReferences: "refuse",
+          mode: "tracked-changes",
+          snapshot: reviewer.snapshot(),
+        },
+      );
+      expect(result.skipped).toEqual([]);
+      expect(result.applied).toHaveLength(1);
+      return visits.mock.calls.reduce(
+        (sum, [blocks]) => sum + blocks.length,
+        0,
+      );
+    } finally {
+      visits.mockRestore();
+    }
+  };
+  const small = await commentWork(16);
+  const large = await commentWork(160);
+  expect(small).toBeGreaterThan(0);
+  expect(large).toBe(small);
 });
