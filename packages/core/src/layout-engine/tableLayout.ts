@@ -11,6 +11,7 @@ import {
   projectedFootnoteReserveGrowth,
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
+import { measuredLineAdvance } from "./lineFlow";
 import {
   hasRaisedTableWrap,
   resolveFloatingTablePageX,
@@ -343,10 +344,15 @@ export function layoutTable({
   const getCurrentRowCapacity = (state = paginator.getCurrentState()): number =>
     state.rawContentBottom - state.topMargin;
 
+  // Compare repeated header height against the page's body room after footnotes
+  // (`state.contentBottom - state.topMargin`), matching the available height
+  // used by the slice and row-packing loops. When repeating the header would
+  // leave no room for body content on that page, suppress the repeat so the
+  // body row can make progress.
   const canRepeatHeaders = (rowIndex: number, state: PageState): boolean =>
     headerRowCount > 0 &&
     rowIndex >= headerRowCount &&
-    headerRowsHeight < getCurrentRowCapacity(state);
+    headerRowsHeight < Math.max(0, state.contentBottom - state.topMargin);
 
   // A row that cannot split (`w:cantSplit`, or an exact `w:trHeight`) and
   // that a fresh flow region holds alone, but not below the repeated header
@@ -677,24 +683,28 @@ export function layoutTable({
         .map(({ cells }) => cells.map(() => 0));
       // Footnotes of rows starting above this are on an earlier page.
       let notedThrough = 0;
-      // The not yet placed footnotes of the band rows starting in [from, to).
+      // The not yet placed footnotes whose referencing lines fall in [from, to).
       const rowNotesFrom = (from: number, to: number, onPage: Set<number>) => {
         const ids: number[] = [];
         let height = 0;
-        band.rows.forEach(({ top }, index) => {
-          if (
-            top < from - BREAK_OFFSET_EPSILON ||
-            top >= to - BREAK_OFFSET_EPSILON
-          ) {
-            return;
+        const atBandEnd = to >= band.height - BREAK_OFFSET_EPSILON;
+        const lineNotes = collectBandLineFootnotes(
+          band.rows,
+          rows.slice(bandStart, splitEnd),
+          footnoteHeightById,
+        );
+        for (const note of lineNotes) {
+          if (note.y < from - BREAK_OFFSET_EPSILON) {
+            continue;
           }
-          for (const id of rowFootnoteIds[bandStart + index] ?? []) {
-            if (!onPage.has(id) && !ids.includes(id)) {
-              ids.push(id);
-              height += footnoteHeightById?.get(id) ?? 0;
-            }
+          if (!atBandEnd && note.y >= to - BREAK_OFFSET_EPSILON) {
+            continue;
           }
-        });
+          if (!onPage.has(note.id) && !ids.includes(note.id)) {
+            ids.push(note.id);
+            height += footnoteHeightById?.get(note.id) ?? 0;
+          }
+        }
         return { ids, height };
       };
       // Rendered break hints below `consumed` the flow already broke the
@@ -871,14 +881,22 @@ export function layoutTable({
             // clips it and the band resumes below it. Otherwise no boundary
             // every cell shares fits on a page, so each cell breaks at its own
             // lines instead of the row overflowing and clipping.
-            const fixedRow = innerRowAt(
-              consumed + sliceAvail,
-              (row) => row.heightRule === "exact",
-            );
-            if (slice > sliceAvail && fixedRow) {
+            const fixedRow =
+              sliceAvail > 0
+                ? innerRowAt(
+                    consumed + sliceAvail,
+                    (row) => row.heightRule === "exact",
+                  )
+                : undefined;
+            if (
+              slice > sliceAvail &&
+              sliceAvail > 0 &&
+              fixedRow &&
+              fixedRow.bottom > consumed + BREAK_OFFSET_EPSILON
+            ) {
               slice = sliceAvail;
               clippedThrough = fixedRow.bottom;
-            } else if (slice > sliceAvail) {
+            } else if (slice > sliceAvail && sliceAvail > 0) {
               const cutPlan = perCellRowCut({
                 ...cellCutFrom,
                 maxSlice: sliceAvail,
@@ -1087,12 +1105,11 @@ export function layoutTable({
           const exactRowClip =
             bandRowCount === 1 &&
             block.rows[j]?.heightRule === "exact" &&
-            rowHeight + normalHeaderOverhead + footnoteGrowth > availableHeight;
+            rowHeight + normalHeaderOverhead + footnoteGrowth >
+              availableHeight &&
+            availableHeight - normalHeaderOverhead - footnoteGrowth > 0;
           const rowBand = exactRowClip
-            ? Math.max(
-                0,
-                availableHeight - normalHeaderOverhead - footnoteGrowth,
-              )
+            ? availableHeight - normalHeaderOverhead - footnoteGrowth
             : rowHeight;
           rowsHeight += rowBand;
           if (exactRowClip) {
@@ -1198,6 +1215,100 @@ export function layoutTable({
       paginator.ensureFits(nextRowHeight);
     }
   }
+}
+
+function collectBandLineFootnotes(
+  bandRows: readonly { row: TableBlock["rows"][number]; top: number }[],
+  measuredRows: readonly TableMeasure["rows"][number][],
+  footnoteHeightById: Map<number, number> | undefined,
+): { id: number; y: number }[] {
+  if (!footnoteHeightById || footnoteHeightById.size === 0) {
+    return [];
+  }
+  const results: { id: number; y: number }[] = [];
+  const collectNested = (blocks: readonly FlowBlock[], y: number): void => {
+    for (const b of blocks) {
+      if (b.kind === "paragraph") {
+        for (const run of b.runs) {
+          if (
+            run.kind === "text" &&
+            run.footnoteRefId !== undefined &&
+            footnoteHeightById.has(run.footnoteRefId)
+          ) {
+            results.push({ id: run.footnoteRefId, y });
+          }
+        }
+      } else if (b.kind === "table") {
+        for (const nestedRow of b.rows) {
+          if (nestedRow.hidden) continue;
+          for (const cell of nestedRow.cells) {
+            collectNested(cell.blocks, y);
+          }
+        }
+      } else if (b.kind === "textBox") {
+        collectNested(b.content, y);
+      }
+    }
+  };
+
+  for (let i = 0; i < bandRows.length; i += 1) {
+    const bandRow = bandRows[i];
+    const measuredRow = measuredRows[i];
+    if (!bandRow || bandRow.row.hidden) {
+      continue;
+    }
+    for (let c = 0; c < bandRow.row.cells.length; c += 1) {
+      const cell = bandRow.row.cells[c];
+      const mCell = measuredRow?.cells[c];
+      if (!cell) continue;
+      let cellY = bandRow.top + (cell.padding?.top ?? 0);
+      for (let b = 0; b < cell.blocks.length; b += 1) {
+        const block = cell.blocks[b];
+        const mBlock = mCell?.blocks[b];
+        if (!block) continue;
+        if (block.kind === "paragraph" && mBlock?.kind === "paragraph") {
+          const seenRuns = new Set<number>();
+          for (const line of mBlock.lines) {
+            const adv = measuredLineAdvance(line);
+            const lineMid = cellY + adv / 2;
+            const from = Math.max(0, line.fromRun);
+            const to = Math.min(block.runs.length - 1, line.toRun);
+            for (let r = from; r <= to; r += 1) {
+              seenRuns.add(r);
+              const run = block.runs[r];
+              if (
+                run?.kind === "text" &&
+                run.footnoteRefId !== undefined &&
+                footnoteHeightById.has(run.footnoteRefId)
+              ) {
+                results.push({ id: run.footnoteRefId, y: lineMid });
+              }
+            }
+            cellY += adv;
+          }
+          for (let r = 0; r < block.runs.length; r += 1) {
+            if (seenRuns.has(r)) continue;
+            const run = block.runs[r];
+            if (
+              run?.kind === "text" &&
+              run.footnoteRefId !== undefined &&
+              footnoteHeightById.has(run.footnoteRefId)
+            ) {
+              results.push({ id: run.footnoteRefId, y: bandRow.top });
+            }
+          }
+        } else {
+          collectNested([block], cellY);
+          if (mBlock?.kind === "table") {
+            cellY += mBlock.totalHeight;
+          } else if (mBlock?.kind === "image" || mBlock?.kind === "textBox") {
+            cellY += mBlock.height;
+          }
+        }
+      }
+    }
+  }
+  return results;
 }
 
 function collectTableRowFootnoteIds(
