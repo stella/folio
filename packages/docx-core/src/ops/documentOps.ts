@@ -209,7 +209,23 @@ export {
   type SequencedBatch,
 } from "./sequencing/envelope";
 export { transformBatch } from "./sequencing/transform";
-export { transformPosition } from "./sequencing/position";
+export {
+  mapPositionOverOp,
+  mapRangeOverOp,
+  transformPosition,
+  type RangeMapResult,
+  type TextRange,
+} from "./sequencing/position";
+export {
+  BatchAddressTranslator,
+  type BatchAppliedIdentity,
+  type BatchAppliedStep,
+  type LiveBlockAddress,
+  type LiveGapAddress,
+  type LivePointAddress,
+  type LiveRangeAddress,
+  type TranslationResult,
+} from "./batchAddress";
 export { applyBatch, applyClientBatch } from "./sequencing/applyBatch";
 export {
   CLIENT_BATCH_KINDS,
