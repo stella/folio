@@ -103,7 +103,7 @@ const mountHost = async (host: (typeof HOSTS)[number]) => {
         accessibleName="Document editor"
         ref={editor}
         documentBuffer={state.bytes}
-        comments={state.comments}
+        {...(state.comments === undefined ? {} : { comments: state.comments })}
         mode={state.readOnly ? "viewing" : "editing"}
         {...callbacks}
         showToolbar={false}
