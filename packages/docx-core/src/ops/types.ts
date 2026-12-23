@@ -598,9 +598,10 @@ export type SetParagraphPropsOp = {
   patch: ParagraphPropsPatch;
   whenEmpty?: EmptyPropertySet;
   expected?: ParagraphPropsPatch;
-  newIds?: NewIds;
-  revision?: RevisionStamp;
-};
+} & (
+  | { revision?: undefined; newIds?: never }
+  | { revision: RevisionStamp; newIds?: NewIds }
+);
 
 /**
  * Paragraph formatting that belongs to the paragraph mark's run properties

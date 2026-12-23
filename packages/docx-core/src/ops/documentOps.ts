@@ -151,6 +151,7 @@ export {
 export {
   beginTrackedInsertionCompilation,
   compileEditorIntent,
+  compileParagraphFormatIntents,
   TYPED_TEXT_FORMATTING,
   createEditorIntentIdAllocator,
   paragraphVisibleText,

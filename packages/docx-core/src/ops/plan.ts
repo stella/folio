@@ -92,8 +92,10 @@ const usedIds = (document: Document, space: IdentitySpace): Set<number> =>
   new Set(idsIn(packageIdentityKeys(document.package), space));
 
 /** The same operation with other new ids; one that takes none is returned as it is. */
-const withNewIds = (op: DocumentOp, newIds: NewIds): DocumentOp => {
+export const withNewIds = (op: DocumentOp, newIds: NewIds): DocumentOp => {
   switch (op.type) {
+    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
+      return op.revision === undefined ? op : { ...op, newIds };
     case DOCUMENT_OP_TYPES.CREATE_COMMENT:
     case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
     case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
@@ -102,7 +104,6 @@ const withNewIds = (op: DocumentOp, newIds: NewIds): DocumentOp => {
     case DOCUMENT_OP_TYPES.DELETE_RANGE:
     case DOCUMENT_OP_TYPES.SPLIT_INLINE:
     case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
-    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
     case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
     case DOCUMENT_OP_TYPES.JOIN_BLOCKS:
     case DOCUMENT_OP_TYPES.INSERT_ROW:
@@ -697,13 +698,6 @@ const storyOf = (input: PlannedReviewOp): OpStory => {
   }
 };
 
-/** Whether an operation, its unused ids trimmed, still names a new id. */
-const takesNewIds = (op: DocumentOp): boolean =>
-  "newIds" in op &&
-  op.newIds !== undefined &&
-  ((op.newIds.revision?.length ?? 0) > 0 ||
-    (op.newIds.control?.length ?? 0) > 0);
-
 type PlannedParagraphJoin = Omit<
   JoinBlocksOp,
   "revision" | "newIds" | "survivor"
@@ -754,6 +748,29 @@ export const createTrackedPlan = ({
   const pool = [...new Set(newIds?.revision)].filter(
     (id) => id !== revision.id && !revisionTaken(id),
   );
+  const controlPool = availableIds({
+    document,
+    space: IDENTITY_SPACES.CONTROL,
+    candidates: newIds?.control,
+  });
+  const usedControl = new Set<number>();
+  let controlCursor = 0;
+  const remainingControlIds = (): number[] => {
+    while (
+      controlCursor < controlPool.length &&
+      usedControl.has(controlPool[controlCursor] ?? -1)
+    ) {
+      controlCursor += 1;
+    }
+    if (controlCursor >= controlPool.length) return [];
+    if (usedControl.size === 0) return controlPool.slice(controlCursor);
+    const available: number[] = [];
+    for (let i = controlCursor; i < controlPool.length; i += 1) {
+      const id = controlPool[i];
+      if (id !== undefined && !usedControl.has(id)) available.push(id);
+    }
+    return available;
+  };
   let taken = 0;
   let remaining = pool.length;
   let stampUsed = false;
@@ -788,32 +805,27 @@ export const createTrackedPlan = ({
         stamp = deletionRevision;
       op = { ...input, revision: { ...stamp, id: stampId } };
     }
-    const control = availableIds({
-      document: current,
-      space: IDENTITY_SPACES.CONTROL,
-      candidates: newIds?.control,
-    });
     const story = storyOf(input);
-    // Most edits take no new id: applied with none, the edit is planned as
-    // it is. It took none when it used none of the content-control ids
-    // either, so counting would have found it needs none.
-    const unallocated = withNewIds(op, { revision: [], control });
+    // Most edits take no new id: try with none first so the caller's pool is
+    // never copied or scanned per operation unless a cut actually needs ids.
+    const unallocated = withNewIds(op, {});
     const attempt = countEveryPiece
       ? undefined
       : applyDocumentOp(current, unallocated);
     let applied: Result<AppliedDocumentOp, DocumentOpRefusal> | undefined;
     let trimmed: DocumentOp | undefined;
     if (attempt?.isOk() === true) {
-      trimmed = trimAppliedNewIds({
-        before: current,
-        op: unallocated,
-        applied: attempt.value,
-        story,
-      });
-      if (!takesNewIds(trimmed)) applied = attempt;
+      applied = attempt;
+      trimmed = unallocated;
+    } else if (
+      attempt?.isErr() === true &&
+      attempt.error.reason !== DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS
+    ) {
+      return Result.err(attempt.error);
     }
     if (applied === undefined) {
       trimmed = undefined;
+      const control = remainingControlIds();
       const demand = revisionIdDemand(current, op);
       if (demand.isErr()) return Result.err(demand.error);
       const ids = take(demand.value);
@@ -828,10 +840,13 @@ export const createTrackedPlan = ({
       stampOf(input) !== undefined && applied.value.revisions.length > 0;
     const before = current;
     current = applied.value.document;
-    ops.push(
+    const finalOp =
       trimmed ??
-        trimAppliedNewIds({ before, op, applied: applied.value, story }),
-    );
+      trimAppliedNewIds({ before, op, applied: applied.value, story });
+    if ("newIds" in finalOp && finalOp.newIds?.control !== undefined) {
+      for (const id of finalOp.newIds.control) usedControl.add(id);
+    }
+    ops.push(finalOp);
     return Result.ok(undefined);
   };
   const getDocument = () => current;

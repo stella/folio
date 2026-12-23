@@ -11,6 +11,7 @@ export type CanonicalMutationOps = {
   readonly applyDocumentOps: typeof docxOps.applyDocumentOps;
   readonly combineEditEffects: typeof docxOps.combineEditEffects;
   readonly compileEditorIntent: typeof docxOps.compileEditorIntent;
+  readonly compileParagraphFormatIntents: typeof docxOps.compileParagraphFormatIntents;
   readonly createEditorIntentIdAllocator: typeof docxOps.createEditorIntentIdAllocator;
   readonly inverseMeetingDocument: typeof docxOps.inverseMeetingDocument;
   readonly lockViolationBetween: typeof lockViolationBetween;
@@ -26,6 +27,8 @@ export const DEFAULT_CANONICAL_MUTATION_OPS: CanonicalMutationOps = {
   applyDocumentOps: (...args) => docxOps.applyDocumentOps(...args),
   combineEditEffects: (...args) => docxOps.combineEditEffects(...args),
   compileEditorIntent: (...args) => docxOps.compileEditorIntent(...args),
+  compileParagraphFormatIntents: (...args) =>
+    docxOps.compileParagraphFormatIntents(...args),
   createEditorIntentIdAllocator: (...args) =>
     docxOps.createEditorIntentIdAllocator(...args),
   inverseMeetingDocument: (...args) => docxOps.inverseMeetingDocument(...args),
