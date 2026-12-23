@@ -141,3 +141,44 @@ test("commentOnBlock reuses unchanged block projections instead of re-walking th
   expect(small).toBeGreaterThan(0);
   expect(large).toBe(small);
 });
+
+test("tracked deletion batches keep per-operation story walk work independent of document size", async () => {
+  const deletionWork = async (paragraphCount: number) => {
+    const markdown = Array.from(
+      { length: paragraphCount },
+      (_, index) => `Clause ${String(index + 1)}. The supplier shall deliver.`,
+    ).join("\n\n");
+    const bytes = await createDocx(fromMarkdown(markdown));
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      session: "canonical",
+    });
+    const snapshot = reviewer.snapshot();
+    // Delete 8 non-final paragraphs in the middle of the story.
+    const start = Math.floor(paragraphCount / 3);
+    const targets = snapshot.blocks.slice(start, start + 8);
+    const walks = spyOn(nativeOps, "storyParagraphs");
+    try {
+      const result = reviewer.applyOperations(
+        targets.map((block, index) => ({
+          id: `del-${String(index)}`,
+          type: "deleteBlock" as const,
+          blockId: block.id,
+        })),
+        { undefinedReferences: "refuse", mode: "tracked-changes", snapshot },
+      );
+      expect(result.skipped).toEqual([]);
+      expect(result.applied).toHaveLength(targets.length);
+      return walks.mock.calls.reduce(
+        (total, [body]) => total + body.content.length,
+        0,
+      );
+    } finally {
+      walks.mockRestore();
+    }
+  };
+  const small = await deletionWork(24);
+  const large = await deletionWork(120);
+  // Document grew 5x while the batch deleted the same 8 paragraphs: story
+  // walks must not scale quadratically (stay well below 2x of linear 5x).
+  expect(large).toBeLessThanOrEqual(6 * Math.max(small, 24));
+});

@@ -34,6 +34,7 @@ import type {
 import {
   bindListedOperation,
   type BindListedOperationOptions,
+  blockIdOfOperation,
   type BoundListedOperation,
   createLazyNoteReferenceReader,
 } from "./bind";
@@ -259,21 +260,7 @@ export const runListedBatch = ({
     }
 
     for (const id of outcome.blockIds) liveReservedBlockIds.add(id);
-    translator.record({
-      ops: outcome.flatOps,
-      before: document,
-      after: outcome.nextDocument,
-      ...(operation.type === "insertAfterBlock" ||
-      ((operation.type === "insertTable" ||
-        operation.type === "insertSignatureTable") &&
-        operation.position !== "before")
-        ? { insertedAfterSnapshotId: snapshotBlockId }
-        : {}),
-      ...(outcome.paragraphIdentity === undefined
-        ? {}
-        : { paragraphIdentity: outcome.paragraphIdentity }),
-    });
-
+    const prevDocument = document;
     document = outcome.nextDocument;
     batches.push(...outcome.stepBatches);
     if (reuseStaging) reuseStaging = outcome.stagedVerified;
@@ -311,6 +298,23 @@ export const runListedBatch = ({
         };
       }
       liveProjection = nextProjection.value;
+      const projectionAfter = liveProjection;
+      translator.record({
+        ops: outcome.flatOps,
+        before: prevDocument,
+        after: document,
+        hasLiveParagraph: (id) => projectionAfter.paragraph(id) !== undefined,
+        candidateRemovedIds: [blockIdOfOperation(translated.operation)],
+        ...(operation.type === "insertAfterBlock" ||
+        ((operation.type === "insertTable" ||
+          operation.type === "insertSignatureTable") &&
+          operation.position !== "before")
+          ? { insertedAfterSnapshotId: snapshotBlockId }
+          : {}),
+        ...(outcome.paragraphIdentity === undefined
+          ? {}
+          : { paragraphIdentity: outcome.paragraphIdentity }),
+      });
     }
   }
 

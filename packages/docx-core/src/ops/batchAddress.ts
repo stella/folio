@@ -78,8 +78,12 @@ export type BatchAppliedStep = {
   ops: readonly DocumentOp[];
   /** Pre-step document used to measure split/join effects when `effects` is omitted. */
   before?: Document;
-  /** Post-step document used when `RESOLVE_REVISION` retracts pending blocks. */
+  /** Post-step document fallback when `hasLiveParagraph` is not provided. */
   after?: Document;
+  /** O(1) live-paragraph membership check (avoids walking the story on tracked deletions/resolves). */
+  hasLiveParagraph?: (id: string) => boolean;
+  /** Live paragraph ids targeted by the step that a tracked retraction may remove. */
+  candidateRemovedIds?: readonly string[];
   effects?: readonly (SequencedOpEffect | undefined)[];
   /**
    * Snapshot anchor id when the applied operation inserted blocks after it
@@ -181,32 +185,6 @@ const opBlockKeys = (
     }
   }
   return [...keys];
-};
-
-const liveParagraphKeysIn = (
-  document: Document,
-  story: OpStory,
-): Set<string> => {
-  const keys = new Set<string>();
-  const visit = (blocks: readonly BlockContent[]): void => {
-    for (const block of blocks) {
-      if (block.type === "paragraph") {
-        if (block.paraId !== undefined) keys.add(idKey(block.paraId));
-      } else if (block.type === "table") {
-        for (const row of block.rows)
-          for (const cell of row.cells) visit(cell.content);
-      } else if (block.type === "blockSdt" || block.type === "blockCustomXml") {
-        visit(block.content);
-      }
-    }
-  };
-  const body = storyBody(document, story);
-  if (body !== undefined) visit(body.content);
-  for (const box of textBoxStoriesIn(document, story)) {
-    const boxBody = findStoryBody(document, box);
-    if (boxBody !== undefined) visit(boxBody.content);
-  }
-  return keys;
 };
 
 const firstGreater = (indices: readonly number[], cursor: number): number => {
@@ -522,8 +500,15 @@ export class BatchAddressTranslator {
 
   /** Record the effects of one applied operation in listed order. */
   record(step: BatchAppliedStep): void {
-    const { ops, before, after, insertedAfterSnapshotId, paragraphIdentity } =
-      step;
+    const {
+      ops,
+      before,
+      after,
+      hasLiveParagraph,
+      candidateRemovedIds,
+      insertedAfterSnapshotId,
+      paragraphIdentity,
+    } = step;
     const effects =
       step.effects ??
       (before !== undefined
@@ -546,6 +531,8 @@ export class BatchAddressTranslator {
       }
       this.applyIdentityEffect(op, effect, recorded, stepIdx, {
         ...(after === undefined ? {} : { after }),
+        ...(hasLiveParagraph === undefined ? {} : { hasLiveParagraph }),
+        ...(candidateRemovedIds === undefined ? {} : { candidateRemovedIds }),
         ...(insertedAfterSnapshotId === undefined
           ? {}
           : { insertedAfterSnapshotId }),
@@ -573,13 +560,17 @@ export class BatchAddressTranslator {
     stepIdx: number,
     meta: Pick<
       BatchAppliedStep,
-      "after" | "insertedAfterSnapshotId" | "paragraphIdentity"
+      | "after"
+      | "hasLiveParagraph"
+      | "candidateRemovedIds"
+      | "insertedAfterSnapshotId"
+      | "paragraphIdentity"
     >,
   ): void {
     switch (op.type) {
       case DOCUMENT_OP_TYPES.DELETE_BLOCKS: {
         if (op.revision !== undefined) {
-          this.reconcileRemovedParagraphs(meta, recorded, stepIdx);
+          this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
           return;
         }
         const selected = op.blockIds
@@ -648,7 +639,7 @@ export class BatchAddressTranslator {
       }
       case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
         if (op.revision !== undefined) {
-          this.reconcileRemovedParagraphs(meta, recorded, stepIdx);
+          this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
           return;
         }
         const first = this.paragraphByLiveId.get(idKey(op.blockId));
@@ -763,7 +754,7 @@ export class BatchAddressTranslator {
       case DOCUMENT_OP_TYPES.REPLACE_INLINE:
         return;
       case DOCUMENT_OP_TYPES.RESOLVE_REVISION: {
-        this.reconcileRemovedParagraphs(meta, recorded, stepIdx);
+        this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
         return;
       }
       // Structural operations not yet wired to the translator: fail loudly.
@@ -790,30 +781,80 @@ export class BatchAddressTranslator {
   }
 
   private reconcileRemovedParagraphs(
-    meta: Pick<BatchAppliedStep, "after" | "paragraphIdentity">,
+    op: DocumentOp,
+    effect: SequencedOpEffect | undefined,
+    meta: Pick<
+      BatchAppliedStep,
+      "after" | "hasLiveParagraph" | "candidateRemovedIds" | "paragraphIdentity"
+    >,
     recorded: RecordedOp,
     stepIdx: number,
   ): void {
     // A tracked deletion/join or `RESOLVE_REVISION` retracting a same-author
     // pending insertion can remove paragraphs (or rename the preceding
-    // paragraph under `deletedFinalHoldsPrevious`) immediately.
-    if (meta.after === undefined) return;
-    const liveAfter = liveParagraphKeysIn(meta.after, this.story);
+    // paragraph under `deletedFinalHoldsPrevious`) immediately. Check only
+    // the operation's own candidate targets (O(1) per op, never walking the
+    // whole story).
+    const isLive =
+      meta.hasLiveParagraph ??
+      (meta.after !== undefined
+        ? (id: string) =>
+            locateParagraphThroughTextBoxes(meta.after!, this.story, id) !==
+            undefined
+        : undefined);
+    if (isLive === undefined) return;
+    const candidateKeys = new Set<string>(opBlockKeys(op, effect));
+    if (meta.candidateRemovedIds !== undefined) {
+      for (const id of meta.candidateRemovedIds) candidateKeys.add(idKey(id));
+    }
+    const identity = meta.paragraphIdentity;
+    if (identity !== undefined) {
+      candidateKeys.add(idKey(identity.blockId));
+      if (
+        identity.type === "joined" ||
+        identity.type === "deletedFinalHoldsPrevious"
+      ) {
+        candidateKeys.add(idKey(identity.retiredBlockId));
+      }
+    }
+    // For `RESOLVE_REVISION`, a retracted pending insertion can also retire an
+    // immediate neighbor of the targeted paragraph.
+    if (op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION) {
+      for (const key of [...candidateKeys]) {
+        const para = this.paragraphByLiveId.get(key);
+        if (para === undefined) continue;
+        const list = this.containers.get(para.containerKey);
+        if (list === undefined) continue;
+        const at = list.indexOf(para);
+        const prev = at > 0 ? list[at - 1] : undefined;
+        const next = at >= 0 ? list[at + 1] : undefined;
+        if (prev?.kind === "paragraph") candidateKeys.add(idKey(prev.id));
+        if (next?.kind === "paragraph") candidateKeys.add(idKey(next.id));
+      }
+    }
     const removed: TrackedParagraph[] = [];
-    for (const para of this.paragraphByLiveId.values()) {
-      if (!liveAfter.has(idKey(para.id))) removed.push(para);
+    for (const key of candidateKeys) {
+      const para = this.paragraphByLiveId.get(key);
+      if (para !== undefined && !isLive(para.id)) removed.push(para);
     }
     if (removed.length === 0) return;
     const deletedLive = new Set<string>();
-    const identity = meta.paragraphIdentity;
+    const retired =
+      identity?.type === "deletedFinalHoldsPrevious"
+        ? removed.find((p) => idKey(p.id) === idKey(identity.retiredBlockId))
+        : undefined;
+    for (const para of removed) {
+      if (para === retired) continue;
+      const liveKey = idKey(para.id);
+      deletedLive.add(liveKey);
+      this.indexStepForBlock(liveKey, stepIdx);
+      this.removeBlock(para);
+    }
     if (
-      identity?.type === "deletedFinalHoldsPrevious" &&
-      removed.length === 1 &&
-      removed[0] !== undefined &&
-      idKey(removed[0].id) === idKey(identity.retiredBlockId)
+      retired !== undefined &&
+      identity?.type === "deletedFinalHoldsPrevious"
     ) {
       const surviving = this.paragraphByLiveId.get(idKey(identity.blockId));
-      const retired = removed[0];
       if (surviving !== undefined) {
         deletedLive.add(idKey(surviving.id));
         this.removeBlock(surviving);
@@ -830,12 +871,11 @@ export class BatchAddressTranslator {
         this.paragraphByLiveId.set(idKey(retired.id), retired);
         return;
       }
-    }
-    for (const para of removed) {
-      const liveKey = idKey(para.id);
-      deletedLive.add(liveKey);
-      this.indexStepForBlock(liveKey, stepIdx);
-      this.removeBlock(para);
+      // If `surviving` was already removed above, retire `retired` too.
+      const retiredKey = idKey(retired.id);
+      deletedLive.add(retiredKey);
+      this.indexStepForBlock(retiredKey, stepIdx);
+      this.removeBlock(retired);
     }
     recorded.deletedLiveIds = deletedLive;
   }

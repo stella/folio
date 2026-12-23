@@ -124,7 +124,7 @@ const translateToLiveCleanRange = ({
     entry.boundCleanText !== undefined &&
     entry.boundCleanText.length > 0 &&
     (startOffset >= endOffset ||
-      (!entry.boundCleanText.includes("[^") &&
+      (entry.boundCleanContainsNoteRef !== true &&
         liveText !== entry.boundCleanText))
   ) {
     return { status: "skipped", reason: "removedContent" };

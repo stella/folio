@@ -330,4 +330,46 @@ describe("listed-order projection freshness across long pending-deletion runs", 
       "delta Alpha beta gamma omega",
     ]);
   });
+
+  test("literal [^1] prose still refuses a later range op when an earlier tracked edit changes inside it", async () => {
+    const doc: Document = {
+      package: {
+        document: {
+          content: [para("0000000A", "See literal [^1] clause here")],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [
+          {
+            id: "r1",
+            type: "replaceInBlock",
+            blockId: "0000000A",
+            find: "1",
+            replace: "2",
+          },
+          {
+            id: "r2",
+            type: "replaceInBlock",
+            blockId: "0000000A",
+            find: "[^1]",
+            replace: "[^9]",
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.applied.map((a) => a.id)).toEqual(["r1"]);
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "r2", reason: "removedContent" },
+    ]);
+  });
 });

@@ -1221,4 +1221,46 @@ describe("BatchAddressTranslator two-sided properties", () => {
       address: { blockId: "0000000C", start: 1, end: 4 },
     });
   });
+
+  test("reconcileRemovedParagraphs handles deletedFinalHoldsPrevious when multiple paragraphs are removed in one step", () => {
+    const doc = makeDoc([
+      para("0000000A", "Alpha"),
+      para("0000000B", "Bravo"),
+      para("0000000C", "Charlie"),
+    ]);
+    const translator = BatchAddressTranslator.fromDocument(
+      doc,
+      OP_STORIES.MAIN,
+    );
+    // Simulate a retraction step that removes both B (extra retracted block)
+    // and renames A -> C under `deletedFinalHoldsPrevious` (C is gone, A now
+    // carries live id C).
+    translator.record({
+      ops: [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: [1],
+          decision: "reject",
+        },
+      ],
+      hasLiveParagraph: (id) => id === "0000000C",
+      candidateRemovedIds: ["0000000A", "0000000B", "0000000C"],
+      paragraphIdentity: {
+        type: "deletedFinalHoldsPrevious",
+        blockId: "0000000C",
+        retiredBlockId: "0000000A",
+      },
+    });
+    expect(translator.translateBlock("0000000A")).toEqual({
+      status: "ok",
+      address: { blockId: "0000000C" },
+    });
+    expect(translator.translateBlock("0000000B")).toEqual({
+      status: "missingBlock",
+    });
+    expect(translator.translateBlock("0000000C")).toEqual({
+      status: "missingBlock",
+    });
+  });
 });

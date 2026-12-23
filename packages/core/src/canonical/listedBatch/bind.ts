@@ -52,6 +52,7 @@ export type BoundListedOperation = {
   logicalPoint?: TextPosition;
   logicalRange?: { from: TextPosition; to: TextPosition };
   boundCleanText?: string;
+  boundCleanContainsNoteRef?: boolean;
 };
 
 export type BindResult =
@@ -180,6 +181,7 @@ type BoundSpanResult =
       status: "range";
       range: { from: TextPosition; to: TextPosition };
       cleanText: string;
+      containsNoteRef: boolean;
     }
   | { status: "point"; point: TextPosition }
   | BindResult;
@@ -233,10 +235,17 @@ const bindCleanSpan = ({
   if (allowPoint && end === start) {
     return { status: "point", point: from.value };
   }
+  const containsNoteRef = clean.structuralBoundaries.some(
+    (boundary) =>
+      boundary.type === "noteReference" &&
+      boundary.offset >= start &&
+      boundary.offset + boundary.length <= end,
+  );
   return {
     status: "range",
     range: { from: from.value, to: to.value },
     cleanText: clean.text.slice(start, end),
+    containsNoteRef,
   };
 };
 
@@ -264,6 +273,7 @@ const boundEntryFromSpan = ({
           ...(listStart === undefined ? {} : { listStart }),
           logicalRange: span.range,
           boundCleanText: span.cleanText,
+          boundCleanContainsNoteRef: span.containsNoteRef,
         },
       };
     case "point":
