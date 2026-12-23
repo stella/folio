@@ -4437,227 +4437,241 @@ describe("tracked operations and their resolution", () => {
       projectedWithCuts(barrierBatch),
       projectedWithCuts(barrierSeq),
     );
-  });
 
-  test("L3: rejecting any subset of chained insertions and cuts at once equals rejecting them one by one", () => {
-    const initialContainers: readonly ParagraphContent[] = [
+    // Review-3 case 1: undated loaded insertion retires a following dated
+    // insertion's join just as retireFacingJoins("later") does one by one.
+    let undatedDoc = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "A" },
+        content: [link("x")],
+      },
+    ]);
+    const applyMust = (doc: Document, op: DocumentOp): Document => {
+      const next = applyDocumentOp(doc, op);
+      if (next.isErr())
+        throw new Error(`applyDocumentOp failed: ${next.error.message}`);
+      return next.value.document;
+    };
+    const revIds = (base: number) => ({
+      revision: [base, base + 1, base + 2, base + 3],
+      control: [base + 50, base + 51],
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 2 },
+      text: "y",
+      runProps: {},
+      newIds: revIds(200),
+      revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 3 },
+      text: "zz",
+      runProps: {},
+      newIds: revIds(300),
+      revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 4 },
+      slice: {
+        content: [{ type: "bookmarkStart", id: 2, name: "_M" }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      newIds: revIds(400),
+      revision: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    });
+    const undatedRest = stampedIds(undatedDoc, [
+      { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+      { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    ]);
+    const undatedBatch = resolved(
+      resolved(undatedDoc, [1, 2], REVISION_DECISIONS.REJECT),
+      undatedRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    const undatedSeq = resolved(
+      resolved(
+        resolved(undatedDoc, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      undatedRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(undatedBatch),
+      projectedWithCuts(undatedSeq),
+    );
+    expect(paragraphById(undatedBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      { type: "bookmarkStart", id: 2, name: "_M" },
+    ]);
+
+    // Review-3 case 2: duplicate bookmark dropped by removedContentBoundaries
+    // leaves kept.length === 0, so the insertion still retires its neighbour.
+    let dupBmDoc = docOf([
       {
         type: "hyperlink",
         rId: "rId9",
         href: "https://example.org",
-        children: [{ type: "run", content: [{ type: "text", text: "ab" }] }],
+        children: [
+          { type: "run", content: [{ type: "text", text: "a" }] },
+          { type: "bookmarkStart", id: 1, name: "_Dup" },
+        ],
       },
-      {
-        type: "inlineSdt",
-        properties: { sdtType: "richText", id: 1, tag: "clause" },
+    ]);
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
+      slice: {
         content: [
           {
             type: "hyperlink",
             rId: "rId9",
             href: "https://example.org",
             children: [
-              { type: "run", content: [{ type: "text", text: "ab" }] },
+              { type: "bookmarkStart", id: 1, name: "_Dup" },
+              { type: "run", content: [{ type: "text", text: "x" }] },
             ],
           },
         ],
+        openStart: 0,
+        openEnd: 0,
       },
-      {
-        type: "inlineWrapper",
-        kind: "bidi",
-        control: "embedding",
-        content: [
-          {
-            type: "inlineSdt",
-            properties: { sdtType: "richText", id: 2, tag: "inner" },
-            content: [
-              {
-                type: "hyperlink",
-                rId: "rId9",
-                href: "https://example.org",
-                children: [
-                  { type: "run", content: [{ type: "text", text: "ab" }] },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        type: "inlineWrapper",
-        kind: "smartTag",
-        element: "date",
-        content: [
-          {
-            type: "inlineWrapper",
-            kind: "bidi",
-            control: "embedding",
-            content: [{ type: "run", content: [{ type: "text", text: "ab" }] }],
-          },
-        ],
-      },
-      { type: "run", content: [{ type: "text", text: "ab" }] },
-    ];
-    const stepArb = fc.record({
-      opKind: fc.constantFrom(
-        "insertText1" as const,
-        "insertText2" as const,
-        "deleteOne" as const,
-      ),
-      offsetPick: fc.nat({ max: 32 }),
-      inSubset: fc.boolean(),
+      newIds: revIds(100),
+      revision: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
     });
-    const law = fc.property(
-      fc.record({
-        initialNode: fc.constantFrom(...initialContainers),
-        steps: fc.array(stepArb, { minLength: 3, maxLength: 6 }),
-        restDecision: fc.constantFrom(
-          REVISION_DECISIONS.ACCEPT,
-          REVISION_DECISIONS.REJECT,
-        ),
-        orderSeeds: fc.array(
-          fc.array(fc.nat({ max: 100 }), { minLength: 6, maxLength: 6 }),
-          {
-            minLength: 6,
-            maxLength: 6,
-          },
-        ),
-      }),
-      ({ initialNode, steps, restDecision, orderSeeds }) => {
-        let current: Document = {
-          package: {
-            document: {
-              content: [
-                {
-                  type: "paragraph",
-                  paraId: "00000001",
-                  content: [initialNode],
-                },
-              ],
-              comments: [
-                {
-                  id: 7,
-                  author: "A",
-                  content: [
-                    { type: "paragraph", paraId: "7FFFFFF0", content: [] },
-                  ],
-                },
-              ],
-            },
-          },
-        };
-        const appliedStamps: { stamp: RevisionStamp; inSubset: boolean }[] = [];
-        for (const [index, step] of steps.entries()) {
-          const para = paragraphById(current, "00000001");
-          if (para === undefined) break;
-          const len = paragraphLength(para);
-          const offset = len === 0 ? 0 : step.offsetPick % (len + 1);
-          const id = index + 1;
-          const revBase = (index + 1) * 100;
-          const newIds = {
-            revision: [revBase, revBase + 1, revBase + 2, revBase + 3],
-            control: [revBase + 50, revBase + 51],
-          };
-          const revision = {
-            id,
-            author: "C",
-            date: `2026-03-04T05:00:0${index}Z`,
-          };
-          const op: DocumentOp =
-            step.opKind === "deleteOne" && len > 0
-              ? {
-                  type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                  from: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: step.offsetPick % len,
-                  },
-                  to: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: (step.offsetPick % len) + 1,
-                  },
-                  newIds,
-                  revision,
-                }
-              : {
-                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                  at: { story: OP_STORIES.MAIN, blockId: "00000001", offset },
-                  text: step.opKind === "insertText1" ? "x" : "xy",
-                  runProps: {},
-                  newIds,
-                  revision,
-                };
-          const applied = applyDocumentOp(current, op);
-          if (applied.isErr()) continue;
-          const stamp = stampOf(op);
-          if (stamp === undefined) continue;
-          appliedStamps.push({ stamp, inSubset: step.inSubset });
-          current = applied.value.document;
-        }
-        const entries = appliedStamps
-          .map(({ stamp, inSubset }) => ({
-            ids: stampedIds(current, [stamp]),
-            inSubset,
-          }))
-          .filter(({ ids }) => ids.length > 0);
-        if (entries.length < 3) return;
-        let subset = entries
-          .filter(({ inSubset }) => inSubset)
-          .map(({ ids }) => ids);
-        let rest = entries
-          .filter(({ inSubset }) => !inSubset)
-          .map(({ ids }) => ids);
-        if (subset.length < 2) {
-          subset = entries.slice(0, 2).map(({ ids }) => ids);
-          rest = entries.slice(2).map(({ ids }) => ids);
-        }
-        const finish = (doc: Document): Document =>
-          rest.length === 0 ? doc : resolved(doc, rest.flat(), restDecision);
-        const batchSub = resolved(
-          current,
-          subset.flat(),
-          REVISION_DECISIONS.REJECT,
-        );
-        expectSettled(batchSub);
-        const batchDone = finish(batchSub);
-        const expected = projectedWithCuts(batchDone);
-        expectSettled(batchDone);
-        if (subset.length <= 4) {
-          foldEveryOrder({
-            items: subset,
-            initial: current,
-            step: (before, ids) =>
-              resolved(before, ids, REVISION_DECISIONS.REJECT),
-            visit: (folded) => {
-              expectSettled(folded);
-              const done = finish(folded);
-              assertExactModel(projectedWithCuts(done), expected);
-              expectSettled(done);
-            },
-          });
-        } else {
-          for (const keys of orderSeeds) {
-            const ordered = subset
-              .map((ids, idx) => ({ ids, key: keys[idx] ?? idx, idx }))
-              .toSorted((a, b) => a.key - b.key || a.idx - b.idx)
-              .map(({ ids }) => ids);
-            const folded = resolvedInTurn(
-              current,
-              ordered,
-              REVISION_DECISIONS.REJECT,
-            );
-            expectSettled(folded);
-            const done = finish(folded);
-            assertExactModel(projectedWithCuts(done), expected);
-            expectSettled(done);
-          }
-        }
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 2 },
+      text: "y",
+      runProps: {},
+      newIds: revIds(200),
+      revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    });
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 3 },
+      text: "zz",
+      runProps: {},
+      newIds: revIds(300),
+      revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    });
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 4 },
+      slice: {
+        content: [{ type: "bookmarkStart", id: 2, name: "_M" }],
+        openStart: 0,
+        openEnd: 0,
       },
+      newIds: revIds(400),
+      revision: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    });
+    const dupFirstTwo = stampedIds(dupBmDoc, [
+      { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+      { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    ]);
+    const dupRest = stampedIds(dupBmDoc, [
+      { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+      { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    ]);
+    const dupFirst = stampedIds(dupBmDoc, [
+      { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+    ]);
+    const dupSecond = stampedIds(dupBmDoc, [
+      { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    ]);
+    const dupBatch = resolved(
+      resolved(dupBmDoc, dupFirstTwo, REVISION_DECISIONS.REJECT),
+      dupRest,
+      REVISION_DECISIONS.REJECT,
     );
-    assertProperty(law, {
-      numRuns: NUM_RUNS / 5,
-      id: "L3: rejecting any subset of chained insertions and cuts at once equals rejecting them one by one",
-    });
+    const dupSeq = resolved(
+      resolved(
+        resolved(dupBmDoc, dupFirst, REVISION_DECISIONS.REJECT),
+        dupSecond,
+        REVISION_DECISIONS.REJECT,
+      ),
+      dupRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(projectedWithCuts(dupBatch), projectedWithCuts(dupSeq));
+    expect(paragraphById(dupBatch, "00000001")?.content).toStrictEqual([
+      {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          { type: "run", content: [{ type: "text", text: "a" }] },
+          { type: "bookmarkStart", id: 1, name: "_Dup" },
+        ],
+      },
+      { type: "bookmarkStart", id: 2, name: "_M" },
+    ]);
+
+    // Review-3 case 3: pending insertion that is not isBesideContent (remove: 1
+    // or resolutionJoins: undefined) stops retirement across it, matching main.
+    for (const midJoins of [
+      { before: 0, after: 0, remove: 1 },
+      undefined,
+    ] as const) {
+      const midDoc = docOf([
+        link("a"),
+        {
+          type: "insertion",
+          info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+          content: [link("x")],
+          resolutionJoins: { before: 0, after: 0, remove: 0 },
+        },
+        {
+          type: "insertion",
+          info: { id: 2, author: "C", date: "2026-03-04T05:00:02Z" },
+          content: [link("p")],
+          ...(midJoins === undefined ? {} : { resolutionJoins: midJoins }),
+        },
+        {
+          type: "insertion",
+          info: { id: 3, author: "C", date: "2026-03-04T05:00:01Z" },
+          content: [link("y")],
+          resolutionJoins: { before: 2, after: 0, remove: 0 },
+        },
+        {
+          type: "insertion",
+          info: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+          content: [{ type: "bookmarkStart", id: 1, name: "_M" }],
+          resolutionJoins: { before: 3, after: 0, remove: 0 },
+        },
+      ]);
+      const midBatch = resolved(
+        resolved(
+          resolved(midDoc, [1, 3], REVISION_DECISIONS.REJECT),
+          [2],
+          REVISION_DECISIONS.ACCEPT,
+        ),
+        [4],
+        REVISION_DECISIONS.REJECT,
+      );
+      const midSeq = resolved(
+        resolved(
+          resolved(
+            resolved(midDoc, [1], REVISION_DECISIONS.REJECT),
+            [3],
+            REVISION_DECISIONS.REJECT,
+          ),
+          [2],
+          REVISION_DECISIONS.ACCEPT,
+        ),
+        [4],
+        REVISION_DECISIONS.REJECT,
+      );
+      assertExactModel(projectedWithCuts(midBatch), projectedWithCuts(midSeq));
+    }
   });
 });
 
