@@ -27,7 +27,10 @@ import {
 
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import { resolveCanonicalReviewRange } from "@stll/folio-core/controller/canonicalReview";
-import { createControlledComments } from "@stll/folio-core/controller/controlledComments";
+import {
+  createControlledComments,
+  loadOf,
+} from "@stll/folio-core/controller/controlledComments";
 import {
   type FolioEditor,
   readInternalFolioEditor,
@@ -186,11 +189,14 @@ export function useCommentManagement(
   );
 
   const lastCanonicalComments = ref<string | null>(null);
-  let reportedComments: string | null = null;
-  // A load can be both a changed list and the list the host has yet to read.
+  let reported: { load: string | null; comments: string } | null = null;
+  // One load can be both a changed list and the list the host has yet to read.
+  // Another load reports its own list, also when it equals the one before.
   const reportComments = (next: Comment[], serialized: string) => {
-    if (reportedComments === serialized) return;
-    reportedComments = serialized;
+    const version = canonicalVersion.value;
+    const load = version === null ? null : loadOf(version);
+    if (reported?.load === load && reported.comments === serialized) return;
+    reported = { load, comments: serialized };
     options.onCommentsChange(next);
   };
   watch(
@@ -198,7 +204,7 @@ export function useCommentManagement(
     (next) => {
       if (next === null) {
         lastCanonicalComments.value = null;
-        reportedComments = null;
+        reported = null;
         return;
       }
       const serialized = JSON.stringify(next);

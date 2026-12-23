@@ -368,12 +368,19 @@ export type DocxEditorProps = {
    * The value held when a document loads is never written into it: the
    * document's own list is reported through `onCommentsChange`, and a value set
    * after that changes the comments.
+   * The host has to take that report over: a different list sent later, also
+   * one that never held the document's comments, replaces them.
    * In a canonical room the comments are operations of the room's journal:
    * the editor reports them through `onCommentsChange` and never reads this
    * prop back.
    */
   comments?: Comment[];
-  /** Fires whenever the comments array changes (controlled and uncontrolled). */
+  /**
+   * Fires whenever the comments array changes (controlled and uncontrolled),
+   * and with a loaded document's own list when `comments` holds another one.
+   * Build the next `comments` from the list reported last: the document's
+   * comments that are missing from it are removed.
+   */
   onCommentsChange?: (comments: Comment[]) => void;
   /** A local composer created a comment or reply. Does not fire for loaded,
    * synchronized or programmatically applied comments. Persistence is separate. */

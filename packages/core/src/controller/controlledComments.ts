@@ -31,7 +31,8 @@ export type ControlledComments = {
   reset: () => void;
 };
 
-const loadOf = (committedVersion: string): string =>
+/** Names the load a committed version belongs to; every load has another. */
+export const loadOf = (committedVersion: string): string =>
   committedVersion.slice(0, committedVersion.indexOf(":"));
 
 export const createControlledComments = (): ControlledComments => {
