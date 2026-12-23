@@ -205,7 +205,6 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
   test(
     "generated lifecycle orderings keep the mounted room text equal to peer and editable",
     async () => {
-      const config = propertyConfig({ numRuns: 20 });
       await fc.assert(
         fc.asyncProperty(
           fc.array(stepArb, { minLength: 2, maxLength: 10 }),
@@ -311,7 +310,7 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
             }
           },
         ),
-        config,
+        propertyConfig({ numRuns: 20 }),
       );
     },
     propertyTestTimeout(15_000),
