@@ -3826,6 +3826,17 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
   return null;
 };
 
+/** `nodeBeforeBoundaries`, past paragraphs that go whole once accepted. */
+const nodeBeforePendingDeletions = ($pos: ResolvedPos): PMNode | null => {
+  for (let index = $pos.index() - 1; index >= 0; index -= 1) {
+    const node = $pos.parent.child(index);
+    if (standsBesideBlocks(node)) continue;
+    if (node.type.name === "paragraph" && goesWholeOnAcceptance(node)) continue;
+    return node;
+  }
+  return null;
+};
+
 /** Whether every row of `table` is pending deletion. */
 const pendingDeletionWhole = (table: PMNode): boolean => {
   let rows = 0;
@@ -9497,29 +9508,11 @@ export class CanonicalPublicOperations {
       precedesRemovedTable &&
       paragraph.node.attrs["_sectionProperties"] != null &&
       operation.moveId === undefined;
-    // Past pending whole-paragraph deletions, find the block that will stand
-    // before this paragraph once accepted (matching `sectionEndDeletionAsItRuns`).
-    const standingBefore = (() => {
-      if (!tracked) return before;
-      let pos = paragraph.start - 1;
-      while (pos > 0) {
-        const candidate = nodeBeforeBoundaries(doc.resolve(pos));
-        if (
-          candidate !== null &&
-          candidate.type.name === "paragraph" &&
-          goesWholeOnAcceptance(candidate)
-        ) {
-          const id: unknown = candidate.attrs["paraId"];
-          const info =
-            typeof id === "string" ? projection.paragraph(id) : undefined;
-          if (info === undefined) break;
-          pos = info.start - 1;
-          continue;
-        }
-        return candidate;
-      }
-      return null;
-    })();
+    // Paragraphs already pending whole deletion are gone once this one is
+    // accepted too (`sectionEndDeletionAsItRuns`).
+    const standingBefore = tracked
+      ? nodeBeforePendingDeletions(doc.resolve(paragraph.start - 1))
+      : before;
     const previousStanding = followsInsertedTable
       ? undefined
       : neighbour(standingBefore);
