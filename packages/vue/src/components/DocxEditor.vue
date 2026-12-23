@@ -2000,13 +2000,13 @@ watch(isReady, (ready) => {
 });
 
 // Recompute the open outline when a document's state is prepared or its view
-// mounts (never on selection/caret changes, where editorState.doc is unchanged).
+// mounts. An edit in a mounted view reaches it through `docChange` instead.
 watch(
-  [editorView, () => editorState.value?.doc ?? null] as const,
-  ([nextView, nextDoc], [prevView, prevDoc]) => {
-    if (nextView === prevView && nextDoc === prevDoc) return;
-    outlineSidebar.recomputeHeadingsIfOpen();
-  },
+  [
+    editorView,
+    () => (editorView.value ? null : (editorState.value?.doc ?? null)),
+  ],
+  () => outlineSidebar.recomputeHeadingsIfOpen(),
 );
 
 // Seeding the comments and marking the document ready can settle in either

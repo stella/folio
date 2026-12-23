@@ -1,6 +1,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
+import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import type { Document } from "@stll/folio-core/types/document";
 
@@ -758,6 +759,24 @@ test("Vue: outline reads prepared state in the gap on initial load and document 
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(collectedTexts.length).toBe(countBeforeMoves);
+
+    // A burst of typing collects them once, with the change notice after it.
+    for (let typed = 0; typed < 3; typed += 1) {
+      view?.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertText",
+          data: "x",
+        }),
+      );
+      await nextTick();
+    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, DOCUMENT_CHANGE_NOTIFY_DELAY_MS + 100),
+    );
+    expect(collectedTexts.length).toBe(countBeforeMoves + 1);
+    expect(collectedTexts.at(-1)?.at(0)).toContain("xxx");
   } finally {
     collectSpy.mockRestore();
     holdAfterPaint.mockRestore();
