@@ -5,7 +5,7 @@ import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
 import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
-import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditorInternal";
+import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
 import {
   PAGE_RENDERER,
   type PageRendererName,
