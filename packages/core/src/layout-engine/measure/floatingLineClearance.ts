@@ -72,3 +72,63 @@ export function findClearLineY(
   }
   return y;
 }
+
+export type LineBreakClear = "none" | "left" | "right" | "all";
+
+function zoneMatchesClearSide(
+  zone: FloatingImageZone,
+  clear: Exclude<LineBreakClear, "none">,
+): boolean {
+  switch (clear) {
+    case "all":
+      return (
+        zone.leftMargin > 0 ||
+        zone.rightMargin > 0 ||
+        zone.fullWidthBlock === true
+      );
+    case "left":
+      return zone.leftMargin > 0 || zone.fullWidthBlock === true;
+    case "right":
+      return zone.rightMargin > 0 || zone.fullWidthBlock === true;
+    default: {
+      const exhaustive: never = clear;
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * Find the next vertical position at or below `startY` that clears all active
+ * floating objects (including floating tables) on the requested side(s) of a
+ * text-wrapping break (`w:br w:type="textWrapping" w:clear="left|right|all"`,
+ * ECMA-376 §17.3.3.1).
+ */
+export function findClearBreakY(
+  startY: number,
+  lineHeight: number,
+  zones: FloatingImageZone[] | undefined,
+  clear: LineBreakClear | undefined,
+): number {
+  if (!zones || zones.length === 0 || !clear || clear === "none") {
+    return startY;
+  }
+
+  let y = startY;
+  for (let i = 0; i < zones.length + 2; i += 1) {
+    const lineBottom = y + lineHeight;
+    let nextY = y;
+    for (const zone of zones) {
+      if (lineBottom <= zone.topY || y >= zone.bottomY) {
+        continue;
+      }
+      if (zoneMatchesClearSide(zone, clear) && zone.bottomY > nextY) {
+        nextY = zone.bottomY;
+      }
+    }
+    if (nextY <= y) {
+      return y;
+    }
+    y = nextY;
+  }
+  return y;
+}

@@ -28,7 +28,9 @@ import {
 import type { CrossRunPrefix } from "./crossRunWords";
 import { resolveEffectiveLineBreakPolicy } from "./effectiveLineBreakPolicy";
 import {
+  findClearBreakY,
   findClearLineY,
+  type LineBreakClear,
   MIN_WRAP_SEGMENT_WIDTH,
 } from "./floatingLineClearance";
 import {
@@ -883,7 +885,11 @@ function measureParagraphLines(
   /**
    * Start a new line after the current one
    */
-  const startNewLine = (runIndex: number, charIndex: number): void => {
+  const startNewLine = (
+    runIndex: number,
+    charIndex: number,
+    clear?: LineBreakClear,
+  ): void => {
     finalizeLine();
     const gap = lineGapBefore(lines.length);
     cumulativeHeight += gap;
@@ -893,6 +899,25 @@ function measureParagraphLines(
     // Estimate the new line's height for overlap calculation
     const estimatedLineHeight =
       ptToPx(DEFAULT_FONT_SIZE) * DEFAULT_LINE_HEIGHT_MULTIPLIER;
+    if (
+      clear &&
+      clear !== "none" &&
+      floatingZones &&
+      floatingZones.length > 0
+    ) {
+      const absoluteY = paragraphYOffset + cumulativeHeight;
+      const clearedY = findClearBreakY(
+        absoluteY,
+        estimatedLineHeight,
+        floatingZones,
+        clear,
+      );
+      const clearSkip = clearedY - absoluteY;
+      if (clearSkip > 0) {
+        cumulativeHeight += clearSkip;
+        pendingFloatSkip += clearSkip;
+      }
+    }
     skipObstructingFloats(estimatedLineHeight, bodyContentWidth);
     const floatingMargins = getFloatingMargins(
       cumulativeHeight,
@@ -1027,10 +1052,10 @@ function measureParagraphLines(
     }
 
     if (isLineBreakRun(run)) {
-      // Force line break
+      // Force line break, clearing floats on requested side(s) per w:br/@w:clear
       currentLine.toRun = runIndex;
       currentLine.toChar = 0;
-      startNewLine(runIndex + 1, 0);
+      startNewLine(runIndex + 1, 0, run.clear);
       continue;
     }
 
