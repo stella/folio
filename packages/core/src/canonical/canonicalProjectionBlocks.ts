@@ -80,7 +80,100 @@ export type StoryProjectionFacts = {
 export type ParagraphSlot = { block: number; paragraph: number };
 
 /** Index levels a lookup passes before the index is rebuilt flat. */
-const MAX_INDEX_DEPTH = 8;
+const MAX_INDEX_DEPTH = 16;
+const MAX_STARTS_DEPTH = 16;
+
+type StartsBase = {
+  readonly prev: BlockStarts;
+  readonly start: number;
+  readonly window: readonly number[];
+  readonly delta: number;
+  readonly shift: number;
+};
+
+/**
+ * Top-level ProseMirror node start positions. An edited projection keeps its
+ * predecessor as a base and shifts every position after the replaced window by
+ * a single `delta` instead of rewriting all starts on every step.
+ */
+export class BlockStarts {
+  readonly length: number;
+  private readonly flat: readonly number[] | undefined;
+  private readonly base: StartsBase | undefined;
+  private readonly depth: number;
+
+  private constructor(
+    length: number,
+    flat: readonly number[] | undefined,
+    base: StartsBase | undefined,
+    depth: number,
+  ) {
+    this.length = length;
+    this.flat = flat;
+    this.base = base;
+    this.depth = depth;
+  }
+
+  static of(doc: PMNode): BlockStarts {
+    const starts: number[] = [];
+    let position = 0;
+    for (let child = 0; child < doc.childCount; child += 1) {
+      starts.push(position);
+      position += doc.child(child).nodeSize;
+    }
+    return new BlockStarts(starts.length, starts, undefined, 0);
+  }
+
+  get(block: number): number | undefined {
+    if (block < 0 || block >= this.length) return undefined;
+    if (this.flat !== undefined) return this.flat[block];
+    const base = this.base;
+    if (base === undefined) return undefined;
+    if (block < base.start) return base.prev.get(block);
+    const local = block - base.start;
+    if (local < base.window.length) return base.window[local];
+    const prevPos = base.prev.get(block - base.shift);
+    return prevPos === undefined ? undefined : prevPos + base.delta;
+  }
+
+  replaced({
+    start,
+    end,
+    previousDoc,
+    doc,
+    window,
+  }: {
+    start: number;
+    end: number;
+    previousDoc: PMNode;
+    doc: PMNode;
+    window: readonly ProjectedBlock[];
+  }): BlockStarts {
+    if (this.depth + 1 >= MAX_STARTS_DEPTH) return BlockStarts.of(doc);
+    const basePos =
+      start === 0
+        ? 0
+        : (this.get(start - 1) ?? 0) + previousDoc.child(start - 1).nodeSize;
+    const oldEndPos =
+      end === previousDoc.childCount
+        ? previousDoc.content.size
+        : (this.get(end) ?? previousDoc.content.size);
+    const windowStarts: number[] = [];
+    let pos = basePos;
+    for (const block of window) {
+      windowStarts.push(pos);
+      pos += block.node.nodeSize;
+    }
+    const delta = pos - oldEndPos;
+    const shift = window.length - (end - start);
+    return new BlockStarts(
+      doc.childCount,
+      undefined,
+      { prev: this, start, window: windowStarts, delta, shift },
+      this.depth + 1,
+    );
+  }
+}
 
 /**
  * Paragraph ids by the block holding them. An index for the next projection

@@ -36,6 +36,10 @@ import {
   type CanonicalProjection,
   createCanonicalSession,
 } from "./canonicalSession";
+import {
+  preservePropertySources,
+  preservePropertySourcesWholeStories,
+} from "./propertySourcePreservation";
 
 const projectionSummary = (proj: CanonicalProjection, doc: Document) => {
   const blockIds = doc.package.document.content.flatMap((b) =>
@@ -918,5 +922,155 @@ describe("incremental projection oracle", () => {
       expect([...seen].sort()).toEqual([...expectedKinds].sort());
     },
     propertyTestTimeout(30_000),
+  );
+
+  test(
+    "step-by-step touched property source carry matches whole-document carry",
+    () => {
+      const seedDoc: Document = {
+        package: {
+          document: {
+            content: [
+              para("00000100", "Alpha clause text"),
+              para("00000101", "Bravo clause text"),
+              para("00000102", "Charlie clause text"),
+              para("00000103", "Delta clause text"),
+            ],
+          },
+        },
+      };
+      const stepArb = fc.oneof(
+        fc.record({
+          kind: fc.constant("insertText" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("insertAfter" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("deleteBlock" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+          tracked: fc.boolean(),
+        }),
+        fc.record({
+          kind: fc.constant("split" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+      );
+      fc.assert(
+        fc.property(
+          fc.array(stepArb, { minLength: 1, maxLength: 6 }),
+          (steps) => {
+            const session = createCanonicalSession(seedDoc).unwrap();
+            const initial = readModel(session.document);
+            let incremental = initial;
+            let raw = initial;
+            let nextParaNum = 0x3000;
+            let nextRev = 20;
+            const freshId = () =>
+              (nextParaNum++).toString(16).toUpperCase().padStart(8, "0");
+
+            for (const step of steps) {
+              const paras = incremental.package.document.content.flatMap((b) =>
+                b.type === "paragraph" && b.paraId !== undefined ? [b] : [],
+              );
+              if (paras.length === 0) break;
+              const target = paras[step.idx % paras.length];
+              if (target?.paraId === undefined) continue;
+              const len = paragraphLength(target);
+              let ops: readonly DocumentOp[] = [];
+              switch (step.kind) {
+                case "insertText":
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                      at: {
+                        story: OP_STORIES.MAIN,
+                        blockId: target.paraId,
+                        offset: Math.min(len, 2),
+                      },
+                      text: "XY",
+                    },
+                  ];
+                  break;
+                case "insertAfter":
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+                      story: OP_STORIES.MAIN,
+                      at: { type: "after", blockId: target.paraId },
+                      blocks: [para(freshId(), "Added")],
+                    },
+                  ];
+                  break;
+                case "deleteBlock":
+                  if (paras.length <= 1) continue;
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                      story: OP_STORIES.MAIN,
+                      blockIds: [target.paraId],
+                      ...(step.tracked
+                        ? {
+                            revision: {
+                              id: nextRev++,
+                              author: "R",
+                              date: "2026-12-23T00:00:00Z",
+                            },
+                          }
+                        : {}),
+                    },
+                  ];
+                  break;
+                case "split":
+                  if (len < 3) continue;
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+                      at: {
+                        story: OP_STORIES.MAIN,
+                        blockId: target.paraId,
+                        offset: 2,
+                      },
+                      newBlockId: freshId(),
+                      newHalf: SPLIT_HALVES.SECOND,
+                    },
+                  ];
+                  break;
+              }
+              const incApplied = applyDocumentOps(incremental, ops);
+              const rawApplied = applyDocumentOps(raw, ops);
+              if (incApplied.isErr() || rawApplied.isErr()) continue;
+              incremental =
+                incApplied.value.touched.modified.length === 0 &&
+                incApplied.value.touched.inserted.length === 0
+                  ? incApplied.value.document
+                  : preservePropertySources({
+                      target: incApplied.value.document,
+                      source: incremental,
+                      stories: [OP_STORIES.MAIN],
+                    });
+              raw = rawApplied.value.document;
+            }
+
+            const whole = preservePropertySourcesWholeStories({
+              target: raw,
+              source: initial,
+              stories: [OP_STORIES.MAIN],
+            });
+            expect(
+              toProseDoc(incremental, {
+                tableReviewGeometry: "physical",
+              }).toJSON(),
+            ).toEqual(
+              toProseDoc(whole, { tableReviewGeometry: "physical" }).toJSON(),
+            );
+          },
+        ),
+        propertyConfig({ numRuns: 40 }),
+      );
+    },
+    propertyTestTimeout(20_000),
   );
 });

@@ -3,11 +3,12 @@
  * when an earlier operation mutates a paragraph separated from a later
  * operation by a run of pending deletions or tables.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
+import * as pmValidation from "../prosemirror/validation";
 import type { Document, Paragraph, Table } from "../types/document";
 
 const para = (paraId: string, text: string): Paragraph => ({
@@ -149,5 +150,72 @@ describe("listed-order projection freshness across long pending-deletion runs", 
     const texts = reviewer.getContent().map((b) => b.text);
     // Alpha, original table ("Cell"), inserted table ("NewCell"), Charlie.
     expect(texts).toEqual(["Alpha", "Cell", "NewCell", "Charlie"]);
+  });
+
+  test("invalid final projection refuses the whole batch with nothing committed even when intermediate drafts skip validation", async () => {
+    const doc: Document = {
+      package: {
+        document: {
+          content: [
+            para("0000000A", "Alpha"),
+            para("0000000B", "Bravo"),
+            para("0000000C", "Charlie"),
+          ],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const beforeBlocks = reviewer.snapshot().blocks.map((b) => b.text);
+    let validationCalls = 0;
+    const validationSpy = spyOn(
+      pmValidation,
+      "assertValidProseMirrorDocumentKeeping",
+    ).mockImplementation(() => {
+      validationCalls += 1;
+      throw new Error("Simulated invalid final ProseMirror document");
+    });
+    try {
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "direct",
+          operations: [
+            {
+              id: "op1",
+              type: "replaceBlock",
+              blockId: "0000000A",
+              text: "A2",
+            },
+            {
+              id: "op2",
+              type: "replaceBlock",
+              blockId: "0000000B",
+              text: "B2",
+            },
+            {
+              id: "op3",
+              type: "replaceBlock",
+              blockId: "0000000C",
+              text: "C2",
+            },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      // Intermediate drafts did not call validation; only the final staging did.
+      expect(validationCalls).toBe(1);
+      expect(result.applied).toEqual([]);
+      expect(result.skipped).toHaveLength(3);
+      // Nothing was committed.
+      expect(reviewer.snapshot().blocks.map((b) => b.text)).toEqual(
+        beforeBlocks,
+      );
+    } finally {
+      validationSpy.mockRestore();
+    }
   });
 });

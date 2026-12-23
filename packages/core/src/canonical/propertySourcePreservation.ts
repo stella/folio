@@ -175,13 +175,16 @@ export const preservePropertySources = ({
     const placeMatched = collectParagraphs(removed).some(
       ({ paraId }) => paraId === undefined,
     );
-    document = withParagraphCopies({
-      document,
-      story,
-      copies: placeMatched
-        ? carriedCopies(originals, derived, indentation)
-        : carriedCopies(removed, added, indentation),
-    });
+    const copies = placeMatched
+      ? carriedCopies(originals, derived, indentation)
+      : carriedCopies(removed, added, indentation);
+    if (copies.size > 0) {
+      document = withParagraphCopies({
+        document,
+        story,
+        copies,
+      });
+    }
   }
   copyDocumentParagraphPropertySourceContract(document, source);
   return document;

@@ -294,6 +294,12 @@ export type ToProseDocOptions = {
    * cache's salt.
    */
   textBoxGroupSalt?: string;
+  /**
+   * Whether to validate the resulting ProseMirror document. Defaults to `true`.
+   * Intermediate unpublished drafts inside a batch pass `false`; the final
+   * committed projection always validates.
+   */
+  validate?: boolean;
 };
 
 /** Records that a page break is projected less than exactly. */
@@ -1460,15 +1466,17 @@ export function toProseDoc(
         : continueSourceCarrierIdentitiesKeeping(nodes, cache.carriers)),
     ]),
   );
-  const invalid =
-    "Document conversion produced an invalid ProseMirror document";
-  if (cache === undefined) assertValidProseMirrorDocument(pmDoc, invalid);
-  else
-    cache.validated = assertValidProseMirrorDocumentKeeping(
-      pmDoc,
-      invalid,
-      cache.validated,
-    );
+  if (options?.validate !== false) {
+    const invalid =
+      "Document conversion produced an invalid ProseMirror document";
+    if (cache === undefined) assertValidProseMirrorDocument(pmDoc, invalid);
+    else
+      cache.validated = assertValidProseMirrorDocumentKeeping(
+        pmDoc,
+        invalid,
+        cache.validated,
+      );
+  }
 
   let lastPlacedTextBoxIndex = -1;
   for (let i = blockOrdinals.length - 1; i >= 0; i -= 1) {
@@ -1651,13 +1659,15 @@ export function patchProseDocWindow({
     patchedChildren.push(previousDoc.child(i));
 
   const pmDoc = previousDoc.copy(Fragment.fromArray(patchedChildren));
-  const invalid =
-    "Document conversion produced an invalid ProseMirror document";
-  cache.validated = assertValidProseMirrorDocumentKeeping(
-    pmDoc,
-    invalid,
-    cache.validated,
-  );
+  if (options.validate !== false) {
+    const invalid =
+      "Document conversion produced an invalid ProseMirror document";
+    cache.validated = assertValidProseMirrorDocumentKeeping(
+      pmDoc,
+      invalid,
+      cache.validated,
+    );
+  }
   const nextBlockOrdinals: BlockOrdinalUsage[] = [
     ...prev.blockOrdinals.slice(0, start),
     ...windowOrdinals,
