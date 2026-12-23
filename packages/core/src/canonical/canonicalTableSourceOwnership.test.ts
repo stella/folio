@@ -225,10 +225,10 @@ for (const side of ["beforeTable", "afterTable"] as const)
       const version = session.version;
       const lease = session.idLease;
       const reserved = [...session.reservedBlockIds];
-      expect(session.beginSaveBaseline(version)).toBe(true);
       const savedBefore = await serializeCanonicalSave({
         snapshot: session.captureSaveSnapshot(),
       });
+      expect(session.beginSaveBaseline(version)).toBe(true);
       expect(
         session.completeSaveBaseline(
           version,

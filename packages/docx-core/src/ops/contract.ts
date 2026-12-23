@@ -1,11 +1,6 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import type {
-  BlockContent,
-  Document,
-  TableCell,
-  TableRow,
-} from "../model/document";
+import type { BlockContent, Document } from "../model/document";
 import {
   MAX_TABLE_GRID_COLUMNS,
   MAX_WIDE_TABLE_GRID_SLOTS,
@@ -43,7 +38,6 @@ const DocumentOpsContractErrorBase: TaggedErrorClass<"DocumentOpsContractError">
  */
 import { sectionsInStep, storyParagraphs, withBodyContent } from "./blocks";
 import { hasValidCopyOriginAncestorsInBlocks } from "./copyOriginAncestors";
-import { structurallyEqual } from "./equality";
 import { packageIdentityKeyIndex, packageParagraphIdIndex } from "./ids";
 import { hasValidKeptCutsInBlocks } from "./keptCut";
 import {
@@ -53,6 +47,7 @@ import {
   isEmptyRecord,
   rebuildNode,
 } from "./leaves";
+import { mapStoryParagraphs } from "./mapStoryParagraphs";
 import {
   customMarkNoteKeys,
   noteContentWithAutomaticMark,
@@ -297,53 +292,13 @@ const withoutEmpty = (nodes: readonly InlineNode[]): readonly InlineNode[] => {
   return changed ? out : nodes;
 };
 
-const normalizeBlocks = (blocks: readonly BlockContent[]): BlockContent[] => {
-  const out: BlockContent[] = [];
-  for (const block of blocks) {
-    switch (block.type) {
-      case "paragraph": {
-        const content = withoutEmpty(block.content);
-        out.push(
-          content === block.content
-            ? block
-            : { ...block, content: asParagraphContent(content) },
-        );
-        break;
-      }
-      case "table": {
-        const rows: TableRow[] = [];
-        for (const row of block.rows) {
-          const cells: TableCell[] = [];
-          for (const cell of row.cells)
-            cells.push({ ...cell, content: normalizeBlocks(cell.content) });
-          rows.push({ ...row, cells });
-        }
-        out.push({ ...block, rows });
-        break;
-      }
-      case "blockSdt":
-      case "blockCustomXml":
-        out.push({ ...block, content: normalizeBlocks(block.content) });
-        break;
-      case "preservedBlock":
-      case "bookmarkStart":
-      case "bookmarkEnd":
-      case "commentRangeStart":
-      case "commentRangeEnd":
-      case "moveFromRangeStart":
-      case "moveFromRangeEnd":
-      case "moveToRangeStart":
-      case "moveToRangeEnd":
-        out.push(block);
-        break;
-      default: {
-        const unreachable: never = block;
-        return unreachable;
-      }
-    }
-  }
-  return out;
-};
+const normalizeBlocks = (blocks: BlockContent[]) =>
+  mapStoryParagraphs(blocks, (block) => {
+    const content = withoutEmpty(block.content);
+    return content === block.content
+      ? block
+      : { ...block, content: asParagraphContent(content) };
+  });
 
 /**
  * The document with every empty run and empty text node of each editable story
@@ -388,7 +343,7 @@ export const normalizeForOps = (document: Document): Document => {
     for (const box of textBoxStoriesIn(current, story)) {
       const boxed = storyBody(current, box).content;
       const normalized = normalizeBlocks(boxed);
-      if (!structurallyEqual(normalized, boxed))
+      if (normalized !== boxed)
         current = replaceStoryBody({
           document: current,
           story: box,

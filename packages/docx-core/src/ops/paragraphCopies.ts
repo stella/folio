@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { BlockContent, Document, Paragraph } from "../model/document";
 import { withBodyContent } from "./blocks";
 import { knownToMeetContract, meetsContract } from "./contract";
+import { mapStoryParagraphs } from "./mapStoryParagraphs";
 import { replaceStoryBody, storyBody, textBoxStoriesIn } from "./stories";
 import type { OpStory } from "./types";
 
@@ -25,47 +26,13 @@ const withCopies = (
   placed: Set<Paragraph>,
   places: { count: number },
 ): BlockContent[] => {
-  let changed = false;
-  const next = blocks.map((block): BlockContent => {
-    switch (block.type) {
-      case "paragraph": {
-        const copy = copies.get(block);
-        if (copy === undefined) return block;
-        changed = true;
-        placed.add(block);
-        places.count += 1;
-        return copy;
-      }
-      case "table": {
-        let rowsChanged = false;
-        const rows = block.rows.map((row) => {
-          let cellsChanged = false;
-          const cells = row.cells.map((cell) => {
-            const content = withCopies(cell.content, copies, placed, places);
-            if (content === cell.content) return cell;
-            cellsChanged = true;
-            return { ...cell, content };
-          });
-          if (!cellsChanged) return row;
-          rowsChanged = true;
-          return { ...row, cells };
-        });
-        if (!rowsChanged) return block;
-        changed = true;
-        return { ...block, rows };
-      }
-      case "blockSdt":
-      case "blockCustomXml": {
-        const content = withCopies(block.content, copies, placed, places);
-        if (content === block.content) return block;
-        changed = true;
-        return { ...block, content };
-      }
-      default:
-        return block;
-    }
+  return mapStoryParagraphs(blocks, (paragraph) => {
+    const copy = copies.get(paragraph);
+    if (copy === undefined) return paragraph;
+    placed.add(paragraph);
+    places.count++;
+    return copy;
   });
-  return changed ? next : blocks;
 };
 
 /**

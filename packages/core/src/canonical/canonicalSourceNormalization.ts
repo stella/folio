@@ -15,12 +15,13 @@
  * Both are the session's model only. Each normalized story keeps the blocks it
  * was read with, and a save of that story while it still holds what the
  * session opened with writes those blocks, so the part keeps its source bytes.
- * A story the user edits saves as edited, in the session's spelling.
+ * In an edited main story, unchanged blocks can still recover their source spelling.
  */
 
 import { panic } from "better-result";
 
 import type { BlockContent, Document, Paragraph, Run } from "@stll/docx-core";
+import { foreignAttributesOf } from "@stll/docx-core/model";
 import {
   documentStories,
   findStoryBody,
@@ -32,6 +33,18 @@ import {
   withTextBoxesClosed,
 } from "@stll/docx-core/ops";
 
+import { keptMarkupIn, sameRelationship } from "../docx/copiedPackageParts";
+import { capturedDocumentXml } from "../docx/headerFooterVerbatim";
+import { visitDocumentStoryParagraphs } from "../docx/paragraphPropertySource";
+import {
+  readBodyNamespaceBindings,
+  readRootNamespaceBindings,
+  usedNamespacePrefixes,
+} from "../docx/serializer/partNamespaces";
+import { referencedNumIds } from "../docx/sessionListPruning";
+import { sameSourceBlock } from "../docx/sourceBlockMatching";
+import { referencedIds } from "../docx/storyRelationshipRehoming";
+import { noteKeysReferencedIn } from "../prosemirror/noteReferenceReview";
 import { canonicalJson } from "../utils/canonicalJson";
 
 /** A story the session reads in its own form, with the blocks it was read with. */
@@ -202,4 +215,144 @@ export const withUneditedSourceRestored = (
     });
   }
   return current;
+};
+
+type RestoredBlock = { source: BlockContent; opened: BlockContent };
+export type BlockRestores = ReadonlyMap<string, RestoredBlock>;
+const NO_RESTORES: BlockRestores = new Map();
+
+// Validation has already ruled out duplicate paragraph ids. Only source and
+// ops normalization change authored spelling. Compare edits to the final view.
+export const blockRestores = ({
+  read,
+  identified,
+  normalized,
+}: {
+  read: Document;
+  identified: Document;
+  normalized: Document;
+}): BlockRestores => {
+  const before = read.package.document.content;
+  const after = identified.package.document.content;
+  if (!read.originalBuffer || before === after) return NO_RESTORES;
+  let restores: Map<string, RestoredBlock> | undefined;
+  for (const [index, source] of before.entries()) {
+    if (source === after[index]) continue;
+    const opened = normalized.package.document.content[index];
+    if (!opened) continue;
+    let id: string | undefined;
+    visitDocumentStoryParagraphs([source], (p) => {
+      id ??= p.paraId;
+    });
+    if (id !== undefined && id !== "")
+      (restores ??= new Map()).set(id, { source, opened });
+  }
+  return restores ?? NO_RESTORES;
+};
+
+export const restoreSourceBlocks = ({
+  document,
+  restores,
+  sourceBlockOf,
+}: {
+  document: Document;
+  restores: BlockRestores;
+  sourceBlockOf: (id: string) => number | undefined;
+}) => {
+  if (!restores.size) return document;
+  const body = document.package.document;
+  let content: BlockContent[] | undefined;
+  for (const [id, { source, opened }] of restores) {
+    const sourceBlock = sourceBlockOf(id);
+    if (sourceBlock === undefined) continue;
+    const block = body.content[sourceBlock];
+    if (block && sameSourceBlock(block, opened))
+      (content ??= body.content.slice())[sourceBlock] = source;
+  }
+  if (!content) return document;
+  return {
+    ...document,
+    package: { ...document.package, document: withBodyContent(body, content) },
+  };
+};
+
+// A later save patches a different package. Keep the opening pairs available
+// for undo, but never borrow a binding from a package the block no longer targets.
+export const eligibleRestores = ({
+  restores,
+  opened,
+  saved,
+}: {
+  restores: BlockRestores;
+  opened: Document;
+  saved: Document;
+}): BlockRestores => {
+  if (!restores.size) return restores;
+  const bindings = (doc: Document) => {
+    const xml = capturedDocumentXml(doc) ?? "";
+    return new Map([
+      ...readRootNamespaceBindings(xml),
+      ...readBodyNamespaceBindings(xml),
+    ]);
+  };
+  const before = bindings(opened),
+    after = bindings(saved);
+  const target = (doc: Document, id: string) => ({
+    part: "word/document.xml",
+    relationship: doc.package.relationships?.get(id),
+  });
+  const numbering = (doc: Document) =>
+    new Map(doc.package.numbering?.nums.map((n) => [n.numId, n.abstractNumId]));
+  const originalNums = numbering(opened),
+    savedNums = numbering(saved);
+  const noteIds = (doc: Document) => [
+    ...(doc.package.footnotes ?? []).map((n) => "footnote:" + n.id),
+    ...(doc.package.endnotes ?? []).map((n) => "endnote:" + n.id),
+  ];
+  const notes = new Set(noteIds(saved));
+  const unchanged = () => {
+    for (const id of opened.package.relationships?.keys() ?? [])
+      if (!sameRelationship(target(opened, id), target(saved, id)))
+        return false;
+    for (const key of noteIds(opened)) if (!notes.has(key)) return false;
+    for (const [id, num] of originalNums)
+      if (savedNums.get(id) !== num) return false;
+    for (const [key, uri] of before) if (after.get(key) !== uri) return false;
+    for (const [key, binding] of opened.package.foreignNamespaces?.prefixes ??
+      []) {
+      const current = saved.package.foreignNamespaces?.prefixes.get(key);
+      if (
+        current?.uri !== binding.uri ||
+        current.compatibility !== binding.compatibility ||
+        (after.get(key) ?? current.uri) !== (before.get(key) ?? binding.uri)
+      )
+        return false;
+    }
+    return true;
+  };
+  if (unchanged()) return restores;
+  const eligible = (source: BlockContent) => {
+    for (const id of referencedIds(source))
+      if (!sameRelationship(target(opened, id), target(saved, id)))
+        return false;
+    for (const key of noteKeysReferencedIn(source))
+      if (!notes.has(key)) return false;
+    for (const id of referencedNumIds(source)) {
+      const num = savedNums.get(id);
+      if (num === undefined || num !== originalNums.get(id)) return false;
+    }
+    for (const { namespace, foreignNamespace } of foreignAttributesOf(source)) {
+      const key = foreignNamespace.preferredPrefix;
+      const assigned = saved.package.foreignNamespaces?.prefixes.get(key);
+      if ((after.get(key) ?? assigned?.uri) !== namespace) return false;
+    }
+    for (const xml of keptMarkupIn(source))
+      for (const prefix of usedNamespacePrefixes(xml))
+        if (before.get(prefix) !== after.get(prefix)) return false;
+    return true;
+  };
+  const kept = new Map<string, RestoredBlock>();
+  for (const [id, pair] of restores)
+    if (eligible(pair.source)) kept.set(id, pair);
+  return kept;
 };

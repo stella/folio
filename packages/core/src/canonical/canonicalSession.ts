@@ -195,9 +195,13 @@ import {
 } from "./canonicalSeedContent";
 import { restoreCanonicalSelection } from "./canonicalSelection";
 import {
+  type BlockRestores,
+  blockRestores,
   type CanonicalSourceRestore,
   canonicalSourceRestores,
+  eligibleRestores,
   normalizeCanonicalSource,
+  restoreSourceBlocks,
   withUneditedSourceRestored,
 } from "./canonicalSourceNormalization";
 import { mapTocSelection } from "./canonicalTocSelection";
@@ -961,6 +965,15 @@ class CanonicalProjection {
     return block < 0 ? undefined : this.alignedAddressOf(block, 0);
   }
 
+  sourceBlockOf(id: string): number | undefined {
+    const slot = this.index.get(id);
+    if (!slot) return undefined;
+    const { block: displayBlock, paragraph } = slot;
+    // Reused blocks can shift, but their display and source ordinals always agree.
+    if (this.reusable || paragraph < 0) return displayBlock;
+    return this.blocks[displayBlock]?.paragraphs[paragraph]?.sourceBlock;
+  }
+
   /** A paragraph's address; none for one the projection cannot align. */
   paragraph(blockId: string): ParagraphAddress | undefined {
     const slot = this.index.get(blockId);
@@ -1502,6 +1515,7 @@ const projectTextBoxParagraphs = ({
     if (inline.isOk())
       paragraphs.push({
         blockId: paraId,
+        sourceBlock: located.top,
         container: located.container,
         offset: offset + 1 + childOffset + 1,
         inline: inline.value,
@@ -1514,12 +1528,12 @@ const projectTextBoxParagraphs = ({
 };
 
 /**
- * The paragraphs of the top-level node at `index`, each start from the
+ * The paragraphs of the top-level node at `displayBlock`, each start from the
  * node's own, and whether each came from the story block at that index.
  */
 const projectBlock = (
   top: PMNode,
-  index: number,
+  displayBlock: number,
   walk: BlockWalk,
 ): Result<
   { paragraphs: BlockParagraph[]; local: boolean },
@@ -1584,7 +1598,7 @@ const projectBlock = (
       failure = structureRefusal();
       return false;
     }
-    if (located.top !== index) local = false;
+    if (located.top !== displayBlock) local = false;
     passCommentMarkers(walk.positionedComments.before.get(source), walk.open);
     const inline = walkInline(
       {
@@ -1601,6 +1615,7 @@ const projectBlock = (
     }
     paragraphs.push({
       blockId: paraId,
+      sourceBlock: located.top,
       container: container === walk.content ? undefined : container,
       offset: offset + 1,
       inline: inline.value,
@@ -2330,6 +2345,7 @@ type CanonicalSessionSeedOptions = {
   document: Document;
   projection: CanonicalProjection;
   styles: DeepReadonly<StyleDefinitions> | null | undefined;
+  sourceBlocks: BlockRestores;
   /** Stories the session reads in its own spelling, given back as read while unedited. */
   sourceRestores?: readonly CanonicalSourceRestore[];
   /** A fork patches the same package and starts with the source's unsaved edits. */
@@ -2404,6 +2420,7 @@ const storyProjectionKey = (story: CanonicalSecondaryStory): string => {
 };
 
 type CanonicalSaveBaseline = {
+  sourceBlocks: BlockRestores;
   version: number;
   blockIds: readonly string[];
   buffer: ArrayBuffer;
@@ -2414,7 +2431,7 @@ type CanonicalSaveBaseline = {
 };
 type PendingSaveBaseline = {
   version: number;
-  blockIds: readonly string[];
+  blockIds: readonly string[] | undefined;
   headerFooters: CanonicalSaveHeaderFooters;
   touched: Set<string>;
   structure: CanonicalSaveSnapshot["structure"];
@@ -2511,6 +2528,9 @@ class CanonicalSession {
    * version. Holding only the latest releases every earlier one.
    */
   private saveBaseline: CanonicalSaveBaseline | null;
+  /** Only a snapshot knows which editor-only closing paragraphs reached the package. */
+  private capturedIds:
+    Pick<CanonicalSaveBaseline, "version" | "blockIds"> | undefined;
   /** A save whose package is being read to become the baseline. */
   private pendingSaveBaseline: PendingSaveBaseline | null = null;
   private mutationOps: CanonicalMutationOps | null;
@@ -2574,6 +2594,7 @@ class CanonicalSession {
   >();
   private readonly newOpId: () => string;
   private readonly styles: DeepReadonly<StyleDefinitions> | null | undefined;
+  private readonly sourceBlocks: BlockRestores;
   private readonly sourceRestores: readonly CanonicalSourceRestore[];
   /**
    * The ids of the paragraphs the session added to the stories it read in its
@@ -2599,6 +2620,7 @@ class CanonicalSession {
     document,
     projection,
     styles,
+    sourceBlocks,
     sourceRestores = [],
     saveSource,
     caches,
@@ -2614,6 +2636,7 @@ class CanonicalSession {
       idLease === undefined
         ? undefined
         : new CanonicalIdLease(idLease, document);
+    this.sourceBlocks = saveSource?.sourceBlocks ?? sourceBlocks;
     this.sourceRestores = saveSource?.sourceRestores ?? sourceRestores;
     this.caches = caches;
     this.heldUnreferencedNotes =
@@ -2895,18 +2918,41 @@ class CanonicalSession {
         message:
           "Composition must finish before saving the canonical document.",
       });
+    const blocks = this.saveBaseline?.sourceBlocks ?? this.sourceBlocks;
+    // Compare the story before restoring any individual block changes its spelling.
+    const stories = withUneditedSourceRestored(
+      this.currentDocument,
+      blocks.size === this.sourceBlocks.size
+        ? this.sourceRestores
+        : this.sourceRestores.filter(({ story }) => story !== OP_STORIES.MAIN),
+    );
+    const restored =
+      stories.package.document.content ===
+      this.currentDocument.package.document.content
+        ? restoreSourceBlocks({
+            document: stories,
+            restores: blocks,
+            sourceBlockOf: (id) => this.currentProjection.sourceBlockOf(id),
+          })
+        : stories;
+    if (restored !== this.currentDocument) {
+      copyDocumentParagraphPropertySourceContract(
+        restored,
+        this.currentDocument,
+      );
+      copyNormalizedSourceParts(restored, this.currentDocument);
+    }
+    const blockIds = packageParagraphIds(restored.package);
     const retainedBlockIdKeys = new Set(
       [
         ...this.sourceBlockIds,
         ...(this.saveBaseline?.blockIds ?? []),
-        ...packageParagraphIds(this.currentDocument.package),
+        ...blockIds,
       ].map((blockId) => blockId.toUpperCase()),
     );
-    const document = withUneditedSourceRestored(
-      cloneDocumentWithParagraphPropertySources(this.currentDocument),
-      this.sourceRestores,
-    );
+    const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
+    this.capturedIds = { version: this.currentVersion, blockIds };
     return {
       document,
       ...(this.saveBaseline === null
@@ -3023,7 +3069,10 @@ class CanonicalSession {
     if (this.isComposing || version !== this.currentVersion) return false;
     this.pendingSaveBaseline = {
       version,
-      blockIds: packageParagraphIds(this.currentDocument.package),
+      blockIds:
+        this.capturedIds?.version === version
+          ? this.capturedIds.blockIds
+          : undefined,
       headerFooters: headerFootersOf(this.currentDocument),
       touched: new Set(),
       structure: "stable",
@@ -3036,27 +3085,34 @@ class CanonicalSession {
    * later saves patch it and count changes from that version, and an undo
    * past it counts as a change like any other edit. Declined, keeping the
    * previous baseline and its counts, when a later save started, or when
-   * `saved` does not hold the body paragraphs the session held at `version`
-   * in the same order, or the same headers and footers.
+   * no snapshot was captured for that version, or when `saved` does not hold
+   * the snapshot's paragraphs in the same order or the same headers and footers.
    */
   completeSaveBaseline(version: number, saved: Document): boolean {
     const pending = this.pendingSaveBaseline;
     if (pending?.version !== version) return false;
     this.pendingSaveBaseline = null;
+    const expected = pending.blockIds;
+    if (expected === undefined) return false;
     const blockIds = packageParagraphIds(saved.package);
     const buffer = saved.originalBuffer;
     if (
       buffer === undefined ||
       getDocumentSourceBaseline(saved).type !== "captured" ||
-      blockIds.length !== pending.blockIds.length ||
+      blockIds.length !== expected.length ||
       blockIds.some(
         (blockId, index) =>
-          blockId.toUpperCase() !== pending.blockIds[index]?.toUpperCase(),
+          blockId.toUpperCase() !== expected[index]?.toUpperCase(),
       ) ||
       !sameStoryParts(saved, this.currentDocument)
     )
       return false;
     this.saveBaseline = {
+      sourceBlocks: eligibleRestores({
+        restores: this.sourceBlocks,
+        opened: this.openedDocument,
+        saved,
+      }),
       version,
       blockIds,
       buffer,
@@ -5096,6 +5152,7 @@ const seedCanonicalSession = (
       document: normalized,
       projection: projected.value,
       styles,
+      sourceBlocks: blockRestores({ read: owned, identified, normalized }),
       sourceRestores: canonicalSourceRestores(normalized, source.normalized),
       saveSource,
       caches,

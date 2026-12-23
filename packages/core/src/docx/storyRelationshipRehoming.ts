@@ -79,12 +79,15 @@ const RELATIONSHIP_RECORDS: ReadonlySet<unknown> = new Set([
   "image",
 ]);
 
-type Renaming = {
-  /** The id a modelled reference takes; undefined keeps it. */
-  id: (id: string) => string | undefined;
-  /** Kept markup with the ids it names taken. */
-  markup: (xml: string) => string;
-};
+type Renaming =
+  | { type: "collect"; ids: Set<string> }
+  | {
+      type: "rename";
+      /** The id a modelled reference takes; undefined keeps it. */
+      id: (id: string) => string | undefined;
+      /** Kept markup with the ids it names taken. */
+      markup: (xml: string) => string;
+    };
 
 /** The picture of a drawing whose captured markup carries a fingerprint of it. */
 const fingerprintedPicture = (value: object): Image | undefined => {
@@ -119,7 +122,8 @@ const renameReferences = (
   }
   // A drawing whose captured markup still agrees with its picture keeps
   // agreeing once both take the same ids.
-  const picture = fingerprintedPicture(value);
+  const picture =
+    renaming.type === "rename" ? fingerprintedPicture(value) : undefined;
   const current =
     picture !== undefined &&
     Reflect.get(value, "rawImageFingerprint") ===
@@ -129,9 +133,16 @@ const renameReferences = (
   for (const [key, item] of Object.entries(value)) {
     if (key === "sectionProperties") continue;
     if (typeof item === "string") {
-      if (KEPT_MARKUP_KEYS.has(key) && item.startsWith("<"))
-        Reflect.set(value, key, renaming.markup(item));
-      else if (named && (key === "rId" || key === "hlinkRId")) {
+      if (KEPT_MARKUP_KEYS.has(key) && item.startsWith("<")) {
+        if (renaming.type === "collect") {
+          for (const id of relationshipIdsInMarkup(item) ?? [])
+            renaming.ids.add(id);
+        } else Reflect.set(value, key, renaming.markup(item));
+      } else if (named && (key === "rId" || key === "hlinkRId")) {
+        if (renaming.type === "collect") {
+          renaming.ids.add(item);
+          continue;
+        }
         const next = renaming.id(item);
         if (next !== undefined) Reflect.set(value, key, next);
       }
@@ -144,18 +155,9 @@ const renameReferences = (
 };
 
 /** Every relationship id `value` names, modelled or in its kept markup. */
-const referencedIds = (value: unknown): Set<string> => {
+export const referencedIds = (value: unknown): Set<string> => {
   const ids = new Set<string>();
-  renameReferences(structuredClone(value), {
-    id: (id) => {
-      ids.add(id);
-      return undefined;
-    },
-    markup: (xml) => {
-      for (const id of relationshipIdsInMarkup(xml) ?? []) ids.add(id);
-      return xml;
-    },
-  });
+  renameReferences(value, { type: "collect", ids });
   return ids;
 };
 
@@ -277,6 +279,7 @@ export const createRelationshipRehomer = (
       if (renamed.size === 0) return content;
       const placed = structuredClone(content);
       renameReferences(placed, {
+        type: "rename",
         id: (id) => {
           const next = renamed.get(id);
           return next === undefined ? undefined : relationshipIdOf(next);

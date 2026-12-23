@@ -10,13 +10,19 @@
  * had is kept as it was, used or not.
  */
 
-import type { Document, NumberingDefinitions } from "../types/document";
+import type {
+  BlockContent,
+  Document,
+  NumberingDefinitions,
+} from "../types/document";
 import { getDocumentSourceNumberingIds } from "./headerFooterVerbatim";
 
 const SKIPPED_PACKAGE_KEYS = new Set(["numbering", "media", "fonts"]);
 
 /** Every `numId` a numbering reference outside the numbering part names. */
-const referencedNumIds = (document: Document): Set<number> => {
+export const referencedNumIds = (
+  content: Document["package"] | BlockContent,
+): Set<number> => {
   const referenced = new Set<number>();
   const visited = new WeakSet<object>();
   const visit = (value: unknown): void => {
@@ -33,7 +39,7 @@ const referencedNumIds = (document: Document): Set<number> => {
       referenced.add(numId);
     for (const child of Object.values(value)) visit(child);
   };
-  for (const [key, value] of Object.entries(document.package))
+  for (const [key, value] of Object.entries(content))
     if (!SKIPPED_PACKAGE_KEYS.has(key)) visit(value);
   return referenced;
 };
@@ -42,7 +48,7 @@ export const withoutUnusedSessionLists = (document: Document): Document => {
   const numbering = document.package.numbering;
   const source = getDocumentSourceNumberingIds(document);
   if (numbering === undefined || source === undefined) return document;
-  const referenced = referencedNumIds(document);
+  const referenced = referencedNumIds(document.package);
   const nums = numbering.nums.filter(
     ({ numId }) => source.nums.has(numId) || referenced.has(numId),
   );
