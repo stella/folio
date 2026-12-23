@@ -33,6 +33,7 @@ import {
 } from "../types/canonicalCapabilities";
 import type { Comment } from "../types/content";
 import type { Document } from "../types/document";
+import { readModel, type ReadonlyDocument } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 
@@ -72,24 +73,39 @@ export type CanonicalCommentCommand =
   | { type: "delete"; id: number }
   | { type: "replace"; comments: readonly Comment[] };
 
-type CompileCanonicalCommentsOptions = {
+type VerifiedCommentBatch = {
+  readonly document: ReadonlyDocument;
+};
+
+type CompileCanonicalCommentsOptions<
+  TVerified extends VerifiedCommentBatch = VerifiedCommentBatch,
+> = {
   document: Document;
   command: CanonicalCommentCommand;
   /** The ids the author may mint, when it holds a lease. */
   idLease?: IdLease | undefined;
+  /** Optional staged batch verifier; when provided, every op is verified once through it. */
+  verifyBatch?: (
+    before: Document,
+    ops: readonly DocumentOp[],
+  ) => Result<TVerified, DocumentOpRefusal>;
 };
 
-export const compileCanonicalComments = ({
+export const compileCanonicalComments = <
+  TVerified extends VerifiedCommentBatch = VerifiedCommentBatch,
+>({
   document,
   command,
   idLease,
-}: CompileCanonicalCommentsOptions):
+  verifyBatch,
+}: CompileCanonicalCommentsOptions<TVerified>):
   | Err<never, CanonicalCommentError>
   | Ok<
       {
         ops: DocumentOp[];
         document: Document;
         commentId: number | undefined;
+        verifiedBatches: TVerified[];
       },
       never
     > => {
@@ -266,6 +282,7 @@ export const compileCanonicalComments = ({
     }
   }
   const compiled: DocumentOp[] = [];
+  const verifiedBatches: TVerified[] = [];
   let draft = document;
   for (const op of ops) {
     const materialized = (() => {
@@ -275,10 +292,18 @@ export const compileCanonicalComments = ({
       return Result.ok({ ...op, newIds: allocation.value });
     })();
     if (materialized.isErr()) return refuseOp(materialized.error);
-    const applied = applyDocumentOps(draft, [materialized.value]);
-    if (applied.isErr()) return refuseOp(applied.error);
-    compiled.push(materialized.value);
-    draft = applied.value.document;
+    if (verifyBatch !== undefined) {
+      const applied = verifyBatch(draft, [materialized.value]);
+      if (applied.isErr()) return refuseOp(applied.error);
+      verifiedBatches.push(applied.value);
+      compiled.push(materialized.value);
+      draft = readModel(applied.value.document);
+    } else {
+      const applied = applyDocumentOps(draft, [materialized.value]);
+      if (applied.isErr()) return refuseOp(applied.error);
+      compiled.push(materialized.value);
+      draft = applied.value.document;
+    }
   }
   // A reply, its thread root and a resolved comment are linked through the
   // paragraph id of their last paragraph; the save mints one where the model
@@ -301,12 +326,25 @@ export const compileCanonicalComments = ({
       id: comment.id,
       content: withThreadParaId(content, paraId),
     };
-    const applied = applyDocumentOps(draft, [op]);
-    if (applied.isErr()) return refuse(applied.error.message);
-    compiled.push(op);
-    draft = applied.value.document;
+    if (verifyBatch !== undefined) {
+      const applied = verifyBatch(draft, [op]);
+      if (applied.isErr()) return refuse(applied.error.message);
+      verifiedBatches.push(applied.value);
+      compiled.push(op);
+      draft = readModel(applied.value.document);
+    } else {
+      const applied = applyDocumentOps(draft, [op]);
+      if (applied.isErr()) return refuse(applied.error.message);
+      compiled.push(op);
+      draft = applied.value.document;
+    }
   }
-  return Result.ok({ ops: compiled, document: draft, commentId });
+  return Result.ok({
+    ops: compiled,
+    document: draft,
+    commentId,
+    verifiedBatches,
+  });
 };
 
 export const canonicalCommentBody = (

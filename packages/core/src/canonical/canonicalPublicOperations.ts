@@ -7548,9 +7548,7 @@ export class CanonicalPublicOperations {
             suggestionId,
             author,
             date,
-            ...(withHeadings === document &&
-            resolvedOp.type === "plain" &&
-            stepReuseStaging
+            ...(withHeadings === document && stepReuseStaging
               ? { verifyBatch: operationStaging.applyBatch }
               : {}),
           });
@@ -7574,6 +7572,9 @@ export class CanonicalPublicOperations {
           let nextDocument = compiledIntents.value.document;
           const operationBatches: (readonly DocumentOp[])[] = [
             ...compiledIntents.value.batches,
+          ];
+          const stepVerifiedBatches: VerifiedOperation[] = [
+            ...compiledIntents.value.verifiedBatches,
           ];
           let commentId: number | undefined;
           if (resolvedOp.type === "commented") {
@@ -7680,6 +7681,9 @@ export class CanonicalPublicOperations {
             const commented = compileCanonicalComments({
               document: nextDocument,
               idLease: batchLease,
+              ...(withHeadings === document && stepReuseStaging
+                ? { verifyBatch: operationStaging.applyBatch }
+                : {}),
               command: {
                 type: "create",
                 comment: {
@@ -7706,6 +7710,7 @@ export class CanonicalPublicOperations {
             }
             nextDocument = commented.value.document;
             operationBatches.push(commented.value.ops);
+            stepVerifiedBatches.push(...commented.value.verifiedBatches);
             commentId = id.value;
           }
 
@@ -7797,12 +7802,8 @@ export class CanonicalPublicOperations {
           const stagedVerified =
             stepReuseStaging &&
             withHeadings === document &&
-            resolvedOp.type === "plain" &&
-            compiledIntents.value.verifiedBatches.length ===
-              stepBatches.length &&
-            compiledIntents.value.verifiedBatches.every((step) =>
-              operationStaging.append(step),
-            );
+            stepVerifiedBatches.length === stepBatches.length &&
+            stepVerifiedBatches.every((step) => operationStaging.append(step));
 
           return {
             status: "applied",
