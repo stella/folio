@@ -1161,9 +1161,6 @@ const showLoadingIndicator = computed(
 // them. The lifecycle also unregisters faces when their document/prop source
 // changes, preventing one editor load from leaking into the next.
 function remeasureForFontChange(): void {
-  if (!internalEditor.readCurrentState()) {
-    return;
-  }
   resetCanvasContext();
   clearAllCaches();
   reLayout();

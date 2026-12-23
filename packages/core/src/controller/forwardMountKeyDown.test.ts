@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { EditorView } from "prosemirror-view";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
-import { forwardMountKeyDown } from "./forwardMountKeyDown";
+import { forwardMountKeyDown, forwardMountPaste } from "./forwardMountKeyDown";
 
 describe("forwardMountKeyDown", () => {
   let releaseDom: (() => void) | undefined;
@@ -119,5 +119,68 @@ describe("forwardMountKeyDown", () => {
       dom.remove();
       outer.remove();
     }
+  });
+});
+
+describe("forwardMountPaste", () => {
+  let releaseDom: (() => void) | undefined;
+
+  beforeAll(() => {
+    releaseDom = acquireHarnessDom();
+  });
+
+  afterAll(() => {
+    releaseDom?.();
+  });
+
+  const pasteInto = (html: string) => {
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    document.body.append(root);
+    const dom = root.querySelector("[data-view]");
+    const target = root.querySelector("[data-target]");
+    let received = 0;
+    dom?.addEventListener("paste", () => {
+      received += 1;
+    });
+    const view = { dom, focus: () => {} };
+    const event = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, "target", { value: target });
+    // SAFETY: the function reads only dom and focus.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- unit stub for EditorView
+    forwardMountPaste(view as unknown as EditorView, event);
+    root.remove();
+    return { received, stopped: event.defaultPrevented };
+  };
+
+  test.each([
+    ["the pages", "<div data-target></div><div data-view></div>"],
+    [
+      "the pages of an editor shown in a dialog",
+      "<div role='dialog'><div data-target></div><div data-view></div></div>",
+    ],
+  ])("a paste into %s reaches the view once", (_name, html) => {
+    expect(pasteInto(html)).toEqual({ received: 1, stopped: true });
+  });
+
+  test.each([
+    [
+      "a dialog",
+      "<div role='dialog'><p data-target></p></div><div data-view></div>",
+    ],
+    [
+      "another editable element",
+      "<div contenteditable=''><p data-target></p></div><div data-view></div>",
+    ],
+    [
+      "a header",
+      "<div data-hf-r-id='rId1'><p data-target></p></div><div data-view></div>",
+    ],
+    ["the view itself", "<div data-view><p data-target></p></div>"],
+  ])("a paste into %s is left alone", (_name, html) => {
+    expect(pasteInto(html)).toEqual({ received: 0, stopped: false });
   });
 });

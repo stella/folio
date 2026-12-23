@@ -6,6 +6,7 @@ import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInput
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
+import * as layoutPipelineExecution from "@stll/folio-core/controller/layoutPipelineExecution";
 import {
   PAGE_RENDERER,
   type PageRendererName,
@@ -1168,7 +1169,7 @@ test("Vue: a preview that throws reports nothing, and a throwing onError does no
   }
 });
 
-test("Vue: reLayout after a document swap with no prepared state never lays out the previous document", async () => {
+test("Vue: after a swap to a refused document reLayout lays out that document, never the previous one", async () => {
   const { Result } = await import("better-result");
   const canonicalSessionMod =
     await import("@stll/folio-core/canonical/canonicalSession");
@@ -1222,24 +1223,27 @@ test("Vue: reLayout after a document swap with no prepared state never lays out 
     await waitFor(() => composable.editorView.value !== null, 2000);
     expect(composable.editorState.value?.doc.textContent).toContain("Alpha");
 
-    // Swap to a refused Document B: destroyView() clears pendingInitialState
-    // while editorState still holds Document A. reLayout() must NOT lay out A.
-    let layoutEvents = 0;
-    const off = composable.editor.on("layoutComplete", () => {
-      layoutEvents += 1;
-    });
+    // Swap to a refused Document B, which never gets a prepared state.
+    const layouts = spyOn(
+      layoutPipelineExecution,
+      "runLayoutPipelineWithPainter",
+    );
+    const laidOut = () =>
+      layouts.mock.calls.map(([, state]) => state.doc.textContent);
     try {
       composable.loadDocument(refusedDoc);
-      await nextTick();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      composable.reLayout();
+      expect(laidOut()).toEqual([]);
+      await waitFor(() => laidOut().length > 0, 2000);
       expect(composable.editorView.value).toBeNull();
 
-      const beforeRelayout = layoutEvents;
+      const before = laidOut().length;
       composable.reLayout();
-      await nextTick();
-      expect(layoutEvents).toBe(beforeRelayout);
+      expect(laidOut()).toEqual(
+        Array.from({ length: before + 1 }, () => "Beta refused"),
+      );
     } finally {
-      off();
+      layouts.mockRestore();
     }
   } finally {
     sessionSpy.mockRestore();

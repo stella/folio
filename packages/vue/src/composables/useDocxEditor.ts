@@ -714,9 +714,11 @@ export function useDocxEditor(
     ];
   }
 
-  // Never the last state laid out: after a swap that is another document's.
+  // A refused document has only the state it was last laid out from.
   const readLayoutState = (): EditorState | null =>
-    editorView.value?.state ?? manager.readCurrentState();
+    editorView.value?.state ??
+    manager.readCurrentState() ??
+    session.lastEditorState;
 
   const emitter = createFolioEditorEmitter();
   const syncCoordinator = new LayoutSelectionGate();
@@ -1325,6 +1327,7 @@ export function useDocxEditor(
     // Keep the previous layout during parsing. Once a replacement commits,
     // the old pages no longer describe the document waiting for fonts.
     layout.value = null;
+    session.lastEditorState = null;
     isReady.value = false;
     sourceBuffer.value = docModel.value?.originalBuffer ?? null;
     isDirty.value = false;

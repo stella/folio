@@ -1,7 +1,7 @@
 import type { EditorView } from "prosemirror-view";
 
 const INTERACTIVE_TARGET_SELECTOR =
-  "input, textarea, select, button, a, [role='button'], [contenteditable='true'], [data-hf-r-id], [data-note-kind][data-note-id]";
+  "input, textarea, select, button, a, [role='button'], [contenteditable]:not([contenteditable='false']), [role='dialog'], [data-hf-r-id], [data-note-kind][data-note-id]";
 
 export type ForwardMountKeyDownOptions = {
   view: EditorView;
@@ -12,61 +12,37 @@ export type ForwardMountKeyDownOptions = {
 const isInteractiveMountTarget = (
   view: EditorView,
   target: EventTarget | null,
-): boolean =>
-  (target instanceof Node && view.dom.contains(target)) ||
-  (target instanceof HTMLElement &&
-    target.closest(INTERACTIVE_TARGET_SELECTOR) !== null);
+): boolean => {
+  if (!(target instanceof Element)) return false;
+  if (view.dom.contains(target)) return true;
+  // One around the whole editor, such as a dialog that shows it, does not count.
+  const owner = target.closest(INTERACTIVE_TARGET_SELECTOR);
+  return owner !== null && !owner.contains(view.dom);
+};
 
 /**
- * Forward a mount-triggering `paste` or text `beforeinput` event that fired on
- * the outer container (before `view.dom` existed) to the freshly mounted view,
- * unless it targeted an interactive control or secondary story host.
+ * Forward the `paste` that mounted the view: it went to the container, before
+ * `view.dom` existed. Text input and compositions need no forwarding: browsers
+ * send them to editable elements only, after a `keydown` that mounts the view.
  */
-export const forwardMountContainerEvent = (
-  view: EditorView,
-  event: Event,
-): void => {
-  if (isInteractiveMountTarget(view, event.target)) {
-    return;
-  }
-  if (event.type === "paste") {
-    view.focus();
-    event.preventDefault();
-    event.stopPropagation();
-    const forwarded =
-      typeof ClipboardEvent === "function" && event instanceof ClipboardEvent
-        ? new ClipboardEvent("paste", {
-            clipboardData: event.clipboardData,
-            bubbles: true,
-            cancelable: true,
-          })
-        : new Event("paste", { bubbles: true, cancelable: true });
-    view.dom.dispatchEvent(forwarded);
-    return;
-  }
+export const forwardMountPaste = (view: EditorView, event: Event): void => {
   if (
-    event.type === "beforeinput" &&
-    typeof InputEvent === "function" &&
-    event instanceof InputEvent &&
-    event.inputType === "insertText" &&
-    event.data !== null
+    !(event instanceof ClipboardEvent) ||
+    event.type !== "paste" ||
+    isInteractiveMountTarget(view, event.target)
   ) {
-    view.focus();
-    event.preventDefault();
-    event.stopPropagation();
-    view.dom.dispatchEvent(
-      new InputEvent("beforeinput", {
-        inputType: event.inputType,
-        data: event.data,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
     return;
   }
-  if (event.type === "compositionstart") {
-    view.focus();
-  }
+  view.focus();
+  event.preventDefault();
+  event.stopPropagation();
+  view.dom.dispatchEvent(
+    new ClipboardEvent("paste", {
+      clipboardData: event.clipboardData,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 };
 
 /**

@@ -351,40 +351,30 @@ const CASES: readonly KeyCase[] = [
     },
   },
   {
-    // Composition starts directly (no preceding keydown): compositionstart
-    // mounts and focuses view.dom, then CDP commits "é".
+    // A composition starts with a keydown: browsers send compositionstart to
+    // editable elements only, and there is none before the view.
     name: "cdp-composition",
-    run: async (page, adapter) => {
+    run: async (page) => {
       const client = await page.context().newCDPSession(page);
       try {
-        await page.evaluate((sel) => {
-          const el =
-            (document.activeElement instanceof HTMLElement
-              ? document.activeElement
-              : null) ?? document.querySelector<HTMLElement>(sel);
-          el?.dispatchEvent(
-            new CompositionEvent("compositionstart", {
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
-        }, CONTAINER_SELECTOR[adapter]);
+        await page.keyboard.down("KeyE");
         await client.send("Input.imeSetComposition", {
           text: "é",
           selectionStart: 1,
           selectionEnd: 1,
         });
         await client.send("Input.insertText", { text: "é" });
+        await page.keyboard.up("KeyE");
       } finally {
         await client.detach();
       }
     },
     assertVue: (snap, base) => {
       expect(snap.mounted).toBe(true);
-      expect(snap.text).toBe(`é${base.text}`);
+      expect(snap.text).toBe(`eé${base.text}`);
       expect(snap.paragraphs).toBe(base.paragraphs);
-      expect(snap.anchor).toBe(2);
-      expect(snap.head).toBe(2);
+      expect(snap.anchor).toBe(3);
+      expect(snap.head).toBe(3);
     },
   },
 ];

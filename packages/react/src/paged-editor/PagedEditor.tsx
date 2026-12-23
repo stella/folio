@@ -2310,11 +2310,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       },
       [],
     );
-    // Never the last state laid out: after a swap that is another document's.
+    // A refused document has only the state it was last laid out from. After a
+    // swap that state is another document's, so it counts for its own only.
     const readLayoutState = useCallback(
       () =>
         hiddenPMRef.current?.readCurrentState() ??
-        readPrecomputedInitialStateRef.current(),
+        readPrecomputedInitialStateRef.current() ??
+        (layoutDocumentRef.current === documentIdentityRef.current
+          ? layoutSessionRef.current.lastEditorState
+          : null),
       [],
     );
     const displayListPainterLoaderRef = useRef<ReturnType<
@@ -6486,8 +6490,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // registered on `document.fonts` (see `fonts/embeddedFonts.ts`).
           layoutSessionRef.current.embeddedFontFamilyMap = new Map(familyMap);
           hiddenPMRef.current?.refreshFonts();
+          // The initial layout still to come measures in the current set.
           if (pendingInitialFontWaitsRef.current.size > 0) {
-            layoutInputDeferredByFontWaitRef.current = true;
             return undefined;
           }
           const state = readLayoutState();
@@ -6515,8 +6519,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const lifecycle = new FontFaceLifecycle(removeFontFaces);
       hostFontLifecycleRef.current = lifecycle;
       const remeasureForFontChange = () => {
+        // The initial layout still to come measures in the current set.
         if (pendingInitialFontWaitsRef.current.size > 0) {
-          layoutInputDeferredByFontWaitRef.current = true;
           return;
         }
         const state = readLayoutState();
