@@ -2386,7 +2386,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           state,
           options,
         );
-        if (preview) return;
+        if (preview) return "painted";
         if (outcome.blocks) {
           blocksRef.current = outcome.blocks;
         }
