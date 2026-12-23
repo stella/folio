@@ -512,12 +512,23 @@ export const expectBatchEqualsReplay = async ({
   }
 
   // 4. Compare applied & skipped ids + exact skip reasons.
-  expect(batchResult.applied.map((a) => a.id)).toEqual(
-    replayApplied.map((a) => a.id),
-  );
-  expect(batchResult.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
-    replaySkipped.map(({ id, reason }) => ({ id, reason })),
-  );
+  const batchSummary = [
+    ...batchResult.applied.map((a) => ({ id: a.id, status: "applied" })),
+    ...batchResult.skipped.map(({ id, reason }) => ({
+      id,
+      status: "skipped",
+      reason,
+    })),
+  ];
+  const replaySummary = [
+    ...replayApplied.map((a) => ({ id: a.id, status: "applied" })),
+    ...replaySkipped.map(({ id, reason }) => ({
+      id,
+      status: "skipped",
+      reason,
+    })),
+  ];
+  expect(batchSummary).toEqual(replaySummary);
 
   // 5. Compare paragraphIdentity receipt kinds (normalizing created ids).
   const normIdentity = (id: ParagraphIdentity | undefined) => {

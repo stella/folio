@@ -56,6 +56,7 @@ export type AppliedStepOutcome =
       deletionSpans?: readonly { from: number; to: number }[];
       nextRevisionId: number;
       stagedVerified: boolean;
+      listNormalized?: boolean;
     }
   | {
       status: "skipped";
@@ -100,6 +101,7 @@ export type RunListedBatchResult = {
   appliedById: Map<string, FolioDocumentOperationResult["applied"][number]>;
   deletionSpansById: Map<string, readonly { from: number; to: number }[]>;
   batches: (readonly DocumentOp[])[];
+  normalizeAfterBatchIndices: Set<number>;
   reuseStaging: boolean;
   nextRevisionId: number;
 };
@@ -150,6 +152,8 @@ export const runListedBatch = ({
     readonly { from: number; to: number }[]
   >();
   const batches: (readonly DocumentOp[])[] = [];
+  const normalizeAfterBatchIndices = new Set<number>();
+  let nonEmptyBatchCount = 0;
   let reuseStaging = true;
   let nextRevisionId = initialNextRevisionId;
 
@@ -203,6 +207,7 @@ export const runListedBatch = ({
       appliedById,
       deletionSpansById,
       batches,
+      normalizeAfterBatchIndices,
       reuseStaging,
       nextRevisionId,
     };
@@ -213,7 +218,10 @@ export const runListedBatch = ({
   let liveProjection = snapshotProjection;
   const getLiveNoteReferences = (): NoteReferenceLabels =>
     collectNoteReferenceLabels(liveProjection.doc);
-  const translator = BatchAddressTranslator.fromDocument(document, story);
+  const translator = BatchAddressTranslator.fromDocument(document, story, {
+    isAddressableParagraph: (id) =>
+      snapshotProjection.paragraph(id) !== undefined,
+  });
   const liveReservedBlockIds = new Set(session.reservedBlockIds);
 
   for (const [entryIndex, entry] of boundEntries.entries()) {
@@ -263,6 +271,16 @@ export const runListedBatch = ({
     const prevDocument = document;
     document = outcome.nextDocument;
     batches.push(...outcome.stepBatches);
+    for (const stepBatch of outcome.stepBatches) {
+      if (stepBatch.length > 0) nonEmptyBatchCount += 1;
+    }
+    if (
+      outcome.listNormalized === true &&
+      nonEmptyBatchCount > 0 &&
+      entryIndex + 1 < boundEntries.length
+    ) {
+      normalizeAfterBatchIndices.add(nonEmptyBatchCount - 1);
+    }
     if (reuseStaging) reuseStaging = outcome.stagedVerified;
     nextRevisionId = Math.max(nextRevisionId, outcome.nextRevisionId);
     normalizations.push(...outcome.normalizations);
@@ -293,6 +311,7 @@ export const runListedBatch = ({
           appliedById,
           deletionSpansById,
           batches: [],
+          normalizeAfterBatchIndices: new Set<number>(),
           reuseStaging: false,
           nextRevisionId,
         };
@@ -344,6 +363,7 @@ export const runListedBatch = ({
     appliedById,
     deletionSpansById,
     batches,
+    normalizeAfterBatchIndices,
     reuseStaging,
     nextRevisionId,
   };

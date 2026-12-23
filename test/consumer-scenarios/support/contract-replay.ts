@@ -38,6 +38,7 @@ type RevisionStamp = { date: string; idSeed: number };
 export type ReplayTarget = {
   getContent(): readonly FolioAIBlock[];
   snapshot(): FolioAIEditSnapshot;
+  toDocument?: () => { package: unknown };
   snapshotStory?: (
     story: FolioEditableDocumentStoryHandle,
   ) => FolioAIEditSnapshot | null;
@@ -172,14 +173,72 @@ const blockIdOf = (operation: ModeledOperation): string => {
   }
 };
 
-const textBoxPrefixOf = (block: FolioAIBlock): string =>
-  (block.containerPath ?? [])
-    .filter((entry) => entry.kind === "textBox")
-    .map((entry) => `tb:${entry.id}`)
-    .join("/");
+const collectTextBoxContainers = (doc: unknown): Map<string, string> => {
+  const byParaId = new Map<string, string>();
+  let nextBox = 0;
+  const walk = (node: unknown, boxKey: string | undefined): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (node instanceof Map) {
+      for (const v of node.values()) walk(v, boxKey);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, boxKey);
+      return;
+    }
+    const entries = Object.entries(node);
+    let nodeType: unknown;
+    let shapeType: unknown;
+    let textBody: unknown;
+    let paraId: unknown;
+    for (const [k, v] of entries) {
+      if (k === "type") nodeType = v;
+      else if (k === "shapeType") shapeType = v;
+      else if (k === "textBody") textBody = v;
+      else if (k === "paraId") paraId = v;
+    }
+    if (
+      shapeType === "textBox" &&
+      typeof textBody === "object" &&
+      textBody !== null
+    ) {
+      const innerKey = `tb:${String(nextBox++)}`;
+      walk(textBody, innerKey);
+      return;
+    }
+    if (
+      boxKey !== undefined &&
+      nodeType === "paragraph" &&
+      typeof paraId === "string"
+    ) {
+      byParaId.set(idKey(paraId), boxKey);
+    }
+    for (const [k, v] of entries) {
+      if (k === "originalBuffer" || k === "readerCaptures") continue;
+      walk(v, boxKey);
+    }
+  };
+  walk(doc, undefined);
+  return byParaId;
+};
 
-const containerOf = (block: FolioAIBlock): string => {
-  const prefix = textBoxPrefixOf(block);
+const textBoxPrefixOf = (
+  block: FolioAIBlock,
+  textBoxByParaId?: ReadonlyMap<string, string>,
+): string => {
+  const fromDoc = textBoxByParaId?.get(idKey(block.id));
+  const fromPath = (block.containerPath ?? [])
+    .map((entry) => `${entry.kind}:${entry.id}`)
+    .join("/");
+  if (fromDoc !== undefined && fromPath !== "") return `${fromDoc}/${fromPath}`;
+  return fromDoc ?? fromPath;
+};
+
+const containerOf = (
+  block: FolioAIBlock,
+  textBoxByParaId?: ReadonlyMap<string, string>,
+): string => {
+  const prefix = textBoxPrefixOf(block, textBoxByParaId);
   if (block.table === undefined) {
     return prefix === "" ? "root" : prefix;
   }
@@ -336,7 +395,10 @@ class ReplayModel {
   private readonly snapshotText = new Map<string, string>();
   private nextTableKey = 0;
 
-  constructor(blocks: readonly FolioAIBlock[]) {
+  constructor(
+    blocks: readonly FolioAIBlock[],
+    textBoxByParaId?: ReadonlyMap<string, string>,
+  ) {
     const root: TrackedEntry[] = [];
     this.containers.set("root", root);
     const tablesByIndex = new Map<number, TableEntry>();
@@ -346,7 +408,7 @@ class ReplayModel {
       if (block.kind === "diagnostic") continue;
       const key = idKey(block.id);
       this.snapshotText.set(key, block.text);
-      const container = containerOf(block);
+      const container = containerOf(block, textBoxByParaId);
       const para: ParagraphEntry = {
         kind: "paragraph",
         key,
@@ -371,7 +433,7 @@ class ReplayModel {
         let tbl = tablesByIndex.get(block.table.tableIndex);
         if (tbl === undefined) {
           const tKey = `tbl:${String(this.nextTableKey++)}`;
-          const textBoxHost = textBoxPrefixOf(block);
+          const textBoxHost = textBoxPrefixOf(block, textBoxByParaId);
           const defaultHost = textBoxHost === "" ? "root" : textBoxHost;
           const hostContainer =
             isNested && lastOuterCellContainer !== undefined
@@ -874,10 +936,15 @@ class ReplayModel {
         const anchorPara = this.paraByLiveId.get(idKey(sent.blockId));
         const isTableInsert =
           sent.type === "insertTable" || sent.type === "insertSignatureTable";
+        const besideTable =
+          isTableInsert ||
+          ((sent.type === "insertBeforeBlock" ||
+            sent.type === "insertAfterBlock") &&
+            sent.tablePlacement === "besideTable");
         const anchorIsInCell =
           anchorPara !== undefined && anchorPara.container.includes("tbl:");
         const anchorContainer =
-          isTableInsert && anchorIsInCell
+          besideTable && anchorIsInCell
             ? (this.enclosingTableOf(anchorPara.key)?.container ?? "root")
             : (anchorPara?.container ?? "root");
         const list = this.containers.get(anchorContainer);
@@ -1468,7 +1535,11 @@ export const replayInListedOrder = <Reading>({
         op.type !== "replaceInBlock" &&
         op.type !== "deleteNote",
     );
-  const model = new ReplayModel(initialBlocks);
+  const textBoxByParaId =
+    target.toDocument === undefined
+      ? undefined
+      : collectTextBoxContainers(target.toDocument().package);
+  const model = new ReplayModel(initialBlocks, textBoxByParaId);
   const boundOperations = operations.map((operation) => {
     if (!isModeled(operation)) {
       return panic("The replay does not model this operation", {

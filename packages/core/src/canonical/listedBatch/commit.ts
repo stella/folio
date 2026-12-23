@@ -43,6 +43,7 @@ export type ListedBatchStaging = {
     state: EditorState,
     batches: readonly (readonly DocumentOp[])[],
     selection: CanonicalSelection,
+    options?: { normalizeAfterBatchIndices?: ReadonlySet<number> },
   ) => Result<CanonicalCommit, CanonicalSessionError>;
 };
 
@@ -108,6 +109,7 @@ export const commitListedBatch = ({
     appliedById,
     deletionSpansById,
     batches,
+    normalizeAfterBatchIndices,
     reuseStaging,
     nextRevisionId,
   } = run;
@@ -143,13 +145,13 @@ export const commitListedBatch = ({
     });
   }
 
-  const prepared = snapshotProjection
-    .selectionAt(state)
-    .andThen((selection) =>
-      reuseStaging
-        ? operationStaging.prepare(state, selection)
-        : operationStaging.prepareBatches(state, batches, selection),
-    );
+  const prepared = snapshotProjection.selectionAt(state).andThen((selection) =>
+    reuseStaging
+      ? operationStaging.prepare(state, selection)
+      : operationStaging.prepareBatches(state, batches, selection, {
+          normalizeAfterBatchIndices,
+        }),
+  );
   if (prepared.isErr()) {
     const { reason, ground, message } = prepared.error;
     const skipReason = stagingRefusalReason(reason, ground);

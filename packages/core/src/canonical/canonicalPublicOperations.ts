@@ -7853,6 +7853,7 @@ export class CanonicalPublicOperations {
               (commentId ?? -1) + 1,
             ),
             stagedVerified,
+            listNormalized,
           };
         },
       });

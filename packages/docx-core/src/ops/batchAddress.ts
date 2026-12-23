@@ -284,11 +284,13 @@ export class BatchAddressTranslator {
   static fromDocument(
     document: Document,
     story: OpStory,
+    options?: { isAddressableParagraph?: (id: string) => boolean },
   ): BatchAddressTranslator {
     const translator = new BatchAddressTranslator(story);
+    const filter = options?.isAddressableParagraph;
     const body = storyBody(document, story);
     if (body !== undefined) {
-      translator.registerContainer("root", body.content);
+      translator.registerContainer("root", body.content, filter);
     }
     for (const [index, box] of textBoxStoriesIn(document, story).entries()) {
       const boxBody = findStoryBody(document, box);
@@ -296,6 +298,7 @@ export class BatchAddressTranslator {
         translator.registerContainer(
           `textBox:${String(index)}`,
           boxBody.content,
+          filter,
         );
       }
     }
@@ -311,11 +314,16 @@ export class BatchAddressTranslator {
   private registerContainer(
     containerKey: string,
     blocks: readonly BlockContent[],
+    isAddressableParagraph?: (id: string) => boolean,
   ): void {
     const list: TrackedBlock[] = [];
     this.containers.set(containerKey, list);
     for (const block of blocks) {
-      const tracked = this.registerBlock(block, containerKey);
+      const tracked = this.registerBlock(
+        block,
+        containerKey,
+        isAddressableParagraph,
+      );
       if (tracked !== undefined) list.push(tracked);
     }
   }
@@ -323,9 +331,16 @@ export class BatchAddressTranslator {
   private registerBlock(
     block: BlockContent,
     containerKey: string,
+    isAddressableParagraph?: (id: string) => boolean,
   ): TrackedBlock | undefined {
     if (block.type === "paragraph") {
       if (block.paraId === undefined) return undefined;
+      if (
+        isAddressableParagraph !== undefined &&
+        !isAddressableParagraph(block.paraId)
+      ) {
+        return undefined;
+      }
       const entry: TrackedParagraph = {
         kind: "paragraph",
         key: idKey(block.paraId),
