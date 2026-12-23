@@ -4672,6 +4672,51 @@ describe("tracked operations and their resolution", () => {
       );
       assertExactModel(projectedWithCuts(midBatch), projectedWithCuts(midSeq));
     }
+
+    // Pending P=(0,1,0) beside removed A=(0,0,0), B=(2,0,0) (P < A < B):
+    // rejecting [A, B] together preserves B.before=1 through P.after and
+    // retires P.after to 0, matching rejecting A then B and subsequent ACCEPT P.
+    const facingDoc = docOf([
+      {
+        type: "insertion",
+        info: { id: 1, author: "A", date: "2026-03-04T05:00:00Z" },
+        content: [link("p")],
+        resolutionJoins: { before: 0, after: 1, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "A", date: "2026-03-04T05:00:01Z" },
+        content: [link("a")],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "A", date: "2026-03-04T05:00:02Z" },
+        content: [link("b")],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+      link("h"),
+    ]);
+    const facingBatch = resolved(facingDoc, [2, 3], REVISION_DECISIONS.REJECT);
+    const facingSeq = resolved(
+      resolved(facingDoc, [2], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(facingBatch),
+      projectedWithCuts(facingSeq),
+    );
+    assertExactModel(
+      projectedWithCuts(resolved(facingBatch, [1], REVISION_DECISIONS.ACCEPT)),
+      projectedWithCuts(resolved(facingSeq, [1], REVISION_DECISIONS.ACCEPT)),
+    );
+    expect(
+      paragraphById(
+        resolved(facingBatch, [1], REVISION_DECISIONS.ACCEPT),
+        "00000001",
+      )?.content,
+    ).toStrictEqual([link("p"), link("h")]);
   });
 });
 

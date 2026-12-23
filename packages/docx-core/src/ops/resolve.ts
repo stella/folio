@@ -3600,6 +3600,20 @@ const withAcceptedOpenSeams = (
   return opened ?? nodes;
 };
 
+/** The join a pending added neighbour `across` records facing `side`. */
+const pendingJoinFacing = (
+  across: InlineNode | undefined,
+  side: SourceOwnerSide,
+  resolution: Resolution,
+): number =>
+  across !== undefined &&
+  isTrackedWrapper(across) &&
+  isAddedRevision(across) &&
+  !resolution.ids.has(across.info.id) &&
+  across.resolutionJoins !== undefined
+    ? recordJoin(across.resolutionJoins, side === "before" ? "after" : "before")
+    : 0;
+
 /** The join left after retiring the removed neighbours one after the other. */
 const withEffectiveRemovedJoins = (
   nodes: readonly InlineNode[],
@@ -3695,7 +3709,10 @@ const withEffectiveRemovedJoins = (
       }
       stack.push([
         date,
-        effective,
+        Math.max(
+          effective,
+          pendingJoinFacing(nodes[index - step], side, resolution),
+        ),
         (active?.[2] ?? false) || keeps(index, node),
       ]);
     }
@@ -5170,22 +5187,9 @@ const resolveList = ({
     // to beyond it, and keeps that join, without the rejected one's wrapper.
     // That join can be recorded by the pending insertion beyond it, made
     // inside that record, toward the rejected one.
-    const joinedFromBeyond = (side: SourceOwnerSide): number => {
-      const across = side === "before" ? out.at(-1)?.node : pending[index + 1];
-      const facing = side === "before" ? "after" : "before";
-      return across !== undefined &&
-        isTrackedWrapper(across) &&
-        isAddedRevision(across) &&
-        !resolution.ids.has(across.info.id)
-        ? recordJoin(
-            across.resolutionJoins ?? { before: 0, after: 0, remove: 0 },
-            facing,
-          )
-        : 0;
-    };
     const fromBeyond = {
-      before: joinedFromBeyond("before"),
-      after: joinedFromBeyond("after"),
+      before: pendingJoinFacing(out.at(-1)?.node, "before", resolution),
+      after: pendingJoinFacing(pending[index + 1], "after", resolution),
     };
     const beyond = (
       neighbour: TrackedWrapper,
