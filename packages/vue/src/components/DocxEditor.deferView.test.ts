@@ -518,7 +518,7 @@ test("Vue: ready fires before mount, deferred mount skips duplicate layout and p
     expect(ref).not.toBeNull();
     // Ready fired and view is still deferred.
     expect(ref?.getEditor()?.isViewRequested()).toBe(false);
-    expect(container.querySelector(".docx-editor__loading")).toBeNull();
+    expect(container.querySelector(".docx-editor-vue__loading")).toBeNull();
 
     const unsubLayout = ref?.onLayoutChange(() => {
       layoutEvents += 1;

@@ -399,11 +399,11 @@ export const DOCX_EDITOR_REF_GAP_PROBES = {
     expectMounted: true,
     compareBytes: true,
     run: ({ ref }) => {
-      const snapshot = ref.createAIEditSnapshot();
-      if (!snapshot) return null;
+      // Do not call createAIEditSnapshot() on `ref` first (that would mount
+      // the view before applyDocumentOperations runs).
       const res = ref.applyDocumentOperations({
         undefinedReferences: "refuse",
-        snapshot: snapshot as never,
+        snapshot: { documentVersion: "0", blocks: [] } as never,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           operations: [],
@@ -425,11 +425,11 @@ export const DOCX_EDITOR_REF_GAP_PROBES = {
     expectMounted: true,
     compareBytes: true,
     run: ({ ref }) => {
-      const snapshot = ref.createAIEditSnapshot();
-      if (!snapshot) return null;
+      // Do not call createAIEditSnapshot() on `ref` first (that would mount
+      // the view before applyAIEditOperations runs).
       const res = ref.applyAIEditOperations({
         undefinedReferences: "refuse",
-        snapshot: snapshot as never,
+        snapshot: { documentVersion: "0", blocks: [] } as never,
         operations: [],
       }) as { status?: string };
       return res.status ?? null;
@@ -715,15 +715,35 @@ export const runCaptureEventsEquivalence = async (options: {
         target.dispatchEvent(event);
       };
 
-      gapInput.focus();
-      dispatch(gapInput);
+      if (eventType === "focusin") {
+        expect(gapHarness.ref.getEditor()?.isViewRequested()).toBe(false);
+        gapInput.focus();
+      } else {
+        // Focus the input without triggering focusin so the event under test is
+        // what mounts the view (asserted directly below).
+        const stopFocus = (e: Event): void => {
+          e.stopImmediatePropagation();
+        };
+        gapHarness.container.addEventListener("focusin", stopFocus, true);
+        gapHarness.container.addEventListener("focus", stopFocus, true);
+        try {
+          gapInput.focus();
+        } finally {
+          gapHarness.container.removeEventListener("focusin", stopFocus, true);
+          gapHarness.container.removeEventListener("focus", stopFocus, true);
+        }
+        expect(gapHarness.ref.getEditor()?.isViewRequested()).toBe(false);
+        dispatch(gapInput);
+      }
       expect(gapHarness.ref.getEditor()?.isViewRequested()).toBe(true);
       expect(gapHarness.ref.getEditor()?.getView()).not.toBeNull();
       // Mounting on capture must never steal focus from the target input.
       expect(document.activeElement).toBe(gapInput);
 
       mountedInput.focus();
-      dispatch(mountedInput);
+      if (eventType !== "focusin") {
+        dispatch(mountedInput);
+      }
       expect(document.activeElement).toBe(mountedInput);
 
       expect(readSelectionPair(gapHarness.ref)).toEqual(

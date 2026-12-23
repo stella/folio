@@ -31,41 +31,47 @@ const SCROLL_SELECTOR: Record<Adapter, string> = {
 const MULTI_PAGE_FIXTURE = "docx-editor-demo.docx";
 
 const readSnapshot = async (page: Page, adapter: Adapter): Promise<Snapshot> =>
-  page.evaluate((sel) => {
-    const view = globalThis.__folioPlayground
-      ?.getEditorRef()
-      ?.getEditorRef()
-      ?.getView();
-    const scrollEl =
-      document.querySelector<HTMLElement>(sel) ?? document.documentElement;
-    if (!view) {
+  page.evaluate(
+    ({ sel, pmSel }) => {
+      // Read DOM mount state BEFORE getView() so readSnapshot never masks an
+      // unmounted view by forcing a mount.
+      const mounted = document.querySelector(pmSel) !== null;
+      const view = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView();
+      const scrollEl =
+        document.querySelector<HTMLElement>(sel) ?? document.documentElement;
+      if (!view) {
+        return {
+          text: "",
+          paragraphs: 0,
+          anchor: 0,
+          head: 0,
+          bold: false,
+          scrollTop: scrollEl.scrollTop,
+          mounted,
+        };
+      }
+      let paragraphs = 0;
+      view.state.doc.descendants((node) => {
+        if (node.type.name === "paragraph") paragraphs += 1;
+      });
+      const { anchor, head, $from } = view.state.selection;
+      const stored = view.state.storedMarks ?? $from.marks();
+      const bold = stored.some((m) => m.type.name === "bold");
       return {
-        text: "",
-        paragraphs: 0,
-        anchor: 0,
-        head: 0,
-        bold: false,
+        text: view.state.doc.textContent,
+        paragraphs,
+        anchor,
+        head,
+        bold,
         scrollTop: scrollEl.scrollTop,
-        mounted: false,
+        mounted,
       };
-    }
-    let paragraphs = 0;
-    view.state.doc.descendants((node) => {
-      if (node.type.name === "paragraph") paragraphs += 1;
-    });
-    const { anchor, head, $from } = view.state.selection;
-    const stored = view.state.storedMarks ?? $from.marks();
-    const bold = stored.some((m) => m.type.name === "bold");
-    return {
-      text: view.state.doc.textContent,
-      paragraphs,
-      anchor,
-      head,
-      bold,
-      scrollTop: scrollEl.scrollTop,
-      mounted: true,
-    };
-  }, SCROLL_SELECTOR[adapter]);
+    },
+    { sel: SCROLL_SELECTOR[adapter], pmSel: HIDDEN_PM_SELECTOR },
+  );
 
 const openInMode = async (
   page: Page,

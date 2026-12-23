@@ -134,6 +134,12 @@ const mountReactEditor = async (options: {
   const ref = editorRef.current;
   if (!ref) throw new Error("Expected mounted DocxEditorRef");
 
+  if (options.mode === "mounted") {
+    await act(async () => {
+      ref.ensureEditorView({ focus: false });
+    });
+  }
+
   return {
     ref: ref as unknown as DeferViewDocxEditorRef,
     container: (container.firstElementChild as HTMLElement | null) ?? container,
