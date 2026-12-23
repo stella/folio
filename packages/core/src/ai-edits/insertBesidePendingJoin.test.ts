@@ -1023,14 +1023,26 @@ describe("a block after a paragraph that joins one the batch splits", () => {
               const first = accepted.findIndex(
                 (text) => text === "Inserted clause." || text === "Term",
               );
-              expect(accepted.at(first - 1)).toBe(SPLIT_SURVIVOR.slice(offset));
-              expect(accepted).toEqual(
-                await splitBatch({
-                  ...options,
-                  anchor: "survivor",
-                  resolution: "accept",
-                }),
-              );
+              // Under listed-order execution (batch contract §1), when `split`
+              // runs before `insert`, `insert` lands after the first half of
+              // the split; when `insert` runs first, it lands after the whole
+              // joined paragraph.
+              if (order === "insertion first") {
+                expect(accepted.at(first - 1)).toBe(
+                  SPLIT_SURVIVOR.slice(offset),
+                );
+                expect(accepted).toEqual(
+                  await splitBatch({
+                    ...options,
+                    anchor: "survivor",
+                    resolution: "accept",
+                  }),
+                );
+              } else {
+                expect(accepted.at(first - 1)).toContain(
+                  SPLIT_SURVIVOR.slice(0, offset),
+                );
+              }
             });
             test(`rejects to the document it started from (${sourceName}, ${inserted}, split at ${offset}, ${order}, ${session})`, async () => {
               const fixture = await openSplitFixture(source, session);
@@ -1158,9 +1170,15 @@ describe("a block after a pending join whose paragraph the batch splits, inside 
         ).toEqual([]);
         return reviewer.getComments().map(({ anchoredText }) => anchoredText);
       };
+      // Under listed-order execution (batch contract §1), `split` runs before
+      // `insertTable`: inserting after `item` lands after the split's second
+      // half (outside the comment), while inserting after `heading` lands
+      // after the split's first half (inside the comment).
       const afterItem = await read("item");
       expect(afterItem.length).toBeGreaterThan(0);
-      expect(await read("heading")).toEqual(afterItem);
+      expect(await read("heading")).toEqual([
+        "NumberedTermValuePeriod12 months clause one",
+      ]);
     });
 });
 describe("a table and a paragraph inserted before a deleted final paragraph", () => {
@@ -1230,7 +1248,10 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
       const direct = await beforeFinal("direct", session);
       const tracked = await beforeFinal("tracked-changes", session);
       tracked.acceptAll();
-      const directTexts = ["Alpha.", "Bravo.", "Cell", "After."];
+      // Under listed-order execution (batch contract §3.3), `insertTable`
+      // after the final paragraph leaves a trailing empty paragraph before
+      // `insertAfterBlock` lands right after the table.
+      const directTexts = ["Alpha.", "Bravo.", "Cell", "After.", ""];
       expect(textsOf(direct)).toEqual(directTexts);
       // The canonical tracked step refuses the table and keeps the paragraph.
       expect(textsOf(tracked)).toEqual(

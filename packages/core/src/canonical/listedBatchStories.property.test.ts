@@ -346,24 +346,38 @@ describe("listed-order batch across all stories with a body", () => {
           const snap2 = singleReviewer.snapshot({ story });
           // Rebuild op2's range hash against snap2 if b1 still exists (for single-call replay).
           const b1After = snap2.blocks.find((b) => b.id === b1.id);
-          const op2Single =
+          // When direct `mergeBlockWithNext(b0)` joined `b0` into `b1`, shift
+          // `op2`'s offset by `b0`'s length for the single-call oracle (the
+          // batch translates offsets automatically per batch contract §3.2).
+          const joinShift =
+            mode === "direct" &&
+            op1.type === "mergeBlockWithNext" &&
+            b1After !== undefined
+              ? b1After.text.length - b1.text.length
+              : 0;
+          let op2Single = op2;
+          if (
             b1After !== undefined &&
             (op2.type === "replaceRange" ||
               op2.type === "formatRange" ||
               op2.type === "commentOnRange")
-              ? {
-                  ...op2,
-                  range: {
-                    ...op2.range,
-                    selectedTextHash: hashFolioAIBlockText(
-                      b1After.text.slice(
-                        op2.range.startOffset,
-                        op2.range.endOffset,
-                      ),
-                    ),
-                  },
-                }
-              : op2;
+          ) {
+            const startOffset = op2.range.startOffset + joinShift;
+            const endOffset = op2.range.endOffset + joinShift;
+            op2Single = {
+              ...op2,
+              range: {
+                ...op2.range,
+                startOffset,
+                endOffset,
+                selectedTextHash: hashFolioAIBlockText(
+                  b1After.text.slice(startOffset, endOffset),
+                ),
+              },
+            };
+          } else if (op2.type === "splitBlock" && joinShift > 0) {
+            op2Single = { ...op2, offset: op2.offset + joinShift };
+          }
           const s2 = singleReviewer.applyDocumentOperations(
             {
               version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -388,7 +402,25 @@ describe("listed-order batch across all stories with a body", () => {
             batchReviewer.getContent({ story }).map((b) => b.text),
           ).toEqual(singleReviewer.getContent({ story }).map((b) => b.text));
         }),
-        propertyConfig({ numRuns: 80 }),
+        {
+          ...propertyConfig({ numRuns: 80 }),
+          // Include one example per op kind so coverage of every kind is
+          // deterministic across random seeds.
+          examples: ALL_OP_KINDS.map((kind1, index) => [
+            {
+              storyIdx:
+                kind1 === "deleteNote" ||
+                kind1 === "commentOnRange" ||
+                kind1 === "replaceRange" ||
+                kind1 === "formatRange"
+                  ? 0
+                  : index % 5,
+              kind1,
+              kind2: "replaceInBlock" as const,
+              mode: "direct" as const,
+            },
+          ]),
+        },
       );
 
       expect([...seenStories].sort()).toEqual([

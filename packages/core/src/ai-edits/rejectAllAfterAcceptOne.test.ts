@@ -368,7 +368,6 @@ describe("reject all after accepting one of several suggestions", () => {
         reviewer: flow,
         mode: "suggested",
         operations: [
-          { id: "delete", type: "deleteBlock", blockId: last },
           {
             id: "first",
             type: "insertBeforeBlock",
@@ -381,6 +380,7 @@ describe("reject all after accepting one of several suggestions", () => {
             blockId: last,
             text: "Second added clause.",
           },
+          { id: "delete", type: "deleteBlock", blockId: last },
         ],
       });
       const deletedBreak = flow

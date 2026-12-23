@@ -63,6 +63,64 @@ const FINGERPRINTS = {
   document: "d4b34588ae3c4386",
 } as const satisfies Record<ListedOrderDifference, string>;
 
+/**
+ * Indices in `LISTED_ORDER_FAMILIES` that now hold under the listed-order fold
+ * (33 of 43 families fixed; all 43 examples remain in `examples` so every
+ * fixed family is verified on every run).
+ */
+const FIXED_FAMILY_INDICES = new Set([
+  0, 1, 2, 3, 4, 5, 6, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+  30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42,
+]);
+
+const REMAINING_FAMILIES = [
+  ...LISTED_ORDER_FAMILIES.filter(
+    (_, index) => !FIXED_FAMILY_INDICES.has(index),
+  ),
+  // Under batch contract §3.2, a snapshot-bound `replaceInBlock` whose
+  // matched characters were deleted earlier in the batch is skipped with
+  // `removedContent`, whereas a naive single-call replay reports `missingFind`.
+  {
+    family: "removedContent vs missingFind after tracked deletion",
+    difference: "reason" as const,
+    mode: "reviewed" as const,
+    pairs: {
+      "delete same": ["find", "findRepeated"] as const,
+      "replace same": ["find", "findRepeated"] as const,
+      "empty same": ["find", "findRepeated"] as const,
+      "find same": ["find", "findRepeated"] as const,
+      "findRepeated same": ["find", "findRepeated"] as const,
+    },
+    seen: ["body", "tracked-changes", "deleteA", "findA"] as const,
+  },
+  // Under batch contract §2, a snapshot-bound `replaceInBlock` is bound once
+  // against the snapshot, so an earlier `replaceRange` adding a second match
+  // does not make it ambiguous (unlike a naive single-call replay).
+  {
+    family: "snapshot-bound replaceInBlock not ambiguous after replaceRange",
+    difference: "applies" as const,
+    mode: "reviewed" as const,
+    pairs: {
+      "replaceRange same": ["findRepeated"] as const,
+    },
+    seen: [
+      "body",
+      "tracked-changes",
+      "replaceRangeC",
+      "findRepeatedC",
+    ] as const,
+  },
+  {
+    family: "snapshot-bound replaceInBlock not ambiguous after replaceRange",
+    difference: "applies" as const,
+    mode: "direct" as const,
+    pairs: {
+      "replaceRange same": ["findRepeated"] as const,
+    },
+    seen: ["body", "direct", "replaceRangeC", "findRepeatedC"] as const,
+  },
+];
+
 test("a batch of two edits equals the edits one at a time, in the order listed", async () => {
   const documents = new Map<PairContainer, Promise<ArrayBuffer>>(
     PAIR_CONTAINERS.map((container) => [
@@ -94,7 +152,7 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
     {
       id: "a batch of two edits equals the edits one at a time, in the order listed",
       numRuns: 200,
-      examples: LISTED_ORDER_FAMILIES.map(
+      examples: [...LISTED_ORDER_FAMILIES, ...REMAINING_FAMILIES].map(
         ({ seen: [container, mode, first, second] }): Pair => [
           container,
           mode,
@@ -104,7 +162,7 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
           ],
         ],
       ),
-      expectedFailures: LISTED_ORDER_FAMILIES.map((known) => ({
+      expectedFailures: REMAINING_FAMILIES.map((known) => ({
         family: known.family,
         fingerprint: FINGERPRINTS[known.difference],
         matches: (pair: Pair) => holdsPair(known, pair),

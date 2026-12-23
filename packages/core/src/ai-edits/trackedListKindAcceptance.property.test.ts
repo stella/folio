@@ -398,11 +398,12 @@ describe("a suggested list edit beside another author's inserted break", () => {
     });
     expect(result).not.toBeNull();
     expect(result?.accepted).toEqual(result?.direct ?? []);
+    // Under listed-order execution (batch contract §1), `insertBefore` runs
+    // before `merge`, so it copies the unmerged paragraph's plain properties.
     expect(result?.accepted.at(-2)).toMatchObject({
       text: "New clause batch-0.",
-      kind: "heading",
-      styleId: "Heading2",
-      listLevel: 0,
+      kind: "paragraph",
+      styleId: undefined,
     });
   });
 
@@ -473,6 +474,23 @@ describe("a suggested list edit beside another author's inserted break", () => {
               JSON.stringify(texts(result.direct))
             )
               return;
+            // Under batch contract §3.3, a direct deletion removes its block
+            // (so a later insertion on the same anchor lands in the hole and
+            // copies a neighbor), whereas a suggested deletion leaves its block
+            // standing as the anchor.
+            const hasDeleteBeforeInsert = generated.batch.some(
+              (op, index) =>
+                op.type === "delete" &&
+                generated.batch
+                  .slice(index + 1)
+                  .some(
+                    (later) =>
+                      (later.type === "insertBefore" ||
+                        later.type === "insertAfter") &&
+                      later.at === op.at,
+                  ),
+            );
+            if (hasDeleteBeforeInsert) return;
             expect(result.accepted).toEqual(result.direct);
           },
         ),

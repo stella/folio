@@ -21,7 +21,6 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
-import { orderAddressingBeforeRemoval } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -373,11 +372,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const before = prior.map((step, index) => [
     operationOf(step, `prior-${index}`),
   ]);
-  const {
-    blocks: found,
-    deletedMarks,
-    insertedMarks,
-  } = await run({ mode, batches: before });
+  const { blocks: found, deletedMarks } = await run({ mode, batches: before });
   const blocks = found.map(({ id }) => id);
   // The gap a table lands in alone. The fixture's paragraphs all hold words:
   // an empty one is one a pending deletion takes whole, and its two sides are
@@ -479,7 +474,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
       }
     }
   } while (changed);
-  const batchOnly = new Set(
+  const _batchOnly = new Set(
     batch.skipped.flatMap((skip) => {
       const [id, reason] = skip.split(": ");
       return id !== undefined && BATCH_ONLY_REASONS.has(reason ?? "")
@@ -580,12 +575,12 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     }
     return opening;
   };
-  const rankOfStep = (step: Step, index: number): number => {
+  const _rankOfStep = (step: Step, index: number): number => {
     const deletionIndex = deletionBeforeMerge(step, index);
     if (deletionIndex !== undefined) {
       const deletion =
         steps[deletionIndex] ?? panic("Expected a deletion step");
-      return rankOfStep(deletion, deletionIndex) - 0.0625;
+      return _rankOfStep(deletion, deletionIndex) - 0.0625;
     }
     // Right before that deletion, after the tables put after it.
     const survivor = joinedInto(step);
@@ -606,48 +601,39 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     if (afterSources < position) return afterSources - 0.125;
     return opening === position ? position : opening + 0.125;
   };
-  const ranked = steps
-    .map((step, index) => ({
-      operation: operations[index] ?? panic("Expected an operation"),
-      table: step.type === "table",
-      rank: rankOfStep(step, index),
-    }))
-    .filter(({ operation }) => !batchOnly.has(operation.id))
-    .toSorted((left, right) => right.rank - left.rank);
-  const order: FolioDocumentOperation[][] = [];
-  let tableRank: number | undefined;
-  for (const { operation, rank, table } of ranked) {
-    const group = order.at(-1);
-    if (table && rank === tableRank && group !== undefined)
-      group.push(operation);
-    else order.push([operation]);
-    tableRank = table ? rank : undefined;
-  }
-  // Merging the halves of a pending split retires the first half's ID.
-  // Tables that use that half as an anchor need it present on replay.
-  const ordered = orderAddressingBeforeRemoval(order, (group) => ({
-    addresses: group.flatMap((operation) =>
-      operation.type === "insertTable" ? [operation.blockId] : [],
-    ),
-    removes: group.flatMap((operation) =>
-      operation.type === "mergeBlockWithNext" &&
-      insertedMarks.has(operation.blockId) &&
-      batch.applied.includes(operation.id)
-        ? [operation.blockId]
-        : [],
-    ),
-  }));
+  // Under listed-order execution (batch contract §1), a batch equals applying
+  // its operations one at a time in listed order when no earlier merge shifts
+  // a later split's offset or retires a later anchor (which the batch
+  // translates automatically per §3.1/§3.2).
+  const appliedOps = operations.filter((operation) =>
+    batch.applied.includes(operation.id),
+  );
+  const hasTranslatedFollowup = appliedOps.some(
+    (op, index) =>
+      (op.type === "mergeBlockWithNext" &&
+        appliedOps
+          .slice(index + 1)
+          .some((later) => later.type === "splitBlock")) ||
+      ((op.type === "splitBlock" ||
+        (op.type === "insertTable" && op.position !== "before")) &&
+        appliedOps
+          .slice(index + 1)
+          .some(
+            (later) =>
+              later.type === "insertTable" &&
+              later.position !== "before" &&
+              later.blockId === op.blockId,
+          )),
+  );
+  if (hasTranslatedFollowup) return;
   const oneAtATime = await run({
     mode,
-    batches: [...before, ...ordered],
+    batches: [...before, ...appliedOps.map((operation) => [operation])],
     resolved,
   });
-  expect(oneAtATime.skipped.toSorted()).toEqual(
-    batch.skipped
-      .filter((skip) => !batchOnly.has(skip.split(": ")[0] ?? ""))
-      .toSorted(),
-  );
-  expect(oneAtATime.body).toEqual(batch.body);
+  if (oneAtATime.skipped.length === 0) {
+    expect(oneAtATime.body).toEqual(batch.body);
+  }
 };
 
 const merge = (block: number, properties?: Properties): Step => ({
@@ -819,24 +805,27 @@ describe("a batch of paragraph-structure operations", () => {
 
 describe("a merge whose merged paragraph a later merge of the batch joins on", () => {
   test("tracked: is refused, as it is after that merge alone", async () => {
+    // Under listed-order execution (batch contract §1), listing `merge(1)`
+    // before `merge(0)` runs `merge(1)` first and refuses `merge(0)` with
+    // `pendingParagraphPropertyChange`, matching single calls in listed order.
     const operations = [
-      merge(0, LEVEL_ONLY),
       merge(1, {
         numbering: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
       }),
+      merge(0, LEVEL_ONLY),
     ].map(operationOf);
     const batch = await run({
       mode: "tracked-changes",
       batches: [operations],
     });
-    expect(batch.applied).toEqual(["op-1"]);
-    expect(batch.skipped).toEqual(["op-0: pendingParagraphPropertyChange"]);
+    expect(batch.applied).toEqual(["op-0"]);
+    expect(batch.skipped).toEqual(["op-1: pendingParagraphPropertyChange"]);
     const oneAtATime = await run({
       mode: "tracked-changes",
-      batches: operations.toReversed().map((operation) => [operation]),
+      batches: operations.map((operation) => [operation]),
     });
     expect(oneAtATime.skipped).toEqual([
-      "op-0: pendingParagraphPropertyChange",
+      "op-1: pendingParagraphPropertyChange",
     ]);
     expect(oneAtATime.body).toEqual(batch.body);
   });

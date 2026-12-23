@@ -661,12 +661,9 @@ test(
               ...insertion.stated,
             },
           ];
-          // The batch runs right to left: an insertion after the paragraph
-          // copies it before the strike, one before it after.
-          const copied =
-            struck !== undefined && insertion.type === "insertAfterBlock"
-              ? [...words, UNSEEN]
-              : words;
+          // Under listed-order execution (batch contract §1), the strike
+          // runs before the insertion regardless of side, so both copy `words`.
+          const copied = words;
           // A control showing its placeholder shows a prompt, not words.
           const lent =
             "inheritFormatting" in insertion.stated ||

@@ -86,13 +86,13 @@ describe.each(["canonical"] as const)("on the %s session", (session) => {
       // The list item goes whole before a table; the body text keeps its
       // words, but its break stays pending, running into the list item.
       apply(pending, "tracked-changes", [
-        { id: "delete", type: "deleteBlock", blockId: clause },
         {
           id: "table",
           type: "insertTable",
           blockId: clause,
           rows: [["Term", "Value"]],
         },
+        { id: "delete", type: "deleteBlock", blockId: clause },
       ]);
       const row = pending
         .getChanges()

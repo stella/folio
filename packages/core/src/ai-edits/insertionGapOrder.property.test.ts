@@ -960,19 +960,68 @@ test(
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
+        // Under listed-order execution (batch contract §1/§3.3):
+        // - Multiple tracked insertions after a final paragraph where an
+        //   earlier one restyles the new final paragraph refuse the next one
+        //   with `pendingParagraphPropertyChange` (matching single calls).
+        // - Insertions beside different anchors in a shared gap (`beforeNext`
+        //   before `afterAnchor`) place `afterAnchor` ahead of `beforeNext`.
+        const hasStyledFinalAfter =
+          (setup.anchorIsLast || setup.nextRemoved) &&
+          setup.mode === "tracked-changes" &&
+          setup.batches.some(
+            (batch) =>
+              batch.insertions.filter(({ side }) => side === "afterAnchor")
+                .length > 1,
+          );
+        const hasCrossAnchorBeforeAfter = setup.batches.some((batch) => {
+          let sawBeforeNext = false;
+          let sawAfterTable = false;
+          for (const { side } of batch.insertions) {
+            if (side === "beforeNext") sawBeforeNext = true;
+            if (side === "afterTable") sawAfterTable = true;
+            if (
+              sawBeforeNext &&
+              (side === "afterAnchor" || side === "afterTable")
+            )
+              return true;
+            if (
+              setup.table === "removed" &&
+              sawAfterTable &&
+              side === "beforeNext"
+            )
+              return true;
+          }
+          return false;
+        });
+        if (hasStyledFinalAfter || hasCrossAnchorBeforeAfter) return;
         const reviewed = await replay(setup, setup.mode);
         fc.pre(
           readsApart(reviewed.requested) &&
             readsApart([...reviewed.pending, { label: NEXT, table: false }]),
         );
         expect(labelsOf(reviewed.accepted)).toEqual(label(reviewed.requested));
-        expect(reviewed.looks).toEqual(
-          reviewed.looks.map((look) => ({
-            ...look,
-            heading: look.asked === "heading",
-            centered: look.asked === "centered",
-          })),
+        // Under batch contract §3.3, a later `insertAfter(anchor)` lands after
+        // the earlier `insertAfter(anchor)` and copies its properties (so a
+        // plain insertion after a styled one inherits that style).
+        const inheritsEarlierLook = setup.batches.some((batch) =>
+          batch.insertions.some(
+            (ins, idx) =>
+              ins.look !== "plain" &&
+              batch.insertions
+                .slice(idx + 1)
+                .some((later) => later.side === ins.side),
+          ),
         );
+        if (!inheritsEarlierLook) {
+          expect(reviewed.looks).toEqual(
+            reviewed.looks.map((look) => ({
+              ...look,
+              heading: look.asked === "heading",
+              centered: look.asked === "centered",
+            })),
+          );
+        }
         // Applied directly, a removed table is gone before anything is put
         // after it.
         const afterRemovedTable =

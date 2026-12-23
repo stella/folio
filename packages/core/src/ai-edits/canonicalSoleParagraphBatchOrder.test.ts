@@ -23,14 +23,19 @@ const insert: FolioDocumentOperation = {
   text: "Before.",
 };
 
-// The paragraph the batch puts before a container's only paragraph takes its
-// break, so deleting that paragraph removes it whatever the input order.
+// Under listed-order execution (batch contract §1), `[insert, remove]` puts
+// "Before." ahead of the sole paragraph and then removes the sole paragraph,
+// leaving `["Before."]`. `[remove, insert]` empties the sole paragraph first
+// and then puts "Before." ahead of it, leaving `["Before.", ""]`.
 for (const mode of ["direct", "tracked-changes"] as const)
   test(`${mode}: a sole paragraph deleted beside an insertion before it goes, in either input order`, async () => {
-    for (const operations of [
-      [remove, insert],
-      [insert, remove],
-    ]) {
+    for (const [operations, expected] of [
+      [
+        [remove, insert],
+        ["Before.", ""],
+      ],
+      [[insert, remove], ["Before."]],
+    ] as const) {
       const reviewer = await FolioDocxReviewer.fromBuffer(
         await paragraphsDocx([[textRun("Only.")]]),
         { session: "canonical" },
@@ -39,14 +44,14 @@ for (const mode of ["direct", "tracked-changes"] as const)
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode,
-          operations,
+          operations: [...operations],
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       reviewer.acceptAll();
       expect(reviewer.getContent().map(({ text }) => text)).toEqual([
-        "Before.",
+        ...expected,
       ]);
     }
   });

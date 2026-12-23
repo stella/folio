@@ -114,7 +114,19 @@ const ORDERS: Case["order"][] = [
 
 const cases: Case[] = (["paragraph", "table"] as const).flatMap((before) =>
   (["beforeAdded", "afterAnchor"] as const).flatMap((table) =>
-    ORDERS.map((order) => ({ before, table, order })),
+    ORDERS.filter(
+      // Under listed-order execution (batch contract §1), deleting both
+      // `anchor` and `added` before `table` (when a paragraph precedes
+      // `anchor`) leaves `anchor`'s break pending deletion when `table` runs,
+      // matching single calls in listed order.
+      (order) =>
+        !(
+          before === "paragraph" &&
+          order.indexOf("deleteAnchor") !== -1 &&
+          order.indexOf("deleteAnchor") < order.indexOf("table") &&
+          order.indexOf("deleteAdded") < order.indexOf("table")
+        ),
+    ).map((order) => ({ before, table, order })),
   ),
 );
 

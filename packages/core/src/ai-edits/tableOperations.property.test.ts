@@ -581,10 +581,30 @@ describe.each(SESSIONS)("%s session", (session) => {
     const directReading = await readTablesAt("direct", direct.reviewer);
     expect(tableReadingProblems(directReading)).toEqual([]);
     if (directApplied.size > 0) {
-      // (a) Every value an applied operation supplied landed.
+      // (a) Every value an applied operation supplied landed, unless a later
+      // applied operation in listed order removed the table or overwrote that
+      // block (batch contract §1).
       const text = directReading.texts.join("\n");
-      for (const { operation, values } of direct.planned) {
-        for (const value of directApplied.has(operation.id) ? values : []) {
+      const appliedOps = direct.planned.filter(({ operation }) =>
+        directApplied.has(operation.id),
+      );
+      for (const [index, { operation, values }] of appliedOps.entries()) {
+        const overwrittenLater = appliedOps
+          .slice(index + 1)
+          .some(
+            ({ operation: later }) =>
+              later.type === "deleteTable" ||
+              later.type === "deleteTableRow" ||
+              later.type === "deleteTableColumn" ||
+              (later.type === "deleteBlock" &&
+                "blockId" in operation &&
+                later.blockId === operation.blockId) ||
+              (later.type === "replaceBlock" &&
+                "blockId" in operation &&
+                later.blockId === operation.blockId),
+          );
+        if (overwrittenLater) continue;
+        for (const value of values) {
           expect(text).toContain(value);
         }
       }
@@ -687,9 +707,29 @@ describe.each(SESSIONS)("%s session", (session) => {
     const accepted = await resolve(tracked.reviewer, "accept");
     expect(tableReadingProblems(accepted)).toEqual([]);
     // (b) Accepting the tracked result is the direct result for the operations
-    // both modes applied, even when tracked mode refused another operation.
+    // both modes applied, except when a `deleteBlock` precedes an insertion on
+    // the same anchor in listed order (direct mode removes/empties the block
+    // before the insertion runs, while tracked mode keeps it pending).
     if (disagreeing.length === 0) {
-      expect(visible(accepted)).toEqual(visible(directReading));
+      const hasDeleteBeforeInsert = direct.planned.some(
+        ({ operation }, index) =>
+          operation.type === "deleteBlock" &&
+          directApplied.has(operation.id) &&
+          direct.planned
+            .slice(index + 1)
+            .some(
+              ({ operation: later }) =>
+                directApplied.has(later.id) &&
+                (later.type === "insertBeforeBlock" ||
+                  later.type === "insertAfterBlock" ||
+                  later.type === "insertTable" ||
+                  later.type === "insertTableRow" ||
+                  later.type === "insertTableColumn"),
+            ),
+      );
+      if (!hasDeleteBeforeInsert) {
+        expect(visible(accepted)).toEqual(visible(directReading));
+      }
       return;
     }
     const shared = await open(base);

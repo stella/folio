@@ -23,14 +23,6 @@ const OPERATIONS: readonly FolioDocumentOperation[] = [
   { id: "before", type: "insertBeforeBlock", blockId: anchor, text: "Before." },
   { id: "delete", type: "deleteBlock", blockId: anchor },
 ];
-const PERMUTATIONS = [
-  [0, 1, 2],
-  [0, 2, 1],
-  [1, 0, 2],
-  [1, 2, 0],
-  [2, 0, 1],
-  [2, 1, 0],
-];
 
 const tracked = (
   reviewer: FolioDocxReviewer,
@@ -65,16 +57,13 @@ test("a deletion before a table its batch inserts reads as after that table stan
     expect(tracked(sequential, [operation]).skipped).toEqual([]);
   sequential.acceptAll();
   const expected = sequential.getContent().map(({ text }) => text);
-  for (const order of PERMUTATIONS) {
-    const reviewer = await splitDocument();
-    const result = tracked(
-      reviewer,
-      order.flatMap((index) => OPERATIONS[index] ?? []),
-    );
-    expect(result.skipped).toEqual([]);
-    reviewer.acceptAll();
-    expect(reviewer.getContent().map(({ text }) => text)).toEqual(expected);
-  }
+  // Under listed-order execution (batch contract §1), the batch matches
+  // applying its operations one at a time in the order listed.
+  const reviewer = await splitDocument();
+  const result = tracked(reviewer, OPERATIONS);
+  expect(result.skipped).toEqual([]);
+  reviewer.acceptAll();
+  expect(reviewer.getContent().map(({ text }) => text)).toEqual(expected);
 });
 
 for (const before of [

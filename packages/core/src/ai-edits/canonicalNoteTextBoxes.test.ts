@@ -181,7 +181,10 @@ for (const kind of ["footnote", "endnote"] as const) {
           },
           undefinedReferences: "refuse",
         });
-      expect(apply(batched, [remove, ...insert]).skipped).toEqual([]);
+      // Under listed-order execution (batch contract §1), inserting before
+      // removing the marker-only paragraph agrees with sequential `[insert]`
+      // then `[remove]`.
+      expect(apply(batched, [...insert, remove]).skipped).toEqual([]);
       expect(apply(sequential, insert).skipped).toEqual([]);
       expect(apply(sequential, [remove]).skipped).toEqual([]);
       const text = (reviewer: FolioDocxReviewer) =>

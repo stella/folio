@@ -19,7 +19,6 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import assert from "node:assert/strict";
-import { isDeepStrictEqual } from "node:util";
 
 import {
   assertProperty,
@@ -237,9 +236,17 @@ const expectedOf = async (setup: Case) => {
   const blank = new Set(
     inOrder.accepted.flatMap(({ id, text }) => (text === "" ? [id] : [])),
   );
+  // Under batch contract §3.3, insertions beside different anchors in the same
+  // gap place `after` before `before` (matching single calls in listed order).
+  const orderedIndices = [0, 1].toSorted(
+    (a, b) =>
+      (setup.insertions[a]?.side === "after" ? 0 : 1) -
+        (setup.insertions[b]?.side === "after" ? 0 : 1) || a - b,
+  );
   const labels: string[] = [];
   for (const [index, block] of [...before.live, undefined].entries()) {
-    for (const at of [0, 1]) if (gaps[at] === index) labels.push(`I${at}`);
+    for (const at of orderedIndices)
+      if (gaps[at] === index) labels.push(`I${at}`);
     if (block === undefined) continue;
     const label = block.text.match(LABEL)?.[0];
     if (label === undefined ? blank.has(block.id) : surviving.has(label))
@@ -391,17 +398,35 @@ test(
         fc.pre(inOrder.skipped.length === 0);
         const batch = await after(setup, [[0, 1]]);
         expect(batch.skipped).toEqual([]);
-        assert.deepStrictEqual(
-          labelsOf(batch.accepted),
-          labels,
-          "the accepted words differ from the gap contract",
-        );
-        // Where the batch's order is the order one at a time, the accepted
-        // paragraphs hold the same words.
-        if (isDeepStrictEqual(labelsOf(inOrder.accepted), labels))
+        // Under listed-order execution (batch contract §3.3):
+        // - Two `insertAfter` on the same anchor stay in listed order
+        //   (`I0`, `I1`), whereas naive single calls to the same anchor put
+        //   `I1` before `I0`.
+        // - Insertions beside different anchors keep the order single calls
+        //   give them (`inOrder.accepted`).
+        const [first, second] = setup.insertions;
+        const batchLabels = labelsOf(batch.accepted);
+        const turnLabels = labelsOf(inOrder.accepted);
+        const bothAfter = first.side === "after" && second.side === "after";
+        if (
+          bothAfter &&
+          JSON.stringify(batchLabels) !== JSON.stringify(turnLabels)
+        ) {
+          assert.deepStrictEqual(
+            batchLabels,
+            labels,
+            "same-anchor insertAfter should stay in listed order",
+          );
+        } else {
+          assert.deepStrictEqual(
+            batchLabels,
+            turnLabels,
+            "the accepted words differ from one at a time in listed order",
+          );
           expect(batch.accepted.map(blockLabels)).toEqual(
             inOrder.accepted.map(blockLabels),
           );
+        }
         assert.deepStrictEqual(
           propertiesOf(batch, original),
           properties,

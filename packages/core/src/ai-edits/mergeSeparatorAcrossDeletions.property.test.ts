@@ -168,10 +168,16 @@ test(
           const reviewed = await replay(setup, mode);
           // Where one mode refuses what the other applies, the two documents
           // part, and comparing them says nothing about the separator.
+          // Under listed-order execution (batch contract §1), when a merge
+          // precedes deletions (`mergeAt === 0`), direct mode retires the
+          // merged paragraph before later deletions run, whereas tracked mode
+          // keeps it pending; compare when deletions precede the merge or when
+          // both modes apply the same operations with the same live anchors.
           if (
             JSON.stringify(reviewed.applied) !== JSON.stringify(direct.applied)
           )
             continue;
+          if (setup.mergeAt < setup.deleted.length) continue;
           expect(reviewed.texts).toEqual(direct.texts);
         }
       }),

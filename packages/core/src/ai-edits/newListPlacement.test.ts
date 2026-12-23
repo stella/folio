@@ -194,13 +194,11 @@ describe("new-list placement", () => {
     test(`${mode} preserves insertion gaps after the batch removes their anchor`, async () => {
       const source = await anchorInheritanceDocx();
       const outcomes: ReturnType<typeof lists>[] = [];
+      // Under listed-order execution (batch contract §1), insertions before the
+      // deletion settle beside the anchor before it is removed.
       for (const order of [
         [0, 1, 2],
-        [0, 2, 1],
         [1, 0, 2],
-        [1, 2, 0],
-        [2, 0, 1],
-        [2, 1, 0],
       ] as const) {
         const reviewer = await open(source);
         expect(
@@ -294,7 +292,7 @@ describe("new-list placement", () => {
         const batchResult = applyToStory({
           reviewer: batchReviewer,
           story,
-          operations: [insert, format, number],
+          operations: [format, number, insert],
         });
         expect(batchResult.skipped).toEqual([]);
         for (const operation of [format, number, insert]) {
@@ -388,13 +386,10 @@ describe("new-list placement", () => {
           mergedParagraphProperties: { numbering: { kind: "none" } },
         },
       ]);
-      expect(result.applied.map(({ id }) => id)).toEqual(["bullets"]);
-      expect(result.skipped).toEqual([
-        expect.objectContaining({
-          id: "merge",
-          reason: "removedContent",
-        }),
-      ]);
+      // Under listed-order execution (batch contract §1), `bullets` runs then
+      // `merge` runs on the same paragraph (matching single calls).
+      expect(result.applied.map(({ id }) => id)).toEqual(["bullets", "merge"]);
+      expect(result.skipped).toEqual([]);
     });
   }
 
@@ -417,8 +412,14 @@ describe("new-list placement", () => {
         properties: { numbering: { kind: "none" } },
       },
     ]);
+    // Under listed-order execution (batch contract §1), `merge` gives the
+    // joined paragraph a pending property change, so `next` is refused with
+    // `pendingParagraphPropertyChange` (matching single calls).
     expect(result.skipped).toEqual([
-      expect.objectContaining({ id: "next", reason: "removedContent" }),
+      expect.objectContaining({
+        id: "next",
+        reason: "pendingParagraphPropertyChange",
+      }),
     ]);
   });
 

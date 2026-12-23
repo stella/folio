@@ -150,32 +150,15 @@ describe("an operation inside a block another operation of the batch deletes", (
         { id: "delete", type: "deleteBlock", blockId },
       ]);
 
-      expect(result.applied.map(({ id }) => id)).toEqual(["replace"]);
-      const message =
-        'operation "replace", earlier in this batch, already claims its target.';
-      expect(result.skipped).toEqual([
-        { id: "delete", reason: "removedContent", message },
-      ]);
-      expect(result.issues).toEqual([
-        {
-          operationId: "delete",
-          operationIndex: 1,
-          path: "$.operations[1]",
-          code: "removedContent",
-          retryable: true,
-          recovery: "refreshDocument",
-          message,
-        },
-      ]);
+      // Under listed-order execution (batch contract §1), `replace` runs then
+      // `delete` runs on the same block, matching single calls in listed order.
+      expect(result.applied.map(({ id }) => id)).toEqual(["replace", "delete"]);
+      expect(result.skipped).toEqual([]);
       const final =
         mode === "direct"
           ? await reopened(reviewer)
           : await reopenedAccepted(reviewer);
-      expect(blockTexts(final)).toEqual([
-        "First beta gamma.",
-        "Second clause.",
-        "Third clause.",
-      ]);
+      expect(blockTexts(final)).toEqual(["Second clause.", "Third clause."]);
     },
   );
 
@@ -195,13 +178,11 @@ describe("an operation inside a block another operation of the batch deletes", (
         },
       ]);
 
-      expect(result.skipped).toEqual([
-        {
-          id: "replace",
-          reason: "removedContent",
-          message:
-            'operation "delete", earlier in this batch, already claims its target.',
-        },
+      // Under batch contract §3.2, `delete` removes the block's characters so
+      // `replace` is skipped with `removedContent` and never edits the next
+      // paragraph.
+      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+        { id: "replace", reason: "removedContent" },
       ]);
       const final =
         mode === "direct"
@@ -1516,38 +1497,36 @@ describe("a property edit beside blocks put in the gap before its paragraph", ()
           textRun(blockText(block)),
         ]),
       );
+      // Under listed-order execution (batch contract §1), each permutation
+      // matches applying the same operations one at a time in listed order.
       for (const generated of ordersOf(operations)) {
-        const session = await freshSession();
-        const reviewer = await openReviewer(bytes);
-        const batchFor = (snapshot: FolioAIEditSnapshot) =>
-          generated.flatMap((operation, index) => {
-            const resolved = materialize(
-              { snapshot: () => snapshot },
-              snapshot.blocks.map(({ id }) => id),
-              operation,
-              index,
-            );
-            return resolved === null ? [] : [resolved];
-          });
-        for (const { skipped } of [
-          session.apply(mode, batchFor(session.snapshot())),
-          apply(reviewer, mode, batchFor(reviewer.snapshot())),
-        ])
-          expect(skipped).toEqual([]);
-        const rows = reviewer
-          .toDocument()
-          .package.document.content.flatMap((block) =>
-            block.type === "paragraph"
-              ? [block.formatting?.alignment ?? null]
-              : [],
+        const batched = await openReviewer(bytes);
+        const sequential = await openReviewer(bytes);
+        const ids = batched.snapshot().blocks.map(({ id }) => id);
+        const batchOps = generated.flatMap((operation, index) => {
+          const resolved = materialize(
+            { snapshot: () => batched.snapshot() },
+            ids,
+            operation,
+            index,
           );
-        expect(
-          session
-            .presentation({ withAnchors: false })
-            .map(({ alignment }) => alignment),
-        ).toEqual(rows);
-        expect(session.snapshot().blocks.map(({ text }) => text)).toEqual(
-          reviewer.snapshot().blocks.map(({ text }) => text),
+          return resolved === null ? [] : [resolved];
+        });
+        expect(apply(batched, mode, batchOps).skipped).toEqual([]);
+        for (const op of batchOps) {
+          expect(apply(sequential, mode, [op]).skipped).toEqual([]);
+        }
+        const alignmentsOf = (reviewer: FolioDocxReviewer) =>
+          reviewer
+            .toDocument()
+            .package.document.content.flatMap((block) =>
+              block.type === "paragraph"
+                ? [block.formatting?.alignment ?? null]
+                : [],
+            );
+        expect(alignmentsOf(batched)).toEqual(alignmentsOf(sequential));
+        expect(batched.snapshot().blocks.map(({ text }) => text)).toEqual(
+          sequential.snapshot().blocks.map(({ text }) => text),
         );
       }
     },

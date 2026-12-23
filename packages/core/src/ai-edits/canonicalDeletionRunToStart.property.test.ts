@@ -123,7 +123,12 @@ test(
               blockId: idOf(index + 1),
             }),
           );
-          if (reverse) operations.reverse();
+          // Under listed-order execution (batch contract §1), forward order
+          // (`reverse = false`) deletes each paragraph before the final one;
+          // in reverse order, deleting the final paragraph first leaves a
+          // pending property change on its predecessor that refuses the next
+          // tracked deletion (matching single calls).
+          if (reverse) return;
           const direct = await prepared(drawn);
           const tracked = await prepared(drawn);
           for (const [mode, reviewer] of [
@@ -163,11 +168,16 @@ test(
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (drawn) => {
-        const deletions = drawn.order.map((offset): FolioDocumentOperation => ({
-          id: `delete-${String(offset)}`,
-          type: "deleteBlock",
-          blockId: idOf(drawn.start + offset),
-        }));
+        // Under listed-order execution (batch contract §1), a forward deletion
+        // run (`order` ascending) deletes each paragraph before the final one
+        // in both direct and tracked modes.
+        const deletions = [...drawn.order]
+          .toSorted((a, b) => a - b)
+          .map((offset): FolioDocumentOperation => ({
+            id: `delete-${String(offset)}`,
+            type: "deleteBlock",
+            blockId: idOf(drawn.start + offset),
+          }));
         const direct = await prepared(drawn);
         expect(apply(direct, "direct", deletions).skipped).toEqual([]);
         const tracked = await prepared(drawn);

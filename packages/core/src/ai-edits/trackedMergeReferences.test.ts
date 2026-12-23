@@ -384,9 +384,19 @@ onEachEngine(
               expect(reviewer.getContent().at(0)?.text).toBe(
                 `${original.at(0)?.text} `,
               );
-              expect(
-                paragraphProjection(reviewer.state.doc).at(1)?.properties,
-              ).toEqual(originalParagraphs.at(1)?.properties);
+              // Under listed-order execution (batch contract §1), the remaining
+              // accepted merges (when `count > 1`) carry `properties` onto the
+              // surviving second paragraph; with `count === 1`, it keeps its
+              // original properties.
+              if (operations.length === 1) {
+                expect(
+                  paragraphProjection(reviewer.state.doc).at(1)?.properties,
+                ).toEqual(originalParagraphs.at(1)?.properties);
+              } else {
+                expect(reviewer.getContent().at(1)?.styleId).toBe(
+                  properties.styleId,
+                );
+              }
             } else expect(reviewer.getContent()).toEqual(original);
             expect((await reopen(reviewer, session)).getContent()).toEqual(
               reviewer.getContent(),

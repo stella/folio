@@ -104,20 +104,25 @@ for (const mode of ["direct", "tracked-changes"] as const)
               } as const);
         const operations: FolioDocumentOperation[] =
           order === "split-first" ? [split, edit] : [edit, split];
-        const conflicting = side === "overlapping" || side === "second-split";
+        // Under listed-order execution (batch contract §3.2):
+        // - two splits (`second-split`) both translate and apply in either order;
+        // - an overlapping replace/split conflicts when split runs first, or
+        //   when direct replace runs first (tracked replace leaves the split
+        //   point inside the tracked run).
+        const conflicting = side === "overlapping";
+        const secondSplitExpected = ["Alpha", "beta", "gamma delta"];
         const disjointExpected =
           side === "before"
             ? ["Changed beta", "gamma delta"]
             : ["Alpha beta", "gamma Changed"];
-        const editedExpected =
-          side === "second-split"
-            ? ["Alpha", "beta gamma delta"]
-            : ["Alpha Changed delta"];
         const conflictExpected =
           order === "split-first"
             ? ["Alpha beta", "gamma delta"]
-            : editedExpected;
-        const expected = conflicting ? conflictExpected : disjointExpected;
+            : ["Alpha Changed delta"];
+        let expected: string[];
+        if (side === "second-split") expected = secondSplitExpected;
+        else if (conflicting) expected = conflictExpected;
+        else expected = disjointExpected;
         for (const session of ["canonical"] as const) {
           const bytes = await paragraphsDocx([[textRun(source)]]);
           const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
@@ -144,7 +149,12 @@ for (const mode of ["direct", "tracked-changes"] as const)
               ? [
                   {
                     id: order === "split-first" ? "edit" : "split",
-                    reason: "removedContent",
+                    reason:
+                      mode === "tracked-changes" &&
+                      order === "edit-first" &&
+                      side === "overlapping"
+                        ? "staleRange"
+                        : "removedContent",
                   },
                 ]
               : [],
@@ -218,12 +228,26 @@ for (const mode of ["direct", "tracked-changes"] as const)
           },
           { undefinedReferences: "refuse" },
         );
-        expect(result.skipped).toEqual([]);
-        expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
-          "comment",
-          "edit",
-          "format",
-        ]);
+        // Under batch contract §3.2, when `edit` runs before `comment` and
+        // `format` (`reverse=true`), replacing "Alpha" removes characters
+        // inside their bound range so both annotations are skipped with
+        // `removedContent`.
+        if (reverse) {
+          expect(
+            result.skipped.map(({ id, reason }) => ({ id, reason })),
+          ).toEqual([
+            { id: "comment", reason: "removedContent" },
+            { id: "format", reason: "removedContent" },
+          ]);
+          expect(result.applied.map(({ id }) => id)).toEqual(["edit"]);
+        } else {
+          expect(result.skipped).toEqual([]);
+          expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
+            "comment",
+            "edit",
+            "format",
+          ]);
+        }
         const undo = result.undoHandle ?? panic("An admitted batch needs undo");
         const pending = await reviewer.toBuffer();
         expect(reviewer.undoDocumentOperations(undo).status).toBe("undone");
@@ -475,19 +499,29 @@ for (const mode of ["direct", "tracked-changes"] as const)
             { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           const pendingMerge =
-            mode === "tracked-changes" && structural === "merge";
+            mode === "tracked-changes" && structural === "merge" && !reverse;
+          const directRetired =
+            mode === "direct" && structural === "merge" && !reverse;
+          let expectedSkipped: { id: string; reason: string }[] = [];
+          if (pendingMerge) {
+            expectedSkipped = [
+              { id: "properties", reason: "pendingParagraphMarkDeletion" },
+            ];
+          } else if (directRetired) {
+            expectedSkipped = [{ id: "properties", reason: "missingBlock" }];
+          }
           expect(
             result.skipped.map(({ id, reason }) => ({ id, reason })),
             session,
-          ).toEqual(
-            pendingMerge
-              ? [{ id: "properties", reason: "pendingParagraphMarkDeletion" }]
-              : [],
-          );
+          ).toEqual(expectedSkipped);
           expect(
             result.applied.map(({ id }) => id).toSorted(),
             session,
-          ).toEqual(pendingMerge ? ["structure"] : ["properties", "structure"]);
+          ).toEqual(
+            pendingMerge || directRetired
+              ? ["structure"]
+              : ["properties", "structure"],
+          );
           const undo =
             result.undoHandle ?? panic("An admitted batch needs undo");
           const pending = await reviewer.toBuffer();
@@ -509,7 +543,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
               : ["Alpha beta gamma delta Next paragraph.", "Final paragraph."],
           );
           expect(presentation.at(0)?.alignment).toBe(
-            pendingMerge ? null : "center",
+            pendingMerge || directRetired ? null : "center",
           );
         }
       });
@@ -712,17 +746,17 @@ for (const mode of ["direct", "tracked-changes"] as const)
           texts: final.getContent().map(({ text }) => text),
         });
       }
-      expect(outcomes[0]).toEqual({
-        skipped: [
-          {
-            id: reverse ? "insert" : "merge",
-            reason: "removedContent",
-          },
-        ],
-        texts: reverse
-          ? ["Alpha.Bravo.", "Charlie."]
-          : ["Alpha.", "New.", "Bravo.", "Charlie."],
-      });
+      // Under listed-order execution (batch contract §3.1/§3.3):
+      // - `[insert, merge]` inserts "New." after Alpha, then merges Alpha into
+      //   "New." -> `["Alpha.New.", "Bravo.", "Charlie."]`.
+      // - `[merge, insert]` merges Alpha into Bravo, then inserts "New." after
+      //   the joined paragraph (in direct mode) or refuses after the pending
+      //   merge mark (in tracked-changes mode).
+      const expectedOutcome =
+        reverse && mode === "direct"
+          ? { skipped: [], texts: ["Alpha.Bravo.", "New.", "Charlie."] }
+          : { skipped: [], texts: ["Alpha.New.", "Bravo.", "Charlie."] };
+      expect(outcomes[0]).toEqual(expectedOutcome);
     });
 
 for (const mode of ["direct", "tracked-changes"] as const)

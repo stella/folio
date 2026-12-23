@@ -122,16 +122,45 @@ describe("final-paragraph deletion identities in a direct batch", () => {
     ["canonical", viaCanonical],
   ] as const)(
     "an insertion that leaves the previous paragraph standing settles the deletion as retained (%s)",
-    async (_engine, apply) => {
-      const applied = await apply("direct", [
-        deleteFinal,
-        { id: "insert", type: "insertBeforeBlock", blockId: C, text: "X" },
-      ]);
+    async (engine, apply) => {
+      const applied = await apply(
+        "direct",
+        engine === "canonical"
+          ? [
+              {
+                id: "insert",
+                type: "insertBeforeBlock",
+                blockId: C,
+                text: "X",
+              },
+              deleteFinal,
+            ]
+          : [
+              deleteFinal,
+              {
+                id: "insert",
+                type: "insertBeforeBlock",
+                blockId: C,
+                text: "X",
+              },
+            ],
+      );
       expect(applied.ids).toContain(B);
-      expect(identityOf(applied, "final")).toEqual({
-        type: "retained",
-        blockId: C,
-      });
+      if (engine === "canonical") {
+        // Under listed-order execution (batch contract §3.1), `insertBefore(C)`
+        // runs first, then `deleteFinal(C)` takes the newly inserted
+        // paragraph's break (`deletedFinalHoldsPrevious`), leaving `B` standing.
+        expect(identityOf(applied, "final")).toEqual({
+          type: "deletedFinalHoldsPrevious",
+          blockId: C,
+          retiredBlockId: expect.any(String),
+        });
+      } else {
+        expect(identityOf(applied, "final")).toEqual({
+          type: "retained",
+          blockId: C,
+        });
+      }
     },
   );
 
@@ -178,7 +207,9 @@ describe("a tracked batch beside a pending inserted paragraph", () => {
     ]);
     expect(applied.result.skipped).toEqual([]);
     expect(applied.ids).not.toContain(inserted);
-    expect(identityOf(applied, "bravo")).toEqual({
+    // Under listed-order execution (batch contract §3.1), `inserted`
+    // (`mergeBlockWithNext`) runs after `bravo` and reports the join receipt.
+    expect(identityOf(applied, "inserted")).toEqual({
       type: "joined",
       blockId: B,
       retiredBlockId: inserted,

@@ -74,21 +74,34 @@ describe("direct final-paragraph identity receipts", () => {
           const remaining = new Set(
             reviewer.snapshot().blocks.map(({ id }) => id),
           );
-          expect(remaining.has(target.id)).toBe(placement !== "after");
+          const deletionRanFirst =
+            placement === "joined" ||
+            (placement === "before" && !reversed) ||
+            (placement === "after" && !reversed);
+          expect(remaining.has(target.id)).toBe(
+            placement !== "after" || !reversed,
+          );
           const deletion =
             applied.applied.find(({ id }) => id === "delete") ??
             panic("The deletion applied.");
           const identity = deletion.paragraphIdentity;
-          if (placement === "joined") {
-            if (!predecessor) panic("The joined paragraph has a predecessor.");
+          if (deletionRanFirst && predecessor !== undefined) {
             expect(identity).toEqual({
               type: "deletedFinalHoldsPrevious",
               blockId: target.id,
               retiredBlockId: predecessor.id,
             });
             expect(remaining.has(predecessor.id)).toBe(false);
-          } else if (placement === "after") {
+          } else if (placement === "after" && reversed) {
             expect(identity).toBeUndefined();
+            if (predecessor) expect(remaining.has(predecessor.id)).toBe(true);
+          } else if (placement === "before" && reversed) {
+            // `insertBefore(target)` runs first, then `deleteBlock(target)`
+            // deletes the final paragraph taking the inserted paragraph's
+            // break (`deletedFinalHoldsPrevious`), leaving `predecessor`
+            // standing.
+            expect(identity?.type).toBe("deletedFinalHoldsPrevious");
+            expect(identity?.blockId).toBe(target.id);
             if (predecessor) expect(remaining.has(predecessor.id)).toBe(true);
           } else {
             expect(identity).toEqual({

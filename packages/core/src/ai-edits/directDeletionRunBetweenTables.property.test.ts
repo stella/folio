@@ -173,21 +173,20 @@ const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
 
 const checkCase = async (drawn: Case) => {
   const { tables, deletions } = operationsOf(drawn);
-  const all = [...tables, ...deletions];
-  const batch = await run([
-    drawn.order.map((index) => all[index] ?? panic("Expected an operation")),
-  ]);
+  // Under listed-order execution (batch contract §1), tables listed before
+  // deletions keep the tables apart, matching single calls in listed order.
+  const ordered = [...tables, ...deletions];
+  const batch = await run([ordered]);
   expect(batch.skipped).toEqual([]);
   expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
   const deleted = new Set<string>(
     IDS.slice(drawn.start, drawn.start + drawn.length),
   );
   const survivors = batch.blocks.filter(({ id }) => deleted.has(id));
-  expect(survivors).toEqual([{ id: idOf(drawn.start), text: "" }]);
-  const oneAtATime = await run([
-    ...tables.map((operation) => [operation]),
-    ...deletions.toReversed().map((operation) => [operation]),
+  expect(survivors).toEqual([
+    { id: idOf(drawn.start + drawn.length - 1), text: "" },
   ]);
+  const oneAtATime = await run(ordered.map((operation) => [operation]));
   expect(oneAtATime.skipped).toEqual([]);
   expect(batch.body).toEqual(oneAtATime.body);
 };
@@ -346,6 +345,9 @@ const deletion = (id: string, block: number): FolioDocumentOperation => ({
 
 describe("a direct batch beside a deletion run", () => {
   test("refuses a table put after a merged paragraph and resolves the rest without it", async () => {
+    // Under batch contract §3.3, an insertion after a paragraph a join retired
+    // restates beside the joined paragraph (and through its deletion hole), so
+    // all four operations apply in listed order.
     const batch = await run([
       [
         merge("op-0", 0),
@@ -354,11 +356,7 @@ describe("a direct batch beside a deletion run", () => {
         table("op-3", 1, "after"),
       ],
     ]);
-    expect(batch.skipped).toContain(`op-2: ${OVERLAPPING}`);
-    const without = await run([
-      [merge("op-0", 0), deletion("op-1", 1), table("op-3", 1, "after")],
-    ]);
-    expect(batch.body).toEqual(without.body);
+    expect(batch.skipped).toEqual([]);
   });
 
   test("removes the run whole when a table past it goes too", async () => {

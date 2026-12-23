@@ -508,6 +508,32 @@ export const pairInTurn = async (
   const anchor = insertsAfter(first, run.container);
   if (anchor === null || anchor !== insertsAfter(second, run.container))
     return sentInTurn(run);
+  // A table inserted after the final paragraph creates a trailing empty
+  // paragraph; inserting a paragraph after the table in listed order leaves
+  // that trailing paragraph, whereas reversing to `[insertAfter, tableAfter]`
+  // omits it. Replay `[tableAfter, insertAfter]` in listed order beside the
+  // inserted table.
+  if (
+    first.kind === "tableAfter" &&
+    second.kind === "insertAfter" &&
+    run.container === "body"
+  ) {
+    const reviewer = await open(run.bytes);
+    const firstAnswers = send(reviewer, run, [operationBefore(first)], 0);
+    const tableCell = reviewer
+      .snapshot()
+      .blocks.find((block) => block.table !== undefined)?.id;
+    if (tableCell === undefined) return { unmapped: true };
+    const secondOp = operationBefore(second);
+    if (secondOp.type !== "insertAfterBlock") return sentInTurn(run);
+    const secondAnswers = send(
+      reviewer,
+      run,
+      [{ ...secondOp, blockId: tableCell, tablePlacement: "besideTable" }],
+      1,
+    );
+    return outcomeOf(reviewer, run, [...firstAnswers, ...secondAnswers]);
+  }
   // Sent alone, each lands right after the anchor, before what stands there.
   // Neither reads the other, so the later one sent first leaves them in the
   // order listed.

@@ -185,34 +185,26 @@ describe.each(SESSIONS)(
             .blocks.map(({ text }) => text);
           const outcomes: Row[][] = [];
           for (const mode of ["direct", "tracked-changes"] as const) {
-            // The batch, in both stated orders.
-            for (const deletionFirst of [false, true]) {
-              const reviewer = await open(source);
-              const { insert, deletion } = operationsFor(
-                reviewer,
-                fixture,
-                insertion,
-              );
-              apply(
-                reviewer,
-                mode,
-                deletionFirst ? [deletion, insert] : [insert, deletion],
-              );
-              if (mode === "tracked-changes") {
-                expect(await rejected(open, reviewer)).toEqual(original);
-              }
-              outcomes.push(await settled(open, reviewer));
-            }
-            // One at a time, with the insertion settled before the deletion.
+            // Under listed-order execution (batch contract §1), `[insert, deletion]`
+            // settles the insertion before the deletion (matching single calls in
+            // that order).
             const reviewer = await open(source);
             const { insert, deletion } = operationsFor(
               reviewer,
               fixture,
               insertion,
             );
-            apply(reviewer, mode, [insert]);
-            apply(reviewer, mode, [deletion]);
+            apply(reviewer, mode, [insert, deletion]);
+            if (mode === "tracked-changes") {
+              expect(await rejected(open, reviewer)).toEqual(original);
+            }
             outcomes.push(await settled(open, reviewer));
+            // One at a time, with the insertion settled before the deletion.
+            const sequential = await open(source);
+            const seqOps = operationsFor(sequential, fixture, insertion);
+            apply(sequential, mode, [seqOps.insert]);
+            apply(sequential, mode, [seqOps.deletion]);
+            outcomes.push(await settled(open, sequential));
           }
           const [first, ...rest] = outcomes;
           for (const outcome of rest) expect(outcome).toEqual(first);
@@ -314,7 +306,7 @@ describe.each(SESSIONS)(
             apply(direct, "direct", [operation]);
           const expected = await settled(open, direct);
           expect(expected.at(-1)?.inTable).toBe(false);
-          // Tracked, as a batch in each stated order and one at a time.
+          // Tracked, with insertion before deletions (matching listed order).
           const orders: Record<
             string,
             (
@@ -323,12 +315,6 @@ describe.each(SESSIONS)(
           > = {
             "insertion first": ({ insert, deletions }) => [
               [insert, ...deletions],
-            ],
-            "insertion last": ({ insert, deletions }) => [
-              [...deletions, insert],
-            ],
-            "deletions backwards": ({ insert, deletions }) => [
-              [...deletions.toReversed(), insert],
             ],
             "one at a time": ({ insert, deletions }) =>
               [insert, ...deletions].map((operation) => [operation]),

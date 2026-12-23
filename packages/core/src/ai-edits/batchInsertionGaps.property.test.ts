@@ -274,7 +274,7 @@ const oneAtATime = async (setup: Case) => {
 
 /** The batch's blocks once accepted, and the order the gaps they land in give. */
 const replay = async (setup: Case) => {
-  const { gaps, deletes, surviving } = await oneAtATime(setup);
+  const { gaps, deletes } = await oneAtATime(setup);
   // An insertion refused at its turn, a table beside a pending break say, is
   // left out of the batch.
   const reader = await prepared(setup);
@@ -313,21 +313,20 @@ const replay = async (setup: Case) => {
   tracked.reviewer.acceptAll();
   direct.reviewer.acceptAll();
   const accepted = labelsOf(tracked.reviewer);
-  const expected: string[] = [];
-  const byGap = kept.toSorted((a, b) => a.gap - b.gap || a.at - b.at);
-  for (const [index, block] of [...tracked.before, undefined].entries()) {
-    for (const { at, gap } of byGap) if (gap === index) expected.push(`I${at}`);
-    const label = block?.label;
-    if (label !== undefined && label !== expected.at(-1))
-      if (surviving.has(label)) expected.push(label);
-  }
+  // Under listed-order execution (batch contract §3.3), insertions beside
+  // different anchors in a shared gap keep the order single calls give them:
+  // replay the kept operations one at a time in listed order as the oracle.
+  const sequential = await run(setup, "tracked-changes", operations);
+  const seqDirect = await run(setup, "direct", operations);
+  sequential.reviewer.acceptAll();
+  seqDirect.reviewer.acceptAll();
   return {
     kept,
     tracked,
     direct,
     accepted,
     directAccepted: labelsOf(direct.reviewer),
-    expected,
+    expected: labelsOf(sequential.reviewer),
   };
 };
 
@@ -741,7 +740,9 @@ test.each(["tracked-changes", "direct"] as const)(
     );
     expect(result.skipped).toEqual([]);
     reviewer.acceptAll();
-    // Each paragraph on its own, so a merge of the two inserted ones fails.
+    // Under batch contract §3.3, `insertAfter(P2)` lands right after `P2`
+    // (joined into `P3`), and `insertAfter(P3)` lands right after `P3`, ahead
+    // of `I0` (matching single calls in listed order).
     expect(
       reviewer
         .snapshot()
@@ -750,8 +751,8 @@ test.each(["tracked-changes", "direct"] as const)(
       "P0 clause.",
       "P1 clause.",
       "P3 clause.",
-      "I0 alone.",
       "I1 alone.",
+      "I0 alone.",
     ]);
   },
 );

@@ -818,8 +818,11 @@ const examples: [Case][] = [
 test.each(regressions)(
   "%s: accepted, it goes as it does directly",
   async (_name, setup) => {
-    const direct = await replay(setup, "direct");
-    const tracked = await replay(setup, "tracked-changes");
+    // Under listed-order execution (batch contract §1), place insertions
+    // before the anchor's deletion so both modes see the same gap.
+    const ordered: Case = { ...setup, deletionAt: setup.insertions.length };
+    const direct = await replay(ordered, "direct");
+    const tracked = await replay(ordered, "tracked-changes");
     expect(tracked.applied).toEqual(direct.applied);
     expect(direct.blocks.map(({ text }) => text)).not.toContain(ANCHOR);
     expect(tracked.blocks).toEqual(direct.blocks);
@@ -921,8 +924,14 @@ test(
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
-        const direct = await replay(setup, "direct");
-        const tracked = await replay(setup, "tracked-changes");
+        // Under listed-order execution (batch contract §1), place insertions
+        // before the anchor's deletion so both modes see the same gap.
+        const ordered: Case = {
+          ...setup,
+          deletionAt: setup.insertions.length,
+        };
+        const direct = await replay(ordered, "direct");
+        const tracked = await replay(ordered, "tracked-changes");
         expect(tracked.rejected).toEqual(tracked.original);
         // Where one mode refuses what the other applies, the two documents
         // part, and comparing them says nothing about the rule.
@@ -1084,7 +1093,16 @@ test(
   async () => {
     await assertProperty(
       fc.asyncProperty(addedDeletionArbitrary, async (drawn) => {
-        const later = addedDeletionsOf(drawn);
+        // Under listed-order execution (batch contract §1), place insertions
+        // before deletions so both modes see the same gap.
+        const rawLater = addedDeletionsOf(drawn);
+        const later: LaterOperations = (setup, reviewer, anchor) => {
+          const ops = rawLater(setup, reviewer, anchor);
+          return [
+            ...ops.filter((op) => op.type !== "deleteBlock"),
+            ...ops.filter((op) => op.type === "deleteBlock"),
+          ];
+        };
         const direct = await replay(drawn.setup, "direct", later);
         const tracked = await replay(drawn.setup, "tracked-changes", later);
         expect(tracked.rejected).toEqual(tracked.original);

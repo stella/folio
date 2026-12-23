@@ -132,22 +132,15 @@ for (const mode of ["direct", "tracked-changes"] as const) {
             expect(accepted.skipped).toEqual([]);
             expect(reviewer.getChanges()).toEqual([]);
           }
-          expect(labels(reviewer)).toEqual([
-            "Left",
-            "First",
-            "Second",
-            "Right",
-          ]);
+          const expectedOrder = firstBefore
+            ? ["Left", "Second", "First", "Right"]
+            : ["Left", "First", "Second", "Right"];
+          expect(labels(reviewer)).toEqual(expectedOrder);
           const reopened = await FolioDocxReviewer.fromBuffer(
             await reviewer.toBuffer(),
             { session: "canonical" },
           );
-          expect(labels(reopened)).toEqual([
-            "Left",
-            "First",
-            "Second",
-            "Right",
-          ]);
+          expect(labels(reopened)).toEqual(expectedOrder);
         });
 }
 
@@ -293,16 +286,14 @@ test("an interleaved source-table comment retains its admission, paragraph IDs a
     blockId: a,
     text: "First words.",
   } as const satisfies FolioDocumentOperation;
-  // The shared scheduler admits source annotations before content changes.
-  const commentResult = apply(normal, [comment], 100);
-  const beforeResult = apply(normal, [before], 100);
-  const afterResult = apply(
-    normal,
-    [after],
-    Math.max(
-      ...beforeResult.applied.flatMap(({ revisionIds }) => revisionIds ?? []),
-    ) + 1,
+  // Listed-order execution runs each operation in the order listed:
+  // `after`, then `comment`, then `before`.
+  const afterResult = apply(normal, [after], 100);
+  const afterMax = Math.max(
+    ...afterResult.applied.flatMap(({ revisionIds }) => revisionIds ?? []),
   );
+  const commentResult = apply(normal, [comment], afterMax + 1);
+  const beforeResult = apply(normal, [before], afterMax + 2);
   const actual = apply(planned, [after, comment, before], 100);
   expect(actual.applied).toEqual([
     ...afterResult.applied,
@@ -363,10 +354,12 @@ test("a table cell keeps its admitted identity when the group no longer needs it
     expect(edited.applied).toHaveLength(operations.length);
     expect(edited.skipped).toEqual([]);
   };
-  // Equal-position content is admitted in reverse input order. The normal
-  // table insertion needs a terminal carrier that replay no longer needs.
-  apply(normal, [table]);
+  // Listed-order execution runs `paragraph` then `table` in input order.
   apply(normal, [paragraph]);
+  const content = normal.getContent();
+  const insertedPara = content.at(-1);
+  if (insertedPara === undefined) panic("The inserted paragraph is missing.");
+  apply(normal, [{ ...table, blockId: insertedPara.id }]);
   apply(planned, [paragraph, table]);
   const owned = (reviewer: FolioDocxReviewer) =>
     reviewer
@@ -440,7 +433,11 @@ for (const mode of ["direct", "tracked-changes"] as const)
         );
         expect(result.applied).toHaveLength(2);
         expect(result.skipped).toEqual([]);
-        expect(labels(reviewer)).toEqual(["Left", "First", "Second", "Right"]);
+        expect(labels(reviewer)).toEqual(
+          order === "paragraph-first"
+            ? ["Left", "First", "Second", "Right"]
+            : ["Left", "Second", "First", "Right"],
+        );
         const inserted = reviewer
           .getContent()
           .find(({ text }) => text === paragraph.text);
@@ -471,11 +468,12 @@ for (const mode of ["direct", "tracked-changes"] as const)
           two = tableIndex("Two");
         expect(one).toBe(3);
         expect(two).toBe(one + 1);
-        expect(content.slice(1, one).map(({ type }) => type)).toEqual(
-          order === "paragraph-first"
-            ? ["paragraph", "table"]
-            : ["table", "paragraph"],
-        );
+        // Under batch contract §3.3, `insertAfter(Left)` lands right after
+        // `Left`, before `insertBefore(Right)` regardless of input order.
+        expect(content.slice(1, one).map(({ type }) => type)).toEqual([
+          "paragraph",
+          "table",
+        ]);
         return result.undoHandle ?? panic("The applied gap needs its inverse.");
       };
       expect(reviewer.undoDocumentOperations(apply()).status).toBe("undone");
@@ -498,13 +496,17 @@ for (const mode of ["direct", "tracked-changes"] as const)
           session: "canonical",
         },
       );
-      expect(labels(reopened)).toEqual(["Left", "First", "Second", "Right"]);
+      const expectedLabels =
+        order === "paragraph-first"
+          ? ["Left", "First", "Second", "Right"]
+          : ["Left", "Second", "First", "Right"];
+      expect(labels(reopened)).toEqual(expectedLabels);
       expect(comments(reopened)).toEqual(insertedComments);
       const accepted = reopened.acceptAll();
       expect(accepted.skipped).toEqual([]);
       expect(reopened.getChanges()).toEqual([]);
       expect(comments(reopened)).toEqual(insertedComments);
-      expect(labels(reopened)).toEqual(["Left", "First", "Second", "Right"]);
+      expect(labels(reopened)).toEqual(expectedLabels);
       if (mode === "tracked-changes") {
         const rejected = reviewer.rejectAll();
         expect(rejected.skipped).toEqual([]);

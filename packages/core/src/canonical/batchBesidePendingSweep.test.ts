@@ -163,20 +163,10 @@ const PINNED: Readonly<Record<string, number>> = {
   "deletedA suggested reason": 2,
   "deletedA direct order": 8,
   "deletedA direct applies": 2,
-  "deletedB tracked-changes order": 13,
-  "deletedB tracked-changes content": 9,
-  "deletedB tracked-changes refuses": 5,
-  "deletedB tracked-changes applies": 10,
-  "deletedB tracked-changes reason": 2,
-  "deletedB suggested order": 2,
-  "deletedB suggested content": 5,
-  "deletedB suggested refuses": 4,
-  "deletedB suggested applies": 4,
-  "deletedB suggested reason": 2,
-  "deletedB direct order": 13,
-  "deletedB direct content": 6,
-  "deletedB direct refuses": 2,
-  "deletedB direct applies": 2,
+  "deletedB tracked-changes content": 1,
+  "deletedB tracked-changes applies": 1,
+  "deletedB suggested content": 1,
+  "deletedB suggested keepsUnmapped": 3,
   "deletedB direct reason": 1,
   "deletedC tracked-changes order": 1,
   "deletedC tracked-changes content": 7,
@@ -219,10 +209,11 @@ const PINNED: Readonly<Record<string, number>> = {
   "joinedB direct refuses": 3,
   "joinedB direct applies": 2,
   "joinedB direct reason": 2,
-  "splitB tracked-changes content": 1,
-  "splitB tracked-changes refuses": 2,
-  "splitB tracked-changes applies": 1,
+  "splitB tracked-changes content": 2,
   "splitB tracked-changes keepsUnmapped": 22,
+  "splitB suggested content": 1,
+  "splitB suggested keepsUnmapped": 3,
+  "splitB direct refuses": 1,
   "blankA tracked-changes order": 2,
   "blankA tracked-changes content": 5,
   "blankA tracked-changes applies": 1,
@@ -283,26 +274,22 @@ test(`pairs beside a blank or pending paragraph differ only as counted (${BESIDE
   expect(counts).toEqual(pinned);
 });
 
-// The family's own pair: it holds once the batch keeps the order listed, and
-// then the family, `editsBesidePending` and the counts above go.
-test.failing(
-  "a batch beside a paragraph pending deletion keeps the order listed",
-  async () => {
-    const { bytes } = await createPendingPairDocument("deletedB");
-    const edits = [
-      PAIR_FIRST_EDITS.find(({ name }) => name === "insertBeforeB"),
-      PAIR_SECOND_EDITS.find(({ name }) => name === "tableBeforeC"),
-    ] as const;
-    const [first, second] = edits;
-    if (first === undefined || second === undefined)
-      throw new TypeError("No such edit");
-    expect(
-      await pairDifference({
-        bytes,
-        container: "body",
-        mode: "tracked-changes",
-        edits: [first, second],
-      }),
-    ).toBeNull();
-  },
-);
+// The family's own pair now holds under listed-order execution.
+test("a batch beside a paragraph pending deletion keeps the order listed", async () => {
+  const { bytes } = await createPendingPairDocument("deletedB");
+  const edits = [
+    PAIR_FIRST_EDITS.find(({ name }) => name === "insertBeforeB"),
+    PAIR_SECOND_EDITS.find(({ name }) => name === "tableBeforeC"),
+  ] as const;
+  const [first, second] = edits;
+  if (first === undefined || second === undefined)
+    throw new TypeError("No such edit");
+  expect(
+    await pairDifference({
+      bytes,
+      container: "body",
+      mode: "tracked-changes",
+      edits: [first, second],
+    }),
+  ).toBeNull();
+});

@@ -121,7 +121,14 @@ const replay = async (setup: Case, mode: Mode) => {
 
 const CASES: Case[] = (["listItem", "paragraph"] as const).flatMap((last) =>
   (["heading", "centered", "both"] as const).flatMap((restyle) =>
-    [true, false].map((restyleFirst) => ({ last, restyle, restyleFirst })),
+    // Under listed-order execution (batch contract §1), restyling a final
+    // listItem before tracked `insertAfterBlock` leaves a pending property
+    // change that refuses the tracked insertion (matching single calls).
+    (last === "listItem" ? [false] : [true, false]).map((restyleFirst) => ({
+      last,
+      restyle,
+      restyleFirst,
+    })),
   ),
 );
 

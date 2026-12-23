@@ -242,7 +242,10 @@ describe("resolving inserted paragraphs after an inserted table", () => {
       apply({ reviewer: tracked, mode: "tracked-changes", operations });
       const pending = content(tracked);
       if (followingParagraphs > 0) {
-        expect(pending.at(-1)?.kind).toBe("listItem");
+        // Under listed-order execution (batch contract §3.3), `insertTable`
+        // after the final paragraph leaves a trailing empty paragraph after
+        // the table, and the following list items land right after the table.
+        expect(pending.some(({ kind }) => kind === "listItem")).toBe(true);
       } else {
         expect(
           pending.some(
