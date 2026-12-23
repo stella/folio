@@ -16,7 +16,9 @@ import type { PreviewDescriptor } from '@stll/docx-core/model';
 import type { SdtProperties } from '@stll/docx-core/model';
 import type { SdtType } from '@stll/docx-core/model';
 import type { SectionStart } from '@stll/docx-core/model';
+import type { ShapeGeometryAdjustment } from '@stll/docx-core/model';
 import type { ShapeTextBody } from '@stll/docx-core/model';
+import type { ShapeType } from '@stll/docx-core/model';
 import type { TableCellFormatting } from '@stll/docx-core/model';
 import type { TableWidthType } from '@stll/docx-core/model';
 import type { UnderlineStyle } from '@stll/docx-core/model';
@@ -1220,6 +1222,8 @@ export type TextBoxBlock = {
     outlineWidth?: number;
     outlineColor?: string;
     outlineStyle?: OutlineStyleAttr;
+    shapeType?: ShapeType;
+    geometryAdjustments?: ShapeGeometryAdjustment[];
     transform?: string;
     margins?: {
         top: number;
@@ -1273,6 +1277,13 @@ export type TextBoxMeasure = {
     kind: "textBox";
     width: number;
     height: number;
+    cornerRadius: number;
+    contentInsets: {
+        top: number;
+        right: number;
+        bottom: number;
+        left: number;
+    };
     innerMeasures: (ParagraphMeasure | TableMeasure)[];
 };
 
