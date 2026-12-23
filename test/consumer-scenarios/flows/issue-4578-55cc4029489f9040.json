@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "title": "#4578: suggested insertions with a level beyond the numbering definition stay paragraphs [55cc4029489f9040]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1505271500,
+  "steps": [
+    {
+      "action": "mistake",
+      "seed": 801918333
+    },
+    {
+      "action": "mistake",
+      "seed": 546153545
+    }
+  ],
+  "origin": "shrunk from random flow seed 1505271500"
+}

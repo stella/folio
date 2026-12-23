@@ -146,8 +146,9 @@ export function countParagraphList(
   const countedList = ctx.nextListLabel(counterAttrs, resolvedRendering);
   return {
     visibleList:
-      resolvedRendering ??
-      (sources.numPr?.kind === "levelOnly" ? undefined : originalList),
+      countedList.kind === "marker"
+        ? (resolvedRendering ?? originalList)
+        : undefined,
     label: countedList.kind === "marker" ? countedList.label : undefined,
   };
 }

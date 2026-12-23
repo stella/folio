@@ -245,14 +245,14 @@ export function advanceVisibleListMarker(
     attrs.pPrMark?.kind === "ins"
       ? undefined
       : advance(previous ?? attrs, "original");
-  const levelOnlyResolves =
-    attrs.numPr?.kind !== "levelOnly" ||
-    effectiveParagraphNumbering(
-      paragraphNumberingSourcesFromBoundary({
-        numPr: attrs.numPr,
-        numPrFromStyle: attrs.numPrFromStyle,
-      }),
-    ).kind === "reference";
+  const finalNumbering = effectiveParagraphNumbering(
+    paragraphNumberingSourcesFromBoundary({
+      numPr: attrs.numPr,
+      numPrFromStyle: attrs.numPrFromStyle,
+    }),
+  );
+  const finalUnnumbered =
+    attrs.numPr === undefined && finalNumbering.kind === "none";
   const previousNumbering =
     previous === null
       ? undefined
@@ -267,8 +267,7 @@ export function advanceVisibleListMarker(
     (attrs._propertyChanges?.at(0)?.resolvesWith !== undefined &&
       previousNumbering?.kind === "reference");
   const visible =
-    attrs.numPr?.kind !== "none" &&
-    levelOnlyResolves &&
+    finalUnnumbered &&
     final.marker === null &&
     original &&
     original.marker !== null &&

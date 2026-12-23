@@ -226,7 +226,7 @@ function preservedMarkupEquals(
  * nothing: two runs that spelled the same attributes in a different order
  * carry the same remainder and may still become one run.
  */
-function preservedAttributesEqual(
+export function preservedAttributesEqual(
   a: readonly PreservedAttribute[] | undefined,
   b: readonly PreservedAttribute[] | undefined,
 ): boolean {

@@ -679,3 +679,55 @@ test("an unmodelled effect in one join cannot weaken another join's owner and qu
       "The unrelated join retains its exact owner/quote checks",
     );
 });
+
+test("same-batch insertion after a paragraph keeps its merge separator before a trailing pending-deletion paragraph", async () => {
+  const reviewer = await openReviewer(
+    await packDocument(fromMarkdown("Alpha\n\nBeta")),
+  );
+  const [first, second] = rowsOf(reviewer);
+  assert.ok(first);
+  assert.ok(second);
+
+  const deleteLast = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      operations: [{ id: "delete-b", type: "deleteBlock", blockId: second.id }],
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.equal(deleteLast.applied.length, 1);
+
+  const pre = await capture(reviewer, "tracked-changes");
+  const batchOperations = [
+    {
+      id: "insert-between",
+      type: "insertAfterBlock",
+      blockId: first.id,
+      text: "Inserted",
+    },
+    {
+      id: "merge-a",
+      type: "mergeBlockWithNext",
+      blockId: first.id,
+      separator: " ",
+    },
+  ] as const satisfies readonly Operation[];
+  const receipt = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      atomic: true,
+      operations: JSON.parse(JSON.stringify(batchOperations)),
+    },
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 2, JSON.stringify(receipt));
+  assert.deepEqual(receipt.skipped, []);
+  await assertRequestedOutcome(
+    reviewer,
+    pre,
+    { applied: batchOperations },
+    "insert-after-then-merge-before-pending-deletion",
+  );
+});
