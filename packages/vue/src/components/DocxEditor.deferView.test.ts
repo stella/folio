@@ -1,6 +1,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
+import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import {
@@ -305,8 +306,22 @@ test("Vue lifecycle: frame that never fires still mounts via bounded fallback", 
   }
 });
 
+const holdFallbackTimers = () => {
+  const orig = canonicalInputTimer.setCanonicalInputTimer;
+  return spyOn(
+    canonicalInputTimer,
+    "setCanonicalInputTimer",
+  ).mockImplementation((cb, delayMs) => {
+    if (delayMs >= afterFirstPaint.DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS) {
+      return setTimeout(() => {}, 60_000);
+    }
+    return orig(cb, delayMs);
+  });
+};
+
 test("Vue lifecycle: throwing layout still mounts via notifyLayoutFailed", async () => {
   const { document: doc } = await createProofDocument();
+  const holdFallback = holdFallbackTimers();
   let threwOnce = false;
   const origBuild = documentFontFacts.buildDocumentFontFacts;
   const spy = spyOn(
@@ -333,6 +348,7 @@ test("Vue lifecycle: throwing layout still mounts via notifyLayoutFailed", async
     expect(readyCount).toBe(1);
   } finally {
     spy.mockRestore();
+    holdFallback.mockRestore();
     await harness.cleanup();
   }
 });
@@ -939,15 +955,179 @@ test("Vue: notifyFirstPaint waits while display-list painter is loading and fire
     await new Promise((resolve) => setTimeout(resolve, 30));
     // Initial layout returned "waiting" because displayListPagePainter was still loading.
     expect(afterPaintCalls).toBe(0);
+    expect(composable.isReady.value).toBe(false);
 
     painterReady = true;
     triggerReady?.();
     await nextTick();
     await waitFor(() => afterPaintCalls === 1, 1000);
     expect(afterPaintCalls).toBe(1);
+    expect(composable.isReady.value).toBe(true);
   } finally {
     loaderSpy.mockRestore();
     holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});
+
+test("Vue: with fallback held, painter load failure and renderer switch while waiting both mount and set isReady", async () => {
+  const { useDocxEditor } = await import("../composables/useDocxEditor");
+  const holdFallback = holdFallbackTimers();
+
+  // Case A: painter load failure triggers notifyLayoutFailed and sets isReady = true.
+  {
+    let triggerError: ((error: Error) => void) | undefined;
+    const loaderSpy = spyOn(
+      deferredDisplayListPainter,
+      "createDisplayListPainterLoader",
+    ).mockImplementation((opts) => {
+      triggerError = opts.onError;
+      return () => undefined;
+    });
+    const container = document.createElement("div");
+    const pagesEl = document.createElement("div");
+    const hiddenEl = document.createElement("div");
+    container.append(pagesEl, hiddenEl);
+    document.body.append(container);
+    const errors: Error[] = [];
+    let composable!: ReturnType<typeof useDocxEditor>;
+    const app = createApp(
+      defineComponent({
+        setup() {
+          composable = useDocxEditor({
+            hiddenContainer: shallowRef(hiddenEl),
+            pagesContainer: shallowRef(pagesEl),
+            interactionContainer: shallowRef(container),
+            deferView: true,
+            pageRenderer: PAGE_RENDERER.displayList,
+            onError: (err) => errors.push(err),
+          });
+          return () => h("div");
+        },
+      }),
+    );
+    app.mount(container);
+    try {
+      composable.loadDocument((await createProofDocument()).document);
+      await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(composable.editorView.value).toBeNull();
+      expect(composable.isReady.value).toBe(false);
+
+      triggerError?.(new Error("painter chunk failed"));
+      await waitFor(() => composable.editorView.value !== null, 1000);
+      expect(composable.editorView.value).not.toBeNull();
+      expect(composable.isReady.value).toBe(true);
+      expect(errors.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      loaderSpy.mockRestore();
+      app.unmount();
+      container.remove();
+    }
+  }
+
+  // Case B: switching pageRenderer away from display-list while waiting paints and mounts.
+  {
+    const loaderSpy = spyOn(
+      deferredDisplayListPainter,
+      "createDisplayListPainterLoader",
+    ).mockImplementation(() => () => undefined);
+    const container = document.createElement("div");
+    const pagesEl = document.createElement("div");
+    const hiddenEl = document.createElement("div");
+    container.append(pagesEl, hiddenEl);
+    document.body.append(container);
+    const renderer = shallowRef<PageRendererName>(PAGE_RENDERER.displayList);
+    let composable!: ReturnType<typeof useDocxEditor>;
+    const app = createApp(
+      defineComponent({
+        setup() {
+          composable = useDocxEditor({
+            hiddenContainer: shallowRef(hiddenEl),
+            pagesContainer: shallowRef(pagesEl),
+            interactionContainer: shallowRef(container),
+            deferView: true,
+            pageRenderer: renderer,
+          });
+          return () => h("div");
+        },
+      }),
+    );
+    app.mount(container);
+    try {
+      composable.loadDocument((await createProofDocument()).document);
+      await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(composable.editorView.value).toBeNull();
+      expect(composable.isReady.value).toBe(false);
+
+      renderer.value = PAGE_RENDERER.legacy;
+      await nextTick();
+      await waitFor(() => composable.editorView.value !== null, 1000);
+      expect(composable.editorView.value).not.toBeNull();
+      expect(composable.isReady.value).toBe(true);
+    } finally {
+      loaderSpy.mockRestore();
+      app.unmount();
+      container.remove();
+    }
+  }
+
+  holdFallback.mockRestore();
+});
+
+test("Vue: reLayout after a document swap with no prepared state never lays out the previous document", async () => {
+  const { useDocxEditor } = await import("../composables/useDocxEditor");
+  const container = document.createElement("div");
+  const pagesEl = document.createElement("div");
+  const hiddenEl = document.createElement("div");
+  container.append(pagesEl, hiddenEl);
+  document.body.append(container);
+
+  const pagesRef = shallowRef<HTMLElement | null>(pagesEl);
+  let composable!: ReturnType<typeof useDocxEditor>;
+  const app = createApp(
+    defineComponent({
+      setup() {
+        composable = useDocxEditor({
+          hiddenContainer: shallowRef(hiddenEl),
+          pagesContainer: pagesRef,
+          interactionContainer: shallowRef(container),
+          deferView: true,
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+
+  try {
+    // Load and mount Document A so editorState holds Document A.
+    composable.loadDocument((await createProofDocument("Alpha doc")).document);
+    await waitFor(() => composable.editorView.value !== null, 2000);
+    expect(composable.editorState.value?.doc.textContent).toContain("Alpha");
+
+    // Detach pagesContainer and swap to Document B so destroyView() clears
+    // pendingInitialState while editorState still references Document A.
+    pagesRef.value = null;
+    await nextTick();
+    let layoutEvents = 0;
+    const off = composable.editor.on("layoutComplete", () => {
+      layoutEvents += 1;
+    });
+    try {
+      composable.loadDocument((await createProofDocument("Beta doc")).document);
+      await nextTick();
+      expect(composable.editorView.value).toBeNull();
+
+      composable.reLayout();
+      await nextTick();
+      expect(layoutEvents).toBe(0);
+    } finally {
+      off();
+    }
+  } finally {
     app.unmount();
     container.remove();
   }

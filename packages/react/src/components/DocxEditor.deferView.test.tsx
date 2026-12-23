@@ -5,7 +5,13 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
+import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
+import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
+import {
+  PAGE_RENDERER,
+  type PageRendererName,
+} from "@stll/folio-core/display-list/editor/pageRenderer";
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import type { Document } from "@stll/folio-core/types/document";
@@ -356,8 +362,22 @@ test("React lifecycle: frame that never fires still mounts via bounded fallback"
   }
 });
 
+const holdFallbackTimers = () => {
+  const orig = canonicalInputTimer.setCanonicalInputTimer;
+  return spyOn(
+    canonicalInputTimer,
+    "setCanonicalInputTimer",
+  ).mockImplementation((cb, delayMs) => {
+    if (delayMs >= afterFirstPaint.DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS) {
+      return setTimeout(() => {}, 60_000);
+    }
+    return orig(cb, delayMs);
+  });
+};
+
 test("React lifecycle: throwing layout still mounts via notifyLayoutFailed", async () => {
   const { document: doc } = await createProofDocument();
+  const holdFallback = holdFallbackTimers();
   let threwOnce = false;
   const origBuild = documentFontFacts.buildDocumentFontFacts;
   const spy = spyOn(
@@ -386,6 +406,7 @@ test("React lifecycle: throwing layout still mounts via notifyLayoutFailed", asy
     expect(readyCount).toBe(1);
   } finally {
     spy.mockRestore();
+    holdFallback.mockRestore();
     await harness.cleanup();
   }
 });
@@ -702,5 +723,168 @@ test("React: refused then valid document starts deferred, and refused or unloade
   } finally {
     sessionSpy.mockRestore();
     await mounted.cleanup();
+  }
+});
+
+test("React: with fallback held, painted, waiting->ready, painter load failure, and renderer switch all mount via outcome reporter", async () => {
+  const { createDisplayListPagePainter } =
+    await import("@stll/folio-core/display-list/editor/displayListPagePainter");
+  const { document: doc } = await createProofDocument();
+  const holdFallback = holdFallbackTimers();
+
+  const renderWithRenderer = async (options: {
+    renderer: PageRendererName;
+    onError?: (err: Error) => void;
+    onEditorViewReady?: () => void;
+  }) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editorRef = createRef<DocxEditorRef>();
+    let currentRenderer = options.renderer;
+    const render = () => (
+      <IntlProvider
+        locale="en"
+        timeZone="UTC"
+        messages={getFolioMessages("en")}
+      >
+        <DocxEditor
+          ref={editorRef}
+          accessibleName="Document editor"
+          document={doc}
+          showToolbar={false}
+          pageRenderer={currentRenderer}
+          {...(options.onError ? { onError: options.onError } : {})}
+          {...(options.onEditorViewReady
+            ? { onEditorViewReady: options.onEditorViewReady }
+            : {})}
+        />
+      </IntlProvider>
+    );
+    await act(async () => {
+      root.render(render());
+    });
+    return {
+      ref: () => editorRef.current,
+      setRenderer: async (next: PageRendererName) => {
+        currentRenderer = next;
+        await act(async () => {
+          root.render(render());
+        });
+      },
+      cleanup: async () => {
+        await act(async () => root.unmount());
+        container.remove();
+      },
+    };
+  };
+
+  try {
+    // 1. painted: legacy renderer paints and mounts without fallback timer.
+    {
+      let ready = 0;
+      const h = await renderWithRenderer({
+        renderer: PAGE_RENDERER.legacy,
+        onEditorViewReady: () => {
+          ready += 1;
+        },
+      });
+      try {
+        await waitFor(() => ready === 1, 1000);
+        expect(ready).toBe(1);
+      } finally {
+        await h.cleanup();
+      }
+    }
+
+    // 2. waiting -> ready: display-list painter starts pending, then resolves.
+    {
+      let painterReady = false;
+      let triggerReady: (() => void) | undefined;
+      const loaderSpy = spyOn(
+        deferredDisplayListPainter,
+        "createDisplayListPainterLoader",
+      ).mockImplementation((opts) => {
+        triggerReady = opts.onReady;
+        return () => (painterReady ? createDisplayListPagePainter : undefined);
+      });
+      let ready = 0;
+      const h = await renderWithRenderer({
+        renderer: PAGE_RENDERER.displayList,
+        onEditorViewReady: () => {
+          ready += 1;
+        },
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(ready).toBe(0);
+        painterReady = true;
+        triggerReady?.();
+        await waitFor(() => ready === 1, 1000);
+        expect(ready).toBe(1);
+      } finally {
+        loaderSpy.mockRestore();
+        await h.cleanup();
+      }
+    }
+
+    // 3. painter load failure: onError triggers notifyLayoutFailed and mounts.
+    {
+      let triggerError: ((error: Error) => void) | undefined;
+      const loaderSpy = spyOn(
+        deferredDisplayListPainter,
+        "createDisplayListPainterLoader",
+      ).mockImplementation((opts) => {
+        triggerError = opts.onError;
+        return () => undefined;
+      });
+      let ready = 0;
+      const errors: Error[] = [];
+      const h = await renderWithRenderer({
+        renderer: PAGE_RENDERER.displayList,
+        onError: (err) => errors.push(err),
+        onEditorViewReady: () => {
+          ready += 1;
+        },
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(ready).toBe(0);
+        triggerError?.(new Error("painter chunk failed"));
+        await waitFor(() => ready === 1, 1000);
+        expect(ready).toBe(1);
+        expect(errors.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        loaderSpy.mockRestore();
+        await h.cleanup();
+      }
+    }
+
+    // 4. renderer switched while waiting: switching to legacy paints and mounts.
+    {
+      const loaderSpy = spyOn(
+        deferredDisplayListPainter,
+        "createDisplayListPainterLoader",
+      ).mockImplementation(() => () => undefined);
+      let ready = 0;
+      const h = await renderWithRenderer({
+        renderer: PAGE_RENDERER.displayList,
+        onEditorViewReady: () => {
+          ready += 1;
+        },
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(ready).toBe(0);
+        await h.setRenderer(PAGE_RENDERER.legacy);
+        await waitFor(() => ready === 1, 1000);
+        expect(ready).toBe(1);
+      } finally {
+        loaderSpy.mockRestore();
+        await h.cleanup();
+      }
+    }
+  } finally {
+    holdFallback.mockRestore();
   }
 });
