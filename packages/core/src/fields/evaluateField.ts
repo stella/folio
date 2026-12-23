@@ -16,8 +16,10 @@ function dateFormatSwitch(parsed: ParsedFieldInstruction): string | undefined {
   return parsed.switches.find((s) => s.switch === "@")?.value;
 }
 
-function hasRefNumberingSwitch(parsed: ParsedFieldInstruction): boolean {
-  return hasAnySwitch(parsed, ["n", "r", "w"]);
+function hasRefNumberingOrPositionSwitch(
+  parsed: ParsedFieldInstruction,
+): boolean {
+  return hasAnySwitch(parsed, ["n", "r", "w", "t", "p"]);
 }
 
 function hasPageRefPositionSwitch(parsed: ParsedFieldInstruction): boolean {
@@ -114,7 +116,7 @@ export function evaluateField(
     }
 
     case "REF": {
-      if (hasRefNumberingSwitch(parsed)) {
+      if (hasRefNumberingOrPositionSwitch(parsed)) {
         return fallback;
       }
       const text = parsed.argument

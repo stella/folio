@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import type {
   FieldRun,
   FlowBlock,
@@ -75,7 +80,10 @@ describe("buildBookmarkText", () => {
     ).toBe("Figure V: Caption");
   });
 
-  test("includes visible list markers in paragraph text", () => {
+  // ECMA-376 §17.16.5.51: a plain REF field inserts the bookmarked text without
+  // the paragraph's automatic numbering; paragraph numbers are only inserted
+  // when a numbering switch (\n, \r, \w) is present.
+  test("omits automatic list markers from plain bookmark text", () => {
     const blocks: FlowBlock[] = [
       {
         ...para("h", [text("Definitions")], ["_Heading"]),
@@ -93,10 +101,42 @@ describe("buildBookmarkText", () => {
 
     const map = buildBookmarkText(blocks);
 
-    expect(map.get("_Heading")).toBe("1. Definitions");
+    expect(map.get("_Heading")).toBe("Definitions");
     expect(map.get("_Hidden")).toBe("Hidden marker");
-    expect(map.get("_Tight")).toBe("3.No space");
+    expect(map.get("_Tight")).toBe("No space");
   });
+
+  test(
+    "plain bookmark text is invariant to any list marker configuration",
+    () => {
+      fc.assert(
+        fc.property(
+          fc
+            .string({ minLength: 1, maxLength: 40 })
+            .filter((s) => s.trim() !== ""),
+          fc.string({ minLength: 1, maxLength: 12 }),
+          fc.boolean(),
+          fc.constantFrom("tab" as const, "space" as const, "nothing" as const),
+          (body, marker, hidden, suffix) => {
+            const withMarker: ParagraphBlock = {
+              ...para("p", [text(body)], ["_Ref"]),
+              attrs: {
+                listMarker: marker,
+                listMarkerHidden: hidden,
+                listMarkerSuffix: suffix,
+              },
+            };
+            const withoutMarker = para("p", [text(body)], ["_Ref"]);
+            expect(buildBookmarkText([withMarker]).get("_Ref")).toBe(
+              buildBookmarkText([withoutMarker]).get("_Ref"),
+            );
+          },
+        ),
+        propertyConfig(),
+      );
+    },
+    propertyTestTimeout(15_000),
+  );
 
   test("maps bookmarks inside text boxes", () => {
     const textBox: TextBoxBlock = {
