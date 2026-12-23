@@ -24,7 +24,6 @@ import {
 } from "../textBoxFlow";
 import { getTextBoxGroupId } from "../textBoxGroup";
 import {
-  DEFAULT_TEXTBOX_MARGINS,
   floatingTextBoxReservesBand,
   floatingTextBoxWrapsText,
   resolveTableCellPadding,
@@ -104,6 +103,7 @@ import {
   recordTextBoxClearance,
   type TextBoxClearancePageStarts,
 } from "./textBoxClearancePages";
+import { effectiveTextBoxMargins } from "./textBoxGeometry";
 import { layoutTextBoxContent } from "./textBoxParagraphLayout";
 
 /**
@@ -1541,8 +1541,14 @@ export function measureTextBoxBlock(
   tb: TextBoxBlock,
   fieldValues: FieldTextValues,
 ): TextBoxMeasure {
-  const margins = tb.margins ?? DEFAULT_TEXTBOX_MARGINS;
-  const innerWidth = tb.width - margins.left - margins.right;
+  const margins = effectiveTextBoxMargins({
+    width: tb.width,
+    height: tb.height ?? tb.width,
+    margins: tb.margins,
+    shapeType: tb.shapeType,
+    geometryAdjustments: tb.geometryAdjustments,
+  });
+  const innerWidth = Math.max(0, tb.width - margins.left - margins.right);
   const innerMeasures = tb.content.map((block) => {
     if (block.kind === "table") {
       return measureTableBlock(block, innerWidth, fieldValues);

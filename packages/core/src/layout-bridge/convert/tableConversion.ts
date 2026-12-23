@@ -756,6 +756,12 @@ export function convertTextBoxNode(
   if (attrs.outlineStyle !== undefined) {
     textBox.outlineStyle = attrs.outlineStyle;
   }
+  if (attrs.shapeType !== undefined) {
+    textBox.shapeType = attrs.shapeType;
+  }
+  if (attrs.geometryAdjustments !== undefined) {
+    textBox.geometryAdjustments = attrs.geometryAdjustments;
+  }
   if (attrs.transform !== undefined) {
     textBox.transform = attrs.transform;
   }

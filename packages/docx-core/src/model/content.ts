@@ -1388,6 +1388,8 @@ export type Shape = WritableRecord & {
   type: "shape";
   /** Shape type preset */
   shapeType: ShapeType;
+  /** DrawingML preset geometry when `shapeType === "textBox"` (e.g. `roundRect`). */
+  presetGeometry?: ShapeType;
   /** Authored preset-geometry adjustments, in document order. */
   geometryAdjustments?: ShapeGeometryAdjustment[];
   /** Unique ID */
@@ -1451,6 +1453,10 @@ export type TextBox = WritableRecord & {
   fill?: ShapeFill;
   /** Outline */
   outline?: ShapeOutline;
+  /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
+  shapeType?: ShapeType;
+  /** DrawingML preset geometry adjustment values (`a:avLst/a:gd`). */
+  geometryAdjustments?: ShapeGeometryAdjustment[];
   /** DrawingML transform applied to the text-box frame and content. */
   transform?: ImageTransform;
   /** Text and table content */

@@ -16,7 +16,9 @@ import type {
   SdtProperties,
   SdtType,
   SectionStart,
+  ShapeGeometryAdjustment,
   ShapeTextBody,
+  ShapeType,
   TableCellFormatting,
   TableWidthType,
   UnderlineStyle,
@@ -1114,6 +1116,10 @@ export type TextBoxBlock = {
   outlineColor?: string;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
+  /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
+  shapeType?: ShapeType;
+  /** DrawingML preset geometry adjustment values (`a:avLst/a:gd`). */
+  geometryAdjustments?: ShapeGeometryAdjustment[];
   /** DrawingML rotation and/or flips, serialized as CSS transform functions. */
   transform?: string;
   /** Internal padding */

@@ -47,8 +47,10 @@ import type {
   SectionProperties,
   ShadingProperties,
   ShapeFill,
+  ShapeGeometryAdjustment,
   ShapeOutline,
   ShapeTextBody,
+  ShapeType,
   TableBorders,
   TableCell,
   TableCellBorders,
@@ -1051,6 +1053,10 @@ export type TextBoxAttrs = {
   outlineColor?: string;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
+  /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
+  shapeType?: ShapeType;
+  /** DrawingML preset geometry adjustment values (`a:avLst/a:gd`). */
+  geometryAdjustments?: ShapeGeometryAdjustment[];
   /** DrawingML rotation and/or flips, serialized as CSS transform functions. */
   transform?: string;
   /** Authored `a:xfrm@rot` in degrees; `null` when the drawing states none. */

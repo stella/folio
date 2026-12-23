@@ -7420,6 +7420,10 @@ function convertPMTextBox(
   const shape: Shape = {
     type: "shape",
     shapeType: "textBox",
+    ...(attrs.shapeType ? { presetGeometry: attrs.shapeType } : {}),
+    ...(attrs.geometryAdjustments
+      ? { geometryAdjustments: attrs.geometryAdjustments }
+      : {}),
     size: {
       width: attrs.width
         ? emuFromPixels(attrs.width, "width", authoredEmu, emuToPixels)

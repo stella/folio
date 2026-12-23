@@ -6563,6 +6563,14 @@ function textBoxFromShape(shape: Shape, textBody: ShapeTextBody): TextBox {
   if (shape.id) {
     textBox.id = shape.id;
   }
+  if (shape.presetGeometry) {
+    textBox.shapeType = shape.presetGeometry;
+  } else if (shape.shapeType !== "textBox" && shape.shapeType !== "rect") {
+    textBox.shapeType = shape.shapeType;
+  }
+  if (shape.geometryAdjustments) {
+    textBox.geometryAdjustments = shape.geometryAdjustments;
+  }
   // `""` is a name someone wrote, so presence is the test, not truthiness.
   if (shape.name !== undefined) {
     textBox.name = shape.name;
@@ -6878,6 +6886,8 @@ function convertTextBox(
       outlineWidth,
       outlineColor,
       outlineStyle,
+      shapeType: textBox.shapeType,
+      geometryAdjustments: textBox.geometryAdjustments,
       ...transformAttrs,
       marginTop,
       marginBottom,

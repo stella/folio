@@ -135,6 +135,8 @@ export const TextBoxExtension: (
       outlineWidth: { default: null },
       outlineColor: { default: null },
       outlineStyle: { default: null },
+      shapeType: { default: null },
+      geometryAdjustments: { default: null },
       transform: { default: null },
       // The authored `a:xfrm`, tri-state: `null` is "the drawing states
       // none", which the CSS string above cannot tell from `rot="0"`.

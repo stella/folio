@@ -54,6 +54,7 @@ import {
 import { parseNonVisualDrawingNames } from "./nonVisualDrawingProps";
 import type { NumberingMap } from "./numberingParser";
 import type { ParseContext } from "./parseContext";
+import { narrowEnum, ShapeTypeSchema } from "./parserEnums";
 import type { PreviewLedger } from "./previewBudget";
 import type { StyleMap } from "./styleParser";
 import {
@@ -443,6 +444,9 @@ export function parseTextBox(
   // Parse outline
   const outline = parseOutline(spPr ?? null, context);
 
+  // Parse preset geometry (e.g. roundRect)
+  const geometry = parseTextBoxPresetGeometry(spPr ?? null);
+
   // Parse body properties (margins)
   const bodyProps = parseBodyProperties(bodyPr ?? null);
 
@@ -463,6 +467,12 @@ export function parseTextBox(
   }
   if (outline) {
     textBox.outline = outline;
+  }
+  if (geometry.shapeType) {
+    textBox.shapeType = geometry.shapeType;
+  }
+  if (geometry.geometryAdjustments) {
+    textBox.geometryAdjustments = geometry.geometryAdjustments;
   }
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
@@ -573,6 +583,9 @@ export function parseTextBoxFromShape(
   // Parse outline
   const outline = parseOutline(spPr ?? null);
 
+  // Parse preset geometry (e.g. roundRect)
+  const geometry = parseTextBoxPresetGeometry(spPr ?? null);
+
   // Parse body properties (margins)
   const bodyProps = parseBodyProperties(bodyPr ?? null);
 
@@ -592,6 +605,12 @@ export function parseTextBoxFromShape(
   }
   if (outline) {
     textBox.outline = outline;
+  }
+  if (geometry.shapeType) {
+    textBox.shapeType = geometry.shapeType;
+  }
+  if (geometry.geometryAdjustments) {
+    textBox.geometryAdjustments = geometry.geometryAdjustments;
   }
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
@@ -676,6 +695,36 @@ export function isFloatingTextBox(textBox: TextBox): boolean {
  */
 export function hasTextBoxFill(textBox: TextBox): boolean {
   return textBox.fill !== undefined && textBox.fill.type !== "none";
+}
+
+function parseTextBoxPresetGeometry(spPr: XmlElement | null): {
+  shapeType?: TextBox["shapeType"];
+  geometryAdjustments?: TextBox["geometryAdjustments"];
+} {
+  if (!spPr) {
+    return {};
+  }
+  const prstGeom = findChildByLocalName(spPr, "prstGeom");
+  if (!prstGeom) {
+    return {};
+  }
+  const prst = getAttribute(prstGeom, null, "prst");
+  const shapeType = narrowEnum(prst, ShapeTypeSchema);
+  const avLst = findChildByLocalName(prstGeom, "avLst");
+  const adjustments: NonNullable<TextBox["geometryAdjustments"]> = [];
+  if (avLst) {
+    for (const gd of findChildrenByLocalName(avLst, "gd")) {
+      const name = getAttribute(gd, null, "name");
+      const formula = getAttribute(gd, null, "fmla");
+      if (name !== null && formula !== null) {
+        adjustments.push({ name, formula });
+      }
+    }
+  }
+  return {
+    ...(shapeType && shapeType !== "rect" ? { shapeType } : {}),
+    ...(adjustments.length > 0 ? { geometryAdjustments: adjustments } : {}),
+  };
 }
 
 /**
