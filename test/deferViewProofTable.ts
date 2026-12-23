@@ -763,12 +763,17 @@ export const runCaptureEventsEquivalence = async (options: {
 type GapEventCase = {
   name: string;
   dispatch: (target: HTMLElement) => void;
+  targetViewDomWhenMounted?: boolean;
   expectTextChange?: boolean;
+  expectParagraphCount?: number;
+  expectFocusOnView?: boolean;
+  expectViewDomEvent?: string;
 };
 
 const GAP_EVENT_CASES: readonly GapEventCase[] = [
   {
     name: "keydown:character",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -779,9 +784,11 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         }),
       );
     },
+    expectFocusOnView: true,
   },
   {
     name: "keydown:Enter",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -792,9 +799,11 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         }),
       );
     },
+    expectParagraphCount: 2,
   },
   {
     name: "keydown:Backspace",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -805,9 +814,11 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         }),
       );
     },
+    expectFocusOnView: true,
   },
   {
     name: "keydown:ArrowRight",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -818,9 +829,11 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         }),
       );
     },
+    expectFocusOnView: true,
   },
   {
     name: "keydown:shortcut-SelectAll",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -832,22 +845,32 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         }),
       );
     },
+    expectFocusOnView: true,
   },
   {
     name: "beforeinput",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
-        new Event("beforeinput", { bubbles: true, cancelable: true }),
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data: "Z",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
     },
+    expectTextChange: true,
   },
   {
     name: "paste",
+    targetViewDomWhenMounted: true,
     dispatch: (target) => {
       target.dispatchEvent(
         new Event("paste", { bubbles: true, cancelable: true }),
       );
     },
+    expectViewDomEvent: "paste",
   },
   {
     name: "drop",
@@ -864,6 +887,7 @@ const GAP_EVENT_CASES: readonly GapEventCase[] = [
         new Event("compositionstart", { bubbles: true, cancelable: true }),
       );
     },
+    expectFocusOnView: true,
   },
   {
     name: "pointerdown",
@@ -893,22 +917,58 @@ export const runGapKeyAndEventProof = async (
       const gapTarget = findKeyTarget(gap.container);
       const mountedViewDom = mounted.ref.getEditor()?.getView()?.dom;
       const mountedTarget =
-        eventCase.name.startsWith("keydown:") &&
+        eventCase.targetViewDomWhenMounted &&
         mountedViewDom instanceof HTMLElement
           ? mountedViewDom
           : findKeyTarget(mounted.container);
 
-      eventCase.dispatch(gapTarget);
+      let viewDomSawEvent = false;
+      const trackViewDomEvent = (e: Event): void => {
+        const viewDom = gap.ref.getEditor()?.getView()?.dom;
+        if (viewDom && e.target === viewDom) {
+          viewDomSawEvent = true;
+        }
+      };
+      if (eventCase.expectViewDomEvent) {
+        gap.container.addEventListener(
+          eventCase.expectViewDomEvent,
+          trackViewDomEvent,
+          true,
+        );
+      }
+      try {
+        eventCase.dispatch(gapTarget);
+      } finally {
+        if (eventCase.expectViewDomEvent) {
+          gap.container.removeEventListener(
+            eventCase.expectViewDomEvent,
+            trackViewDomEvent,
+            true,
+          );
+        }
+      }
       eventCase.dispatch(mountedTarget);
 
       expect(gap.ref.getEditor()?.isViewRequested()).toBe(true);
-      const gapText =
-        gap.ref.getEditor()?.getView()?.state.doc.textContent ?? "";
-      const mountedText =
-        mounted.ref.getEditor()?.getView()?.state.doc.textContent ?? "";
+      const gapView = gap.ref.getEditor()?.getView();
+      const mountedView = mounted.ref.getEditor()?.getView();
+      expect(gapView).not.toBeNull();
+      const gapText = gapView?.state.doc.textContent ?? "";
+      const mountedText = mountedView?.state.doc.textContent ?? "";
       expect(gapText).toBe(mountedText);
       if (eventCase.expectTextChange) {
         expect(gapText).toContain("Z");
+      }
+      if (eventCase.expectParagraphCount !== undefined) {
+        expect(gapView?.state.doc.childCount).toBe(
+          eventCase.expectParagraphCount,
+        );
+      }
+      if (eventCase.expectFocusOnView) {
+        expect(document.activeElement).toBe(gapView?.dom);
+      }
+      if (eventCase.expectViewDomEvent) {
+        expect(viewDomSawEvent).toBe(true);
       }
       expect(readSelectionPair(gap.ref)).toEqual(
         readSelectionPair(mounted.ref),

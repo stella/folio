@@ -220,6 +220,7 @@ import {
   prepareCanonicalCommands,
   prepareCanonicalStructure,
 } from "./canonicalStructure";
+import { forwardMountContainerEvent } from "./forwardMountKeyDown";
 import {
   createHiddenEditorApi,
   type HiddenEditorApi,
@@ -1923,6 +1924,7 @@ export const createHiddenEditorManager = (
       ensureViewIfLoaded();
       if (!hadView && view !== null) {
         mountEvents.add(event);
+        forwardMountContainerEvent(view, event);
       }
     };
     for (const type of DEFERRED_VIEW_CAPTURE_EVENTS) {

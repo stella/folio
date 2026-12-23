@@ -11,6 +11,8 @@ type Snapshot = {
   anchor: number;
   head: number;
   bold: boolean;
+  indentLeft: number | null;
+  indentFirstLine: number | null;
   scrollTop: number;
   mounted: boolean;
 };
@@ -49,6 +51,8 @@ const readSnapshot = async (page: Page, adapter: Adapter): Promise<Snapshot> =>
           anchor: 0,
           head: 0,
           bold: false,
+          indentLeft: null,
+          indentFirstLine: null,
           scrollTop: scrollEl.scrollTop,
           mounted,
         };
@@ -60,12 +64,23 @@ const readSnapshot = async (page: Page, adapter: Adapter): Promise<Snapshot> =>
       const { anchor, head, $from } = view.state.selection;
       const stored = view.state.storedMarks ?? $from.marks();
       const bold = stored.some((m) => m.type.name === "bold");
+      const firstAttrs = view.state.doc.firstChild?.attrs ?? {};
+      const indentLeft =
+        typeof firstAttrs["indentLeft"] === "number"
+          ? firstAttrs["indentLeft"]
+          : null;
+      const indentFirstLine =
+        typeof firstAttrs["indentFirstLine"] === "number"
+          ? firstAttrs["indentFirstLine"]
+          : null;
       return {
         text: view.state.doc.textContent,
         paragraphs,
         anchor,
         head,
         bold,
+        indentLeft,
+        indentFirstLine,
         scrollTop: scrollEl.scrollTop,
         mounted,
       };
@@ -219,7 +234,7 @@ const CASES: readonly KeyCase[] = [
   {
     // Click inside the first line of text during the gap to place the caret
     // inside text, then press Backspace so a character is actually deleted.
-    name: "Backspace",
+    name: "click+Backspace",
     run: async (page) => {
       await clickMiddleOfFirstTextRun(page);
       await page.keyboard.press("Backspace");
@@ -266,12 +281,16 @@ const CASES: readonly KeyCase[] = [
     },
     assertVue: (snap, base) => {
       // At paragraph start of docx-editor-demo.docx, Tab adjusts paragraph
-      // indent rather than inserting a tab character.
+      // indentation rather than inserting a tab character.
       expect(snap.mounted).toBe(true);
       expect(snap.text).toBe(base.text);
       expect(snap.paragraphs).toBe(base.paragraphs);
       expect(snap.anchor).toBe(1);
       expect(snap.head).toBe(1);
+      expect(
+        snap.indentFirstLine !== base.indentFirstLine ||
+          snap.indentLeft !== base.indentLeft,
+      ).toBe(true);
     },
   },
   {
@@ -306,8 +325,12 @@ const CASES: readonly KeyCase[] = [
     name: "paste",
     run: async (page, adapter) => {
       await page.evaluate((sel) => {
+        // Dispatch on the active element (view.dom after mount, or the focused
+        // pages container in the gap) — what a user's paste hits.
         const el =
-          document.querySelector<HTMLElement>(sel) ?? document.activeElement;
+          (document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null) ?? document.querySelector<HTMLElement>(sel);
         if (!el) return;
         const dt = new DataTransfer();
         dt.setData("text/plain", "PASTED");
@@ -322,34 +345,46 @@ const CASES: readonly KeyCase[] = [
     },
     assertVue: (snap, base) => {
       expect(snap.mounted).toBe(true);
-      expect(snap.text).toBe(base.text);
+      expect(snap.text).toBe(`PASTED${base.text}`);
       expect(snap.paragraphs).toBe(base.paragraphs);
-      expect(snap.anchor).toBe(1);
+      expect(snap.anchor).toBe(1 + "PASTED".length);
     },
   },
   {
+    // Composition starts directly (no preceding keydown): compositionstart
+    // mounts and focuses view.dom, then CDP commits "é".
     name: "cdp-composition",
-    run: async (page) => {
+    run: async (page, adapter) => {
       const client = await page.context().newCDPSession(page);
       try {
-        await page.keyboard.down("KeyE");
+        await page.evaluate((sel) => {
+          const el =
+            (document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null) ?? document.querySelector<HTMLElement>(sel);
+          el?.dispatchEvent(
+            new CompositionEvent("compositionstart", {
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }, CONTAINER_SELECTOR[adapter]);
         await client.send("Input.imeSetComposition", {
           text: "é",
           selectionStart: 1,
           selectionEnd: 1,
         });
         await client.send("Input.insertText", { text: "é" });
-        await page.keyboard.up("KeyE");
       } finally {
         await client.detach();
       }
     },
     assertVue: (snap, base) => {
       expect(snap.mounted).toBe(true);
-      expect(snap.text).toBe(`eé${base.text}`);
+      expect(snap.text).toBe(`é${base.text}`);
       expect(snap.paragraphs).toBe(base.paragraphs);
-      expect(snap.anchor).toBe(3);
-      expect(snap.head).toBe(3);
+      expect(snap.anchor).toBe(2);
+      expect(snap.head).toBe(2);
     },
   },
 ];
@@ -526,3 +561,93 @@ test("typing right after opening needs no click [Vue]", async ({ page }) => {
     .poll(async () => (await readSnapshot(page, "Vue")).text)
     .toBe(`a${before.text}`);
 });
+
+for (const [adapter, port] of [
+  ["React", reactPort],
+  ["Vue", vuePort],
+] as const) {
+  test(`first key Backspace without prior click clears paragraph indent in the gap [${adapter}]`, async ({
+    browser,
+  }) => {
+    const ctxGap = await browser.newContext();
+    const pageGap = await ctxGap.newPage();
+    const ctxMounted = await browser.newContext();
+    const pageMounted = await ctxMounted.newPage();
+    try {
+      await openInMode(pageGap, adapter, port, "gap");
+      await openInMode(pageMounted, adapter, port, "mounted");
+
+      // Clone the loaded document with an indented first paragraph and load it
+      // via loadDocument (in DOCX_EDITOR_REF_NO_VIEW_KEYS, so gap stays unmounted).
+      const indentedDoc = await pageMounted.evaluate(() => {
+        const doc = globalThis.__folioPlayground?.getEditorRef()?.getDocument();
+        if (!doc) throw new Error("Missing loaded document");
+        const clone = structuredClone(doc);
+        const first = clone.package.document.content[0];
+        if (!first || first.type !== "paragraph") {
+          throw new Error("Expected first block to be a paragraph");
+        }
+        first.formatting = {
+          ...first.formatting,
+          indent: { ...first.formatting?.indent, left: 720 },
+        };
+        return clone;
+      });
+
+      await pageGap.evaluate(
+        ({ doc, sel }) => {
+          globalThis.__folioPlayground?.getEditorRef()?.loadDocument(doc);
+          const el = document.querySelector<HTMLElement>(sel);
+          if (!el) throw new Error(`Missing container ${sel}`);
+          const stop = (e: Event): void => {
+            e.stopImmediatePropagation();
+          };
+          window.addEventListener("focusin", stop, true);
+          window.addEventListener("focus", stop, true);
+          try {
+            el.focus();
+          } finally {
+            window.removeEventListener("focusin", stop, true);
+            window.removeEventListener("focus", stop, true);
+          }
+        },
+        { doc: indentedDoc, sel: CONTAINER_SELECTOR[adapter] },
+      );
+      await pageMounted.evaluate(
+        ({ doc, sel }) => {
+          globalThis.__folioPlayground?.getEditorRef()?.loadDocument(doc);
+          globalThis.__folioPlayground
+            ?.getEditorRef()
+            ?.ensureEditorView({ focus: false });
+          document.querySelector<HTMLElement>(sel)?.focus();
+        },
+        { doc: indentedDoc, sel: CONTAINER_SELECTOR[adapter] },
+      );
+
+      await pageGap.waitForTimeout(40);
+      await pageMounted.waitForTimeout(40);
+      const mountedBefore =
+        (await pageGap.locator(HIDDEN_PM_SELECTOR).count()) > 0;
+      expect(mountedBefore).toBe(false);
+
+      const baseMounted = await readSnapshot(pageMounted, adapter);
+      expect(baseMounted.indentLeft).toBe(720);
+
+      await pageGap.keyboard.press("Backspace");
+      await pageMounted.keyboard.press("Backspace");
+      await pageGap.waitForTimeout(50);
+      await pageMounted.waitForTimeout(50);
+
+      const gapSnap = await readSnapshot(pageGap, adapter);
+      const mountedSnap = await readSnapshot(pageMounted, adapter);
+      expect(gapSnap.mounted).toBe(true);
+      expect(gapSnap.indentLeft).toBeNull();
+      if (adapter === "React") {
+        expect(gapSnap).toEqual(mountedSnap);
+      }
+    } finally {
+      await ctxGap.close();
+      await ctxMounted.close();
+    }
+  });
+}
