@@ -5,7 +5,7 @@ GlobalRegistrator.register();
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
@@ -455,5 +455,91 @@ test("the comments column watches the scroll container once it mounts", async ()
     await act(async () => root.unmount());
     host.remove();
     globalThis.ResizeObserver = NativeResizeObserver;
+  }
+});
+
+test("indexes painted comment anchors in one DOM pass across 500 comments including overlapping ranges", async () => {
+  const scrollElement = document.createElement("div");
+  scrollElement.setAttribute("data-folio-scroll", "");
+  setRect(scrollElement, 0);
+  const pages = document.createElement("div");
+  pages.className = "paged-editor__pages";
+  const page = paintedPage(1);
+
+  // Comment 1 starts on runA (which also overlaps comment 2); a second run for
+  // comment 2 sits much lower (400px), verifying the first painted run wins.
+  const runA = document.createElement("span");
+  writeCommentAnchorIds(runA, [1, 2]);
+  setRect(runA, 140);
+  const runB = document.createElement("span");
+  writeCommentAnchorIds(runB, [2]);
+  setRect(runB, 400);
+  page.append(runA, runB);
+  pages.append(page);
+  scrollElement.append(pages);
+  document.body.append(scrollElement);
+
+  const manyComments: Comment[] = Array.from({ length: 500 }, (_, i) => ({
+    id: i + 1,
+    author: "Reviewer",
+    date: "2026-01-01T00:00:00Z",
+    content: [],
+  }));
+  const anchorPositions = new Map<string, number>();
+  for (let i = 1; i <= 500; i++) {
+    anchorPositions.set(`comment-${i}`, 600 + i * 20);
+  }
+
+  const querySelectorSpy = spyOn(pages, "querySelector");
+  const querySelectorAllSpy = spyOn(pages, "querySelectorAll");
+
+  const host = document.createElement("div");
+  setRect(host, 0);
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <CommentsSidebar
+            comments={manyComments}
+            scrollContainer={scrollElement}
+            anchorPositions={anchorPositions}
+            activeCommentId={null}
+            onCommentClick={ignoreCommentClick}
+            surface="column"
+            zoom={1}
+          />
+        </IntlProvider>,
+      );
+    });
+    // One querySelectorAll per recompute instead of 500 comment-anchor
+    // querySelector calls (paintedScale still queries ".layout-page").
+    const commentQueries = querySelectorSpy.mock.calls.filter(([selector]) =>
+      selector.includes("data-comment-id"),
+    );
+    expect(commentQueries).toHaveLength(0);
+    expect(querySelectorAllSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(querySelectorAllSpy.mock.calls.length).toBeLessThanOrEqual(4);
+    // Both comment 1 and overlapping comment 2 anchor to runA (140px), so
+    // comment 2 stacks right below comment 1 (< 350px) rather than at runB (400px).
+    const card1 = host.querySelector<HTMLElement>(
+      '.docx-comment-card[data-comment-id="1"]',
+    );
+    const card2 = host.querySelector<HTMLElement>(
+      '.docx-comment-card[data-comment-id="2"]',
+    );
+    expect(card1?.style.top).toBe("140px");
+    expect(Number.parseFloat(card2?.style.top ?? "999")).toBeLessThan(350);
+  } finally {
+    querySelectorSpy.mockRestore();
+    querySelectorAllSpy.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    scrollElement.remove();
   }
 });
