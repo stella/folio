@@ -808,7 +808,7 @@ export const createTrackedPlan = ({
     const story = storyOf(input);
     // Most edits take no new id: try with none first so the caller's pool is
     // never copied or scanned per operation unless a cut actually needs ids.
-    const unallocated = withNewIds(op, {});
+    const unallocated = withNewIds(op, { revision: [], control: [] });
     const attempt = countEveryPiece
       ? undefined
       : applyDocumentOp(current, unallocated);

@@ -3653,15 +3653,23 @@ const joinParagraphPropertyAlignment = ({
     from: authoredParagraphFormatting(survivor),
     to: source === undefined ? undefined : authoredParagraphFormatting(source),
   });
-  return setting === undefined
-    ? undefined
+  if (setting === undefined) return undefined;
+  const whenEmpty =
+    source?.formatting === undefined
+      ? EMPTY_PROPERTY_SETS.OMIT
+      : EMPTY_PROPERTY_SETS.KEEP;
+  return revision === undefined
+    ? { ...setting, whenEmpty }
     : {
-        ...setting,
-        whenEmpty:
-          source?.formatting === undefined
-            ? EMPTY_PROPERTY_SETS.OMIT
-            : EMPTY_PROPERTY_SETS.KEEP,
-        ...(revision === undefined ? {} : { revision }),
+        type: setting.type,
+        story: setting.story,
+        blockId: setting.blockId,
+        patch: setting.patch,
+        ...(setting.expected === undefined
+          ? {}
+          : { expected: setting.expected }),
+        whenEmpty,
+        revision,
       };
 };
 
@@ -7902,13 +7910,10 @@ export const compileParagraphFormatIntents = (
     );
   }
 
-  const used = packageIdentityKeyIndex(document.package);
+  const isRevTaken = sharedSpaceTaken(document);
   let nextRevId = 1;
   const takeFreeRevId = (): number | undefined => {
-    while (
-      nextRevId <= MAX_REVISION_ID &&
-      used.has(slotKey({ space: IDENTITY_SPACES.REVISION, id: nextRevId }))
-    ) {
+    while (nextRevId <= MAX_REVISION_ID && isRevTaken(nextRevId)) {
       nextRevId += 1;
     }
     if (nextRevId > MAX_REVISION_ID) return undefined;
@@ -7917,10 +7922,7 @@ export const compileParagraphFormatIntents = (
     return id;
   };
   const peekFreeRevId = (): number | undefined => {
-    while (
-      nextRevId <= MAX_REVISION_ID &&
-      used.has(slotKey({ space: IDENTITY_SPACES.REVISION, id: nextRevId }))
-    ) {
+    while (nextRevId <= MAX_REVISION_ID && isRevTaken(nextRevId)) {
       nextRevId += 1;
     }
     return nextRevId <= MAX_REVISION_ID ? nextRevId : undefined;
@@ -7933,7 +7935,7 @@ export const compileParagraphFormatIntents = (
     if (paragraph !== undefined) {
       const currentFmt = finalizeParagraphFormatting(paragraph.formatting);
       const nextFmt = finalizeParagraphFormatting(
-        patchedSet(paragraph.formatting, intent.patch),
+        patchedSet(paragraph.formatting, intent.patch, undefined),
       );
       if (!structurallyEqual(nextFmt, currentFmt)) {
         if (
