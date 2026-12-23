@@ -3,13 +3,19 @@
  * Shared between the watcher in `useDocxEditor.ts` and the deferred-view test
  * so every watched input is proven to take effect before mount.
  */
-export const VUE_LAYOUT_INPUT_KEYS = [
+export type VueLayoutInputKey =
+  | "showMarginGuides"
+  | "marginGuideColor"
+  | "pageRenderer"
+  | "markupView"
+  | "showCommentHighlights"
+  | "altChunkMarkerText";
+
+export const VUE_LAYOUT_INPUT_KEYS: readonly VueLayoutInputKey[] = [
   "showMarginGuides",
   "marginGuideColor",
   "pageRenderer",
   "markupView",
   "showCommentHighlights",
   "altChunkMarkerText",
-] as const;
-
-export type VueLayoutInputKey = (typeof VUE_LAYOUT_INPUT_KEYS)[number];
+];

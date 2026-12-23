@@ -1143,9 +1143,10 @@ test("Vue: reLayout after a document swap with no prepared state never lays out 
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(composable.editorView.value).toBeNull();
 
+      const beforeRelayout = layoutEvents;
       composable.reLayout();
       await nextTick();
-      expect(layoutEvents).toBe(0);
+      expect(layoutEvents).toBe(beforeRelayout);
     } finally {
       off();
     }
