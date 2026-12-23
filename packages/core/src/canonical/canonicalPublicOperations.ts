@@ -7814,13 +7814,14 @@ export class CanonicalPublicOperations {
             document: nextDocument,
             revisionIds,
           });
-          const numberingChanged =
-            nextDocument.package.numbering !== document.package.numbering;
-          if (numberingChanged) {
-            nextDocument = session.normalizeListDraft(nextDocument);
-          }
+          const normalizedDraft =
+            nextDocument.package.numbering === undefined
+              ? nextDocument
+              : session.normalizeListDraft(nextDocument);
+          const listNormalized = normalizedDraft !== nextDocument;
+          nextDocument = normalizedDraft;
           const stagedVerified =
-            !numberingChanged &&
+            !listNormalized &&
             stepReuseStaging &&
             withHeadings === document &&
             stepVerifiedBatches.length === stepBatches.length &&

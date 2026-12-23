@@ -4961,12 +4961,45 @@ class CanonicalSession {
     if (previous.isErr()) return previous;
     const checked = this.checkState(state, previous.value);
     if (checked.isErr()) return checked;
+    const applyStagedBatches = () => {
+      const mutationOps = this.requireMutationOps();
+      if (batches.length <= 1) {
+        return mutationOps.applyDocumentBatches(this.currentDocument, batches);
+      }
+      let current = this.currentDocument;
+      const effects: Parameters<
+        typeof mutationOps.combineEditEffects
+      >[1][number][] = [];
+      for (const batch of batches) {
+        const step = mutationOps.applyDocumentOps(current, batch);
+        if (step.isErr()) return step;
+        let stepDoc = step.value.document;
+        let stepInverse = step.value.inverse;
+        if (stepDoc.package.numbering !== undefined) {
+          const normalizedStep = normalizeCanonicalListRendering(
+            stepDoc,
+            this.caches.lists,
+          ).document;
+          if (normalizedStep !== stepDoc) {
+            stepDoc = normalizedStep;
+            stepInverse = mutationOps.inverseMeetingDocument(
+              stepDoc,
+              stepInverse,
+            );
+          }
+        }
+        const { document: _stepDocument, ...stepEffects } = step.value;
+        effects.push({
+          ...stepEffects,
+          inverse: stepInverse,
+        });
+        current = stepDoc;
+      }
+      return Result.ok(mutationOps.combineEditEffects(current, effects));
+    };
     const applied =
       stagedApplied === undefined
-        ? this.requireMutationOps().applyDocumentBatches(
-            this.currentDocument,
-            batches,
-          )
+        ? applyStagedBatches()
         : Result.ok(stagedApplied);
     if (applied.isErr()) return refuseOp(applied.error);
     if (applied.value.inverse.length === 0)

@@ -172,10 +172,20 @@ const blockIdOf = (operation: ModeledOperation): string => {
   }
 };
 
-const containerOf = (block: FolioAIBlock): string =>
-  block.table === undefined
-    ? "root"
-    : `tbl:${String(block.table.tableIndex)}:r${String(block.table.rowIndex)}:c${String(block.table.cellIndex)}`;
+const textBoxPrefixOf = (block: FolioAIBlock): string =>
+  (block.containerPath ?? [])
+    .filter((entry) => entry.kind === "textBox")
+    .map((entry) => `tb:${entry.id}`)
+    .join("/");
+
+const containerOf = (block: FolioAIBlock): string => {
+  const prefix = textBoxPrefixOf(block);
+  if (block.table === undefined) {
+    return prefix === "" ? "root" : prefix;
+  }
+  const cell = `tbl:${String(block.table.tableIndex)}:r${String(block.table.rowIndex)}:c${String(block.table.cellIndex)}`;
+  return prefix === "" ? cell : `${prefix}/${cell}`;
+};
 
 const visibleLength = ({ characters }: ParagraphEntry): number =>
   characters.filter(({ deleted }) => !deleted).length;
@@ -224,6 +234,13 @@ const bindOperation = (
     case "formatRange":
     case "commentOnRange": {
       const { startOffset, endOffset } = operation.range;
+      if (
+        startOffset < 0 ||
+        endOffset > block.text.length ||
+        startOffset > endOffset
+      ) {
+        return { operation, snapshotBlockId, preSkip: "staleRange" };
+      }
       return {
         operation,
         snapshotBlockId,
@@ -344,7 +361,9 @@ class ReplayModel {
       this.paraByLiveId.set(key, para);
       if (block.table === undefined) {
         lastOuterCellContainer = undefined;
-        root.push(para);
+        const hostList = this.containers.get(container) ?? [];
+        hostList.push(para);
+        this.containers.set(container, hostList);
       } else {
         const isNested =
           block.table.outerTableIndex !== undefined &&
@@ -352,10 +371,12 @@ class ReplayModel {
         let tbl = tablesByIndex.get(block.table.tableIndex);
         if (tbl === undefined) {
           const tKey = `tbl:${String(this.nextTableKey++)}`;
+          const textBoxHost = textBoxPrefixOf(block);
+          const defaultHost = textBoxHost === "" ? "root" : textBoxHost;
           const hostContainer =
             isNested && lastOuterCellContainer !== undefined
               ? lastOuterCellContainer
-              : "root";
+              : defaultHost;
           tbl = {
             kind: "table",
             key: tKey,
@@ -632,6 +653,15 @@ class ReplayModel {
     else existing.unshift(...put);
   }
 
+  private enclosingTableOf(cellKey: string): TableEntry | undefined {
+    for (const entry of this.byKey.values()) {
+      if (entry.kind === "table" && entry.cellKeys.includes(cellKey)) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
   private removeEntry(entry: TrackedEntry): void {
     const list = this.containers.get(entry.container);
     if (list === undefined) return;
@@ -815,7 +845,15 @@ class ReplayModel {
           container: split.container,
           characters: split.characters.slice(cutEnd),
         };
-        split.characters = split.characters.slice(0, cut);
+        if (tracked && cutEnd > cut) {
+          const kept = split.characters.slice(0, cutEnd);
+          for (let i = cut; i < cutEnd; i += 1) {
+            kept[i] = { ...kept[i]!, deleted: true };
+          }
+          split.characters = kept;
+        } else {
+          split.characters = split.characters.slice(0, cut);
+        }
         const list = this.containers.get(split.container);
         if (list !== undefined) {
           list.splice(list.indexOf(split) + 1, 0, created);
@@ -836,9 +874,12 @@ class ReplayModel {
         const anchorPara = this.paraByLiveId.get(idKey(sent.blockId));
         const isTableInsert =
           sent.type === "insertTable" || sent.type === "insertSignatureTable";
-        const anchorContainer = isTableInsert
-          ? "root"
-          : (anchorPara?.container ?? "root");
+        const anchorIsInCell =
+          anchorPara !== undefined && anchorPara.container.includes("tbl:");
+        const anchorContainer =
+          isTableInsert && anchorIsInCell
+            ? (this.enclosingTableOf(anchorPara.key)?.container ?? "root")
+            : (anchorPara?.container ?? "root");
         const list = this.containers.get(anchorContainer);
         const isAfter =
           sent.type === "insertAfterBlock" ||
@@ -916,24 +957,49 @@ class ReplayModel {
           }
         }
 
-        if (list !== undefined && anchorPara !== undefined) {
-          const idx = list.indexOf(anchorPara);
-          if (idx < 0 && anchorPara.container !== "root") {
-            const rootList = this.containers.get("root");
-            const tblIdx =
-              rootList?.findIndex(
+        if (list !== undefined && insertedEntries.length > 0) {
+          const afterOrder = new Map(
+            after
+              .filter((b) => b.kind !== "diagnostic")
+              .map((b, i) => [idKey(b.id), i]),
+          );
+          const firstInsertedBlock = tableBlocks.at(0) ?? plainBlocks.at(0);
+          const firstInsertedPos =
+            firstInsertedBlock === undefined
+              ? undefined
+              : afterOrder.get(idKey(firstInsertedBlock.id));
+          if (firstInsertedPos !== undefined) {
+            const insertAt = list.findIndex((entry) => {
+              const repKey =
+                entry.kind === "paragraph"
+                  ? idKey(entry.id)
+                  : entry.cellKeys.at(0);
+              const repPos =
+                repKey === undefined ? undefined : afterOrder.get(repKey);
+              return repPos !== undefined && repPos > firstInsertedPos;
+            });
+            list.splice(
+              insertAt < 0 ? list.length : insertAt,
+              0,
+              ...insertedEntries,
+            );
+          } else if (anchorPara !== undefined) {
+            const idx = list.indexOf(anchorPara);
+            if (idx < 0 && anchorPara.container !== anchorContainer) {
+              const tblIdx = list.findIndex(
                 (e) =>
                   e.kind === "table" && e.cellKeys.includes(anchorPara.key),
-              ) ?? -1;
-            if (rootList !== undefined && tblIdx >= 0) {
-              rootList.splice(
-                isAfter ? tblIdx + 1 : tblIdx,
-                0,
-                ...insertedEntries,
               );
+              if (tblIdx >= 0) {
+                list.splice(
+                  isAfter ? tblIdx + 1 : tblIdx,
+                  0,
+                  ...insertedEntries,
+                );
+              }
+            } else if (idx >= 0) {
+              list.splice(isAfter ? idx + 1 : idx, 0, ...insertedEntries);
             }
-          } else if (idx >= 0) {
-            list.splice(isAfter ? idx + 1 : idx, 0, ...insertedEntries);
           }
         }
 
