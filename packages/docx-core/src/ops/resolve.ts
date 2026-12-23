@@ -6650,13 +6650,14 @@ const resolveList = ({
             ? 0
             : edgeChain(farOuter, namedPiece === "before" ? "end" : "start")
                 .length - 1;
-        const splitPieceSelected = nodes.some(
-          (other) =>
-            isTrackedWrapper(other) &&
-            other !== node &&
-            resolution.ids.has(other.info.id) &&
-            sameStamp(node, other),
-        );
+        const splitPieceSelected = (): boolean =>
+          nodes.some(
+            (other) =>
+              isTrackedWrapper(other) &&
+              other !== node &&
+              resolution.ids.has(other.info.id) &&
+              sameStamp(node, other),
+          );
         const namedJoin =
           namedPiece === undefined ? 0 : (joins?.[namedPiece] ?? 0);
         const piece =
@@ -6664,12 +6665,13 @@ const resolveList = ({
           (joins?.remove ?? 0) > 0 &&
           (joins?.remove ?? 0) >= farEdgeDepth &&
           namedJoin > (joins?.remove ?? 0) &&
-          splitPieceSelected &&
           (joins?.plainSides?.length ?? 0) === 0 &&
           index > 0 &&
           index + 1 < nodes.length &&
           farEdge !== undefined &&
-          isKeptBoundaryCarrier(farEdge)
+          isKeptBoundaryCarrier(farEdge) &&
+          // Reads the whole list, so it comes last.
+          splitPieceSelected()
             ? oppositeNamedPiece
             : namedPiece;
         const records = removalContent.flatMap((child, at) =>
