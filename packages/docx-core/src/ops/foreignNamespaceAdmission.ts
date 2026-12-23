@@ -80,8 +80,11 @@ const patchesOf = (op: DocumentOp): readonly unknown[] => {
     case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
     case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
       return [op.patch, op.expected];
-    case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
     case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+      return Array.isArray(op.cells)
+        ? op.cells.flatMap((cell) => (isRecord(cell) ? [cell.patch] : []))
+        : [];
+    case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
     case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
     case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
       return [op.patch];
@@ -92,7 +95,7 @@ const patchesOf = (op: DocumentOp): readonly unknown[] => {
 
 /** Whether every attribute remainder `op` holds is admissible. */
 const holdsOnlyAdmissibleAttributes = (op: DocumentOp): boolean => {
-  const patches = patchesOf(op);
+  const patches = new Set(patchesOf(op));
   const seen = new Set<object>();
   const stack: unknown[] = [op];
   while (stack.length > 0) {
@@ -107,7 +110,7 @@ const holdsOnlyAdmissibleAttributes = (op: DocumentOp): boolean => {
       continue;
     seen.add(node);
     if (!(node instanceof Map) && !Array.isArray(node)) {
-      const removes = patches.includes(node);
+      const removes = patches.has(node);
       for (const [key, slot] of Object.entries(node))
         if (
           isPreservedAttributeSlot(key) &&

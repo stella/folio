@@ -390,8 +390,8 @@ const CARRIER_LIST: readonly (readonly [string, Carrier])[] = [
         name,
         (_document, attributes) => ({
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          ...atBlock,
-          patch: formatting(attributes),
+          story: atBlock.story,
+          cells: [{ blockId: atBlock.blockId, patch: formatting(attributes) }],
         }),
       ],
       [

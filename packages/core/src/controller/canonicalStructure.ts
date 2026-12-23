@@ -10,6 +10,7 @@ import {
   resolveParagraphNumbering,
 } from "@stll/docx-core/model";
 import {
+  type CellPatch,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type EditorIntent,
@@ -778,10 +779,13 @@ export const prepareCanonicalCommands = (
         break;
       }
       case "formatTable": {
+        let group:
+          { table: number; cells: [CellPatch, ...CellPatch[]] } | undefined;
         for (const target of command.targets) {
           const at = projection.addressAt(target.at);
           if (at.isErr()) return at;
           const address = { story: at.value.story, blockId: at.value.blockId };
+          if (target.scope !== "cell") group = undefined;
           switch (target.scope) {
             case "table": {
               let patch = target.patch;
@@ -814,16 +818,33 @@ export const prepareCanonicalCommands = (
                 },
               });
               break;
-            case "cell":
+            case "cell": {
+              const pos = state.doc.resolve(target.at);
+              let depth = pos.depth;
+              while (depth > 0 && pos.node(depth).type.name !== "table")
+                depth--;
+              if (!depth)
+                return refuse(
+                  "Expected a table cell.",
+                  CANONICAL_CONDITION.invalidRequest,
+                );
+              const table = pos.before(depth);
+              const cell = { blockId: address.blockId, patch: target.patch };
+              if (group?.table === table) {
+                group.cells.push(cell);
+                break;
+              }
+              group = { table, cells: [cell] };
               intents.push({
                 type: "table",
                 operation: {
                   type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-                  ...address,
-                  patch: target.patch,
+                  story: address.story,
+                  cells: group.cells,
                 },
               });
               break;
+            }
             default: {
               const unreachable: never = target;
               return unreachable;

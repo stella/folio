@@ -952,8 +952,12 @@ const candidate = ({
       return {
         type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
         story: OP_STORIES.MAIN,
-        blockId,
-        patch: { fitText: target?.cell.formatting?.fitText !== true },
+        cells: [
+          {
+            blockId,
+            patch: { fitText: target?.cell.formatting?.fitText !== true },
+          },
+        ],
         newIds,
         ...review,
       };

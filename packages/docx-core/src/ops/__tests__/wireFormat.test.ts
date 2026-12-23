@@ -344,8 +344,7 @@ test("semantic table wire fixtures exercise geometry, ids, patches and tracked p
     setCellProps: {
       type: true,
       story: true,
-      blockId: true,
-      patch: true,
+      cells: true,
       revision: true,
       newIds: true,
     },

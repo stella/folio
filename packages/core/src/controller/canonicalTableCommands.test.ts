@@ -300,6 +300,21 @@ describe("table attribute commands in the canonical session", () => {
       "addRowBelow" as never,
     ) as () => Parameters<typeof lowerTableAttributeCommand>[0];
     expect(lowerTableAttributeCommand(addRow(), state)).toBeUndefined();
+    const { $from } = state.selection;
+    const pos = $from.before($from.depth - 1);
+    const cellNode = state.doc.nodeAt(pos) ?? panic("Missing cell.");
+    const changeBoth: Parameters<typeof lowerTableAttributeCommand>[0] = (
+      current,
+      dispatch,
+    ) => {
+      const tr = current.tr.setNodeMarkup(pos, undefined, {
+        ...cellNode.attrs,
+        backgroundColor: "00FF00",
+      });
+      dispatch?.(tr.insertText("X", $from.pos - 1, $from.pos));
+      return true;
+    };
+    expect(lowerTableAttributeCommand(changeBoth, state)).toBeUndefined();
   });
 
   test("a cell that opens with a nested table addresses the outer cell", async () => {

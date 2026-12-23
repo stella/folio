@@ -54,13 +54,18 @@ const irregularTable = fc
 
 const operations = [
   {
+    blockId: "00000001",
     type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
     patch: { justification: "center" },
   },
-  { type: DOCUMENT_OP_TYPES.SET_ROW_PROPS, patch: { header: true } },
+  {
+    blockId: "00000001",
+    type: DOCUMENT_OP_TYPES.SET_ROW_PROPS,
+    patch: { header: true },
+  },
   {
     type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-    patch: { verticalAlign: "bottom" },
+    cells: [{ blockId: "00000001", patch: { verticalAlign: "bottom" } }],
   },
 ] as const;
 
@@ -101,7 +106,6 @@ test(
               const applied = applyDocumentOp(source, {
                 ...operation,
                 story: "main",
-                blockId: "00000001",
                 ...(revision === undefined ? {} : { revision }),
               }).unwrap();
               const expected = structuredClone(source);
@@ -133,7 +137,10 @@ test(
                     pending === undefined
                       ? cell.formatting
                       : pending.previousFormatting;
-                  cell.formatting = { ...cell.formatting, ...operation.patch };
+                  cell.formatting = {
+                    ...cell.formatting,
+                    ...operation.cells[0].patch,
+                  };
                   if (revision !== undefined)
                     cell.propertyChanges = [
                       {

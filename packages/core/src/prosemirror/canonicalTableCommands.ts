@@ -1,4 +1,4 @@
-import type { Node as PMNode } from "prosemirror-model";
+import { Mark, type Node as PMNode } from "prosemirror-model";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { isInTable, selectedRect, type TableRect } from "prosemirror-tables";
 
@@ -141,46 +141,47 @@ export const lowerTableAttributeCommand = (
   const changed = transaction;
   const targets: CanonicalTableFormatTarget[] = [];
   const grids: CanonicalCommandIntent[] = [];
-  const expected = state.tr;
-  let lowerable = true;
-  state.doc.descendants((node, position) => {
-    if (!lowerable) return false;
-    if (!isScoped(node.type.name)) return true;
-    // A markup change replaces the node's opening token; its start maps backward.
-    const after = changed.doc.nodeAt(changed.mapping.map(position, -1));
-    if (after === null || after.type !== node.type) {
-      lowerable = false;
+  // Markup edits preserve all positions. Walk the two trees in lockstep to
+  // prove that the patches account for the entire change without replaying it.
+  const compare = (node: PMNode, after: PMNode, position: number): boolean => {
+    if (node === after) return true;
+    if (node.type !== after.type || node.childCount !== after.childCount)
       return false;
-    }
-    if (
-      after.attrs["colspan"] !== node.attrs["colspan"] ||
-      after.attrs["rowspan"] !== node.attrs["rowspan"]
-    ) {
-      lowerable = false;
-      return false;
-    }
-    if (JSON.stringify(after.attrs) === JSON.stringify(node.attrs)) return true;
-    expected.setNodeMarkup(position, undefined, after.attrs, node.marks);
-    const at = firstParagraphPosition(node, position);
-    if (node.type.name === "table") {
-      const grid = gridEdit(node, after, at);
-      if (grid === null) {
-        lowerable = false;
+    if (node.isText) return node.eq(after);
+    if (!node.sameMarkup(after)) {
+      if (
+        !isScoped(node.type.name) ||
+        !Mark.sameSet(node.marks, after.marks) ||
+        after.attrs["colspan"] !== node.attrs["colspan"] ||
+        after.attrs["rowspan"] !== node.attrs["rowspan"]
+      )
         return false;
+      const at = firstParagraphPosition(node, position);
+      if (node.type.name === "table") {
+        const grid = gridEdit(node, after, at);
+        if (grid === null) return false;
+        if (grid !== undefined) grids.push(grid);
       }
-      if (grid !== undefined) grids.push(grid);
+      const target = targetBetween(
+        SCOPES[node.type.name],
+        node,
+        after,
+        at ?? 0,
+      );
+      if (Object.keys(target.patch).length) {
+        if (at === undefined) return false;
+        targets.push(target);
+      }
     }
-    const target = targetBetween(SCOPES[node.type.name], node, after, at ?? 0);
-    if (Object.keys(target.patch).length === 0) return true;
-    if (at === undefined) {
-      lowerable = false;
-      return false;
+    let start = position + 1;
+    for (let i = 0; i < node.childCount; i++) {
+      const child = node.child(i);
+      if (!compare(child, after.child(i), start)) return false;
+      start += child.nodeSize;
     }
-    targets.push(target);
     return true;
-  });
-  // Attribute changes alone must account for the whole command.
-  if (!lowerable || !expected.doc.eq(changed.doc)) return undefined;
+  };
+  if (!compare(state.doc, changed.doc, -1)) return undefined;
   return [
     ...grids,
     ...(targets.length === 0

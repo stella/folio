@@ -147,6 +147,7 @@ import { idKey } from "../ids";
 import { isKeptCut } from "../keptCut";
 import type { TablePropertyEditFields } from "../tableEdits";
 import type {
+  FormattingPatch,
   PackageResourceCopiedPart,
   PackageResourceMedia,
   SectionViewEntry,
@@ -205,7 +206,7 @@ export const integer: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
 export const numericId: Check<number> = (value): value is number =>
   typeof value === "number" && isValidOoxmlNumericId(value);
-export const blockId: Validator = (value) =>
+export const blockId: Check<string> = (value): value is string =>
   typeof value === "string" && /^[0-9A-Fa-f]{8}$/u.test(value);
 
 // Only fields checked as paragraph identities participate. Opaque extension
@@ -308,6 +309,12 @@ type ProvenProperties<Checks> = {
 export function properties<
   const Checks extends Readonly<Record<string, AnyCheck>>,
 >(fields: Checks): Check<ProvenProperties<Checks>>;
+export function properties<
+  const Checks extends Readonly<Record<string, AnyCheck>>,
+>(
+  fields: Checks,
+  patch: true,
+): Check<FormattingPatch<ProvenProperties<Checks>>>;
 export function properties(fields: Fields, patch?: boolean): Validator;
 export function properties(fields: Fields, patch = false): Validator {
   return object(

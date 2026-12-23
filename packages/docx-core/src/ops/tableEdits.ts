@@ -3992,44 +3992,91 @@ const editProperties = ({
       return Result.ok({ ...table, rows });
     }
     case DOCUMENT_OP_TYPES.SET_CELL_PROPS: {
-      if (
-        Object.keys(op.patch).some(
-          (key) => !PROPERTY_FIELDS.cell.some((field) => field === key),
-        )
-      )
-        return mismatch(op, "Cell spans require a merge or split operation.");
-      const row = table.rows[location.rowIndex];
-      const cell = row?.cells[location.cellIndex];
-      if (!row || !cell) return mismatch(op, "The addressed cell is absent.");
-      // One record per element: a further change keeps what the first recorded.
-      if ((cell.propertyChanges?.length ?? 0) > 1)
+      // Resolve in physical order, but allocate revisions in request order.
+      // Compilation trims unused ids, so replay can only consume ids for changes.
+      const changes: ({ cell: TableCell; next: TableCell } | undefined)[] = [];
+      const addresses = new Map<string, number>();
+      for (const [index, target] of op.cells.entries()) {
+        const key = idKey(target.blockId);
+        if (addresses.has(key))
+          return mismatch(op, "A cell can be addressed only once.");
+        addresses.set(key, index);
+      }
+      const rows = [...table.rows];
+      for (const [rowIndex, row] of table.rows.entries()) {
+        let cells: TableCell[] | undefined;
+        for (const [cellIndex, cell] of row.cells.entries()) {
+          let targetIndex: number | undefined;
+          for (const { paragraph, list } of storyParagraphs({
+            content: cell.content,
+          })) {
+            if (
+              paragraph.paraId === undefined ||
+              list.some((step) => step.kind === "tableCell")
+            )
+              continue;
+            const key = idKey(paragraph.paraId);
+            const index = addresses.get(key);
+            if (index === undefined) continue;
+            if (targetIndex !== undefined)
+              return mismatch(op, "A cell can be addressed only once.");
+            targetIndex = index;
+            addresses.delete(key);
+          }
+          if (targetIndex === undefined) continue;
+          const target = op.cells[targetIndex];
+          if (!target) return panic("A cell address lost its patch.");
+          const { patch } = target;
+          if (
+            Object.keys(patch).some(
+              (key) => !PROPERTY_FIELDS.cell.some((field) => field === key),
+            )
+          )
+            return mismatch(
+              op,
+              "Cell spans require a merge or split operation.",
+            );
+          if ((cell.propertyChanges?.length ?? 0) > 1)
+            return refuse({
+              op,
+              reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
+              message: "Resolve the existing cell property revision.",
+            });
+          if (!patchChanges(cell.formatting, patch)) continue;
+          const formatting = applyFormattingPatch(cell.formatting, patch);
+          const next = { ...cell };
+          if (formatting === undefined) delete next.formatting;
+          else next.formatting = authored(formatting);
+          changes[targetIndex] = { cell, next };
+          cells ??= [...row.cells];
+          cells[cellIndex] = next;
+        }
+        if (cells) rows[rowIndex] = { ...row, cells };
+      }
+      if (addresses.size)
         return refuse({
           op,
-          reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
-          message: "Resolve the existing cell property revision.",
+          reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+          message: "Each cell must belong to the addressed table.",
         });
-      const pending = cell.propertyChanges?.at(0);
-      const next = { ...cell };
-      const formatting = applyFormattingPatch(cell.formatting, op.patch);
-      if (!patchChanges(cell.formatting, op.patch)) return Result.ok(table);
-      if (formatting === undefined) delete next.formatting;
-      else next.formatting = authored(formatting);
-      if (op.revision !== undefined) {
-        // A pending change already holds the formatting before any of them.
+      const changed = changes.filter((entry) => entry !== undefined);
+      if (!changed.length) return Result.ok(table);
+      const stamps = stampsFor(op, changed.length);
+      if (stamps.isErr()) return Result.err(stamps.error);
+      for (const [index, stamp] of stamps.value.entries()) {
+        const { cell, next } =
+          changed[index] ?? panic("Missing changed cell for revision.");
+        const pending = cell.propertyChanges?.at(0);
         const previousFormatting =
           pending === undefined ? cell.formatting : pending.previousFormatting;
         next.propertyChanges = [
           {
             type: "tableCellPropertyChange",
-            info: stampInfo(op.revision),
+            info: stampInfo(stamp),
             ...(previousFormatting === undefined ? {} : { previousFormatting }),
           },
         ];
       }
-      const rows = [...table.rows];
-      const cells = [...row.cells];
-      cells[location.cellIndex] = next;
-      rows[location.rowIndex] = { ...row, cells };
       return Result.ok({ ...table, rows });
     }
     default: {

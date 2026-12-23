@@ -147,8 +147,12 @@ test("a table's grid counts survive a read, a property edit and a save, or the r
           {
             type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
             story: OP_STORIES.MAIN,
-            blockId: WIDE_CELL_BLOCK_ID,
-            patch: { verticalAlign: "bottom" },
+            cells: [
+              {
+                blockId: WIDE_CELL_BLOCK_ID,
+                patch: { verticalAlign: "bottom" },
+              },
+            ],
           },
         ]);
         expect(edited.isOk()).toBe(true);

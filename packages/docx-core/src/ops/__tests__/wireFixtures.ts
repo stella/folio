@@ -973,14 +973,20 @@ export const envelopes = (): DocumentOpEnvelope[] => {
       columnWidths: [1600, 2200],
     },
     {
-      ...editTarget,
       type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-      patch: {
-        verticalAlign: "bottom",
-        noWrap: null,
-        fitText: true,
-        width: { type: "dxa", value: 1500 },
-      },
+      story: editTarget.story,
+      newIds: editTarget.newIds,
+      cells: [
+        {
+          blockId: editTarget.blockId,
+          patch: {
+            verticalAlign: "bottom",
+            noWrap: null,
+            fitText: true,
+            width: { type: "dxa", value: 1500 },
+          },
+        },
+      ],
     },
     {
       ...editTarget,
@@ -1026,9 +1032,10 @@ export const envelopes = (): DocumentOpEnvelope[] => {
       newIds: { revision: [521] },
     },
     {
-      ...editTarget,
       type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-      patch: { fitText: true },
+      story: editTarget.story,
+      newIds: editTarget.newIds,
+      cells: [{ blockId: editTarget.blockId, patch: { fitText: true } }],
       revision: stamp(530),
     },
     {

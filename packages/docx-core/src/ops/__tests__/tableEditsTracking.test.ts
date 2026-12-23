@@ -117,9 +117,9 @@ const propertyEdit = (
       };
     case "cell":
       return {
-        ...tableTarget,
         type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-        patch: { noWrap: true },
+        story: tableTarget.story,
+        cells: [{ blockId: tableTarget.blockId, patch: { noWrap: true } }],
         ...(stamp === undefined ? {} : { revision: stamp }),
       };
     default: {
@@ -251,9 +251,14 @@ describe("tracked table edits", () => {
         };
       case "cell":
         return {
-          ...tableTarget,
           type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-          patch: { verticalAlign: "center" },
+          story: tableTarget.story,
+          cells: [
+            {
+              blockId: tableTarget.blockId,
+              patch: { verticalAlign: "center" },
+            },
+          ],
           ...stamp,
         };
       default: {
@@ -1056,4 +1061,127 @@ describe("table edits in every story", () => {
       expect(table.rows.map(({ cells }) => cells.length)).toEqual([4, 4]);
     },
   );
+});
+
+test("cell batches preserve target order, revisions and exact undo", () => {
+  assertProperty(
+    fc.property(
+      fc.shuffledSubarray(
+        [
+          "00000010",
+          "00000011",
+          "00000012",
+          "00000020",
+          "00000021",
+          "00000022",
+        ],
+        { minLength: 1 },
+      ),
+      fc.boolean(),
+      fc.boolean(),
+      fc.array(fc.boolean(), { maxLength: 6 }),
+      (ids, tracked, pending, skip) => {
+        const original = documentOf(tableOf());
+        const before = pending
+          ? applied(original, propertyEdit("cell", revision(20))).document
+          : original;
+        const [first, ...rest] = ids.map((blockId, index) => ({
+          blockId,
+          patch: { fitText: skip[index] ? null : index % 2 === 0 },
+        }));
+        if (!first) throw new Error("Missing first cell");
+        const common = {
+          type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+          story: OP_STORIES.MAIN,
+        } as const;
+        const intent = {
+          type: "table",
+          operation: { ...common, cells: [first, ...rest] },
+        } as const;
+        const { revisionId, newIds } = allocateEditorIntentIds(
+          before,
+          intent,
+        ).unwrap();
+        const plan = compileEditorIntent(before, {
+          intent,
+          mode: tracked
+            ? { type: "suggesting", revision: revision(revisionId), newIds }
+            : { type: "editing", newIds },
+        }).unwrap();
+        expect(plan.ops).toHaveLength(1);
+        const compiled = plan.ops.at(0);
+        if (!compiled) throw new Error("Missing compiled operation");
+        const result = appliedWithWireHistory(before, compiled);
+        const changes = ids.filter((_, index) => !skip[index]).length;
+        expect(result.inverse.map((op) => op.type)).toEqual(
+          changes ? [DOCUMENT_OP_TYPES.SET_TABLE] : [],
+        );
+        const stamps = [revisionId, ...newIds.revision];
+        let used = 0;
+        const singles = applyDocumentOps(
+          before,
+          [first, ...rest].map((cell, index): DocumentOp => {
+            const op = {
+              type: common.type,
+              story: common.story,
+              cells: [cell],
+            } as const;
+            if (!tracked) return op;
+            const id = stamps[used];
+            if (id === undefined) throw new Error("Missing revision id");
+            if (!skip[index]) used++;
+            return Object.assign({}, op, { revision: revision(id) });
+          }),
+        ).unwrap();
+        exact(result.document, singles.document);
+        exact(
+          applyDocumentOps(singles.document, singles.inverse).unwrap().document,
+          before,
+        );
+      },
+    ),
+    {
+      id: "cell batches preserve single cell edits and undo",
+      numRuns: 48,
+      examples: [
+        [false, false, false],
+        [true, false, false],
+        [false, true, false],
+        [false, false, true],
+        [true, true, true],
+      ].map((skip): [string[], boolean, boolean, boolean[]] => [
+        ["00000022", "00000010", "00000012"],
+        true,
+        true,
+        skip,
+      ]),
+    },
+  );
+});
+
+test("cell batches require distinct cells of the same table", () => {
+  const table = tableOf();
+  table.rows[0]?.cells[0]?.content.push(paragraph("00000033"));
+  const before = documentOf(table);
+  const foreign = tableOf();
+  foreign.rows.forEach((row) =>
+    row.cells.forEach((cell) => {
+      for (const child of cell.content)
+        if (child.type === "paragraph")
+          child.paraId = "1" + child.paraId?.slice(1);
+    }),
+  );
+  before.package.document.content.push(foreign);
+  for (const blockId of ["00000010", "00000033", "10000010", "00000099"]) {
+    const result = applyDocumentOp(before, {
+      type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+      story: OP_STORIES.MAIN,
+      cells: [
+        { blockId: "00000010", patch: { fitText: true } },
+        { blockId, patch: { noWrap: true } },
+      ],
+    });
+    expect(result.isErr()).toBe(true);
+    expect(table.rows[0]?.cells[0]?.formatting).toBeUndefined();
+  }
 });
