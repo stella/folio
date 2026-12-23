@@ -1183,10 +1183,6 @@ const paragraphCensus: CensusOf = (value) => {
   return { keys: ids.map(idKey), shareable: true };
 };
 
-/**
- * How many paragraphs of a package carry each id, by {@link idKey}: what
- * {@link countIds} of {@link packageParagraphIds} counts, each package found
- * from one indexed before it.
- */
+/** Case-insensitive paragraph-id count index for a package. */
 export const packageParagraphIdIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(paragraphCensus, ownParagraphKeys, storiesOf);

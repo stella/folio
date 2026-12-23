@@ -8,6 +8,7 @@ import {
   type BreakContent,
   type Comment,
   type Document,
+  type DocumentBody,
   type Endnote,
   type Footnote,
   type InlineSdt,
@@ -1267,17 +1268,155 @@ export const editorParagraphGroupsThroughTextBoxes = (
   ),
 ];
 
+type LocatedEditorParagraphGroup = EditorParagraphGroup & {
+  list: ParagraphLocation["list"];
+  startIndex: number;
+  endIndex: number;
+};
+
+const groupAtParagraphIndex = (
+  blocks: readonly BlockContent[],
+  list: ParagraphLocation["list"],
+  index: number,
+): LocatedEditorParagraphGroup | undefined => {
+  const initial = blocks[index];
+  if (initial?.type !== "paragraph") return undefined;
+  let startIndex = index;
+  for (let cursor = index; ;) {
+    let prev = cursor - 1;
+    while (prev >= 0) {
+      const candidate = blocks[prev];
+      if (candidate === undefined || !isBlockBoundary(candidate)) break;
+      prev -= 1;
+    }
+    const preceding = prev >= 0 ? blocks[prev] : undefined;
+    if (
+      preceding?.type !== "paragraph" ||
+      !joinsFollowingParagraph(preceding)
+    ) {
+      break;
+    }
+    startIndex = prev;
+    cursor = prev;
+  }
+  const paragraphs: Paragraph[] = [];
+  let endIndex = startIndex;
+  let current = blocks[startIndex];
+  while (current?.type === "paragraph") {
+    paragraphs.push(current);
+    if (!joinsFollowingParagraph(current)) break;
+    const follower = blockFollower(blocks, endIndex);
+    if (follower.block?.type !== "paragraph") break;
+    endIndex = follower.index;
+    current = follower.block;
+  }
+  const last = paragraphs.at(-1);
+  if (last === undefined) return undefined;
+  return {
+    blockId: last.paraId ?? "",
+    paragraphs,
+    text: paragraphs.map(paragraphVisibleText).join(""),
+    list,
+    startIndex,
+    endIndex,
+  };
+};
+
+const locatedEditorParagraphGroupInBody = (
+  body: DocumentBody,
+  blockId: string,
+): LocatedEditorParagraphGroup | undefined => {
+  const location = findStoryParagraph(body, blockId);
+  if (location === undefined) return undefined;
+  return groupAtParagraphIndex(
+    blockListAt(body.content, location.list),
+    location.list,
+    location.index,
+  );
+};
+
+/** Logical paragraph group containing `blockId` in `story`. */
+export const editorParagraphGroupAt = (
+  document: Document,
+  story: StoryAddress,
+  blockId: string,
+  includeTextBoxes = false,
+): EditorParagraphGroup | undefined => {
+  const direct = locatedEditorParagraphGroupInBody(
+    storyBody(document, story),
+    blockId,
+  );
+  if (direct !== undefined) return direct;
+  if (!includeTextBoxes) return undefined;
+  for (const box of textBoxStoriesIn(document, story)) {
+    const nested = locatedEditorParagraphGroupInBody(
+      storyBody(document, box),
+      blockId,
+    );
+    if (nested !== undefined) return nested;
+  }
+  return undefined;
+};
+
+/** Adjacent logical paragraph groups around `blockId` for a join. */
+export const adjacentEditorParagraphGroups = (
+  document: Document,
+  story: OpStory,
+  blockId: string,
+  direction: "backward" | "forward",
+):
+  { first: EditorParagraphGroup; second: EditorParagraphGroup } | undefined => {
+  const body = storyBody(document, story);
+  const current = locatedEditorParagraphGroupInBody(body, blockId);
+  if (current !== undefined) {
+    const blocks = blockListAt(body.content, current.list);
+    if (direction === "backward") {
+      let prev = current.startIndex - 1;
+      while (prev >= 0) {
+        const candidate = blocks[prev];
+        if (candidate === undefined || !isBlockBoundary(candidate)) break;
+        prev -= 1;
+      }
+      if (prev >= 0 && blocks[prev]?.type === "paragraph") {
+        const previous = groupAtParagraphIndex(blocks, current.list, prev);
+        if (previous !== undefined) {
+          return { first: previous, second: current };
+        }
+      }
+    } else {
+      const follower = blockFollower(blocks, current.endIndex);
+      if (follower.block?.type === "paragraph") {
+        const next = groupAtParagraphIndex(
+          blocks,
+          current.list,
+          follower.index,
+        );
+        if (next !== undefined) {
+          return { first: current, second: next };
+        }
+      }
+    }
+  }
+  const groups = editorParagraphGroups(document, story);
+  const index = groups.findIndex(({ paragraphs }) =>
+    paragraphs.some(
+      (paragraph) => idKey(paragraph.paraId ?? "") === idKey(blockId),
+    ),
+  );
+  if (index < 0 || (direction === "backward" && index === 0)) return undefined;
+  const first = groups.at(direction === "backward" ? index - 1 : index);
+  const second = groups.at(direction === "backward" ? index : index + 1);
+  return first !== undefined && second !== undefined
+    ? { first, second }
+    : undefined;
+};
+
 /** One logical paragraph and visible offset for a physical canonical address. */
 export const editorPositionAtPhysicalPosition = (
   document: Document,
   at: TextPosition,
 ): TextPosition => {
-  const group = editorParagraphGroups(document, at.story).find(
-    ({ paragraphs }) =>
-      paragraphs.some(
-        ({ paraId }) => idKey(paraId ?? "") === idKey(at.blockId),
-      ),
-  );
+  const group = editorParagraphGroupAt(document, at.story, at.blockId);
   if (group === undefined) return at;
   let offset = 0;
   for (const paragraph of group.paragraphs) {
@@ -1299,9 +1438,11 @@ export const physicalPositionAtEditorOffset = (
   document: Document,
   at: TextPosition,
 ): TextPosition => {
-  const group = editorParagraphGroups(document, at.story).find(
-    ({ blockId }) => idKey(blockId) === idKey(at.blockId),
-  );
+  const candidate = editorParagraphGroupAt(document, at.story, at.blockId);
+  const group =
+    candidate !== undefined && idKey(candidate.blockId) === idKey(at.blockId)
+      ? candidate
+      : undefined;
   if (group === undefined) return at;
   let remaining = at.offset;
   for (const [index, paragraph] of group.paragraphs.entries()) {
@@ -1397,13 +1538,9 @@ const adjacentJoinRefusal = (
   document: Document,
   join: { story: OpStory; blockId: string; nextBlockId: string },
 ): DocumentOpRefusal | undefined => {
-  const paragraphs = storyParagraphs(storyBody(document, join.story));
-  const find = (blockId: string) =>
-    paragraphs.find(
-      ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(blockId),
-    );
-  const first = find(join.blockId);
-  const next = find(join.nextBlockId);
+  const body = storyBody(document, join.story);
+  const first = findStoryParagraph(body, join.blockId);
+  const next = findStoryParagraph(body, join.nextBlockId);
   if (first === undefined || next === undefined)
     return new DocumentOpRefusal({
       reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
@@ -2471,9 +2608,7 @@ const compileBlockPlacement = (
   }
   const anchor = caret.blockId;
   const locateAnchor = (): ParagraphLocation | undefined =>
-    storyParagraphs(storyBody(current, caret.story)).find(
-      ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(anchor),
-    );
+    findStoryParagraph(storyBody(current, caret.story), anchor);
   const refuseShape = (message: string) =>
     Result.err(
       new DocumentOpRefusal({
@@ -2875,26 +3010,40 @@ const replacementContent = (
 
 /** The ending physical mark owns one logical paragraph's properties. */
 const createParagraphMarkOwnerLookup = (document: Document) => {
+  const firstSeen = new Map<string, string>();
   const stories = new Map<string, Map<string, Paragraph>>();
   return (at: TextPosition) => {
     const key = JSON.stringify(at.story);
     let owners = stories.get(key);
-    if (owners === undefined) {
-      owners = new Map();
-      // A position names a box's paragraph through the story drawing it.
-      for (const { paragraphs } of editorParagraphGroupsThroughTextBoxes(
+    if (owners !== undefined) {
+      return owners.get(idKey(at.blockId));
+    }
+    const blockKey = idKey(at.blockId);
+    const seen = firstSeen.get(key);
+    if (seen === undefined || seen === blockKey) {
+      firstSeen.set(key, blockKey);
+      return editorParagraphGroupAt(
         document,
         at.story,
-      )) {
-        const owner = paragraphs.at(-1);
-        if (owner === undefined)
-          panic("A logical paragraph has no property owner");
-        for (const paragraph of paragraphs)
-          owners.set(idKey(paragraph.paraId ?? ""), owner);
-      }
-      stories.set(key, owners);
+        at.blockId,
+        true,
+      )?.paragraphs.at(-1);
     }
-    return owners.get(idKey(at.blockId));
+    // Second distinct paragraph in the same story: switch to a one-pass map so
+    // bulk operations (select-all formatting/list toggle) stay O(story + N).
+    owners = new Map();
+    for (const { paragraphs } of editorParagraphGroupsThroughTextBoxes(
+      document,
+      at.story,
+    )) {
+      const owner = paragraphs.at(-1);
+      if (owner === undefined)
+        panic("A logical paragraph has no property owner");
+      for (const paragraph of paragraphs)
+        owners.set(idKey(paragraph.paraId ?? ""), owner);
+    }
+    stories.set(key, owners);
+    return owners.get(blockKey);
   };
 };
 
@@ -3459,16 +3608,16 @@ const joinParagraphPropertyAlignment = ({
   intent,
   revision,
 }: JoinParagraphPropertyAlignmentOptions) => {
-  const holding = (
-    groups: ReturnType<typeof editorParagraphGroups>,
-    blockId: string,
-  ) =>
-    groups.find(({ paragraphs }) =>
-      paragraphs.some(({ paraId }) => idKey(paraId ?? "") === idKey(blockId)),
-    );
-  const groups = editorParagraphGroups(document, intent.story);
-  const firstGroup = holding(groups, intent.blockId);
-  const followingGroup = holding(groups, intent.nextBlockId);
+  const firstGroup = editorParagraphGroupAt(
+    document,
+    intent.story,
+    intent.blockId,
+  );
+  const followingGroup = editorParagraphGroupAt(
+    document,
+    intent.story,
+    intent.nextBlockId,
+  );
   if (!firstGroup || !followingGroup)
     panic("A valid canonical join must belong to paragraph groups.");
   const source =
@@ -3480,10 +3629,7 @@ const joinParagraphPropertyAlignment = ({
     revision === undefined && intent.survivor === "first"
       ? intent.blockId
       : intent.nextBlockId;
-  const joinedGroup = holding(
-    editorParagraphGroups(current, intent.story),
-    keptId,
-  );
+  const joinedGroup = editorParagraphGroupAt(current, intent.story, keptId);
   const survivor = joinedGroup?.paragraphs.at(-1);
   const survivorId = survivor?.paraId;
   if (!survivor || survivorId === undefined)
@@ -3699,17 +3845,18 @@ const directDeletionCaret = (
   document: Document,
   { story, blockIds }: { story: OpStory; blockIds: readonly string[] },
 ): TextPosition => {
-  const located = storyParagraphs(storyBody(document, story));
-  const indexOf = (id: string | undefined) =>
-    located.findIndex(
-      ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(id ?? ""),
-    );
-  const first = located[indexOf(blockIds[0])];
-  const last = located[indexOf(blockIds.at(-1))];
+  const body = storyBody(document, story);
+  const firstId = blockIds[0];
+  const lastId = blockIds.at(-1);
+  const first =
+    firstId === undefined ? undefined : findStoryParagraph(body, firstId);
+  let last: ParagraphLocation | undefined;
+  if (lastId === firstId) last = first;
+  else if (lastId !== undefined) last = findStoryParagraph(body, lastId);
   // A deletion naming no paragraph is refused when it applies.
   if (first === undefined || last === undefined)
     return { story, blockId: blockIds[0] ?? "", offset: 0 };
-  const list = blockListAt(storyBody(document, story).content, last.list);
+  const list = blockListAt(body.content, last.list);
   // Range boundaries standing after them neither follow them nor keep them
   // from ending their container.
   const { block: following } = blockFollower(list, last.index);
@@ -4671,16 +4818,9 @@ const compileGeneralIntent = (
         });
       }
       const endpoint = paragraphAt(document, intent.to);
-      const groups = editorParagraphGroupsThroughTextBoxes(
-        document,
-        intent.from.story,
-      );
       const groupAt = ({ blockId }: TextPosition) =>
-        groups.find(({ paragraphs }) =>
-          paragraphs.some(
-            ({ paraId }) => idKey(paraId ?? "") === idKey(blockId),
-          ),
-        )?.paragraphs ?? [];
+        editorParagraphGroupAt(document, intent.from.story, blockId, true)
+          ?.paragraphs ?? [];
       const fromGroup = groupAt(intent.from);
       const toGroup =
         intent.from.blockId === intent.to.blockId
@@ -4954,16 +5094,11 @@ const compileGeneralIntent = (
       if (tail !== undefined) {
         const applied = applyDocumentOps(document, ops);
         if (applied.isErr()) return Result.err(applied.error);
-        const trailing = editorParagraphGroups(
+        const trailing = editorParagraphGroupAt(
           applied.value.document,
           selection.story,
-        )
-          .find(({ paragraphs: group }) =>
-            group.some(
-              ({ paraId }) => idKey(paraId ?? "") === idKey(selection.blockId),
-            ),
-          )
-          ?.paragraphs.at(-1);
+          selection.blockId,
+        )?.paragraphs.at(-1);
         const trailingMarkAt =
           trailing?.paraId === undefined
             ? selection

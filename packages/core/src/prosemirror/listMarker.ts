@@ -302,6 +302,41 @@ function formatNumberedMarker(counters: number[], level: number): string {
   return parts.length === 0 ? "1." : `${parts.join(".")}.`;
 }
 
+/**
+ * Whether {@link advanceVisibleListMarker} / {@link advanceListMarker} may
+ * read or mutate {@link ListCounterState} for `attrs`. Derived from the exact
+ * branches of {@link advanceListMarker} (including the `numId === undefined`
+ * `%`-template read of `lastAdvancedNumId` and `_propertyChanges` original-view
+ * tracking) so any caller skipping list-independent blocks shares one truth.
+ */
+export function listMarkerMayTouchCounters(attrs: ParagraphAttrs): boolean {
+  if (attrs._propertyChanges != null && attrs._propertyChanges.length > 0) {
+    return true;
+  }
+  const renders = hasListRendering(attrs);
+  if (!renders && (attrs.listNumFmt !== "none" || attrs.listIsBullet)) {
+    return false;
+  }
+  const effectiveNumbering = effectiveParagraphNumbering(
+    paragraphNumberingSourcesFromBoundary({
+      numPr: attrs.numPr,
+      numPrFromStyle: attrs.numPrFromStyle,
+    }),
+  );
+  const level = paragraphNumberingLevel(effectiveNumbering) ?? 0;
+  if (!Number.isInteger(level) || level < 0 || level > MAX_LIST_LEVEL) {
+    return false;
+  }
+  const numId = paragraphNumberingReferenceId(effectiveNumbering);
+  if (numId === undefined) {
+    const markerTemplate = attrs.listMarkerTemplate ?? attrs.listMarker;
+    return Boolean(
+      renders && !attrs.listIsBullet && markerTemplate?.includes("%"),
+    );
+  }
+  return !attrs.listIsBullet;
+}
+
 export function advanceListMarker(
   attrs: ParagraphAttrs,
   state: ListCounterState,

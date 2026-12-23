@@ -25,6 +25,7 @@ import type { FlowBlock } from "../../layout-engine/types";
 import {
   cloneListCounterState,
   type ListCounterState,
+  listMarkerMayTouchCounters,
 } from "../../prosemirror/listMarker";
 import type { ParagraphListMarker } from "./paragraphAttrs";
 
@@ -41,8 +42,8 @@ export type ConversionCheckpoint = {
   readonly final: ListCounterState;
   readonly original: ListCounterState;
   readonly margins: SectionMarginsTwips;
-  /** Blocks the current section has projected so far. */
-  readonly sectionBlocks: number;
+  /** Whether no block has been projected into the current section yet. */
+  readonly atSectionStart: boolean;
 };
 
 /** One top-level node's conversion. */
@@ -61,6 +62,8 @@ export type TopLevelConversion = {
   readonly openedStoryWithTable?: true;
   /** For a node that converted to one paragraph block: the marker it had. */
   readonly paragraphMarker?: { readonly marker: ParagraphListMarker };
+  /** True when converting this node neither reads nor mutates list counters. */
+  readonly listIndependent?: true;
 };
 
 export type RecordedConversion = {
@@ -193,7 +196,7 @@ export const sameCheckpoint = (
   right: ConversionCheckpoint,
 ): boolean =>
   left === right ||
-  (left.sectionBlocks === right.sectionBlocks &&
+  (left.atSectionStart === right.atSectionStart &&
     left.margins.top === right.margins.top &&
     left.margins.bottom === right.margins.bottom &&
     left.margins.left === right.margins.left &&
@@ -205,13 +208,30 @@ export const takeCheckpoint = (
   final: ListCounterState,
   original: ListCounterState,
   margins: SectionMarginsTwips,
-  sectionBlocks: number,
+  atSectionStart: boolean,
 ): ConversionCheckpoint => ({
   final: cloneListCounterState(final),
   original: cloneListCounterState(original),
   margins,
-  sectionBlocks,
+  atSectionStart,
 });
+
+const paragraphHasNumberingInput = (node: PMNode): boolean =>
+  node.type.name === "paragraph" && listMarkerMayTouchCounters(node.attrs);
+
+const tableHasNumberedParagraph = subtreeHolds(paragraphHasNumberingInput);
+
+/**
+ * Whether converting `node` may read or mutate list counter state.
+ * Unnumbered paragraphs and tables containing no numbered paragraphs are
+ * independent of list counters and can be reused even while a list counter
+ * changed earlier in the document.
+ */
+export const nodeMayReadListCounters = (node: PMNode): boolean => {
+  if (node.type.name === "paragraph") return paragraphHasNumberingInput(node);
+  if (node.type.name === "table") return tableHasNumberedParagraph(node);
+  return true;
+};
 
 /**
  * Make `target` the state `source` holds, in place: the conversion options

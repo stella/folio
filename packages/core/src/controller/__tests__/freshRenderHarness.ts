@@ -159,7 +159,9 @@ export type LaidOutFragment = {
   x: number;
   y: number;
   width: number;
+  listMarker?: string;
   lines?: LaidOutLine[];
+  tableCells?: Array<{ listMarker?: string; text: string }>;
 };
 
 export type LaidOutPage = { number: number; fragments: LaidOutFragment[] };
@@ -221,6 +223,27 @@ export const projectLayout = ({
           y: fragment.y,
           width: fragment.width,
         };
+        if (fragment.kind === "table") {
+          const index = blockIndex.get(fragment.blockId);
+          const block = index === undefined ? undefined : blocks[index];
+          if (block?.kind !== "table") return base;
+          const tableCells: Array<{ listMarker?: string; text: string }> = [];
+          for (const row of block.rows) {
+            for (const cell of row.cells) {
+              for (const cellBlock of cell.blocks) {
+                if (cellBlock.kind === "paragraph") {
+                  tableCells.push({
+                    ...(cellBlock.attrs?.listMarker !== undefined
+                      ? { listMarker: cellBlock.attrs.listMarker }
+                      : {}),
+                    text: cellBlock.runs.map(runText).join(""),
+                  });
+                }
+              }
+            }
+          }
+          return { ...base, tableCells };
+        }
         if (fragment.kind !== "paragraph") {
           return base;
         }
@@ -235,6 +258,9 @@ export const projectLayout = ({
         }
         return {
           ...base,
+          ...(block.attrs?.listMarker !== undefined
+            ? { listMarker: block.attrs.listMarker }
+            : {}),
           lines: measure.lines
             .slice(fragment.fromLine, fragment.toLine)
             .map((line) => ({
