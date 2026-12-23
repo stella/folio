@@ -125,13 +125,17 @@ describe("evaluateField page-number family", () => {
 
 describe("evaluateField references", () => {
   test("PAGEREF resolves a bookmark to its page, formatted", () => {
-    const ctx = baseContext({ bookmarkPages: new Map([["_Ref1", 7]]) });
+    const ctx = baseContext({
+      bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
+    });
     expect(evalInstr("PAGEREF _Ref1 \\h", ctx)).toBe("7");
     expect(evalInstr("PAGEREF _Ref1 \\* ROMAN", ctx)).toBe("VII");
   });
 
   test("PAGEREF position switches preserve the cached result", () => {
-    const ctx = baseContext({ bookmarkPages: new Map([["_Ref1", 7]]) });
+    const ctx = baseContext({
+      bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
+    });
     expect(evalInstr("PAGEREF _Ref1 \\p", ctx)).toBe("FB");
     expect(evalInstr("PAGEREF _Ref1 \\h \\p", ctx)).toBe("FB");
   });

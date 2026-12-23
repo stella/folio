@@ -18,6 +18,7 @@ import type {
 import type { NumberFormat } from "../types/document";
 import { evaluateFieldInstruction } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
+import type { FieldContext } from "./fieldContext";
 import type {
   RunningStyleContext,
   RunningStyleReferences,
@@ -111,7 +112,7 @@ export const lineFieldText = (
   return fields;
 };
 
-const NO_BOOKMARK_PAGES: ReadonlyMap<string, number> = new Map();
+const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();
 const NO_BOOKMARK_TEXT: ReadonlyMap<string, string> = new Map();
 const NO_SEQ_VALUES: ReadonlyMap<number, number> = new Map();
 

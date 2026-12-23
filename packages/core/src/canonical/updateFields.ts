@@ -238,6 +238,7 @@ type BookmarkInfo = {
   text: string;
   startOrder: number;
   page: number;
+  pageFormat: NumberFormat | undefined;
   listNumber: string | undefined;
 };
 
@@ -493,6 +494,7 @@ function collectBookmarks(
             text: "",
             startOrder: loc.order,
             page: loc.page,
+            pageFormat: loc.pageFormat,
             listNumber: listNumberOf(loc.paragraph),
           });
         }
@@ -908,10 +910,14 @@ function evaluateInstructionForUpdate(
         return formatRelativePosition({
           language,
           relation: "onPage",
-          formattedPage: computePageNumber(target.page, parsed),
+          formattedPage: computePageNumber(
+            target.page,
+            parsed,
+            target.pageFormat,
+          ),
         });
       }
-      return computePageNumber(target.page, parsed);
+      return computePageNumber(target.page, parsed, target.pageFormat);
     }
 
     case "REF": {

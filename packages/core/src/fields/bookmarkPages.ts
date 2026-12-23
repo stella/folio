@@ -1,4 +1,5 @@
 import type { BlockId, FlowBlock, Page } from "../layout-engine/types";
+import type { BookmarkPage } from "./fieldContext";
 
 // A nested table or text box inside a cell belongs to the outer fragment's row.
 type Anchor = { blockId: BlockId; row?: number };
@@ -8,7 +9,8 @@ type BookmarkIndex = {
 };
 
 /**
- * Map each bookmark name to the 1-indexed page its anchoring paragraph lands on,
+ * Map each bookmark name to the page its anchoring paragraph lands on, numbered
+ * as its section numbers it,
  * for PAGEREF resolution. Computed as a post-pass over a finished layout: walk
  * pages -> fragments -> the source block's bookmarks. A bookmark whose paragraph
  * splits across pages takes the first (lowest) page it appears on, matching how
@@ -17,27 +19,26 @@ type BookmarkIndex = {
 export function buildBookmarkPageMap(
   pages: readonly Page[],
   blocks: readonly FlowBlock[],
-): Map<string, number> {
+): Map<string, BookmarkPage> {
   const index: BookmarkIndex = { blocks: new Map(), tables: new Map() };
   for (const block of blocks) {
     collectBookmarkAnchors(block, { blockId: block.id }, index);
   }
 
-  const pageByBookmark = new Map<string, number>();
+  const pageByBookmark = new Map<string, BookmarkPage>();
   if (index.blocks.size === 0 && index.tables.size === 0) return pageByBookmark;
 
   for (const page of pages) {
     for (const fragment of page.fragments) {
       const names = index.blocks.get(fragment.blockId);
-      if (names) assignBookmarkPage(pageByBookmark, names, page.logicalNumber);
+      if (names) assignBookmarkPage(pageByBookmark, names, page);
       if (fragment.kind !== "table") continue;
 
       const rows = index.tables.get(fragment.blockId);
       if (!rows) continue;
       for (let row = fragment.fromRow; row < fragment.toRow; row++) {
         const rowNames = rows.get(row);
-        if (rowNames)
-          assignBookmarkPage(pageByBookmark, rowNames, page.logicalNumber);
+        if (rowNames) assignBookmarkPage(pageByBookmark, rowNames, page);
       }
     }
   }
@@ -95,13 +96,18 @@ function appendNames<K>(
 }
 
 function assignBookmarkPage(
-  pageByBookmark: Map<string, number>,
+  pageByBookmark: Map<string, BookmarkPage>,
   names: readonly string[],
-  pageNumber: number,
+  { logicalNumber, logicalNumberFormat }: Page,
 ): void {
   for (const name of names) {
     if (!pageByBookmark.has(name)) {
-      pageByBookmark.set(name, pageNumber);
+      pageByBookmark.set(name, {
+        number: logicalNumber,
+        ...(logicalNumberFormat === undefined
+          ? {}
+          : { format: logicalNumberFormat }),
+      });
     }
   }
 }

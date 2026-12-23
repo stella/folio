@@ -2,6 +2,13 @@ import type { NumberFormat } from "../types/document";
 import type { FieldClock } from "./fieldClock";
 import type { RunningStyleContext } from "./runningStyleReferences";
 
+/** The page a bookmark lands on, as a PAGE field there numbers it. */
+export type BookmarkPage = {
+  readonly number: number;
+  /** The section's format, for a PAGEREF without a format switch. */
+  readonly format?: NumberFormat;
+};
+
 /**
  * Resolution context for evaluating dynamic DOCX fields against a laid-out
  * document. Built once per layout pass (see the field-resolution pass) and
@@ -19,8 +26,8 @@ export type FieldContext = {
   /** Pages in the field's current section (SECTIONPAGES); omit until the
    *  per-section page counts are available, in which case the field falls back. */
   sectionPages?: number;
-  /** Bookmark name -> 1-indexed page it lands on (PAGEREF). */
-  bookmarkPages: ReadonlyMap<string, number>;
+  /** Bookmark name -> page it lands on (PAGEREF). */
+  bookmarkPages: ReadonlyMap<string, BookmarkPage>;
   /** Bookmark name -> resolved display text (REF). */
   bookmarkText: ReadonlyMap<string, string>;
   /** Field instance id (the run's `pmStart`) -> precomputed SEQ value. */

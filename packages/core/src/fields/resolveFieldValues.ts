@@ -48,7 +48,7 @@ import {
 /** Layout-derived inputs shared by every field, regardless of its position. */
 export type SharedFieldInputs = {
   totalPages: number;
-  bookmarkPages: ReadonlyMap<string, number>;
+  bookmarkPages: FieldContext["bookmarkPages"];
   bookmarkText: ReadonlyMap<string, string>;
   seqValues: ReadonlyMap<number, number>;
   /** Section index -> page count, for SECTIONPAGES. */
@@ -303,7 +303,7 @@ export const unplacedNoteFieldInputs = (
   places: new Map(),
   shared: {
     totalPages,
-    bookmarkPages: EMPTY_STRING_NUMBER,
+    bookmarkPages: NO_BOOKMARK_PAGES,
     bookmarkText: EMPTY_STRING_STRING,
     seqValues: EMPTY_NUMBER_NUMBER,
     sectionPageCounts: EMPTY_NUMBER_NUMBER,
@@ -394,7 +394,7 @@ const pagePlace = (page: Page): FieldPlace => ({
   sectionIndex: page.sectionIndex ?? 0,
 });
 
-const EMPTY_STRING_NUMBER: ReadonlyMap<string, number> = new Map();
+const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 
@@ -447,7 +447,7 @@ export function buildStoryFieldValues({
     pageNumber: pageCount,
     totalPages: pageCount,
     sectionPages: pageCount,
-    bookmarkPages: inputs?.bookmarkPages ?? EMPTY_STRING_NUMBER,
+    bookmarkPages: inputs?.bookmarkPages ?? NO_BOOKMARK_PAGES,
     bookmarkText: inputs?.bookmarkText ?? EMPTY_STRING_STRING,
     seqValues: inputs?.seqValues ?? EMPTY_NUMBER_NUMBER,
     clock,

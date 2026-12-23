@@ -66,9 +66,9 @@ describe("buildBookmarkPageMap", () => {
 
     const map = buildBookmarkPageMap(pages, blocks);
 
-    expect(map.get("intro")).toBe(1);
-    expect(map.get("schedule")).toBe(2);
-    expect(map.get("exhibit")).toBe(2);
+    expect(map.get("intro")).toEqual({ number: 1 });
+    expect(map.get("schedule")).toEqual({ number: 2 });
+    expect(map.get("exhibit")).toEqual({ number: 2 });
     expect(map.size).toBe(3);
   });
 
@@ -79,14 +79,16 @@ describe("buildBookmarkPageMap", () => {
       buildBookmarkPageMap([logicalPage], [para("a", ["target"])]).get(
         "target",
       ),
-    ).toBe(13);
+    ).toEqual({ number: 13 });
   });
 
   test("a bookmark whose paragraph splits across pages takes the first page", () => {
     const blocks: FlowBlock[] = [para("a", ["long"])];
     const pages = [page(2, ["a"]), page(3, ["a"])];
 
-    expect(buildBookmarkPageMap(pages, blocks).get("long")).toBe(2);
+    expect(buildBookmarkPageMap(pages, blocks).get("long")).toEqual({
+      number: 2,
+    });
   });
 
   test("maps bookmarks inside tables and text boxes to their container page", () => {
@@ -120,8 +122,8 @@ describe("buildBookmarkPageMap", () => {
 
     const map = buildBookmarkPageMap(pages, blocks);
 
-    expect(map.get("in-table")).toBe(4);
-    expect(map.get("in-box")).toBe(5);
+    expect(map.get("in-table")).toEqual({ number: 4 });
+    expect(map.get("in-box")).toEqual({ number: 5 });
   });
 
   test("maps bookmarks inside split tables to the row's fragment page", () => {
@@ -158,8 +160,8 @@ describe("buildBookmarkPageMap", () => {
 
     const map = buildBookmarkPageMap(pages, [table]);
 
-    expect(map.get("first-row")).toBe(8);
-    expect(map.get("second-row")).toBe(9);
+    expect(map.get("first-row")).toEqual({ number: 8 });
+    expect(map.get("second-row")).toEqual({ number: 9 });
   });
 
   test("nested cells, repeated rows and duplicate names retain the first logical page", () => {
@@ -190,9 +192,9 @@ describe("buildBookmarkPageMap", () => {
     ];
 
     expect([...buildBookmarkPageMap(pages, [table])]).toEqual([
-      ["same", 7],
-      ["inner", 1],
-      ["after", 1],
+      ["same", { number: 7 }],
+      ["inner", { number: 1 }],
+      ["after", { number: 1 }],
     ]);
   });
 
