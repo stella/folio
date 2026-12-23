@@ -812,11 +812,6 @@ export const createTrackedPlan = ({
     if (attempt?.isOk() === true) {
       applied = attempt;
       trimmed = unallocated;
-    } else if (
-      attempt?.isErr() === true &&
-      attempt.error.reason !== DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS
-    ) {
-      return Result.err(attempt.error);
     }
     if (applied === undefined) {
       trimmed = undefined;

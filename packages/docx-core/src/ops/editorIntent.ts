@@ -3165,6 +3165,51 @@ const splitAtOps = ({
   ]);
 };
 
+const opNewIds = (op: DocumentOp): NewIds | undefined =>
+  "newIds" in op ? op.newIds : undefined;
+
+/**
+ * Apply a direct operation compiled without ids, giving it the batch's only
+ * when it cuts a record: applying copies the ids an operation carries, so a
+ * pool on each operation would cost its length for each.
+ */
+const applyWithIdsOnDemand = (
+  document: Document,
+  op: DocumentOp,
+  batchNewIds: () => NewIds | undefined,
+): {
+  op: DocumentOp;
+  applied: Result<AppliedDocumentOp, DocumentOpRefusal>;
+} => {
+  const applied = applyDocumentOp(document, op);
+  if (
+    applied.isOk() ||
+    opNewIds(op) !== undefined ||
+    applied.error.reason !== DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS
+  )
+    return { op, applied };
+  const newIds = batchNewIds();
+  if (newIds === undefined) return { op, applied };
+  const supplied = withNewIds(op, newIds);
+  return { op: supplied, applied: applyDocumentOp(document, supplied) };
+};
+
+/** The document the operations compiled so far leave, before the batch's ids are settled. */
+const documentAfterCompiledOps = (
+  document: Document,
+  ops: readonly DocumentOp[],
+  mode: EditorIntentMode,
+): Result<Document, DocumentOpRefusal> => {
+  const batchNewIds = () => (mode.type === "editing" ? mode.newIds : undefined);
+  let current = document;
+  for (const op of ops) {
+    const { applied } = applyWithIdsOnDemand(current, op, batchNewIds);
+    if (applied.isErr()) return Result.err(applied.error);
+    current = applied.value.document;
+  }
+  return Result.ok(current);
+};
+
 /** A compound intent consumes one identity pool across its sequential plans. */
 const modeAfterOps = (
   document: Document,
@@ -3677,6 +3722,7 @@ type JoinedRunPropertiesOptions = {
   document: Document;
   /** The operations so far: the run's selected content deleted, none of its paragraphs joined. */
   ops: readonly DocumentOp[];
+  mode: EditorIntentMode;
   story: OpStory;
   run: readonly ParagraphLocation[];
 };
@@ -3689,6 +3735,7 @@ type JoinedRunPropertiesOptions = {
 const joinedRunProperties = ({
   document,
   ops,
+  mode,
   story,
   run,
 }: JoinedRunPropertiesOptions): Result<
@@ -3706,9 +3753,9 @@ const joinedRunProperties = ({
       last: last.index,
     });
   if (sourceIn(document) === undefined) return Result.ok(undefined);
-  const deleted = applyDocumentOps(document, ops);
+  const deleted = documentAfterCompiledOps(document, ops, mode);
   if (deleted.isErr()) return Result.err(deleted.error);
-  const source = sourceIn(deleted.value.document);
+  const source = sourceIn(deleted.value);
   return Result.ok(
     source === undefined
       ? undefined
@@ -5108,10 +5155,10 @@ const compileGeneralIntent = (
       // properties; closed pasted marks carry their source properties. A
       // range deletion may have joined paragraphs with different formatting.
       if (tail !== undefined) {
-        const applied = applyDocumentOps(document, ops);
+        const applied = documentAfterCompiledOps(document, ops, mode);
         if (applied.isErr()) return Result.err(applied.error);
         const trailing = editorParagraphGroupAt(
-          applied.value.document,
+          applied.value,
           selection.story,
           selection.blockId,
         )?.paragraphs.at(-1);
@@ -5119,14 +5166,14 @@ const compileGeneralIntent = (
           trailing?.paraId === undefined
             ? selection
             : { ...selection, blockId: trailing.paraId, offset: 0 };
-        const current = paragraphAt(applied.value.document, trailingMarkAt);
+        const current = paragraphAt(applied.value, trailingMarkAt);
         const patch = Object.fromEntries([
           ...Object.keys(current?.formatting ?? {}).map((key) => [key, null]),
           ...Object.entries(tail.formatting ?? {}),
         ]);
-        const formatting = compileEditorIntent(applied.value.document, {
+        const formatting = compileEditorIntent(applied.value, {
           intent: { type: "formatParagraph", at: trailingMarkAt, patch },
-          mode: modeAfterOps(applied.value.document, mode),
+          mode: modeAfterOps(applied.value, mode),
         });
         if (formatting.isErr()) return formatting;
         ops.push(...formatting.value.ops);
@@ -5146,9 +5193,9 @@ const compileGeneralIntent = (
           index === paragraphs.length - 1
             ? selection.blockId
             : (paragraph.paraId ?? "");
-        const applied = applyDocumentOps(document, ops);
+        const applied = documentAfterCompiledOps(document, ops, mode);
         if (applied.isErr()) return Result.err(applied.error);
-        const current = paragraphAt(applied.value.document, {
+        const current = paragraphAt(applied.value, {
           story: selection.story,
           blockId,
           offset: 0,
@@ -6499,6 +6546,7 @@ const compileGeneralIntent = (
           const properties = joinedRunProperties({
             document,
             ops,
+            mode,
             story: from.story,
             run,
           });
@@ -6538,9 +6586,9 @@ const compileGeneralIntent = (
               content,
             });
       if (caretAt === undefined) {
-        const deleted = applyDocumentOps(document, ops);
+        const deleted = documentAfterCompiledOps(document, ops, mode);
         if (deleted.isErr()) return Result.err(deleted.error);
-        let afterDeletion = deleted.value.document;
+        let afterDeletion = deleted.value;
         for (const { blockId, formatting } of joinedProperties) {
           const afterParagraph = paragraphAt(afterDeletion, {
             ...from,
@@ -6869,23 +6917,26 @@ const finishInStory = ({
       taken: ReadonlySet<number>,
     ): number[] =>
       taken.size === 0 ? [...pool] : pool.filter((id) => !taken.has(id));
-    const remainingBatchNewIds = (): NewIds => ({
-      ...(mode.newIds?.revision === undefined
-        ? {}
-        : { revision: remainingPool(mode.newIds.revision, takenRevision) }),
-      ...(mode.newIds?.control === undefined
-        ? {}
-        : { control: remainingPool(mode.newIds.control, takenControl) }),
-    });
+    const remainingBatchNewIds = (): NewIds | undefined =>
+      mode.newIds === undefined
+        ? undefined
+        : {
+            ...(mode.newIds.revision === undefined
+              ? {}
+              : {
+                  revision: remainingPool(mode.newIds.revision, takenRevision),
+                }),
+            ...(mode.newIds.control === undefined
+              ? {}
+              : { control: remainingPool(mode.newIds.control, takenControl) }),
+          };
     const sourceRunSeams: TextPosition[] = [];
     const replacesSourceContent =
       intent.type === "replaceText" &&
       ops.some((op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE);
-    const opNewIds = (target: DocumentOp): NewIds | undefined =>
-      "newIds" in target ? target.newIds : undefined;
     for (const input of ops) {
       const hasExplicitIds = opNewIds(input) !== undefined;
-      let op: DocumentOp =
+      const filtered =
         hasExplicitIds && (takenRevision.size > 0 || takenControl.size > 0)
           ? filterNewIds(
               input,
@@ -6897,32 +6948,22 @@ const finishInStory = ({
                 ).has(id),
             )
           : input;
-      let applied = applyDocumentOp(current, op);
-      let suppliedBatchIds = false;
-      if (
-        applied.isErr() &&
-        !hasExplicitIds &&
-        applied.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS &&
-        mode.newIds !== undefined
-      ) {
-        op = withNewIds(input, remainingBatchNewIds());
-        applied = applyDocumentOp(current, op);
-        suppliedBatchIds = true;
-      }
+      const { op, applied } = applyWithIdsOnDemand(
+        current,
+        filtered,
+        remainingBatchNewIds,
+      );
       if (applied.isErr()) return Result.err(applied.error);
       const sourceRunStart =
         replacesSourceContent && op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
           ? replacementSourceRunStart(current, op)
           : undefined;
-      const trimmed =
-        hasExplicitIds || suppliedBatchIds
-          ? trimAppliedNewIds({
-              before: current,
-              op,
-              applied: applied.value,
-              story,
-            })
-          : op;
+      const trimmed = trimAppliedNewIds({
+        before: current,
+        op,
+        applied: applied.value,
+        story,
+      });
       const trimmedIds = opNewIds(trimmed);
       if (trimmedIds !== undefined) {
         for (const id of trimmedIds.revision ?? []) takenRevision.add(id);

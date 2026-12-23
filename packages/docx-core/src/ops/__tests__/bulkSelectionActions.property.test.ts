@@ -559,6 +559,103 @@ describe("bulk selection actions random-document property tests", () => {
     );
   });
 
+  test("a direct replacement or paste that cuts pending insertions takes the ids it needs", () => {
+    const TEXT = "abcdef";
+    assertProperty(
+      fc.property(
+        fc.integer({ min: 1, max: 3 }),
+        fc.nat({ max: TEXT.length }),
+        fc.nat({ max: TEXT.length }),
+        fc.constantFrom("", "text", "one", "two"),
+        fc.boolean(),
+        (paraCount, left, right, payload, joinsFollower) => {
+          const doc = makeDoc([
+            ...Array.from({ length: paraCount }, (_, index) => ({
+              type: "paragraph" as const,
+              paraId: formatParaId(index + 1),
+              content: [
+                {
+                  type: "insertion" as const,
+                  info: {
+                    id: index + 1,
+                    author: "Other",
+                    date: "2026-01-01T00:00:00Z",
+                  },
+                  content: [
+                    {
+                      type: "run" as const,
+                      content: [{ type: "text" as const, text: TEXT }],
+                    },
+                  ],
+                },
+              ],
+              ...(joinsFollower && index === paraCount - 1
+                ? {
+                    pPrMark: {
+                      kind: "del" as const,
+                      info: {
+                        id: 50,
+                        author: "Other",
+                        date: "2026-01-01T00:00:00Z",
+                      },
+                    },
+                  }
+                : {}),
+            })),
+            textParagraph(90, "after", { formatting: { alignment: "center" } }),
+          ]);
+          const [start, end] =
+            paraCount === 1
+              ? [Math.min(left, right), Math.max(left, right)]
+              : [left, right];
+          const range = {
+            from: {
+              story: OP_STORIES.MAIN,
+              blockId: formatParaId(1),
+              offset: start,
+            },
+            to: {
+              story: OP_STORIES.MAIN,
+              blockId: formatParaId(paraCount),
+              offset: end,
+            },
+          };
+          const intent: EditorIntent =
+            payload === "" || payload === "text"
+              ? { type: "replaceText", ...range, text: payload }
+              : {
+                  type: "replaceFragment",
+                  ...range,
+                  paragraphs: (payload === "one" ? ["new"] : ["n", "ew"]).map(
+                    (text, index) => textParagraph(100 + index, text),
+                  ),
+                  openStart: 1,
+                  openEnd: 1,
+                };
+          const { newIds } = allocateEditorIntentIds(doc, intent).unwrap();
+          const { ops } = compileEditorIntent(doc, {
+            intent,
+            mode: { type: "editing", newIds },
+          }).unwrap();
+          const taken = ops.flatMap((op) =>
+            "newIds" in op ? (op.newIds?.revision ?? []) : [],
+          );
+          expect(new Set(taken).size).toBe(taken.length);
+          const applied = applyDocumentOps(doc, ops).unwrap();
+          assertExactModel(
+            applyDocumentOps(applied.document, applied.inverse).unwrap()
+              .document,
+            doc,
+          );
+        },
+      ),
+      {
+        id: "direct edits that cut pending insertions take the ids they need",
+        numRuns: 60,
+      },
+    );
+  });
+
   test("formatRun ops do not carry unused newIds pools", () => {
     const content = Array.from({ length: 50 }, (_, i) =>
       textParagraph(i + 1, `Line ${i + 1}`),
