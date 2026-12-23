@@ -1,6 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Paragraph } from "../types/document";
@@ -13,6 +17,8 @@ import { convertBulletToUnicode } from "./bulletMarkers";
 import { parseNumbering } from "./numberingParser";
 import type { XmlElement } from "./xmlParser";
 import { parseXmlDocument } from "./xmlParser";
+
+setDefaultTimeout(propertyTestTimeout(15_000));
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
@@ -141,6 +147,31 @@ describe("bullet w:lvlText characters", () => {
           }
         },
       ),
+      propertyConfig(),
     );
+  });
+
+  test("shows an unmapped symbol-font code as a bullet in both forms", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...Object.keys(SYMBOL_BULLET_ENTRIES_BY_FONT)),
+        fc.oneof(
+          fc.integer({ min: 0x41, max: 0x5a }),
+          fc.integer({ min: 0x61, max: 0x7a }),
+          fc.integer({ min: 0xa1, max: 0xff }),
+        ),
+        (font, code) => {
+          expect(convertBulletToUnicode(String.fromCodePoint(code), font)).toBe(
+            convertBulletToUnicode(String.fromCodePoint(0xf0_00 + code), font),
+          );
+        },
+      ),
+      propertyConfig(),
+    );
+  });
+
+  test("keeps the letter U+00D8 when no face is named", () => {
+    expect(convertBulletToUnicode("\u00d8")).toBe("\u00d8");
+    expect(convertBulletToUnicode("\uf0d8")).toBe("\u27a2");
   });
 });

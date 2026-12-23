@@ -96,8 +96,9 @@ const UNNAMED_SYMBOL_BULLET_MAP: ReadonlyMap<number, string> = new Map([
     [0xa7, "\u25a0"],
     [0xfc, "\u2713"],
     [0x6e, "\u25a0"],
-    [0xd8, "\u27a2"],
   ]),
+  // Only the private-use form: a bare U+00D8 is the letter.
+  [0xf0_d8, "\u27a2"],
   [0x00_71, "\u25cb"],
   [0x00_75, "\u25c6"],
   [0x00_76, "\u2756"],
