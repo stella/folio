@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import type { EditorState, Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 /**
@@ -32,6 +33,7 @@ import type {
   CanonicalHistoryDrop,
   CanonicalHistoryEffect,
 } from "@stll/folio-core/canonical/canonicalSession";
+import type { FirstPaintStage } from "@stll/folio-core/controller/afterFirstPaint";
 import {
   type FolioAnonymizationTerm,
   NO_ANONYMIZATION_TERMS,
@@ -50,6 +52,8 @@ import {
   type FolioEditorDocumentIO,
   type FolioGetDocxOptions,
   type FolioSaveOptions,
+  type InternalFolioEditor,
+  readInternalFolioEditor,
 } from "@stll/folio-core/controller/folioEditor";
 import { createFolioEditorEmitter } from "@stll/folio-core/controller/folioEditorEvents";
 import {
@@ -408,6 +412,10 @@ export type UseDocxEditorOptions = {
   ) => void;
   /** Reactive collaboration: the room the session joins. */
   collaboration?: MaybeRefOrGetter<CanonicalRoomCollaboration | undefined>;
+  /** Defer mounting the hidden EditorView until after the first painted page. */
+  deferView?: MaybeRefOrGetter<boolean>;
+  /** Outer editor container for capture-phase deferred view mount listeners. */
+  interactionContainer?: MaybeRefOrGetter<EventTarget | null | undefined>;
   /** The terms the editor highlights in the shown text; none when unset. */
   getAnonymizationTerms?: () => readonly FolioAnonymizationTerm[] | undefined;
   /** The fields whose display text the host derives; none when unset. */
@@ -482,6 +490,8 @@ export type UseDocxEditorReturn = {
   activeNoteStory: Ref<NoteStoryKey | null>;
   /** True once the hidden view is mounted and a document is loaded. */
   isReady: Ref<boolean>;
+  /** Monotonic counter bumped when a document's state is prepared or its view mounts (never on selection changes). */
+  preparedDocVersion: Ref<number>;
   /**
    * True when the live PM state has doc edits not yet committed by `save()`.
    * Set on every doc-changing transaction, cleared on a successful host-facing
@@ -562,6 +572,8 @@ export type UseDocxEditorReturn = {
   focus: () => void;
   /** Force a re-layout without a doc change (e.g. after page-setup edits). */
   reLayout: () => void;
+  /** Non-ensuring internal accessor for package-internal Vue readers. */
+  internalEditor: InternalFolioEditor;
   /** Destroy the editor view and clean up listeners. */
   destroy: () => void;
 };
@@ -592,6 +604,8 @@ export function useDocxEditor(
     onCanonicalHistoryDrop,
     onCanonicalPasteWarnings,
     collaboration,
+    deferView = false,
+    interactionContainer,
     getAnonymizationTerms,
     getDerivedFields,
     showTemplateDirectives,
@@ -645,6 +659,7 @@ export function useDocxEditor(
   const blocks = shallowRef<FlowBlock[]>([]);
   const measures = shallowRef<Measure[]>([]);
   const isReady = ref(false);
+  const preparedDocVersion = ref(0);
   const parseError = ref<string | null>(null);
   // "Live PM state has edits not yet committed by a host-facing save" flag,
   // backing `hasPendingChanges`. Set on every doc-changing transaction (the
@@ -822,8 +837,8 @@ export function useDocxEditor(
     onReady: () => {
       if (destroyed || toValue(pageRenderer) !== PAGE_RENDERER.displayList)
         return;
-      const view = editorView.value;
-      if (view) runLayoutPipeline(view.state, { reason: "layout-input" });
+      const state = editorView.value?.state ?? manager.readCurrentState();
+      if (state) runLayoutPipeline(state, { reason: "layout-input" });
     },
     onError: (error) => {
       if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList)
@@ -1063,6 +1078,11 @@ export function useDocxEditor(
     onRemoteSelectionsChange: (selections) => {
       remoteSelections.value = selections;
     },
+    deferView: () =>
+      toValue(deferView) &&
+      pagesContainer.value !== null &&
+      toValue(collaboration) === undefined,
+    getInteractionContainer: () => toValue(interactionContainer) ?? null,
   });
 
   const offAutocomplete = manager.api.autocomplete.subscribe((state) =>
@@ -1117,18 +1137,21 @@ export function useDocxEditor(
     syncCoordinator.requestRender();
   }
 
-  function beginOpening(state: EditorState, finish: () => void) {
+  function beginOpening(
+    state: EditorState,
+    finish: (stage: FirstPaintStage) => void,
+  ) {
     const show = openingPreview?.();
     if (!show || state.doc.childCount < 2) {
-      finish();
+      finish("firstPaint");
       return;
     }
     cancelPreview = stageOpening({
       show,
       run: (compute) => runLayoutPipeline(state, {}, compute),
-      finish: () => {
+      finish: (stage) => {
         cancelPreview = undefined;
-        finish();
+        finish(stage);
       },
       error: (error) => onError?.(error),
     });
@@ -1137,7 +1160,36 @@ export function useDocxEditor(
   function handleEditorViewReady(view: EditorView): void {
     editorView.value = view;
     editorState.value = view.state;
+    preparedDocVersion.value += 1;
     isReady.value = true;
+    syncSecondaryStoryEditors();
+
+    const focusReadyView = (): void => {
+      // Only move focus to the body when the open eagerly requested the view
+      // (never on a background deferred mount) and never steal focus from
+      // another focused field.
+      if (toValue(readOnly) || toValue(deferView)) return;
+      requestAnimationFrame(() => {
+        if (editorView.value !== view || view.hasFocus()) return;
+        const ownerDoc = view.dom.ownerDocument;
+        const active = ownerDoc.activeElement;
+        const anotherFieldFocused =
+          active !== null &&
+          active !== ownerDoc.body &&
+          active !== ownerDoc.documentElement &&
+          !view.dom.contains(active);
+        if (!anotherFieldFocused) {
+          view.focus();
+        }
+      });
+    };
+
+    if (layout.value !== null && session.lastPmDoc?.eq(view.state.doc)) {
+      syncCoordinator.requestRender();
+      onEditorViewReady?.(view);
+      focusReadyView();
+      return;
+    }
 
     const model = docModel.value;
     const sequence = loadSequence;
@@ -1172,19 +1224,7 @@ export function useDocxEditor(
     void waitForInitialLayoutFonts(model, view.state.doc).then(start, start);
 
     onEditorViewReady?.(view);
-
-    // Auto-focus so the user can type immediately (unless read-only). rAF lets
-    // the first paint settle first. Mirrors PagedEditor.handleEditorViewReady.
-    if (!toValue(readOnly)) {
-      requestAnimationFrame(() => {
-        // A view already focused may hold a caret a key just moved, which
-        // ProseMirror reads from a later `selectionchange`: focusing again
-        // would put its older selection back over it.
-        if (editorView.value === view && !view.hasFocus()) {
-          view.focus();
-        }
-      });
-    }
+    focusReadyView();
   }
 
   // ---- Headless controller handle -----------------------------------------
@@ -1206,11 +1246,14 @@ export function useDocxEditor(
     getDocumentIO: () => documentIO,
     emitter,
   });
+  const internalEditor: InternalFolioEditor =
+    readInternalFolioEditor(editor) ??
+    panic("Expected internal FolioEditor accessor");
 
   // ---- Editing-mode sync ---------------------------------------------------
 
   watch([() => toValue(editorMode), getSuggestionAuthor], () => {
-    editor.setCanonicalMode(
+    internalEditor.setCanonicalMode(
       toValue(editorMode) === "suggesting"
         ? { type: "suggesting", author: getSuggestionAuthor() }
         : { type: "editing" },
@@ -1253,6 +1296,7 @@ export function useDocxEditor(
     // Keep the previous layout during parsing. Once a replacement commits,
     // the old pages no longer describe the document waiting for fonts.
     layout.value = null;
+    isReady.value = false;
     sourceBuffer.value = docModel.value?.originalBuffer ?? null;
     isDirty.value = false;
     headerFooterSelection.value = null;
@@ -1260,12 +1304,19 @@ export function useDocxEditor(
     noteEditorManager.activate(null);
     scheduler.dispose();
     manager.destroyView();
-    manager.ensureView();
+    const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
+    if (eager) {
+      manager.ensureView();
+      syncSecondaryStoryEditors();
+      manager.ensureView();
+      if (!manager.getView()) {
+        paintFromPrecomputedState();
+      }
+      return;
+    }
+    manager.prepareSession();
     syncSecondaryStoryEditors();
-    manager.ensureView();
-    if (!manager.getView()) {
-      // Host not mounted yet: paint from a precomputed state so the pages show
-      // before first interaction, then let mountView create the real view.
+    if (pagesContainer.value !== null) {
       paintFromPrecomputedState();
     }
   }
@@ -1281,18 +1332,22 @@ export function useDocxEditor(
       return;
     }
     try {
-      const initialState = createHiddenEditorState({
-        document: model,
-        styles: readModel(model).package.styles ?? null,
-        manager: extensionManager,
-        externalPlugins: buildExternalPlugins(),
-        reason: "mount",
-      });
+      const preparedState = manager.prepareSession();
+      const initialState =
+        preparedState ??
+        createHiddenEditorState({
+          document: model,
+          styles: readModel(model).package.styles ?? null,
+          manager: extensionManager,
+          externalPlugins: buildExternalPlugins(),
+          reason: "mount",
+        });
       editorState.value = initialState;
+      preparedDocVersion.value += 1;
       const sequence = loadSequence;
       const waitId = ++initialFontWaitId;
       initialFontWaitPending = true;
-      const runInitialLayout = () => {
+      const runInitialLayout = (stage: FirstPaintStage) => {
         if (initialFontWaitId !== waitId) {
           return;
         }
@@ -1305,7 +1360,16 @@ export function useDocxEditor(
         ) {
           return;
         }
-        runLayoutPipeline(initialState, { reason: "initial" });
+        try {
+          runLayoutPipeline(initialState, { reason: "initial" });
+        } catch (error) {
+          manager.notifyLayoutFailed();
+          throw error;
+        }
+        if (preparedState !== null) {
+          isReady.value = true;
+        }
+        manager.notifyFirstPaint(stage);
       };
       const start = () => {
         if (
@@ -1337,7 +1401,18 @@ export function useDocxEditor(
     ],
     () => {
       if (hiddenContainer.value && docModel.value && !manager.getView()) {
-        mountView();
+        if (
+          !toValue(deferView) ||
+          toValue(collaboration) !== undefined ||
+          manager.isViewRequested()
+        ) {
+          mountView();
+        } else {
+          manager.prepareSession();
+          if (pagesContainer.value !== null && layout.value === null) {
+            paintFromPrecomputedState();
+          }
+        }
       }
       syncSecondaryStoryEditors();
     },
@@ -1612,6 +1687,7 @@ export function useDocxEditor(
     headerFooterSelection,
     activeNoteStory,
     isReady,
+    preparedDocVersion,
     isDirty,
     parseError,
     modelDocument: docModel,
@@ -1637,6 +1713,7 @@ export function useDocxEditor(
     getCommands,
     focus,
     reLayout,
+    internalEditor,
     destroy,
   };
 }

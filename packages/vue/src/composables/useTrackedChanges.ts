@@ -1,3 +1,4 @@
+import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 /**
  * useTrackedChanges — Vue composable wrapping the framework-agnostic
@@ -10,7 +11,10 @@ import {
   type CanonicalReviewEditor,
   canonicalReviewHeldRevisionIds,
 } from "@stll/folio-core/controller/canonicalReview";
-import { OP_STORIES } from "@stll/folio-core/controller/folioEditor";
+import {
+  type InternalFolioEditor,
+  OP_STORIES,
+} from "@stll/folio-core/controller/folioEditor";
 import { trackedChangeEntryRevisionIds } from "@stll/folio-core/prosemirror/projectionReview";
 import {
   extractTrackedChanges,
@@ -31,14 +35,18 @@ export type { TrackedChangeEntry } from "../utils/comments";
  * without lock verdicts.
  */
 export function useTrackedChanges(
-  view: Ref<EditorView | null>,
+  source:
+    Ref<EditorView | null> | Pick<InternalFolioEditor, "readCurrentState">,
   stateTick: Ref<number>,
   editor?: CanonicalReviewEditor,
 ) {
   return computed<TrackedChangesResult & { entries: TrackedChangeEntry[] }>(
     () => {
       void stateTick.value;
-      const state = view.value?.state ?? null;
+      const state: EditorState | null =
+        "readCurrentState" in source
+          ? source.readCurrentState()
+          : (source.value?.state ?? null);
       const result = extractTrackedChanges(state);
       if (state === null || !editor) return result;
       const held = canonicalReviewHeldRevisionIds({

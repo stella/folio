@@ -27,7 +27,10 @@ import {
 
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import { resolveCanonicalReviewRange } from "@stll/folio-core/controller/canonicalReview";
-import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
+import {
+  type FolioEditor,
+  readInternalFolioEditor,
+} from "@stll/folio-core/controller/folioEditor";
 import { cloneCommentsWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import {
   type CommentRecords,
@@ -165,7 +168,9 @@ export function useCommentManagement(
   }
   const canonicalComments = computed(() => {
     void options.canonicalTick?.value;
-    return options.editor?.getCanonicalComments() ?? null;
+    const reader =
+      readInternalFolioEditor(options.editor) ?? options.editor ?? null;
+    return reader?.getCanonicalComments() ?? null;
   });
   const comments = computed<Comment[]>(
     () =>

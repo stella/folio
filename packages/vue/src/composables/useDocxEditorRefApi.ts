@@ -53,6 +53,11 @@ import {
   OP_STORIES,
 } from "@stll/folio-core/controller/folioEditor";
 import { captureBodyCommentSelection } from "@stll/folio-core/controller/hostActions";
+import {
+  bindRefWithViewPolicy,
+  DOCX_EDITOR_REF_NO_VIEW_KEYS,
+  PAGED_EDITOR_REF_NO_VIEW_KEYS,
+} from "@stll/folio-core/controller/refViewPolicy";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findPageIndexContainingPmPos } from "@stll/folio-core/layout-engine";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
@@ -322,41 +327,48 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
   }
 
   function getEditorRef(): PagedEditorRef {
-    pagedEditorRef ??= {
-      getEditor: () => opts.editor,
-      getDocument: () => opts.editor.getDocument(),
-      readDocumentModel: opts.readDocumentModel,
-      getState: () => opts.editor.getState(),
-      getView: () => opts.editor.getView(),
-      getActiveView: opts.getActiveView,
-      closeNoteStory: opts.closeNoteStory,
-      getHfView: (rId) => opts.getHeaderFooterView(rId),
-      insertHeaderFooterPageField: opts.insertHeaderFooterPageField,
-      // The fork's controller ensureView() takes no focus argument yet; the
-      // { focus } option is accepted for React parity but ignored, matching
-      // ensureEditorView above (PORT-BLOCKED).
-      ensureView: () => opts.editor.ensureView(),
-      focus: opts.focus,
-      blur: blurActiveView,
-      isFocused: () => opts.getActiveView()?.hasFocus() ?? false,
-      undo: undoActiveView,
-      redo: redoActiveView,
-      canUndo: canUndoActiveView,
-      canRedo: canRedoActiveView,
-      setSelection: (anchor: number, head?: number) =>
-        opts.editor.setSelection(anchor, head),
-      getLayout: () => opts.editor.getLayout(),
-      relayout: () => opts.editor.relayout(),
-      scrollToPosition: (pmPos: number) =>
-        opts.scrollVisiblePositionIntoView(pmPos),
-      scrollToPage,
-      scrollToParaId,
-      setPassageHighlight: opts.setPassageHighlight,
-      getBlockRect,
-      getBlockRects,
-      getScrollRoot: () => getEditorScrollRoot(opts.scrollRootRef.value),
-      onLayoutChange,
-    };
+    if (!pagedEditorRef) {
+      const rawPagedRef: PagedEditorRef = {
+        getEditor: () => opts.editor,
+        getDocument: () => opts.editor.getDocument(),
+        readDocumentModel: opts.readDocumentModel,
+        getState: () => opts.editor.getState(),
+        getView: () => opts.editor.getView(),
+        getActiveView: opts.getActiveView,
+        closeNoteStory: opts.closeNoteStory,
+        getHfView: (rId) => opts.getHeaderFooterView(rId),
+        insertHeaderFooterPageField: opts.insertHeaderFooterPageField,
+        // The fork's controller ensureView() takes no focus argument yet; the
+        // { focus } option is accepted for React parity but ignored, matching
+        // ensureEditorView above (PORT-BLOCKED).
+        ensureView: () => opts.editor.ensureView(),
+        focus: opts.focus,
+        blur: blurActiveView,
+        isFocused: () => opts.getActiveView()?.hasFocus() ?? false,
+        undo: undoActiveView,
+        redo: redoActiveView,
+        canUndo: canUndoActiveView,
+        canRedo: canRedoActiveView,
+        setSelection: (anchor: number, head?: number) =>
+          opts.editor.setSelection(anchor, head),
+        getLayout: () => opts.editor.getLayout(),
+        relayout: () => opts.editor.relayout(),
+        scrollToPosition: (pmPos: number) =>
+          opts.scrollVisiblePositionIntoView(pmPos),
+        scrollToPage,
+        scrollToParaId,
+        setPassageHighlight: opts.setPassageHighlight,
+        getBlockRect,
+        getBlockRects,
+        getScrollRoot: () => getEditorScrollRoot(opts.scrollRootRef.value),
+        onLayoutChange,
+      };
+      pagedEditorRef = bindRefWithViewPolicy(
+        rawPagedRef,
+        PAGED_EDITOR_REF_NO_VIEW_KEYS,
+        () => opts.editor.ensureViewIfLoaded(),
+      );
+    }
     return pagedEditorRef;
   }
 
@@ -366,9 +378,12 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
 
   function getCurrentPage(): number {
     const currentLayout = opts.layout.value;
-    const view = opts.editorView.value;
-    if (!currentLayout || !view) {
+    if (!currentLayout || currentLayout.pages.length === 0) {
       return 0;
+    }
+    const view = opts.editorView.value;
+    if (!view) {
+      return 1;
     }
     const pageIndex = findPageIndexContainingPmPos(
       currentLayout,
@@ -443,7 +458,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     };
   };
 
-  const exposed = {
+  const rawExposed = {
     getDocument: opts.getDocument,
     // React reads the canonical session's journal (`hasCanonicalPendingChanges`)
     // OR-ed with commentsDirtyRef. Vue tracks two flags with the same set/clear
@@ -451,10 +466,13 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     // and `commentsDirty` (any comment mutation; cleared on save + load). Same
     // net semantics: pending edits after typing/comment changes, clean after save.
     hasPendingChanges: () => {
+      if (opts.commentsDirty.value) {
+        return true;
+      }
       if (!opts.editorView.value) {
         return false;
       }
-      return opts.isDirty.value || opts.commentsDirty.value;
+      return opts.isDirty.value;
     },
     getEditorRef,
     getEditor: () => opts.editor,
@@ -975,6 +993,12 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       return removeContentControlEdit(view, filter, options);
     },
   } satisfies DocxEditorRef;
+
+  const exposed = bindRefWithViewPolicy(
+    rawExposed,
+    DOCX_EDITOR_REF_NO_VIEW_KEYS,
+    () => opts.editor.ensureViewIfLoaded(),
+  );
 
   return { exposed };
 }
