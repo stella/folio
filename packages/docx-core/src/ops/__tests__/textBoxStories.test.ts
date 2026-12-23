@@ -15,7 +15,7 @@ import {
   textBoxStoriesIn,
   type TextBoxStory,
 } from "../stories";
-import { tableCellBorderAndFillTargets } from "../tableLocation";
+import { tableCellBorderAndFillTargets } from "../tableCellTargets";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
