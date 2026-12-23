@@ -173,7 +173,10 @@ import { CLEARED_LIST_RENDERING_ATTRS } from "../listMarker";
 import { listRenderingFor } from "../listRendering";
 import { listRenderingAttrPatch } from "../listRenderingAttrs";
 import type { MoveRangeMarker } from "../moveRangeBoundaryAttrs";
-import { stampNumberedRefFieldBaselines } from "../numberedRefFields";
+import {
+  hasNumberedRefField,
+  stampNumberedRefFieldBaselines,
+} from "../numberedRefFields";
 import {
   effectiveParagraphNumbering,
   paragraphNumberingAttr,
@@ -757,6 +760,7 @@ type StoryCounter = { value: number };
 /** The story state a block conversion starts from and advances. */
 type StoryState = {
   textBoxGroups: StoryCounter;
+  placedTextBox: { value: boolean };
   hyperlinks: StoryCounter;
   noteOccurrences: StoryCounter;
   pairedBookmarkIds: IdMembership;
@@ -809,6 +813,7 @@ const storyReadsHold = (reads: StoryReads, state: StoryState): boolean =>
 /** Advance the story past a block whose reads hold, as converting it would. */
 const advanceStory = (reads: StoryReads, state: StoryState): void => {
   state.textBoxGroups.value += reads.textBoxGroups.taken;
+  if (reads.textBoxGroups.used) state.placedTextBox.value = true;
   state.hyperlinks.value += reads.hyperlinks.taken;
   state.noteOccurrences.value += reads.noteOccurrences.taken;
   // The reads held, so the open comments are the start ones: a block that
@@ -875,6 +880,132 @@ type ProjectionPackageInputs = {
   warn: ParseContext["warn"] | undefined;
   tableReviewGeometry: ToProseDocOptions["tableReviewGeometry"];
 };
+
+const buildPackageInputs = (
+  document: Document,
+  options?: ToProseDocOptions,
+): ProjectionPackageInputs => ({
+  overrideTableStyleFontSizeAndJustification:
+    document.package.settings?.overrideTableStyleFontSizeAndJustification ===
+    true,
+  styles: options?.styles ?? document.package.styles,
+  theme: options?.theme ?? document.package.theme ?? null,
+  numbering: document.package.numbering,
+  warn: options?.warn,
+  tableReviewGeometry: options?.tableReviewGeometry,
+});
+
+const samePackageInputs = (
+  a: ProjectionPackageInputs,
+  b: ProjectionPackageInputs,
+): boolean => {
+  const checks = {
+    overrideTableStyleFontSizeAndJustification:
+      a.overrideTableStyleFontSizeAndJustification ===
+      b.overrideTableStyleFontSizeAndJustification,
+    styles: a.styles === b.styles,
+    theme: a.theme === b.theme,
+    numbering: a.numbering === b.numbering,
+    warn: a.warn === b.warn,
+    tableReviewGeometry: a.tableReviewGeometry === b.tableReviewGeometry,
+  } satisfies Record<keyof ProjectionPackageInputs, boolean>;
+  return Object.values(checks).every(Boolean);
+};
+
+type DocProjectionAttrs = {
+  readonly [PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR]: ReturnType<
+    typeof getDocumentParagraphPropertySourceContract
+  > | null;
+  readonly _finalSectionStart: string | null;
+  readonly _adjustLineHeightInTable: boolean;
+  readonly _overrideTableStyleFontSizeAndJustification: boolean;
+  readonly _doNotUseIndentAsNumberingTabStop: boolean;
+};
+
+const buildDocProjectionAttrs = (
+  document: Document,
+  packageInputs: ProjectionPackageInputs,
+): DocProjectionAttrs => ({
+  [PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR]:
+    getDocumentParagraphPropertySourceContract(document) ?? null,
+  _finalSectionStart:
+    document.package.document.sections?.at(-1)?.properties.sectionStart ?? null,
+  _adjustLineHeightInTable:
+    document.package.settings?.adjustLineHeightInTable === true,
+  _overrideTableStyleFontSizeAndJustification:
+    packageInputs.overrideTableStyleFontSizeAndJustification,
+  _doNotUseIndentAsNumberingTabStop:
+    document.package.settings?.doNotUseIndentAsNumberingTabStop === true,
+});
+
+const sameDocAttrs = (
+  a: DocProjectionAttrs,
+  b: DocProjectionAttrs,
+): boolean => {
+  const checks = {
+    [PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR]:
+      a[PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR] ===
+      b[PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR],
+    _finalSectionStart: a._finalSectionStart === b._finalSectionStart,
+    _adjustLineHeightInTable:
+      a._adjustLineHeightInTable === b._adjustLineHeightInTable,
+    _overrideTableStyleFontSizeAndJustification:
+      a._overrideTableStyleFontSizeAndJustification ===
+      b._overrideTableStyleFontSizeAndJustification,
+    _doNotUseIndentAsNumberingTabStop:
+      a._doNotUseIndentAsNumberingTabStop ===
+      b._doNotUseIndentAsNumberingTabStop,
+  } satisfies Record<keyof DocProjectionAttrs, boolean>;
+  return Object.values(checks).every(Boolean);
+};
+
+const sameSuggestedComments = (
+  a: ReadonlyMap<number, string>,
+  b: ReadonlyMap<number, string>,
+): boolean => {
+  if (a.size !== b.size) return false;
+  for (const [id, suggestionId] of a) {
+    if (b.get(id) !== suggestionId) return false;
+  }
+  return true;
+};
+
+type ConvertedDocInputs = {
+  readonly packageInputs: ProjectionPackageInputs;
+  readonly docAttrs: DocProjectionAttrs;
+  readonly suggestedComments: ReadonlyMap<number, string>;
+};
+
+const sameConvertedDocInputs = (
+  a: ConvertedDocInputs,
+  b: ConvertedDocInputs,
+): boolean => {
+  const checks = {
+    packageInputs: samePackageInputs(a.packageInputs, b.packageInputs),
+    docAttrs: sameDocAttrs(a.docAttrs, b.docAttrs),
+    suggestedComments: sameSuggestedComments(
+      a.suggestedComments,
+      b.suggestedComments,
+    ),
+  } satisfies Record<keyof ConvertedDocInputs, boolean>;
+  return Object.values(checks).every(Boolean);
+};
+
+type BlockOrdinalUsage = {
+  readonly textBoxGroupsTaken: number;
+  readonly placedTextBox: boolean;
+  readonly hyperlinksTaken: number;
+  readonly noteOccurrencesTaken: number;
+};
+
+type ConvertedDocSnapshot = {
+  readonly inputs: ConvertedDocInputs;
+  readonly blockOrdinals: readonly BlockOrdinalUsage[];
+  readonly lastPlacedTextBoxIndex: number;
+  readonly hasNumberedRefField: boolean;
+};
+
+const convertedDocSnapshots = new WeakMap<PMNode, ConvertedDocSnapshot>();
 
 /** One block's bookmark boundaries, in document order, and comment range starts. */
 type BlockMarkers = {
@@ -947,13 +1078,7 @@ export class ProjectionBlockCache {
     if (
       this.context !== undefined &&
       current !== undefined &&
-      current.styles === inputs.styles &&
-      current.overrideTableStyleFontSizeAndJustification ===
-        inputs.overrideTableStyleFontSizeAndJustification &&
-      current.theme === inputs.theme &&
-      current.numbering === inputs.numbering &&
-      current.warn === inputs.warn &&
-      current.tableReviewGeometry === inputs.tableReviewGeometry
+      samePackageInputs(current, inputs)
     )
       return this.context;
     this.inputs = inputs;
@@ -1014,6 +1139,7 @@ export class ProjectionBlockCache {
       // paragraphs placed none reads the same anywhere.
       placedTextBoxGroup: () => {
         textBoxGroups.used = true;
+        state.placedTextBox.value = true;
       },
       nextHyperlinkInstanceIndex: () => {
         hyperlinks.taken += 1;
@@ -1060,53 +1186,28 @@ export class ProjectionBlockCache {
   }
 }
 
-/**
- * Convert a Document to a ProseMirror document
- *
- * @param document - The Document to convert
- * @param options - Conversion options including style definitions
- */
-export function toProseDoc(
-  document: Document,
-  options?: ToProseDocOptions,
-): PMNode {
-  const paragraphs = document.package.document.content;
-  const nodes: PMNode[] = [];
+type BodyConversionEnvOptions = {
+  readonly packageInputs: ProjectionPackageInputs;
+  readonly cache: ProjectionBlockCache | undefined;
+  readonly salt: string;
+  readonly story: StoryState;
+  readonly blocksForPageBreakIndex: readonly BlockContent[];
+};
 
-  // Default to the document's own styles (symmetric with `theme` below) so a
-  // run's character-style formatting is always flattened onto direct marks.
-  // The save-side `w:rStyle` reconciliation relies on this: without it, an
-  // unexpanded run would look like the user stripped the style's formatting
-  // (eigenpal/docx-editor#833).
-  const cache = options?.blockCache;
-  const packageInputs: ProjectionPackageInputs = {
-    overrideTableStyleFontSizeAndJustification:
-      document.package.settings?.overrideTableStyleFontSizeAndJustification ===
-      true,
-    styles: options?.styles ?? document.package.styles,
-    theme: options?.theme ?? document.package.theme ?? null,
-    numbering: document.package.numbering,
-    warn: options?.warn,
-    tableReviewGeometry: options?.tableReviewGeometry,
-  };
+const createBodyConversionEnv = ({
+  packageInputs,
+  cache,
+  salt,
+  story,
+  blocksForPageBreakIndex,
+}: BodyConversionEnvOptions): {
+  styleResolver: StyleEngine;
+  conversionContext: TableConversionContext;
+} => {
   const shared = cache?.packageContext(packageInputs);
-  shared?.pageBreakRunSourceDescendants.include(paragraphs);
+  shared?.pageBreakRunSourceDescendants.include(blocksForPageBreakIndex);
   const styleResolver =
     shared?.styleResolver ?? createStyleEngine(packageInputs.styles);
-  const salt =
-    cache?.salt ?? options?.textBoxGroupSalt ?? newTextBoxGroupSalt();
-  const storyMarkers = cache?.storyMarkers(paragraphs) ?? {
-    pairedBookmarkIds: collectPairedBookmarkIds(paragraphs),
-    rangedCommentIds: rangedCommentIds(paragraphs),
-  };
-  const story: StoryState = {
-    textBoxGroups: { value: 0 },
-    hyperlinks: { value: 0 },
-    noteOccurrences: { value: 0 },
-    pairedBookmarkIds: storyMarkers.pairedBookmarkIds,
-    storyRangedCommentIds: storyMarkers.rangedCommentIds,
-    openCommentIds: new Set<number>(),
-  };
   const conversionContext: TableConversionContext = {
     overrideTableStyleFontSizeAndJustification:
       packageInputs.overrideTableStyleFontSizeAndJustification,
@@ -1119,87 +1220,222 @@ export function toProseDoc(
         : getCachedNumberingMap(packageInputs.numbering)),
     theme: shared?.theme ?? packageInputs.theme,
     nextTextBoxGroupId: textBoxGroupIdsFrom(salt, story.textBoxGroups),
+    placedTextBoxGroup: () => {
+      story.placedTextBox.value = true;
+    },
     nextHyperlinkInstanceIndex: () => story.hyperlinks.value++,
     nextNoteReferenceOccurrenceId: () =>
       `source-note:${story.noteOccurrences.value++}`,
     pairedBookmarkIds: story.pairedBookmarkIds,
     pageBreakRunSourceDescendants:
       shared?.pageBreakRunSourceDescendants ??
-      buildPageBreakRunSourceDescendantIndex(paragraphs),
+      buildPageBreakRunSourceDescendantIndex(blocksForPageBreakIndex),
     storyRangedCommentIds: story.storyRangedCommentIds,
     openCommentIds: story.openCommentIds,
     warnPageBreakProjection:
-      shared?.warnPageBreakProjection ?? pageBreakProjectionWarn(options?.warn),
+      shared?.warnPageBreakProjection ??
+      pageBreakProjectionWarn(packageInputs.warn),
     createMark: shared?.createMark ?? createMarkInterner(schema),
     tableReviewGeometry: packageInputs.tableReviewGeometry,
   };
+  return { styleResolver, conversionContext };
+};
 
-  const convertBodyBlocks = (blocks: BlockContent[]): PMNode[] => {
+type ConvertStoryBlocksOptions = {
+  readonly blocks: readonly BlockContent[];
+  readonly cache: ProjectionBlockCache | undefined;
+  readonly styleResolver: StyleEngine;
+  readonly story: StoryState;
+  readonly conversionContext: TableConversionContext;
+};
+
+/**
+ * Convert a sequence of body blocks from `story`, advancing `story` and
+ * recording per-block ordinal usage. Shared by `toProseDoc` and
+ * `patchProseDocWindow` so block conversion cannot drift between them.
+ */
+const convertStoryBlocks = ({
+  blocks,
+  cache,
+  styleResolver,
+  story,
+  conversionContext,
+}: ConvertStoryBlocksOptions): {
+  nodes: PMNode[];
+  blockOrdinals: BlockOrdinalUsage[];
+} => {
+  const convertNested = (nested: readonly BlockContent[]): PMNode[] => {
     const out: PMNode[] = [];
-    for (const block of blocks) {
-      switch (block.type) {
-        case "paragraph":
-          out.push(
-            ...(cache === undefined
-              ? convertParagraphWithTextBoxes(block, styleResolver, {
-                  textBoxGroupId: conversionContext.nextTextBoxGroupId(),
-                  context: conversionContext,
-                })
-              : cache.block(block, story, (context) =>
-                  convertParagraphWithTextBoxes(block, styleResolver, {
-                    textBoxGroupId: context.nextTextBoxGroupId(),
-                    context,
-                  }),
-                )),
-          );
-          break;
-        case "table":
-          out.push(
-            ...(cache === undefined
-              ? [convertTable(block, styleResolver, conversionContext)]
-              : cache.block(block, story, (context) => [
-                  convertTable(block, styleResolver, context),
-                ])),
-          );
-          break;
-        case "blockSdt":
-          out.push(convertBlockSdt(block, convertBodyBlocks));
-          break;
-        case "blockCustomXml":
-          out.push(convertBlockCustomXml(block, convertBodyBlocks));
-          break;
-        case "preservedBlock":
-          out.push(convertPreservedBlock(block));
-          break;
-        case "bookmarkStart":
-        case "bookmarkEnd":
-          out.push(convertBlockBookmarkBoundary(block));
-          break;
-        case "commentRangeStart":
-        case "commentRangeEnd":
-          out.push(
-            convertBlockCommentRangeBoundary(
-              block,
-              conversionContext.openCommentIds,
-            ),
-          );
-          break;
-        case "moveFromRangeStart":
-        case "moveFromRangeEnd":
-        case "moveToRangeStart":
-        case "moveToRangeEnd":
-          out.push(convertBlockMoveRangeBoundary(block));
-          break;
-        default: {
-          const unsupported: never = block;
-          panic(`Unsupported block content: ${JSON.stringify(unsupported)}`);
-        }
-      }
+    for (const block of nested) {
+      out.push(...convertOne(block));
     }
     return out;
   };
 
-  nodes.push(...convertBodyBlocks(paragraphs));
+  const convertOne = (block: BlockContent): readonly PMNode[] => {
+    switch (block.type) {
+      case "paragraph":
+        return cache === undefined
+          ? convertParagraphWithTextBoxes(block, styleResolver, {
+              textBoxGroupId: conversionContext.nextTextBoxGroupId(),
+              context: conversionContext,
+            })
+          : cache.block(block, story, (context) =>
+              convertParagraphWithTextBoxes(block, styleResolver, {
+                textBoxGroupId: context.nextTextBoxGroupId(),
+                context,
+              }),
+            );
+      case "table":
+        return cache === undefined
+          ? [convertTable(block, styleResolver, conversionContext)]
+          : cache.block(block, story, (context) => [
+              convertTable(block, styleResolver, context),
+            ]);
+      case "blockSdt":
+        return [convertBlockSdt(block, convertNested)];
+      case "blockCustomXml":
+        return [convertBlockCustomXml(block, convertNested)];
+      case "preservedBlock":
+        return [convertPreservedBlock(block)];
+      case "bookmarkStart":
+      case "bookmarkEnd":
+        return [convertBlockBookmarkBoundary(block)];
+      case "commentRangeStart":
+      case "commentRangeEnd":
+        return [
+          convertBlockCommentRangeBoundary(
+            block,
+            conversionContext.openCommentIds,
+          ),
+        ];
+      case "moveFromRangeStart":
+      case "moveFromRangeEnd":
+      case "moveToRangeStart":
+      case "moveToRangeEnd":
+        return [convertBlockMoveRangeBoundary(block)];
+      default: {
+        const unsupported: never = block;
+        panic(`Unsupported block content: ${JSON.stringify(unsupported)}`);
+      }
+    }
+  };
+
+  const nodes: PMNode[] = [];
+  const blockOrdinals: BlockOrdinalUsage[] = [];
+  for (const block of blocks) {
+    const tbBefore = story.textBoxGroups.value;
+    const hlBefore = story.hyperlinks.value;
+    const noBefore = story.noteOccurrences.value;
+    story.placedTextBox.value = false;
+    nodes.push(...convertOne(block));
+    blockOrdinals.push({
+      textBoxGroupsTaken: story.textBoxGroups.value - tbBefore,
+      placedTextBox: story.placedTextBox.value,
+      hyperlinksTaken: story.hyperlinks.value - hlBefore,
+      noteOccurrencesTaken: story.noteOccurrences.value - noBefore,
+    });
+  }
+  return { nodes, blockOrdinals };
+};
+
+type RecordConvertedDocOptions = {
+  readonly pmDoc: PMNode;
+  readonly document: Document;
+  readonly inputs: ConvertedDocInputs;
+  readonly cache: ProjectionBlockCache | undefined;
+  readonly salt: string;
+  readonly blockOrdinals: readonly BlockOrdinalUsage[];
+  readonly lastPlacedTextBoxIndex: number;
+  readonly hasNumberedRef: boolean;
+};
+
+const recordConvertedDoc = ({
+  pmDoc,
+  document,
+  inputs,
+  cache,
+  salt,
+  blockOrdinals,
+  lastPlacedTextBoxIndex,
+  hasNumberedRef,
+}: RecordConvertedDocOptions): void => {
+  const { packageInputs } = inputs;
+  markupViewSources.set(pmDoc, {
+    document,
+    options: {
+      ...(packageInputs.styles === undefined
+        ? {}
+        : { styles: packageInputs.styles }),
+      theme: packageInputs.theme,
+      ...(cache === undefined ? {} : { blockCache: cache }),
+      textBoxGroupSalt: salt,
+    },
+  });
+  convertedDocSnapshots.set(pmDoc, {
+    inputs,
+    blockOrdinals,
+    lastPlacedTextBoxIndex,
+    hasNumberedRefField: hasNumberedRef,
+  });
+};
+
+/**
+ * Convert a Document to a ProseMirror document
+ *
+ * @param document - The Document to convert
+ * @param options - Conversion options including style definitions
+ */
+export function toProseDoc(
+  document: Document,
+  options?: ToProseDocOptions,
+): PMNode {
+  const paragraphs = document.package.document.content;
+
+  // Default to the document's own styles (symmetric with `theme` below) so a
+  // run's character-style formatting is always flattened onto direct marks.
+  // The save-side `w:rStyle` reconciliation relies on this: without it, an
+  // unexpanded run would look like the user stripped the style's formatting
+  // (eigenpal/docx-editor#833).
+  const cache = options?.blockCache;
+  const packageInputs = buildPackageInputs(document, options);
+  const docAttrs = buildDocProjectionAttrs(document, packageInputs);
+  const suggestedComments = suggestedCommentIdsOf(document);
+  const inputs: ConvertedDocInputs = {
+    packageInputs,
+    docAttrs,
+    suggestedComments,
+  };
+  const salt =
+    cache?.salt ?? options?.textBoxGroupSalt ?? newTextBoxGroupSalt();
+  const storyMarkers = cache?.storyMarkers(paragraphs) ?? {
+    pairedBookmarkIds: collectPairedBookmarkIds(paragraphs),
+    rangedCommentIds: rangedCommentIds(paragraphs),
+  };
+  const story: StoryState = {
+    textBoxGroups: { value: 0 },
+    placedTextBox: { value: false },
+    hyperlinks: { value: 0 },
+    noteOccurrences: { value: 0 },
+    pairedBookmarkIds: storyMarkers.pairedBookmarkIds,
+    storyRangedCommentIds: storyMarkers.rangedCommentIds,
+    openCommentIds: new Set<number>(),
+  };
+  const { styleResolver, conversionContext } = createBodyConversionEnv({
+    packageInputs,
+    cache,
+    salt,
+    story,
+    blocksForPageBreakIndex: paragraphs,
+  });
+
+  const { nodes, blockOrdinals } = convertStoryBlocks({
+    blocks: paragraphs,
+    cache,
+    styleResolver,
+    story,
+    conversionContext,
+  });
 
   // Caret-after-final-SDT affordance is provided by `prosemirror-gapcursor`
   // at runtime; we previously injected a trailing empty paragraph here so
@@ -1212,36 +1448,17 @@ export function toProseDoc(
   if (nodes.length === 0) {
     nodes.push(schema.node("paragraph", {}, []));
   }
-  const suggestedComments = suggestedCommentIdsOf(document);
   if (suggestedComments.size > 0) {
     for (const [index, node] of nodes.entries())
       nodes[index] = withSuggestedCommentMarks(node, suggestedComments);
   }
 
-  const finalSectionStart =
-    document.package.document.sections?.at(-1)?.properties.sectionStart ?? null;
-  const adjustLineHeightInTable =
-    document.package.settings?.adjustLineHeightInTable === true;
-  const doNotUseIndentAsNumberingTabStop =
-    document.package.settings?.doNotUseIndentAsNumberingTabStop === true;
   const pmDoc = stampNumberedRefFieldBaselines(
-    schema.node(
-      "doc",
-      {
-        [PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR]:
-          getDocumentParagraphPropertySourceContract(document) ?? null,
-        _finalSectionStart: finalSectionStart,
-        _adjustLineHeightInTable: adjustLineHeightInTable,
-        _overrideTableStyleFontSizeAndJustification:
-          packageInputs.overrideTableStyleFontSizeAndJustification,
-        _doNotUseIndentAsNumberingTabStop: doNotUseIndentAsNumberingTabStop,
-      },
-      [
-        ...(cache === undefined
-          ? continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes)
-          : continueSourceCarrierIdentitiesKeeping(nodes, cache.carriers)),
-      ],
-    ),
+    schema.node("doc", docAttrs, [
+      ...(cache === undefined
+        ? continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes)
+        : continueSourceCarrierIdentitiesKeeping(nodes, cache.carriers)),
+    ]),
   );
   const invalid =
     "Document conversion produced an invalid ProseMirror document";
@@ -1252,16 +1469,23 @@ export function toProseDoc(
       invalid,
       cache.validated,
     );
-  markupViewSources.set(pmDoc, {
+
+  let lastPlacedTextBoxIndex = -1;
+  for (let i = blockOrdinals.length - 1; i >= 0; i -= 1) {
+    if (blockOrdinals[i]?.placedTextBox) {
+      lastPlacedTextBoxIndex = i;
+      break;
+    }
+  }
+  recordConvertedDoc({
+    pmDoc,
     document,
-    options: {
-      ...(packageInputs.styles === undefined
-        ? {}
-        : { styles: packageInputs.styles }),
-      theme: packageInputs.theme,
-      ...(cache === undefined ? {} : { blockCache: cache }),
-      textBoxGroupSalt: salt,
-    },
+    inputs,
+    cache,
+    salt,
+    blockOrdinals,
+    lastPlacedTextBoxIndex,
+    hasNumberedRef: hasNumberedRefField(pmDoc),
   });
   return pmDoc;
 }
@@ -1278,18 +1502,6 @@ export type PatchProseDocWindowOptions = {
   openBefore: readonly number[];
   followingOpenBefore: readonly number[] | undefined;
   options: ToProseDocOptions;
-};
-
-const containsFieldNode = (node: PMNode): boolean => {
-  let found = false;
-  node.descendants((child) => {
-    if (child.type.name === "field") {
-      found = true;
-      return false;
-    }
-    return !found;
-  });
-  return found;
 };
 
 /**
@@ -1320,132 +1532,73 @@ export function patchProseDocWindow({
   )
     return undefined;
 
-  const packageInputs: ProjectionPackageInputs = {
-    overrideTableStyleFontSizeAndJustification:
-      document.package.settings?.overrideTableStyleFontSizeAndJustification ===
-      true,
-    styles: options.styles ?? document.package.styles,
-    theme: options.theme ?? document.package.theme ?? null,
-    numbering: document.package.numbering,
-    warn: options.warn,
-    tableReviewGeometry: options.tableReviewGeometry,
-  };
-
-  const finalSectionStart =
-    document.package.document.sections?.at(-1)?.properties.sectionStart ?? null;
-  const adjustLineHeightInTable =
-    document.package.settings?.adjustLineHeightInTable === true;
-  const doNotUseIndentAsNumberingTabStop =
-    document.package.settings?.doNotUseIndentAsNumberingTabStop === true;
+  const prev = convertedDocSnapshots.get(previousDoc);
   if (
-    previousDoc.attrs[PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR] !==
-      (getDocumentParagraphPropertySourceContract(document) ?? null) ||
-    previousDoc.attrs["_finalSectionStart"] !== finalSectionStart ||
-    previousDoc.attrs["_adjustLineHeightInTable"] !== adjustLineHeightInTable ||
-    previousDoc.attrs["_overrideTableStyleFontSizeAndJustification"] !==
-      packageInputs.overrideTableStyleFontSizeAndJustification ||
-    previousDoc.attrs["_doNotUseIndentAsNumberingTabStop"] !==
-      doNotUseIndentAsNumberingTabStop
+    prev === undefined ||
+    prev.blockOrdinals.length !== previousContent.length
   )
     return undefined;
 
+  const packageInputs = buildPackageInputs(document, options);
+  const docAttrs = buildDocProjectionAttrs(document, packageInputs);
+  const suggestedComments = suggestedCommentIdsOf(document);
+  const inputs: ConvertedDocInputs = {
+    packageInputs,
+    docAttrs,
+    suggestedComments,
+  };
+  if (!sameConvertedDocInputs(prev.inputs, inputs)) return undefined;
+
   if (start === end && newEnd === start) return previousDoc;
 
+  if (prev.hasNumberedRefField) return undefined;
+
+  let oldTextBoxGroupsTaken = 0;
+  for (let i = start; i < end; i += 1) {
+    const usage = prev.blockOrdinals[i];
+    if (
+      usage === undefined ||
+      usage.placedTextBox ||
+      usage.hyperlinksTaken > 0 ||
+      usage.noteOccurrencesTaken > 0
+    )
+      return undefined;
+    oldTextBoxGroupsTaken += usage.textBoxGroupsTaken;
+  }
+
   const windowBlocks = paragraphs.slice(start, newEnd);
-  const shared = cache.packageContext(packageInputs);
-  shared.pageBreakRunSourceDescendants.include(windowBlocks);
-  const styleResolver = shared.styleResolver;
   const story: StoryState = {
     textBoxGroups: { value: 0 },
+    placedTextBox: { value: false },
     hyperlinks: { value: 0 },
     noteOccurrences: { value: 0 },
     pairedBookmarkIds,
     storyRangedCommentIds,
     openCommentIds: new Set(openBefore),
   };
-  const conversionContext: TableConversionContext = {
-    overrideTableStyleFontSizeAndJustification:
-      packageInputs.overrideTableStyleFontSizeAndJustification,
-    listRenderings: shared.listRenderings,
-    numbering: shared.numbering,
-    theme: shared.theme,
-    nextTextBoxGroupId: textBoxGroupIdsFrom(cache.salt, story.textBoxGroups),
-    nextHyperlinkInstanceIndex: () => story.hyperlinks.value++,
-    nextNoteReferenceOccurrenceId: () =>
-      `source-note:${story.noteOccurrences.value++}`,
-    pairedBookmarkIds: story.pairedBookmarkIds,
-    pageBreakRunSourceDescendants: shared.pageBreakRunSourceDescendants,
-    storyRangedCommentIds: story.storyRangedCommentIds,
-    openCommentIds: story.openCommentIds,
-    warnPageBreakProjection: shared.warnPageBreakProjection,
-    createMark: shared.createMark,
-    tableReviewGeometry: packageInputs.tableReviewGeometry,
-  };
+  const { styleResolver, conversionContext } = createBodyConversionEnv({
+    packageInputs,
+    cache,
+    salt: cache.salt,
+    story,
+    blocksForPageBreakIndex: windowBlocks,
+  });
 
-  const convertBlocks = (blocks: readonly BlockContent[]): PMNode[] => {
-    const out: PMNode[] = [];
-    for (const block of blocks) {
-      switch (block.type) {
-        case "paragraph":
-          out.push(
-            ...cache.block(block, story, (context) =>
-              convertParagraphWithTextBoxes(block, styleResolver, {
-                textBoxGroupId: context.nextTextBoxGroupId(),
-                context,
-              }),
-            ),
-          );
-          break;
-        case "table":
-          out.push(
-            ...cache.block(block, story, (context) => [
-              convertTable(block, styleResolver, context),
-            ]),
-          );
-          break;
-        case "blockSdt":
-          out.push(convertBlockSdt(block, convertBlocks));
-          break;
-        case "blockCustomXml":
-          out.push(convertBlockCustomXml(block, convertBlocks));
-          break;
-        case "preservedBlock":
-          out.push(convertPreservedBlock(block));
-          break;
-        case "bookmarkStart":
-        case "bookmarkEnd":
-          out.push(convertBlockBookmarkBoundary(block));
-          break;
-        case "commentRangeStart":
-        case "commentRangeEnd":
-          out.push(
-            convertBlockCommentRangeBoundary(
-              block,
-              conversionContext.openCommentIds,
-            ),
-          );
-          break;
-        case "moveFromRangeStart":
-        case "moveFromRangeEnd":
-        case "moveToRangeStart":
-        case "moveToRangeEnd":
-          out.push(convertBlockMoveRangeBoundary(block));
-          break;
-        default: {
-          const unsupported: never = block;
-          panic(`Unsupported block content: ${JSON.stringify(unsupported)}`);
-        }
-      }
-    }
-    return out;
-  };
-
-  const rawWindowNodes = convertBlocks(windowBlocks);
+  const { nodes: rawWindowNodes, blockOrdinals: windowOrdinals } =
+    convertStoryBlocks({
+      blocks: windowBlocks,
+      cache,
+      styleResolver,
+      story,
+      conversionContext,
+    });
   if (
     rawWindowNodes.length !== newEnd - start ||
-    story.textBoxGroups.value > 0 ||
+    windowOrdinals.some((usage) => usage.placedTextBox) ||
     story.hyperlinks.value > 0 ||
-    story.noteOccurrences.value > 0
+    story.noteOccurrences.value > 0 ||
+    (oldTextBoxGroupsTaken !== story.textBoxGroups.value &&
+      prev.lastPlacedTextBoxIndex >= end)
   )
     return undefined;
 
@@ -1458,7 +1611,6 @@ export function patchProseDocWindow({
       return undefined;
   }
 
-  const suggestedComments = suggestedCommentIdsOf(document);
   const windowNodes =
     suggestedComments.size === 0
       ? rawWindowNodes
@@ -1466,7 +1618,7 @@ export function patchProseDocWindow({
           withSuggestedCommentMarks(node, suggestedComments),
         );
 
-  if (windowNodes.some(containsFieldNode)) return undefined;
+  if (windowNodes.some(hasNumberedRefField)) return undefined;
 
   // Check carrier continuation across window boundaries.
   const hasBefore = start > 0;
@@ -1506,16 +1658,24 @@ export function patchProseDocWindow({
     invalid,
     cache.validated,
   );
-  markupViewSources.set(pmDoc, {
+  const nextBlockOrdinals: BlockOrdinalUsage[] = [
+    ...prev.blockOrdinals.slice(0, start),
+    ...windowOrdinals,
+    ...prev.blockOrdinals.slice(end),
+  ];
+  const nextLastPlacedTextBoxIndex =
+    prev.lastPlacedTextBoxIndex >= end
+      ? prev.lastPlacedTextBoxIndex + (newEnd - end)
+      : prev.lastPlacedTextBoxIndex;
+  recordConvertedDoc({
+    pmDoc,
     document,
-    options: {
-      ...(packageInputs.styles === undefined
-        ? {}
-        : { styles: packageInputs.styles }),
-      theme: packageInputs.theme,
-      blockCache: cache,
-      textBoxGroupSalt: cache.salt,
-    },
+    inputs,
+    cache,
+    salt: cache.salt,
+    blockOrdinals: nextBlockOrdinals,
+    lastPlacedTextBoxIndex: nextLastPlacedTextBoxIndex,
+    hasNumberedRef: false,
   });
   return pmDoc;
 }

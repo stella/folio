@@ -324,6 +324,27 @@ const isFieldNode = (node: PMNode): boolean =>
 
 const holdsField = subtreeHolds(isFieldNode);
 
+/** Whether `node` contains any unlocked numbered REF field. */
+export const hasNumberedRefField = (node: PMNode): boolean => {
+  if (!holdsField(node)) return false;
+  let found = false;
+  node.descendants((child) => {
+    if (found || !holdsField(child)) return false;
+    if (!isFieldNode(child)) return true;
+    const attrs = expectFieldAttrs(child);
+    if (
+      attrs.fieldType === "REF" &&
+      !attrs.fldLock &&
+      parseNumberedRefInstruction(attrs.instruction) !== null
+    ) {
+      found = true;
+      return false;
+    }
+    return false;
+  });
+  return found;
+};
+
 function collectNumberedRefCandidates(
   doc: PMNode,
   options: NumberedRefResolutionOptions,

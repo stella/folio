@@ -1,17 +1,20 @@
 /**
- * Oracle property test for incremental projection (`projectChangedBlocks` /
- * `projectDraft` / `updatedStoryFacts`):
+ * Oracle property test + targeted regression tests for incremental projection
+ * (`patchProseDocWindow` / `projectChangedBlocks` / `projectDraft` /
+ * `updatedStoryFacts`):
  *
- * After every operation of a generated sequence — including single-paragraph
- * comments, multi-paragraph comments, reply and point comments, a comment
- * sharing a paragraph with an older one, bookmarks, deletion of a commented
- * paragraph, and undo — the incrementally updated projection must equal a
- * fresh projection of the same document from nothing (doc structure, paragraph
- * addresses, index lookups, and story facts).
+ * Compares the incrementally updated projection against a fresh projection of
+ * the same document from nothing (same salt), node by node, across:
+ * - style definition, theme, and numbering changes
+ * - suggested comments (added, accepted, rejected)
+ * - hyperlinks, text boxes, footnote references (including deleting blocks that hold them)
+ * - numbered lists with a REF field outside the edited window
+ * - tables, block content controls, bookmarks, multi-paragraph/point/reply comments, and undo
  */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
@@ -25,8 +28,9 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { fromMarkdown } from "../markdown/fromMarkdown";
-import type { Document } from "../types/document";
+import { markupViewSources } from "../prosemirror/conversion/markupViewSource";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import type { Document, Paragraph } from "../types/document";
 import { readModel } from "../types/documentModel";
 import {
   type CanonicalProjection,
@@ -44,7 +48,6 @@ const projectionSummary = (proj: CanonicalProjection, doc: Document) => {
       : { blockId: p.blockId, start: p.start, text: p.text };
   });
   return {
-    docJson: proj.doc.toJSON(),
     addresses,
     facts: {
       pairedBookmarkIds: [...proj.facts.pairedBookmarkIds].sort(
@@ -57,6 +60,271 @@ const projectionSummary = (proj: CanonicalProjection, doc: Document) => {
   };
 };
 
+const para = (
+  paraId: string,
+  text: string,
+  extra?: Partial<Paragraph>,
+): Paragraph => ({
+  type: "paragraph",
+  paraId,
+  content: [{ type: "run", content: [{ type: "text", text }] }],
+  ...extra,
+});
+
+const assertDraftMatchesFresh = (
+  draft: CanonicalProjection,
+  doc: Document,
+): void => {
+  const salt = markupViewSources.get(draft.doc)?.options.textBoxGroupSalt;
+  const freshDoc = toProseDoc(doc, {
+    tableReviewGeometry: "physical",
+    ...(salt === undefined ? {} : { textBoxGroupSalt: salt }),
+  });
+  expect(draft.doc.toJSON()).toEqual(freshDoc.toJSON());
+
+  const fresh = createCanonicalSession(doc)
+    .unwrap()
+    .projectStory(OP_STORIES.MAIN)
+    .unwrap();
+  expect(projectionSummary(draft, doc)).toEqual(projectionSummary(fresh, doc));
+};
+
+describe("patchProseDocWindow regression cases (1a–1d)", () => {
+  test("1a: style/theme/numbering change with no body block changed updates projection", () => {
+    const doc: Document = {
+      package: {
+        styles: {
+          styles: [
+            {
+              styleId: "Accent",
+              name: "Accent",
+              type: "paragraph",
+              rPr: { bold: false },
+            },
+          ],
+        },
+        document: {
+          content: [
+            para("00000100", "Styled text", {
+              formatting: { styleId: "Accent" },
+            }),
+            para("00000101", "Plain text"),
+          ],
+        },
+      },
+    };
+    const session = createCanonicalSession(doc).unwrap();
+    const prev = session.projectStory(OP_STORIES.MAIN).unwrap();
+
+    // Mutate style definition (`bold: true`) while leaving `body.content` untouched.
+    const nextDoc: Document = {
+      ...readModel(session.document),
+      package: {
+        ...readModel(session.document).package,
+        styles: {
+          styles: [
+            {
+              styleId: "Accent",
+              name: "Accent",
+              type: "paragraph",
+              rPr: { bold: true },
+            },
+          ],
+        },
+      },
+    };
+    const draft = session.projectDraft(nextDoc, OP_STORIES.MAIN, prev).unwrap();
+    const freshDoc = toProseDoc(nextDoc);
+    expect(draft.doc.toJSON()).toEqual(freshDoc.toJSON());
+  });
+
+  test("1b: accepting/removing a suggested comment updates marks on untouched blocks", () => {
+    const doc: Document = {
+      package: {
+        document: {
+          comments: [
+            {
+              id: 1,
+              author: "AI",
+              date: "2026-12-23T00:00:00Z",
+              suggestionId: "sug-1",
+              content: [para("00000900", "Suggested note")],
+            },
+          ],
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000100",
+              content: [
+                { type: "commentRangeStart", id: 1 },
+                { type: "run", content: [{ type: "text", text: "Target" }] },
+                { type: "commentRangeEnd", id: 1 },
+                { type: "commentReference", id: 1 },
+              ],
+            },
+            para("00000101", "Unrelated"),
+          ],
+        },
+      },
+    };
+    const session = createCanonicalSession(doc).unwrap();
+    const prev = session.projectStory(OP_STORIES.MAIN).unwrap();
+
+    // Accept the suggestion: comment loses `suggestionId`, body blocks untouched.
+    const base = readModel(session.document);
+    const nextDoc: Document = {
+      ...base,
+      package: {
+        ...base.package,
+        document: {
+          ...base.package.document,
+          comments: [
+            {
+              id: 1,
+              author: "AI",
+              date: "2026-12-23T00:00:00Z",
+              content: [para("00000900", "Suggested note")],
+            },
+          ],
+        },
+      },
+    };
+    const draft = session.projectDraft(nextDoc, OP_STORIES.MAIN, prev).unwrap();
+    assertDraftMatchesFresh(draft, nextDoc);
+  });
+
+  test("1c: deleting a block holding a hyperlink shifts later hyperlink ordinals", () => {
+    const doc: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000100",
+              content: [
+                {
+                  type: "hyperlink",
+                  href: "https://example.com/1",
+                  children: [
+                    {
+                      type: "run",
+                      content: [{ type: "text", text: "Link 1" }],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              paraId: "00000101",
+              content: [
+                {
+                  type: "hyperlink",
+                  href: "https://example.com/2",
+                  children: [
+                    {
+                      type: "run",
+                      content: [{ type: "text", text: "Link 2" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const session = createCanonicalSession(doc).unwrap();
+    const prev = session.projectStory(OP_STORIES.MAIN).unwrap();
+    const applied = applyDocumentOps(readModel(session.document), [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: OP_STORIES.MAIN,
+        blockIds: ["00000100"],
+      },
+    ]).unwrap();
+    const draft = session
+      .projectDraft(applied.document, OP_STORIES.MAIN, prev)
+      .unwrap();
+    assertDraftMatchesFresh(draft, applied.document);
+  });
+
+  test("1d: numbered REF field outside the edited window updates when an earlier list item is deleted", () => {
+    const doc: Document = {
+      package: {
+        numbering: {
+          abstractNums: [
+            {
+              abstractNumId: 1,
+              levels: [
+                {
+                  ilvl: 0,
+                  start: 1,
+                  numFmt: "decimal",
+                  lvlText: "%1.",
+                },
+              ],
+            },
+          ],
+          nums: [{ numId: 1, abstractNumId: 1 }],
+        },
+        document: {
+          content: [
+            para("00000100", "First clause", {
+              formatting: {
+                numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+              },
+            }),
+            {
+              type: "paragraph",
+              paraId: "00000101",
+              formatting: {
+                numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+              },
+              content: [
+                { type: "bookmarkStart", id: 7, name: "clause_two" },
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "Second clause" }],
+                },
+                { type: "bookmarkEnd", id: 7 },
+              ],
+            },
+            {
+              type: "paragraph",
+              paraId: "00000102",
+              content: [
+                { type: "run", content: [{ type: "text", text: "See " }] },
+                {
+                  type: "simpleField",
+                  fieldType: "REF",
+                  instruction: "REF clause_two \\r",
+                  content: [
+                    { type: "run", content: [{ type: "text", text: "2" }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const session = createCanonicalSession(doc).unwrap();
+    const prev = session.projectStory(OP_STORIES.MAIN).unwrap();
+    const applied = applyDocumentOps(readModel(session.document), [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: OP_STORIES.MAIN,
+        blockIds: ["00000100"],
+      },
+    ]).unwrap();
+    const draft = session
+      .projectDraft(applied.document, OP_STORIES.MAIN, prev)
+      .unwrap();
+    assertDraftMatchesFresh(draft, applied.document);
+  });
+});
+
 type Action =
   | { kind: "commentBlock"; idx: number }
   | { kind: "commentPoint"; idx: number }
@@ -66,75 +334,308 @@ type Action =
   | { kind: "insertAfter"; idx: number }
   | { kind: "split"; idx: number }
   | { kind: "insertText"; idx: number }
+  | { kind: "changeStyle" }
+  | { kind: "changeNumbering" }
+  | { kind: "changeTheme" }
+  | { kind: "toggleSuggestedComment" }
   | { kind: "undo" };
 
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({
     kind: fc.constant("commentBlock" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
   }),
   fc.record({
     kind: fc.constant("commentPoint" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
   }),
   fc.record({
     kind: fc.constant("commentMultiPara" as const),
-    idx: fc.integer({ min: 0, max: 5 }),
+    idx: fc.integer({ min: 0, max: 6 }),
   }),
   fc.record({ kind: fc.constant("commentReply" as const) }),
   fc.record({
     kind: fc.constant("deleteBlock" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
     tracked: fc.boolean(),
   }),
   fc.record({
     kind: fc.constant("insertAfter" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
   }),
   fc.record({
     kind: fc.constant("split" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
   }),
   fc.record({
     kind: fc.constant("insertText" as const),
-    idx: fc.integer({ min: 0, max: 6 }),
+    idx: fc.integer({ min: 0, max: 7 }),
   }),
+  fc.record({ kind: fc.constant("changeStyle" as const) }),
+  fc.record({ kind: fc.constant("changeNumbering" as const) }),
+  fc.record({ kind: fc.constant("changeTheme" as const) }),
+  fc.record({ kind: fc.constant("toggleSuggestedComment" as const) }),
   fc.record({ kind: fc.constant("undo" as const) }),
 );
 
+const withUpdatedStyle = (doc: Document, bold: boolean): Document => ({
+  ...doc,
+  package: {
+    ...doc.package,
+    styles: {
+      styles: [
+        {
+          styleId: "Clause",
+          name: "Clause",
+          type: "paragraph",
+          rPr: { bold },
+        },
+      ],
+    },
+  },
+});
+
+const withUpdatedNumbering = (doc: Document, start: number): Document => ({
+  ...doc,
+  package: {
+    ...doc.package,
+    numbering: {
+      abstractNums: [
+        {
+          abstractNumId: 1,
+          levels: [
+            {
+              ilvl: 0,
+              start,
+              numFmt: "decimal",
+              lvlText: "%1.",
+            },
+          ],
+        },
+      ],
+      nums: [{ numId: 1, abstractNumId: 1 }],
+    },
+  },
+});
+
+const withUpdatedTheme = (doc: Document, alt: boolean): Document => ({
+  ...doc,
+  package: {
+    ...doc.package,
+    theme: {
+      colorScheme: {
+        dk1: alt ? "112233" : "000000",
+        lt1: "FFFFFF",
+        dk2: "1F497D",
+        lt2: "EEECE1",
+        accent1: "4F81BD",
+        accent2: "C0504D",
+        accent3: "9BBB59",
+        accent4: "8064A2",
+        accent5: "4BACC6",
+        accent6: "F79646",
+        hlink: "0000FF",
+        folHlink: "800080",
+      },
+      fontScheme: {
+        majorLatin: "Calibri",
+        minorLatin: "Calibri",
+      },
+    },
+  },
+});
+
+const withToggledSuggestedComment = (
+  doc: Document,
+  suggested: boolean,
+): Document => {
+  const existing = doc.package.document.comments ?? [];
+  const nextComments = [];
+  for (const comment of existing) {
+    if (comment.id === 1) {
+      nextComments.push({
+        ...comment,
+        ...(suggested
+          ? { suggestionId: "sug-1" }
+          : { suggestionId: undefined }),
+      });
+    } else {
+      nextComments.push(comment);
+    }
+  }
+  return {
+    ...doc,
+    package: {
+      ...doc.package,
+      document: {
+        ...doc.package.document,
+        comments: nextComments,
+      },
+    },
+  };
+};
+
 describe("incremental projection oracle", () => {
   test(
-    "incremental projection equals fresh projection after comments, bookmarks, deletions, and undo",
+    "incremental projection equals fresh projection across comments, links, notes, lists/REF, tables, controls, package edits, and undo",
     () => {
-      const baseDoc = fromMarkdown(
-        [
-          "Alpha one two three.",
-          "Beta four five six.",
-          "Gamma seven eight nine.",
-          "Delta ten eleven twelve.",
-          "Epsilon closing words.",
-        ].join("\n\n"),
-      );
-      baseDoc.package.document.content.forEach((block, index) => {
-        if (block.type === "paragraph")
-          block.paraId = (0x100 + index)
-            .toString(16)
-            .toUpperCase()
-            .padStart(8, "0");
-      });
-      // Seed paragraph 1 with a paired bookmark.
-      const p1 = baseDoc.package.document.content[1];
-      if (p1?.type === "paragraph") {
-        p1.content = [
-          { type: "bookmarkStart", id: 1, name: "bm1" },
-          ...p1.content,
-          { type: "bookmarkEnd", id: 1 },
-        ];
-      }
+      const baseDoc: Document = {
+        package: {
+          styles: {
+            styles: [
+              {
+                styleId: "Clause",
+                name: "Clause",
+                type: "paragraph",
+                rPr: { bold: false },
+              },
+            ],
+          },
+          numbering: {
+            abstractNums: [
+              {
+                abstractNumId: 1,
+                levels: [
+                  { ilvl: 0, start: 1, numFmt: "decimal", lvlText: "%1." },
+                ],
+              },
+            ],
+            nums: [{ numId: 1, abstractNumId: 1 }],
+          },
+          footnotes: [
+            {
+              type: "footnote",
+              id: 1,
+              content: [para("0000F001", "Footnote body")],
+            },
+          ],
+          document: {
+            comments: [
+              {
+                id: 1,
+                author: "AI",
+                date: "2026-12-23T00:00:00Z",
+                suggestionId: "sug-1",
+                content: [para("0000C001", "Existing suggestion")],
+              },
+            ],
+            content: [
+              {
+                type: "paragraph",
+                paraId: "00000100",
+                formatting: {
+                  styleId: "Clause",
+                  numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+                },
+                content: [
+                  {
+                    type: "hyperlink",
+                    href: "https://example.com/a",
+                    children: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Alpha link" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: "paragraph",
+                paraId: "00000101",
+                formatting: {
+                  numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+                },
+                content: [
+                  { type: "bookmarkStart", id: 1, name: "bm_clause" },
+                  { type: "commentRangeStart", id: 1 },
+                  {
+                    type: "run",
+                    content: [{ type: "text", text: "Beta four" }],
+                  },
+                  { type: "commentRangeEnd", id: 1 },
+                  { type: "commentReference", id: 1 },
+                  { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+                  { type: "bookmarkEnd", id: 1 },
+                ],
+              },
+              {
+                type: "paragraph",
+                paraId: "00000104",
+                content: [
+                  {
+                    type: "run",
+                    content: [
+                      { type: "text", text: "Box host" },
+                      {
+                        type: "shape",
+                        shape: {
+                          type: "shape",
+                          shapeType: "textBox",
+                          size: { width: 914_400, height: 457_200 },
+                          textBody: {
+                            content: [para("000001D0", "Box note")],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: "table",
+                rows: [
+                  {
+                    cells: [{ content: [para("000001E0", "Cell text")] }],
+                  },
+                ],
+              },
+              {
+                type: "blockSdt",
+                properties: { id: 42 },
+                content: [para("000001F0", "Control paragraph")],
+              },
+              {
+                type: "paragraph",
+                paraId: "00000102",
+                content: [
+                  { type: "run", content: [{ type: "text", text: "See " }] },
+                  {
+                    type: "simpleField",
+                    fieldType: "REF",
+                    instruction: "REF bm_clause \\r",
+                    content: [
+                      { type: "run", content: [{ type: "text", text: "2" }] },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: "paragraph",
+                paraId: "00000103",
+                content: [
+                  {
+                    type: "hyperlink",
+                    href: "https://example.com/b",
+                    children: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Trailing link" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      };
+
+      const seen = new Set<Action["kind"]>();
 
       fc.assert(
         fc.property(
-          fc.array(actionArb, { minLength: 2, maxLength: 10 }),
+          fc.array(actionArb, { minLength: 2, maxLength: 8 }),
           (actions) => {
             const session = createCanonicalSession(baseDoc).unwrap();
             let currentDoc: Document = structuredClone(
@@ -143,8 +644,12 @@ describe("incremental projection oracle", () => {
             let liveProjection = session.projectStory(OP_STORIES.MAIN).unwrap();
             const undoStack: (readonly DocumentOp[])[] = [];
             let nextCommentId = 100;
-            let nextParaNum = 0x1000;
+            let nextParaNum = 0x2000;
             let nextRev = 10;
+            let styleToggle = false;
+            let numStart = 1;
+            let themeToggle = false;
+            let suggestedToggle = true;
             const freshParaId = () =>
               (nextParaNum++).toString(16).toUpperCase().padStart(8, "0");
 
@@ -153,250 +658,231 @@ describe("incremental projection oracle", () => {
                 b.type === "paragraph" && b.paraId !== undefined ? [b] : [],
               );
               if (paras.length === 0) break;
-              const target = paras[action.idx % paras.length];
-              if (target?.paraId === undefined) continue;
-              const len = paragraphLength(target);
 
-              let ops: readonly DocumentOp[] = [];
-              let isUndo = false;
+              if (action.kind === "changeStyle") {
+                seen.add(action.kind);
+                styleToggle = !styleToggle;
+                currentDoc = withUpdatedStyle(currentDoc, styleToggle);
+              } else if (action.kind === "changeNumbering") {
+                seen.add(action.kind);
+                numStart += 1;
+                currentDoc = withUpdatedNumbering(currentDoc, numStart);
+              } else if (action.kind === "changeTheme") {
+                seen.add(action.kind);
+                themeToggle = !themeToggle;
+                currentDoc = withUpdatedTheme(currentDoc, themeToggle);
+              } else if (action.kind === "toggleSuggestedComment") {
+                seen.add(action.kind);
+                suggestedToggle = !suggestedToggle;
+                currentDoc = withToggledSuggestedComment(
+                  currentDoc,
+                  suggestedToggle,
+                );
+              } else {
+                let ops: readonly DocumentOp[] = [];
+                let isUndo = false;
 
-              switch (action.kind) {
-                case "undo": {
-                  const inv = undoStack.pop();
-                  if (inv === undefined) continue;
-                  ops = inv;
-                  isUndo = true;
-                  break;
-                }
-                case "commentBlock": {
-                  if (len === 0) continue;
-                  const id = nextCommentId++;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
-                      comment: {
-                        id,
-                        author: "Reviewer",
-                        date: "2026-12-23T00:00:00Z",
-                        done: false,
-                        content: [
-                          {
-                            type: "paragraph",
-                            paraId: freshParaId(),
-                            content: [
-                              {
-                                type: "run",
-                                content: [{ type: "text", text: "Note" }],
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      anchor: {
-                        kind: "range",
-                        from: {
-                          story: OP_STORIES.MAIN,
-                          blockId: target.paraId,
-                          offset: 0,
+                switch (action.kind) {
+                  case "undo": {
+                    const inv = undoStack.pop();
+                    if (inv === undefined) continue;
+                    ops = inv;
+                    isUndo = true;
+                    break;
+                  }
+                  case "commentReply": {
+                    const existing =
+                      currentDoc.package.document.comments?.at(0);
+                    if (existing === undefined) continue;
+                    const id = nextCommentId++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "Reviewer",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshParaId(), "Reply")],
                         },
-                        to: {
-                          story: OP_STORIES.MAIN,
-                          blockId: target.paraId,
-                          offset: Math.min(len, 5),
+                        anchor: { kind: "reply", parentId: existing.id },
+                      },
+                    ];
+                    break;
+                  }
+                  case "commentBlock": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    const len = paragraphLength(target);
+                    if (len === 0) continue;
+                    const id = nextCommentId++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "Reviewer",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshParaId(), "Note")],
+                        },
+                        anchor: {
+                          kind: "range",
+                          from: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 0,
+                          },
+                          to: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: Math.min(len, 4),
+                          },
                         },
                       },
-                    },
-                  ];
-                  break;
-                }
-                case "commentPoint": {
-                  const id = nextCommentId++;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
-                      comment: {
-                        id,
-                        author: "Reviewer",
-                        date: "2026-12-23T00:00:00Z",
-                        done: false,
-                        content: [
-                          {
-                            type: "paragraph",
-                            paraId: freshParaId(),
-                            content: [
-                              {
-                                type: "run",
-                                content: [{ type: "text", text: "Point" }],
-                              },
-                            ],
+                    ];
+                    break;
+                  }
+                  case "commentPoint": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    const id = nextCommentId++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "Reviewer",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshParaId(), "Point")],
+                        },
+                        anchor: {
+                          kind: "point",
+                          at: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 0,
                           },
-                        ],
+                        },
                       },
-                      anchor: {
-                        kind: "point",
+                    ];
+                    break;
+                  }
+                  case "commentMultiPara": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    const next = paras[(action.idx % paras.length) + 1];
+                    if (next?.paraId === undefined) continue;
+                    const nextLen = paragraphLength(next);
+                    if (nextLen === 0) continue;
+                    const id = nextCommentId++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "Reviewer",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshParaId(), "Span")],
+                        },
+                        anchor: {
+                          kind: "range",
+                          from: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 0,
+                          },
+                          to: {
+                            story: OP_STORIES.MAIN,
+                            blockId: next.paraId,
+                            offset: Math.min(nextLen, 2),
+                          },
+                        },
+                      },
+                    ];
+                    break;
+                  }
+                  case "deleteBlock": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    if (paras.length <= 1) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                        story: OP_STORIES.MAIN,
+                        blockIds: [target.paraId],
+                        ...(action.tracked
+                          ? {
+                              revision: {
+                                id: nextRev++,
+                                author: "Reviewer",
+                                date: "2026-12-23T00:00:00Z",
+                              },
+                            }
+                          : {}),
+                      },
+                    ];
+                    break;
+                  }
+                  case "insertAfter": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+                        story: OP_STORIES.MAIN,
+                        at: { type: "after", blockId: target.paraId },
+                        blocks: [para(freshParaId(), "Inserted.")],
+                      },
+                    ];
+                    break;
+                  }
+                  case "split": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    const len = paragraphLength(target);
+                    if (len < 2) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
                         at: {
                           story: OP_STORIES.MAIN,
                           blockId: target.paraId,
-                          offset: 0,
+                          offset: 2,
                         },
+                        newBlockId: freshParaId(),
+                        newHalf: SPLIT_HALVES.SECOND,
                       },
-                    },
-                  ];
-                  break;
-                }
-                case "commentMultiPara": {
-                  const next = paras[(action.idx % paras.length) + 1];
-                  if (next?.paraId === undefined) continue;
-                  const nextLen = paragraphLength(next);
-                  if (nextLen === 0) continue;
-                  const id = nextCommentId++;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
-                      comment: {
-                        id,
-                        author: "Reviewer",
-                        date: "2026-12-23T00:00:00Z",
-                        done: false,
-                        content: [
-                          {
-                            type: "paragraph",
-                            paraId: freshParaId(),
-                            content: [
-                              {
-                                type: "run",
-                                content: [{ type: "text", text: "Span" }],
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      anchor: {
-                        kind: "range",
-                        from: {
+                    ];
+                    break;
+                  }
+                  case "insertText": {
+                    const target = paras[action.idx % paras.length];
+                    if (target?.paraId === undefined) continue;
+                    const len = paragraphLength(target);
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                        at: {
                           story: OP_STORIES.MAIN,
                           blockId: target.paraId,
-                          offset: 0,
+                          offset: Math.min(len, 1),
                         },
-                        to: {
-                          story: OP_STORIES.MAIN,
-                          blockId: next.paraId,
-                          offset: Math.min(nextLen, 2),
-                        },
+                        text: "XYZ",
                       },
-                    },
-                  ];
-                  break;
+                    ];
+                    break;
+                  }
                 }
-                case "commentReply": {
-                  const existing = currentDoc.package.comments?.comments.at(0);
-                  if (existing === undefined) continue;
-                  const id = nextCommentId++;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
-                      comment: {
-                        id,
-                        parentId: existing.id,
-                        author: "Reviewer",
-                        date: "2026-12-23T00:00:00Z",
-                        done: false,
-                        content: [
-                          {
-                            type: "paragraph",
-                            paraId: freshParaId(),
-                            content: [
-                              {
-                                type: "run",
-                                content: [{ type: "text", text: "Reply" }],
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      anchor: { kind: "reply", parentId: existing.id },
-                    },
-                  ];
-                  break;
-                }
-                case "deleteBlock": {
-                  if (paras.length <= 1) continue;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-                      story: OP_STORIES.MAIN,
-                      blockIds: [target.paraId],
-                      ...(action.tracked
-                        ? {
-                            revision: {
-                              id: nextRev++,
-                              author: "Reviewer",
-                              date: "2026-12-23T00:00:00Z",
-                            },
-                          }
-                        : {}),
-                    },
-                  ];
-                  break;
-                }
-                case "insertAfter": {
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-                      story: OP_STORIES.MAIN,
-                      at: { type: "after", blockId: target.paraId },
-                      blocks: [
-                        {
-                          type: "paragraph",
-                          paraId: freshParaId(),
-                          content: [
-                            {
-                              type: "run",
-                              content: [{ type: "text", text: "Inserted." }],
-                            },
-                          ],
-                        },
-                      ],
-                    },
-                  ];
-                  break;
-                }
-                case "split": {
-                  if (len < 2) continue;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-                      at: {
-                        story: OP_STORIES.MAIN,
-                        blockId: target.paraId,
-                        offset: 2,
-                      },
-                      newBlockId: freshParaId(),
-                      newHalf: SPLIT_HALVES.SECOND,
-                    },
-                  ];
-                  break;
-                }
-                case "insertText": {
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                      at: {
-                        story: OP_STORIES.MAIN,
-                        blockId: target.paraId,
-                        offset: Math.min(len, 1),
-                      },
-                      text: "XYZ",
-                    },
-                  ];
-                  break;
-                }
-              }
 
-              const applied = applyDocumentOps(currentDoc, ops);
-              if (applied.isErr()) continue;
-              currentDoc = applied.value.document;
-              if (!isUndo) undoStack.push(applied.value.inverse);
+                const applied = applyDocumentOps(currentDoc, ops);
+                if (applied.isErr()) continue;
+                seen.add(action.kind);
+                currentDoc = applied.value.document;
+                if (!isUndo) undoStack.push(applied.value.inverse);
+              }
 
               const nextDraft = session.projectDraft(
                 currentDoc,
@@ -406,20 +892,30 @@ describe("incremental projection oracle", () => {
               expect(nextDraft.isOk()).toBe(true);
               if (nextDraft.isErr()) break;
               liveProjection = nextDraft.value;
-
-              const freshSession = createCanonicalSession(currentDoc).unwrap();
-              const freshProjection = freshSession
-                .projectStory(OP_STORIES.MAIN)
-                .unwrap();
-
-              expect(projectionSummary(liveProjection, currentDoc)).toEqual(
-                projectionSummary(freshProjection, currentDoc),
-              );
+              assertDraftMatchesFresh(liveProjection, currentDoc);
             }
           },
         ),
         propertyConfig({ numRuns: 50 }),
       );
+
+      // Every action kind must have actually executed in the generated runs.
+      const expectedKinds: Action["kind"][] = [
+        "commentBlock",
+        "commentPoint",
+        "commentMultiPara",
+        "commentReply",
+        "deleteBlock",
+        "insertAfter",
+        "split",
+        "insertText",
+        "changeStyle",
+        "changeNumbering",
+        "changeTheme",
+        "toggleSuggestedComment",
+        "undo",
+      ];
+      expect([...seen].sort()).toEqual([...expectedKinds].sort());
     },
     propertyTestTimeout(30_000),
   );
