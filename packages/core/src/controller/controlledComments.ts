@@ -1,10 +1,10 @@
 /**
  * What an adapter does with the comments its host controls.
  *
- * The document owns its comments. The list a host holds when a document loads
- * says nothing about that document: the host cannot have read it yet. So that
- * list is never written; the document's own is reported instead. A list the
- * host sets afterwards is a request to change the comments.
+ * The document owns its comments. The first list a host passes for a loaded
+ * document says nothing about that document: the host cannot have read it yet.
+ * So that list is never written; the document's own is reported instead. A
+ * list the host sets afterwards is a request to change the comments.
  */
 export type ControlledCommentsStep =
   /** Nothing to do. */
@@ -27,7 +27,9 @@ export type ControlledComments = {
   next: (input: ControlledCommentsInput) => ControlledCommentsStep;
   /** The host's list was written: the same value is not a request again. */
   written: (requested: string) => void;
-  /** The host's list no longer counts: it is absent, or a room owns the comments. */
+  /** The host passes no list for now; the next one is a request again. */
+  absent: () => void;
+  /** Nothing the host holds counts: no document is loaded, or a room owns the comments. */
   reset: () => void;
 };
 
@@ -36,7 +38,7 @@ export const loadOf = (committedVersion: string): string =>
   committedVersion.slice(0, committedVersion.indexOf(":"));
 
 export const createControlledComments = (): ControlledComments => {
-  let seen: { load: string; requested: string } | null = null;
+  let seen: { load: string; requested: string | null } | null = null;
   return {
     next: ({ committedVersion, current, requested }) => {
       const load = loadOf(committedVersion);
@@ -54,6 +56,9 @@ export const createControlledComments = (): ControlledComments => {
     },
     written: (requested) => {
       if (seen !== null) seen = { load: seen.load, requested };
+    },
+    absent: () => {
+      if (seen !== null) seen = { load: seen.load, requested: null };
     },
     reset: () => {
       seen = null;

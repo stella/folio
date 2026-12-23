@@ -79,8 +79,11 @@ const mountHost = async (host: (typeof HOSTS)[number]) => {
   const editor = createRef<DocxEditorRef>();
   const errors: Error[] = [];
   const reports: number[][] = [];
-  const state: { bytes: ArrayBuffer; comments: Comment[]; readOnly: boolean } =
-    { bytes: FIRST, comments: [], readOnly: true };
+  const state: {
+    bytes: ArrayBuffer;
+    comments: Comment[] | undefined;
+    readOnly: boolean;
+  } = { bytes: FIRST, comments: [], readOnly: true };
   const messages = getFolioMessages("en");
   const callbacks = {
     onCommentsChange: (next: Comment[]) => {
@@ -178,7 +181,7 @@ test("a host that has read the comments can remove them", async () => {
     expect(idsOf(editor.state.comments)).toEqual([4, 5]);
 
     await editor.show({
-      comments: editor.state.comments.filter(({ id }) => id !== 4),
+      comments: editor.state.comments?.filter(({ id }) => id !== 4),
     });
     await editor.settle();
     expect(await editor.saved()).toEqual([5]);
@@ -186,6 +189,43 @@ test("a host that has read the comments can remove them", async () => {
     await editor.show({ comments: [] });
     await editor.settle();
     expect(await editor.saved()).toEqual([]);
+  } finally {
+    await editor.unmount();
+  }
+});
+
+test("a host that paused its list can still remove the comments it has read", async () => {
+  const editor = await mountHost("accepts reports");
+  try {
+    await editor.show({ readOnly: false });
+    await editor.settle();
+    await editor.show({ comments: undefined });
+    await editor.show({ comments: [] });
+    await editor.settle();
+    expect(await editor.saved()).toEqual([]);
+  } finally {
+    await editor.unmount();
+  }
+});
+
+test("the first list after a document loaded does not change its comments", async () => {
+  const editor = await mountHost("ignores reports");
+  try {
+    await editor.show({ comments: undefined, readOnly: false });
+    await editor.settle();
+    await editor.show({ comments: [] });
+    await editor.settle();
+    expect(editor.reports.at(-1)).toEqual([4, 5]);
+    expect(await editor.saved()).toEqual([4, 5]);
+
+    // The same while the host passes no list and the document changes.
+    await editor.show({ comments: undefined });
+    await editor.show({ bytes: SECOND });
+    await editor.settle();
+    await editor.show({ comments: [] });
+    await editor.settle();
+    expect(editor.reports.at(-1)).toEqual([6]);
+    expect(await editor.saved()).toEqual([6]);
   } finally {
     await editor.unmount();
   }

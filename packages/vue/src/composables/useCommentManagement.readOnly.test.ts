@@ -203,6 +203,7 @@ test("a host that passes a callback hears of each change once", async () => {
   const editorRef = ref<DocxEditorRef | null>(null);
   const ready = Promise.withResolvers<void>();
   const comments: number[][] = [];
+  const firstOnly: number[][] = [];
   let documents = 0;
   const app = createApp({
     setup: () => () =>
@@ -218,6 +219,10 @@ test("a host that passes a callback hears of each change once", async () => {
         },
         onCommentsChange: (next: Comment[]) => {
           comments.push(next.map(({ id }) => id));
+        },
+        // What a template's `@comments-change.once` compiles to.
+        onCommentsChangeOnce: (next: Comment[]) => {
+          firstOnly.push(next.map(({ id }) => id));
         },
       }),
   });
@@ -239,6 +244,7 @@ test("a host that passes a callback hears of each change once", async () => {
     );
 
     expect(comments).toEqual([[]]);
+    expect(firstOnly).toEqual([[]]);
     expect(documents - loaded).toBe(1);
   } finally {
     app.unmount();

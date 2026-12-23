@@ -767,14 +767,13 @@ provideFolioUI(props.components);
 const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
-// Vue hands an `@change` listener to the declared `onChange` prop and to
-// `emit("change")` alike, so an event with such a prop goes out one way only.
-// `emit` still serves the listeners a prop cannot hold, such as `.once`.
+// `emit("change")` calls the listener a host gave as the declared `onChange`
+// prop too, beside the ones a prop cannot hold, such as `.once`. Calling the
+// prop as well would report each change twice.
 
 /** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
-  if (typeof props.onChange === "function") props.onChange(doc);
-  else emit("change", doc);
+  emit("change", doc);
   emit("update:document", doc);
 }
 
@@ -784,8 +783,7 @@ function reportEditorError(error: Error): void {
   // The user reads the catalog's message; the error goes to onError.
   if (CanonicalSessionRefusalError.is(error))
     showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
-  if (typeof props.onError === "function") props.onError(error);
-  else emit("error", error);
+  emit("error", error);
 }
 
 const editorMode = ref<EditorMode>(props.mode);
@@ -1400,11 +1398,7 @@ const commentManagement = useCommentManagement({
   commentsProp: () => props.comments,
   commentsFromRoom: () => props.collaboration !== undefined,
   canonicalTick: stateTick,
-  onCommentsChange: (next) => {
-    if (typeof props.onCommentsChange === "function")
-      props.onCommentsChange(next);
-    else emit("comments-change", next);
-  },
+  onCommentsChange: (next) => emit("comments-change", next),
   reLayout,
   readOnly: () => readOnly.value,
   onReadOnlyEditAttempt: reportReadonlyEditAttempt,
@@ -1810,8 +1804,7 @@ function setEditorMode(mode: EditorMode): void {
     return;
   }
   editorMode.value = mode;
-  if (typeof props.onModeChange === "function") props.onModeChange(mode);
-  else emit("mode-change", mode);
+  emit("mode-change", mode);
 }
 
 function handleMenuAction(action: string): void {

@@ -1925,13 +1925,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // In a canonical room the comments are the room's: the prop only
         // reports them, and is never read back into the session.
         if (
-          controlledComments === undefined ||
           currentCanonicalComments === null ||
           currentCanonicalSerialized === null ||
           committedVersion === null ||
           canonicalRoom !== undefined
         ) {
           controlledCommentsState.reset();
+          return;
+        }
+        if (controlledComments === undefined) {
+          controlledCommentsState.absent();
           return;
         }
         const requested = JSON.stringify(requestedComments);

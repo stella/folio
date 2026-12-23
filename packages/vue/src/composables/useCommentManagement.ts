@@ -237,10 +237,13 @@ export function useCommentManagement(
       if (
         committedVersion === null ||
         current === null ||
-        serialized === undefined ||
         options.commentsFromRoom?.() === true
       ) {
         controlled.reset();
+        return;
+      }
+      if (serialized === undefined) {
+        controlled.absent();
         return;
       }
       const document = JSON.stringify(current);
