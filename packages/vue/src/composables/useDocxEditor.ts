@@ -836,7 +836,12 @@ export function useDocxEditor(
       if (destroyed || toValue(pageRenderer) !== PAGE_RENDERER.displayList)
         return;
       const state = editorView.value?.state ?? manager.readCurrentState();
-      if (state) runLayoutPipeline(state, { reason: "layout-input" });
+      if (
+        state &&
+        runLayoutPipeline(state, { reason: "layout-input" }) === "painted"
+      ) {
+        manager.notifyFirstPaint("firstPaint");
+      }
     },
     onError: (error) => {
       if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList)
@@ -854,9 +859,9 @@ export function useDocxEditor(
     state: EditorState,
     runOptions: LayoutRunOptions = {},
     preview?: typeof runLayoutPipelineCompute,
-  ): void {
+  ): "painted" | "waiting" {
     if (initialFontWaitPending && !preview) {
-      return;
+      return "waiting";
     }
     const selectedRenderer = toValue(pageRenderer);
     const displayListPagePainter =
@@ -867,7 +872,7 @@ export function useDocxEditor(
       selectedRenderer === PAGE_RENDERER.displayList &&
       !displayListPagePainter
     )
-      return;
+      return "waiting";
     const container = pagesContainer.value;
     // The pipeline paints into an HTMLDivElement; narrow without a cast so a
     // non-div host (or a not-yet-mounted ref) simply computes without painting.
@@ -945,9 +950,11 @@ export function useDocxEditor(
         runOptions,
       );
       if (!preview) applyOutcome(outcome);
+      return "painted";
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       onError?.(error);
+      return "waiting";
     }
   }
 
@@ -1355,8 +1362,9 @@ export function useDocxEditor(
         ) {
           return;
         }
+        let paintResult: "painted" | "waiting" = "waiting";
         try {
-          runLayoutPipeline(initialState, { reason: "initial" });
+          paintResult = runLayoutPipeline(initialState, { reason: "initial" });
         } catch (error) {
           manager.notifyLayoutFailed();
           throw error;
@@ -1364,7 +1372,9 @@ export function useDocxEditor(
         if (preparedState !== null) {
           isReady.value = true;
         }
-        manager.notifyFirstPaint(stage);
+        if (paintResult === "painted") {
+          manager.notifyFirstPaint(stage);
+        }
       };
       const start = () => {
         if (

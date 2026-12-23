@@ -1,6 +1,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
+import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import type { Document } from "@stll/folio-core/types/document";
@@ -877,6 +878,71 @@ test("Vue: every watched layout input change in the pre-mount gap repaints pages
       off();
     }
   } finally {
+    holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});
+
+test("Vue: notifyFirstPaint waits while display-list painter is loading and fires once it paints", async () => {
+  const { useDocxEditor } = await import("../composables/useDocxEditor");
+  const { createDisplayListPagePainter } =
+    await import("@stll/folio-core/display-list/editor/displayListPagePainter");
+  let painterReady = false;
+  let triggerReady: (() => void) | undefined;
+  const loaderSpy = spyOn(
+    deferredDisplayListPainter,
+    "createDisplayListPainterLoader",
+  ).mockImplementation((opts) => {
+    triggerReady = opts.onReady;
+    return () => (painterReady ? createDisplayListPagePainter : undefined);
+  });
+  let afterPaintCalls = 0;
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => {
+    afterPaintCalls += 1;
+    return () => {};
+  });
+
+  const container = document.createElement("div");
+  const pagesEl = document.createElement("div");
+  const hiddenEl = document.createElement("div");
+  container.append(pagesEl, hiddenEl);
+  document.body.append(container);
+
+  let composable!: ReturnType<typeof useDocxEditor>;
+  const Host = defineComponent({
+    setup() {
+      composable = useDocxEditor({
+        hiddenContainer: shallowRef(hiddenEl),
+        pagesContainer: shallowRef(pagesEl),
+        interactionContainer: shallowRef(container),
+        deferView: true,
+        pageRenderer: "display-list",
+      });
+      return () => h("div");
+    },
+  });
+
+  const app = createApp(Host);
+  app.mount(container);
+
+  try {
+    composable.loadDocument((await createProofDocument()).document);
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // Initial layout returned "waiting" because displayListPagePainter was still loading.
+    expect(afterPaintCalls).toBe(0);
+
+    painterReady = true;
+    triggerReady?.();
+    await nextTick();
+    await waitFor(() => afterPaintCalls === 1, 1000);
+    expect(afterPaintCalls).toBe(1);
+  } finally {
+    loaderSpy.mockRestore();
     holdAfterPaint.mockRestore();
     app.unmount();
     container.remove();

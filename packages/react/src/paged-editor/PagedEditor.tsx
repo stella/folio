@@ -2307,8 +2307,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           const state =
             hiddenPMRef.current?.readCurrentState() ??
             readPrecomputedInitialStateRef.current();
-          if (state)
-            runLayoutPipelineRef.current(state, { reason: "layout-input" });
+          if (
+            state &&
+            runLayoutPipelineRef.current(state, { reason: "layout-input" }) ===
+              "painted"
+          ) {
+            hiddenPMRef.current?.notifyFirstPaint("firstPaint");
+          }
         },
         onError: (error) => {
           if (
@@ -2325,7 +2330,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         state: EditorState,
         options: LayoutRunOptions = {},
         preview?: typeof runLayoutPipelineCompute,
-      ) => {
+      ): "painted" | "waiting" => {
         const displayListPagePainter =
           pageRenderer === PAGE_RENDERER.displayList
             ? readDisplayListPainter()
@@ -2334,7 +2339,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           pageRenderer === PAGE_RENDERER.displayList &&
           !displayListPagePainter
         )
-          return;
+          return "waiting";
         const outcome = (preview ?? runLayoutPipelineCompute)(
           {
             contentWidth,
@@ -2419,6 +2424,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             onPagesLayoutRef.current?.(outcome.layout, documentIdentity);
           }
         }
+        return "painted";
       },
       [
         contentWidth,
@@ -6009,8 +6015,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         resetCanvasContext();
         clearAllCaches();
+        let paintResult: "painted" | "waiting" = "waiting";
         try {
-          runLayoutPipeline(initialState, { reason: "initial" });
+          paintResult = runLayoutPipeline(initialState, { reason: "initial" });
           if (!hiddenPMRef.current?.getState()) {
             updateSelectionOverlay(initialState);
           }
@@ -6019,7 +6026,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           hiddenPMRef.current?.notifyLayoutFailed();
           throw error;
         }
-        hiddenPMRef.current?.notifyFirstPaint(stage);
+        if (paintResult === "painted") {
+          hiddenPMRef.current?.notifyFirstPaint(stage);
+        }
       };
 
       let cancelPreview: (() => void) | undefined;
