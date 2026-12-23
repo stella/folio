@@ -132,7 +132,7 @@ const commentedDocument = () =>
   });
 
 for (const readOnly of [true, false]) {
-  test.each(["empty", "embedded", "controlled"] as const)(
+  test.each(["empty", "embedded", "controlled", "unread"] as const)(
     `opening %s comments with readOnly=${readOnly} creates no edit`,
     async (source) => {
       const bytes =
@@ -161,6 +161,8 @@ for (const readOnly of [true, false]) {
                   (await parseDocx(bytes)).package.document.comments ?? [],
               }
             : {}),
+          // The host's list from before it read the document.
+          ...(source === "unread" ? { comments: [] } : {}),
           onError: (error) => errors.push(error),
           onCanonicalHistory: (effect) => edits.push(effect),
           onCommentsChange: (comments) =>
@@ -178,6 +180,9 @@ for (const readOnly of [true, false]) {
           (again.package.document.comments ?? []).map(({ id }) => id),
         ).toEqual(expected);
         if (source === "controlled") expect(changes).toEqual([]);
+        // The component calls the callback and emits the event: both reach it.
+        if (source === "unread")
+          expect(changes).toEqual([[THREAD.id], [THREAD.id]]);
         expect(errors).toEqual([]);
         expect(edits).toEqual([]);
       } finally {

@@ -1,0 +1,61 @@
+/**
+ * What an adapter does with the comments its host controls.
+ *
+ * The document owns its comments. The list a host holds when a document loads
+ * says nothing about that document: the host cannot have read it yet. So that
+ * list is never written; the document's own is reported instead. A list the
+ * host sets afterwards is a request to change the comments.
+ */
+export type ControlledCommentsStep =
+  /** Nothing to do. */
+  | { type: "none" }
+  /** Tell the host which comments the loaded document has. */
+  | { type: "report" }
+  /** Make the document's comments match the host's list. */
+  | { type: "write" };
+
+export type ControlledCommentsInput = {
+  /** The session's committed version, `epoch:version`; its epoch names the load. */
+  committedVersion: string;
+  /** The document's comments, serialized. */
+  current: string;
+  /** The host's list, serialized. */
+  requested: string;
+};
+
+export type ControlledComments = {
+  next: (input: ControlledCommentsInput) => ControlledCommentsStep;
+  /** The host's list was written: the same value is not a request again. */
+  written: (requested: string) => void;
+  /** The host's list no longer counts: it is absent, or a room owns the comments. */
+  reset: () => void;
+};
+
+const loadOf = (committedVersion: string): string =>
+  committedVersion.slice(0, committedVersion.indexOf(":"));
+
+export const createControlledComments = (): ControlledComments => {
+  let seen: { load: string; requested: string } | null = null;
+  return {
+    next: ({ committedVersion, current, requested }) => {
+      const load = loadOf(committedVersion);
+      if (seen === null || seen.load !== load) {
+        seen = { load, requested };
+        return { type: current === requested ? "none" : "report" };
+      }
+      // Journal changes and same-value host renders cannot replay a stale list.
+      if (seen.requested === requested) return { type: "none" };
+      if (current === requested) {
+        seen = { load, requested };
+        return { type: "none" };
+      }
+      return { type: "write" };
+    },
+    written: (requested) => {
+      if (seen !== null) seen = { load: seen.load, requested };
+    },
+    reset: () => {
+      seen = null;
+    },
+  };
+};
