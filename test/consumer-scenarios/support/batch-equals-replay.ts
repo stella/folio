@@ -1124,14 +1124,12 @@ const restateForSingleCall = (
           bound.boundRange.end,
         );
         if (moved.status !== "ok") {
-          if (mode !== "direct" && moved.reason === "removedContent") {
-            const liveId = model.liveIdOf(snapshotBlockId);
-            if (liveId !== undefined) {
-              return {
-                status: "ok",
-                operation: { ...operation, blockId: liveId },
-              };
-            }
+          if (
+            mode !== "direct" &&
+            moved.reason === "removedContent" &&
+            model.liveIdOf(snapshotBlockId) !== undefined
+          ) {
+            return { status: "skipped", reason: "staleRange" };
           }
           return moved;
         }
@@ -1149,14 +1147,12 @@ const restateForSingleCall = (
         bound.boundPoint ?? operation.offset,
       );
       if (moved.status !== "ok") {
-        if (mode !== "direct" && moved.reason === "removedContent") {
-          const liveId = model.liveIdOf(snapshotBlockId);
-          if (liveId !== undefined) {
-            return {
-              status: "ok",
-              operation: { ...operation, blockId: liveId },
-            };
-          }
+        if (
+          mode !== "direct" &&
+          moved.reason === "removedContent" &&
+          model.liveIdOf(snapshotBlockId) !== undefined
+        ) {
+          return { status: "skipped", reason: "staleRange" };
         }
         return moved;
       }
