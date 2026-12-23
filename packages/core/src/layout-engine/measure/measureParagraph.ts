@@ -899,12 +899,7 @@ function measureParagraphLines(
     // Estimate the new line's height for overlap calculation
     const estimatedLineHeight =
       ptToPx(DEFAULT_FONT_SIZE) * DEFAULT_LINE_HEIGHT_MULTIPLIER;
-    if (
-      clear &&
-      clear !== "none" &&
-      floatingZones &&
-      floatingZones.length > 0
-    ) {
+    if (clear && floatingZones && floatingZones.length > 0) {
       const absoluteY = paragraphYOffset + cumulativeHeight;
       const clearedY = findClearBreakY(
         absoluteY,

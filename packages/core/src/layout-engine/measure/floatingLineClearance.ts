@@ -77,9 +77,11 @@ export type LineBreakClear = "none" | "left" | "right" | "all";
 
 function zoneMatchesClearSide(
   zone: FloatingImageZone,
-  clear: Exclude<LineBreakClear, "none">,
+  clear: LineBreakClear,
 ): boolean {
   switch (clear) {
+    case "none":
+      return false;
     case "all":
       return (
         zone.leftMargin > 0 ||
@@ -109,7 +111,7 @@ export function findClearBreakY(
   zones: FloatingImageZone[] | undefined,
   clear: LineBreakClear | undefined,
 ): number {
-  if (!zones || zones.length === 0 || !clear || clear === "none") {
+  if (!zones || zones.length === 0 || !clear) {
     return startY;
   }
 
