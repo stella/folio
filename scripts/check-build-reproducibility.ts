@@ -35,7 +35,7 @@ import {
 const MAX_DIFF_LINES = 200;
 
 // Declarations and JavaScript across every module-specific extension the six
-// build tools emit: nuxt-module-build writes `.mjs`/`.d.mts`, Vite adds `.cjs`.
+// build tools emit: the Nuxt module build writes `.mjs`/`.d.mts`, Vite adds `.cjs`.
 // Matching only `.js`/`.d.ts` would make the nuxt run vacuous.
 const COMPARED_EXTENSIONS = [
   ".d.ts",

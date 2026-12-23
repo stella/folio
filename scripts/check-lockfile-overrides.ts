@@ -31,30 +31,6 @@ type IntentionalBreak = { dependent: string; range: string; reason: string };
 type IntentionalBreaks = Readonly<Record<string, readonly IntentionalBreak[]>>;
 
 const INTENTIONAL_BREAKS: IntentionalBreaks = {
-  "css-select": [
-    {
-      dependent: "svgo",
-      range: "^6.0.0",
-      reason:
-        "css-select 7.0.0 is the first release that takes domutils 4. domutils 4.1.0 and later fix GHSA-42h4-gpjh-8xhf. The postcss-svgo plugin output is unchanged.",
-    },
-  ],
-  "css-what": [
-    {
-      dependent: "svgo",
-      range: "^7.0.0",
-      reason:
-        "css-what 8.1.0 is the first release that fixes GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff; 8.0.0 only made it ESM-only",
-    },
-  ],
-  minimatch: [
-    {
-      dependent: "readdir-glob",
-      range: "^10.2.2",
-      reason:
-        "minimatch 11.0.1 is the first release that fixes GHSA-g3hv-75wg-m249",
-    },
-  ],
   semver: [
     {
       dependent: "@microsoft/api-extractor",
@@ -67,32 +43,6 @@ const INTENTIONAL_BREAKS: IntentionalBreaks = {
       range: "~7.7.4",
       reason:
         "semver 7.8.6 is the first 7.x release that fixes GHSA-rfgr-cjwv-66j6",
-    },
-    {
-      dependent: "@babel/core",
-      range: "^6.3.1",
-      reason:
-        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
-    },
-    {
-      dependent: "@babel/helper-compilation-targets",
-      range: "^6.3.1",
-      reason:
-        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
-    },
-    {
-      dependent: "@babel/helper-create-class-features-plugin",
-      range: "^6.3.1",
-      reason:
-        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
-    },
-  ],
-  tar: [
-    {
-      dependent: "@mapbox/node-pre-gyp",
-      range: "^7.4.0",
-      reason:
-        "The Bun patch ports node-pre-gyp 2.0.3 to tar 8. Remove both when node-pre-gyp ships tar 8 support.",
     },
   ],
   valibot: [

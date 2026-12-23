@@ -1346,27 +1346,33 @@ if (target === "react") {
   }
 }
 
-// Nuxt module-builder emits a metadata file consumed by Nuxt tooling plus a
-// separate public declaration entry. These files are not reached by importing
-// the runtime entry, so guard their packed presence and essential identity.
+// The Nuxt module ships a metadata file that Nuxt reads before the module runs.
+// Importing the runtime entry does not reach it, so guard its packed presence
+// and essential identity. The list is exact: any other file means the build
+// pulled another package's sources in.
 if (target === "nuxt") {
-  const requiredFiles = [
-    "module.mjs",
+  const expectedFiles = [
     "module.d.mts",
     "module.json",
-    "types.d.mts",
-    "runtime/components/DocxEditor.js",
+    "module.mjs",
     "runtime/components/DocxEditor.d.ts",
+    "runtime/components/DocxEditor.js",
   ];
-  const missingFiles = requiredFiles.filter(
-    (file) => !existsSync(path.join(installedDist, file)),
+  const shippedFiles = [
+    ...new Bun.Glob("**/*").scanSync({ cwd: installedDist, dot: true }),
+  ];
+  const missingFiles = expectedFiles.filter(
+    (file) => !shippedFiles.includes(file),
+  );
+  const extraFiles = shippedFiles.filter(
+    (file) => !expectedFiles.includes(file),
   );
   record(
-    "nuxt: module metadata, runtime, and declarations ship",
-    missingFiles.length === 0,
-    missingFiles.length === 0
-      ? `${requiredFiles.length} required files present`
-      : `missing: ${missingFiles.join(", ")}`,
+    "nuxt: exactly the module, runtime, metadata, and declarations ship",
+    missingFiles.length === 0 && extraFiles.length === 0,
+    missingFiles.length === 0 && extraFiles.length === 0
+      ? `${expectedFiles.length} files present`
+      : `missing: ${missingFiles.join(", ") || "none"}; unexpected: ${extraFiles.join(", ") || "none"}`,
   );
 
   const metadataPath = path.join(installedDist, "module.json");

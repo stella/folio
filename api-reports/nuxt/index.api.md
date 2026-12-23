@@ -4,11 +4,11 @@
 
 ```ts
 
-import { NuxtModule } from '@nuxt/schema';
+import type { NuxtModule } from '@nuxt/schema';
 
 // @public (undocumented)
-const module$1: NuxtModule<ModuleOptions>;
-export default module$1;
+const module_2: NuxtModule<ModuleOptions>;
+export default module_2;
 
 // @public
 export type ModuleOptions = {
