@@ -24,7 +24,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
-import { commentAnchorSelector } from "@stll/folio-core/render-dom/commentAnchorAttributes";
+import { indexCommentAnchors } from "@stll/folio-core/render-dom/commentAnchorAttributes";
 import type { Comment } from "@stll/folio-core/types/content";
 import { closestHtmlElement } from "@stll/folio-core/utils/domGuards";
 import { getFindParagraphText } from "@stll/folio-core/utils/findReplace";
@@ -468,11 +468,14 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     // Find comment positions. Prefer the rendered highlight span when present,
     // because it is the same element the user sees in the document. The
     // layout-computed map is the fallback for virtualized/non-rendered pages.
+    // Index all painted anchors in one pass (matching the Vue sidebar) rather
+    // than running one querySelector per visible comment on every scroll frame.
+    const commentAnchors = indexCommentAnchors(pagesEl);
     for (const comment of visibleComments) {
       const cardId = `comment-${comment.id}`;
       // Matches a run whose range overlaps another's too, so a comment nested
       // inside a wider one still anchors to where its own range starts.
-      const el = pagesEl.querySelector(commentAnchorSelector(comment.id));
+      const el = commentAnchors.get(String(comment.id));
       if (el) {
         const rect = el.getBoundingClientRect();
         pushPosition(
