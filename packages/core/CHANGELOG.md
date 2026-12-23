@@ -1,5 +1,118 @@
 # @stll/folio-core
 
+## 0.105.0
+
+### Minor Changes
+
+- [#4953](https://github.com/stella/folio/pull/4953) [`5508195`](https://github.com/stella/folio/commit/5508195b69bd3871698de14ba328be4aa6b34ef8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `clearTableCellBordersAndFills()` to restore inherited cell borders and fills across a table while keeping direct table borders and nested tables intact.
+
+- [#4907](https://github.com/stella/folio/pull/4907) [`167860f`](https://github.com/stella/folio/commit/167860f949018b42e5330bb455fcff09e336c8a4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Each applied operation's receipt names the paragraphs it put in, in document order, as `blockIds`: an inserted block's paragraphs, a new table's, row's or column's cell paragraphs, a split's second half. A preview names the ones the batch would put in. `@stll/docx-core/ops` exports `storyBodyParagraphIds`, a story's paragraph ids read through the package id cache.
+
+- [#4954](https://github.com/stella/folio/pull/4954) [`f70e2ec`](https://github.com/stella/folio/commit/f70e2ecc36b7d5dd863945551e9a825f689c95f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The skip reason for an operation whose content an earlier operation of the same batch took away is now `removedContent`, with `message` naming that operation.
+
+  Breaking: `FolioAIEditSkipReason` no longer has `overlappingOperation`; code that matches it matches `removedContent`.
+
+- [#4906](https://github.com/stella/folio/pull/4906) [`ee09ec2`](https://github.com/stella/folio/commit/ee09ec2e78e05b737887954291a6a3753cb63f14) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve table spans up to 4,096 columns through edits and saves. A table wider than 63 columns can hold up to 4,000,000 grid slots, counted as rows times the widest row, including tracked alternatives. Column insertion and cell splitting keep the 63-column authoring limit.
+
+### Patch Changes
+
+- [#4917](https://github.com/stella/folio/pull/4917) [`284d7e8`](https://github.com/stella/folio/commit/284d7e8e9f4debf2df209c2930fbd410913a2fd7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep inherited formatting linked to the parent when adding styles to an existing DOCX.
+
+- [#4928](https://github.com/stella/folio/pull/4928) [`ba3a05d`](https://github.com/stella/folio/commit/ba3a05d9dd382925a8236ee46f71cd918dc006f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rows inserted above or below an automatically sized row now size themselves to their content.
+
+- [#4919](https://github.com/stella/folio/pull/4919) [`c3833a9`](https://github.com/stella/folio/commit/c3833a90de36cbe8a257df5af42194a8ac263976) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce memory use in large edit and review batches by keeping only the final document and the effects of each step.
+
+- [#4951](https://github.com/stella/folio/pull/4951) [`49d0034`](https://github.com/stella/folio/commit/49d0034324bbe5c8ac79610123ae9d63397d72cb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Format selected cells in one table edit with a separate tracked change for each cell.
+
+  Breaking: In document operation schema 21, SET_CELL_PROPS takes a nonempty cells array of { blockId, patch } entries in place of the top-level blockId and patch.
+
+- [#4921](https://github.com/stella/folio/pull/4921) [`93ea9d7`](https://github.com/stella/folio/commit/93ea9d79dfd7b09d9cb042473a60aaf7c7fd9bdf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Canonical DOCX opens return parser failures through the declared error result and retain the original cause.
+
+- [#4927](https://github.com/stella/folio/pull/4927) [`2b1fdfe`](https://github.com/stella/folio/commit/2b1fdfe0355a0122e0fe7d514f975663af65d027) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save large DOCX files faster by avoiding a second pass that generates the entire document story when sections are intact.
+
+- [#4938](https://github.com/stella/folio/pull/4938) [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save DOCX files faster by checking sections, namespaces and numeric IDs together in the written document.
+
+- [#4926](https://github.com/stella/folio/pull/4926) [`b373767`](https://github.com/stella/folio/commit/b373767b818c28de230af80ca1d0d5dd1ca4c502) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep comment paragraph IDs current when adding replies and preserve the original paragraphs when preparing a save.
+
+- [#4933](https://github.com/stella/folio/pull/4933) [`000186a`](https://github.com/stella/folio/commit/000186a5ed068d6dd50920bba865226d1883c29f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Applying a document table style keeps custom cell fills and borders and leaves style formatting inherited.
+
+- [#4955](https://github.com/stella/folio/pull/4955) [`8765043`](https://github.com/stella/folio/commit/876504389d05168ee30e75d8cebd0021f6dcb2c3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraphs whose effective numbering reference defines no marker from falling back to a previous revision's list marker.
+
+- [#4967](https://github.com/stella/folio/pull/4967) [`42122b5`](https://github.com/stella/folio/commit/42122b53d51f8fa5b5708d45e334ece8b71fb320) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse measured footnote content across body edits when the footnotes and layout inputs did not change.
+
+- [#4908](https://github.com/stella/folio/pull/4908) [`9bc196e`](https://github.com/stella/folio/commit/9bc196ed0ae0914fe495c70cbbc46f9daa441fc6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Strict OOXML attributes retain their canonical namespace when an edit or repack rewrites their element. Attributes in a namespace the canonical table cannot spell are kept with their namespace. A document gives each such namespace one prefix across its parts, in `DocxPackage.foreignNamespaces`. A read and a new document claim it with `claimForeignNamespaces`, and every op admits the namespaces its payload brings before it applies. A save declares each namespace once per part, on the part's root.
+
+  One rule says which attribute records a save can write, `isWritablePreservedAttribute` in `@stll/docx-core/model`: an XML local name (the `NCName` rule, and no name the reader refuses when unprefixed, such as `constructor`), and no namespace, a canonical one, or another a prefix can bind, with a `foreignNamespace` record exactly when it is not canonical. Apply refuses an op carrying any other record (`invalidOperation`), so a save never refuses what an op brought in. The extension namespace URIs a rebuilt part binds now live in `EXTENSION_NS` (`@stll/docx-core/xml/namespaces`), with `CANONICAL_NAMESPACE_PREFIX` derived from both tables.
+
+  A style, numbering definition or numbering root attribute spliced into a kept part binds its prefixes on that part's root, under a fresh prefix where the root binds the record's own to another namespace; a new numbering root attribute takes the prefix the kept root gives its namespace. A save refuses to write an XML part that is not well-formed or uses a prefix nothing binds, including one an `mc:Ignorable` or `mc:MustUnderstand` lists, unless the part already had that same issue when read. `ZipEntry.origin` (`ZIP_ENTRY_ORIGINS` in `@stll/docx-core/zip`) tells an entry still holding the bytes it was read with from one written since. `wellFormedXmlIssue` with `require-bound-prefixes` now checks the prefixes markup-compatibility lists name, reading the list as XML decodes it, and `wellFormedXmlIssues` lists every issue rather than the first. Updating the modified date changes its value only, keeping the element's attributes as written.
+
+- [#4936](https://github.com/stella/folio/pull/4936) [`64ebc12`](https://github.com/stella/folio/commit/64ebc12f767903de847e8782ec6850942d79ea29) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Cache outline headings per top-level block node so heading collection reuses unchanged blocks across edits.
+
+- [#4935](https://github.com/stella/folio/pull/4935) [`241f0fb`](https://github.com/stella/folio/commit/241f0fbeaa829bd0a007e42fd44c37534f2bfeba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up typing in long documents and expose the full editor text to assistive technology while keeping natural layout around the caret.
+
+- [#4968](https://github.com/stella/folio/pull/4968) [`355d72b`](https://github.com/stella/folio/commit/355d72be9e0b041749da80087b743dcd1666e096) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse search matches for unchanged paragraphs, tables, notes, and comments when typing while Find is open.
+
+- [#4949](https://github.com/stella/folio/pull/4949) [`016f15e`](https://github.com/stella/folio/commit/016f15e985fd84735e4774ea03a423bc25b249e3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse unchanged page placement while typing around content controls, fields and continued footnotes.
+
+- [#4943](https://github.com/stella/folio/pull/4943) [`b57fd99`](https://github.com/stella/folio/commit/b57fd993f1b611a26f5a84c6f6fe87179f100e25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure just the edited paragraph when distant tables, fields, notes or floating objects leave its text flow independent.
+
+- [#4937](https://github.com/stella/folio/pull/4937) [`32ddb20`](https://github.com/stella/folio/commit/32ddb20ef51b88f26fae3433b5d5ee562c82ac32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse page placement after text edits with unchanged line geometry when fields, notes and floating objects are on other pages.
+
+- [#4943](https://github.com/stella/folio/pull/4943) [`b57fd99`](https://github.com/stella/folio/commit/b57fd993f1b611a26f5a84c6f6fe87179f100e25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh paragraph measurements when line breaking rules or the final section’s line grid change.
+
+- [#4931](https://github.com/stella/folio/pull/4931) [`5353a40`](https://github.com/stella/folio/commit/5353a4039dabdeeb64db4c44afe32557ebd556f2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve foreign paraId and textId attributes across paragraph edits without using them as paragraph identifiers.
+
+- [#4956](https://github.com/stella/folio/pull/4956) [`4d2b080`](https://github.com/stella/folio/commit/4d2b08001022d65f2798615289009106de0c713e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Defer mounting the hidden ProseMirror EditorView until after the first painted page while reusing the prepared canonical session state, and route imperative editor ref methods through a single view-creation policy.
+
+- [#4945](https://github.com/stella/folio/pull/4945) [`ce2f533`](https://github.com/stella/folio/commit/ce2f53314d404d84484f819281242e4c85cbd1a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce document opening overhead by avoiding unfocused selection reads on mount and scanning note references and ops contract checks without intermediate allocations.
+
+- [#4963](https://github.com/stella/folio/pull/4963) [`204737b`](https://github.com/stella/folio/commit/204737bd28ffb2db2c59e0f40f9396d93a7a1732) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Page references and tables of contents number a page in its section's format, such as "iii".
+
+- [#4940](https://github.com/stella/folio/pull/4940) [`f0e102f`](https://github.com/stella/folio/commit/f0e102f2feffcdc3845e311fa63bee4c236dd4b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure panel width immediately on mount and combine later resize notifications into one update per frame.
+
+- [#4922](https://github.com/stella/folio/pull/4922) [`6bcb32d`](https://github.com/stella/folio/commit/6bcb32d8eea96731c3abd1bd2d444a7bd791dd5a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept either case for hexadecimal paragraph IDs and use uppercase IDs in the document model and decoded operations.
+  Pending suggestions saved against lowercase paragraph IDs now report `documentChanged` without modifying the document.
+
+- [#4929](https://github.com/stella/folio/pull/4929) [`5bc25f4`](https://github.com/stella/folio/commit/5bc25f401b5ce9ddd777ccb2af29b54a53ecdf99) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save edited DOCX files faster by copying unchanged blocks from the original document before generating replacement XML.
+
+- [#4932](https://github.com/stella/folio/pull/4932) [`18a3ba7`](https://github.com/stella/folio/commit/18a3ba75fd889d51b5fa4ebc8c7d08dc3a7d9416) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recompute neighbouring lines when an edit removes a floating image or another layout dependency.
+
+- [#4944](https://github.com/stella/folio/pull/4944) [`e9d93b8`](https://github.com/stella/folio/commit/e9d93b8849da20b9901674a0d50afc5fb589d42b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up DOCX saves by matching unchanged document blocks without serializing their contents for comparison.
+
+- [#4938](https://github.com/stella/folio/pull/4938) [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up DOCX saves by skipping unnecessary part comparisons, paragraph ID rewrites and ZIP entry copies.
+
+- [#4948](https://github.com/stella/folio/pull/4948) [`7f11b27`](https://github.com/stella/folio/commit/7f11b27078641183fd98f9dacd74c110131dd701) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the original XML of untouched document blocks when editing a neighbouring paragraph.
+
+- [#4920](https://github.com/stella/folio/pull/4920) [`c9e1465`](https://github.com/stella/folio/commit/c9e14650bd276a9340f9f4238ba27e6c71d2d768) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve attributes on table row and cell properties across formatting edits and validate them in shared table records and revision snapshots.
+
+- [#4915](https://github.com/stella/folio/pull/4915) [`6423e61`](https://github.com/stella/folio/commit/6423e618aaa94e9621805da98bf4e48ceacdf22a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Every DOCX writer now saves changes to existing style definitions while preserving unedited definitions.
+
+- [#4961](https://github.com/stella/folio/pull/4961) [`c75c094`](https://github.com/stella/folio/commit/c75c0948ce908d20adec3b037ee09d3d808bf438) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a section's page setup when a tracked deletion of the paragraph that ends it follows a pending deletion of the paragraph before it.
+
+- [#4930](https://github.com/stella/folio/pull/4930) [`98dcc61`](https://github.com/stella/folio/commit/98dcc61aec0ab863707f110a197371f0cfec25a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Saving a table style preserves explicit cell spans of zero and one, including in conditional formatting.
+
+- [#4909](https://github.com/stella/folio/pull/4909) [`f4b49f3`](https://github.com/stella/folio/commit/f4b49f3d606f978a9e5529e77c8146f8ec46539a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A saved cell writes each `w:tcPr` child once. A single-cell row whose cell states a `w:gridSpan` of 0 or 1 no longer gains a second, inferred one, and an edit to a cell property the reader kept in its source form replaces that form instead of writing beside it. A foreign element that shares a cell property's local name is kept. Tracked changes retain previous table, row and cell properties when the file binds a different prefix to the main namespace. Column actions insert beside the entire selected cell and keep widths aligned. Merging cells and splitting vertical merges preserve their content.
+
+- [#4925](https://github.com/stella/folio/pull/4925) [`26dbb7a`](https://github.com/stella/folio/commit/26dbb7a567c8436cc853867aa040aa97713ac764) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check the 63-column limit after each requested table insertion, including within a batch. Wider imported tables remain editable.
+
+- [#4941](https://github.com/stella/folio/pull/4941) [`2b64279`](https://github.com/stella/folio/commit/2b642793df1ef437b7889088838479d1b8b096c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Applying a gallery style stores it in the document, and new tables inherit their borders from Table Grid. A matching document table style takes precedence over formatting supplied with the preset.
+
+- [#4946](https://github.com/stella/folio/pull/4946) [`f91a827`](https://github.com/stella/folio/commit/f91a8275eb85b61f28167ff668a2cfacbf9d25b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Table paragraphs inherit alignment, indentation, borders and other paragraph formatting from table styles, respecting the document’s compatibility setting for alignment.
+
+- [#4965](https://github.com/stella/folio/pull/4965) [`258bfdf`](https://github.com/stella/folio/commit/258bfdfbdba0b1555f13d832bbd7ccfe7da46df5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table row that runs over many pages is laid out faster.
+
+- [#4918](https://github.com/stella/folio/pull/4918) [`aa4d505`](https://github.com/stella/folio/commit/aa4d505030b6595162032ddc4b72bce2a521844d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Table rows inherit height and sizing rules from their style unless the row specifies its own height. Edited style heights survive saving and reopening.
+
+- [#4969](https://github.com/stella/folio/pull/4969) [`37d456d`](https://github.com/stella/folio/commit/37d456d0c45ba5f97293d56bcaca4acddddbef1a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Pressing Enter and joining paragraphs no longer slow down with the amount of text and tables after the edit.
+
+- [#4942](https://github.com/stella/folio/pull/4942) [`d4a15c3`](https://github.com/stella/folio/commit/d4a15c320beef85bb8fc6d66ea674da412e3f710) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip a redundant XML parse when table cells end with self-closing paragraphs.
+
+- [#4952](https://github.com/stella/folio/pull/4952) [`c046eb6`](https://github.com/stella/folio/commit/c046eb66e8bf106c2eeea0f09c05614e57136273) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse paragraph attribute positions from the XML validation scan when saving an unchanged main part.
+
+- [#4909](https://github.com/stella/folio/pull/4909) [`f4b49f3`](https://github.com/stella/folio/commit/f4b49f3d606f978a9e5529e77c8146f8ec46539a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/docx-core/model` exports `gridSpanInColumns`, the number of grid columns a cell's span covers. A span of 0 covers one column, and the editor conversion, serializer, markdown rendering, field updates and table utilities now read it so rather than as no columns.
+- Updated dependencies [[`c3833a9`](https://github.com/stella/folio/commit/c3833a90de36cbe8a257df5af42194a8ac263976), [`49d0034`](https://github.com/stella/folio/commit/49d0034324bbe5c8ac79610123ae9d63397d72cb), [`5508195`](https://github.com/stella/folio/commit/5508195b69bd3871698de14ba328be4aa6b34ef8), [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04), [`6bb772d`](https://github.com/stella/folio/commit/6bb772d71e2b29639b788f3057071bc7be4faa86), [`8765043`](https://github.com/stella/folio/commit/876504389d05168ee30e75d8cebd0021f6dcb2c3), [`9bc196e`](https://github.com/stella/folio/commit/9bc196ed0ae0914fe495c70cbbc46f9daa441fc6), [`167860f`](https://github.com/stella/folio/commit/167860f949018b42e5330bb455fcff09e336c8a4), [`ce2f533`](https://github.com/stella/folio/commit/ce2f53314d404d84484f819281242e4c85cbd1a5), [`6bcb32d`](https://github.com/stella/folio/commit/6bcb32d8eea96731c3abd1bd2d444a7bd791dd5a), [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04), [`f7a7711`](https://github.com/stella/folio/commit/f7a771198066b29e28310d6898d4091bbff27f8e), [`b4f9315`](https://github.com/stella/folio/commit/b4f931544c3dbf0f893458b30074e358bd32c615), [`b65e037`](https://github.com/stella/folio/commit/b65e037d4a5cd528ce3d4cb1add20cec537cf24e), [`c9e1465`](https://github.com/stella/folio/commit/c9e14650bd276a9340f9f4238ba27e6c71d2d768), [`7f11b27`](https://github.com/stella/folio/commit/7f11b27078641183fd98f9dacd74c110131dd701), [`26dbb7a`](https://github.com/stella/folio/commit/26dbb7a567c8436cc853867aa040aa97713ac764), [`2b64279`](https://github.com/stella/folio/commit/2b642793df1ef437b7889088838479d1b8b096c2), [`f91a827`](https://github.com/stella/folio/commit/f91a8275eb85b61f28167ff668a2cfacbf9d25b5), [`ee09ec2`](https://github.com/stella/folio/commit/ee09ec2e78e05b737887954291a6a3753cb63f14), [`37d456d`](https://github.com/stella/folio/commit/37d456d0c45ba5f97293d56bcaca4acddddbef1a), [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1), [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1), [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1), [`2366a16`](https://github.com/stella/folio/commit/2366a16e847bee3f7f7b8a373e9737a33bde4305), [`c046eb6`](https://github.com/stella/folio/commit/c046eb66e8bf106c2eeea0f09c05614e57136273), [`f4b49f3`](https://github.com/stella/folio/commit/f4b49f3d606f978a9e5529e77c8146f8ec46539a)]:
+  - @stll/docx-core@0.62.0
+
 ## 0.104.0
 
 ### Minor Changes
