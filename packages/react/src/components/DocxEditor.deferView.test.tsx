@@ -941,7 +941,7 @@ test("React: embedded and host fonts arriving in the pre-mount gap re-layout bef
         <DocxEditor
           ref={editorRef}
           accessibleName="Document editor"
-          buffer={buffer}
+          documentBuffer={buffer}
           fonts={TEST_HOST_FONTS}
           showToolbar={false}
         />
