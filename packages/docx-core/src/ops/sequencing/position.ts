@@ -12,7 +12,7 @@ import {
   positionPastCommentAnchor,
 } from "./commentTransform";
 import type { SequencedBatch, SequencedOpEffect } from "./envelope";
-import { isInlineInsertion, mapPoint, sameParagraph } from "./points";
+import { isInlineInsertion, mapPoint } from "./points";
 import { operationStory, operationTargets } from "./rebase";
 
 /**
@@ -73,11 +73,15 @@ export const mapPositionOverOp = (
   if (story !== undefined && !sameStory(story, point.story)) return point;
   if (isAnchoredComment(op))
     return positionPastCommentAnchor(point, op, affinity);
-  // A control's properties and a drawing's image name the paragraphs they
-  // touched, and leave every offset in them where it was.
+  // A control's properties, a drawing's image, and table/row/cell properties
+  // name the paragraphs they touched, and leave every offset in them where it
+  // was.
   if (
     op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
-    op.type === DOCUMENT_OP_TYPES.SET_DRAWING
+    op.type === DOCUMENT_OP_TYPES.SET_DRAWING ||
+    op.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS ||
+    op.type === DOCUMENT_OP_TYPES.SET_ROW_PROPS ||
+    op.type === DOCUMENT_OP_TYPES.SET_TABLE_PROPS
   )
     return point;
   if (effect?.type === "touchedBlocks")
@@ -111,9 +115,11 @@ export const mapPositionOverOp = (
         ? mapped
         : { ...mapped, zeroWidthBefore: apart.zeroWidthBefore };
     }
+    case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
+      return op.revision !== undefined ? point : undefined;
     // Formatting, inline record splits and joins, paragraph insertion
-    // beside the position and package metadata leave every offset where
-    // it was.
+    // beside the position, table/row/cell properties and package metadata
+    // leave every offset where it was.
     case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
     case DOCUMENT_OP_TYPES.SPLIT_INLINE:
     case DOCUMENT_OP_TYPES.JOIN_INLINE:
@@ -127,13 +133,15 @@ export const mapPositionOverOp = (
     case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
     case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
     case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
+    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+    case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
+    case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
       return point;
     // A header or footer part changes no body offset.
     case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:
     case DOCUMENT_OP_TYPES.REMOVE_HEADER_FOOTER:
     case DOCUMENT_OP_TYPES.RESTORE_STORY_PARTS:
       return point.story === OP_STORIES.MAIN ? point : undefined;
-    case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
     case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
     case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
@@ -150,9 +158,6 @@ export const mapPositionOverOp = (
     case DOCUMENT_OP_TYPES.MERGE_CELLS:
     case DOCUMENT_OP_TYPES.SPLIT_CELL:
     case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
-    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
-    case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
-    case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
     case DOCUMENT_OP_TYPES.SET_TABLE:
     case DOCUMENT_OP_TYPES.ADD_NOTE:
     case DOCUMENT_OP_TYPES.REMOVE_NOTE:
@@ -170,258 +175,46 @@ export const mapPositionOverOp = (
 };
 
 /**
- * Move a non-empty bound range `[from, to)` across one applied operation.
- * The range survives iff every one of its characters still stands, in one
- * paragraph, contiguous, with nothing inserted strictly inside it; otherwise
- * it returns `{ status: "removedContent" }` and never narrows.
+ * Move a non-empty bound range `[from, to)` across one applied operation using
+ * `mapPositionOverOp` on its two edges: `from` with `"after"` and `to` with
+ * `"before"`. One operation cannot both insert and delete inside `[from, to)`,
+ * so the range survives iff both edges map into the same paragraph and the
+ * length is unchanged; otherwise it returns `{ status: "removedContent" }` and
+ * never narrows.
  */
 export const mapRangeOverOp = (
   range: TextRange,
   op: DocumentOp,
   effect: SequencedOpEffect | undefined,
 ): RangeMapResult => {
-  const story = operationStory(op);
-  if (story !== undefined && !sameStory(story, range.story))
-    return { status: "ok", range };
-  const fromPos: TextPosition = {
-    story: range.story,
-    blockId: range.blockId,
-    offset: range.from,
-  };
-  const toPos: TextPosition = {
-    story: range.story,
-    blockId: range.blockId,
-    offset: range.to,
-  };
-  if (isAnchoredComment(op)) {
-    const nextFrom = positionPastCommentAnchor(fromPos, op, "after");
-    const nextTo = positionPastCommentAnchor(toPos, op, "before");
-    return {
-      status: "ok",
-      range: {
-        story: nextFrom.story,
-        blockId: nextFrom.blockId,
-        from: nextFrom.offset,
-        to: nextTo.offset,
-      },
-    };
-  }
+  const from = mapPositionOverOp(
+    { story: range.story, blockId: range.blockId, offset: range.from },
+    op,
+    effect,
+    "after",
+  );
+  const to = mapPositionOverOp(
+    { story: range.story, blockId: range.blockId, offset: range.to },
+    op,
+    effect,
+    "before",
+  );
   if (
-    op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
-    op.type === DOCUMENT_OP_TYPES.SET_DRAWING
+    from === undefined ||
+    to === undefined ||
+    from.blockId !== to.blockId ||
+    to.offset - from.offset !== range.to - range.from
   )
-    return { status: "ok", range };
-  if (effect?.type === "touchedBlocks")
-    return effect.blockIds.includes(range.blockId)
-      ? { status: "removedContent" }
-      : { status: "ok", range };
-  const addressed = operationTargets(op);
-  if (addressed !== undefined && !addressed.includes(range.blockId))
-    return { status: "ok", range };
-
-  switch (op.type) {
-    case DOCUMENT_OP_TYPES.INSERT_TEXT: {
-      if (!sameParagraph(fromPos, op.at)) return { status: "ok", range };
-      if (op.at.offset > range.from && op.at.offset < range.to)
-        return { status: "removedContent" };
-      const nextFrom = mapPoint(fromPos, "after", {
-        over: op,
-        effect,
-        order: "after",
-        splitTiesToSecond: true,
-      });
-      const nextTo = mapPoint(toPos, "before", {
-        over: op,
-        effect,
-        order: "before",
-        splitTiesToSecond: true,
-      });
-      if (nextFrom === undefined || nextTo === undefined)
-        return { status: "removedContent" };
-      return {
-        status: "ok",
-        range: {
-          story: nextFrom.story,
-          blockId: nextFrom.blockId,
-          from: nextFrom.offset,
-          to: nextTo.offset,
-        },
-      };
-    }
-    case DOCUMENT_OP_TYPES.INSERT_CONTENT: {
-      if (!sameParagraph(fromPos, op.at)) return { status: "ok", range };
-      if (!isInlineInsertion(op)) return { status: "removedContent" };
-      if (op.at.offset > range.from && op.at.offset < range.to)
-        return { status: "removedContent" };
-      const nextFrom = mapPoint(fromPos, "after", {
-        over: op,
-        effect,
-        order: "after",
-        splitTiesToSecond: true,
-      });
-      const nextTo = mapPoint(toPos, "before", {
-        over: op,
-        effect,
-        order: "before",
-        splitTiesToSecond: true,
-      });
-      if (nextFrom === undefined || nextTo === undefined)
-        return { status: "removedContent" };
-      return {
-        status: "ok",
-        range: {
-          story: nextFrom.story,
-          blockId: nextFrom.blockId,
-          from: nextFrom.offset,
-          to: nextTo.offset,
-        },
-      };
-    }
-    case DOCUMENT_OP_TYPES.DELETE_RANGE: {
-      if (!sameParagraph(fromPos, op.from)) return { status: "ok", range };
-      if (op.revision !== undefined) return { status: "ok", range };
-      if (op.from.offset < range.to && op.to.offset > range.from)
-        return { status: "removedContent" };
-      const nextFrom = mapPoint(fromPos, "after", {
-        over: op,
-        effect,
-        order: "after",
-        splitTiesToSecond: true,
-      });
-      const nextTo = mapPoint(toPos, "before", {
-        over: op,
-        effect,
-        order: "before",
-        splitTiesToSecond: true,
-      });
-      if (nextFrom === undefined || nextTo === undefined)
-        return { status: "removedContent" };
-      return {
-        status: "ok",
-        range: {
-          story: nextFrom.story,
-          blockId: nextFrom.blockId,
-          from: nextFrom.offset,
-          to: nextTo.offset,
-        },
-      };
-    }
-    case DOCUMENT_OP_TYPES.SPLIT_BLOCK: {
-      if (!sameParagraph(fromPos, op.at)) return { status: "ok", range };
-      if (op.at.offset > range.from && op.at.offset < range.to)
-        return { status: "removedContent" };
-      const affinity = op.at.offset <= range.from ? "after" : "before";
-      const nextFrom = mapPoint(fromPos, affinity, {
-        over: op,
-        effect,
-        order: affinity,
-        splitTiesToSecond: true,
-      });
-      const nextTo = mapPoint(toPos, affinity, {
-        over: op,
-        effect,
-        order: affinity,
-        splitTiesToSecond: true,
-      });
-      if (
-        nextFrom === undefined ||
-        nextTo === undefined ||
-        nextFrom.blockId !== nextTo.blockId
-      )
-        return { status: "removedContent" };
-      return {
-        status: "ok",
-        range: {
-          story: nextFrom.story,
-          blockId: nextFrom.blockId,
-          from: nextFrom.offset,
-          to: nextTo.offset,
-        },
-      };
-    }
-    case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
-      if (op.revision !== undefined) return { status: "ok", range };
-      if (range.blockId !== op.blockId && range.blockId !== op.nextBlockId)
-        return { status: "ok", range };
-      const nextFrom = mapPoint(fromPos, "after", {
-        over: op,
-        effect,
-        order: "after",
-        splitTiesToSecond: true,
-      });
-      const nextTo = mapPoint(toPos, "before", {
-        over: op,
-        effect,
-        order: "before",
-        splitTiesToSecond: true,
-      });
-      if (nextFrom === undefined || nextTo === undefined)
-        return { status: "removedContent" };
-      return {
-        status: "ok",
-        range: {
-          story: nextFrom.story,
-          blockId: nextFrom.blockId,
-          from: nextFrom.offset,
-          to: nextTo.offset,
-        },
-      };
-    }
-    case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
-      return op.revision !== undefined
-        ? { status: "ok", range }
-        : { status: "removedContent" };
-    case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
-    case DOCUMENT_OP_TYPES.SPLIT_INLINE:
-    case DOCUMENT_OP_TYPES.JOIN_INLINE:
-    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
-    case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
-    case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
-    case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
-    case DOCUMENT_OP_TYPES.SET_COMMENT_RESOLUTION:
-    case DOCUMENT_OP_TYPES.CREATE_NUMBERING_INSTANCE:
-    case DOCUMENT_OP_TYPES.DELETE_NUMBERING_INSTANCE:
-    case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
-    case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
-    case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
-    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
-    case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
-    case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
-      return { status: "ok", range };
-    case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:
-    case DOCUMENT_OP_TYPES.REMOVE_HEADER_FOOTER:
-    case DOCUMENT_OP_TYPES.RESTORE_STORY_PARTS:
-      return range.story === OP_STORIES.MAIN
-        ? { status: "ok", range }
-        : { status: "removedContent" };
-    case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
-    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
-    case DOCUMENT_OP_TYPES.REPLACE_INLINE:
-    case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
-    case DOCUMENT_OP_TYPES.INSERT_TABLE:
-    case DOCUMENT_OP_TYPES.DELETE_TABLE:
-    case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
-    case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
-    case DOCUMENT_OP_TYPES.INSERT_ROW:
-    case DOCUMENT_OP_TYPES.DELETE_ROW:
-    case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
-    case DOCUMENT_OP_TYPES.INSERT_COLUMN:
-    case DOCUMENT_OP_TYPES.DELETE_COLUMN:
-    case DOCUMENT_OP_TYPES.MERGE_CELLS:
-    case DOCUMENT_OP_TYPES.SPLIT_CELL:
-    case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
-    case DOCUMENT_OP_TYPES.SET_TABLE:
-    case DOCUMENT_OP_TYPES.ADD_NOTE:
-    case DOCUMENT_OP_TYPES.REMOVE_NOTE:
-    case DOCUMENT_OP_TYPES.CREATE_COMMENT:
-    case DOCUMENT_OP_TYPES.DELETE_COMMENT:
-    case DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE:
-      return { status: "removedContent" };
-    default: {
-      const exhaustive: never = op;
-      return exhaustive;
-    }
-  }
+    return { status: "removedContent" };
+  return {
+    status: "ok",
+    range: {
+      story: from.story,
+      blockId: from.blockId,
+      from: from.offset,
+      to: to.offset,
+    },
+  };
 };
 
 /**

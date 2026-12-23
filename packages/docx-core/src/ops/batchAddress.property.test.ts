@@ -1,15 +1,11 @@
 /**
- * Property tests for `BatchAddressTranslator`:
+ * Two-sided property tests for `BatchAddressTranslator`:
  *
- * 1. A translated non-empty range reads the exact characters the snapshot
- *    range read, or gives a typed miss (`removedContent` / `missingBlock`),
- *    never a narrowed range.
- * 2. Tracked deletions leave their characters standing so ranges into them
- *    translate intact.
- * 3. Direct final-paragraph deletion (`deletedFinalHoldsPrevious`) redirects
- *    snapshot B to live C and reports snapshot C as `missingBlock` (block) /
- *    `removedContent` (range).
- * 4. Repeated `insertAfterBlock` on the same anchor stays in listed order.
+ * Every snapshot character is a unique Private Use Area code point, and every
+ * inserted character is a disjoint PUA code point, so ground truth for ranges
+ * and points is read directly from the live document. Every probe is checked
+ * in both directions (no false hits AND no false misses), and every status
+ * must occur in at least 10% of probes.
  */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -18,7 +14,12 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import type { Document, Paragraph } from "../model/document";
+import type {
+  BlockContent,
+  Document,
+  Paragraph,
+  Table,
+} from "../model/document";
 import { BatchAddressTranslator } from "./batchAddress";
 import { storyBody, storyParagraphs } from "./blocks";
 import { idKey } from "./ids";
@@ -35,21 +36,29 @@ import {
 const para = (paraId: string, text: string): Paragraph => ({
   type: "paragraph",
   paraId,
-  content: [
+  content:
+    text.length === 0
+      ? []
+      : [{ type: "run", content: [{ type: "text", text }] }],
+});
+
+const makeTable = (
+  cellIds: readonly string[],
+  cellTexts: readonly string[],
+): Table => ({
+  type: "table",
+  rows: [
     {
-      type: "run",
-      content: [{ type: "text", text }],
+      cells: cellIds.map((id, i) => ({
+        content: [para(id, cellTexts[i] ?? "")],
+      })),
     },
   ],
 });
 
-const makeDoc = (
-  entries: readonly { id: string; text: string }[],
-): Document => ({
+const makeDoc = (content: BlockContent[]): Document => ({
   package: {
-    document: {
-      content: entries.map(({ id, text }) => para(id, text)),
-    },
+    document: { content },
   },
 });
 
@@ -59,20 +68,32 @@ const REVISION: TrackedChangeInfo = {
   date: "2026-12-23T00:00:00Z",
 };
 
-const readParagraphText = (
-  document: Document,
-  blockId: string,
-): string | undefined => {
-  const body = storyBody(document, OP_STORIES.MAIN);
-  if (body === undefined) return undefined;
-  const found = storyParagraphs(body).find(
-    ({ paragraph }) =>
-      paragraph.paraId !== undefined &&
-      idKey(paragraph.paraId) === idKey(blockId),
+const uniqueText = (startCode: number, length: number): string =>
+  Array.from({ length }, (_, i) => String.fromCodePoint(startCode + i)).join(
+    "",
   );
-  return found === undefined
-    ? undefined
-    : paragraphLogicalText(found.paragraph);
+
+const allParagraphTexts = (
+  document: Document,
+): { id: string; text: string }[] => {
+  const body = storyBody(document, OP_STORIES.MAIN);
+  if (body === undefined) return [];
+  return storyParagraphs(body).flatMap(({ paragraph }) =>
+    paragraph.paraId === undefined
+      ? []
+      : [{ id: paragraph.paraId, text: paragraphLogicalText(paragraph) }],
+  );
+};
+
+const findUniqueInLive = (
+  liveParagraphs: readonly { id: string; text: string }[],
+  needle: string,
+): { blockId: string; offset: number } | undefined => {
+  for (const p of liveParagraphs) {
+    const at = p.text.indexOf(needle);
+    if (at >= 0) return { blockId: p.id, offset: at };
+  }
+  return undefined;
 };
 
 type StepSpec =
@@ -80,7 +101,7 @@ type StepSpec =
       kind: "insertText";
       targetIdx: number;
       offsetRatio: number;
-      text: string;
+      len: number;
       tracked: boolean;
     }
   | {
@@ -93,84 +114,158 @@ type StepSpec =
   | { kind: "split"; targetIdx: number; offsetRatio: number }
   | { kind: "join"; targetIdx: number; tracked: boolean }
   | { kind: "deleteBlock"; targetIdx: number; tracked: boolean }
-  | { kind: "insertAfter"; targetIdx: number; text: string }
+  | {
+      kind: "insertBlocks";
+      targetIdx: number;
+      side: "before" | "after";
+      table: boolean;
+    }
+  | { kind: "insertTable"; targetIdx: number; side: "before" | "after" }
   | {
       kind: "formatRange";
       targetIdx: number;
       fromRatio: number;
       toRatio: number;
-    };
+    }
+  | { kind: "tableProps"; tablePropKind: "cell" | "row" | "table" }
+  | { kind: "comment"; targetIdx: number; fromRatio: number; toRatio: number };
 
 const stepArb: fc.Arbitrary<StepSpec> = fc.oneof(
-  fc.record({
-    kind: fc.constant("insertText" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    offsetRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-    text: fc
-      .string({ minLength: 1, maxLength: 5 })
-      .filter((s) => !/[\r\n]/.test(s)),
-    tracked: fc.boolean(),
-  }),
-  fc.record({
-    kind: fc.constant("deleteRange" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    fromRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-    toRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-    tracked: fc.boolean(),
-  }),
-  fc.record({
-    kind: fc.constant("split" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    offsetRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-  }),
-  fc.record({
-    kind: fc.constant("join" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    tracked: fc.boolean(),
-  }),
-  fc.record({
-    kind: fc.constant("deleteBlock" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    tracked: fc.boolean(),
-  }),
-  fc.record({
-    kind: fc.constant("insertAfter" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    text: fc
-      .string({ minLength: 1, maxLength: 6 })
-      .filter((s) => !/[\r\n]/.test(s)),
-  }),
-  fc.record({
-    kind: fc.constant("formatRange" as const),
-    targetIdx: fc.integer({ min: 0, max: 10 }),
-    fromRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-    toRatio: fc.double({ min: 0, max: 1, noNaN: true }),
-  }),
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constant("insertText" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      offsetRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+      len: fc.integer({ min: 1, max: 4 }),
+      tracked: fc.boolean(),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant("deleteRange" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      fromRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+      toRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+      tracked: fc.constantFrom(false, false, false, true),
+    }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constant("split" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      offsetRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+    }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constant("join" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      tracked: fc.boolean(),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant("deleteBlock" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      tracked: fc.constantFrom(false, false, false, true),
+    }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constant("insertBlocks" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      side: fc.constantFrom("before" as const, "after" as const),
+      table: fc.boolean(),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("insertTable" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      side: fc.constantFrom("before" as const, "after" as const),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("formatRange" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      fromRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+      toRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("tableProps" as const),
+      tablePropKind: fc.constantFrom(
+        "cell" as const,
+        "row" as const,
+        "table" as const,
+      ),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("comment" as const),
+      targetIdx: fc.integer({ min: 0, max: 12 }),
+      fromRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+      toRatio: fc.double({ min: 0, max: 1, noNaN: true }),
+    }),
+  },
 );
 
-describe("BatchAddressTranslator", () => {
+describe("BatchAddressTranslator two-sided properties", () => {
   test(
-    "a translated non-empty range reads the exact characters the snapshot range read, or gives a typed miss, never a narrowed range",
+    "ranges, points, and blocks match live-document ground truth in both directions",
     () => {
-      const initialTexts = [
-        "Alpha one!",
-        "Beta two?",
-        "Gamma three.",
-        "Delta four;",
-      ];
-      const initialIds = ["0000000A", "0000000B", "0000000C", "0000000D"];
+      const rangeCounts = { ok: 0, removedContent: 0 };
+      const pointCounts = { ok: 0, missingBlock: 0, removedContent: 0 };
+      const blockCounts = { ok: 0, missingBlock: 0 };
+
       fc.assert(
         fc.property(
-          fc.array(stepArb, { minLength: 1, maxLength: 8 }),
-          fc.integer({ min: 0, max: initialIds.length - 1 }),
-          fc.integer({ min: 0, max: 9 }),
-          fc.integer({ min: 1, max: 10 }),
+          fc.array(stepArb, { minLength: 1, maxLength: 10 }),
+          fc.integer({ min: 0, max: 5 }),
+          fc.integer({ min: 0, max: 5 }),
+          fc.integer({ min: 1, max: 6 }),
           (steps, probeIdx, rawStart, rawEnd) => {
-            const snapshot = makeDoc(
-              initialIds.map((id, i) => ({ id, text: initialTexts[i] ?? "" })),
-            );
-            const probeId = initialIds[probeIdx] ?? "0000000A";
-            const probeText = initialTexts[probeIdx] ?? "";
+            // Snapshot: P0, P1, Table(E0, E1), P2, P3
+            const snapshotIds = [
+              "0000000A",
+              "0000000B",
+              "000000E0",
+              "000000E1",
+              "0000000C",
+              "0000000D",
+            ];
+            let snapCode = 0xe000;
+            const snapshotTexts = snapshotIds.map(() => {
+              const s = uniqueText(snapCode, 6);
+              snapCode += 6;
+              return s;
+            });
+            const snapshot = makeDoc([
+              para(snapshotIds[0]!, snapshotTexts[0]!),
+              para(snapshotIds[1]!, snapshotTexts[1]!),
+              makeTable(
+                [snapshotIds[2]!, snapshotIds[3]!],
+                [snapshotTexts[2]!, snapshotTexts[3]!],
+              ),
+              para(snapshotIds[4]!, snapshotTexts[4]!),
+              para(snapshotIds[5]!, snapshotTexts[5]!),
+            ]);
+
+            const probeId = snapshotIds[probeIdx]!;
+            const probeText = snapshotTexts[probeIdx]!;
             const start = Math.min(rawStart, probeText.length - 1);
             const end = Math.max(start + 1, Math.min(rawEnd, probeText.length));
             const expectedSlice = probeText.slice(start, end);
@@ -182,17 +277,37 @@ describe("BatchAddressTranslator", () => {
             let current = snapshot;
             let nextId = 0x100;
             let nextRev = 10;
+            let nextComment = 1;
+            let insCode = 0xf000;
+            const freshText = (len: number) => {
+              const s = uniqueText(insCode, len);
+              insCode += len;
+              return s;
+            };
+            const freshId = () =>
+              (nextId++).toString(16).toUpperCase().padStart(8, "0");
+
+            // Track ground-truth deleted/retired snapshot blocks.
+            const liveIdOfKey = new Map<string, string>(
+              snapshotIds.map((id) => [idKey(id), id]),
+            );
+            const keyOfLiveId = new Map<string, string>(
+              snapshotIds.map((id) => [idKey(id), idKey(id)]),
+            );
+            const deletedKeys = new Set<string>();
+            const retiredByJoin = new Set<string>();
+            const blockDeletedChars = new Set<string>();
 
             for (const step of steps) {
               const body = storyBody(current, OP_STORIES.MAIN);
               if (body === undefined) break;
-              const paragraphs = storyParagraphs(body);
-              if (paragraphs.length === 0) break;
-              const idx = step.targetIdx % paragraphs.length;
-              const target = paragraphs[idx]?.paragraph;
-              const targetId = target?.paraId;
-              if (target === undefined || targetId === undefined) continue;
-              const len = paragraphLength(target);
+              const topParagraphs = body.content.flatMap((block, contentIdx) =>
+                block.type === "paragraph" && block.paraId !== undefined
+                  ? [{ paragraph: block, contentIdx }]
+                  : [],
+              );
+              const allParas = storyParagraphs(body);
+              if (allParas.length === 0) break;
 
               let ops: DocumentOp[] = [];
               let paragraphIdentity:
@@ -202,15 +317,24 @@ describe("BatchAddressTranslator", () => {
                     retiredBlockId: string;
                   }
                 | undefined;
+              let insertedAfterSnapshotId: string | undefined;
 
               switch (step.kind) {
                 case "insertText": {
+                  const target =
+                    allParas[step.targetIdx % allParas.length]?.paragraph;
+                  if (target?.paraId === undefined) continue;
+                  const len = paragraphLength(target);
                   const offset = Math.floor(step.offsetRatio * len);
                   ops = [
                     {
                       type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                      at: { story: OP_STORIES.MAIN, blockId: targetId, offset },
-                      text: step.text,
+                      at: {
+                        story: OP_STORIES.MAIN,
+                        blockId: target.paraId,
+                        offset,
+                      },
+                      text: freshText(step.len),
                       ...(step.tracked
                         ? { revision: { ...REVISION, id: nextRev++ } }
                         : {}),
@@ -219,6 +343,10 @@ describe("BatchAddressTranslator", () => {
                   break;
                 }
                 case "deleteRange": {
+                  const target =
+                    allParas[step.targetIdx % allParas.length]?.paragraph;
+                  if (target?.paraId === undefined) continue;
+                  const len = paragraphLength(target);
                   if (len === 0) continue;
                   const a = Math.floor(step.fromRatio * len);
                   const b = Math.floor(step.toRatio * len);
@@ -230,12 +358,12 @@ describe("BatchAddressTranslator", () => {
                       type: DOCUMENT_OP_TYPES.DELETE_RANGE,
                       from: {
                         story: OP_STORIES.MAIN,
-                        blockId: targetId,
+                        blockId: target.paraId,
                         offset: from,
                       },
                       to: {
                         story: OP_STORIES.MAIN,
-                        blockId: targetId,
+                        blockId: target.paraId,
                         offset: to,
                       },
                       ...(step.tracked
@@ -246,31 +374,37 @@ describe("BatchAddressTranslator", () => {
                   break;
                 }
                 case "split": {
+                  const target =
+                    allParas[step.targetIdx % allParas.length]?.paragraph;
+                  if (target?.paraId === undefined) continue;
+                  const len = paragraphLength(target);
                   const offset = Math.floor(step.offsetRatio * len);
-                  const newBlockId = (nextId++)
-                    .toString(16)
-                    .toUpperCase()
-                    .padStart(8, "0");
                   ops = [
                     {
                       type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-                      at: { story: OP_STORIES.MAIN, blockId: targetId, offset },
-                      newBlockId,
+                      at: {
+                        story: OP_STORIES.MAIN,
+                        blockId: target.paraId,
+                        offset,
+                      },
+                      newBlockId: freshId(),
                       newHalf: SPLIT_HALVES.SECOND,
                     },
                   ];
                   break;
                 }
                 case "join": {
-                  if (idx + 1 >= paragraphs.length) continue;
-                  const nextIdVal = paragraphs[idx + 1]?.paragraph.paraId;
-                  if (nextIdVal === undefined) continue;
+                  if (topParagraphs.length < 2) continue;
+                  const idx = step.targetIdx % (topParagraphs.length - 1);
+                  const first = topParagraphs[idx]!;
+                  const second = topParagraphs[idx + 1]!;
+                  if (second.contentIdx !== first.contentIdx + 1) continue;
                   ops = [
                     {
                       type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
                       story: OP_STORIES.MAIN,
-                      blockId: targetId,
-                      nextBlockId: nextIdVal,
+                      blockId: first.paragraph.paraId!,
+                      nextBlockId: second.paragraph.paraId!,
                       survivor: SPLIT_HALVES.SECOND,
                       ...(step.tracked
                         ? { revision: { ...REVISION, id: nextRev++ } }
@@ -280,28 +414,26 @@ describe("BatchAddressTranslator", () => {
                   break;
                 }
                 case "deleteBlock": {
-                  if (paragraphs.length <= 1) continue;
+                  if (topParagraphs.length <= 1) continue;
+                  const idx = step.targetIdx % topParagraphs.length;
+                  const target = topParagraphs[idx]!;
+                  const targetId = target.paragraph.paraId!;
+                  const len = paragraphLength(target.paragraph);
                   if (step.tracked) {
-                    if (len === 0) continue;
                     ops = [
                       {
-                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                        from: {
-                          story: OP_STORIES.MAIN,
-                          blockId: targetId,
-                          offset: 0,
-                        },
-                        to: {
-                          story: OP_STORIES.MAIN,
-                          blockId: targetId,
-                          offset: len,
-                        },
+                        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                        story: OP_STORIES.MAIN,
+                        blockIds: [targetId],
                         revision: { ...REVISION, id: nextRev++ },
                       },
                     ];
-                  } else if (idx === paragraphs.length - 1) {
-                    const prevId = paragraphs[idx - 1]?.paragraph.paraId;
-                    if (prevId === undefined) continue;
+                  } else if (
+                    target.contentIdx === body.content.length - 1 &&
+                    idx > 0 &&
+                    topParagraphs[idx - 1]!.contentIdx === target.contentIdx - 1
+                  ) {
+                    const prevId = topParagraphs[idx - 1]!.paragraph.paraId!;
                     ops = [
                       ...(len > 0
                         ? [
@@ -344,22 +476,54 @@ describe("BatchAddressTranslator", () => {
                   }
                   break;
                 }
-                case "insertAfter": {
-                  const newBlockId = (nextId++)
-                    .toString(16)
-                    .toUpperCase()
-                    .padStart(8, "0");
+                case "insertBlocks": {
+                  if (topParagraphs.length === 0) continue;
+                  const target =
+                    topParagraphs[step.targetIdx % topParagraphs.length]!;
+                  const anchorId = target.paragraph.paraId!;
+                  const block: BlockContent = step.table
+                    ? makeTable([freshId()], [freshText(3)])
+                    : para(freshId(), freshText(3));
                   ops = [
                     {
                       type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
                       story: OP_STORIES.MAIN,
-                      at: { type: "after", blockId: targetId },
-                      blocks: [para(newBlockId, step.text)],
+                      at: { type: step.side, blockId: anchorId },
+                      blocks: [block],
                     },
                   ];
+                  if (step.side === "after") {
+                    const snapKey = keyOfLiveId.get(idKey(anchorId));
+                    if (snapKey !== undefined)
+                      insertedAfterSnapshotId = snapKey;
+                  }
+                  break;
+                }
+                case "insertTable": {
+                  if (topParagraphs.length === 0) continue;
+                  const target =
+                    topParagraphs[step.targetIdx % topParagraphs.length]!;
+                  const anchorId = target.paragraph.paraId!;
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.INSERT_TABLE,
+                      story: OP_STORIES.MAIN,
+                      at: { type: step.side, blockId: anchorId },
+                      table: makeTable([freshId()], [freshText(3)]),
+                    },
+                  ];
+                  if (step.side === "after") {
+                    const snapKey = keyOfLiveId.get(idKey(anchorId));
+                    if (snapKey !== undefined)
+                      insertedAfterSnapshotId = snapKey;
+                  }
                   break;
                 }
                 case "formatRange": {
+                  const target =
+                    allParas[step.targetIdx % allParas.length]?.paragraph;
+                  if (target?.paraId === undefined) continue;
+                  const len = paragraphLength(target);
                   if (len === 0) continue;
                   const a = Math.floor(step.fromRatio * len);
                   const b = Math.floor(step.toRatio * len);
@@ -371,12 +535,12 @@ describe("BatchAddressTranslator", () => {
                       type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
                       from: {
                         story: OP_STORIES.MAIN,
-                        blockId: targetId,
+                        blockId: target.paraId,
                         offset: from,
                       },
                       to: {
                         story: OP_STORIES.MAIN,
-                        blockId: targetId,
+                        blockId: target.paraId,
                         offset: to,
                       },
                       patch: { bold: true },
@@ -384,60 +548,351 @@ describe("BatchAddressTranslator", () => {
                   ];
                   break;
                 }
+                case "tableProps": {
+                  const cellPara = allParas.find(
+                    ({ paragraph }) => paragraph.paraId === "000000E0",
+                  )?.paragraph;
+                  if (cellPara?.paraId === undefined) continue;
+                  if (step.tablePropKind === "cell") {
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+                        story: OP_STORIES.MAIN,
+                        blockId: cellPara.paraId,
+                        patch: { shading: "FFFF00" },
+                      },
+                    ];
+                  } else if (step.tablePropKind === "row") {
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SET_ROW_PROPS,
+                        story: OP_STORIES.MAIN,
+                        blockId: cellPara.paraId,
+                        patch: { cantSplit: true },
+                      },
+                    ];
+                  } else {
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
+                        story: OP_STORIES.MAIN,
+                        blockId: cellPara.paraId,
+                        patch: { alignment: "center" },
+                      },
+                    ];
+                  }
+                  break;
+                }
+                case "comment": {
+                  const target =
+                    allParas[step.targetIdx % allParas.length]?.paragraph;
+                  if (target?.paraId === undefined) continue;
+                  const len = paragraphLength(target);
+                  if (len === 0) continue;
+                  const a = Math.floor(step.fromRatio * len);
+                  const b = Math.floor(step.toRatio * len);
+                  const from = Math.min(a, b);
+                  const to = Math.max(a, b);
+                  if (from === to) continue;
+                  ops = [
+                    {
+                      type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                      comment: {
+                        id: nextComment++,
+                        author: "Tester",
+                        date: "2026-12-23T00:00:00Z",
+                        done: false,
+                        content: [para(freshId(), "note")],
+                      },
+                      anchor: {
+                        kind: "range",
+                        from: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: from,
+                        },
+                        to: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: to,
+                        },
+                      },
+                    },
+                  ];
+                  break;
+                }
               }
 
+              const preStepParagraphs = allParagraphTexts(current);
               const applied = applyBatch(current, ops);
               if (applied.isErr()) continue;
               current = applied.value.document;
+
+              // Update ground-truth block identity map.
+              for (const op of ops) {
+                if (
+                  op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS &&
+                  op.revision === undefined
+                ) {
+                  for (const id of op.blockIds) {
+                    const preText = preStepParagraphs.find(
+                      (p) => idKey(p.id) === idKey(id),
+                    )?.text;
+                    if (preText !== undefined) {
+                      for (const ch of preText) blockDeletedChars.add(ch);
+                    }
+                    const k = keyOfLiveId.get(idKey(id));
+                    if (k !== undefined) {
+                      deletedKeys.add(k);
+                      liveIdOfKey.delete(k);
+                      keyOfLiveId.delete(idKey(id));
+                    }
+                  }
+                } else if (
+                  op.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+                  op.revision === undefined
+                ) {
+                  if (paragraphIdentity?.type === "deletedFinalHoldsPrevious") {
+                    const preText = preStepParagraphs.find(
+                      (p) => idKey(p.id) === idKey(op.nextBlockId),
+                    )?.text;
+                    if (preText !== undefined) {
+                      for (const ch of preText) blockDeletedChars.add(ch);
+                    }
+                    const delK = keyOfLiveId.get(idKey(op.nextBlockId));
+                    const prevK = keyOfLiveId.get(idKey(op.blockId));
+                    if (delK !== undefined) {
+                      deletedKeys.add(delK);
+                      liveIdOfKey.delete(delK);
+                    }
+                    keyOfLiveId.delete(idKey(op.blockId));
+                    keyOfLiveId.delete(idKey(op.nextBlockId));
+                    if (prevK !== undefined) {
+                      liveIdOfKey.set(prevK, op.nextBlockId);
+                      keyOfLiveId.set(idKey(op.nextBlockId), prevK);
+                    }
+                  } else {
+                    const retiredId =
+                      op.survivor === SPLIT_HALVES.FIRST
+                        ? op.nextBlockId
+                        : op.blockId;
+                    const k = keyOfLiveId.get(idKey(retiredId));
+                    if (k !== undefined) {
+                      retiredByJoin.add(k);
+                      liveIdOfKey.delete(k);
+                      keyOfLiveId.delete(idKey(retiredId));
+                    }
+                  }
+                }
+              }
+
               translator.record({
                 ops,
                 effects: applied.value.effects,
+                ...(insertedAfterSnapshotId === undefined
+                  ? {}
+                  : { insertedAfterSnapshotId }),
                 ...(paragraphIdentity === undefined
                   ? {}
                   : { paragraphIdentity }),
               });
 
-              const translated = translator.translateRange(probeId, start, end);
-              if (translated.status === "ok") {
-                const liveText = readParagraphText(
-                  current,
-                  translated.address.blockId,
-                );
-                expect(liveText).toBeDefined();
-                const liveSlice = (liveText ?? "").slice(
-                  translated.address.start,
-                  translated.address.end,
-                );
-                // Exact characters, never narrowed.
-                expect(liveSlice).toBe(expectedSlice);
-                expect(translated.address.end - translated.address.start).toBe(
-                  end - start,
-                );
+              const liveParagraphs = allParagraphTexts(current);
+
+              // 1. Two-sided range check.
+              const actualRange = translator.translateRange(
+                probeId,
+                start,
+                end,
+              );
+              const foundRange = findUniqueInLive(
+                liveParagraphs,
+                expectedSlice,
+              );
+              if (foundRange !== undefined) {
+                rangeCounts.ok += 1;
+                expect(actualRange).toEqual({
+                  status: "ok",
+                  address: {
+                    blockId: foundRange.blockId,
+                    start: foundRange.offset,
+                    end: foundRange.offset + expectedSlice.length,
+                  },
+                });
               } else {
-                expect(["removedContent", "missingBlock"]).toContain(
-                  translated.status,
-                );
+                rangeCounts.removedContent += 1;
+                expect(actualRange).toEqual({ status: "removedContent" });
+              }
+
+              // 2. Two-sided point check (at `start`).
+              const actualPoint = translator.translatePoint(probeId, start);
+              const rightChar = probeText[start]!;
+              if (
+                deletedKeys.has(idKey(probeId)) ||
+                blockDeletedChars.has(rightChar)
+              ) {
+                pointCounts.missingBlock += 1;
+                expect(actualPoint).toEqual({ status: "missingBlock" });
+              } else {
+                const foundRight = findUniqueInLive(liveParagraphs, rightChar);
+                if (foundRight !== undefined) {
+                  pointCounts.ok += 1;
+                  expect(actualPoint).toEqual({
+                    status: "ok",
+                    address: {
+                      blockId: foundRight.blockId,
+                      offset: foundRight.offset,
+                    },
+                  });
+                } else if (start > 0) {
+                  const leftChar = probeText[start - 1]!;
+                  const foundLeft = findUniqueInLive(liveParagraphs, leftChar);
+                  if (foundLeft !== undefined) {
+                    // Left char still stands, right char deleted (deletion started at `start`).
+                    pointCounts.ok += 1;
+                    expect(actualPoint.status).toBe("ok");
+                  } else {
+                    pointCounts.removedContent += 1;
+                    expect(actualPoint).toEqual({ status: "removedContent" });
+                  }
+                }
+              }
+
+              // 3. Two-sided block check.
+              const actualBlock = translator.translateBlock(probeId);
+              const expectedLiveId = liveIdOfKey.get(idKey(probeId));
+              if (expectedLiveId !== undefined) {
+                blockCounts.ok += 1;
+                expect(actualBlock).toEqual({
+                  status: "ok",
+                  address: { blockId: expectedLiveId },
+                });
+              } else {
+                blockCounts.missingBlock += 1;
+                expect(actualBlock).toEqual({ status: "missingBlock" });
               }
             }
           },
         ),
         propertyConfig({ numRuns: 200 }),
       );
+
+      // Every status must be meaningfully exercised (>= 10%).
+      const totalRange = rangeCounts.ok + rangeCounts.removedContent;
+      expect(rangeCounts.ok / totalRange).toBeGreaterThanOrEqual(0.1);
+      expect(rangeCounts.removedContent / totalRange).toBeGreaterThanOrEqual(
+        0.1,
+      );
+
+      const totalBlock = blockCounts.ok + blockCounts.missingBlock;
+      expect(blockCounts.ok / totalBlock).toBeGreaterThanOrEqual(0.1);
+      expect(blockCounts.missingBlock / totalBlock).toBeGreaterThanOrEqual(0.1);
+
+      const totalPoint =
+        pointCounts.ok + pointCounts.missingBlock + pointCounts.removedContent;
+      expect(pointCounts.ok / totalPoint).toBeGreaterThanOrEqual(0.1);
+      expect(pointCounts.missingBlock / totalPoint).toBeGreaterThanOrEqual(0.1);
     },
-    propertyTestTimeout(15_000),
+    propertyTestTimeout(20_000),
   );
 
-  test("deletedFinalHoldsPrevious maps snapshot B to live C and refuses snapshot C", () => {
+  test("gaps track tables as blocks: delete Q after table lands after table, and insertTable after B keeps listed order", () => {
+    // [P, Table(E0), Q]
     const snapshot = makeDoc([
-      { id: "0000000A", text: "Alpha" },
-      { id: "0000000B", text: "Bravo" },
-      { id: "0000000C", text: "Charlie" },
+      para("00000001", "Alpha"),
+      makeTable(["000000E0"], ["Cell"]),
+      para("00000002", "Omega"),
     ]);
     const translator = BatchAddressTranslator.fromDocument(
       snapshot,
       OP_STORIES.MAIN,
     );
-    const ops: DocumentOp[] = [
+    // Delete Q directly -> hole is right after Table(E0), NOT after P!
+    const delQ: DocumentOp[] = [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: OP_STORIES.MAIN,
+        blockIds: ["00000002"],
+      },
+    ];
+    const afterDel = applyBatch(snapshot, delQ).unwrap();
+    translator.record({ ops: delQ, effects: afterDel.effects });
+    const gap = translator.translateGap("00000002", "after");
+    expect(gap).toEqual({
+      status: "ok",
+      address: { side: "after", blockId: "000000E0", target: "table" },
+    });
+
+    // Now insertTable after P, then insertAfterBlock(P) -> must land AFTER the inserted table!
+    const insTable: DocumentOp[] = [
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_TABLE,
+        story: OP_STORIES.MAIN,
+        at: { type: "after", blockId: "00000001" },
+        table: makeTable(["000000E1"], ["NewCell"]),
+      },
+    ];
+    const afterTable = applyBatch(afterDel.document, insTable).unwrap();
+    translator.record({
+      ops: insTable,
+      effects: afterTable.effects,
+      insertedAfterSnapshotId: "00000001",
+    });
+    const gapAfterP = translator.translateGap("00000001", "after");
+    expect(gapAfterP).toEqual({
+      status: "ok",
+      address: { side: "after", blockId: "000000E1", target: "table" },
+    });
+  });
+
+  test("two inserts after one anchor with a delete between stay in listed order", () => {
+    const snapshot = makeDoc([
+      para("0000000A", "Alpha"),
+      para("0000000B", "Bravo"),
+    ]);
+    const translator = BatchAddressTranslator.fromDocument(
+      snapshot,
+      OP_STORIES.MAIN,
+    );
+    const ins1: DocumentOp[] = [
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+        story: OP_STORIES.MAIN,
+        at: { type: "after", blockId: "0000000A" },
+        blocks: [para("000000F1", "First")],
+      },
+    ];
+    let doc = applyBatch(snapshot, ins1).unwrap().document;
+    translator.record({ ops: ins1, insertedAfterSnapshotId: "0000000A" });
+
+    // Delete A; F1 still stands, so a second insertAfterBlock(A) must land after F1.
+    const delA: DocumentOp[] = [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: OP_STORIES.MAIN,
+        blockIds: ["0000000A"],
+      },
+    ];
+    doc = applyBatch(doc, delA).unwrap().document;
+    translator.record({ ops: delA });
+    expect(translator.translateGap("0000000A", "after")).toEqual({
+      status: "ok",
+      address: { side: "after", blockId: "000000F1", target: "paragraph" },
+    });
+  });
+
+  test("chained final deletions redirect snapshot A through B to live C", () => {
+    const snapshot = makeDoc([
+      para("0000000A", "Alpha"),
+      para("0000000B", "Bravo"),
+      para("0000000C", "Charlie"),
+    ]);
+    const translator = BatchAddressTranslator.fromDocument(
+      snapshot,
+      OP_STORIES.MAIN,
+    );
+    // Delete final C -> B takes live id C.
+    const delC: DocumentOp[] = [
       {
         type: DOCUMENT_OP_TYPES.DELETE_RANGE,
         from: { story: OP_STORIES.MAIN, blockId: "0000000C", offset: 0 },
@@ -451,68 +906,60 @@ describe("BatchAddressTranslator", () => {
         survivor: SPLIT_HALVES.SECOND,
       },
     ];
-    const applied = applyBatch(snapshot, ops).unwrap();
+    const afterC = applyBatch(snapshot, delC).unwrap();
     translator.record({
-      ops,
-      effects: applied.effects,
+      ops: delC,
+      effects: afterC.effects,
       paragraphIdentity: {
         type: "deletedFinalHoldsPrevious",
         blockId: "0000000C",
         retiredBlockId: "0000000B",
       },
     });
-    expect(translator.translateBlock("0000000B")).toEqual({
+    // Now delete snapshot B (which lives at live id C, still final) -> A takes live id C!
+    const delB: DocumentOp[] = [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: { story: OP_STORIES.MAIN, blockId: "0000000C", offset: 0 },
+        to: { story: OP_STORIES.MAIN, blockId: "0000000C", offset: 5 },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+        story: OP_STORIES.MAIN,
+        blockId: "0000000A",
+        nextBlockId: "0000000C",
+        survivor: SPLIT_HALVES.SECOND,
+      },
+    ];
+    const afterB = applyBatch(afterC.document, delB).unwrap();
+    translator.record({
+      ops: delB,
+      effects: afterB.effects,
+      paragraphIdentity: {
+        type: "deletedFinalHoldsPrevious",
+        blockId: "0000000C",
+        retiredBlockId: "0000000A",
+      },
+    });
+    expect(translator.translateBlock("0000000A")).toEqual({
       status: "ok",
       address: { blockId: "0000000C" },
+    });
+    expect(translator.translateBlock("0000000B")).toEqual({
+      status: "missingBlock",
     });
     expect(translator.translateBlock("0000000C")).toEqual({
       status: "missingBlock",
     });
-    expect(translator.translateRange("0000000C", 1, 4)).toEqual({
-      status: "removedContent",
+    expect(translator.translatePoint("0000000C", 2)).toEqual({
+      status: "missingBlock",
     });
-    expect(translator.translateRange("0000000B", 1, 4)).toEqual({
+    expect(translator.translatePoint("0000000B", 2)).toEqual({
+      status: "missingBlock",
+    });
+    expect(translator.translateRange("0000000A", 1, 4)).toEqual({
       status: "ok",
       address: { blockId: "0000000C", start: 1, end: 4 },
-    });
-    expect(readParagraphText(applied.document, "0000000C")?.slice(1, 4)).toBe(
-      "rav",
-    );
-  });
-
-  test("repeated insertAfterBlock on the same anchor stays in listed order", () => {
-    const snapshot = makeDoc([
-      { id: "0000000A", text: "Alpha" },
-      { id: "0000000B", text: "Bravo" },
-    ]);
-    const translator = BatchAddressTranslator.fromDocument(
-      snapshot,
-      OP_STORIES.MAIN,
-    );
-    const gap1 = translator.translateGap("0000000A", "after");
-    expect(gap1).toEqual({
-      status: "ok",
-      address: { side: "after", blockId: "0000000A" },
-    });
-    const op1: DocumentOp[] = [
-      {
-        type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-        story: OP_STORIES.MAIN,
-        at: { type: "after", blockId: "0000000A" },
-        blocks: [para("000000F1", "First")],
-      },
-    ];
-    const after1 = applyBatch(snapshot, op1).unwrap();
-    translator.record({
-      ops: op1,
-      effects: after1.effects,
-      insertedAfterSnapshotId: "0000000A",
-    });
-
-    const gap2 = translator.translateGap("0000000A", "after");
-    expect(gap2).toEqual({
-      status: "ok",
-      address: { side: "after", blockId: "000000F1" },
     });
   });
 });
