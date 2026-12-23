@@ -95,16 +95,21 @@ const targetBetween = (
 
 /**
  * A position inside the first paragraph that belongs to the node itself, which
- * addresses it. A paragraph of a nested table would address the inner table.
+ * addresses it. A paragraph of a nested table would address the inner table,
+ * and one of a text box belongs to the box's own story.
  */
 const firstParagraphPosition = (node: PMNode, position: number) => {
   let found: number | undefined;
   node.descendants((child, offset) => {
+    // An omitted grid slot inside a table is a display cell. Asked for the slot
+    // itself, its position stands, and the command is refused with a reason.
     // A block the source leaves empty shows a filler paragraph no source
     // names, so it cannot address the table.
     if (
       found !== undefined ||
       child.type.name === "table" ||
+      child.type.name === "textBox" ||
+      child.attrs["_omittedGridSlot"] != null ||
       child.attrs["_originallyEmpty"] === true
     )
       return false;
@@ -213,6 +218,25 @@ const gridEdit = (
     },
   };
 };
+
+// Only the canonical model has a distinct target for each physical cell,
+// including the continuations of a vertical merge.
+export const clearCellOverrides = (
+  context: (state: EditorState) => { table?: PMNode; tablePos?: number },
+): Command =>
+  withCanonicalCommand(
+    () => false,
+    (state) => {
+      const { table, tablePos } = context(state);
+      if (!table || tablePos === undefined) return [];
+      return [
+        {
+          type: "clearTableCellBordersAndFills",
+          at: firstParagraphPosition(table, tablePos),
+        },
+      ];
+    },
+  );
 
 /** Register a command whose whole effect is table, row and cell attributes. */
 export const withCanonicalTableAttributeCommand = (

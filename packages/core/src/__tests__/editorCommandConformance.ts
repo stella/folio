@@ -430,6 +430,9 @@ export const REGISTRY_COMMAND_OPERATIONS: Readonly<
   applyTableStyle: [
     registryCommand("applyTableStyle", [{ styleId: "TableGrid" }]),
   ],
+  clearTableCellBordersAndFills: [
+    registryCommand("clearTableCellBordersAndFills"),
+  ],
   setCellFillColor: [registryCommand("setCellFillColor", ["FFFF00"])],
   setTableBorderColor: [registryCommand("setTableBorderColor", ["00B050"])],
   setTableBorderWidth: [registryCommand("setTableBorderWidth", [12])],

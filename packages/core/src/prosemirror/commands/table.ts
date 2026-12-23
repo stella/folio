@@ -257,6 +257,18 @@ export function applyTableStyle(
 }
 
 // Cell styling
+/**
+ * Remove direct borders and fills from every cell of the innermost table
+ * at the selection start. Direct table borders (w:tblBorders) remain and
+ * can still mask the table style. Returns false when no cell needs a change.
+ */
+export function clearTableCellBordersAndFills(): (
+  state: EditorState,
+  dispatch?: (tr: Transaction) => void,
+) => boolean {
+  return cmds.requireCommand("clearTableCellBordersAndFills")();
+}
+
 export function setCellFillColor(
   color: string | null,
 ): (state: EditorState, dispatch?: (tr: Transaction) => void) => boolean {

@@ -110,6 +110,7 @@ export {
   autoFitContents,
   setTableProperties,
   applyTableStyle,
+  clearTableCellBordersAndFills,
   setCellFillColor,
   setTableBorderColor,
   setTableBorderWidth,

@@ -193,10 +193,25 @@ export const locateTableRow = (
   const location = storyParagraphs(body).find(
     ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(blockId),
   );
-  if (location === undefined) {
+  return tableRowAt({ body, location, blockId, opType: op.type });
+};
+
+type TableRowAtOptions = {
+  body: DocumentBody | undefined;
+  location: ParagraphLocation | undefined;
+  blockId: string;
+  opType: TableTarget["type"];
+};
+export const tableRowAt = ({
+  body,
+  location,
+  blockId,
+  opType,
+}: TableRowAtOptions): Result<TableRowLocation, DocumentOpRefusal> => {
+  if (!location || !body) {
     return Result.err(
       new DocumentOpRefusal({
-        opType: op.type,
+        opType,
         reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
         message: `No paragraph is ${blockId}.`,
       }),
@@ -209,7 +224,7 @@ export const locateTableRow = (
   if (step?.kind !== "tableCell") {
     return Result.err(
       new DocumentOpRefusal({
-        opType: op.type,
+        opType,
         reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
         message: "The paragraph is not in a table row.",
       }),

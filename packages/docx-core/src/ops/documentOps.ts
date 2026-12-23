@@ -64,6 +64,7 @@ export const sameStory: (left: OpStory, right: OpStory) => boolean =
  * sequencer apply operations with one implementation.
  */
 
+export { tableCellBorderAndFillTargets } from "./tableCellTargets";
 export { storyParagraphs, withBodyContent } from "./blocks";
 export { locateParagraphInBlockList } from "./paragraphLocator";
 export { blockControlHolding } from "./contentControls";

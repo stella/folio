@@ -72,6 +72,7 @@ export type ListPreset = {
 export type CanonicalCommandIntent =
   /** The command changes the selection alone and runs as it is. */
   | { type: "selection" }
+  | { type: "clearTableCellBordersAndFills"; at: number | undefined }
   | {
       type: "formatTable";
       preset?: TableStyleCommand;

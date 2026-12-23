@@ -1996,6 +1996,12 @@ export type TableBlockIntentOperation = Omit<DeleteTableOp, "revision" | "newIds
     paragraphAfter?: never;
 }));
 
+// @public
+export const tableCellBorderAndFillTargets: (document: Document_2, address: {
+    story: OpStory;
+    blockId: string;
+}) => Result<readonly string[], DocumentOpRefusal>;
+
 // @public (undocumented)
 export type TableEditOp = InsertColumnOp | DeleteColumnOp | MergeCellsOp | SplitCellOp | SetTableGridOp | SetCellPropsOp | SetRowPropsOp | SetTablePropsOp;
 
