@@ -26,12 +26,12 @@ export type { TrackedChangeEntry } from "../utils/comments";
  * without lock verdicts.
  */
 export function useTrackedChanges(
-  editorView: Ref<EditorView | null>,
+  view: Ref<EditorView | null>,
   stateTick: Ref<number>,
   editor?: CanonicalReviewEditor,
 ) {
   return useTrackedChangesFromState(
-    () => editorView.value?.state ?? null,
+    () => view.value?.state ?? null,
     stateTick,
     editor,
   );
