@@ -1041,6 +1041,8 @@ export type TextBoxAttrs = {
   title?: string;
   /** Fill color as CSS color */
   fillColor?: string;
+  /** Original authored fill color value (preserves theme color tokens on save) */
+  fillColorValue?: ColorValue;
   /**
    * The authored gradient fill, carried whole: `fillColor` cannot state a
    * gradient, so the box paints and saves from this instead.
@@ -1050,6 +1052,8 @@ export type TextBoxAttrs = {
   outlineWidth?: number;
   /** Outline color as CSS color */
   outlineColor?: string;
+  /** Original authored outline color value (preserves theme color tokens on save) */
+  outlineColorValue?: ColorValue;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
   /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */

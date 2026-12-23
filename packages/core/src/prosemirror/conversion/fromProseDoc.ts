@@ -7467,7 +7467,7 @@ function convertPMTextBox(
   if (attrs.fillColor) {
     shape.fill = {
       type: "solid",
-      color: { rgb: attrs.fillColor.replace("#", "") },
+      color: attrs.fillColorValue ?? { rgb: attrs.fillColor.replace("#", "") },
     };
   } else if (attrs.gradientFill?.gradient) {
     shape.fill = structuredClone(attrs.gradientFill);
@@ -7490,7 +7490,9 @@ function convertPMTextBox(
       dash: normalizeShapeOutlineDash(attrs.outlineStyle) ?? "solid",
     };
     if (attrs.outlineColor) {
-      tbOutline.color = { rgb: attrs.outlineColor.replace("#", "") };
+      tbOutline.color = attrs.outlineColorValue ?? {
+        rgb: attrs.outlineColor.replace("#", ""),
+      };
     }
     shape.outline = tbOutline;
   }

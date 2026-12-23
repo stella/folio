@@ -1,4 +1,5 @@
 import {
+  type ClrSchemeMapping,
   isSchemeColorValue,
   isThemeColor,
   THEME_COLOR_BY_SCHEME_COLOR_VALUE,
@@ -258,6 +259,7 @@ export function resolveColor(
   color: DeepReadonly<ColorValue> | undefined | null,
   theme: DeepReadonly<Theme> | null | undefined,
   defaultColor: string = "000000",
+  clrSchemeMapping?: DeepReadonly<ClrSchemeMapping> | null,
 ): string {
   // `defaultColor` is normally a hardcoded literal, but validate it too
   // (defense in depth) so a bad caller-supplied fallback can't leak through.
@@ -277,7 +279,10 @@ export function resolveColor(
 
   // Check for theme color first
   if (color.themeColor) {
-    const slot = themeColorSlot(color.themeColor);
+    const slot = themeColorSlot(
+      color.themeColor,
+      clrSchemeMapping ?? undefined,
+    );
     if (slot) {
       hexColor = getThemeColorValue(theme, slot);
     } else {

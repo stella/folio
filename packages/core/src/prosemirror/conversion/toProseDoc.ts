@@ -15,11 +15,13 @@ import { panic } from "better-result";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import {
+  type ClrSchemeMapping,
   DRAWING_RAW_XML_MODES,
   gridSpanInColumns,
   PARSE_WARNING_CODES,
   type PreservedMarkup,
   tableWithPhysicalColumns,
+  themeColorSlot,
 } from "@stll/docx-core/model";
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 
@@ -131,6 +133,7 @@ import type {
 import { outlineAttrForDash } from "../../types/documentEnumValues";
 import type { DeepReadonly, OwnRecord } from "../../types/documentModel";
 import { cssBorderStyleForDash } from "../../utils/borderCss";
+import { resolveColor } from "../../utils/colorResolver";
 import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
 import { mergeParagraphFormatting } from "../../utils/paragraphFormattingMerge";
 import { tableOfContentsStyleLevel } from "../../utils/tableOfContentsStyle";
@@ -703,6 +706,7 @@ const CONVERSION_CONTEXT_DEPENDENCY = {
   listRenderings: "package",
   numbering: "package",
   theme: "package",
+  clrSchemeMapping: "package",
   pageBreakRunSourceDescendants: "package",
   warnPageBreakProjection: "package",
   tableReviewGeometry: "package",
@@ -871,6 +875,7 @@ type ProjectionPackageInputs = {
   overrideTableStyleFontSizeAndJustification: boolean;
   styles: DeepReadonly<StyleDefinitions> | undefined;
   theme: DeepReadonly<Theme> | null;
+  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined;
   numbering: NumberingDefinitions | undefined;
   warn: ParseContext["warn"] | undefined;
   tableReviewGeometry: ToProseDocOptions["tableReviewGeometry"];
@@ -951,6 +956,7 @@ export class ProjectionBlockCache {
       current.overrideTableStyleFontSizeAndJustification ===
         inputs.overrideTableStyleFontSizeAndJustification &&
       current.theme === inputs.theme &&
+      current.clrSchemeMapping === inputs.clrSchemeMapping &&
       current.numbering === inputs.numbering &&
       current.warn === inputs.warn &&
       current.tableReviewGeometry === inputs.tableReviewGeometry
@@ -968,6 +974,7 @@ export class ProjectionBlockCache {
           ? undefined
           : getCachedNumberingMap(inputs.numbering),
       theme: inputs.theme,
+      clrSchemeMapping: inputs.clrSchemeMapping,
       // Answers per queried object, so one index serves every projection.
       pageBreakRunSourceDescendants: buildPageBreakRunSourceDescendantIndex([]),
       warnPageBreakProjection: pageBreakProjectionWarn(inputs.warn),
@@ -1085,6 +1092,7 @@ export function toProseDoc(
       true,
     styles: options?.styles ?? document.package.styles,
     theme: options?.theme ?? document.package.theme ?? null,
+    clrSchemeMapping: document.package.settings?.clrSchemeMapping,
     numbering: document.package.numbering,
     warn: options?.warn,
     tableReviewGeometry: options?.tableReviewGeometry,
@@ -1118,6 +1126,8 @@ export function toProseDoc(
         ? undefined
         : getCachedNumberingMap(packageInputs.numbering)),
     theme: shared?.theme ?? packageInputs.theme,
+    clrSchemeMapping:
+      shared?.clrSchemeMapping ?? packageInputs.clrSchemeMapping,
     nextTextBoxGroupId: textBoxGroupIdsFrom(salt, story.textBoxGroups),
     nextHyperlinkInstanceIndex: () => story.hyperlinks.value++,
     nextNoteReferenceOccurrenceId: () =>
@@ -2826,6 +2836,7 @@ type TableConversionContext = {
   listRenderings: Map<string, ResolvedListRendering>;
   numbering: NumberingMap | undefined;
   theme: DeepReadonly<Theme> | null | undefined;
+  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined;
   nextTextBoxGroupId: () => string;
   /** Told when a paragraph puts the group id it drew on what it converts. */
   placedTextBoxGroup?: () => void;
@@ -3779,6 +3790,7 @@ export function standaloneTableCellToProseMirror(
       overrideTableStyleFontSizeAndJustification: false,
       listRenderings: new Map<string, ResolvedListRendering>(),
       theme: null,
+      clrSchemeMapping: undefined,
       numbering: undefined,
       nextTextBoxGroupId,
       nextHyperlinkInstanceIndex,
@@ -6623,6 +6635,23 @@ function textBoxFromShape(shape: Shape, textBody: ShapeTextBody): TextBox {
 /**
  * Convert a TextBox to a ProseMirror textBox node
  */
+function resolveDrawingColor(
+  color: DeepReadonly<ColorValue>,
+  theme: DeepReadonly<Theme> | null | undefined,
+  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined,
+): string | undefined {
+  if (color.rgb) {
+    return resolveColor(color, theme, "000000", clrSchemeMapping);
+  }
+  if (
+    color.themeColor &&
+    themeColorSlot(color.themeColor, clrSchemeMapping) !== undefined
+  ) {
+    return resolveColor(color, theme, "000000", clrSchemeMapping);
+  }
+  return undefined;
+}
+
 function convertTextBox(
   textBox: TextBox,
   styleResolver: StyleEngine | null,
@@ -6654,19 +6683,31 @@ function convertTextBox(
 
   // Convert fill color
   let fillColor: string | undefined;
-  if (textBox.fill?.color?.rgb) {
-    fillColor = `#${textBox.fill.color.rgb}`;
+  let fillColorValue: ColorValue | undefined;
+  if (textBox.fill?.type === "solid" && textBox.fill.color) {
+    fillColorValue = textBox.fill.color;
+    fillColor = resolveDrawingColor(
+      textBox.fill.color,
+      options.context.theme,
+      options.context.clrSchemeMapping,
+    );
   }
   const gradientFill = copiedGradientFill(textBox.fill);
 
   // Convert outline
   let outlineWidth: number | undefined;
   let outlineColor: string | undefined;
+  let outlineColorValue: ColorValue | undefined;
   let outlineStyle: string | undefined;
   if (textBox.outline && textBox.outline.width) {
     outlineWidth = emuToStrokePixels(textBox.outline.width);
-    if (textBox.outline.color?.rgb) {
-      outlineColor = `#${textBox.outline.color.rgb}`;
+    if (textBox.outline.color) {
+      outlineColorValue = textBox.outline.color;
+      outlineColor = resolveDrawingColor(
+        textBox.outline.color,
+        options.context.theme,
+        options.context.clrSchemeMapping,
+      );
     }
     outlineStyle = outlineAttrForDash(textBox.outline.dash) ?? "solid";
   }
@@ -6882,9 +6923,11 @@ function convertTextBox(
       alt: textBox.alt,
       title: textBox.title,
       fillColor,
+      fillColorValue,
       gradientFill,
       outlineWidth,
       outlineColor,
+      outlineColorValue,
       outlineStyle,
       shapeType: textBox.shapeType,
       geometryAdjustments:
@@ -6949,6 +6992,7 @@ export function headerFooterToProseDoc(
       options?.overrideTableStyleFontSizeAndJustification === true,
     listRenderings: new Map<string, ResolvedListRendering>(),
     theme,
+    clrSchemeMapping: undefined,
     numbering:
       options?.numbering === undefined
         ? undefined
