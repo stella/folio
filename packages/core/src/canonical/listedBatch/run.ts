@@ -30,6 +30,7 @@ import type { Document } from "../../types/document";
 import type {
   CanonicalProjection,
   CanonicalSession,
+  CanonicalStagedBatch,
 } from "../canonicalSession";
 import {
   bindListedOperation,
@@ -68,6 +69,7 @@ export type ApplyOneListedOperation = (args: {
   originalOperation: FolioDocumentOperation;
   translatedOperation: FolioDocumentOperation;
   resolvedRange?: ResolvedLiveCleanRange;
+  resolvedColumnIndex?: number;
   listStart: BoundListedOperation["listStart"];
   document: Document;
   liveProjection: CanonicalProjection;
@@ -91,6 +93,13 @@ export type RunListedBatchOptions = {
   holdsParagraph: BindListedOperationOptions["holdsParagraph"];
   initialNextRevisionId: number;
   applyOne: ApplyOneListedOperation;
+  verifyStepFidelity?: (args: {
+    beforeDocument: Document;
+    beforeProjection: CanonicalProjection;
+    afterDocument: Document;
+    afterProjection: CanonicalProjection;
+    entry: FolioDocumentOperationResult["applied"][number];
+  }) => string | null;
 };
 
 export type RunListedBatchResult = {
@@ -100,8 +109,7 @@ export type RunListedBatchResult = {
   normalizations: FolioAIEditNormalization[];
   appliedById: Map<string, FolioDocumentOperationResult["applied"][number]>;
   deletionSpansById: Map<string, readonly { from: number; to: number }[]>;
-  batches: (readonly DocumentOp[])[];
-  normalizeAfterBatchIndices: Set<number>;
+  batches: CanonicalStagedBatch[];
   reuseStaging: boolean;
   nextRevisionId: number;
 };
@@ -139,6 +147,7 @@ export const runListedBatch = ({
   holdsParagraph,
   initialNextRevisionId,
   applyOne,
+  verifyStepFidelity,
 }: RunListedBatchOptions): RunListedBatchResult => {
   const skipped: FolioAIEditSkippedOperation[] = [];
   const refusals = new Map<string, CanonicalRefusalGround>();
@@ -151,15 +160,21 @@ export const runListedBatch = ({
     string,
     readonly { from: number; to: number }[]
   >();
-  const batches: (readonly DocumentOp[])[] = [];
-  const normalizeAfterBatchIndices = new Set<number>();
-  let nonEmptyBatchCount = 0;
+  const batches: CanonicalStagedBatch[] = [];
   let reuseStaging = true;
   let nextRevisionId = initialNextRevisionId;
 
   const snapshotBookmarks = editingBookmarksOf(snapshotProjection.doc);
   const getSnapshotNoteReferences = createLazyNoteReferenceReader(
     snapshotProjection.doc,
+  );
+  const translator = BatchAddressTranslator.fromDocument(
+    snapshotDocument,
+    story,
+    {
+      isAddressableParagraph: (id) =>
+        snapshotProjection.paragraph(id) !== undefined,
+    },
   );
 
   // Phase A: bind every operation once against the snapshot (contract 2).
@@ -170,6 +185,7 @@ export const runListedBatch = ({
       batch,
       snapshotAnchors,
       snapshotProjection,
+      bindTableStructure: (id) => translator.bindTableStructure(id),
       snapshotBookmarks,
       getSnapshotNoteReferences,
       suggestedSupportedTypes,
@@ -207,7 +223,6 @@ export const runListedBatch = ({
       appliedById,
       deletionSpansById,
       batches,
-      normalizeAfterBatchIndices,
       reuseStaging,
       nextRevisionId,
     };
@@ -218,10 +233,6 @@ export const runListedBatch = ({
   let liveProjection = snapshotProjection;
   const getLiveNoteReferences = (): NoteReferenceLabels =>
     collectNoteReferenceLabels(liveProjection.doc);
-  const translator = BatchAddressTranslator.fromDocument(document, story, {
-    isAddressableParagraph: (id) =>
-      snapshotProjection.paragraph(id) !== undefined,
-  });
   const liveReservedBlockIds = new Set(session.reservedBlockIds);
 
   for (const [entryIndex, entry] of boundEntries.entries()) {
@@ -251,6 +262,9 @@ export const runListedBatch = ({
       ...(translated.resolvedRange === undefined
         ? {}
         : { resolvedRange: translated.resolvedRange }),
+      ...(translated.resolvedColumnIndex === undefined
+        ? {}
+        : { resolvedColumnIndex: translated.resolvedColumnIndex }),
       listStart,
       document,
       liveProjection,
@@ -267,19 +281,57 @@ export const runListedBatch = ({
       continue;
     }
 
+    let verifiedNextProjection: CanonicalProjection | undefined;
+    if (verifyStepFidelity !== undefined) {
+      const checkedProjection = session.projectDraft(
+        outcome.nextDocument,
+        story,
+        liveProjection,
+      );
+      if (checkedProjection.isErr()) {
+        skipped.push({
+          id: operation.id,
+          reason: "invalidResult",
+          message: checkedProjection.error.message,
+        });
+        if (batch.atomic) break;
+        continue;
+      }
+      const fidelityError = verifyStepFidelity({
+        beforeDocument: document,
+        beforeProjection: liveProjection,
+        afterDocument: outcome.nextDocument,
+        afterProjection: checkedProjection.value,
+        entry: outcome.entry,
+      });
+      if (fidelityError !== null) {
+        skipped.push({
+          id: operation.id,
+          reason: "invalidResult",
+          message: fidelityError,
+        });
+        if (batch.atomic) break;
+        continue;
+      }
+      verifiedNextProjection = checkedProjection.value;
+    }
+
     for (const id of outcome.blockIds) liveReservedBlockIds.add(id);
     const prevDocument = document;
     document = outcome.nextDocument;
-    batches.push(...outcome.stepBatches);
-    for (const stepBatch of outcome.stepBatches) {
-      if (stepBatch.length > 0) nonEmptyBatchCount += 1;
-    }
-    if (
-      outcome.listNormalized === true &&
-      nonEmptyBatchCount > 0 &&
-      entryIndex + 1 < boundEntries.length
-    ) {
-      normalizeAfterBatchIndices.add(nonEmptyBatchCount - 1);
+    const nonEmptyStepBatches = outcome.stepBatches.filter(
+      (stepBatch) => stepBatch.length > 0,
+    );
+    const shouldNormalizeAfter =
+      outcome.listNormalized === true && entryIndex + 1 < boundEntries.length;
+    for (const [stepIdx, stepOps] of nonEmptyStepBatches.entries()) {
+      const isLast = stepIdx === nonEmptyStepBatches.length - 1;
+      batches.push({
+        ops: stepOps,
+        ...(isLast && shouldNormalizeAfter
+          ? { normalizeAfter: true as const }
+          : {}),
+      });
     }
     if (reuseStaging) reuseStaging = outcome.stagedVerified;
     nextRevisionId = Math.max(nextRevisionId, outcome.nextRevisionId);
@@ -289,11 +341,10 @@ export const runListedBatch = ({
     appliedById.set(operation.id, outcome.entry);
 
     if (entryIndex + 1 < boundEntries.length) {
-      const nextProjection = session.projectDraft(
-        document,
-        story,
-        liveProjection,
-      );
+      const nextProjection =
+        verifiedNextProjection !== undefined
+          ? { isErr: () => false as const, value: verifiedNextProjection }
+          : session.projectDraft(document, story, liveProjection);
       if (nextProjection.isErr()) {
         // Every operation gets a result: clear applied and skip all unskipped ops.
         appliedById.clear();
@@ -311,7 +362,6 @@ export const runListedBatch = ({
           appliedById,
           deletionSpansById,
           batches: [],
-          normalizeAfterBatchIndices: new Set<number>(),
           reuseStaging: false,
           nextRevisionId,
         };
@@ -329,6 +379,16 @@ export const runListedBatch = ({
           operation.type === "insertSignatureTable") &&
           operation.position !== "before")
           ? { insertedAfterSnapshotId: snapshotBlockId }
+          : {}),
+        ...(operation.type === "insertTableRow" &&
+        operation.position !== "before" &&
+        entry.tableBinding !== undefined
+          ? { insertedAfterRowKey: entry.tableBinding.rowKey }
+          : {}),
+        ...(operation.type === "insertTableColumn" &&
+        operation.position !== "before" &&
+        entry.tableBinding !== undefined
+          ? { insertedAfterColKey: entry.tableBinding.colEndKey }
           : {}),
         ...(outcome.paragraphIdentity === undefined
           ? {}
@@ -363,7 +423,6 @@ export const runListedBatch = ({
     appliedById,
     deletionSpansById,
     batches,
-    normalizeAfterBatchIndices,
     reuseStaging,
     nextRevisionId,
   };

@@ -2,10 +2,10 @@
  * Phase A of a listed-order batch: bind every operation once against the input
  * snapshot (batch contract section 2).
  */
-import { panic, type Result } from "better-result";
+import type { Result } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 
-import type { TextPosition } from "@stll/docx-core/ops";
+import type { TableStructureBinding, TextPosition } from "@stll/docx-core/ops";
 
 import {
   blockContentHash,
@@ -53,6 +53,8 @@ export type BoundListedOperation = {
   logicalRange?: { from: TextPosition; to: TextPosition };
   boundCleanText?: string;
   boundCleanContainsNoteRef?: boolean;
+  tableBinding?: TableStructureBinding;
+  endTableBinding?: TableStructureBinding;
 };
 
 export type BindResult =
@@ -62,48 +64,6 @@ export type BindResult =
       skip: FolioAIEditSkippedOperation;
       refusal?: CanonicalRefusalGround;
     };
-
-/**
- * Exhaustive classification of which operations run through the listed-order
- * fold in the current step. Untranslated operations are named explicitly so
- * adding a new operation type fails at compile time.
- */
-export const isListedBatchOperationType = (
-  operation: FolioDocumentOperation,
-): boolean => {
-  switch (operation.type) {
-    // Step 3 + 4: paragraph, gap-anchored table, text, format, comment, note ops.
-    case "insertBeforeBlock":
-    case "insertAfterBlock":
-    case "deleteBlock":
-    case "replaceBlock":
-    case "mergeBlockWithNext":
-    case "splitBlock":
-    case "setBlockParagraphProperties":
-    case "insertTable":
-    case "insertSignatureTable":
-    case "formatRange":
-    case "replaceInBlock":
-    case "replaceRange":
-    case "commentOnBlock":
-    case "commentOnRange":
-    case "deleteNote":
-      return true;
-    // Step 5 (table structure) — not migrated yet.
-    case "deleteTable":
-    case "insertTableRow":
-    case "deleteTableRow":
-    case "insertTableColumn":
-    case "deleteTableColumn":
-    case "mergeTableCells":
-    case "splitTableCell":
-      return false;
-    default: {
-      const unreachable: never = operation;
-      return unreachable;
-    }
-  }
-};
 
 export const blockIdOfOperation = (
   operation: FolioDocumentOperation,
@@ -145,6 +105,9 @@ export type BindListedOperationOptions = {
   batch: FolioDocumentOperationBatch;
   snapshotAnchors: Readonly<Record<string, { contentHash: string }>>;
   snapshotProjection: CanonicalProjection;
+  bindTableStructure: (
+    snapshotBlockId: string,
+  ) => TableStructureBinding | undefined;
   snapshotBookmarks: ReturnType<typeof editingBookmarksOf>;
   getSnapshotNoteReferences: () => NoteReferenceLabels;
   suggestedSupportedTypes: ReadonlySet<FolioDocumentOperation["type"]>;
@@ -299,6 +262,7 @@ export const bindListedOperation = ({
   batch,
   snapshotAnchors,
   snapshotProjection,
+  bindTableStructure,
   snapshotBookmarks,
   getSnapshotNoteReferences,
   suggestedSupportedTypes,
@@ -565,11 +529,73 @@ export const bindListedOperation = ({
     case "deleteTableRow":
     case "insertTableColumn":
     case "deleteTableColumn":
-    case "mergeTableCells":
-    case "splitTableCell":
-      return panic("Operation type is not yet wired to listed-order binding", {
-        type: effective.type,
-      });
+    case "splitTableCell": {
+      const tableBinding = bindTableStructure(blockId);
+      if (tableBinding === undefined) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          "The target block is not inside a table.",
+          INVALID_REQUEST,
+        );
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          tableBinding,
+        },
+      };
+    }
+    case "mergeTableCells": {
+      const tableBinding = bindTableStructure(blockId);
+      if (tableBinding === undefined) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          "The target block is not inside a table.",
+          INVALID_REQUEST,
+        );
+      }
+      if (effective.rowCount === undefined) {
+        const endParagraph = snapshotProjection.paragraph(effective.endBlockId);
+        if (endParagraph === undefined) {
+          return skipped(operation.id, "missingBlock");
+        }
+        const endTableBinding = bindTableStructure(effective.endBlockId);
+        if (
+          endTableBinding === undefined ||
+          endTableBinding.tableKey !== tableBinding.tableKey
+        ) {
+          return skipped(
+            operation.id,
+            "unsupportedBlock",
+            "The merge's corners are not in one table.",
+          );
+        }
+        return {
+          status: "bound",
+          entry: {
+            operation: effective,
+            snapshotBlockId: blockId,
+            ...(listStart === undefined ? {} : { listStart }),
+            tableBinding,
+            endTableBinding,
+          },
+        };
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          tableBinding,
+        },
+      };
+    }
     default: {
       const unreachable: never = effective;
       return unreachable;

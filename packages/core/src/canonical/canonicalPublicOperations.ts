@@ -309,7 +309,6 @@ import type {
 import { canonicalTrackedBatchFidelityError } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
 import { controlEdgesAt } from "./controlEdges";
-import { isListedBatchOperationType } from "./listedBatch/bind";
 import { commitListedBatch } from "./listedBatch/commit";
 import { type AppliedStepOutcome, runListedBatch } from "./listedBatch/run";
 import { indentationAsRead, spacingSidesAsRead } from "./paragraphPatchAsRead";
@@ -5303,6 +5302,11 @@ type ResolveTableStructureOptions = {
    * formatting mark the paragraph's style already gives is not the run's own.
    */
   styles: () => StyleEngine;
+  /**
+   * Pre-translated logical grid column index for `deleteTableColumn` and
+   * `insertTableColumn` from `BatchAddressTranslator` (contract 3.4).
+   */
+  resolvedColumnIndex?: number;
 };
 
 /**
@@ -5325,6 +5329,7 @@ const resolveTableStructure = ({
   deleted,
   template,
   styles,
+  resolvedColumnIndex,
 }: ResolveTableStructureOptions) => {
   const { doc } = projection;
   const blockFrom = paragraph.start - 1;
@@ -5399,9 +5404,18 @@ const resolveTableStructure = ({
         row.rowPosition + row.table.child(row.rowIndex).nodeSize,
       );
     case "deleteTableColumn": {
-      const cell = findEnclosingTableCell(doc, blockFrom);
-      if (cell === null) return notInTable();
       const map = TableMap.get(row.table);
+      let targetColumnIndex: number;
+      if (resolvedColumnIndex !== undefined) {
+        if (resolvedColumnIndex < 0 || resolvedColumnIndex >= map.width) {
+          return notInTable();
+        }
+        targetColumnIndex = resolvedColumnIndex;
+      } else {
+        const cell = findEnclosingTableCell(doc, blockFrom);
+        if (cell === null) return notInTable();
+        targetColumnIndex = cell.leftColumnIndex;
+      }
       // The whole table: column indices of one table shift with each
       // deletion, so another edit of that table in the batch overlaps.
       const table = {
@@ -5423,8 +5437,8 @@ const resolveTableStructure = ({
           table.to,
         );
       const column = {
-        left: cell.leftColumnIndex,
-        right: cell.leftColumnIndex + 1,
+        left: targetColumnIndex,
+        right: targetColumnIndex + 1,
       };
       // The table is addressed by a paragraph the deletion keeps, as the
       // editor's column deletion addresses it.
@@ -5462,7 +5476,7 @@ const resolveTableStructure = ({
             type: DOCUMENT_OP_TYPES.DELETE_COLUMN,
             story,
             blockId,
-            column: cell.leftColumnIndex,
+            column: targetColumnIndex,
           },
         },
         table.from,
@@ -5470,21 +5484,28 @@ const resolveTableStructure = ({
       );
     }
     case "insertTableColumn": {
-      const insertion = findTableColumnInsertion({
-        doc,
-        blockFrom,
-        position: operation.position ?? "after",
-      });
-      if (insertion === null) return notInTable();
+      const map = TableMap.get(row.table);
+      let columnIndex: number;
+      if (resolvedColumnIndex !== undefined) {
+        if (resolvedColumnIndex < 0 || resolvedColumnIndex > map.width) {
+          return notInTable();
+        }
+        columnIndex = resolvedColumnIndex;
+      } else {
+        const insertion = findTableColumnInsertion({
+          doc,
+          blockFrom,
+          position: operation.position ?? "after",
+        });
+        if (insertion === null) return notInTable();
+        columnIndex = insertion.columnIndex;
+      }
       const columnCount = operation.columnCount ?? 1;
       const overflow = describeUnplacedCellTexts({
         cellTexts: operation.cellTexts,
         capacity:
-          getInsertedPhysicalColumnRows(
-            TableMap.get(row.table),
-            row.table,
-            insertion.columnIndex,
-          ).length * columnCount,
+          getInsertedPhysicalColumnRows(map, row.table, columnIndex).length *
+          columnCount,
         target: "column",
       });
       if (overflow !== null) return refusal("payloadDoesNotFit", overflow);
@@ -5497,10 +5518,10 @@ const resolveTableStructure = ({
           type: DOCUMENT_OP_TYPES.INSERT_COLUMN,
           story,
           blockId,
-          column: insertion.columnIndex,
+          column: columnIndex,
           // The neighbour's width, as the legacy engine gives it; a table
           // that states no grid keeps none, whatever the width.
-          width: insertedColumnWidth(row.table, insertion.columnIndex) ?? 1,
+          width: insertedColumnWidth(row.table, columnIndex) ?? 1,
           // The columns of one operation share the table's one grid change.
           ...(columnCount === 1 ? {} : { count: columnCount }),
         },
@@ -5651,8 +5672,18 @@ const resolveTableStructure = ({
       const {
         structuralChange: _structuralChange,
         propertyChanges: _propertyChanges,
-        ...plain
+        ...plainRow
       } = inserted;
+      const plain = {
+        ...plainRow,
+        cells: plainRow.cells.map(
+          ({
+            structuralChange: _cellStructuralChange,
+            propertyChanges: _cellPropertyChanges,
+            ...plainCell
+          }) => plainCell,
+        ),
+      };
       return resolved(
         {
           type: "tableRow",
@@ -6489,6 +6520,7 @@ type ResolveCanonicalPublicOperationOptions = {
   skipSnapshotCheck?: boolean;
   /** Live clean-text range already translated from the snapshot in the batch's story. */
   resolvedRange?: { readonly startOffset: number; readonly endOffset: number };
+  resolvedColumnIndex?: number;
 };
 
 type BatchCommentOperation = Extract<
@@ -7282,9 +7314,7 @@ export class CanonicalPublicOperations {
       !session.isComposing &&
       batch.operations.length > 0 &&
       batch.operations.every(
-        (operation) =>
-          isListedBatchOperationType(operation) &&
-          blockMoveId(operation) === undefined,
+        (operation) => blockMoveId(operation) === undefined,
       )
     ) {
       const snapshotProjection = projected.value;
@@ -7304,630 +7334,764 @@ export class CanonicalPublicOperations {
         findStoryBody(read, story) ??
         panic("A committed public operation lost its story.");
 
-      const run = runListedBatch({
-        batch,
-        story,
-        session,
-        snapshotDocument,
-        snapshotProjection,
-        snapshotAnchors: options.snapshot.anchors,
-        suggestedSupportedTypes: CANONICAL_SUGGESTED_OPERATION_TYPES,
-        checkUndefinedReference: (operation) => {
-          const referenceSet = references();
-          const headings =
-            options.undefinedReferences === "keep"
-              ? referenceSet.definitions
-              : headingStyles(referenceSet.definitions, operation);
-          return findUndefinedOperationReference({
-            operation,
-            numberingInstanceIds: referenceSet.numberingInstanceIds,
-            styles:
-              headings === undefined || headings === referenceSet.definitions
-                ? referenceSet.styles
-                : headingLookup(headings),
-            undefinedReferences: options.undefinedReferences,
-          });
-        },
-        checkAuthorIssue: (operation) =>
-          (batch.mode === "direct"
-            ? undefined
-            : trackedChangeAuthorIssue(author)) ??
-          (operation.type === "commentOnBlock" ||
-          operation.type === "commentOnRange"
-            ? commentAuthorIssue(author)
-            : undefined),
-        restateBesideEmptyControl: (operation) =>
-          this.restatedBesideEmptyControl({
-            operation,
-            options,
-            state,
-            story,
-            diff,
-            tracked,
-            suggested,
-            mintList,
-            besideDeletions: NO_BESIDE_DELETIONS,
-            batchComments: [],
-            liveProjection: snapshotProjection,
-          }),
-        holdsParagraph,
-        initialNextRevisionId: nextRevisionId,
-        applyOne: ({
-          originalOperation,
-          translatedOperation,
-          resolvedRange,
-          listStart,
-          document,
-          liveProjection,
-          liveNoteReferences,
-          liveReservedBlockIds,
-          nextRevisionId: stepRevisionId,
-          reuseStaging: stepReuseStaging,
-        }): AppliedStepOutcome => {
-          const singleOptions: CanonicalPublicOperationOptions = {
-            ...options,
-            batch: { ...batch, operations: [translatedOperation] },
-          };
-          const singleBeside: BesideDeletions =
-            translatedOperation.type === "deleteBlock"
-              ? {
-                  ...NO_BESIDE_DELETIONS,
-                  deleted: new Set([translatedOperation.blockId]),
-                }
-              : NO_BESIDE_DELETIONS;
-          const compiled = this.resolveOperation({
-            operation: translatedOperation,
-            ...(listStart === undefined ? {} : { listStart }),
-            options: singleOptions,
-            state,
-            story,
-            diff,
-            tracked,
-            suggested,
-            mintList,
-            besideDeletions: singleBeside,
-            batchComments: [],
-            liveProjection,
-            liveDocument: document,
-            liveNoteReferences,
-            liveReservedBlockIds,
-            skipSnapshotCheck: true,
-            ...(resolvedRange === undefined ? {} : { resolvedRange }),
-          });
-          if (compiled.isErr()) {
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: compiled.error.reason,
-                ...(compiled.error.detail === undefined
-                  ? {}
-                  : { message: compiled.error.detail }),
-              },
-              ...(compiled.error.ground === undefined
-                ? {}
-                : { refusal: compiled.error.ground }),
-            };
-          }
-          const resolvedOp: PreparedOperation = compiled.value;
-          if (
-            tracked &&
-            batch.existingRevisions === "refuse-cross-author" &&
-            translatedOperation.type !== "commentOnBlock" &&
-            translatedOperation.type !== "commentOnRange" &&
-            createExistingRevisionGuard({
-              doc: liveProjection.doc,
-              author,
-            })(
-              canonicalBatchPlan({
-                ...resolvedOp,
-                projection: liveProjection,
-                tracked,
-                inputIndex: 0,
-              }).claim,
-            )
-          ) {
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: "existingRevisionConflict",
-                message: EXISTING_REVISION_CONFLICT_MESSAGE,
-              },
-            };
-          }
-          const authorIssue =
+      const executeListed = (
+        verifyStepFidelity?: Parameters<
+          typeof runListedBatch
+        >[0]["verifyStepFidelity"],
+      ) =>
+        runListedBatch({
+          batch,
+          story,
+          session,
+          snapshotDocument,
+          snapshotProjection,
+          snapshotAnchors: options.snapshot.anchors,
+          suggestedSupportedTypes: CANONICAL_SUGGESTED_OPERATION_TYPES,
+          checkUndefinedReference: (operation) => {
+            const referenceSet = references();
+            const headings =
+              options.undefinedReferences === "keep"
+                ? referenceSet.definitions
+                : headingStyles(referenceSet.definitions, operation);
+            return findUndefinedOperationReference({
+              operation,
+              numberingInstanceIds: referenceSet.numberingInstanceIds,
+              styles:
+                headings === undefined || headings === referenceSet.definitions
+                  ? referenceSet.styles
+                  : headingLookup(headings),
+              undefinedReferences: options.undefinedReferences,
+            });
+          },
+          ...(verifyStepFidelity === undefined ? {} : { verifyStepFidelity }),
+          checkAuthorIssue: (operation) =>
             (batch.mode === "direct"
               ? undefined
               : trackedChangeAuthorIssue(author)) ??
-            (resolvedOp.type === "commented"
+            (operation.type === "commentOnBlock" ||
+            operation.type === "commentOnRange"
               ? commentAuthorIssue(author)
-              : undefined);
-          if (authorIssue !== undefined) {
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: "invalidResult",
-                message: authorIssue,
-              },
-            };
-          }
-
-          const suggestionId = suggestionIdOf(batch.mode, translatedOperation);
-          let intents = resolvedOp.intents;
-          if (
-            resolvedOp.keepsSectionBreak === true &&
-            translatedOperation.type === "deleteBlock"
-          ) {
-            intents = sectionEndDeletionAsItRuns({
-              document,
+              : undefined),
+          restateBesideEmptyControl: (operation) =>
+            this.restatedBesideEmptyControl({
+              operation,
+              options,
+              state,
               story,
-              blockId: translatedOperation.blockId,
+              diff,
               tracked,
-            });
-          }
-          if (
-            translatedOperation.type === "deleteBlock" &&
-            tracked &&
-            translatedOperation.moveId === undefined &&
-            resolvedOp.keepsTablesApart !== true &&
-            resolvedOp.followsPutTable !== true
-          ) {
-            intents = takenOverBreakRetractionAsItRuns({
-              document,
-              story,
-              blockId: translatedOperation.blockId,
-              author,
-              suggestionId,
-              intents:
-                resolvedOp.keepsSectionBreak === true
-                  ? intents
-                  : addedMarkBeforeTableAsItRuns({
-                      document,
-                      story,
-                      blockId: translatedOperation.blockId,
-                      author,
-                      intents,
-                    }),
-            });
-          }
-          let mergeAlreadySatisfied = false;
-          if (translatedOperation.type === "mergeBlockWithNext") {
-            const joining = mergeIntentsAsItRuns({
-              document,
-              story,
-              intents,
-              mode: batch.mode,
-            });
-            if (!joining) {
-              return {
-                status: "skipped",
-                skip: {
-                  id: originalOperation.id,
-                  reason:
-                    joining === null ? "missingBlock" : "unsupportedBlock",
-                  message:
-                    joining === null
-                      ? "The join paragraph is gone."
-                      : "No paragraph follows the join.",
-                },
-              };
-            }
-            intents = joining.intents;
-            mergeAlreadySatisfied =
-              batch.mode === "tracked-changes" &&
-              joining.separator === "omittedBeforeTable";
-          }
-
-          const headings =
-            options.undefinedReferences === "keep"
-              ? document.package.styles
-              : headingStyles(document.package.styles, translatedOperation);
-          const withHeadings =
-            headings === undefined || headings === document.package.styles
-              ? document
-              : {
-                  ...document,
-                  package: { ...document.package, styles: headings },
-                };
-          const compiledIntents = compilePublicIntents({
-            document: withHeadings,
-            story,
-            intents,
-            allocate,
-            reservedBlockIds: liveReservedBlockIds,
-            idLease: batchLease,
+              suggested,
+              mintList,
+              besideDeletions: NO_BESIDE_DELETIONS,
+              batchComments: [],
+              liveProjection: snapshotProjection,
+            }),
+          holdsParagraph,
+          initialNextRevisionId: nextRevisionId,
+          applyOne: ({
+            originalOperation,
+            translatedOperation,
+            resolvedRange,
+            resolvedColumnIndex,
+            listStart,
+            document,
+            liveProjection,
+            liveNoteReferences,
+            liveReservedBlockIds,
             nextRevisionId: stepRevisionId,
-            mode: batch.mode === "direct" ? "direct" : "tracked-changes",
-            suggestionId,
-            author,
-            date,
-            ...(withHeadings === document && stepReuseStaging
-              ? { verifyBatch: operationStaging.applyBatch }
-              : {}),
-          });
-          if (compiledIntents.isErr()) {
-            const failure = compilerRefusalSkip(compiledIntents.error);
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: failure.reason,
-                ...(failure.message === undefined
-                  ? {}
-                  : { message: failure.message }),
-              },
-              ...(failure.refusal === undefined
-                ? {}
-                : { refusal: failure.refusal }),
+            reuseStaging: stepReuseStaging,
+          }): AppliedStepOutcome => {
+            const singleOptions: CanonicalPublicOperationOptions = {
+              ...options,
+              batch: { ...batch, operations: [translatedOperation] },
             };
-          }
-
-          let nextDocument = compiledIntents.value.document;
-          const operationBatches: (readonly DocumentOp[])[] = [
-            ...compiledIntents.value.batches,
-          ];
-          if (
-            translatedOperation.type === "mergeBlockWithNext" &&
-            tracked &&
-            batch.existingRevisions === "refuse-cross-author" &&
-            overwritesForeignMergeFormatting({
-              before: document,
-              after: nextDocument,
+            const singleBeside: BesideDeletions =
+              translatedOperation.type === "deleteBlock"
+                ? {
+                    ...NO_BESIDE_DELETIONS,
+                    deleted: new Set([translatedOperation.blockId]),
+                  }
+                : NO_BESIDE_DELETIONS;
+            const compiled = this.resolveOperation({
+              operation: translatedOperation,
+              ...(listStart === undefined ? {} : { listStart }),
+              options: singleOptions,
+              state,
               story,
-              ops: operationBatches.flat(),
-              author,
-            })
-          ) {
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: "existingRevisionConflict",
-                message: EXISTING_REVISION_CONFLICT_MESSAGE,
-              },
-            };
-          }
-          const stepVerifiedBatches: VerifiedOperation[] = [
-            ...compiledIntents.value.verifiedBatches,
-          ];
-          let commentId: number | undefined;
-          if (resolvedOp.type === "commented") {
-            const { comment } = resolvedOp;
-            const commentLease =
-              session.idLease === undefined ? undefined : batchLease;
-            const id = freshCommentId(nextDocument, commentLease);
-            const proposedBy =
-              suggestionId === undefined ? {} : { suggestionId };
-            if (id.isErr()) {
+              diff,
+              tracked,
+              suggested,
+              mintList,
+              besideDeletions: singleBeside,
+              batchComments: [],
+              liveProjection,
+              liveDocument: document,
+              liveNoteReferences,
+              liveReservedBlockIds,
+              skipSnapshotCheck: true,
+              ...(resolvedRange === undefined ? {} : { resolvedRange }),
+              ...(resolvedColumnIndex === undefined
+                ? {}
+                : { resolvedColumnIndex }),
+            });
+            if (compiled.isErr()) {
               return {
                 status: "skipped",
                 skip: {
                   id: originalOperation.id,
-                  reason: "unsupportedBlock",
-                  message: id.error.message,
+                  reason: compiled.error.reason,
+                  ...(compiled.error.detail === undefined
+                    ? {}
+                    : { message: compiled.error.detail }),
                 },
-                refusal: groundForDocumentOpRefusal(id.error.reason),
+                ...(compiled.error.ground === undefined
+                  ? {}
+                  : { refusal: compiled.error.ground }),
               };
             }
-            const commentContent = canonicalCommentBody(
-              nextDocument,
-              comment.text,
-              commentLease,
+            const resolvedOp: PreparedOperation = compiled.value;
+            if (
+              tracked &&
+              batch.existingRevisions === "refuse-cross-author" &&
+              translatedOperation.type !== "commentOnBlock" &&
+              translatedOperation.type !== "commentOnRange" &&
+              createExistingRevisionGuard({
+                doc: liveProjection.doc,
+                author,
+              })(
+                canonicalBatchPlan({
+                  ...resolvedOp,
+                  projection: liveProjection,
+                  tracked,
+                  inputIndex: 0,
+                }).claim,
+              )
+            ) {
+              return {
+                status: "skipped",
+                skip: {
+                  id: originalOperation.id,
+                  reason: "existingRevisionConflict",
+                  message: EXISTING_REVISION_CONFLICT_MESSAGE,
+                },
+              };
+            }
+            const authorIssue =
+              (batch.mode === "direct"
+                ? undefined
+                : trackedChangeAuthorIssue(author)) ??
+              (resolvedOp.type === "commented"
+                ? commentAuthorIssue(author)
+                : undefined);
+            if (authorIssue !== undefined) {
+              return {
+                status: "skipped",
+                skip: {
+                  id: originalOperation.id,
+                  reason: "invalidResult",
+                  message: authorIssue,
+                },
+              };
+            }
+
+            const suggestionId = suggestionIdOf(
+              batch.mode,
+              translatedOperation,
             );
-            let anchor:
-              | { kind: "point"; at: TextPosition }
-              | { kind: "range"; from: TextPosition; to: TextPosition };
-            if (comment.inserted === true) {
-              const { firstAdded, lastAdded } = insertedCommentRange({
-                before: document,
-                after: nextDocument,
+            let intents = resolvedOp.intents;
+            if (
+              resolvedOp.keepsSectionBreak === true &&
+              translatedOperation.type === "deleteBlock"
+            ) {
+              intents = sectionEndDeletionAsItRuns({
+                document,
                 story,
-                ops: compiledIntents.value.batches.flat(),
+                blockId: translatedOperation.blockId,
+                tracked,
               });
-              anchor =
-                firstAdded?.paraId === undefined ||
-                lastAdded?.paraId === undefined
-                  ? { kind: "point", at: comment.to }
-                  : {
-                      kind: "range",
-                      from: { story, blockId: firstAdded.paraId, offset: 0 },
-                      to: {
+            }
+            if (
+              translatedOperation.type === "deleteBlock" &&
+              tracked &&
+              translatedOperation.moveId === undefined &&
+              resolvedOp.keepsTablesApart !== true &&
+              resolvedOp.followsPutTable !== true
+            ) {
+              intents = takenOverBreakRetractionAsItRuns({
+                document,
+                story,
+                blockId: translatedOperation.blockId,
+                author,
+                suggestionId,
+                intents:
+                  resolvedOp.keepsSectionBreak === true
+                    ? intents
+                    : addedMarkBeforeTableAsItRuns({
+                        document,
                         story,
-                        blockId: lastAdded.paraId,
-                        offset: paragraphLength(lastAdded),
-                      },
-                    };
-            } else {
-              const anchorIn = (current: Document) =>
-                findCommentAnchorParagraph({
-                  document: current,
-                  story,
-                  blockId: comment.from.blockId,
-                });
-              const beforeAnchor = anchorIn(document);
-              const afterAnchor = anchorIn(nextDocument);
-              if (beforeAnchor === undefined || afterAnchor === undefined) {
+                        blockId: translatedOperation.blockId,
+                        author,
+                        intents,
+                      }),
+              });
+            }
+            let mergeAlreadySatisfied = false;
+            if (translatedOperation.type === "mergeBlockWithNext") {
+              const joining = mergeIntentsAsItRuns({
+                document,
+                story,
+                intents,
+                mode: batch.mode,
+              });
+              if (!joining) {
                 return {
                   status: "skipped",
                   skip: {
                     id: originalOperation.id,
-                    reason: "missingBlock",
-                    message: "The comment anchor no longer exists.",
+                    reason:
+                      joining === null ? "missingBlock" : "unsupportedBlock",
+                    message:
+                      joining === null
+                        ? "The join paragraph is gone."
+                        : "No paragraph follows the join.",
                   },
-                  refusal: STALE,
                 };
               }
-              const changed =
-                batch.mode === "direct"
-                  ? undefined
-                  : revisionSpan(
-                      afterAnchor.content,
-                      new Set(compiledIntents.value.revisions),
-                    );
-              const from =
-                changed === undefined
-                  ? comment.from
-                  : {
-                      story: comment.from.story,
-                      blockId: comment.from.blockId,
-                      offset: changed.from,
-                    };
-              const to =
-                changed === undefined
-                  ? {
-                      ...comment.to,
-                      offset:
-                        comment.to.offset +
-                        paragraphLength(afterAnchor) -
-                        paragraphLength(beforeAnchor),
-                    }
-                  : {
-                      story: comment.from.story,
-                      blockId: comment.from.blockId,
-                      offset: changed.to,
-                    };
-              anchor =
-                to.offset === from.offset
-                  ? { kind: "point", at: from }
-                  : { kind: "range", from, to };
+              intents = joining.intents;
+              mergeAlreadySatisfied =
+                batch.mode === "tracked-changes" &&
+                joining.separator === "omittedBeforeTable";
             }
-            const commented = compileCanonicalComments({
-              document: nextDocument,
+
+            const headings =
+              options.undefinedReferences === "keep"
+                ? document.package.styles
+                : headingStyles(document.package.styles, translatedOperation);
+            const withHeadings =
+              headings === undefined || headings === document.package.styles
+                ? document
+                : {
+                    ...document,
+                    package: { ...document.package, styles: headings },
+                  };
+            const compiledIntents = compilePublicIntents({
+              document: withHeadings,
+              story,
+              intents,
+              allocate,
+              reservedBlockIds: liveReservedBlockIds,
               idLease: batchLease,
+              nextRevisionId: stepRevisionId,
+              mode: batch.mode === "direct" ? "direct" : "tracked-changes",
+              suggestionId,
+              author,
+              date,
               ...(withHeadings === document && stepReuseStaging
                 ? { verifyBatch: operationStaging.applyBatch }
                 : {}),
-              command: {
-                type: "create",
-                comment: {
-                  id: id.value,
-                  author,
-                  date,
-                  done: false,
-                  content: commentContent,
-                  ...proposedBy,
-                },
-                anchor,
-              },
             });
-            if (commented.isErr()) {
+            if (compiledIntents.isErr()) {
+              const failure = compilerRefusalSkip(compiledIntents.error);
               return {
                 status: "skipped",
                 skip: {
                   id: originalOperation.id,
-                  reason: "unsupportedBlock",
-                  message: commented.error.message,
+                  reason: failure.reason,
+                  ...(failure.message === undefined
+                    ? {}
+                    : { message: failure.message }),
                 },
-                refusal: commented.error.ground,
+                ...(failure.refusal === undefined
+                  ? {}
+                  : { refusal: failure.refusal }),
               };
             }
-            nextDocument = commented.value.document;
-            operationBatches.push(commented.value.ops);
-            stepVerifiedBatches.push(...commented.value.verifiedBatches);
-            commentId = id.value;
-          }
 
-          if (
-            operationBatches.every((ops) => ops.length === 0) &&
-            !mergeAlreadySatisfied
-          ) {
-            return {
-              status: "skipped",
-              skip: { id: originalOperation.id, reason: "noopOperation" },
-            };
-          }
-          const locked = lockViolationBetween({
-            before: document,
-            after: nextDocument,
-            admission: lockAdmission,
-          });
-          if (locked !== null) {
-            return {
-              status: "skipped",
-              skip: {
-                id: originalOperation.id,
-                reason: CONTENT_CONTROL_LOCK,
-                message: `Refused: ${lockedControlMessage(locked)}`,
-              },
-            };
-          }
-
-          const flatOps = operationBatches.flat();
-          const blockIds = paragraphsPutIn({
-            before: bodyOf(document),
-            after: bodyOf(nextDocument),
-          });
-          const deletedKey =
-            translatedOperation.type === "deleteBlock"
-              ? idKey(translatedOperation.blockId)
-              : undefined;
-          let paragraphIdentity: BatchAppliedIdentity | undefined =
-            batch.mode === "direct"
-              ? joinedParagraphsOf(translatedOperation, intents)
-              : trackedJoinOf(deletedKey, compiledIntents.value.absorbed);
-          if (
-            batch.mode === "direct" &&
-            translatedOperation.type === "deleteBlock" &&
-            paragraphIdentity === undefined &&
-            locateParagraphThroughTextBoxes(
-              nextDocument,
-              story,
-              translatedOperation.blockId,
-            ) !== undefined
-          ) {
-            paragraphIdentity = {
-              type: "retained",
-              blockId: translatedOperation.blockId,
-            };
-          }
-
-          const stylesChanged = withHeadings !== document;
-          const stepBatches = !stylesChanged
-            ? operationBatches
-            : [
-                [
-                  packageResourcesOpOf({
-                    before: document,
-                    after: withHeadings,
-                  }),
-                ],
-                ...operationBatches,
-              ];
-          const retiredCommentIds =
-            batch.mode === "direct"
-              ? []
-              : [
-                  ...new Set([
-                    ...commentsRetiredBetween(document, nextDocument),
-                    ...(resolvedOp.retireCommentIds ?? []),
-                  ]),
-                ];
-          const revisionIds = [
-            ...compiledIntents.value.revisions,
-            ...compiledIntents.value.folded,
-          ];
-          const revisionId = primaryRevisionId({
-            operation: translatedOperation,
-            intents,
-            document: nextDocument,
-            revisionIds,
-          });
-          const normalizedDraft =
-            nextDocument.package.numbering === undefined
-              ? nextDocument
-              : session.normalizeListDraft(nextDocument);
-          const listNormalized = normalizedDraft !== nextDocument;
-          nextDocument = normalizedDraft;
-          const stagedVerified =
-            !listNormalized &&
-            stepReuseStaging &&
-            withHeadings === document &&
-            stepVerifiedBatches.length === stepBatches.length &&
-            operationStaging.append(stepVerifiedBatches);
-
-          return {
-            status: "applied",
-            nextDocument,
-            stepBatches,
-            flatOps,
-            blockIds,
-            ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
-            entry: {
-              id: originalOperation.id,
-              ...(commentId === undefined ? {} : { commentId }),
-              ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
-              ...(revisionId === undefined ? {} : { revisionId, revisionIds }),
-              ...(suggestionId === undefined ? {} : { suggestionId }),
-              ...(retiredCommentIds.length === 0 ? {} : { retiredCommentIds }),
-              ...(blockIds.length === 0 ? {} : { blockIds }),
-            },
-            normalizations: resolvedOp.normalizations,
-            ...(resolvedOp.deletionSpans === undefined
-              ? {}
-              : { deletionSpans: resolvedOp.deletionSpans }),
-            nextRevisionId: Math.max(
-              stepRevisionId,
-              compiledIntents.value.nextRevisionId,
-              (commentId ?? -1) + 1,
-            ),
-            stagedVerified,
-            listNormalized,
-          };
-        },
-      });
-
-      normalizations.push(...run.normalizations);
-      return commitListedBatch({
-        batch,
-        story,
-        publicStory,
-        session,
-        state,
-        snapshotDocument,
-        snapshotProjection,
-        snapshotRead: options.snapshot,
-        lockAdmission,
-        run,
-        operationStaging,
-        stagingRefusalReason,
-        buildResult: ({
-          applied: builtApplied,
-          skipped: builtSkipped,
-          refusals: builtRefusals,
-          undoHandle,
-          nextRevisionId: finalRevisionId,
-          disposition = "normal",
-        }) => {
-          const failures = new Map(builtSkipped.map((item) => [item.id, item]));
-          const ordered = batch.operations.flatMap(({ id }) => {
-            const failure = failures.get(id);
-            if (!failure) return [];
-            const canonicalRefusal = builtRefusals.get(id);
-            return [
-              canonicalRefusal ? { ...failure, canonicalRefusal } : failure,
+            let nextDocument = compiledIntents.value.document;
+            const operationBatches: (readonly DocumentOp[])[] = [
+              ...compiledIntents.value.batches,
             ];
-          });
-          return {
-            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-            paragraphs: [],
-            status:
-              disposition === "refused" && !batch.dryRun
-                ? "rejected"
-                : batchStatus(batch, ordered.length),
+            if (
+              translatedOperation.type === "mergeBlockWithNext" &&
+              tracked &&
+              batch.existingRevisions === "refuse-cross-author" &&
+              overwritesForeignMergeFormatting({
+                before: document,
+                after: nextDocument,
+                story,
+                ops: operationBatches.flat(),
+                author,
+              })
+            ) {
+              return {
+                status: "skipped",
+                skip: {
+                  id: originalOperation.id,
+                  reason: "existingRevisionConflict",
+                  message: EXISTING_REVISION_CONFLICT_MESSAGE,
+                },
+              };
+            }
+            const stepVerifiedBatches: VerifiedOperation[] = [
+              ...compiledIntents.value.verifiedBatches,
+            ];
+            let commentId: number | undefined;
+            if (resolvedOp.type === "commented") {
+              const { comment } = resolvedOp;
+              const commentLease =
+                session.idLease === undefined ? undefined : batchLease;
+              const id = freshCommentId(nextDocument, commentLease);
+              const proposedBy =
+                suggestionId === undefined ? {} : { suggestionId };
+              if (id.isErr()) {
+                return {
+                  status: "skipped",
+                  skip: {
+                    id: originalOperation.id,
+                    reason: "unsupportedBlock",
+                    message: id.error.message,
+                  },
+                  refusal: groundForDocumentOpRefusal(id.error.reason),
+                };
+              }
+              const commentContent = canonicalCommentBody(
+                nextDocument,
+                comment.text,
+                commentLease,
+              );
+              let anchor:
+                | { kind: "point"; at: TextPosition }
+                | { kind: "range"; from: TextPosition; to: TextPosition };
+              if (comment.inserted === true) {
+                const { firstAdded, lastAdded } = insertedCommentRange({
+                  before: document,
+                  after: nextDocument,
+                  story,
+                  ops: compiledIntents.value.batches.flat(),
+                });
+                anchor =
+                  firstAdded?.paraId === undefined ||
+                  lastAdded?.paraId === undefined
+                    ? { kind: "point", at: comment.to }
+                    : {
+                        kind: "range",
+                        from: { story, blockId: firstAdded.paraId, offset: 0 },
+                        to: {
+                          story,
+                          blockId: lastAdded.paraId,
+                          offset: paragraphLength(lastAdded),
+                        },
+                      };
+              } else {
+                const anchorIn = (current: Document) =>
+                  findCommentAnchorParagraph({
+                    document: current,
+                    story,
+                    blockId: comment.from.blockId,
+                  });
+                const beforeAnchor = anchorIn(document);
+                const afterAnchor = anchorIn(nextDocument);
+                if (beforeAnchor === undefined || afterAnchor === undefined) {
+                  return {
+                    status: "skipped",
+                    skip: {
+                      id: originalOperation.id,
+                      reason: "missingBlock",
+                      message: "The comment anchor no longer exists.",
+                    },
+                    refusal: STALE,
+                  };
+                }
+                const changed =
+                  batch.mode === "direct"
+                    ? undefined
+                    : revisionSpan(
+                        afterAnchor.content,
+                        new Set(compiledIntents.value.revisions),
+                      );
+                const from =
+                  changed === undefined
+                    ? comment.from
+                    : {
+                        story: comment.from.story,
+                        blockId: comment.from.blockId,
+                        offset: changed.from,
+                      };
+                const to =
+                  changed === undefined
+                    ? {
+                        ...comment.to,
+                        offset:
+                          comment.to.offset +
+                          paragraphLength(afterAnchor) -
+                          paragraphLength(beforeAnchor),
+                      }
+                    : {
+                        story: comment.from.story,
+                        blockId: comment.from.blockId,
+                        offset: changed.to,
+                      };
+                anchor =
+                  to.offset === from.offset
+                    ? { kind: "point", at: from }
+                    : { kind: "range", from, to };
+              }
+              const commented = compileCanonicalComments({
+                document: nextDocument,
+                idLease: batchLease,
+                ...(withHeadings === document && stepReuseStaging
+                  ? { verifyBatch: operationStaging.applyBatch }
+                  : {}),
+                command: {
+                  type: "create",
+                  comment: {
+                    id: id.value,
+                    author,
+                    date,
+                    done: false,
+                    content: commentContent,
+                    ...proposedBy,
+                  },
+                  anchor,
+                },
+              });
+              if (commented.isErr()) {
+                return {
+                  status: "skipped",
+                  skip: {
+                    id: originalOperation.id,
+                    reason: "unsupportedBlock",
+                    message: commented.error.message,
+                  },
+                  refusal: commented.error.ground,
+                };
+              }
+              nextDocument = commented.value.document;
+              operationBatches.push(commented.value.ops);
+              stepVerifiedBatches.push(...commented.value.verifiedBatches);
+              commentId = id.value;
+            }
+
+            if (
+              operationBatches.every((ops) => ops.length === 0) &&
+              !mergeAlreadySatisfied
+            ) {
+              return {
+                status: "skipped",
+                skip: { id: originalOperation.id, reason: "noopOperation" },
+              };
+            }
+            const locked = lockViolationBetween({
+              before: document,
+              after: nextDocument,
+              admission: lockAdmission,
+            });
+            if (locked !== null) {
+              return {
+                status: "skipped",
+                skip: {
+                  id: originalOperation.id,
+                  reason: CONTENT_CONTROL_LOCK,
+                  message: `Refused: ${lockedControlMessage(locked)}`,
+                },
+              };
+            }
+
+            const flatOps = operationBatches.flat();
+            const blockIds = paragraphsPutIn({
+              before: bodyOf(document),
+              after: bodyOf(nextDocument),
+            });
+            const deletedKey =
+              translatedOperation.type === "deleteBlock"
+                ? idKey(translatedOperation.blockId)
+                : undefined;
+            let paragraphIdentity: BatchAppliedIdentity | undefined =
+              batch.mode === "direct"
+                ? joinedParagraphsOf(translatedOperation, intents)
+                : trackedJoinOf(deletedKey, compiledIntents.value.absorbed);
+            if (
+              batch.mode === "direct" &&
+              translatedOperation.type === "deleteBlock" &&
+              paragraphIdentity === undefined &&
+              locateParagraphThroughTextBoxes(
+                nextDocument,
+                story,
+                translatedOperation.blockId,
+              ) !== undefined
+            ) {
+              paragraphIdentity = {
+                type: "retained",
+                blockId: translatedOperation.blockId,
+              };
+            }
+
+            const stylesChanged = withHeadings !== document;
+            const stepBatches = !stylesChanged
+              ? operationBatches
+              : [
+                  [
+                    packageResourcesOpOf({
+                      before: document,
+                      after: withHeadings,
+                    }),
+                  ],
+                  ...operationBatches,
+                ];
+            const retiredCommentIds =
+              batch.mode === "direct"
+                ? []
+                : [
+                    ...new Set([
+                      ...commentsRetiredBetween(document, nextDocument),
+                      ...(resolvedOp.retireCommentIds ?? []),
+                    ]),
+                  ];
+            const revisionIds = [
+              ...compiledIntents.value.revisions,
+              ...compiledIntents.value.folded,
+            ];
+            const revisionId = primaryRevisionId({
+              operation: translatedOperation,
+              intents,
+              document: nextDocument,
+              revisionIds,
+            });
+            const stepMayAffectListRendering = (): boolean => {
+              if (nextDocument.package.numbering === undefined) return false;
+              if (
+                nextDocument.package.numbering !== document.package.numbering ||
+                nextDocument.package.styles !== document.package.styles
+              ) {
+                return true;
+              }
+              const hasParagraphListOrStyle = (blockId: string): boolean => {
+                const p = liveProjection.paragraph(blockId);
+                if (p === undefined) return false;
+                const attrs = p.node.attrs;
+                return (
+                  (attrs["listNumId"] !== null &&
+                    attrs["listNumId"] !== undefined) ||
+                  (attrs["styleId"] !== null && attrs["styleId"] !== undefined)
+                );
+              };
+              for (const op of flatOps) {
+                switch (op.type) {
+                  case DOCUMENT_OP_TYPES.CREATE_NUMBERING_INSTANCE:
+                  case DOCUMENT_OP_TYPES.DELETE_NUMBERING_INSTANCE:
+                  case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
+                    return true;
+                  case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
+                    if ("numPr" in op.patch || "styleId" in op.patch)
+                      return true;
+                    break;
+                  case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
+                    if (
+                      op.blocks.some(
+                        (b) =>
+                          b.type === "paragraph" &&
+                          (b.formatting?.numPr !== undefined ||
+                            b.formatting?.styleId !== undefined),
+                      )
+                    ) {
+                      return true;
+                    }
+                    if (hasParagraphListOrStyle(op.at.blockId)) return true;
+                    break;
+                  case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
+                    if (op.blockIds.some(hasParagraphListOrStyle)) return true;
+                    break;
+                  case DOCUMENT_OP_TYPES.JOIN_BLOCKS:
+                    if (
+                      hasParagraphListOrStyle(op.blockId) ||
+                      hasParagraphListOrStyle(op.nextBlockId)
+                    ) {
+                      return true;
+                    }
+                    break;
+                  case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
+                    if (hasParagraphListOrStyle(op.at.blockId)) return true;
+                    break;
+                  case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
+                    return true;
+                  default:
+                    break;
+                }
+              }
+              return false;
+            };
+            const normalizedDraft = stepMayAffectListRendering()
+              ? session.normalizeListDraft(nextDocument)
+              : nextDocument;
+            const listNormalized = normalizedDraft !== nextDocument;
+            nextDocument = normalizedDraft;
+            const stagedVerified =
+              !listNormalized &&
+              stepReuseStaging &&
+              withHeadings === document &&
+              stepVerifiedBatches.length === stepBatches.length &&
+              operationStaging.append(stepVerifiedBatches);
+
+            return {
+              status: "applied",
+              nextDocument,
+              stepBatches,
+              flatOps,
+              blockIds,
+              ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
+              entry: {
+                id: originalOperation.id,
+                ...(commentId === undefined ? {} : { commentId }),
+                ...(paragraphIdentity === undefined
+                  ? {}
+                  : { paragraphIdentity }),
+                ...(revisionId === undefined
+                  ? {}
+                  : { revisionId, revisionIds }),
+                ...(suggestionId === undefined ? {} : { suggestionId }),
+                ...(retiredCommentIds.length === 0
+                  ? {}
+                  : { retiredCommentIds }),
+                ...(blockIds.length === 0 ? {} : { blockIds }),
+              },
+              normalizations: resolvedOp.normalizations,
+              ...(resolvedOp.deletionSpans === undefined
+                ? {}
+                : { deletionSpans: resolvedOp.deletionSpans }),
+              nextRevisionId: Math.max(
+                stepRevisionId,
+                compiledIntents.value.nextRevisionId,
+                (commentId ?? -1) + 1,
+              ),
+              stagedVerified,
+              listNormalized,
+            };
+          },
+        });
+
+      const commitRun = (
+        run: ReturnType<typeof runListedBatch>,
+        allowFidelityRetry: boolean,
+      ): FolioDocumentOperationResult => {
+        const runNormalizations = [...normalizations, ...run.normalizations];
+        return commitListedBatch({
+          batch,
+          story,
+          publicStory,
+          session,
+          state,
+          snapshotDocument,
+          snapshotProjection,
+          snapshotRead: options.snapshot,
+          lockAdmission,
+          run,
+          operationStaging,
+          stagingRefusalReason,
+          buildResult: ({
             applied: builtApplied,
-            skipped: ordered,
-            issues: getFolioDocumentOperationIssues(batch.operations, ordered),
-            receipts: getFolioDocumentOperationReceiptsForStory({
-              operations: batch.operations,
-              applied: builtApplied,
-              story: publicStory,
-            }),
+            skipped: builtSkipped,
+            refusals: builtRefusals,
             undoHandle,
             nextRevisionId: finalRevisionId,
-            ...(normalizations.length === 0 ? {} : { normalizations }),
-          };
-        },
-        publish: this.options.publish,
-        registerUndoHandle: ({ startVersion, story: handleStory }) => {
-          const handle = {
-            type: "documentOperationUndo",
-            id: `canonical-${this.handleNamespace}-${String(this.nextHandle++)}`,
-          } as const;
-          this.handles.push({
-            handle,
-            version: session.version,
-            startVersion,
-            story: handleStory,
-          });
-          const excess = this.handles.length - this.options.undoLimit;
-          if (excess > 0) this.handles.splice(0, excess);
-          return handle;
-        },
-        getState: this.options.getState,
-        snapshotState: this.options.snapshotState,
-      });
+            disposition = "normal",
+          }) => {
+            const failures = new Map(
+              builtSkipped.map((item) => [item.id, item]),
+            );
+            const ordered = batch.operations.flatMap(({ id }) => {
+              const failure = failures.get(id);
+              if (!failure) return [];
+              const canonicalRefusal = builtRefusals.get(id);
+              return [
+                canonicalRefusal ? { ...failure, canonicalRefusal } : failure,
+              ];
+            });
+            return {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              paragraphs: [],
+              status:
+                disposition === "refused" && !batch.dryRun
+                  ? "rejected"
+                  : batchStatus(batch, ordered.length),
+              applied: builtApplied,
+              skipped: ordered,
+              issues: getFolioDocumentOperationIssues(
+                batch.operations,
+                ordered,
+              ),
+              receipts: getFolioDocumentOperationReceiptsForStory({
+                operations: batch.operations,
+                applied: builtApplied,
+                story: publicStory,
+              }),
+              undoHandle,
+              nextRevisionId: finalRevisionId,
+              ...(runNormalizations.length === 0
+                ? {}
+                : { normalizations: runNormalizations }),
+            };
+          },
+          publish: this.options.publish,
+          registerUndoHandle: ({ startVersion, story: handleStory }) => {
+            const handle = {
+              type: "documentOperationUndo",
+              id: `canonical-${this.handleNamespace}-${String(this.nextHandle++)}`,
+            } as const;
+            this.handles.push({
+              handle,
+              version: session.version,
+              startVersion,
+              story: handleStory,
+            });
+            const excess = this.handles.length - this.options.undoLimit;
+            if (excess > 0) this.handles.splice(0, excess);
+            return handle;
+          },
+          getState: this.options.getState,
+          snapshotState: this.options.snapshotState,
+          ...(allowFidelityRetry
+            ? {
+                retryWithPerStepFidelity: () =>
+                  commitRun(
+                    executeListed(
+                      ({
+                        beforeDocument,
+                        beforeProjection,
+                        afterDocument,
+                        afterProjection,
+                        entry,
+                      }) => {
+                        const stepReview = createCanonicalBatchReview({
+                          story,
+                          admission: lockAdmission,
+                          before: {
+                            document: beforeDocument,
+                            projection: beforeProjection.doc,
+                          },
+                          after: {
+                            document: afterDocument,
+                            projection: afterProjection.doc,
+                          },
+                        });
+                        return canonicalTrackedBatchFidelityError({
+                          review: stepReview,
+                          createdCommentIds: new Set(
+                            entry.commentId === undefined
+                              ? []
+                              : [entry.commentId],
+                          ),
+                          retiredCommentIds: entry.retiredCommentIds ?? [],
+                        });
+                      },
+                    ),
+                    false,
+                  ),
+              }
+            : {}),
+        });
+      };
+
+      return commitRun(executeListed(), true);
     }
     const batchComments = batch.operations.filter(
       (operation): operation is BatchCommentOperation =>
@@ -9990,13 +10154,15 @@ export class CanonicalPublicOperations {
         ),
         null,
       );
-    const prepared = projected.value
-      .selectionAt(state)
-      .andThen((selection) =>
-        reuseStaging
-          ? operationStaging.prepare(state, selection)
-          : operationStaging.prepareBatches(state, batches, selection),
-      );
+    const prepared = projected.value.selectionAt(state).andThen((selection) =>
+      reuseStaging
+        ? operationStaging.prepare(state, selection)
+        : operationStaging.prepareBatches(
+            state,
+            batches.map((ops) => ({ ops })),
+            selection,
+          ),
+    );
     if (prepared.isErr()) {
       // A batch that changes nothing is a no-op, not a refusal; any other
       // refusal reports the session's own ground.
@@ -10995,6 +11161,7 @@ export class CanonicalPublicOperations {
     liveReservedBlockIds,
     skipSnapshotCheck,
     resolvedRange,
+    resolvedColumnIndex,
   }: ResolveCanonicalPublicOperationOptions) {
     const refusal: ResolutionRefusal = (reason, message, ground) =>
       Result.err(
@@ -11469,7 +11636,7 @@ export class CanonicalPublicOperations {
         story,
         refusal,
         paragraphOf: (id) =>
-          Object.hasOwn(options.snapshot.anchors, id)
+          skipSnapshotCheck || Object.hasOwn(options.snapshot.anchors, id)
             ? projection.value.paragraph(id)
             : undefined,
         notInTable,
@@ -11477,6 +11644,7 @@ export class CanonicalPublicOperations {
         deleted: besideDeletions.deleted,
         template: options.tableTemplates?.get(operation.id),
         styles: () => createStyleEngine(sourceDocument.package.styles),
+        ...(resolvedColumnIndex === undefined ? {} : { resolvedColumnIndex }),
       });
     const staysInCell = staysInAnchorCell({
       operation,

@@ -10,7 +10,14 @@
  */
 import { panic } from "better-result";
 
-import type { BlockContent, Document, Table } from "../model/document";
+import type {
+  BlockContent,
+  Document,
+  Table,
+  TableCell,
+  TableRow,
+} from "../model/document";
+import { gridSpanInColumns } from "../model/tableGridLimits";
 import { storyBody } from "./blocks";
 import { idKey } from "./ids";
 import { contentWidth, paragraphLength } from "./offsets";
@@ -65,6 +72,24 @@ export type LiveGapAddress = {
   target: "paragraph" | "table";
 };
 
+export type TableStructureBinding = {
+  tableKey: string;
+  rowKey: string;
+  colStartKey: string;
+  colEndKey: string;
+  cellKey: string;
+};
+
+export type LiveTableRowGapAddress = {
+  side: "before" | "after";
+  blockId: string;
+};
+
+export type LiveTableColumnAddress = {
+  blockId: string;
+  columnIndex: number;
+};
+
 export type BatchAppliedIdentity =
   | { type: "joined"; blockId: string; retiredBlockId: string }
   | {
@@ -91,6 +116,10 @@ export type BatchAppliedStep = {
    * the same anchor stay in listed order (contract 3.3).
    */
   insertedAfterSnapshotId?: string;
+  /** Snapshot row key when `insertTableRow` inserted after it (contract 3.3). */
+  insertedAfterRowKey?: string;
+  /** Snapshot column key when `insertTableColumn` inserted after it (contract 3.4). */
+  insertedAfterColKey?: string;
   /** Paragraph identity reported by the applied operation, when any. */
   paragraphIdentity?: BatchAppliedIdentity;
 };
@@ -105,11 +134,45 @@ type TrackedParagraph = {
   containerKey: string;
 };
 
+type TrackedColumn = {
+  key: string;
+  tableKey: string;
+};
+
+type GoneColumn = {
+  tableKey: string;
+  before: string | undefined;
+  after: string | undefined;
+};
+
+type TrackedCell = {
+  key: string;
+  tableKey: string;
+  rowKey: string;
+  containerKey: string;
+  colStartKey: string;
+  colEndKey: string;
+};
+
+type TrackedRow = {
+  key: string;
+  tableKey: string;
+  cells: TrackedCell[];
+};
+
+type GoneRow = {
+  tableKey: string;
+  before: string | undefined;
+  after: string | undefined;
+};
+
 type TrackedTable = {
   kind: "table";
   key: string;
   /** Keys of all cell containers inside this table. */
   cellContainerKeys: string[];
+  rows: TrackedRow[];
+  columns: TrackedColumn[];
   containerKey: string;
 };
 
@@ -140,6 +203,101 @@ type RecordedOp = {
   emptiedLiveId?: string;
   /** When end-of-list DELETE_BLOCKS moves `fromKey`'s words onto `toId`. */
   renamedLiveBlock?: { fromKey: string; toId: string };
+};
+
+const tableColumnCount = (table: Table): number => {
+  let width = table.columnWidths?.length ?? 0;
+  for (const row of table.rows) {
+    let col = row.formatting?.gridBefore ?? 0;
+    for (const cell of row.cells) {
+      col += gridSpanInColumns(cell.formatting?.gridSpan);
+    }
+    col += row.formatting?.gridAfter ?? 0;
+    if (col > width) width = col;
+  }
+  return Math.max(1, width);
+};
+
+const firstParaIdInBlocks = (
+  blocks: readonly BlockContent[],
+): string | undefined => {
+  for (const block of blocks) {
+    if (block.type === "paragraph" && block.paraId !== undefined) {
+      return block.paraId;
+    }
+    if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+      const found = firstParaIdInBlocks(block.content);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+};
+
+const containsParaIdDirect = (
+  blocks: readonly BlockContent[],
+  targetKey: string,
+): boolean => {
+  for (const block of blocks) {
+    if (
+      block.type === "paragraph" &&
+      block.paraId !== undefined &&
+      idKey(block.paraId) === targetKey
+    ) {
+      return true;
+    }
+    if (
+      (block.type === "blockSdt" || block.type === "blockCustomXml") &&
+      containsParaIdDirect(block.content, targetKey)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const locateTableContainingParagraph = (
+  blocks: readonly BlockContent[],
+  targetKey: string,
+): Table | undefined => {
+  for (const block of blocks) {
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row.cells) {
+          const nested = locateTableContainingParagraph(
+            cell.content,
+            targetKey,
+          );
+          if (nested !== undefined) return nested;
+          if (containsParaIdDirect(cell.content, targetKey)) return block;
+        }
+      }
+    } else if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+      const nested = locateTableContainingParagraph(block.content, targetKey);
+      if (nested !== undefined) return nested;
+    }
+  }
+  return undefined;
+};
+
+const findLiveTableInDocument = (
+  document: Document,
+  story: OpStory,
+  paraId: string,
+): Table | undefined => {
+  const targetKey = idKey(paraId);
+  const body = storyBody(document, story);
+  if (body !== undefined) {
+    const found = locateTableContainingParagraph(body.content, targetKey);
+    if (found !== undefined) return found;
+  }
+  for (const box of textBoxStoriesIn(document, story)) {
+    const boxBody = findStoryBody(document, box);
+    if (boxBody !== undefined) {
+      const found = locateTableContainingParagraph(boxBody.content, targetKey);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
 };
 
 const opTargetStory = (op: DocumentOp): OpStory | undefined => {
@@ -270,7 +428,16 @@ export class BatchAddressTranslator {
   private readonly blockByKey = new Map<string, TrackedBlock>();
   private readonly paragraphByKey = new Map<string, TrackedParagraph>();
   private readonly paragraphByLiveId = new Map<string, TrackedParagraph>();
+  private readonly tableByKey = new Map<string, TrackedTable>();
   private readonly tableByCellContainer = new Map<string, TrackedTable>();
+  private readonly rowByKey = new Map<string, TrackedRow>();
+  private readonly goneRow = new Map<string, GoneRow>();
+  private readonly putAfterRow = new Map<string, string[]>();
+  private readonly colByKey = new Map<string, TrackedColumn>();
+  private readonly goneCol = new Map<string, GoneColumn>();
+  private readonly putAfterCol = new Map<string, string[]>();
+  private readonly cellByKey = new Map<string, TrackedCell>();
+  private readonly cellByContainerKey = new Map<string, TrackedCell>();
   private readonly gone = new Map<string, GoneBlock>();
   private readonly putAfter = new Map<string, string[]>();
   private readonly opsLog: RecordedOp[] = [];
@@ -352,7 +519,8 @@ export class BatchAddressTranslator {
       this.paragraphByLiveId.set(idKey(entry.id), entry);
       return entry;
     }
-    if (block.type === "table") return this.registerTable(block, containerKey);
+    if (block.type === "table")
+      return this.registerTable(block, containerKey, isAddressableParagraph);
     if (block.type === "blockSdt" || block.type === "blockCustomXml") {
       const key = this.freshSyntheticKey("wrap");
       const childContainerKey = `${key}/content`;
@@ -369,23 +537,86 @@ export class BatchAddressTranslator {
     return undefined;
   }
 
-  private registerTable(table: Table, containerKey: string): TrackedTable {
+  private registerTableRow(
+    table: TrackedTable,
+    row: TableRow,
+    isAddressableParagraph?: (id: string) => boolean,
+  ): TrackedRow {
+    const rowKey = this.freshSyntheticKey("row");
+    const cells: TrackedCell[] = [];
+    const trackedRow: TrackedRow = {
+      key: rowKey,
+      tableKey: table.key,
+      cells,
+    };
+    this.rowByKey.set(rowKey, trackedRow);
+    let col = row.formatting?.gridBefore ?? 0;
+    for (const cell of row.cells) {
+      const span = gridSpanInColumns(cell.formatting?.gridSpan);
+      const colStartKey =
+        table.columns[col]?.key ??
+        table.columns.at(-1)?.key ??
+        this.freshSyntheticKey("col");
+      const colEndKey = table.columns[col + span - 1]?.key ?? colStartKey;
+      const cellKey = this.freshSyntheticKey("cell");
+      const cellContainerKey = `${table.key}:${cellKey}`;
+      const trackedCell: TrackedCell = {
+        key: cellKey,
+        tableKey: table.key,
+        rowKey,
+        containerKey: cellContainerKey,
+        colStartKey,
+        colEndKey,
+      };
+      cells.push(trackedCell);
+      table.cellContainerKeys.push(cellContainerKey);
+      this.cellByKey.set(cellKey, trackedCell);
+      this.cellByContainerKey.set(cellContainerKey, trackedCell);
+      this.tableByCellContainer.set(cellContainerKey, table);
+      if (cell.formatting?.vMerge !== "continue") {
+        this.registerContainer(
+          cellContainerKey,
+          cell.content,
+          isAddressableParagraph,
+        );
+      } else {
+        this.containers.set(cellContainerKey, []);
+      }
+      col += span;
+    }
+    return trackedRow;
+  }
+
+  private registerTable(
+    table: Table,
+    containerKey: string,
+    isAddressableParagraph?: (id: string) => boolean,
+  ): TrackedTable {
     const key = this.freshSyntheticKey("tbl");
-    const cellContainerKeys: string[] = [];
+    const colCount = tableColumnCount(table);
+    const columns: TrackedColumn[] = [];
+    for (let c = 0; c < colCount; c += 1) {
+      const col: TrackedColumn = {
+        key: this.freshSyntheticKey("col"),
+        tableKey: key,
+      };
+      columns.push(col);
+      this.colByKey.set(col.key, col);
+    }
     const entry: TrackedTable = {
       kind: "table",
       key,
-      cellContainerKeys,
+      cellContainerKeys: [],
+      rows: [],
+      columns,
       containerKey,
     };
     this.blockByKey.set(key, entry);
-    for (const [r, row] of table.rows.entries()) {
-      for (const [c, cell] of row.cells.entries()) {
-        const cellKey = `${key}:r${String(r)}:c${String(c)}`;
-        cellContainerKeys.push(cellKey);
-        this.tableByCellContainer.set(cellKey, entry);
-        this.registerContainer(cellKey, cell.content);
-      }
+    this.tableByKey.set(key, entry);
+    for (const row of table.rows) {
+      entry.rows.push(
+        this.registerTableRow(entry, row, isAddressableParagraph),
+      );
     }
     return entry;
   }
@@ -522,6 +753,8 @@ export class BatchAddressTranslator {
       hasLiveParagraph,
       candidateRemovedIds,
       insertedAfterSnapshotId,
+      insertedAfterRowKey,
+      insertedAfterColKey,
       paragraphIdentity,
     } = step;
     const effects =
@@ -551,6 +784,8 @@ export class BatchAddressTranslator {
         ...(insertedAfterSnapshotId === undefined
           ? {}
           : { insertedAfterSnapshotId }),
+        ...(insertedAfterRowKey === undefined ? {} : { insertedAfterRowKey }),
+        ...(insertedAfterColKey === undefined ? {} : { insertedAfterColKey }),
         ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
       });
     }
@@ -579,6 +814,8 @@ export class BatchAddressTranslator {
       | "hasLiveParagraph"
       | "candidateRemovedIds"
       | "insertedAfterSnapshotId"
+      | "insertedAfterRowKey"
+      | "insertedAfterColKey"
       | "paragraphIdentity"
     >,
   ): void {
@@ -805,18 +1042,212 @@ export class BatchAddressTranslator {
         this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
         return;
       }
+      case DOCUMENT_OP_TYPES.INSERT_ROW: {
+        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        if (anchorPara === undefined) return;
+        const table = this.tableByCellContainer.get(anchorPara.containerKey);
+        if (table === undefined) return;
+        const liveTable =
+          meta.after === undefined
+            ? undefined
+            : findLiveTableInDocument(meta.after, this.story, op.blockId);
+        const rowSource = liveTable?.rows[op.at] ?? op.row;
+        const newRow = this.registerTableRow(table, rowSource);
+        const at = Math.max(0, Math.min(op.at, table.rows.length));
+        table.rows.splice(at, 0, newRow);
+        this.rebuildTableCellContainerKeys(table);
+        if (meta.insertedAfterRowKey !== undefined) {
+          const existing = this.putAfterRow.get(meta.insertedAfterRowKey);
+          if (existing === undefined) {
+            this.putAfterRow.set(meta.insertedAfterRowKey, [newRow.key]);
+          } else {
+            existing.push(newRow.key);
+          }
+        }
+        return;
+      }
+      case DOCUMENT_OP_TYPES.DELETE_ROW: {
+        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        if (anchorPara === undefined) return;
+        const anchorCell = this.cellByContainerKey.get(anchorPara.containerKey);
+        if (anchorCell === undefined) return;
+        const table = this.tableByKey.get(anchorCell.tableKey);
+        if (table === undefined) return;
+        if (op.revision !== undefined) {
+          // Tracked row deletion normally leaves the row in place; if a
+          // same-author retraction actually removed the row or table in
+          // `meta.after`, update structure accordingly.
+          const liveTable =
+            meta.after === undefined
+              ? undefined
+              : findLiveTableInDocument(meta.after, this.story, op.blockId);
+          if (
+            liveTable !== undefined &&
+            liveTable.rows.length === table.rows.length
+          ) {
+            return;
+          }
+          if (liveTable === undefined) {
+            const deletedLive = this.removeTable(table);
+            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            recorded.deletedLiveIds = deletedLive;
+            return;
+          }
+        }
+        const rowIdx = table.rows.findIndex((r) => r.key === anchorCell.rowKey);
+        if (rowIdx < 0) return;
+        if (table.rows.length <= 1) {
+          const deletedLive = this.removeTable(table);
+          for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+          recorded.deletedLiveIds = deletedLive;
+          return;
+        }
+        const row = table.rows[rowIdx]!;
+        this.goneRow.set(row.key, {
+          tableKey: table.key,
+          before: table.rows[rowIdx - 1]?.key,
+          after: table.rows[rowIdx + 1]?.key,
+        });
+        table.rows.splice(rowIdx, 1);
+        this.rowByKey.delete(row.key);
+        const survivingPara = this.paragraphOfBlock(table, "first");
+        if (survivingPara !== undefined && meta.after !== undefined) {
+          // Deleting a row that starts a vertical merge promotes its cell
+          // (and any nested table inside it) down into the next row. Passing
+          // `row.cells` to `syncTableCellsFromAfter` keeps promoted cells with
+          // their original keys and removes the cells that actually vanished.
+          this.syncTableCellsFromAfter(
+            table,
+            survivingPara.id,
+            meta.after,
+            recorded,
+            stepIdx,
+            row.cells,
+          );
+        } else {
+          const deletedLive = new Set<string>();
+          for (const cell of row.cells) {
+            for (const id of this.removeCell(cell)) deletedLive.add(id);
+          }
+          this.rebuildTableCellContainerKeys(table);
+          if (deletedLive.size > 0) {
+            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            recorded.deletedLiveIds = deletedLive;
+          }
+        }
+        return;
+      }
+      case DOCUMENT_OP_TYPES.INSERT_COLUMN: {
+        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        if (anchorPara === undefined) return;
+        const table = this.tableByCellContainer.get(anchorPara.containerKey);
+        if (table === undefined) return;
+        const count = Math.max(1, op.count ?? 1);
+        const at = Math.max(0, Math.min(op.column, table.columns.length));
+        const addedCols: TrackedColumn[] = [];
+        for (let i = 0; i < count; i += 1) {
+          const col: TrackedColumn = {
+            key: this.freshSyntheticKey("col"),
+            tableKey: table.key,
+          };
+          addedCols.push(col);
+          this.colByKey.set(col.key, col);
+        }
+        table.columns.splice(at, 0, ...addedCols);
+        if (meta.insertedAfterColKey !== undefined) {
+          const keys = addedCols.map((c) => c.key);
+          const existing = this.putAfterCol.get(meta.insertedAfterColKey);
+          if (existing === undefined) {
+            this.putAfterCol.set(meta.insertedAfterColKey, keys);
+          } else {
+            existing.push(...keys);
+          }
+        }
+        this.syncTableCellsFromAfter(
+          table,
+          op.blockId,
+          meta.after,
+          recorded,
+          stepIdx,
+        );
+        return;
+      }
+      case DOCUMENT_OP_TYPES.DELETE_COLUMN: {
+        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        if (anchorPara === undefined) return;
+        const table = this.tableByCellContainer.get(anchorPara.containerKey);
+        if (table === undefined) return;
+        const count = Math.max(1, op.count ?? 1);
+        if (op.revision !== undefined) {
+          const liveTable =
+            meta.after === undefined
+              ? undefined
+              : findLiveTableInDocument(meta.after, this.story, op.blockId);
+          if (
+            liveTable !== undefined &&
+            tableColumnCount(liveTable) === table.columns.length
+          ) {
+            return;
+          }
+          if (liveTable === undefined) {
+            const deletedLive = this.removeTable(table);
+            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            recorded.deletedLiveIds = deletedLive;
+            return;
+          }
+        }
+        if (table.columns.length <= count) {
+          const deletedLive = this.removeTable(table);
+          for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+          recorded.deletedLiveIds = deletedLive;
+          return;
+        }
+        const start = Math.max(
+          0,
+          Math.min(op.column, table.columns.length - 1),
+        );
+        const removed = table.columns.slice(start, start + count);
+        const beforeKey = table.columns[start - 1]?.key;
+        const afterKey = table.columns[start + count]?.key;
+        for (const col of removed) {
+          this.goneCol.set(col.key, {
+            tableKey: table.key,
+            before: beforeKey,
+            after: afterKey,
+          });
+          this.colByKey.delete(col.key);
+        }
+        table.columns.splice(start, count);
+        this.syncTableCellsFromAfter(
+          table,
+          op.blockId,
+          meta.after,
+          recorded,
+          stepIdx,
+        );
+        return;
+      }
+      case DOCUMENT_OP_TYPES.MERGE_CELLS:
+      case DOCUMENT_OP_TYPES.SPLIT_CELL:
+      case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
+      case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
+      case DOCUMENT_OP_TYPES.SET_TABLE: {
+        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        if (anchorPara === undefined) return;
+        const table = this.tableByCellContainer.get(anchorPara.containerKey);
+        if (table === undefined) return;
+        this.syncTableCellsFromAfter(
+          table,
+          op.blockId,
+          meta.after,
+          recorded,
+          stepIdx,
+        );
+        return;
+      }
       // Structural operations not yet wired to the translator: fail loudly.
       case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
       case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
-      case DOCUMENT_OP_TYPES.INSERT_ROW:
-      case DOCUMENT_OP_TYPES.DELETE_ROW:
-      case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
-      case DOCUMENT_OP_TYPES.INSERT_COLUMN:
-      case DOCUMENT_OP_TYPES.DELETE_COLUMN:
-      case DOCUMENT_OP_TYPES.MERGE_CELLS:
-      case DOCUMENT_OP_TYPES.SPLIT_CELL:
-      case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
-      case DOCUMENT_OP_TYPES.SET_TABLE:
         panic(
           "BatchAddressTranslator does not yet translate this structural operation",
           { type: op.type },
@@ -947,23 +1378,290 @@ export class BatchAddressTranslator {
     }
   }
 
-  private removeTable(table: TrackedTable): Set<string> {
+  private rebuildTableCellContainerKeys(table: TrackedTable): void {
+    table.cellContainerKeys = table.rows.flatMap((row) =>
+      row.cells.map((cell) => cell.containerKey),
+    );
+  }
+
+  private removeCell(cell: TrackedCell): Set<string> {
     const deletedLive = new Set<string>();
-    this.removeBlock(table);
-    for (const cellKey of table.cellContainerKeys) {
-      const blocks = this.containers.get(cellKey);
-      if (blocks !== undefined) {
-        for (const child of [...blocks]) {
-          if (child.kind === "table") {
-            for (const id of this.removeTable(child)) deletedLive.add(id);
-          } else {
-            if (child.kind === "paragraph") deletedLive.add(idKey(child.id));
-            this.removeBlock(child);
+    const blocks = this.containers.get(cell.containerKey);
+    if (blocks !== undefined) {
+      for (const child of [...blocks]) {
+        if (child.kind === "table") {
+          for (const id of this.removeTable(child)) deletedLive.add(id);
+        } else {
+          if (child.kind === "paragraph") deletedLive.add(idKey(child.id));
+          this.removeBlock(child);
+        }
+      }
+    }
+    this.containers.delete(cell.containerKey);
+    this.tableByCellContainer.delete(cell.containerKey);
+    this.cellByContainerKey.delete(cell.containerKey);
+    this.cellByKey.delete(cell.key);
+    return deletedLive;
+  }
+
+  private syncTableCellsFromAfter(
+    table: TrackedTable,
+    hintBlockId: string,
+    after: Document | undefined,
+    recorded: RecordedOp,
+    stepIdx: number,
+    extraOldCells: readonly TrackedCell[] = [],
+  ): void {
+    if (after === undefined) return;
+    let liveTable = findLiveTableInDocument(after, this.story, hintBlockId);
+    if (liveTable === undefined) {
+      outer: for (const row of table.rows) {
+        for (const cell of row.cells) {
+          const blocks = this.containers.get(cell.containerKey);
+          if (blocks === undefined) continue;
+          for (const block of blocks) {
+            if (block.kind === "paragraph") {
+              liveTable = findLiveTableInDocument(after, this.story, block.id);
+              if (liveTable !== undefined) break outer;
+            }
           }
         }
       }
-      this.containers.delete(cellKey);
-      this.tableByCellContainer.delete(cellKey);
+    }
+    if (liveTable === undefined) return;
+
+    // Collect every existing cell in this table by its surviving paragraphs.
+    const oldCells = new Set<TrackedCell>();
+    const cellByParaId = new Map<string, TrackedCell>();
+    const collectOldCell = (cell: TrackedCell) => {
+      oldCells.add(cell);
+      const blocks = this.containers.get(cell.containerKey);
+      if (blocks !== undefined) {
+        for (const block of blocks) {
+          if (block.kind === "paragraph") {
+            cellByParaId.set(idKey(block.id), cell);
+          }
+        }
+      }
+    };
+    for (const row of table.rows) {
+      for (const cell of row.cells) collectOldCell(cell);
+    }
+    for (const cell of extraOldCells) collectOldCell(cell);
+
+    // Ensure `table.columns` has at least the live table's column count.
+    const liveColCount = tableColumnCount(liveTable);
+    while (table.columns.length < liveColCount) {
+      const col: TrackedColumn = {
+        key: this.freshSyntheticKey("col"),
+        tableKey: table.key,
+      };
+      table.columns.push(col);
+      this.colByKey.set(col.key, col);
+    }
+
+    const oldRows = [...table.rows];
+    const nextRows: TrackedRow[] = [];
+    const keptRows = new Set<TrackedRow>();
+    const keptCells = new Set<TrackedCell>();
+    const liveParaIds = new Set<string>();
+    const collectCellParaIds = (cell: TableCell) => {
+      const walk = (blocks: readonly BlockContent[]) => {
+        for (const block of blocks) {
+          if (block.type === "paragraph" && block.paraId !== undefined) {
+            liveParaIds.add(idKey(block.paraId));
+          } else if (
+            block.type === "blockSdt" ||
+            block.type === "blockCustomXml"
+          ) {
+            walk(block.content);
+          }
+        }
+      };
+      walk(cell.content);
+    };
+
+    for (let r = 0; r < liveTable.rows.length; r += 1) {
+      const liveRow = liveTable.rows[r]!;
+      // Match `liveRow` to the existing `TrackedRow` whose surviving cell(s)
+      // still live in `liveRow` (so collapsing an interior row retires that
+      // interior row rather than shifting keys off the end).
+      let trackedRow: TrackedRow | undefined;
+      for (const liveCell of liveRow.cells) {
+        const firstId = firstParaIdInBlocks(liveCell.content);
+        const oldCell =
+          firstId === undefined ? undefined : cellByParaId.get(idKey(firstId));
+        const candidate =
+          oldCell === undefined ? undefined : this.rowByKey.get(oldCell.rowKey);
+        if (candidate !== undefined && !keptRows.has(candidate)) {
+          trackedRow = candidate;
+          break;
+        }
+      }
+      if (trackedRow === undefined) {
+        const positional = oldRows[r];
+        if (positional !== undefined && !keptRows.has(positional)) {
+          trackedRow = positional;
+        } else {
+          trackedRow = {
+            key: this.freshSyntheticKey("row"),
+            tableKey: table.key,
+            cells: [],
+          };
+          this.rowByKey.set(trackedRow.key, trackedRow);
+        }
+      }
+      keptRows.add(trackedRow);
+      nextRows.push(trackedRow);
+      const nextCells: TrackedCell[] = [];
+      let col = liveRow.formatting?.gridBefore ?? 0;
+      for (const liveCell of liveRow.cells) {
+        collectCellParaIds(liveCell);
+        const span = gridSpanInColumns(liveCell.formatting?.gridSpan);
+        const colStartKey =
+          table.columns[col]?.key ??
+          table.columns.at(-1)?.key ??
+          this.freshSyntheticKey("col");
+        const colEndKey = table.columns[col + span - 1]?.key ?? colStartKey;
+        const firstId = firstParaIdInBlocks(liveCell.content);
+        const matched =
+          firstId === undefined ? undefined : cellByParaId.get(idKey(firstId));
+        if (matched !== undefined && !keptCells.has(matched)) {
+          keptCells.add(matched);
+          matched.rowKey = trackedRow.key;
+          matched.colStartKey = colStartKey;
+          matched.colEndKey = colEndKey;
+          nextCells.push(matched);
+          // Register or reparent blocks inside the surviving cell (e.g.
+          // paragraphs or nested tables moved from absorbed cells in a merge).
+          const containerList = this.containers.get(matched.containerKey) ?? [];
+          for (const block of liveCell.content) {
+            if (block.type === "paragraph" && block.paraId !== undefined) {
+              const existing = this.paragraphByLiveId.get(idKey(block.paraId));
+              if (existing === undefined) {
+                const added = this.registerBlock(block, matched.containerKey);
+                if (added !== undefined) containerList.push(added);
+              } else if (existing.containerKey !== matched.containerKey) {
+                const prevList = this.containers.get(existing.containerKey);
+                if (prevList !== undefined) {
+                  const prevIdx = prevList.indexOf(existing);
+                  if (prevIdx >= 0) prevList.splice(prevIdx, 1);
+                }
+                existing.containerKey = matched.containerKey;
+                containerList.push(existing);
+              }
+            } else if (block.type === "table") {
+              const nestedFirst = firstParaIdInBlocks([block]);
+              const existingNestedPara =
+                nestedFirst === undefined
+                  ? undefined
+                  : this.paragraphByLiveId.get(idKey(nestedFirst));
+              const existingNestedTable =
+                existingNestedPara === undefined
+                  ? undefined
+                  : this.tableByCellContainer.get(
+                      existingNestedPara.containerKey,
+                    );
+              if (
+                existingNestedTable !== undefined &&
+                existingNestedTable.containerKey !== matched.containerKey
+              ) {
+                const prevList = this.containers.get(
+                  existingNestedTable.containerKey,
+                );
+                if (prevList !== undefined) {
+                  const prevIdx = prevList.indexOf(existingNestedTable);
+                  if (prevIdx >= 0) prevList.splice(prevIdx, 1);
+                }
+                existingNestedTable.containerKey = matched.containerKey;
+                containerList.push(existingNestedTable);
+              } else if (existingNestedTable === undefined) {
+                const added = this.registerBlock(block, matched.containerKey);
+                if (added !== undefined) containerList.push(added);
+              }
+            }
+          }
+        } else {
+          const cellKey = this.freshSyntheticKey("cell");
+          const cellContainerKey = `${table.key}:${cellKey}`;
+          const createdCell: TrackedCell = {
+            key: cellKey,
+            tableKey: table.key,
+            rowKey: trackedRow.key,
+            containerKey: cellContainerKey,
+            colStartKey,
+            colEndKey,
+          };
+          nextCells.push(createdCell);
+          this.cellByKey.set(cellKey, createdCell);
+          this.cellByContainerKey.set(cellContainerKey, createdCell);
+          this.tableByCellContainer.set(cellContainerKey, table);
+          if (liveCell.formatting?.vMerge !== "continue") {
+            this.registerContainer(cellContainerKey, liveCell.content);
+          } else {
+            this.containers.set(cellContainerKey, []);
+          }
+        }
+        col += span;
+      }
+      trackedRow.cells = nextCells;
+    }
+
+    // Retire any old rows that collapsed (e.g. a merge or column deletion
+    // left an interior or trailing continuation-only row empty), preserving
+    // their before/after neighbors in the pre-op row order.
+    for (let i = 0; i < oldRows.length; i += 1) {
+      const oldRow = oldRows[i]!;
+      if (keptRows.has(oldRow)) continue;
+      this.goneRow.set(oldRow.key, {
+        tableKey: table.key,
+        before: oldRows[i - 1]?.key,
+        after: oldRows[i + 1]?.key,
+      });
+      this.rowByKey.delete(oldRow.key);
+    }
+    table.rows = nextRows;
+
+    // Remove cells that disappeared (from direct deleteColumn or mergeCells).
+    const deletedLive = new Set<string>(recorded.deletedLiveIds ?? []);
+    for (const oldCell of oldCells) {
+      if (keptCells.has(oldCell)) {
+        // Also prune paragraphs removed from inside a surviving cell.
+        const blocks = this.containers.get(oldCell.containerKey);
+        if (blocks !== undefined) {
+          for (const block of [...blocks]) {
+            if (
+              block.kind === "paragraph" &&
+              !liveParaIds.has(idKey(block.id))
+            ) {
+              deletedLive.add(idKey(block.id));
+              this.removeBlock(block);
+            }
+          }
+        }
+        continue;
+      }
+      for (const id of this.removeCell(oldCell)) deletedLive.add(id);
+    }
+    this.rebuildTableCellContainerKeys(table);
+    if (deletedLive.size > 0) {
+      for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+      recorded.deletedLiveIds = deletedLive;
+    }
+  }
+
+  private removeTable(table: TrackedTable): Set<string> {
+    const deletedLive = new Set<string>();
+    this.removeBlock(table);
+    this.tableByKey.delete(table.key);
+    for (const row of table.rows) {
+      this.rowByKey.delete(row.key);
+      for (const cell of row.cells) {
+        for (const id of this.removeCell(cell)) deletedLive.add(id);
+      }
+    }
+    for (const col of table.columns) {
+      this.colByKey.delete(col.key);
     }
     return deletedLive;
   }
@@ -993,6 +1691,234 @@ export class BatchAddressTranslator {
     const existing = this.putAfter.get(anchorKey);
     if (existing === undefined) this.putAfter.set(anchorKey, [...keys]);
     else existing.unshift(...keys);
+  }
+
+  /**
+   * Bind a snapshot paragraph to its enclosing table, row, column span, and
+   * cell (contract 3.4). Call in Phase A before any batch step mutates the
+   * document.
+   */
+  bindTableStructure(
+    snapshotBlockId: string,
+  ): TableStructureBinding | undefined {
+    const para = this.paragraphByKey.get(idKey(snapshotBlockId));
+    if (para === undefined) return undefined;
+    const cell = this.cellByContainerKey.get(para.containerKey);
+    if (cell === undefined) return undefined;
+    return {
+      tableKey: cell.tableKey,
+      rowKey: cell.rowKey,
+      colStartKey: cell.colStartKey,
+      colEndKey: cell.colEndKey,
+      cellKey: cell.key,
+    };
+  }
+
+  /** Translate a snapshot table binding to any surviving paragraph in it. */
+  translateTable(tableKey: string): TranslationResult<LiveBlockAddress> {
+    const table = this.tableByKey.get(tableKey);
+    if (table === undefined) return { status: "missingBlock" };
+    const para = this.paragraphOfBlock(table, "first");
+    if (para === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { blockId: para.id } };
+  }
+
+  private paragraphInRow(row: TrackedRow): TrackedParagraph | undefined {
+    for (const cell of row.cells) {
+      const para = this.boundaryParagraphIn(cell.containerKey, "first");
+      if (para !== undefined) return para;
+    }
+    return undefined;
+  }
+
+  /** Translate a snapshot row binding to any surviving paragraph in that row. */
+  translateTableRow(
+    tableKey: string,
+    rowKey: string,
+  ): TranslationResult<LiveBlockAddress> {
+    if (!this.tableByKey.has(tableKey)) return { status: "missingBlock" };
+    const row = this.rowByKey.get(rowKey);
+    if (row === undefined) return { status: "missingBlock" };
+    const para = this.paragraphInRow(row);
+    if (para === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { blockId: para.id } };
+  }
+
+  /**
+   * Translate a row insertion gap (`before` / `after` a snapshot row) to its
+   * current live anchor row and side (contract 3.3 & 3.4).
+   */
+  translateTableRowGap(
+    tableKey: string,
+    rowKey: string,
+    side: "before" | "after",
+  ): TranslationResult<LiveTableRowGapAddress> {
+    const table = this.tableByKey.get(tableKey);
+    if (table === undefined || table.rows.length === 0) {
+      return { status: "missingBlock" };
+    }
+    if (side === "before") return this.rowGapBefore(table, rowKey);
+    const put = this.putAfterRow.get(rowKey) ?? [];
+    let lastStanding: string | undefined;
+    for (const candidate of put) {
+      if (this.rowByKey.has(candidate)) lastStanding = candidate;
+    }
+    const target = lastStanding ?? put.at(-1) ?? rowKey;
+    return this.rowGapAfter(table, target);
+  }
+
+  private rowGapAfter(
+    table: TrackedTable,
+    rowKey: string,
+  ): TranslationResult<LiveTableRowGapAddress> {
+    const standing = this.rowByKey.get(rowKey);
+    if (standing !== undefined) {
+      const para = this.paragraphInRow(standing);
+      if (para !== undefined) {
+        return { status: "ok", address: { side: "after", blockId: para.id } };
+      }
+    }
+    const gone = this.goneRow.get(rowKey);
+    if (gone === undefined) return { status: "missingBlock" };
+    if (gone.before !== undefined) return this.rowGapAfter(table, gone.before);
+    const first = table.rows.at(0);
+    const para = first === undefined ? undefined : this.paragraphInRow(first);
+    if (para === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { side: "before", blockId: para.id } };
+  }
+
+  private rowGapBefore(
+    table: TrackedTable,
+    rowKey: string,
+  ): TranslationResult<LiveTableRowGapAddress> {
+    const standing = this.rowByKey.get(rowKey);
+    if (standing !== undefined) {
+      const para = this.paragraphInRow(standing);
+      if (para !== undefined) {
+        return { status: "ok", address: { side: "before", blockId: para.id } };
+      }
+    }
+    const gone = this.goneRow.get(rowKey);
+    if (gone === undefined) return { status: "missingBlock" };
+    if (gone.after !== undefined) return this.rowGapBefore(table, gone.after);
+    const last = table.rows.at(-1);
+    const para = last === undefined ? undefined : this.paragraphInRow(last);
+    if (para === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { side: "after", blockId: para.id } };
+  }
+
+  private paragraphForColumn(
+    table: TrackedTable,
+    colKey: string,
+  ): TrackedParagraph | undefined {
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        if (cell.colStartKey === colKey) {
+          const para = this.boundaryParagraphIn(cell.containerKey, "first");
+          if (para !== undefined) return para;
+        }
+      }
+    }
+    const colIndex = table.columns.findIndex((c) => c.key === colKey);
+    if (colIndex >= 0) {
+      for (const row of table.rows) {
+        for (const cell of row.cells) {
+          const startIdx = table.columns.findIndex(
+            (c) => c.key === cell.colStartKey,
+          );
+          const endIdx = table.columns.findIndex(
+            (c) => c.key === cell.colEndKey,
+          );
+          if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
+            const para = this.boundaryParagraphIn(cell.containerKey, "first");
+            if (para !== undefined) return para;
+          }
+        }
+      }
+    }
+    return this.paragraphOfBlock(table, "first");
+  }
+
+  /** Translate a snapshot column binding to its live grid index (contract 3.4). */
+  translateTableColumn(
+    tableKey: string,
+    colKey: string,
+  ): TranslationResult<LiveTableColumnAddress> {
+    const table = this.tableByKey.get(tableKey);
+    if (table === undefined) return { status: "missingBlock" };
+    const colIndex = table.columns.findIndex((c) => c.key === colKey);
+    if (colIndex < 0) return { status: "missingBlock" };
+    const para = this.paragraphForColumn(table, colKey);
+    if (para === undefined) return { status: "missingBlock" };
+    return {
+      status: "ok",
+      address: { blockId: para.id, columnIndex: colIndex },
+    };
+  }
+
+  /**
+   * Translate a column insertion gap (`before` / `after` a snapshot column) to
+   * its live grid insertion index `0..table.columns.length` (contract 3.4).
+   */
+  translateTableColumnGap(
+    tableKey: string,
+    colKey: string,
+    side: "before" | "after",
+  ): TranslationResult<LiveTableColumnAddress> {
+    const table = this.tableByKey.get(tableKey);
+    if (table === undefined || table.columns.length === 0) {
+      return { status: "missingBlock" };
+    }
+    const para = this.paragraphOfBlock(table, "first");
+    if (para === undefined) return { status: "missingBlock" };
+    if (side === "before") {
+      const idx = this.colGapBefore(table, colKey);
+      if (idx === undefined) return { status: "missingBlock" };
+      return { status: "ok", address: { blockId: para.id, columnIndex: idx } };
+    }
+    const put = this.putAfterCol.get(colKey) ?? [];
+    let lastStanding: string | undefined;
+    for (const candidate of put) {
+      if (this.colByKey.has(candidate)) lastStanding = candidate;
+    }
+    const target = lastStanding ?? put.at(-1) ?? colKey;
+    const idx = this.colGapAfter(table, target);
+    if (idx === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { blockId: para.id, columnIndex: idx } };
+  }
+
+  private colGapAfter(table: TrackedTable, colKey: string): number | undefined {
+    const idx = table.columns.findIndex((c) => c.key === colKey);
+    if (idx >= 0) return idx + 1;
+    const gone = this.goneCol.get(colKey);
+    if (gone === undefined) return undefined;
+    if (gone.before !== undefined) return this.colGapAfter(table, gone.before);
+    return 0;
+  }
+
+  private colGapBefore(
+    table: TrackedTable,
+    colKey: string,
+  ): number | undefined {
+    const idx = table.columns.findIndex((c) => c.key === colKey);
+    if (idx >= 0) return idx;
+    const gone = this.goneCol.get(colKey);
+    if (gone === undefined) return undefined;
+    if (gone.after !== undefined) return this.colGapBefore(table, gone.after);
+    return table.columns.length;
+  }
+
+  /** Translate a snapshot cell binding to any surviving paragraph in that cell. */
+  translateTableCell(
+    tableKey: string,
+    cellKey: string,
+  ): TranslationResult<LiveBlockAddress> {
+    if (!this.tableByKey.has(tableKey)) return { status: "missingBlock" };
+    const cell = this.cellByKey.get(cellKey);
+    if (cell === undefined) return { status: "missingBlock" };
+    const para = this.boundaryParagraphIn(cell.containerKey, "first");
+    if (para === undefined) return { status: "missingBlock" };
+    return { status: "ok", address: { blockId: para.id } };
   }
 
   /** Translate a snapshot block id to its current live block id (contract 3.1). */

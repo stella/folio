@@ -5,7 +5,7 @@
 import { panic, type Result } from "better-result";
 import type { EditorState } from "prosemirror-state";
 
-import type { DocumentOp, OpStory } from "@stll/docx-core/ops";
+import type { OpStory } from "@stll/docx-core/ops";
 
 import { addRetiredCommentReceipts } from "../../ai-edits/retired-comment-receipts";
 import { changedFolioParagraphs } from "../../ai-edits/snapshot";
@@ -30,6 +30,7 @@ import type {
   CanonicalSelection,
   CanonicalSession,
   CanonicalSessionError,
+  CanonicalStagedBatch,
 } from "../canonicalSession";
 import { canonicalTrackedBatchFidelityError } from "../canonicalTrackedBatchFidelity";
 import type { RunListedBatchResult } from "./run";
@@ -41,9 +42,8 @@ export type ListedBatchStaging = {
   ) => Result<CanonicalCommit, CanonicalSessionError>;
   prepareBatches: (
     state: EditorState,
-    batches: readonly (readonly DocumentOp[])[],
+    batches: readonly CanonicalStagedBatch[],
     selection: CanonicalSelection,
-    options?: { normalizeAfterBatchIndices?: ReadonlySet<number> },
   ) => Result<CanonicalCommit, CanonicalSessionError>;
 };
 
@@ -80,6 +80,7 @@ export type CommitListedBatchOptions = {
   snapshotState: (
     state: EditorState,
   ) => Parameters<typeof changedFolioParagraphs>[0]["after"];
+  retryWithPerStepFidelity?: () => FolioDocumentOperationResult;
 };
 
 /** Stage, verify, and publish one listed-order batch as a single transaction. */
@@ -101,6 +102,7 @@ export const commitListedBatch = ({
   registerUndoHandle,
   getState,
   snapshotState,
+  retryWithPerStepFidelity,
 }: CommitListedBatchOptions): FolioDocumentOperationResult => {
   const {
     disposition,
@@ -109,7 +111,6 @@ export const commitListedBatch = ({
     appliedById,
     deletionSpansById,
     batches,
-    normalizeAfterBatchIndices,
     reuseStaging,
     nextRevisionId,
   } = run;
@@ -133,7 +134,7 @@ export const commitListedBatch = ({
       nextRevisionId,
     });
   }
-  if (batches.every((ops) => ops.length === 0)) {
+  if (batches.every(({ ops }) => ops.length === 0)) {
     return buildResult({
       applied: batch.operations.flatMap(({ id }) =>
         appliedById.has(id) ? [{ id }] : [],
@@ -145,13 +146,13 @@ export const commitListedBatch = ({
     });
   }
 
-  const prepared = snapshotProjection.selectionAt(state).andThen((selection) =>
-    reuseStaging
-      ? operationStaging.prepare(state, selection)
-      : operationStaging.prepareBatches(state, batches, selection, {
-          normalizeAfterBatchIndices,
-        }),
-  );
+  const prepared = snapshotProjection
+    .selectionAt(state)
+    .andThen((selection) =>
+      reuseStaging
+        ? operationStaging.prepare(state, selection)
+        : operationStaging.prepareBatches(state, batches, selection),
+    );
   if (prepared.isErr()) {
     const { reason, ground, message } = prepared.error;
     const skipReason = stagingRefusalReason(reason, ground);
@@ -199,6 +200,13 @@ export const commitListedBatch = ({
       ),
     });
     if (message !== null) {
+      if (
+        retryWithPerStepFidelity !== undefined &&
+        trackedOperations.length > 1 &&
+        !batch.atomic
+      ) {
+        return retryWithPerStepFidelity();
+      }
       for (const { id } of trackedOperations)
         skipped.push({ id, reason: "invalidResult", message });
       return buildResult({

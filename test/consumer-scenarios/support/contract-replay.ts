@@ -59,7 +59,7 @@ export type ReplayTarget = {
   }) => FolioDocumentOperationResult;
 };
 
-/** How an operation names where it acts: a paragraph, a range, a point, or a gap. */
+/** How an operation names where it acts: a paragraph, range, point, gap, or table structure. */
 const ADDRESS_KINDS = {
   replaceBlock: "block",
   deleteBlock: "block",
@@ -76,8 +76,25 @@ const ADDRESS_KINDS = {
   insertAfterBlock: "gap",
   insertTable: "gap",
   insertSignatureTable: "gap",
-} as const satisfies Partial<
-  Record<FolioDocumentOperation["type"], "block" | "range" | "offset" | "gap">
+  deleteTable: "table",
+  insertTableRow: "tableRowGap",
+  deleteTableRow: "tableRow",
+  insertTableColumn: "tableColGap",
+  deleteTableColumn: "tableCol",
+  mergeTableCells: "tableCell",
+  splitTableCell: "tableCell",
+} as const satisfies Record<
+  FolioDocumentOperation["type"],
+  | "block"
+  | "range"
+  | "offset"
+  | "gap"
+  | "table"
+  | "tableRow"
+  | "tableRowGap"
+  | "tableCol"
+  | "tableColGap"
+  | "tableCell"
 >;
 
 type ModeledOperation = Extract<
@@ -125,11 +142,53 @@ type ParagraphEntry = {
   characters: Character[];
 };
 
+type TableColumnEntry = {
+  key: string;
+  tableKey: string;
+};
+
+type GoneTableColumn = {
+  tableKey: string;
+  before: string | undefined;
+  after: string | undefined;
+};
+
+type TableCellEntry = {
+  key: string;
+  tableKey: string;
+  rowKey: string;
+  container: string;
+  colStartKey: string;
+  colEndKey: string;
+};
+
+type TableRowEntry = {
+  key: string;
+  tableKey: string;
+  cells: TableCellEntry[];
+};
+
+type GoneTableRow = {
+  tableKey: string;
+  before: string | undefined;
+  after: string | undefined;
+};
+
 type TableEntry = {
   kind: "table";
   key: string;
   container: string;
   cellKeys: string[];
+  rows: TableRowEntry[];
+  columns: TableColumnEntry[];
+};
+
+type TableBinding = {
+  tableKey: string;
+  rowKey: string;
+  colStartKey: string;
+  colEndKey: string;
+  cellKey: string;
 };
 
 type TrackedEntry = ParagraphEntry | TableEntry;
@@ -159,6 +218,8 @@ type BoundOperation = {
   snapshotBlockId: string;
   boundRange?: { start: number; end: number };
   boundPoint?: number;
+  tableBinding?: TableBinding;
+  endTableBinding?: TableBinding;
   preSkip?: string;
 };
 
@@ -274,6 +335,7 @@ const blocksOf = (
 const bindOperation = (
   operation: ModeledOperation,
   snapshot: FolioAIEditSnapshot,
+  model: ReplayModel,
 ): BoundOperation => {
   const snapshotBlockId = blockIdOf(operation);
   const block = snapshot.blocks.find(
@@ -375,6 +437,43 @@ const bindOperation = (
       }
       return { operation, snapshotBlockId, boundPoint: operation.offset };
     }
+    case "deleteTable":
+    case "insertTableRow":
+    case "deleteTableRow":
+    case "insertTableColumn":
+    case "deleteTableColumn":
+    case "splitTableCell": {
+      const tableBinding = model.tableBindingOf(snapshotBlockId);
+      if (tableBinding === undefined) {
+        return { operation, snapshotBlockId, preSkip: "unsupportedBlock" };
+      }
+      return { operation, snapshotBlockId, tableBinding };
+    }
+    case "mergeTableCells": {
+      const tableBinding = model.tableBindingOf(snapshotBlockId);
+      if (tableBinding === undefined) {
+        return { operation, snapshotBlockId, preSkip: "unsupportedBlock" };
+      }
+      if (operation.rowCount === undefined) {
+        const endBlock = snapshot.blocks.find(
+          (b) =>
+            b.kind !== "diagnostic" &&
+            idKey(b.id) === idKey(operation.endBlockId),
+        );
+        if (endBlock === undefined) {
+          return { operation, snapshotBlockId, preSkip: "missingBlock" };
+        }
+        const endTableBinding = model.tableBindingOf(operation.endBlockId);
+        if (
+          endTableBinding === undefined ||
+          endTableBinding.tableKey !== tableBinding.tableKey
+        ) {
+          return { operation, snapshotBlockId, preSkip: "unsupportedBlock" };
+        }
+        return { operation, snapshotBlockId, tableBinding, endTableBinding };
+      }
+      return { operation, snapshotBlockId, tableBinding };
+    }
     default:
       return { operation, snapshotBlockId };
   }
@@ -392,8 +491,20 @@ class ReplayModel {
    * they were put in.
    */
   private readonly putAfter = new Map<string, string[]>();
+  private readonly tableByKey = new Map<string, TableEntry>();
+  private readonly rowByKey = new Map<string, TableRowEntry>();
+  private readonly goneRow = new Map<string, GoneTableRow>();
+  private readonly putAfterRow = new Map<string, string[]>();
+  private readonly colByKey = new Map<string, TableColumnEntry>();
+  private readonly goneCol = new Map<string, GoneTableColumn>();
+  private readonly putAfterCol = new Map<string, string[]>();
+  private readonly cellByKey = new Map<string, TableCellEntry>();
+  private readonly cellByContainer = new Map<string, TableCellEntry>();
   private readonly snapshotText = new Map<string, string>();
   private nextTableKey = 0;
+  private nextRowKey = 0;
+  private nextColKey = 0;
+  private nextCellKey = 0;
 
   constructor(
     blocks: readonly FolioAIBlock[],
@@ -402,6 +513,7 @@ class ReplayModel {
     const root: TrackedEntry[] = [];
     this.containers.set("root", root);
     const tablesByIndex = new Map<number, TableEntry>();
+    const tableBlocksByIndex = new Map<number, FolioAIBlock[]>();
     let lastOuterCellContainer: string | undefined;
 
     for (const block of blocks) {
@@ -444,20 +556,323 @@ class ReplayModel {
             key: tKey,
             container: hostContainer,
             cellKeys: [],
+            rows: [],
+            columns: [],
           };
           tablesByIndex.set(block.table.tableIndex, tbl);
+          tableBlocksByIndex.set(block.table.tableIndex, []);
           this.byKey.set(tKey, tbl);
+          this.tableByKey.set(tKey, tbl);
           const hostList = this.containers.get(hostContainer) ?? [];
           hostList.push(tbl);
           this.containers.set(hostContainer, hostList);
         }
         if (!isNested) lastOuterCellContainer = container;
         tbl.cellKeys.push(key);
+        tableBlocksByIndex.get(block.table.tableIndex)!.push(block);
         const cellList = this.containers.get(container) ?? [];
         cellList.push(para);
         this.containers.set(container, cellList);
       }
     }
+    for (const [tableIndex, tbl] of tablesByIndex.entries()) {
+      this.initTableGrid(
+        tbl,
+        tableBlocksByIndex.get(tableIndex) ?? [],
+        textBoxByParaId,
+      );
+    }
+  }
+
+  private initTableGrid(
+    tbl: TableEntry,
+    blocks: readonly FolioAIBlock[],
+    textBoxByParaId?: ReadonlyMap<string, string>,
+  ): void {
+    let maxRow = -1;
+    let maxCol = 0;
+    for (const b of blocks) {
+      if (b.table === undefined) continue;
+      if (b.table.rowIndex > maxRow) maxRow = b.table.rowIndex;
+      const right = b.table.gridColumnIndex + (b.table.columnSpan ?? 1);
+      if (right > maxCol) maxCol = right;
+    }
+    for (let c = 0; c < Math.max(1, maxCol); c += 1) {
+      const col: TableColumnEntry = {
+        key: `col:${String(this.nextColKey++)}`,
+        tableKey: tbl.key,
+      };
+      tbl.columns.push(col);
+      this.colByKey.set(col.key, col);
+    }
+    for (let r = 0; r <= maxRow; r += 1) {
+      const row: TableRowEntry = {
+        key: `row:${String(this.nextRowKey++)}`,
+        tableKey: tbl.key,
+        cells: [],
+      };
+      tbl.rows.push(row);
+      this.rowByKey.set(row.key, row);
+    }
+    const seenCells = new Set<string>();
+    for (const b of blocks) {
+      if (b.table === undefined) continue;
+      const container = containerOf(b, textBoxByParaId);
+      if (seenCells.has(container)) continue;
+      seenCells.add(container);
+      const row = tbl.rows[b.table.rowIndex];
+      if (row === undefined) continue;
+      const left = b.table.gridColumnIndex;
+      const right = left + (b.table.columnSpan ?? 1) - 1;
+      const colStartKey = tbl.columns[left]?.key ?? tbl.columns.at(-1)!.key;
+      const colEndKey = tbl.columns[right]?.key ?? colStartKey;
+      const cell: TableCellEntry = {
+        key: `cell:${String(this.nextCellKey++)}`,
+        tableKey: tbl.key,
+        rowKey: row.key,
+        container,
+        colStartKey,
+        colEndKey,
+      };
+      row.cells.push(cell);
+      this.cellByKey.set(cell.key, cell);
+      this.cellByContainer.set(container, cell);
+    }
+  }
+
+  tableBindingOf(snapshotBlockId: string): TableBinding | undefined {
+    const para = this.byKey.get(idKey(snapshotBlockId));
+    if (para?.kind !== "paragraph") return undefined;
+    const cell = this.cellByContainer.get(para.container);
+    if (cell === undefined) return undefined;
+    return {
+      tableKey: cell.tableKey,
+      rowKey: cell.rowKey,
+      colStartKey: cell.colStartKey,
+      colEndKey: cell.colEndKey,
+      cellKey: cell.key,
+    };
+  }
+
+  private firstParaInContainer(container: string): ParagraphEntry | undefined {
+    const list = this.containers.get(container);
+    if (list === undefined) return undefined;
+    for (const entry of list) {
+      if (entry.kind === "paragraph") return entry;
+    }
+    return undefined;
+  }
+
+  private firstParaInRow(row: TableRowEntry): ParagraphEntry | undefined {
+    for (const cell of row.cells) {
+      const para = this.firstParaInContainer(cell.container);
+      if (para !== undefined) return para;
+    }
+    return undefined;
+  }
+
+  private firstParaInTable(tbl: TableEntry): ParagraphEntry | undefined {
+    for (const row of tbl.rows) {
+      const para = this.firstParaInRow(row);
+      if (para !== undefined) return para;
+    }
+    const fallbackKey = tbl.cellKeys.at(0);
+    const fallback =
+      fallbackKey === undefined ? undefined : this.byKey.get(fallbackKey);
+    return fallback?.kind === "paragraph" ? fallback : undefined;
+  }
+
+  tableIdOf(tableKey: string): string | undefined {
+    const tbl = this.tableByKey.get(tableKey);
+    if (tbl === undefined) return undefined;
+    return this.firstParaInTable(tbl)?.id;
+  }
+
+  tableRowIdOf(tableKey: string, rowKey: string): string | undefined {
+    if (!this.tableByKey.has(tableKey)) return undefined;
+    const row = this.rowByKey.get(rowKey);
+    if (row === undefined) return undefined;
+    return this.firstParaInRow(row)?.id;
+  }
+
+  tableRowGapOf(
+    tableKey: string,
+    rowKey: string,
+    side: "before" | "after",
+  ):
+    | { status: "ok"; side: "before" | "after"; blockId: string }
+    | { status: "skipped"; reason: "missingBlock" } {
+    const tbl = this.tableByKey.get(tableKey);
+    if (tbl === undefined || tbl.rows.length === 0) {
+      return { status: "skipped", reason: GONE_REASON };
+    }
+    if (side === "before") return this.rowGapBefore(tbl, rowKey);
+    const put = this.putAfterRow.get(rowKey) ?? [];
+    let lastStanding: string | undefined;
+    for (const candidate of put) {
+      if (this.rowByKey.has(candidate)) lastStanding = candidate;
+    }
+    return this.rowGapAfter(tbl, lastStanding ?? put.at(-1) ?? rowKey);
+  }
+
+  private rowGapAfter(
+    tbl: TableEntry,
+    rowKey: string,
+  ):
+    | { status: "ok"; side: "before" | "after"; blockId: string }
+    | { status: "skipped"; reason: "missingBlock" } {
+    const standing = this.rowByKey.get(rowKey);
+    if (standing !== undefined) {
+      const para = this.firstParaInRow(standing);
+      if (para !== undefined) {
+        return { status: "ok", side: "after", blockId: para.id };
+      }
+    }
+    const gone = this.goneRow.get(rowKey);
+    if (gone === undefined) return { status: "skipped", reason: GONE_REASON };
+    if (gone.before !== undefined) return this.rowGapAfter(tbl, gone.before);
+    const first = tbl.rows.at(0);
+    const para = first === undefined ? undefined : this.firstParaInRow(first);
+    if (para === undefined) return { status: "skipped", reason: GONE_REASON };
+    return { status: "ok", side: "before", blockId: para.id };
+  }
+
+  private rowGapBefore(
+    tbl: TableEntry,
+    rowKey: string,
+  ):
+    | { status: "ok"; side: "before" | "after"; blockId: string }
+    | { status: "skipped"; reason: "missingBlock" } {
+    const standing = this.rowByKey.get(rowKey);
+    if (standing !== undefined) {
+      const para = this.firstParaInRow(standing);
+      if (para !== undefined) {
+        return { status: "ok", side: "before", blockId: para.id };
+      }
+    }
+    const gone = this.goneRow.get(rowKey);
+    if (gone === undefined) return { status: "skipped", reason: GONE_REASON };
+    if (gone.after !== undefined) return this.rowGapBefore(tbl, gone.after);
+    const last = tbl.rows.at(-1);
+    const para = last === undefined ? undefined : this.firstParaInRow(last);
+    if (para === undefined) return { status: "skipped", reason: GONE_REASON };
+    return { status: "ok", side: "after", blockId: para.id };
+  }
+
+  tableColumnIdOf(
+    tableKey: string,
+    colKey: string,
+  ):
+    | { status: "ok"; blockId: string }
+    | { status: "skipped"; reason: "missingBlock" } {
+    const tbl = this.tableByKey.get(tableKey);
+    if (tbl === undefined) return { status: "skipped", reason: GONE_REASON };
+    const colIndex = tbl.columns.findIndex((c) => c.key === colKey);
+    if (colIndex < 0) return { status: "skipped", reason: GONE_REASON };
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) {
+        if (cell.colStartKey === colKey) {
+          const para = this.firstParaInContainer(cell.container);
+          if (para !== undefined) return { status: "ok", blockId: para.id };
+        }
+      }
+    }
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) {
+        const startIdx = tbl.columns.findIndex(
+          (c) => c.key === cell.colStartKey,
+        );
+        const endIdx = tbl.columns.findIndex((c) => c.key === cell.colEndKey);
+        if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
+          const para = this.firstParaInContainer(cell.container);
+          if (para !== undefined) return { status: "ok", blockId: para.id };
+        }
+      }
+    }
+    const fallback = this.firstParaInTable(tbl);
+    return fallback === undefined
+      ? { status: "skipped", reason: GONE_REASON }
+      : { status: "ok", blockId: fallback.id };
+  }
+
+  tableColumnGapOf(
+    tableKey: string,
+    colKey: string,
+    side: "before" | "after",
+    liveBlocks: readonly FolioAIBlock[],
+  ):
+    | { status: "ok"; blockId: string; position: "before" | "after" }
+    | { status: "skipped"; reason: "missingBlock" } {
+    const tbl = this.tableByKey.get(tableKey);
+    if (tbl === undefined || tbl.columns.length === 0) {
+      return { status: "skipped", reason: GONE_REASON };
+    }
+    let targetCol: number | undefined;
+    if (side === "before") {
+      targetCol = this.colGapBefore(tbl, colKey);
+    } else {
+      const put = this.putAfterCol.get(colKey) ?? [];
+      let lastStanding: string | undefined;
+      for (const candidate of put) {
+        if (this.colByKey.has(candidate)) lastStanding = candidate;
+      }
+      targetCol = this.colGapAfter(tbl, lastStanding ?? put.at(-1) ?? colKey);
+    }
+    if (targetCol === undefined) {
+      return { status: "skipped", reason: GONE_REASON };
+    }
+    const liveById = new Map(
+      liveBlocks
+        .filter((b) => b.kind !== "diagnostic")
+        .map((b) => [idKey(b.id), b]),
+    );
+    // Find a live cell whose left edge equals `targetCol` (use "before")
+    // or whose right edge equals `targetCol` (use "after").
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) {
+        const para = this.firstParaInContainer(cell.container);
+        if (para === undefined) continue;
+        const live = liveById.get(idKey(para.id));
+        if (live?.table === undefined) continue;
+        const left = live.table.gridColumnIndex;
+        const right = left + (live.table.columnSpan ?? 1);
+        if (left === targetCol) {
+          return { status: "ok", blockId: para.id, position: "before" };
+        }
+        if (right === targetCol) {
+          return { status: "ok", blockId: para.id, position: "after" };
+        }
+      }
+    }
+    const fallback = this.firstParaInTable(tbl);
+    return fallback === undefined
+      ? { status: "skipped", reason: GONE_REASON }
+      : { status: "ok", blockId: fallback.id, position: side };
+  }
+
+  private colGapAfter(tbl: TableEntry, colKey: string): number | undefined {
+    const idx = tbl.columns.findIndex((c) => c.key === colKey);
+    if (idx >= 0) return idx + 1;
+    const gone = this.goneCol.get(colKey);
+    if (gone === undefined) return undefined;
+    if (gone.before !== undefined) return this.colGapAfter(tbl, gone.before);
+    return 0;
+  }
+
+  private colGapBefore(tbl: TableEntry, colKey: string): number | undefined {
+    const idx = tbl.columns.findIndex((c) => c.key === colKey);
+    if (idx >= 0) return idx;
+    const gone = this.goneCol.get(colKey);
+    if (gone === undefined) return undefined;
+    if (gone.after !== undefined) return this.colGapBefore(tbl, gone.after);
+    return tbl.columns.length;
+  }
+
+  tableCellIdOf(tableKey: string, cellKey: string): string | undefined {
+    if (!this.tableByKey.has(tableKey)) return undefined;
+    const cell = this.cellByKey.get(cellKey);
+    if (cell === undefined) return undefined;
+    return this.firstParaInContainer(cell.container)?.id;
   }
 
   private byId(id: string): ParagraphEntry {
@@ -985,8 +1400,12 @@ class ReplayModel {
             key: tKey,
             container: anchorContainer,
             cellKeys,
+            rows: [],
+            columns: [],
           };
           this.byKey.set(tKey, tbl);
+          this.tableByKey.set(tKey, tbl);
+          this.initTableGrid(tbl, tableBlocks);
           insertedEntries.push(tbl);
           addedKeys.push(tKey);
         }
@@ -1082,6 +1501,16 @@ class ReplayModel {
         }
         break;
       }
+      case "deleteTable":
+      case "deleteTableRow":
+      case "insertTableRow":
+      case "deleteTableColumn":
+      case "insertTableColumn":
+      case "mergeTableCells":
+      case "splitTableCell": {
+        this.recordTableOp({ bound, sent, mode, after });
+        break;
+      }
       case "replaceBlock": {
         const replaced = this.byId(sent.blockId);
         const kept = tracked
@@ -1152,6 +1581,464 @@ class ReplayModel {
     if (strictReceipts) {
       this.agreeWith(after);
     }
+  }
+
+  private removeTableCellEntry(cell: TableCellEntry): void {
+    const list = this.containers.get(cell.container);
+    if (list !== undefined) {
+      for (const child of [...list]) {
+        if (child.kind === "table") {
+          this.removeTableEntry(child);
+        } else {
+          this.removeEntry(child);
+        }
+      }
+    }
+    this.containers.delete(cell.container);
+    this.cellByContainer.delete(cell.container);
+    this.cellByKey.delete(cell.key);
+  }
+
+  private removeTableEntry(tbl: TableEntry): void {
+    this.removeEntry(tbl);
+    this.tableByKey.delete(tbl.key);
+    for (const row of tbl.rows) {
+      this.rowByKey.delete(row.key);
+      for (const cell of row.cells) {
+        this.removeTableCellEntry(cell);
+      }
+    }
+    for (const col of tbl.columns) {
+      this.colByKey.delete(col.key);
+    }
+  }
+
+  private rebuildTableCellKeys(tbl: TableEntry): void {
+    const keys: string[] = [];
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) {
+        const list = this.containers.get(cell.container);
+        if (list === undefined) continue;
+        for (const entry of list) {
+          if (entry.kind === "paragraph") keys.push(entry.key);
+        }
+      }
+    }
+    tbl.cellKeys = keys;
+  }
+
+  private recordTableOp(args: {
+    bound: BoundOperation;
+    sent: Extract<
+      ModeledOperation,
+      {
+        type:
+          | "deleteTable"
+          | "deleteTableRow"
+          | "insertTableRow"
+          | "deleteTableColumn"
+          | "insertTableColumn"
+          | "mergeTableCells"
+          | "splitTableCell";
+      }
+    >;
+    mode: FolioDocumentOperationMode;
+    after: readonly FolioAIBlock[];
+  }): void {
+    const { bound, sent, after } = args;
+    const binding = bound.tableBinding;
+    if (binding === undefined) return;
+    const tbl = this.tableByKey.get(binding.tableKey);
+    if (tbl === undefined) return;
+
+    const afterById = new Map(
+      after.filter((b) => b.kind !== "diagnostic").map((b) => [idKey(b.id), b]),
+    );
+
+    // Find the table's live `tableIndex` from any surviving paragraph of `tbl`.
+    let liveTableIndex: number | undefined;
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) {
+        const p = this.firstParaInContainer(cell.container);
+        const live = p === undefined ? undefined : afterById.get(idKey(p.id));
+        if (live?.table !== undefined) {
+          liveTableIndex = live.table.tableIndex;
+          break;
+        }
+      }
+      if (liveTableIndex !== undefined) break;
+    }
+
+    if (liveTableIndex === undefined) {
+      this.removeTableEntry(tbl);
+      return;
+    }
+
+    const liveTableBlocks = after.filter(
+      (b) => b.kind !== "diagnostic" && b.table?.tableIndex === liveTableIndex,
+    );
+    let liveRowCount = 0;
+    let liveColCount = 0;
+    for (const b of liveTableBlocks) {
+      if (b.table === undefined) continue;
+      if (b.table.rowIndex + 1 > liveRowCount) {
+        liveRowCount = b.table.rowIndex + 1;
+      }
+      const right = b.table.gridColumnIndex + (b.table.columnSpan ?? 1);
+      if (right > liveColCount) liveColCount = right;
+    }
+
+    if (sent.type === "deleteTable") {
+      // Tracked deletion leaves the table in place; direct deletion already
+      // returned above because `liveTableIndex === undefined`.
+      return;
+    }
+
+    if (sent.type === "deleteTableRow") {
+      if (liveRowCount === tbl.rows.length) return;
+      const anchorPara = this.paraByLiveId.get(idKey(sent.blockId));
+      const anchorCell =
+        anchorPara === undefined
+          ? undefined
+          : this.cellByContainer.get(anchorPara.container);
+      const rowIdx =
+        anchorCell === undefined
+          ? -1
+          : tbl.rows.findIndex((r) => r.key === anchorCell.rowKey);
+      if (rowIdx >= 0) {
+        const row = tbl.rows[rowIdx]!;
+        this.goneRow.set(row.key, {
+          tableKey: tbl.key,
+          before: tbl.rows[rowIdx - 1]?.key,
+          after: tbl.rows[rowIdx + 1]?.key,
+        });
+        tbl.rows.splice(rowIdx, 1);
+        this.rowByKey.delete(row.key);
+        const promotedCells: TableCellEntry[] = [];
+        for (const cell of row.cells) {
+          const p = this.firstParaInContainer(cell.container);
+          if (p !== undefined && afterById.has(idKey(p.id))) {
+            promotedCells.push(cell);
+          } else {
+            this.removeTableCellEntry(cell);
+          }
+        }
+        this.rebuildTableCellKeys(tbl);
+        this.syncTableCellsFromAfter(tbl, liveTableBlocks, promotedCells);
+      }
+      return;
+    }
+
+    if (sent.type === "insertTableRow") {
+      const anchorPara = this.paraByLiveId.get(idKey(sent.blockId));
+      const anchorLive =
+        anchorPara === undefined
+          ? undefined
+          : afterById.get(idKey(anchorPara.id));
+      const firstNewBlock = liveTableBlocks.find(
+        (b) => !this.paraByLiveId.has(idKey(b.id)),
+      );
+      let insertedRowIdx: number;
+      if (firstNewBlock?.table?.rowIndex !== undefined) {
+        insertedRowIdx = firstNewBlock.table.rowIndex;
+      } else if (anchorLive?.table === undefined) {
+        insertedRowIdx = tbl.rows.length;
+      } else {
+        insertedRowIdx =
+          sent.position === "before"
+            ? anchorLive.table.rowIndex
+            : anchorLive.table.rowIndex + 1;
+      }
+      const newRow: TableRowEntry = {
+        key: `row:${String(this.nextRowKey++)}`,
+        tableKey: tbl.key,
+        cells: [],
+      };
+      this.rowByKey.set(newRow.key, newRow);
+      const at = Math.max(0, Math.min(insertedRowIdx, tbl.rows.length));
+      tbl.rows.splice(at, 0, newRow);
+      if (
+        bound.operation.type === "insertTableRow" &&
+        bound.operation.position !== "before"
+      ) {
+        const existing = this.putAfterRow.get(binding.rowKey);
+        if (existing === undefined)
+          this.putAfterRow.set(binding.rowKey, [newRow.key]);
+        else existing.push(newRow.key);
+      }
+      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      return;
+    }
+
+    if (sent.type === "insertTableColumn") {
+      const count = Math.max(1, sent.columnCount ?? 1);
+      const newBlocks = liveTableBlocks.filter(
+        (b) => !this.paraByLiveId.has(idKey(b.id)),
+      );
+      let insertAt = tbl.columns.length;
+      for (const nb of newBlocks) {
+        if (nb.table !== undefined && nb.table.gridColumnIndex < insertAt) {
+          insertAt = nb.table.gridColumnIndex;
+        }
+      }
+      const addedCols: TableColumnEntry[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const col: TableColumnEntry = {
+          key: `col:${String(this.nextColKey++)}`,
+          tableKey: tbl.key,
+        };
+        addedCols.push(col);
+        this.colByKey.set(col.key, col);
+      }
+      tbl.columns.splice(
+        Math.min(insertAt, tbl.columns.length),
+        0,
+        ...addedCols,
+      );
+      if (
+        bound.operation.type === "insertTableColumn" &&
+        bound.operation.position !== "before"
+      ) {
+        const keys = addedCols.map((c) => c.key);
+        const existing = this.putAfterCol.get(binding.colEndKey);
+        if (existing === undefined)
+          this.putAfterCol.set(binding.colEndKey, keys);
+        else existing.push(...keys);
+      }
+      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      return;
+    }
+
+    if (sent.type === "deleteTableColumn") {
+      if (liveColCount === tbl.columns.length) return;
+      const colIdx = tbl.columns.findIndex(
+        (c) => c.key === binding.colStartKey,
+      );
+      if (colIdx >= 0) {
+        const col = tbl.columns[colIdx]!;
+        this.goneCol.set(col.key, {
+          tableKey: tbl.key,
+          before: tbl.columns[colIdx - 1]?.key,
+          after: tbl.columns[colIdx + 1]?.key,
+        });
+        tbl.columns.splice(colIdx, 1);
+        this.colByKey.delete(col.key);
+      }
+      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      return;
+    }
+
+    // mergeTableCells / splitTableCell
+    this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+  }
+
+  private syncTableCellsFromAfter(
+    tbl: TableEntry,
+    liveTableBlocks: readonly FolioAIBlock[],
+    extraOldCells: readonly TableCellEntry[] = [],
+  ): void {
+    // Map existing cells by their surviving paragraphs.
+    const oldCells = new Set<TableCellEntry>();
+    const cellByParaId = new Map<string, TableCellEntry>();
+    const collectOldCell = (cell: TableCellEntry) => {
+      oldCells.add(cell);
+      const list = this.containers.get(cell.container);
+      if (list !== undefined) {
+        for (const entry of list) {
+          if (entry.kind === "paragraph") {
+            cellByParaId.set(idKey(entry.id), cell);
+          }
+        }
+      }
+    };
+    for (const row of tbl.rows) {
+      for (const cell of row.cells) collectOldCell(cell);
+    }
+    for (const cell of extraOldCells) collectOldCell(cell);
+
+    // Group live blocks by `(rowIndex, cellIndex)`.
+    const grouped = new Map<string, FolioAIBlock[]>();
+    for (const b of liveTableBlocks) {
+      if (b.table === undefined) continue;
+      const gKey = `${String(b.table.rowIndex)}:${String(b.table.cellIndex)}`;
+      const list = grouped.get(gKey);
+      if (list === undefined) grouped.set(gKey, [b]);
+      else list.push(b);
+    }
+
+    const oldRows = [...tbl.rows];
+    let liveRowCount = 0;
+    for (const b of liveTableBlocks) {
+      if (b.table !== undefined && b.table.rowIndex + 1 > liveRowCount) {
+        liveRowCount = b.table.rowIndex + 1;
+      }
+    }
+    // Match each live row index to the existing `TableRowEntry` whose
+    // surviving cell(s) live in that row.
+    const nextRows: TableRowEntry[] = [];
+    const keptRows = new Set<TableRowEntry>();
+    for (let r = 0; r < liveRowCount; r += 1) {
+      let row: TableRowEntry | undefined;
+      for (const b of liveTableBlocks) {
+        if (b.table?.rowIndex !== r) continue;
+        const oldCell = cellByParaId.get(idKey(b.id));
+        const candidate =
+          oldCell === undefined ? undefined : this.rowByKey.get(oldCell.rowKey);
+        if (candidate !== undefined && !keptRows.has(candidate)) {
+          row = candidate;
+          break;
+        }
+      }
+      if (row === undefined) {
+        const positional = oldRows[r];
+        if (positional !== undefined && !keptRows.has(positional)) {
+          row = positional;
+        } else {
+          row = {
+            key: `row:${String(this.nextRowKey++)}`,
+            tableKey: tbl.key,
+            cells: [],
+          };
+          this.rowByKey.set(row.key, row);
+        }
+      }
+      keptRows.add(row);
+      nextRows.push(row);
+    }
+
+    const keptCells = new Set<TableCellEntry>();
+    const liveParaIds = new Set(liveTableBlocks.map((b) => idKey(b.id)));
+    const nextCellsByRow = new Map<number, TableCellEntry[]>();
+
+    for (const blocks of grouped.values()) {
+      const first = blocks[0]!;
+      if (first.table === undefined) continue;
+      const r = first.table.rowIndex;
+      const row = nextRows[r];
+      if (row === undefined) continue;
+      const left = first.table.gridColumnIndex;
+      const right = left + (first.table.columnSpan ?? 1) - 1;
+      const colStartKey = tbl.columns[left]?.key ?? tbl.columns.at(-1)!.key;
+      const colEndKey = tbl.columns[right]?.key ?? colStartKey;
+
+      let matched: TableCellEntry | undefined;
+      for (const b of blocks) {
+        const candidate = cellByParaId.get(idKey(b.id));
+        if (candidate !== undefined && !keptCells.has(candidate)) {
+          matched = candidate;
+          break;
+        }
+      }
+
+      if (matched !== undefined) {
+        keptCells.add(matched);
+        matched.rowKey = row.key;
+        matched.colStartKey = colStartKey;
+        matched.colEndKey = colEndKey;
+        const list = this.containers.get(matched.container) ?? [];
+        for (const b of blocks) {
+          const pKey = idKey(b.id);
+          const existing = this.paraByLiveId.get(pKey);
+          if (existing === undefined) {
+            const p: ParagraphEntry = {
+              kind: "paragraph",
+              key: pKey,
+              id: b.id,
+              container: matched.container,
+              characters: written(b.text.length),
+            };
+            list.push(p);
+            this.byKey.set(pKey, p);
+            this.paraByLiveId.set(pKey, p);
+          } else if (existing.container !== matched.container) {
+            const prevList = this.containers.get(existing.container);
+            if (prevList !== undefined) {
+              const prevIdx = prevList.indexOf(existing);
+              if (prevIdx >= 0) prevList.splice(prevIdx, 1);
+            }
+            existing.container = matched.container;
+            list.push(existing);
+          }
+        }
+        this.containers.set(matched.container, list);
+        const rowCells = nextCellsByRow.get(r) ?? [];
+        rowCells.push(matched);
+        nextCellsByRow.set(r, rowCells);
+        continue;
+      }
+      const cellKey = `cell:${String(this.nextCellKey++)}`;
+      const cellContainer = `${tbl.key}:${cellKey}`;
+      const created: TableCellEntry = {
+        key: cellKey,
+        tableKey: tbl.key,
+        rowKey: row.key,
+        container: cellContainer,
+        colStartKey,
+        colEndKey,
+      };
+      this.cellByKey.set(cellKey, created);
+      this.cellByContainer.set(cellContainer, created);
+      const list: TrackedEntry[] = [];
+      for (const b of blocks) {
+        const pKey = idKey(b.id);
+        const existing = this.paraByLiveId.get(pKey);
+        if (existing !== undefined) {
+          existing.container = cellContainer;
+          list.push(existing);
+        } else {
+          const p: ParagraphEntry = {
+            kind: "paragraph",
+            key: pKey,
+            id: b.id,
+            container: cellContainer,
+            characters: written(b.text.length),
+          };
+          list.push(p);
+          this.byKey.set(pKey, p);
+          this.paraByLiveId.set(pKey, p);
+        }
+      }
+      this.containers.set(cellContainer, list);
+      const rowCells = nextCellsByRow.get(r) ?? [];
+      rowCells.push(created);
+      nextCellsByRow.set(r, rowCells);
+    }
+
+    for (let r = 0; r < nextRows.length; r += 1) {
+      nextRows[r]!.cells = nextCellsByRow.get(r) ?? [];
+    }
+    if (nextRows.length > 0) {
+      for (let i = 0; i < oldRows.length; i += 1) {
+        const oldRow = oldRows[i]!;
+        if (keptRows.has(oldRow)) continue;
+        this.goneRow.set(oldRow.key, {
+          tableKey: tbl.key,
+          before: oldRows[i - 1]?.key,
+          after: oldRows[i + 1]?.key,
+        });
+        this.rowByKey.delete(oldRow.key);
+      }
+      tbl.rows = nextRows;
+    }
+
+    for (const oldCell of oldCells) {
+      if (keptCells.has(oldCell)) {
+        const list = this.containers.get(oldCell.container);
+        if (list !== undefined) {
+          for (const entry of [...list]) {
+            if (
+              entry.kind === "paragraph" &&
+              !liveParaIds.has(idKey(entry.id))
+            ) {
+              this.removeEntry(entry);
+            }
+          }
+        }
+        continue;
+      }
+      this.removeTableCellEntry(oldCell);
+    }
+    this.rebuildTableCellKeys(tbl);
   }
 
   /**
@@ -1441,6 +2328,115 @@ const restate = (
         },
       };
     }
+    case "deleteTable": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const blockId = model.tableIdOf(binding.tableKey);
+      return blockId === undefined
+        ? { status: "skipped", reason: GONE_REASON }
+        : { status: "ok", operation: { ...operation, blockId } };
+    }
+    case "deleteTableRow": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const blockId = model.tableRowIdOf(binding.tableKey, binding.rowKey);
+      return blockId === undefined
+        ? { status: "skipped", reason: GONE_REASON }
+        : { status: "ok", operation: { ...operation, blockId } };
+    }
+    case "insertTableRow": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const moved = model.tableRowGapOf(
+        binding.tableKey,
+        binding.rowKey,
+        operation.position ?? "after",
+      );
+      if (moved.status !== "ok") return moved;
+      return {
+        status: "ok",
+        operation: {
+          ...operation,
+          blockId: moved.blockId,
+          position: moved.side,
+        },
+      };
+    }
+    case "deleteTableColumn": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const moved = model.tableColumnIdOf(
+        binding.tableKey,
+        binding.colStartKey,
+      );
+      if (moved.status !== "ok") return moved;
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.blockId },
+      };
+    }
+    case "insertTableColumn": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const side = operation.position ?? "after";
+      const colKey =
+        side === "before" ? binding.colStartKey : binding.colEndKey;
+      const moved = model.tableColumnGapOf(
+        binding.tableKey,
+        colKey,
+        side,
+        liveSnapshot.blocks,
+      );
+      if (moved.status !== "ok") return moved;
+      return {
+        status: "ok",
+        operation: {
+          ...operation,
+          blockId: moved.blockId,
+          position: moved.position,
+        },
+      };
+    }
+    case "splitTableCell": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const blockId = model.tableCellIdOf(binding.tableKey, binding.cellKey);
+      return blockId === undefined
+        ? { status: "skipped", reason: GONE_REASON }
+        : { status: "ok", operation: { ...operation, blockId } };
+    }
+    case "mergeTableCells": {
+      const binding = bound.tableBinding;
+      if (binding === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      const blockId = model.tableCellIdOf(binding.tableKey, binding.cellKey);
+      if (blockId === undefined)
+        return { status: "skipped", reason: GONE_REASON };
+      if (operation.rowCount === undefined) {
+        const endBinding = bound.endTableBinding;
+        if (endBinding === undefined) {
+          return { status: "skipped", reason: GONE_REASON };
+        }
+        const endBlockId = model.tableCellIdOf(
+          endBinding.tableKey,
+          endBinding.cellKey,
+        );
+        if (endBlockId === undefined) {
+          return { status: "skipped", reason: GONE_REASON };
+        }
+        return {
+          status: "ok",
+          operation: { ...operation, blockId, endBlockId },
+        };
+      }
+      return { status: "ok", operation: { ...operation, blockId } };
+    }
     default:
       operation satisfies never;
       return panic("Unknown modeled operation");
@@ -1546,7 +2542,7 @@ export const replayInListedOrder = <Reading>({
         type: operation.type,
       });
     }
-    return bindOperation(operation, initialSnapshot);
+    return bindOperation(operation, initialSnapshot, model);
   });
 
   const outcomes: ReplayOutcome[] = [];

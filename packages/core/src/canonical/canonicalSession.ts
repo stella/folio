@@ -2404,6 +2404,11 @@ export const publishCanonicalProjection = ({
 export type CanonicalSessionAdmission =
   typeof CANONICAL_ADMISSION.edit | typeof CANONICAL_ADMISSION.comparison;
 
+export type CanonicalStagedBatch = {
+  readonly ops: readonly DocumentOp[];
+  readonly normalizeAfter?: true;
+};
+
 type StageOptions = {
   typing?: CanonicalTyping;
   /** Defaults to an edit. */
@@ -2415,7 +2420,7 @@ type StageOptions = {
   history: CanonicalHistoryEffect;
   propertySourceDocument?: Document;
   stagedApplied?: AppliedDocumentOp;
-  normalizeAfterBatchIndices?: ReadonlySet<number>;
+  stagedBatches?: readonly CanonicalStagedBatch[];
   story?: OpStory;
   previousProjection?: CanonicalProjection;
   /**
@@ -2439,7 +2444,7 @@ type JournalledOpsOptions = {
   batches: CanonicalBatches;
   postSelection: CanonicalSelection;
   stagedApplied?: AppliedDocumentOp;
-  normalizeAfterBatchIndices?: ReadonlySet<number>;
+  stagedBatches?: readonly CanonicalStagedBatch[];
   semantic?: CanonicalInputSemantic;
   admission?: CanonicalAdmission;
 };
@@ -4012,19 +4017,15 @@ class CanonicalSession {
       /** Stage batches the compiler applied itself, in turn, under this admission. */
       prepareBatches: (
         state: EditorState,
-        compiled: CanonicalBatches,
+        compiled: readonly CanonicalStagedBatch[],
         postSelection: CanonicalSelection,
-        options?: { normalizeAfterBatchIndices?: ReadonlySet<number> },
       ): Result<CanonicalCommit, CanonicalSessionError> =>
         this.prepareJournalledOps({
           state,
-          batches: compiled,
+          batches: compiled.map(({ ops }) => ops),
+          stagedBatches: compiled,
           postSelection,
           admission,
-          ...(options?.normalizeAfterBatchIndices !== undefined &&
-          options.normalizeAfterBatchIndices.size > 0
-            ? { normalizeAfterBatchIndices: options.normalizeAfterBatchIndices }
-            : {}),
         }),
     };
   }
@@ -4034,7 +4035,7 @@ class CanonicalSession {
     batches,
     postSelection,
     stagedApplied,
-    normalizeAfterBatchIndices,
+    stagedBatches,
     semantic = "structure",
     admission,
   }: JournalledOpsOptions): Result<CanonicalCommit, CanonicalSessionError> {
@@ -4057,10 +4058,7 @@ class CanonicalSession {
       origin: "input",
       history: "opened",
       ...(stagedApplied === undefined ? {} : { stagedApplied }),
-      ...(normalizeAfterBatchIndices !== undefined &&
-      normalizeAfterBatchIndices.size > 0
-        ? { normalizeAfterBatchIndices }
-        : {}),
+      ...(stagedBatches === undefined ? {} : { stagedBatches }),
       ...(admission === undefined ? {} : { admission }),
       onPublish: (inverse, version, shown) => {
         const entry = {
@@ -4958,7 +4956,7 @@ class CanonicalSession {
     onPublish,
     propertySourceDocument,
     stagedApplied,
-    normalizeAfterBatchIndices,
+    stagedBatches,
     story = OP_STORIES.MAIN,
     previousProjection,
     remote,
@@ -4976,10 +4974,10 @@ class CanonicalSession {
     if (checked.isErr()) return checked;
     const applyStagedBatches = () => {
       const mutationOps = this.requireMutationOps();
+      const nonEmptyStaged = stagedBatches?.filter(({ ops }) => ops.length > 0);
       if (
-        normalizeAfterBatchIndices === undefined ||
-        normalizeAfterBatchIndices.size === 0 ||
-        batches.length <= 1
+        nonEmptyStaged === undefined ||
+        !nonEmptyStaged.some(({ normalizeAfter }) => normalizeAfter === true)
       ) {
         return mutationOps.applyDocumentBatches(this.currentDocument, batches);
       }
@@ -4987,13 +4985,13 @@ class CanonicalSession {
       const effects: Parameters<
         typeof mutationOps.combineEditEffects
       >[1][number][] = [];
-      for (const [batchIndex, batch] of batches.entries()) {
-        const step = mutationOps.applyDocumentOps(current, batch);
+      for (const entry of nonEmptyStaged) {
+        const step = mutationOps.applyDocumentOps(current, entry.ops);
         if (step.isErr()) return step;
         let stepDoc = step.value.document;
         let stepInverse = step.value.inverse;
         if (
-          normalizeAfterBatchIndices.has(batchIndex) &&
+          entry.normalizeAfter === true &&
           stepDoc.package.numbering !== undefined
         ) {
           const normalizedStep = normalizeCanonicalListRendering(

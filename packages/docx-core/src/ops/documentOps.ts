@@ -218,6 +218,9 @@ export {
   type LiveGapAddress,
   type LivePointAddress,
   type LiveRangeAddress,
+  type LiveTableColumnAddress,
+  type LiveTableRowGapAddress,
+  type TableStructureBinding,
   type TranslationResult,
 } from "./batchAddress";
 export { applyBatch, applyClientBatch } from "./sequencing/applyBatch";

@@ -362,6 +362,70 @@ export const normalizeDocumentForComparison = (
         continue;
       }
       if (
+        (k === "destinationMark" ||
+          k === "fromRevision" ||
+          k === "toRevision") &&
+        typeof v === "number"
+      ) {
+        out[k] = mapRev(v);
+        continue;
+      }
+      if (
+        (k === "emptyOwner" || k === "destination" || k === "source") &&
+        typeof v === "string"
+      ) {
+        out[k] = mapPara(v);
+        continue;
+      }
+      if (
+        (k === "revisionIds" || k === "rows") &&
+        Array.isArray(v) &&
+        v.every((item) => typeof item === "number")
+      ) {
+        out[k] = v.map((id) => mapRev(id));
+        continue;
+      }
+      if (
+        k === "revisions" &&
+        Array.isArray(v) &&
+        v.every(
+          (row) =>
+            Array.isArray(row) && row.every((item) => typeof item === "number"),
+        )
+      ) {
+        out[k] = v.map((row) =>
+          Array.isArray(row)
+            ? row.map((id) => (typeof id === "number" ? mapRev(id) : id))
+            : row,
+        );
+        continue;
+      }
+      if (
+        k === "paragraphs" &&
+        Array.isArray(v) &&
+        v.every(
+          (row) =>
+            Array.isArray(row) && row.every((item) => typeof item === "string"),
+        )
+      ) {
+        out[k] = v.map((row) =>
+          Array.isArray(row)
+            ? row.map((id) => (typeof id === "string" ? mapPara(id) : id))
+            : row,
+        );
+        continue;
+      }
+      if (
+        k === "id" &&
+        typeof v === "number" &&
+        ("geometryChange" in value ||
+          "columns" in value ||
+          parentKey === "gridChange")
+      ) {
+        out[k] = mapRev(v);
+        continue;
+      }
+      if (
         (inComment || commentAnchor) &&
         k === "id" &&
         (typeof v === "number" || typeof v === "string")

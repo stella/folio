@@ -28,6 +28,11 @@ export type TranslateResult =
        * `textRange` handle limited to `"main"`.
        */
       resolvedRange?: ResolvedLiveCleanRange;
+      /**
+       * Translated logical grid column index for `deleteTableColumn` and
+       * `insertTableColumn`, computed by `BatchAddressTranslator` (contract 3.4).
+       */
+      resolvedColumnIndex?: number;
     }
   | { status: "skipped"; reason: FolioAIEditSkipReason; message?: string };
 
@@ -344,17 +349,138 @@ export const translateBoundOperation = ({
         },
       };
     }
-    case "deleteTable":
-    case "insertTableRow":
-    case "deleteTableRow":
-    case "insertTableColumn":
-    case "deleteTableColumn":
-    case "mergeTableCells":
-    case "splitTableCell":
-      return panic(
-        "Operation type is not yet wired to listed-order translation",
-        { type: operation.type },
+    case "deleteTable": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound deleteTable missing tableBinding");
+      const moved = translator.translateTable(binding.tableKey);
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.address.blockId },
+      };
+    }
+    case "deleteTableRow": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound deleteTableRow missing tableBinding");
+      const moved = translator.translateTableRow(
+        binding.tableKey,
+        binding.rowKey,
       );
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.address.blockId },
+      };
+    }
+    case "insertTableRow": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound insertTableRow missing tableBinding");
+      const side = operation.position ?? "after";
+      const moved = translator.translateTableRowGap(
+        binding.tableKey,
+        binding.rowKey,
+        side,
+      );
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: {
+          ...operation,
+          blockId: moved.address.blockId,
+          position: moved.address.side,
+        },
+      };
+    }
+    case "deleteTableColumn": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound deleteTableColumn missing tableBinding");
+      const moved = translator.translateTableColumn(
+        binding.tableKey,
+        binding.colStartKey,
+      );
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.address.blockId },
+      };
+    }
+    case "insertTableColumn": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound insertTableColumn missing tableBinding");
+      const side = operation.position ?? "after";
+      const colKey =
+        side === "before" ? binding.colStartKey : binding.colEndKey;
+      const moved = translator.translateTableColumnGap(
+        binding.tableKey,
+        colKey,
+        side,
+      );
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.address.blockId },
+        resolvedColumnIndex: moved.address.columnIndex,
+      };
+    }
+    case "splitTableCell": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound splitTableCell missing tableBinding");
+      const moved = translator.translateTableCell(
+        binding.tableKey,
+        binding.cellKey,
+      );
+      if (moved.status !== "ok")
+        return { status: "skipped", reason: moved.status };
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.address.blockId },
+      };
+    }
+    case "mergeTableCells": {
+      const binding = entry.tableBinding;
+      if (binding === undefined)
+        return panic("Bound mergeTableCells missing tableBinding");
+      const start = translator.translateTableCell(
+        binding.tableKey,
+        binding.cellKey,
+      );
+      if (start.status !== "ok")
+        return { status: "skipped", reason: start.status };
+      if (operation.rowCount === undefined) {
+        const endBinding = entry.endTableBinding;
+        if (endBinding === undefined)
+          return panic("Bound mergeTableCells missing endTableBinding");
+        const end = translator.translateTableCell(
+          endBinding.tableKey,
+          endBinding.cellKey,
+        );
+        if (end.status !== "ok")
+          return { status: "skipped", reason: end.status };
+        return {
+          status: "ok",
+          operation: {
+            ...operation,
+            blockId: start.address.blockId,
+            endBlockId: end.address.blockId,
+          },
+        };
+      }
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: start.address.blockId },
+      };
+    }
     default: {
       const unreachable: never = operation;
       return unreachable;
