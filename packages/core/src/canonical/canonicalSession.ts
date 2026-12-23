@@ -4476,6 +4476,11 @@ class CanonicalSession {
     });
   }
 
+  normalizeListDraft(document: Document): Document {
+    return normalizeCanonicalListRendering(document, this.caches.lists)
+      .document;
+  }
+
   /**
    * Batches a fork of this session committed, in order, as one commit here:
    * they fold in turn, each settling at its own end, and undo as one step.
