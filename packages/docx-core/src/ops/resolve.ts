@@ -4249,14 +4249,22 @@ const resolveList = ({
         return 0;
       return Math.max(0, recordJoin(beyond.resolutionJoins, toward) - 1);
     };
-    const outer = {
-      before:
-        (before.resolutionJoins?.before ?? 0) ||
-        heldFromBeyond(before, "before"),
-      after:
-        (after.resolutionJoins?.after ?? 0) || heldFromBeyond(after, "after"),
+    // A pending insertion beyond a piece only holds that piece when the
+    // enclosing pieces have no own join on either side (`reaches === 0` in
+    // `cutInsideAcross` of {@link retireFacingJoins}).
+    const own = {
+      before: before.resolutionJoins?.before ?? 0,
+      after: after.resolutionJoins?.after ?? 0,
       remove: 0,
     };
+    const outer =
+      own.before === 0 && own.after === 0
+        ? {
+            before: heldFromBeyond(before, "before"),
+            after: heldFromBeyond(after, "after"),
+            remove: 0,
+          }
+        : own;
     const side = oneSidedKeptPiece(outer);
     return side === undefined ? undefined : { depth: outer[side], side };
   };
