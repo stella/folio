@@ -15,13 +15,18 @@ const symbolFontMap = (
   return map;
 };
 
+type SymbolFont =
+  "symbol" | "wingdings" | "wingdings 2" | "wingdings 3" | "webdings";
+
 /**
  * Per-font bullet-picker tables, verified against each font's `post` glyph
  * names. A named symbol font consults only its own table so a code in one
  * encoding (e.g. Symbol `0x6C`–`0x77`, which are Greek letters) is never
  * misread as another font's pictograph.
  */
-export const SYMBOL_BULLET_ENTRIES_BY_FONT = {
+export const SYMBOL_BULLET_ENTRIES_BY_FONT: Readonly<
+  Record<SymbolFont, ReadonlyArray<readonly [number, string]>>
+> = {
   symbol: [
     [0xae, "\u2192"], // arrowright
     [0xb7, "\u2022"], // bullet
@@ -73,7 +78,7 @@ export const SYMBOL_BULLET_ENTRIES_BY_FONT = {
   webdings: [
     [0x6e, "\u25cf"], // circlesolid
   ],
-} as const satisfies Record<string, ReadonlyArray<readonly [number, string]>>;
+};
 
 const SYMBOL_BULLET_MAP_BY_FONT: ReadonlyMap<
   string,
