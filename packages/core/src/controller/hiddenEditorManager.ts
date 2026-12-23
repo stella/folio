@@ -619,7 +619,9 @@ export const createHiddenEditorManager = (
   const deps: HiddenEditorManagerDeps = {
     ...hostDeps,
     getReadOnly: () =>
-      hostDeps.getReadOnly() || (room !== undefined && !room.editable),
+      hostDeps.getReadOnly() ||
+      (hostDeps.getCanonicalRoom?.() !== undefined &&
+        !(room?.editable ?? false)),
     onSelectionChange: (state) => {
       hostDeps.onSelectionChange(state);
       room?.selectionChanged();
@@ -695,6 +697,23 @@ export const createHiddenEditorManager = (
     room?.leave();
     room = undefined;
   };
+  const openRoomForView = (
+    mountedView: EditorView,
+    session: CanonicalSession,
+    collaboration: CanonicalRoomCollaboration | undefined,
+  ): void => {
+    leaveRoom();
+    if (collaboration === undefined) return;
+    room = openCanonicalRoomEditor({
+      collaboration,
+      session,
+      getState: () => (view === mountedView ? mountedView.state : null),
+      publish: (commit) => publishRemote(session, commit),
+      onEditableChange: () => syncEditable(),
+      onRemoteSelections: (selections) =>
+        deps.onRemoteSelectionsChange(selections),
+    });
+  };
   const seedSession = (
     document: ReadonlyDocument | null,
     options?: { preserveModeOverride?: boolean },
@@ -703,7 +722,6 @@ export const createHiddenEditorManager = (
     offAutocompleteEdits();
     offAutocompleteEdits = () => {};
     leaveRoom();
-    const canonicalRoom = deps.getCanonicalRoom?.();
     const documentIdentity = deps.getDocumentIdentity();
     if (
       editorSession.type === "refused" &&
@@ -745,18 +763,6 @@ export const createHiddenEditorManager = (
       modeOverride = null;
     }
     syncCanonicalMode();
-    if (canonicalRoom !== undefined) {
-      const session = result.value;
-      room = openCanonicalRoomEditor({
-        collaboration: canonicalRoom,
-        session,
-        getState: () => view?.state ?? null,
-        publish: (commit) => publishRemote(session, commit),
-        onEditableChange: () => syncEditable(),
-        onRemoteSelections: (selections) =>
-          deps.onRemoteSelectionsChange(selections),
-      });
-    }
     return true;
   };
   const canonicalState = (session: CanonicalSession) => {
@@ -2427,6 +2433,12 @@ export const createHiddenEditorManager = (
     isInitialized = true;
     lastDocumentId = deps.getDocumentIdentity();
     lastCanonicalRoom = deps.getCanonicalRoom?.() ?? null;
+    openRoomForView(
+      mounted,
+      editorSession.session,
+      currentInputs.canonicalRoom ?? undefined,
+    );
+    syncEditable();
 
     // Notify that view is ready.
     deps.onEditorViewReady(view);
@@ -2560,9 +2572,14 @@ export const createHiddenEditorManager = (
       "update-state",
       performance.now() - updateStartedAt,
     );
-    syncHiddenEditorAccessibility(view, deps.getReadOnly());
+    openRoomForView(
+      view,
+      editorSession.session,
+      currentCanonicalRoom ?? undefined,
+    );
+    syncEditable();
 
-    deps.onSelectionChange(newState);
+    deps.onSelectionChange(view.state);
   };
 
   const syncEditable = (): void => {
