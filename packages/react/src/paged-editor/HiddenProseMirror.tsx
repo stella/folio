@@ -35,6 +35,7 @@ import type {
   CanonicalHistoryDrop,
   CanonicalHistoryEffect,
 } from "@stll/folio-core/canonical/canonicalSession";
+import type { FirstPaintStage } from "@stll/folio-core/controller/afterFirstPaint";
 import {
   type FolioAnonymizationTerm,
   NO_ANONYMIZATION_TERMS,
@@ -145,6 +146,14 @@ export type HiddenProseMirrorProps = {
   onPaste?: () => void;
   /** Callback when a readonly user action would mutate the document. */
   onReadOnlyEditAttempt?: () => void;
+  /**
+   * When true (and no canonicalRoom is active), external document syncs defer
+   * `new EditorView` until `ensureView()` is called; pre-paint layout calls
+   * `prepareSession()` and `ensureView()` reuses that seeded session and state.
+   */
+  deferView?: boolean;
+  /** Outer editor container for capture-phase deferred view mount listeners. */
+  getInteractionContainer?: () => EventTarget | null;
 };
 
 export type HiddenProseMirrorRef = HiddenEditorApi & {
@@ -154,6 +163,12 @@ export type HiddenProseMirrorRef = HiddenEditorApi & {
   refreshFonts: () => void;
   /** The canonical session's own document, read without a copy. */
   readCanonicalDocument: () => ReadonlyDocument | null;
+  /** Seed the canonical session and initial EditorState without mounting EditorView. */
+  prepareSession: () => EditorState | null;
+  /** Signal that the first painted page is committed. */
+  notifyFirstPaint: (stage: FirstPaintStage) => void;
+  /** Signal that initial layout failed so the deferred view mounts immediately. */
+  notifyLayoutFailed: () => void;
   /** Get the off-screen host element. */
   getHostElement: () => HTMLElement | null;
 };
@@ -238,6 +253,8 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
     onPaste,
     onReadOnlyEditAttempt,
     onRemoteSelectionsChange,
+    deferView = false,
+    getInteractionContainer,
   } = props;
 
   // Refs
@@ -257,6 +274,8 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
   const anonymizationTermsRef = useRef(anonymizationTerms);
   const derivedFieldsRef = useRef(derivedFields);
   const canonicalRoomRef = useRef(canonicalRoom);
+  const deferViewRef = useRef(deferView);
+  const getInteractionContainerRef = useRef(getInteractionContainer);
 
   // Store callbacks in refs to avoid dependency array issues that cause infinite loops
   // when the parent component passes unstable callback references
@@ -312,6 +331,8 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
     onReadOnlyEditAttemptRef.current = onReadOnlyEditAttempt;
     onRemoteSelectionsChangeRef.current = onRemoteSelectionsChange;
     canonicalRoomRef.current = canonicalRoom;
+    deferViewRef.current = deferView;
+    getInteractionContainerRef.current = getInteractionContainer;
 
     // Keep document ref in sync
     documentRef.current = document;
@@ -357,6 +378,9 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
         onEditorViewDestroy: () => onEditorViewDestroyRef.current?.(),
         onRemoteSelectionsChange: (selections) =>
           onRemoteSelectionsChangeRef.current?.(selections),
+        deferView: () => deferViewRef.current,
+        getInteractionContainer: () =>
+          getInteractionContainerRef.current?.() ?? null,
       });
     }
   });
@@ -395,6 +419,9 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
       refreshFonts: () => managerRef.current?.refreshFonts(),
       readCanonicalDocument: () =>
         managerRef.current?.readCanonicalDocument() ?? null,
+      prepareSession: () => managerRef.current?.prepareSession() ?? null,
+      notifyFirstPaint: (stage) => managerRef.current?.notifyFirstPaint(stage),
+      notifyLayoutFailed: () => managerRef.current?.notifyLayoutFailed(),
     }),
     [],
   );

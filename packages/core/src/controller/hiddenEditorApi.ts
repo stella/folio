@@ -131,8 +131,19 @@ export type CanonicalSavedPackage = {
 export type HiddenEditorApi = {
   /** Request the off-screen EditorView (idempotent; creates it when possible). */
   ensureView: () => void;
+  ensureViewIfLoaded: () => void;
   /** Whether view creation has been requested. */
   isViewRequested: () => boolean;
+  /** Whether a canonical IME composition is currently in progress. */
+  isCanonicalComposing: () => boolean;
+  /** Whether `event` is the capture event that synchronously mounted the deferred view. */
+  mountedBy: (event: Event) => boolean;
+  /**
+   * Read the current body EditorState without forcing a deferred EditorView
+   * mount: returns the mounted view's state, or the prepared session's state
+   * during the gap before mount, or null when no document is loaded.
+   */
+  readCurrentState: () => EditorState | null;
   /** Get the ProseMirror EditorState */
   getState: () => EditorState | null;
   /** Get the ProseMirror EditorView */
@@ -365,7 +376,11 @@ export type HiddenEditorApiDeps = {
   >;
   isDestroying: () => boolean;
   ensureView: () => void;
+  ensureViewIfLoaded: () => void;
   isViewRequested: () => boolean;
+  isCanonicalComposing: () => boolean;
+  mountedBy: (event: Event) => boolean;
+  readCurrentState?: () => EditorState | null;
 };
 
 export const createHiddenEditorApi = (
@@ -401,8 +416,16 @@ export const createHiddenEditorApi = (
 
   return {
     ensureView: deps.ensureView,
+    ensureViewIfLoaded: deps.ensureViewIfLoaded,
 
     isViewRequested: deps.isViewRequested,
+
+    isCanonicalComposing: deps.isCanonicalComposing,
+
+    mountedBy: deps.mountedBy,
+
+    readCurrentState: () =>
+      deps.readCurrentState?.() ?? deps.getView()?.state ?? null,
 
     getState: () => deps.getView()?.state ?? null,
 

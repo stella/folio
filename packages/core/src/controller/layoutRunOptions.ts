@@ -1,4 +1,5 @@
 import type { LayoutRunReason } from "../layout-engine/layoutInstrumentation";
+import type { FirstPaintStage } from "./afterFirstPaint";
 
 /**
  * How a layout pass measures its blocks.
@@ -22,4 +23,6 @@ export type LayoutRunOptions = {
   /** Defaults to {@link LAYOUT_MEASURE.full}. */
   measure?: LayoutMeasure;
   reason?: LayoutRunReason;
+  /** First-paint stage reported when a pre-mount layout pass paints. */
+  firstPaintStage?: FirstPaintStage;
 };

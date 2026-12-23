@@ -6,7 +6,7 @@
  * "click-outside-sidebar clears active item" mouse-down handler.
  */
 
-import { TextSelection } from "prosemirror-state";
+import { type EditorState, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { Ref } from "vue";
 
@@ -16,6 +16,7 @@ import type { HeadingInfo } from "@stll/folio-core/utils/headingCollector";
 
 export type UseOutlineSidebarOptions = {
   editorView: Ref<EditorView | null>;
+  readCurrentState?: () => EditorState | null;
   showOutline: Ref<boolean>;
   showSidebar: Ref<boolean>;
   outlineHeadings: Ref<HeadingInfo[]>;
@@ -32,11 +33,12 @@ export type UseOutlineSidebarOptions = {
 
 export function useOutlineSidebar(opts: UseOutlineSidebarOptions) {
   function recomputeHeadings() {
-    const view = opts.editorView.value;
-    if (view) {
+    const state =
+      opts.readCurrentState?.() ?? opts.editorView.value?.state ?? null;
+    if (state) {
       opts.outlineHeadings.value = collectHeadings(
-        view.state.doc,
-        getDocumentBuiltInStyles(view.state),
+        state.doc,
+        getDocumentBuiltInStyles(state),
       );
     }
   }

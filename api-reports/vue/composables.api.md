@@ -160,6 +160,8 @@ export type UseDocxEditorOptions = {
     onCanonicalHistoryDrop?: (drop: CanonicalHistoryDrop) => void;
     onCanonicalPasteWarnings?: (warnings: readonly CanonicalPasteWarning[]) => void;
     collaboration?: MaybeRefOrGetter<CanonicalRoomCollaboration | undefined>;
+    deferView?: MaybeRefOrGetter<boolean>;
+    interactionContainer?: MaybeRefOrGetter<EventTarget | null | undefined>;
     getAnonymizationTerms?: () => readonly FolioAnonymizationTerm[] | undefined;
     getDerivedFields?: () => FolioDerivedFields | undefined;
     showTemplateDirectives?: MaybeRefOrGetter<boolean | undefined>;
@@ -355,7 +357,8 @@ entries: TrackedChangeEntry[];
 }>;
 
 // @public (undocumented)
-export function useVisualLineNavigation(pagesContainer: Ref<HTMLElement | null>, finishLayout: () => void): UseVisualLineNavigationReturn;
+export function useVisualLineNavigation(pagesContainer: Ref<HTMLElement | null>,
+finishLayout: () => void): UseVisualLineNavigationReturn;
 
 // @public (undocumented)
 export type UseVisualLineNavigationReturn = {

@@ -470,10 +470,6 @@
   "packages/core/src/controller/fontReadiness.ts": {
     "typescript(strict-boolean-expressions) a71116b4a7046c15": 1
   },
-  "packages/core/src/controller/headerFooterEditorManager.ts": {
-    "typescript(no-unnecessary-condition) 445f775880e0536a": 1,
-    "typescript(no-unnecessary-condition) e91434d53ffc9f93": 1
-  },
   "packages/core/src/controller/hiddenEditorManager.ts": {
     "typescript(consistent-return) c6622a89420412c1": 1,
     "typescript(no-unnecessary-condition) 4d368bde0f8871ef": 1,
@@ -484,10 +480,6 @@
   },
   "packages/core/src/controller/legacyTextAddress.ts": {
     "typescript(no-unnecessary-condition) ea917507a4c3ac78": 1
-  },
-  "packages/core/src/controller/noteEditorManager.ts": {
-    "typescript(no-unnecessary-condition) 445f775880e0536a": 1,
-    "typescript(no-unnecessary-condition) e91434d53ffc9f93": 1
   },
   "packages/core/src/controller/readOnlySelection.ts": {
     "typescript(no-unsafe-argument) 982ddbee9ce59f1c": 1
@@ -2282,10 +2274,8 @@
     "typescript(no-unnecessary-condition) f017d83e84839ca0": 1
   },
   "packages/react/src/components/DocxEditor.tsx": {
-    "typescript(consistent-return) 0901cba5ceb439a3": 1,
     "typescript(consistent-return) 119bc47e9d74499f": 1,
     "typescript(consistent-return) 13878ef27d5525a5": 1,
-    "typescript(consistent-return) 65a2b75eb6ef6f66": 1,
     "typescript(consistent-return) cf8a2e35f5b5b72b": 2,
     "typescript(consistent-return) e5b38929bb99c853": 1,
     "typescript(no-unnecessary-condition) 11d396be01bbba91": 1,

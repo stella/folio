@@ -368,7 +368,7 @@
                   :zoom="zoom"
                   :sync-coordinator="syncCoordinator"
                   :suggestion="autocompleteSuggestion"
-                  :editor-position-at="editor.editorPositionAt"
+                  :editor-position-at="internalEditor.editorPositionAt"
                 />
                 <DecorationLayer
                   :get-view="() => editorView"
@@ -552,6 +552,7 @@
 </template>
 
 <script setup lang="ts">
+import { panic } from "better-result";
 import {
   computed,
   defineAsyncComponent,
@@ -568,6 +569,8 @@ import {
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
+import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
+import { forwardMountKeyDown } from "@stll/folio-core/controller/forwardMountKeyDown";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
@@ -639,6 +642,7 @@ import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperati
 import type { Watermark } from "@stll/folio-core/watermark";
 
 import { documentChrome } from "../composables/documentChrome";
+import { useTrackedChangesFromState } from "../composables/trackedChangesInternal";
 import { useColorMode } from "../composables/useColorMode";
 import { useCommentLifecycle } from "../composables/useCommentLifecycle";
 import { useCommentManagement } from "../composables/useCommentManagement";
@@ -659,7 +663,6 @@ import { provideDocxPortalClass } from "../composables/usePortalClass";
 import { useRemoteSelectionSync } from "../composables/useRemoteSelectionSync";
 import { useSelectionSync } from "../composables/useSelectionSync";
 import { useTableResize } from "../composables/useTableResize";
-import { useTrackedChanges } from "../composables/useTrackedChanges";
 import { useTransientNotice } from "../composables/useTransientNotice";
 import { useViewportPages } from "../composables/useViewportPages";
 import { useZoom } from "../composables/useZoom";
@@ -1026,6 +1029,8 @@ const {
   hiddenHeaderFooterContainer: hiddenHfPmRef,
   noteEditorContainer: notePmRef,
   pagesContainer: pagesRef,
+  interactionContainer: rootRef,
+  deferView: true,
   readOnly,
   editorMode,
   author: () => props.author,
@@ -1083,7 +1088,12 @@ const {
     : undefined,
 });
 
-const readAnonymizationHighlights = () => editor.getAnonymizationHighlights();
+const internalEditor =
+  readInternalFolioEditor(editor) ??
+  panic("useDocxEditor must return an internal folio editor");
+
+const readAnonymizationHighlights = () =>
+  internalEditor.getAnonymizationHighlights();
 
 /**
  * The current document for this component's own readers: never a host copy,
@@ -1151,10 +1161,6 @@ const showLoadingIndicator = computed(
 // them. The lifecycle also unregisters faces when their document/prop source
 // changes, preventing one editor load from leaking into the next.
 function remeasureForFontChange(): void {
-  const view = editorView.value;
-  if (!view) {
-    return;
-  }
   resetCanvasContext();
   clearAllCaches();
   reLayout();
@@ -1281,7 +1287,14 @@ const {
 });
 
 function handleReadOnlyPagesKeyDown(event: KeyboardEvent): void {
-  if (!readOnly.value || event.defaultPrevented) return;
+  if (event.defaultPrevented) return;
+  if (!readOnly.value) {
+    if (!internalEditor.mountedBy(event)) return;
+    const view = editorView.value ?? internalEditor.readLiveView();
+    if (!view) return;
+    forwardMountKeyDown({ view, event });
+    return;
+  }
   if (!isReadOnlySelectionKey(event)) return;
   const view = editorView.value;
   if (!view) return;
@@ -1318,6 +1331,7 @@ watch(
 // outline-specific handlers from this composable are wired.
 const outlineSidebar = useOutlineSidebar({
   editorView,
+  readCurrentState: () => internalEditor.readCurrentState(),
   showOutline,
   showSidebar,
   outlineHeadings,
@@ -1362,7 +1376,11 @@ const {
 // core's extractTrackedChanges, re-running whenever a transaction bumps
 // stateTick. `entries` is core's TrackedChangeEntry, which the sidebar's
 // (re-exported) type now matches exactly, so no reconciliation is needed.
-const trackedChangesResult = useTrackedChanges(editorView, stateTick, editor);
+const trackedChangesResult = useTrackedChangesFromState(
+  () => internalEditor.readCurrentState(),
+  stateTick,
+  internalEditor,
+);
 const trackedChanges = computed<TrackedChangeEntry[]>(
   () => trackedChangesResult.value.entries,
 );
@@ -1977,6 +1995,16 @@ watch(isReady, (ready) => {
   emit("ready");
 });
 
+// Recompute the open outline when a document's state is prepared or its view
+// mounts. An edit in a mounted view reaches it through `docChange` instead.
+watch(
+  [
+    editorView,
+    () => (editorView.value ? null : (editorState.value?.doc ?? null)),
+  ],
+  () => outlineSidebar.recomputeHeadingsIfOpen(),
+);
+
 // Seeding the comments and marking the document ready can settle in either
 // order. Watch both so an open thread auto-opens exactly once per load.
 watch([isReady, openCommentThreadCount], ([ready, count]) => {
@@ -2010,16 +2038,16 @@ watch(
 
 // Recompute chrome state on every selection / doc / layout event (Requirement 3).
 onMounted(() => {
-  const offSelection = editor.on("selectionChange", () => {
+  const offSelection = internalEditor.on("selectionChange", () => {
     stateTick.value++;
     commentLifecycle.updateFloatingButton();
   });
-  const offDoc = editor.on("docChange", () => {
+  const offDoc = internalEditor.on("docChange", () => {
     stateTick.value++;
     if (documentSearch.searchText.value) documentSearch.scheduleSearch();
     outlineSidebar.recomputeHeadingsIfOpen();
   });
-  const offLayout = editor.on("layoutComplete", () => {
+  const offLayout = internalEditor.on("layoutComplete", () => {
     stateTick.value++;
     requestAnimationFrame(updateActiveHeading);
   });
@@ -2169,10 +2197,16 @@ const { exposed } = useDocxEditorRefApi({
 });
 const activeHistoryAvailability = computed(() => {
   void stateTick.value;
-  const paged = exposed.getEditorRef();
+  if (hfEdit.value || activeNoteStory.value) {
+    const paged = exposed.getEditorRef();
+    return {
+      canUndo: paged?.canUndo() ?? false,
+      canRedo: paged?.canRedo() ?? false,
+    };
+  }
   return {
-    canUndo: paged?.canUndo() ?? false,
-    canRedo: paged?.canRedo() ?? false,
+    canUndo: internalEditor.canUndo(),
+    canRedo: internalEditor.canRedo(),
   };
 });
 

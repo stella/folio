@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import type { EditorState, Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 /**
@@ -32,6 +33,7 @@ import type {
   CanonicalHistoryDrop,
   CanonicalHistoryEffect,
 } from "@stll/folio-core/canonical/canonicalSession";
+import type { FirstPaintStage } from "@stll/folio-core/controller/afterFirstPaint";
 import {
   type FolioAnonymizationTerm,
   NO_ANONYMIZATION_TERMS,
@@ -50,6 +52,8 @@ import {
   type FolioEditorDocumentIO,
   type FolioGetDocxOptions,
   type FolioSaveOptions,
+  type InternalFolioEditor,
+  readInternalFolioEditor,
 } from "@stll/folio-core/controller/folioEditor";
 import { createFolioEditorEmitter } from "@stll/folio-core/controller/folioEditorEvents";
 import {
@@ -162,6 +166,10 @@ import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 import { resolveHeaderFooterContent } from "@stll/folio-core/utils/headerFooter";
 
 import { rawDocument } from "../utils/rawDocument";
+import {
+  VUE_LAYOUT_INPUT_KEYS,
+  type VueLayoutInputKey,
+} from "./layoutInputsInternal";
 import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 // ============================================================================
@@ -408,6 +416,10 @@ export type UseDocxEditorOptions = {
   ) => void;
   /** Reactive collaboration: the room the session joins. */
   collaboration?: MaybeRefOrGetter<CanonicalRoomCollaboration | undefined>;
+  /** Defer mounting the hidden EditorView until after the first painted page. */
+  deferView?: MaybeRefOrGetter<boolean>;
+  /** Outer editor container for capture-phase deferred view mount listeners. */
+  interactionContainer?: MaybeRefOrGetter<EventTarget | null | undefined>;
   /** The terms the editor highlights in the shown text; none when unset. */
   getAnonymizationTerms?: () => readonly FolioAnonymizationTerm[] | undefined;
   /** The fields whose display text the host derives; none when unset. */
@@ -592,6 +604,8 @@ export function useDocxEditor(
     onCanonicalHistoryDrop,
     onCanonicalPasteWarnings,
     collaboration,
+    deferView = false,
+    interactionContainer,
     getAnonymizationTerms,
     getDerivedFields,
     showTemplateDirectives,
@@ -700,6 +714,12 @@ export function useDocxEditor(
     ];
   }
 
+  // A refused document has only the state it was last laid out from.
+  const readLayoutState = (): EditorState | null =>
+    editorView.value?.state ??
+    manager.readCurrentState() ??
+    session.lastEditorState;
+
   const emitter = createFolioEditorEmitter();
   const syncCoordinator = new LayoutSelectionGate();
   const session = createLayoutSession();
@@ -708,9 +728,7 @@ export function useDocxEditor(
   // reports the failure once. Mirrors React's PagedEditor.
   const hyphenationReadiness = createHyphenationReadiness({
     relayout: () => {
-      // Falls back to the last laid-out state before the view exists, as
-      // React's PagedEditor does for its pre-view layout.
-      const state = editorView.value?.state ?? session.lastEditorState;
+      const state = readLayoutState();
       if (state) {
         runLayoutPipeline(state, { reason: "hyphenation-ready" });
       }
@@ -728,7 +746,7 @@ export function useDocxEditor(
         if (initialFontWaitPending) {
           return;
         }
-        const state = editorView.value?.state ?? session.lastEditorState;
+        const state = readLayoutState();
         if (state) {
           runLayoutPipeline(state, { reason: "font-ready" });
         }
@@ -818,16 +836,38 @@ export function useDocxEditor(
     }
   }
 
+  function reportLayoutOutcome(
+    outcome: "painted" | "waiting" | "failed",
+    stage: FirstPaintStage = "firstPaint",
+  ): void {
+    switch (outcome) {
+      case "painted":
+        if (manager.readCurrentState() !== null) {
+          isReady.value = true;
+        }
+        manager.notifyFirstPaint(stage);
+        return;
+      case "failed":
+        // The view mounts next, and its mount sets isReady.
+        manager.notifyLayoutFailed();
+        return;
+      case "waiting":
+        return;
+    }
+  }
+
   const readDisplayListPainter = createDisplayListPainterLoader({
     onReady: () => {
       if (destroyed || toValue(pageRenderer) !== PAGE_RENDERER.displayList)
         return;
-      const view = editorView.value;
-      if (view) runLayoutPipeline(view.state, { reason: "layout-input" });
+      const state = readLayoutState();
+      if (state) runLayoutPipeline(state, { reason: "layout-input" });
     },
     onError: (error) => {
-      if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList)
+      if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList) {
+        reportLayoutOutcome("failed");
         onError?.(error);
+      }
     },
   });
 
@@ -843,6 +883,7 @@ export function useDocxEditor(
     preview?: typeof runLayoutPipelineCompute,
   ): void {
     if (initialFontWaitPending && !preview) {
+      reportLayoutOutcome("waiting");
       return;
     }
     const selectedRenderer = toValue(pageRenderer);
@@ -853,8 +894,10 @@ export function useDocxEditor(
     if (
       selectedRenderer === PAGE_RENDERER.displayList &&
       !displayListPagePainter
-    )
+    ) {
+      reportLayoutOutcome("waiting");
       return;
+    }
     const container = pagesContainer.value;
     // The pipeline paints into an HTMLDivElement; narrow without a cast so a
     // non-div host (or a not-yet-mounted ref) simply computes without painting.
@@ -931,9 +974,14 @@ export function useDocxEditor(
         state,
         runOptions,
       );
-      if (!preview) applyOutcome(outcome);
+      if (!preview) {
+        applyOutcome(outcome);
+        reportLayoutOutcome("painted", runOptions.firstPaintStage);
+      }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
+      // The full layout still follows a preview that failed.
+      if (!preview) reportLayoutOutcome("failed");
       onError?.(error);
     }
   }
@@ -1063,6 +1111,11 @@ export function useDocxEditor(
     onRemoteSelectionsChange: (selections) => {
       remoteSelections.value = selections;
     },
+    deferView: () =>
+      toValue(deferView) &&
+      pagesContainer.value !== null &&
+      toValue(collaboration) === undefined,
+    getInteractionContainer: () => toValue(interactionContainer) ?? null,
   });
 
   const offAutocomplete = manager.api.autocomplete.subscribe((state) =>
@@ -1117,18 +1170,21 @@ export function useDocxEditor(
     syncCoordinator.requestRender();
   }
 
-  function beginOpening(state: EditorState, finish: () => void) {
+  function beginOpening(
+    state: EditorState,
+    finish: (stage: FirstPaintStage) => void,
+  ) {
     const show = openingPreview?.();
     if (!show || state.doc.childCount < 2) {
-      finish();
+      finish("firstPaint");
       return;
     }
     cancelPreview = stageOpening({
       show,
       run: (compute) => runLayoutPipeline(state, {}, compute),
-      finish: () => {
+      finish: (stage) => {
         cancelPreview = undefined;
-        finish();
+        finish(stage);
       },
       error: (error) => onError?.(error),
     });
@@ -1138,6 +1194,33 @@ export function useDocxEditor(
     editorView.value = view;
     editorState.value = view.state;
     isReady.value = true;
+    syncSecondaryStoryEditors();
+
+    const focusReadyView = (): void => {
+      // The body takes focus so the user can type at once, unless another
+      // field holds it by the time the view mounts.
+      if (toValue(readOnly)) return;
+      requestAnimationFrame(() => {
+        if (editorView.value !== view || view.hasFocus()) return;
+        const ownerDoc = view.dom.ownerDocument;
+        const active = ownerDoc.activeElement;
+        const anotherFieldFocused =
+          active !== null &&
+          active !== ownerDoc.body &&
+          active !== ownerDoc.documentElement &&
+          !view.dom.contains(active);
+        if (!anotherFieldFocused) {
+          view.focus();
+        }
+      });
+    };
+
+    if (layout.value !== null && session.lastPmDoc?.eq(view.state.doc)) {
+      syncCoordinator.requestRender();
+      onEditorViewReady?.(view);
+      focusReadyView();
+      return;
+    }
 
     const model = docModel.value;
     const sequence = loadSequence;
@@ -1172,19 +1255,7 @@ export function useDocxEditor(
     void waitForInitialLayoutFonts(model, view.state.doc).then(start, start);
 
     onEditorViewReady?.(view);
-
-    // Auto-focus so the user can type immediately (unless read-only). rAF lets
-    // the first paint settle first. Mirrors PagedEditor.handleEditorViewReady.
-    if (!toValue(readOnly)) {
-      requestAnimationFrame(() => {
-        // A view already focused may hold a caret a key just moved, which
-        // ProseMirror reads from a later `selectionchange`: focusing again
-        // would put its older selection back over it.
-        if (editorView.value === view && !view.hasFocus()) {
-          view.focus();
-        }
-      });
-    }
+    focusReadyView();
   }
 
   // ---- Headless controller handle -----------------------------------------
@@ -1206,11 +1277,14 @@ export function useDocxEditor(
     getDocumentIO: () => documentIO,
     emitter,
   });
+  const internalEditor: InternalFolioEditor =
+    readInternalFolioEditor(editor) ??
+    panic("Expected internal FolioEditor accessor");
 
   // ---- Editing-mode sync ---------------------------------------------------
 
   watch([() => toValue(editorMode), getSuggestionAuthor], () => {
-    editor.setCanonicalMode(
+    internalEditor.setCanonicalMode(
       toValue(editorMode) === "suggesting"
         ? { type: "suggesting", author: getSuggestionAuthor() }
         : { type: "editing" },
@@ -1253,6 +1327,8 @@ export function useDocxEditor(
     // Keep the previous layout during parsing. Once a replacement commits,
     // the old pages no longer describe the document waiting for fonts.
     layout.value = null;
+    session.lastEditorState = null;
+    isReady.value = false;
     sourceBuffer.value = docModel.value?.originalBuffer ?? null;
     isDirty.value = false;
     headerFooterSelection.value = null;
@@ -1260,12 +1336,19 @@ export function useDocxEditor(
     noteEditorManager.activate(null);
     scheduler.dispose();
     manager.destroyView();
-    manager.ensureView();
+    const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
+    if (eager) {
+      manager.ensureView();
+      syncSecondaryStoryEditors();
+      manager.ensureView();
+      if (!manager.getView()) {
+        paintFromPrecomputedState();
+      }
+      return;
+    }
+    manager.prepareSession();
     syncSecondaryStoryEditors();
-    manager.ensureView();
-    if (!manager.getView()) {
-      // Host not mounted yet: paint from a precomputed state so the pages show
-      // before first interaction, then let mountView create the real view.
+    if (pagesContainer.value !== null) {
       paintFromPrecomputedState();
     }
   }
@@ -1281,18 +1364,21 @@ export function useDocxEditor(
       return;
     }
     try {
-      const initialState = createHiddenEditorState({
-        document: model,
-        styles: readModel(model).package.styles ?? null,
-        manager: extensionManager,
-        externalPlugins: buildExternalPlugins(),
-        reason: "mount",
-      });
+      const preparedState = manager.prepareSession();
+      const initialState =
+        preparedState ??
+        createHiddenEditorState({
+          document: model,
+          styles: readModel(model).package.styles ?? null,
+          manager: extensionManager,
+          externalPlugins: buildExternalPlugins(),
+          reason: "mount",
+        });
       editorState.value = initialState;
       const sequence = loadSequence;
       const waitId = ++initialFontWaitId;
       initialFontWaitPending = true;
-      const runInitialLayout = () => {
+      const runInitialLayout = (stage: FirstPaintStage) => {
         if (initialFontWaitId !== waitId) {
           return;
         }
@@ -1305,7 +1391,10 @@ export function useDocxEditor(
         ) {
           return;
         }
-        runLayoutPipeline(initialState, { reason: "initial" });
+        runLayoutPipeline(initialState, {
+          reason: "initial",
+          firstPaintStage: stage,
+        });
       };
       const start = () => {
         if (
@@ -1337,7 +1426,18 @@ export function useDocxEditor(
     ],
     () => {
       if (hiddenContainer.value && docModel.value && !manager.getView()) {
-        mountView();
+        if (
+          !toValue(deferView) ||
+          toValue(collaboration) !== undefined ||
+          manager.isViewRequested()
+        ) {
+          mountView();
+        } else {
+          manager.prepareSession();
+          if (pagesContainer.value !== null && layout.value === null) {
+            paintFromPrecomputedState();
+          }
+        }
       }
       syncSecondaryStoryEditors();
     },
@@ -1547,21 +1647,23 @@ export function useDocxEditor(
   }
 
   function reLayout(): void {
-    const view = editorView.value;
-    if (view) {
-      runLayoutPipeline(view.state, { reason: "manual" });
+    const state = readLayoutState();
+    if (state) {
+      runLayoutPipeline(state, { reason: "manual" });
     }
   }
 
+  const layoutInputSources = {
+    showMarginGuides,
+    marginGuideColor,
+    pageRenderer,
+    markupView,
+    showCommentHighlights,
+    altChunkMarkerText,
+  } as const satisfies Record<VueLayoutInputKey, MaybeRefOrGetter<unknown>>;
+
   watch(
-    [
-      () => toValue(showMarginGuides),
-      () => toValue(marginGuideColor),
-      () => toValue(pageRenderer),
-      () => toValue(markupView),
-      () => toValue(showCommentHighlights),
-      () => toValue(altChunkMarkerText),
-    ],
+    VUE_LAYOUT_INPUT_KEYS.map((key) => () => toValue(layoutInputSources[key])),
     () => reLayout(),
   );
 

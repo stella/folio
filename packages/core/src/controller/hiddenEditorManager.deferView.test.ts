@@ -1,0 +1,401 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { Plugin, PluginKey } from "prosemirror-state";
+
+import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { DOCUMENT_SHAPES } from "../__tests__/documentShapes";
+import * as canonicalSessionModule from "../canonical/canonicalSession";
+import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
+import { parseDocx } from "../docx/parser";
+import * as conversion from "../prosemirror/conversion/toProseDoc";
+import type { ReadonlyDocument } from "../types/documentModel";
+import { createEmptyDocument } from "../utils/createDocument";
+import { NO_ANONYMIZATION_TERMS } from "./anonymizationHighlights";
+import {
+  createHiddenEditorManager,
+  type HiddenEditorManager,
+} from "./hiddenEditorManager";
+
+const buildDoc = async (): Promise<ReadonlyDocument> => {
+  const shape = DOCUMENT_SHAPES.find(
+    (candidate) => candidate.id === "comments",
+  );
+  if (!shape) throw new Error("Missing comments document shape.");
+  const prepared = await prepareCanonicalDocxInput(
+    (await shape.build()).slice().buffer,
+  );
+  return parseDocx(prepared.unwrap(), {
+    preloadFonts: false,
+    detectVariables: false,
+  });
+};
+
+describe("HiddenEditorManager deferView and prepareSession reuse", () => {
+  let releaseDom: ReturnType<typeof acquireHarnessDom>;
+  const managers: HiddenEditorManager[] = [];
+
+  beforeAll(() => {
+    releaseDom = acquireHarnessDom();
+  });
+
+  afterEach(() => {
+    for (const manager of managers.splice(0)) {
+      manager.destroyView();
+    }
+  });
+
+  afterAll(() => {
+    releaseDom();
+  });
+
+  test("defers EditorView on syncExternalDocument and reuses prepared session state on ensureView", async () => {
+    const doc = await buildDoc();
+    const host = document.createElement("div");
+    document.body.append(host);
+    let readyCount = 0;
+
+    const manager = createHiddenEditorManager({
+      getHost: () => host,
+      getDocument: () => doc,
+      getStyles: () => doc.package.styles,
+      getExtensionManager: () => undefined,
+      getExternalPlugins: () => [],
+      getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+      getReadOnly: () => false,
+      getDocumentIdentity: () => "doc-1",
+      getDocumentContext: () => doc,
+      onTransaction: () => {},
+      onCanonicalCompositionLayout: () => {},
+      getEmbeddedFontFamilyMap: () => undefined,
+      onSelectionChange: () => {},
+      onKeyDown: () => false,
+      onReadOnlyEditAttempt: () => {},
+      onEditorViewReady: () => {
+        readyCount += 1;
+      },
+      onEditorViewDestroy: () => {},
+      onRemoteSelectionsChange: () => {},
+      deferView: () => true,
+    });
+    managers.push(manager);
+
+    const conversions = spyOn(conversion, "toProseDoc");
+    try {
+      manager.syncExternalDocument();
+      expect(manager.getView()).toBeNull();
+      expect(readyCount).toBe(0);
+      expect(conversions).toHaveBeenCalledTimes(1);
+
+      const prepared = manager.prepareSession();
+      expect(prepared).not.toBeNull();
+      if (prepared === null)
+        throw new Error("Expected prepared session state.");
+      expect(manager.prepareSession()).toBe(prepared);
+      expect(manager.getView()).toBeNull();
+      expect(manager.isViewRequested()).toBe(false);
+      expect(manager.api.hasCanonicalPendingChanges()).toBe(false);
+      expect(conversions).toHaveBeenCalledTimes(1);
+
+      manager.ensureView();
+      const view = manager.getView();
+      expect(view).not.toBeNull();
+      expect(readyCount).toBe(1);
+      expect(view?.state).toBe(prepared);
+      expect(conversions).toHaveBeenCalledTimes(1);
+    } finally {
+      conversions.mockRestore();
+      host.remove();
+    }
+  });
+
+  test("invalidates prepared state when document identity changes before ensureView", async () => {
+    const doc = await buildDoc();
+    const host = document.createElement("div");
+    document.body.append(host);
+    let docId = "doc-1";
+
+    const manager = createHiddenEditorManager({
+      getHost: () => host,
+      getDocument: () => doc,
+      getStyles: () => doc.package.styles,
+      getExtensionManager: () => undefined,
+      getExternalPlugins: () => [],
+      getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+      getReadOnly: () => false,
+      getDocumentIdentity: () => docId,
+      getDocumentContext: () => doc,
+      onTransaction: () => {},
+      onCanonicalCompositionLayout: () => {},
+      getEmbeddedFontFamilyMap: () => undefined,
+      onSelectionChange: () => {},
+      onKeyDown: () => false,
+      onReadOnlyEditAttempt: () => {},
+      onEditorViewReady: () => {},
+      onEditorViewDestroy: () => {},
+      onRemoteSelectionsChange: () => {},
+      deferView: () => true,
+    });
+    managers.push(manager);
+
+    const conversions = spyOn(conversion, "toProseDoc");
+    try {
+      const firstPrepared = manager.prepareSession();
+      expect(firstPrepared).not.toBeNull();
+      expect(conversions).toHaveBeenCalledTimes(1);
+
+      docId = "doc-2";
+      manager.syncExternalDocument();
+      manager.ensureView();
+      expect(manager.getView()).not.toBeNull();
+      expect(manager.getView()?.state).not.toBe(firstPrepared);
+      expect(conversions).toHaveBeenCalledTimes(2);
+    } finally {
+      conversions.mockRestore();
+      host.remove();
+    }
+  });
+
+  test("refused document reports once and attempts open once across ten syncs (deferred and eager)", async () => {
+    const base = createEmptyDocument({ initialText: "Dup paraId" });
+    const firstBlock = base.package.document.content[0];
+    if (!firstBlock) throw new Error("Expected initial paragraph.");
+    const refusedDoc: ReadonlyDocument = {
+      ...base,
+      package: {
+        ...base.package,
+        document: {
+          ...base.package.document,
+          content: [firstBlock, firstBlock],
+        },
+      },
+    };
+    for (const defer of [true, false]) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const refusals: string[] = [];
+      let doc: ReadonlyDocument | null = refusedDoc;
+      let docId = "refused-1";
+
+      const manager = createHiddenEditorManager({
+        getHost: () => host,
+        getDocument: () => doc,
+        getStyles: () => doc?.package.styles ?? null,
+        getExtensionManager: () => undefined,
+        getExternalPlugins: () => [],
+        getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+        getReadOnly: () => false,
+        getDocumentIdentity: () => docId,
+        getDocumentContext: () => doc,
+        onTransaction: () => {},
+        onCanonicalCompositionLayout: () => {},
+        getEmbeddedFontFamilyMap: () => undefined,
+        onSelectionChange: () => {},
+        onKeyDown: () => false,
+        onReadOnlyEditAttempt: () => {},
+        onEditorViewReady: () => {},
+        onEditorViewDestroy: () => {},
+        onRemoteSelectionsChange: () => {},
+        onSessionRefusal: (reason) => refusals.push(reason),
+        deferView: () => defer,
+      });
+      managers.push(manager);
+
+      const openSpy = spyOn(canonicalSessionModule, "createCanonicalSession");
+      try {
+        for (let i = 0; i < 10; i += 1) {
+          manager.syncExternalDocument();
+        }
+        expect(refusals).toHaveLength(1);
+        expect(openSpy).toHaveBeenCalledTimes(1);
+
+        // Going to null clears the refusal; a new identity attempts open once more.
+        doc = null;
+        docId = "none";
+        manager.syncExternalDocument();
+        doc = refusedDoc;
+        docId = "refused-2";
+        manager.syncExternalDocument();
+        expect(refusals).toHaveLength(2);
+        expect(openSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        openSpy.mockRestore();
+        host.remove();
+      }
+    }
+  });
+
+  test("destroyView preserves session and requested after mount (main behavior), resets session before mount", async () => {
+    const doc = await buildDoc();
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      // Pre-mount destroyView resets session to unopened.
+      const preMount = createHiddenEditorManager({
+        getHost: () => host,
+        getDocument: () => doc,
+        getStyles: () => doc.package.styles,
+        getExtensionManager: () => undefined,
+        getExternalPlugins: () => [],
+        getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+        getReadOnly: () => false,
+        getDocumentIdentity: () => "doc-pre",
+        getDocumentContext: () => doc,
+        onTransaction: () => {},
+        onCanonicalCompositionLayout: () => {},
+        getEmbeddedFontFamilyMap: () => undefined,
+        onSelectionChange: () => {},
+        onKeyDown: () => false,
+        onReadOnlyEditAttempt: () => {},
+        onEditorViewReady: () => {},
+        onEditorViewDestroy: () => {},
+        onRemoteSelectionsChange: () => {},
+        deferView: () => true,
+      });
+      managers.push(preMount);
+      preMount.syncExternalDocument();
+      expect(preMount.readCanonicalDocument()).not.toBeNull();
+      preMount.destroyView();
+      expect(preMount.readCanonicalDocument()).toBeNull();
+      expect(preMount.isViewRequested()).toBe(false);
+
+      // Post-mount destroyView without deferView keeps main's behavior (session + requested stay).
+      const postMount = createHiddenEditorManager({
+        getHost: () => host,
+        getDocument: () => doc,
+        getStyles: () => doc.package.styles,
+        getExtensionManager: () => undefined,
+        getExternalPlugins: () => [],
+        getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+        getReadOnly: () => false,
+        getDocumentIdentity: () => "doc-post",
+        getDocumentContext: () => doc,
+        onTransaction: () => {},
+        onCanonicalCompositionLayout: () => {},
+        getEmbeddedFontFamilyMap: () => undefined,
+        onSelectionChange: () => {},
+        onKeyDown: () => false,
+        onReadOnlyEditAttempt: () => {},
+        onEditorViewReady: () => {},
+        onEditorViewDestroy: () => {},
+        onRemoteSelectionsChange: () => {},
+        deferView: () => false,
+      });
+      managers.push(postMount);
+      postMount.ensureView();
+      expect(postMount.getView()).not.toBeNull();
+      postMount.destroyView();
+      expect(postMount.getView()).toBeNull();
+      expect(postMount.isViewRequested()).toBe(true);
+      expect(postMount.readCanonicalDocument()).not.toBeNull();
+
+      // With deferView, destroyView resets requested so a second document starts unrequested.
+      const deferredPostMount = createHiddenEditorManager({
+        getHost: () => host,
+        getDocument: () => doc,
+        getStyles: () => doc.package.styles,
+        getExtensionManager: () => undefined,
+        getExternalPlugins: () => [],
+        getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+        getReadOnly: () => false,
+        getDocumentIdentity: () => "doc-deferred-post",
+        getDocumentContext: () => doc,
+        onTransaction: () => {},
+        onCanonicalCompositionLayout: () => {},
+        getEmbeddedFontFamilyMap: () => undefined,
+        onSelectionChange: () => {},
+        onKeyDown: () => false,
+        onReadOnlyEditAttempt: () => {},
+        onEditorViewReady: () => {},
+        onEditorViewDestroy: () => {},
+        onRemoteSelectionsChange: () => {},
+        deferView: () => true,
+      });
+      managers.push(deferredPostMount);
+      deferredPostMount.ensureView();
+      expect(deferredPostMount.isViewRequested()).toBe(true);
+      deferredPostMount.destroyView();
+      expect(deferredPostMount.getView()).toBeNull();
+      expect(deferredPostMount.isViewRequested()).toBe(false);
+    } finally {
+      host.remove();
+    }
+  });
+
+  test("modeOverride survives re-preparing for new styles and plugins in the gap", async () => {
+    const doc = await buildDoc();
+    const host = document.createElement("div");
+    document.body.append(host);
+    let styles = doc.package.styles;
+    let plugins: Plugin[] = [];
+    const extraPlugin = new Plugin({
+      key: new PluginKey("mode-override-test"),
+    });
+
+    const manager = createHiddenEditorManager({
+      getHost: () => host,
+      getDocument: () => doc,
+      getStyles: () => styles,
+      getExtensionManager: () => undefined,
+      getExternalPlugins: () => plugins,
+      getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+      getReadOnly: () => false,
+      getDocumentIdentity: () => "doc-mode-1",
+      getDocumentContext: () => doc,
+      getEditingMode: () => "editing",
+      onTransaction: () => {},
+      onCanonicalCompositionLayout: () => {},
+      getEmbeddedFontFamilyMap: () => undefined,
+      onSelectionChange: () => {},
+      onKeyDown: () => false,
+      onReadOnlyEditAttempt: () => {},
+      onEditorViewReady: () => {},
+      onEditorViewDestroy: () => {},
+      onRemoteSelectionsChange: () => {},
+      deferView: () => true,
+    });
+    managers.push(manager);
+
+    try {
+      manager.syncExternalDocument();
+      manager.api.setCanonicalMode({
+        type: "suggesting",
+        author: "HostOverride",
+      });
+
+      // Change styles and plugins in the gap -> triggers re-prepare.
+      styles = { styles: [] };
+      plugins = [extraPlugin];
+      manager.syncExternalDocument();
+      expect(manager.getView()).toBeNull();
+
+      // Mount and verify an edit still records a suggestion by HostOverride.
+      manager.ensureView();
+      const view = manager.getView();
+      expect(view).not.toBeNull();
+      if (!view) throw new Error("Expected mounted view.");
+      manager.api.setSelection(1);
+      view.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data: "Z",
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+      const saved = manager.readCanonicalDocument();
+      const hasInsertion = JSON.stringify(
+        saved?.package.document.content,
+      ).includes("HostOverride");
+      expect(hasInsertion).toBe(true);
+    } finally {
+      host.remove();
+    }
+  });
+});

@@ -175,9 +175,19 @@ export const createHeaderFooterEditorManager = (
       for (const part of mounted.values())
         syncStoryViewEditable(part.view, getReadOnly);
 
-    // Pending IME input owns its view until the shared session commits.
-    if (!deps.getCanonicalApi?.()?.getCanonicalStoryProjection(OP_STORIES.MAIN))
+    const canonicalApi = deps.getCanonicalApi?.();
+    if (!canonicalApi?.isViewRequested()) {
+      destroy();
       return;
+    }
+
+    // Pending IME input owns its view until the shared session commits.
+    if (canonicalApi.isCanonicalComposing()) return;
+
+    if (!canonicalApi.getCanonicalStoryProjection(OP_STORIES.MAIN)) {
+      destroy();
+      return;
+    }
 
     const owned = deps.readCanonicalDocument();
     const document = owned && readModel(owned);

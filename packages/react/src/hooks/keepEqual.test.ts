@@ -63,7 +63,7 @@ const RAW_STATE: Record<string, Record<string, string>> = {
     setPreviousShowOutlineProp: "boolean",
     setBodyViewEpoch: "number",
     setBodyEditorView: "set when the body editor view mounts",
-    setEditorController: "set when an editor mounts",
+    setInternalEditor: "set when an editor mounts",
     setEditorContentElement: "set when the content element mounts",
     setScrollContainer: "set when the scroll container mounts",
     setWidestLaidOutPageWidth: "number",
@@ -75,7 +75,8 @@ const RAW_STATE: Record<string, Record<string, string>> = {
   "paged-editor/PagedEditor.tsx": {
     setImageOverlayRequested: "boolean set on image selection",
     setNoteStoryActive: "boolean",
-    setShouldCreateHiddenEditorView: "boolean",
+    setRequestedViewIdentity:
+      "string document identity set when a view is requested",
     setIsFocused: "boolean",
     setAutocompleteIsStreaming: "boolean",
     setPreviousHfEditMode: "boolean",
