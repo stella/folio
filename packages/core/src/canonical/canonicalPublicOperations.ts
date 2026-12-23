@@ -7564,72 +7564,8 @@ export class CanonicalPublicOperations {
       const bodyOf = (read: Document) =>
         findStoryBody(read, story) ??
         panic("A committed public operation lost its story.");
-      // Track paragraphs whose local context (self or immediate neighbour)
-      // changed since `liveProjection` was last refreshed. Operations targeting
-      // untouched regions reuse `liveProjection` without re-running `toProseDoc`.
-      const dirtyBlockKeys = new Set<string>();
-      let forceProjectionSync = false;
-      const markNeighboursDirty = (blockId: string) => {
-        const para = liveProjection.paragraph(blockId);
-        if (para === undefined) {
-          forceProjectionSync = true;
-          return;
-        }
-        dirtyBlockKeys.add(idKey(blockId));
-        const before = liveProjection.doc.resolve(para.start - 1).nodeBefore;
-        if (
-          before?.type.name === "paragraph" &&
-          typeof before.attrs["paraId"] === "string"
-        )
-          dirtyBlockKeys.add(idKey(before.attrs["paraId"]));
-        const after = liveProjection.doc.resolve(
-          positionAfter(para, liveProjection.doc),
-        ).nodeAfter;
-        if (
-          after?.type.name === "paragraph" &&
-          typeof after.attrs["paraId"] === "string"
-        )
-          dirtyBlockKeys.add(idKey(after.attrs["paraId"]));
-      };
-      const syncLiveProjectionIfNeeded = (targetBlockId: string): boolean => {
-        if (!forceProjectionSync && dirtyBlockKeys.size === 0) return true;
-        const para = liveProjection.paragraph(targetBlockId);
-        let needed =
-          forceProjectionSync ||
-          para === undefined ||
-          dirtyBlockKeys.has(idKey(targetBlockId));
-        if (!needed && para !== undefined) {
-          const before = liveProjection.doc.resolve(para.start - 1).nodeBefore;
-          if (
-            before?.type.name === "paragraph" &&
-            typeof before.attrs["paraId"] === "string" &&
-            dirtyBlockKeys.has(idKey(before.attrs["paraId"]))
-          )
-            needed = true;
-          const after = liveProjection.doc.resolve(
-            positionAfter(para, liveProjection.doc),
-          ).nodeAfter;
-          if (
-            after?.type.name === "paragraph" &&
-            typeof after.attrs["paraId"] === "string" &&
-            dirtyBlockKeys.has(idKey(after.attrs["paraId"]))
-          )
-            needed = true;
-        }
-        if (!needed) return true;
-        const nextProjection = session.projectDraft(
-          document,
-          story,
-          liveProjection,
-        );
-        if (nextProjection.isErr()) return false;
-        liveProjection = nextProjection.value;
-        dirtyBlockKeys.clear();
-        forceProjectionSync = false;
-        return true;
-      };
 
-      for (const entry of boundEntries) {
+      for (const [entryIndex, entry] of boundEntries.entries()) {
         if (entry === null) continue;
         const { operation, snapshotBlockId, listStart } = entry;
         let translatedOp: FolioDocumentOperation = operation;
@@ -7721,10 +7657,6 @@ export class CanonicalPublicOperations {
             continue;
           }
           const liveBlockId = moved.address.blockId;
-          if (!syncLiveProjectionIfNeeded(liveBlockId)) {
-            skip(operation.id, "invalidResult", "Canonical projection failed.");
-            return result([], null, "refused");
-          }
           const liveLogicalOffset =
             "start" in moved.address
               ? moved.address.start
@@ -7769,10 +7701,6 @@ export class CanonicalPublicOperations {
             if (batch.atomic) break;
             continue;
           }
-          if (!syncLiveProjectionIfNeeded(moved.address.blockId)) {
-            skip(operation.id, "invalidResult", "Canonical projection failed.");
-            return result([], null, "refused");
-          }
           const livePara = liveProjection.paragraph(moved.address.blockId);
           if (livePara === undefined) {
             skip(operation.id, "removedContent");
@@ -7813,16 +7741,6 @@ export class CanonicalPublicOperations {
           };
         }
 
-        const translatedBlockId =
-          translatedOp.type === "replaceRange" ||
-          translatedOp.type === "formatRange" ||
-          translatedOp.type === "commentOnRange"
-            ? translatedOp.range.blockId
-            : translatedOp.blockId;
-        if (!syncLiveProjectionIfNeeded(translatedBlockId)) {
-          skip(operation.id, "invalidResult", "Canonical projection failed.");
-          return result([], null, "refused");
-        }
         const singleOptions: CanonicalPublicOperationOptions = {
           ...options,
           batch: { ...batch, operations: [translatedOp] },
@@ -8246,25 +8164,21 @@ export class CanonicalPublicOperations {
           ...(blockIds.length === 0 ? {} : { blockIds }),
         });
 
-        // Mark touched blocks and their immediate neighbours dirty so the next
-        // operation only re-projects if it touches or borders a mutated block.
-        if (
-          stylesChanged ||
-          translatedOp.type === "insertTable" ||
-          translatedOp.type === "insertSignatureTable" ||
-          commentId !== undefined
-        ) {
-          forceProjectionSync = true;
-        } else {
-          markNeighboursDirty(translatedBlockId);
-          for (const id of blockIds) dirtyBlockKeys.add(idKey(id));
-          if (paragraphIdentity?.type === "joined") {
-            markNeighboursDirty(paragraphIdentity.blockId);
-            markNeighboursDirty(paragraphIdentity.retiredBlockId);
-          } else if (paragraphIdentity?.type === "deletedFinalHoldsPrevious") {
-            markNeighboursDirty(paragraphIdentity.blockId);
-            markNeighboursDirty(paragraphIdentity.retiredBlockId);
+        if (entryIndex + 1 < boundEntries.length) {
+          const nextProjection = session.projectDraft(
+            document,
+            story,
+            liveProjection,
+          );
+          if (nextProjection.isErr()) {
+            const message = nextProjection.error.message;
+            const skippedIds = new Set(skipped.map(({ id }) => id));
+            for (const { id } of batch.operations) {
+              if (!skippedIds.has(id)) skip(id, "invalidResult", message);
+            }
+            return result([], null, "refused");
           }
+          liveProjection = nextProjection.value;
         }
         if (
           flatOps.some(

@@ -1,0 +1,111 @@
+/**
+ * Verifies that listed-order batches never resolve against a stale projection
+ * when an earlier operation mutates a paragraph separated from a later
+ * operation by a run of pending deletions or tables.
+ */
+import { describe, expect, test } from "bun:test";
+
+import { FolioDocxReviewer } from "../ai-edits/headless";
+import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import { createDocx } from "../docx/rezip";
+import type { Document, Paragraph, Table } from "../types/document";
+
+const para = (paraId: string, text: string): Paragraph => ({
+  type: "paragraph",
+  paraId,
+  content: [{ type: "run", content: [{ type: "text", text }] }],
+});
+
+const table = (paraId: string): Table => ({
+  type: "table",
+  rows: [{ cells: [{ content: [para(paraId, "Cell")] }] }],
+});
+
+describe("listed-order projection freshness across long pending-deletion runs", () => {
+  test("operation after a run of pending deletions sees an earlier deletion in the same batch", async () => {
+    // [Table, B, C1, C2, D, Table2, E]
+    const doc: Document = {
+      package: {
+        document: {
+          content: [
+            table("000000E1"),
+            para("0000000B", "Bravo"),
+            para("000000C1", "Charlie one"),
+            para("000000C2", "Charlie two"),
+            para("0000000D", "Delta"),
+            table("000000E2"),
+            para("0000000E", "Echo"),
+          ],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+
+    // Pre-mark C1 and C2 as pending deletions in the snapshot.
+    const setup = async () => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Reviewer",
+        session: "canonical",
+      });
+      const r1 = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [
+            { id: "pre1", type: "deleteBlock", blockId: "000000C1" },
+            { id: "pre2", type: "deleteBlock", blockId: "000000C2" },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(r1.skipped).toEqual([]);
+      return reviewer;
+    };
+
+    const batchReviewer = await setup();
+    const batchResult = batchReviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [
+          { id: "op0", type: "deleteBlock", blockId: "0000000B" },
+          { id: "op1", type: "deleteBlock", blockId: "0000000D" },
+        ],
+      },
+      { snapshot: batchReviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+
+    const singleReviewer = await setup();
+    const s0 = singleReviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [{ id: "op0", type: "deleteBlock", blockId: "0000000B" }],
+      },
+      { snapshot: singleReviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    const s1 = singleReviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [{ id: "op1", type: "deleteBlock", blockId: "0000000D" }],
+      },
+      { snapshot: singleReviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+
+    expect(
+      batchResult.skipped.map(({ id, reason }) => ({ id, reason })),
+    ).toEqual(
+      [...s0.skipped, ...s1.skipped].map(({ id, reason }) => ({ id, reason })),
+    );
+    expect(
+      batchReviewer
+        .getChanges({ type: "paragraphMarkDeleted" })
+        .map((c) => c.blockId),
+    ).toEqual(
+      singleReviewer
+        .getChanges({ type: "paragraphMarkDeleted" })
+        .map((c) => c.blockId),
+    );
+  });
+});
