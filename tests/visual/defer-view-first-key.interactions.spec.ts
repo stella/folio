@@ -577,10 +577,10 @@ for (const [adapter, port] of [
       await openInMode(pageGap, adapter, port, "gap");
       await openInMode(pageMounted, adapter, port, "mounted");
 
-      // Clone the loaded document inside each page with an indented first
-      // paragraph and load it via loadDocument (both getDocument and
-      // loadDocument are in DOCX_EDITOR_REF_NO_VIEW_KEYS, so gap stays unmounted).
-      await pageGap.evaluate((sel) => {
+      // Build an indented .docx buffer from pageMounted (which is already
+      // mounted) so pageGap only calls loadDocumentBuffer (in
+      // DOCX_EDITOR_REF_NO_VIEW_KEYS) and never calls getDocument().
+      await pageMounted.evaluate(() => {
         const ref = globalThis.__folioPlayground?.getEditorRef();
         const doc = ref?.getDocument();
         if (!ref || !doc) throw new Error("Missing loaded document");
@@ -594,38 +594,46 @@ for (const [adapter, port] of [
           indentLeft: 720,
         };
         ref.loadDocument(clone);
-        const el = document.querySelector<HTMLElement>(sel);
-        if (!el) throw new Error(`Missing container ${sel}`);
-        const stop = (e: Event): void => {
-          e.stopImmediatePropagation();
-        };
-        window.addEventListener("focusin", stop, true);
-        window.addEventListener("focus", stop, true);
-        try {
-          el.focus();
-        } finally {
-          window.removeEventListener("focusin", stop, true);
-          window.removeEventListener("focus", stop, true);
-        }
-      }, CONTAINER_SELECTOR[adapter]);
+      });
+      await expect
+        .poll(async () => (await readSnapshot(pageMounted, adapter)).indentLeft)
+        .toBe(720);
       await pageMounted.evaluate((sel) => {
-        const ref = globalThis.__folioPlayground?.getEditorRef();
-        const doc = ref?.getDocument();
-        if (!ref || !doc) throw new Error("Missing loaded document");
-        const clone = structuredClone(doc);
-        const first = clone.package.document.content[0];
-        if (!first || first.type !== "paragraph") {
-          throw new Error("Expected first block to be a paragraph");
-        }
-        first.formatting = {
-          ...first.formatting,
-          indentLeft: 720,
-        };
-        ref.loadDocument(clone);
-        ref.ensureEditorView({ focus: false });
+        globalThis.__folioPlayground
+          ?.getEditorRef()
+          ?.ensureEditorView({ focus: false });
         document.querySelector<HTMLElement>(sel)?.focus();
       }, CONTAINER_SELECTOR[adapter]);
 
+      const indentedBytes = await pageMounted.evaluate(async () => {
+        const buf = await globalThis.__folioPlayground?.getEditorRef()?.save();
+        if (!buf) throw new Error("Failed to serialize indented document");
+        return Array.from(new Uint8Array(buf));
+      });
+
+      await pageGap.evaluate(
+        async ({ bytes, sel }) => {
+          const ref = globalThis.__folioPlayground?.getEditorRef();
+          if (!ref) throw new Error("Missing editor ref");
+          await ref.loadDocumentBuffer(new Uint8Array(bytes).buffer);
+          const el = document.querySelector<HTMLElement>(sel);
+          if (!el) throw new Error(`Missing container ${sel}`);
+          const stop = (e: Event): void => {
+            e.stopImmediatePropagation();
+          };
+          window.addEventListener("focusin", stop, true);
+          window.addEventListener("focus", stop, true);
+          try {
+            el.focus();
+          } finally {
+            window.removeEventListener("focusin", stop, true);
+            window.removeEventListener("focus", stop, true);
+          }
+        },
+        { bytes: indentedBytes, sel: CONTAINER_SELECTOR[adapter] },
+      );
+
+      await pageGap.waitForSelector(".layout-page", { timeout: 20_000 });
       await pageGap.waitForTimeout(40);
       await pageMounted.waitForTimeout(40);
       const mountedBefore =
