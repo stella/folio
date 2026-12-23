@@ -2644,7 +2644,7 @@ describe("oversized table row splits across pages (#570)", () => {
     expect(fragment).toMatchObject({ height: 80, bottomClip: 80 });
   });
 
-  test("keeps page-fitting rows whole after footnote reservations", () => {
+  test("splits break-permitted rows above existing page footnotes", () => {
     const spacer: FlowBlock = {
       kind: "paragraph",
       id: "spacer",
@@ -2664,11 +2664,18 @@ describe("oversized table row splits across pages (#570)", () => {
       .flatMap((page) => page.fragments)
       .filter((f): f is TableFragment => f.kind === "table");
 
-    expect(frags.length).toBe(1);
+    // Page 1 body height is 120px; 40px reserved for footnotes leaves 80px.
+    // After the 30px spacer, 50px remains, so 2 lines (40px) split onto page 1
+    // above the footnotes and the remaining 3 lines (60px) continue on page 2.
+    expect(frags.length).toBe(2);
     expect(frags[0]?.topClip).toBeUndefined();
-    expect(frags[0]?.bottomClip).toBeUndefined();
-    expect(frags[0]?.height).toBe(100);
-    expect(frags[0]?.y).toBe(OPTIONS.margins.top);
+    expect(frags[0]?.bottomClip).toBe(40);
+    expect(frags[0]?.height).toBe(40);
+    expect((frags[0]?.y ?? 0) + (frags[0]?.height ?? 0)).toBeLessThanOrEqual(
+      OPTIONS.pageSize.h - OPTIONS.margins.bottom - 40,
+    );
+    expect(frags[1]?.topClip).toBe(40);
+    expect(frags[1]?.height).toBe(60);
   });
 
   test("continues split rows into the next column before a new page", () => {
