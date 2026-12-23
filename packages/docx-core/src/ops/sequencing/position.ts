@@ -73,15 +73,16 @@ export const mapPositionOverOp = (
   if (story !== undefined && !sameStory(story, point.story)) return point;
   if (isAnchoredComment(op))
     return positionPastCommentAnchor(point, op, affinity);
-  // A control's properties, a drawing's image, and table/row/cell properties
-  // name the paragraphs they touched, and leave every offset in them where it
-  // was.
+  // A control's properties, a drawing's image, table/row/cell properties, and
+  // a tracked block deletion name the paragraphs they touched, and leave every
+  // offset in them where it was.
   if (
     op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
     op.type === DOCUMENT_OP_TYPES.SET_DRAWING ||
     op.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS ||
     op.type === DOCUMENT_OP_TYPES.SET_ROW_PROPS ||
-    op.type === DOCUMENT_OP_TYPES.SET_TABLE_PROPS
+    op.type === DOCUMENT_OP_TYPES.SET_TABLE_PROPS ||
+    (op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS && op.revision !== undefined)
   )
     return point;
   if (effect?.type === "touchedBlocks")
@@ -133,9 +134,6 @@ export const mapPositionOverOp = (
     case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
     case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
     case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
-    case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
-    case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
-    case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
       return point;
     // A header or footer part changes no body offset.
     case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:

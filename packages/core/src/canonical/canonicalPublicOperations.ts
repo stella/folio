@@ -22,6 +22,8 @@ import {
 import {
   applyDocumentOps,
   BATCH_ANNOTATION_KINDS,
+  BatchAddressTranslator,
+  type BatchAppliedIdentity,
   type BatchBlockAccess,
   type BatchOrderAddress,
   blockCommentRetirement,
@@ -6470,6 +6472,16 @@ type ResolveCanonicalPublicOperationOptions = {
   besideDeletions: BesideDeletions;
   /** The comments the batch adds, which stand before its edits run. */
   batchComments: readonly BatchCommentOperation[];
+  /** Live projection when running in listed order; defaults to session projection. */
+  liveProjection?: CanonicalProjection;
+  /** Live document when running in listed order; defaults to session document. */
+  liveDocument?: Document;
+  /** Cached note references for `liveProjection.doc`. */
+  liveNoteReferences?: NoteReferenceLabels;
+  /** Live reserved block ids including ids minted earlier in the batch. */
+  liveReservedBlockIds?: ReadonlySet<string>;
+  /** True when snapshot anchor and content-hash preconditions were already verified at bind time. */
+  skipSnapshotCheck?: boolean;
 };
 
 type BatchCommentOperation = Extract<
@@ -7089,6 +7101,33 @@ const batchStatus = (
 };
 
 /** Handles address isolated journal groups; no second document or PM history is retained. */
+const STEP3_LISTED_OPS: ReadonlySet<FolioDocumentOperation["type"]> = new Set([
+  "insertBeforeBlock",
+  "insertAfterBlock",
+  "deleteBlock",
+  "replaceBlock",
+  "mergeBlockWithNext",
+  "splitBlock",
+  "setBlockParagraphProperties",
+  "insertTable",
+  "insertSignatureTable",
+  "formatRange",
+]);
+
+const cleanOffsetOfDocPos = (
+  offsets: readonly number[],
+  docPos: number,
+): number => {
+  let lo = 0;
+  let hi = offsets.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((offsets[mid] ?? 0) < docPos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
 export class CanonicalPublicOperations {
   private readonly options: CanonicalPublicOperationsOptions;
   private readonly handles: {
@@ -7257,6 +7296,1107 @@ export class CanonicalPublicOperations {
         ...(normalizations.length === 0 ? {} : { normalizations }),
       };
     };
+    if (
+      state &&
+      projected.isOk() &&
+      !session.isComposing &&
+      batch.operations.length > 0 &&
+      batch.operations.every(
+        (operation) =>
+          STEP3_LISTED_OPS.has(operation.type) &&
+          blockMoveId(operation) === undefined,
+      )
+    ) {
+      const snapshotProjection = projected.value;
+      const snapshotDocument = readModel(session.document);
+      const snapshotDoc = snapshotProjection.doc;
+      const snapshotBookmarks = editingBookmarksOf(snapshotDoc);
+      let snapshotNoteReferences: NoteReferenceLabels | undefined;
+      const getSnapshotNoteReferences = () =>
+        (snapshotNoteReferences ??= collectNoteReferenceLabels(snapshotDoc));
+      const tracked = batch.mode !== "direct";
+      const suggested = batch.mode === "suggested";
+      const author = options.author ?? "AI";
+      const date = options.revisionStamp?.date ?? new Date().toISOString();
+      const allocate = createEditorIntentIdAllocator({
+        reservedBlockIds: session.reservedBlockIds,
+      });
+
+      type BoundEntry = {
+        operation: FolioDocumentOperation;
+        snapshotBlockId: string;
+        listStart?: ListStartPlace;
+        logicalPoint?: TextPosition;
+        logicalRange?: { from: TextPosition; to: TextPosition };
+      };
+
+      // Phase A: bind every operation once against the snapshot (contract 2).
+      const boundEntries: (BoundEntry | null)[] = [];
+      for (const operation of batch.operations) {
+        if (
+          suggested &&
+          !CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type)
+        ) {
+          skip(operation.id, "unsupportedMode");
+          boundEntries.push(null);
+          continue;
+        }
+        const referenceSet = references();
+        const headings =
+          options.undefinedReferences === "keep"
+            ? referenceSet.definitions
+            : headingStyles(referenceSet.definitions, operation);
+        const undefinedReference = findUndefinedOperationReference({
+          operation,
+          numberingInstanceIds: referenceSet.numberingInstanceIds,
+          styles:
+            headings === undefined || headings === referenceSet.definitions
+              ? referenceSet.styles
+              : headingLookup(headings),
+          undefinedReferences: options.undefinedReferences,
+        });
+        if (undefinedReference !== undefined) {
+          skip(
+            operation.id,
+            undefinedReference.reason,
+            undefinedReference.message,
+          );
+          boundEntries.push(null);
+          continue;
+        }
+        const restated = this.restatedBesideEmptyControl({
+          operation,
+          options,
+          state,
+          story,
+          diff,
+          tracked,
+          suggested,
+          mintList,
+          besideDeletions: NO_BESIDE_DELETIONS,
+          batchComments: [],
+          liveProjection: snapshotProjection,
+        });
+        if (restated.isErr()) {
+          refuseResolution(operation.id, restated.error);
+          boundEntries.push(null);
+          continue;
+        }
+        const effective = restated.value.operation;
+        const listStart = restated.value.listStart;
+        const blockId =
+          effective.type === "replaceRange" ||
+          effective.type === "formatRange" ||
+          effective.type === "commentOnRange"
+            ? effective.range.blockId
+            : effective.blockId;
+        const anchor = Object.hasOwn(options.snapshot.anchors, blockId)
+          ? options.snapshot.anchors[blockId]
+          : undefined;
+        if (anchor === undefined) {
+          skip(operation.id, "missingBlock");
+          boundEntries.push(null);
+          continue;
+        }
+        const paragraph = snapshotProjection.paragraph(blockId);
+        if (paragraph === undefined) {
+          if (holdsParagraph(snapshotDoc, blockId)) {
+            refusals.set(operation.id, INVALID_REQUEST);
+            skip(
+              operation.id,
+              "unsupportedBlock",
+              "The session has no address in this paragraph.",
+            );
+          } else {
+            skip(operation.id, "missingBlock");
+          }
+          boundEntries.push(null);
+          continue;
+        }
+        if (
+          (effective.type === "insertTable" ||
+            effective.type === "insertSignatureTable") &&
+          !supportsTableInsertionMode(
+            effective.type,
+            options.batch.mode ?? "tracked-changes",
+          )
+        ) {
+          skip(operation.id, "unsupportedMode");
+          boundEntries.push(null);
+          continue;
+        }
+        const hash = blockContentHash(paragraph.node, snapshotBookmarks);
+        if (
+          effective.precondition &&
+          hash !== effective.precondition.blockContentHash
+        ) {
+          skip(operation.id, "preconditionFailed");
+          boundEntries.push(null);
+          continue;
+        }
+        if (hash !== anchor.contentHash) {
+          skip(operation.id, "changedBlock");
+          boundEntries.push(null);
+          continue;
+        }
+
+        let logicalPoint: TextPosition | undefined;
+        let logicalRange: { from: TextPosition; to: TextPosition } | undefined;
+        if (effective.type === "splitBlock") {
+          const clean = buildCleanBlockText(
+            paragraph.node,
+            paragraph.start - 1,
+            {
+              fieldResults: "text",
+              noteReferences: getSnapshotNoteReferences(),
+            },
+          );
+          const start = effective.offset;
+          const end = start + (effective.separator?.length ?? 0);
+          if (
+            start <= 0 ||
+            start >= clean.text.length ||
+            clean.text.slice(start, end) !== (effective.separator ?? "")
+          ) {
+            skip(operation.id, "staleRange");
+            boundEntries.push(null);
+            continue;
+          }
+          const range = resolveCleanTextRange({
+            cleanBlock: clean,
+            startOffset: start,
+            endOffset: end,
+          });
+          if (!range) {
+            skip(operation.id, "unsupportedBlock");
+            boundEntries.push(null);
+            continue;
+          }
+          const from = snapshotProjection.addressAt(range.from);
+          const to = snapshotProjection.addressAt(range.to);
+          if (from.isErr() || to.isErr()) {
+            refusals.set(operation.id, INVALID_REQUEST);
+            skip(operation.id, "unsupportedBlock");
+            boundEntries.push(null);
+            continue;
+          }
+          if (end > start) logicalRange = { from: from.value, to: to.value };
+          else logicalPoint = from.value;
+        } else if (effective.type === "formatRange") {
+          const clean = buildCleanBlockText(
+            paragraph.node,
+            paragraph.start - 1,
+            {
+              fieldResults: "text",
+              noteReferences: getSnapshotNoteReferences(),
+            },
+          );
+          const start = effective.range.startOffset;
+          const end = effective.range.endOffset;
+          if (
+            hashFolioAIBlockText(clean.text.slice(start, end)) !==
+            effective.range.selectedTextHash
+          ) {
+            skip(operation.id, "staleRange");
+            boundEntries.push(null);
+            continue;
+          }
+          const range = resolveCleanTextRange({
+            cleanBlock: clean,
+            startOffset: start,
+            endOffset: end,
+          });
+          if (!range) {
+            skip(operation.id, "unsupportedBlock");
+            boundEntries.push(null);
+            continue;
+          }
+          const from = snapshotProjection.addressAt(range.from);
+          const to = snapshotProjection.addressAt(range.to);
+          if (from.isErr() || to.isErr()) {
+            refusals.set(operation.id, INVALID_REQUEST);
+            skip(operation.id, "unsupportedBlock");
+            boundEntries.push(null);
+            continue;
+          }
+          logicalRange = { from: from.value, to: to.value };
+        }
+
+        boundEntries.push({
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          ...(logicalPoint === undefined ? {} : { logicalPoint }),
+          ...(logicalRange === undefined ? {} : { logicalRange }),
+        });
+      }
+
+      if (batch.atomic && skipped.length > 0) {
+        for (const entry of boundEntries) {
+          if (entry !== null) skip(entry.operation.id, "atomicBatchRejected");
+        }
+        return result([], null);
+      }
+
+      // Phase B: translate and apply each operation in listed order (contract 3 & 4).
+      let document = snapshotDocument;
+      let liveProjection = snapshotProjection;
+      let liveNoteReferences: NoteReferenceLabels | undefined =
+        snapshotNoteReferences;
+      const getLiveNoteReferences = () =>
+        (liveNoteReferences ??= collectNoteReferenceLabels(liveProjection.doc));
+      const translator = BatchAddressTranslator.fromDocument(document, story);
+      const liveReservedBlockIds = new Set(session.reservedBlockIds);
+      const batches: (readonly DocumentOp[])[] = [];
+      const operationStaging = session.beginVerifiedOperationStaging(
+        canonicalOperationStagingAccess,
+        lockAdmission,
+      );
+      let reuseStaging = true;
+      const appliedById = new Map<
+        string,
+        FolioDocumentOperationResult["applied"][number]
+      >();
+      const deletionSpansById = new Map<
+        string,
+        readonly { from: number; to: number }[]
+      >();
+      const bodyOf = (read: Document) =>
+        findStoryBody(read, story) ??
+        panic("A committed public operation lost its story.");
+      // Track paragraphs whose local context (self or immediate neighbour)
+      // changed since `liveProjection` was last refreshed. Operations targeting
+      // untouched regions reuse `liveProjection` without re-running `toProseDoc`.
+      const dirtyBlockKeys = new Set<string>();
+      let forceProjectionSync = false;
+      const markNeighboursDirty = (blockId: string) => {
+        const para = liveProjection.paragraph(blockId);
+        if (para === undefined) {
+          forceProjectionSync = true;
+          return;
+        }
+        dirtyBlockKeys.add(idKey(blockId));
+        const before = liveProjection.doc.resolve(para.start - 1).nodeBefore;
+        if (
+          before?.type.name === "paragraph" &&
+          typeof before.attrs["paraId"] === "string"
+        )
+          dirtyBlockKeys.add(idKey(before.attrs["paraId"]));
+        const after = liveProjection.doc.resolve(
+          positionAfter(para, liveProjection.doc),
+        ).nodeAfter;
+        if (
+          after?.type.name === "paragraph" &&
+          typeof after.attrs["paraId"] === "string"
+        )
+          dirtyBlockKeys.add(idKey(after.attrs["paraId"]));
+      };
+      const syncLiveProjectionIfNeeded = (targetBlockId: string): boolean => {
+        if (!forceProjectionSync && dirtyBlockKeys.size === 0) return true;
+        const para = liveProjection.paragraph(targetBlockId);
+        let needed =
+          forceProjectionSync ||
+          para === undefined ||
+          dirtyBlockKeys.has(idKey(targetBlockId));
+        if (!needed && para !== undefined) {
+          const before = liveProjection.doc.resolve(para.start - 1).nodeBefore;
+          if (
+            before?.type.name === "paragraph" &&
+            typeof before.attrs["paraId"] === "string" &&
+            dirtyBlockKeys.has(idKey(before.attrs["paraId"]))
+          )
+            needed = true;
+          const after = liveProjection.doc.resolve(
+            positionAfter(para, liveProjection.doc),
+          ).nodeAfter;
+          if (
+            after?.type.name === "paragraph" &&
+            typeof after.attrs["paraId"] === "string" &&
+            dirtyBlockKeys.has(idKey(after.attrs["paraId"]))
+          )
+            needed = true;
+        }
+        if (!needed) return true;
+        const nextProjection = session.projectDraft(
+          document,
+          story,
+          liveProjection,
+        );
+        if (nextProjection.isErr()) return false;
+        liveProjection = nextProjection.value;
+        dirtyBlockKeys.clear();
+        forceProjectionSync = false;
+        return true;
+      };
+
+      for (const entry of boundEntries) {
+        if (entry === null) continue;
+        const { operation, snapshotBlockId, listStart } = entry;
+        let translatedOp: FolioDocumentOperation = operation;
+
+        if (
+          operation.type === "replaceBlock" ||
+          operation.type === "deleteBlock" ||
+          operation.type === "mergeBlockWithNext" ||
+          operation.type === "setBlockParagraphProperties"
+        ) {
+          const moved = translator.translateBlock(snapshotBlockId);
+          if (moved.status !== "ok") {
+            skip(operation.id, moved.status);
+            if (batch.atomic) break;
+            continue;
+          }
+          translatedOp = { ...operation, blockId: moved.address.blockId };
+        } else if (
+          operation.type === "insertBeforeBlock" ||
+          operation.type === "insertAfterBlock"
+        ) {
+          const moved = translator.translateGap(
+            snapshotBlockId,
+            operation.type === "insertAfterBlock" ? "after" : "before",
+          );
+          if (moved.status !== "ok") {
+            skip(operation.id, moved.status);
+            if (batch.atomic) break;
+            continue;
+          }
+          translatedOp =
+            moved.address.side === "after"
+              ? {
+                  ...operation,
+                  type: "insertAfterBlock",
+                  blockId: moved.address.blockId,
+                  ...(moved.address.target === "table"
+                    ? { tablePlacement: "besideTable" as const }
+                    : {}),
+                }
+              : {
+                  ...operation,
+                  type: "insertBeforeBlock",
+                  blockId: moved.address.blockId,
+                  ...(moved.address.target === "table"
+                    ? { tablePlacement: "besideTable" as const }
+                    : {}),
+                };
+        } else if (
+          operation.type === "insertTable" ||
+          operation.type === "insertSignatureTable"
+        ) {
+          const moved = translator.translateGap(
+            snapshotBlockId,
+            operation.position === "before" ? "before" : "after",
+          );
+          if (moved.status !== "ok") {
+            skip(operation.id, moved.status);
+            if (batch.atomic) break;
+            continue;
+          }
+          translatedOp = {
+            ...operation,
+            position: moved.address.side,
+            blockId: moved.address.blockId,
+          };
+        } else if (operation.type === "splitBlock") {
+          let moved:
+            | ReturnType<typeof translator.translateRange>
+            | ReturnType<typeof translator.translatePoint>;
+          if (entry.logicalRange !== undefined) {
+            moved = translator.translateRange(
+              snapshotBlockId,
+              entry.logicalRange.from.offset,
+              entry.logicalRange.to.offset,
+            );
+          } else if (entry.logicalPoint !== undefined) {
+            moved = translator.translatePoint(
+              snapshotBlockId,
+              entry.logicalPoint.offset,
+              entry.logicalPoint.zeroWidthBefore,
+            );
+          } else {
+            moved = panic("Bound splitBlock lost its logical offset");
+          }
+          if (moved.status !== "ok") {
+            skip(operation.id, moved.status);
+            if (batch.atomic) break;
+            continue;
+          }
+          const liveBlockId = moved.address.blockId;
+          if (!syncLiveProjectionIfNeeded(liveBlockId)) {
+            skip(operation.id, "invalidResult", "Canonical projection failed.");
+            return result([], null, "refused");
+          }
+          const liveLogicalOffset =
+            "start" in moved.address
+              ? moved.address.start
+              : moved.address.offset;
+          const livePara = liveProjection.paragraph(liveBlockId);
+          if (livePara === undefined) {
+            skip(operation.id, "missingBlock");
+            if (batch.atomic) break;
+            continue;
+          }
+          const gap = livePara.gaps.at(liveLogicalOffset)?.at(0);
+          if (gap === undefined) {
+            skip(operation.id, "staleRange");
+            if (batch.atomic) break;
+            continue;
+          }
+          const liveClean = buildCleanBlockText(
+            livePara.node,
+            livePara.start - 1,
+            { fieldResults: "text", noteReferences: getLiveNoteReferences() },
+          );
+          const liveOffset = cleanOffsetOfDocPos(
+            liveClean.offsets,
+            livePara.start + gap.position,
+          );
+          translatedOp = {
+            ...operation,
+            blockId: liveBlockId,
+            offset: liveOffset,
+          };
+        } else if (operation.type === "formatRange") {
+          const logical =
+            entry.logicalRange ??
+            panic("Bound formatRange lost its logical range");
+          const moved = translator.translateRange(
+            snapshotBlockId,
+            logical.from.offset,
+            logical.to.offset,
+          );
+          if (moved.status !== "ok") {
+            skip(operation.id, moved.status);
+            if (batch.atomic) break;
+            continue;
+          }
+          if (!syncLiveProjectionIfNeeded(moved.address.blockId)) {
+            skip(operation.id, "invalidResult", "Canonical projection failed.");
+            return result([], null, "refused");
+          }
+          const livePara = liveProjection.paragraph(moved.address.blockId);
+          if (livePara === undefined) {
+            skip(operation.id, "removedContent");
+            if (batch.atomic) break;
+            continue;
+          }
+          const startGap = livePara.gaps.at(moved.address.start)?.at(0);
+          const endGap = livePara.gaps.at(moved.address.end)?.at(0);
+          if (startGap === undefined || endGap === undefined) {
+            skip(operation.id, "removedContent");
+            if (batch.atomic) break;
+            continue;
+          }
+          const liveClean = buildCleanBlockText(
+            livePara.node,
+            livePara.start - 1,
+            { fieldResults: "text", noteReferences: getLiveNoteReferences() },
+          );
+          const liveStart = cleanOffsetOfDocPos(
+            liveClean.offsets,
+            livePara.start + startGap.position,
+          );
+          const liveEnd = cleanOffsetOfDocPos(
+            liveClean.offsets,
+            livePara.start + endGap.position,
+          );
+          translatedOp = {
+            ...operation,
+            range: {
+              ...operation.range,
+              blockId: moved.address.blockId,
+              startOffset: liveStart,
+              endOffset: liveEnd,
+              selectedTextHash: hashFolioAIBlockText(
+                liveClean.text.slice(liveStart, liveEnd),
+              ),
+            },
+          };
+        }
+
+        const translatedBlockId =
+          translatedOp.type === "replaceRange" ||
+          translatedOp.type === "formatRange" ||
+          translatedOp.type === "commentOnRange"
+            ? translatedOp.range.blockId
+            : translatedOp.blockId;
+        if (!syncLiveProjectionIfNeeded(translatedBlockId)) {
+          skip(operation.id, "invalidResult", "Canonical projection failed.");
+          return result([], null, "refused");
+        }
+        const singleOptions: CanonicalPublicOperationOptions = {
+          ...options,
+          batch: { ...batch, operations: [translatedOp] },
+        };
+        const singleBeside: BesideDeletions =
+          translatedOp.type === "deleteBlock"
+            ? {
+                ...NO_BESIDE_DELETIONS,
+                deleted: new Set([translatedOp.blockId]),
+              }
+            : NO_BESIDE_DELETIONS;
+        const compiled = this.resolveOperation({
+          operation: translatedOp,
+          ...(listStart === undefined ? {} : { listStart }),
+          options: singleOptions,
+          state,
+          story,
+          diff,
+          tracked,
+          suggested,
+          mintList,
+          besideDeletions: singleBeside,
+          batchComments: [],
+          liveProjection,
+          liveDocument: document,
+          liveNoteReferences: getLiveNoteReferences(),
+          liveReservedBlockIds,
+          skipSnapshotCheck: true,
+        });
+        if (compiled.isErr()) {
+          refuseResolution(operation.id, compiled.error);
+          if (batch.atomic) break;
+          continue;
+        }
+        const resolvedOp: PreparedOperation = compiled.value;
+        if (
+          tracked &&
+          batch.existingRevisions === "refuse-cross-author" &&
+          createExistingRevisionGuard({
+            doc: liveProjection.doc,
+            author,
+          })(
+            canonicalBatchPlan({
+              ...resolvedOp,
+              projection: liveProjection,
+              tracked,
+              inputIndex: 0,
+            }).claim,
+          )
+        ) {
+          skip(
+            operation.id,
+            "existingRevisionConflict",
+            EXISTING_REVISION_CONFLICT_MESSAGE,
+          );
+          if (batch.atomic) break;
+          continue;
+        }
+
+        const authorIssue =
+          (batch.mode === "direct"
+            ? undefined
+            : trackedChangeAuthorIssue(author)) ??
+          (resolvedOp.type === "commented"
+            ? commentAuthorIssue(author)
+            : undefined);
+        if (authorIssue !== undefined) {
+          skip(operation.id, "invalidResult", authorIssue);
+          if (batch.atomic) break;
+          continue;
+        }
+
+        const suggestionId = suggestionIdOf(batch.mode, translatedOp);
+        let intents = resolvedOp.intents;
+        if (
+          resolvedOp.keepsSectionBreak === true &&
+          translatedOp.type === "deleteBlock"
+        ) {
+          intents = sectionEndDeletionAsItRuns({
+            document,
+            story,
+            blockId: translatedOp.blockId,
+            tracked,
+          });
+        }
+        if (
+          translatedOp.type === "deleteBlock" &&
+          tracked &&
+          translatedOp.moveId === undefined &&
+          resolvedOp.keepsTablesApart !== true &&
+          resolvedOp.followsPutTable !== true
+        ) {
+          intents = takenOverBreakRetractionAsItRuns({
+            document,
+            story,
+            blockId: translatedOp.blockId,
+            author,
+            suggestionId,
+            intents:
+              resolvedOp.keepsSectionBreak === true
+                ? intents
+                : addedMarkBeforeTableAsItRuns({
+                    document,
+                    story,
+                    blockId: translatedOp.blockId,
+                    author,
+                    intents,
+                  }),
+          });
+        }
+        let mergeAlreadySatisfied = false;
+        if (translatedOp.type === "mergeBlockWithNext") {
+          const joining = mergeIntentsAsItRuns({
+            document,
+            story,
+            intents,
+            mode: batch.mode,
+          });
+          if (!joining) {
+            skip(
+              operation.id,
+              joining === null ? "missingBlock" : "unsupportedBlock",
+              joining === null
+                ? "The join paragraph is gone."
+                : "No paragraph follows the join.",
+            );
+            if (batch.atomic) break;
+            continue;
+          }
+          intents = joining.intents;
+          mergeAlreadySatisfied =
+            batch.mode === "tracked-changes" &&
+            joining.separator === "omittedBeforeTable";
+        }
+
+        const headings =
+          options.undefinedReferences === "keep"
+            ? document.package.styles
+            : headingStyles(document.package.styles, translatedOp);
+        const withHeadings =
+          headings === undefined || headings === document.package.styles
+            ? document
+            : {
+                ...document,
+                package: { ...document.package, styles: headings },
+              };
+        const compiledIntents = compilePublicIntents({
+          document: withHeadings,
+          story,
+          intents,
+          allocate,
+          reservedBlockIds: liveReservedBlockIds,
+          idLease: batchLease,
+          nextRevisionId,
+          mode: batch.mode === "direct" ? "direct" : "tracked-changes",
+          suggestionId,
+          author,
+          date,
+          ...(withHeadings === document &&
+          resolvedOp.type === "plain" &&
+          reuseStaging
+            ? { verifyOperation: operationStaging.apply }
+            : {}),
+        });
+        if (compiledIntents.isErr()) {
+          const failure = compilerRefusalSkip(compiledIntents.error);
+          if (failure.refusal !== undefined)
+            refusals.set(operation.id, failure.refusal);
+          skip(operation.id, failure.reason, failure.message);
+          if (batch.atomic) break;
+          continue;
+        }
+        let nextDocument = compiledIntents.value.document;
+        const operationBatches: (readonly DocumentOp[])[] = [
+          ...compiledIntents.value.batches,
+        ];
+        let commentId: number | undefined;
+        if (resolvedOp.type === "commented") {
+          const { comment } = resolvedOp;
+          const commentLease = batchLease;
+          const id = freshCommentId(nextDocument, commentLease);
+          const proposedBy =
+            suggestionId === undefined
+              ? {}
+              : { proposedBySuggestionId: suggestionId };
+          if (id.isErr()) {
+            refusals.set(
+              operation.id,
+              groundForDocumentOpRefusal(id.error.reason),
+            );
+            skip(operation.id, "unsupportedBlock", id.error.message);
+            if (batch.atomic) break;
+            continue;
+          }
+          const commentContent = canonicalCommentBody(
+            nextDocument,
+            comment.text,
+            commentLease,
+          );
+          let anchor:
+            | { kind: "point"; at: TextPosition }
+            | { kind: "range"; from: TextPosition; to: TextPosition };
+          if (comment.inserted === true) {
+            const { firstAdded, lastAdded } = insertedCommentRange({
+              before: document,
+              after: nextDocument,
+              story,
+              ops: compiledIntents.value.batches.flat(),
+            });
+            anchor =
+              firstAdded?.paraId === undefined ||
+              lastAdded?.paraId === undefined
+                ? { kind: "point", at: comment.to }
+                : {
+                    kind: "range",
+                    from: { story, blockId: firstAdded.paraId, offset: 0 },
+                    to: {
+                      story,
+                      blockId: lastAdded.paraId,
+                      offset: paragraphLength(lastAdded),
+                    },
+                  };
+          } else {
+            const anchorIn = (current: Document) =>
+              findCommentAnchorParagraph({
+                document: current,
+                story,
+                blockId: comment.from.blockId,
+              });
+            const beforeAnchor = anchorIn(document);
+            const afterAnchor = anchorIn(nextDocument);
+            if (beforeAnchor === undefined || afterAnchor === undefined) {
+              refusals.set(operation.id, STALE);
+              skip(
+                operation.id,
+                "missingBlock",
+                "The comment anchor no longer exists.",
+              );
+              if (batch.atomic) break;
+              continue;
+            }
+            const changed =
+              batch.mode === "direct"
+                ? undefined
+                : revisionSpan(
+                    afterAnchor.content,
+                    new Set(compiledIntents.value.revisions),
+                  );
+            const from =
+              changed === undefined
+                ? comment.from
+                : {
+                    story: comment.from.story,
+                    blockId: comment.from.blockId,
+                    offset: changed.from,
+                  };
+            const to =
+              changed === undefined
+                ? {
+                    ...comment.to,
+                    offset:
+                      comment.to.offset +
+                      paragraphLength(afterAnchor) -
+                      paragraphLength(beforeAnchor),
+                  }
+                : {
+                    story: comment.from.story,
+                    blockId: comment.from.blockId,
+                    offset: changed.to,
+                  };
+            anchor =
+              to.offset === from.offset
+                ? { kind: "point", at: from }
+                : { kind: "range", from, to };
+          }
+          const commented = compileCanonicalComments({
+            document: nextDocument,
+            idLease: batchLease,
+            command: {
+              type: "create",
+              comment: {
+                id: id.value,
+                author,
+                date,
+                done: false,
+                content: commentContent,
+                ...proposedBy,
+              },
+              anchor,
+            },
+          });
+          if (commented.isErr()) {
+            refusals.set(operation.id, commented.error.ground);
+            skip(operation.id, "unsupportedBlock", commented.error.message);
+            if (batch.atomic) break;
+            continue;
+          }
+          nextDocument = commented.value.document;
+          operationBatches.push(commented.value.ops);
+          commentId = id.value;
+        }
+
+        if (
+          operationBatches.every((ops) => ops.length === 0) &&
+          !mergeAlreadySatisfied
+        ) {
+          skip(operation.id, "noopOperation");
+          if (batch.atomic) break;
+          continue;
+        }
+        const locked = lockViolationBetween({
+          before: document,
+          after: nextDocument,
+          admission: lockAdmission,
+        });
+        if (locked !== null) {
+          skip(
+            operation.id,
+            CONTENT_CONTROL_LOCK,
+            `Refused: ${lockedControlMessage(locked)}`,
+          );
+          if (batch.atomic) break;
+          continue;
+        }
+
+        const flatOps = operationBatches.flat();
+        const blockIds = paragraphsPutIn({
+          before: bodyOf(document),
+          after: bodyOf(nextDocument),
+        });
+        for (const id of blockIds) liveReservedBlockIds.add(id);
+
+        const deletedKey =
+          translatedOp.type === "deleteBlock"
+            ? idKey(translatedOp.blockId)
+            : undefined;
+        let paragraphIdentity: BatchAppliedIdentity | undefined =
+          batch.mode === "direct"
+            ? joinedParagraphsOf(translatedOp, intents)
+            : trackedJoinOf(deletedKey, compiledIntents.value.absorbed);
+        if (
+          batch.mode === "direct" &&
+          translatedOp.type === "deleteBlock" &&
+          paragraphIdentity === undefined &&
+          locateParagraphThroughTextBoxes(
+            nextDocument,
+            story,
+            translatedOp.blockId,
+          ) !== undefined
+        ) {
+          paragraphIdentity = {
+            type: "retained",
+            blockId: translatedOp.blockId,
+          };
+        }
+
+        translator.record({
+          ops: flatOps,
+          before: document,
+          ...(operation.type === "insertAfterBlock" ||
+          ((operation.type === "insertTable" ||
+            operation.type === "insertSignatureTable") &&
+            operation.position !== "before")
+            ? { insertedAfterSnapshotId: snapshotBlockId }
+            : {}),
+          ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
+        });
+
+        const stylesChanged = withHeadings !== document;
+        const stepBatches = !stylesChanged
+          ? operationBatches
+          : [
+              [
+                packageResourcesOpOf({
+                  before: document,
+                  after: withHeadings,
+                }),
+              ],
+              ...operationBatches,
+            ];
+        const retiredCommentIds =
+          batch.mode === "direct"
+            ? []
+            : [
+                ...new Set([
+                  ...commentsRetiredBetween(document, nextDocument),
+                  ...(resolvedOp.retireCommentIds ?? []),
+                ]),
+              ];
+        const revisionIds = [
+          ...compiledIntents.value.revisions,
+          ...compiledIntents.value.folded,
+        ];
+        const revisionId = primaryRevisionId({
+          operation: translatedOp,
+          intents,
+          document: nextDocument,
+          revisionIds,
+        });
+        normalizations.push(...resolvedOp.normalizations);
+        if (resolvedOp.deletionSpans !== undefined)
+          deletionSpansById.set(operation.id, resolvedOp.deletionSpans);
+        document = nextDocument;
+        batches.push(...stepBatches);
+        if (reuseStaging)
+          reuseStaging =
+            compiledIntents.value.verifiedOperation !== undefined &&
+            operationStaging.append(compiledIntents.value.verifiedOperation);
+        nextRevisionId = Math.max(
+          nextRevisionId,
+          compiledIntents.value.nextRevisionId,
+          (commentId ?? -1) + 1,
+        );
+        appliedById.set(operation.id, {
+          id: operation.id,
+          ...(commentId === undefined ? {} : { commentId }),
+          ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
+          ...(revisionId === undefined ? {} : { revisionId, revisionIds }),
+          ...(suggestionId === undefined ? {} : { suggestionId }),
+          ...(retiredCommentIds.length === 0 ? {} : { retiredCommentIds }),
+          ...(blockIds.length === 0 ? {} : { blockIds }),
+        });
+
+        // Mark touched blocks and their immediate neighbours dirty so the next
+        // operation only re-projects if it touches or borders a mutated block.
+        if (
+          stylesChanged ||
+          translatedOp.type === "insertTable" ||
+          translatedOp.type === "insertSignatureTable" ||
+          commentId !== undefined
+        ) {
+          forceProjectionSync = true;
+        } else {
+          markNeighboursDirty(translatedBlockId);
+          for (const id of blockIds) dirtyBlockKeys.add(idKey(id));
+          if (paragraphIdentity?.type === "joined") {
+            markNeighboursDirty(paragraphIdentity.blockId);
+            markNeighboursDirty(paragraphIdentity.retiredBlockId);
+          } else if (paragraphIdentity?.type === "deletedFinalHoldsPrevious") {
+            markNeighboursDirty(paragraphIdentity.blockId);
+            markNeighboursDirty(paragraphIdentity.retiredBlockId);
+          }
+        }
+        if (
+          flatOps.some(
+            (op) =>
+              op.type === DOCUMENT_OP_TYPES.ADD_NOTE ||
+              op.type === DOCUMENT_OP_TYPES.REMOVE_NOTE,
+          )
+        )
+          liveNoteReferences = undefined;
+      }
+
+      if (batch.atomic && skipped.length > 0) {
+        const skippedIds = new Set(skipped.map(({ id }) => id));
+        for (const { id } of batch.operations) {
+          if (!skippedIds.has(id)) skip(id, "atomicBatchRejected");
+        }
+        return result([], null);
+      }
+      if (batches.every((ops) => ops.length === 0)) {
+        return result(
+          batch.operations.flatMap(({ id }) =>
+            appliedById.has(id) ? [{ id }] : [],
+          ),
+          null,
+        );
+      }
+      const prepared = projected.value
+        .selectionAt(state)
+        .andThen((selection) =>
+          reuseStaging
+            ? operationStaging.prepare(state, selection)
+            : operationStaging.prepareBatches(state, batches, selection),
+        );
+      if (prepared.isErr()) {
+        const { reason, ground, message } = prepared.error;
+        const skipReason = stagingRefusalReason(reason, ground);
+        for (const { id } of appliedById.values()) {
+          if (reason !== "noChange") refusals.set(id, ground);
+          skip(id, skipReason, message);
+        }
+        return result([], null);
+      }
+      if (batch.mode !== "direct" && batch.mode !== "suggested") {
+        const trackedOperations = [...appliedById.values()];
+        const review = createCanonicalBatchReview({
+          story,
+          admission: lockAdmission,
+          before: { document: snapshotDocument, projection: state.doc },
+          after: {
+            document: prepared.value.document,
+            projection: prepared.value.projection.doc,
+          },
+        });
+        addRetiredCommentReceipts({
+          before: state,
+          after: prepared.value.projection.doc,
+          applied: trackedOperations,
+          operations: batch.operations,
+          sourceRanges: deletionSpansById,
+          acceptedCommentIds: review.acceptedCommentIds,
+        });
+        const message = canonicalTrackedBatchFidelityError({
+          review,
+          createdCommentIds: new Set(
+            trackedOperations.flatMap(({ commentId }) =>
+              commentId === undefined ? [] : [commentId],
+            ),
+          ),
+          retiredCommentIds: trackedOperations.flatMap(
+            ({ retiredCommentIds }) => retiredCommentIds ?? [],
+          ),
+        });
+        if (message !== null) {
+          for (const { id } of trackedOperations)
+            skip(id, "invalidResult", message);
+          return result([], null, "refused");
+        }
+      }
+      keepStandingRevisionReceipts({
+        document: prepared.value.document,
+        applied: appliedById,
+      });
+      const applied = batch.operations.flatMap(({ id }) => {
+        const entry = appliedById.get(id);
+        if (entry === undefined) return [];
+        return [
+          batch.dryRun
+            ? {
+                id,
+                ...(entry.paragraphIdentity === undefined
+                  ? {}
+                  : { paragraphIdentity: entry.paragraphIdentity }),
+                ...(entry.retiredCommentIds === undefined
+                  ? {}
+                  : { retiredCommentIds: entry.retiredCommentIds }),
+                ...(entry.blockIds === undefined
+                  ? {}
+                  : { blockIds: entry.blockIds }),
+              }
+            : entry,
+        ];
+      });
+      if (batch.dryRun) return result(applied, null);
+      const startVersion = session.version;
+      if (!this.options.publish(prepared.value)) {
+        for (const { id } of applied) skip(id, "documentNotEditable");
+        return result([], null);
+      }
+      const handle = {
+        type: "documentOperationUndo",
+        id: `canonical-${this.handleNamespace}-${String(this.nextHandle++)}`,
+      } as const;
+      this.handles.push({
+        handle,
+        version: session.version,
+        startVersion,
+        story,
+      });
+      const excess = this.handles.length - this.options.undoLimit;
+      if (excess > 0) this.handles.splice(0, excess);
+      const committed =
+        this.options.getState(story) ??
+        panic("A story the batch just committed to has no state.");
+      return {
+        ...result(applied, handle),
+        paragraphs: changedFolioParagraphs({
+          read: options.snapshot,
+          after: this.options.snapshotState(committed),
+          story: publicStory,
+        }),
+      };
+    }
     const batchComments = batch.operations.filter(
       (operation): operation is BatchCommentOperation =>
         operation.type === "commentOnBlock" ||
@@ -10228,8 +11368,9 @@ export class CanonicalPublicOperations {
   private restatedBesideEmptyControl({
     operation,
     options,
-    state,
     story,
+    liveProjection,
+    skipSnapshotCheck,
   }: ResolveCanonicalPublicOperationOptions): Result<
     Pick<ResolveCanonicalPublicOperationOptions, "operation" | "listStart">,
     CanonicalPublicOperationResolutionError
@@ -10243,14 +11384,18 @@ export class CanonicalPublicOperations {
     const anchor = Object.hasOwn(options.snapshot.anchors, blockId)
       ? options.snapshot.anchors[blockId]
       : undefined;
-    const projection = this.options.session.projectStory(story);
+    const projection =
+      liveProjection !== undefined
+        ? Result.ok(liveProjection)
+        : this.options.session.projectStory(story);
     if (
-      anchor === undefined ||
+      (!skipSnapshotCheck && anchor === undefined) ||
       projection.isErr() ||
       projection.value.paragraph(blockId) !== undefined
     )
       return Result.ok({ operation });
-    const control = emptyControlOfFiller(state.doc, blockId);
+    const doc = projection.value.doc;
+    const control = emptyControlOfFiller(doc, blockId);
     if (control === undefined) return Result.ok({ operation });
     const refusal: ResolutionRefusal = (reason, message, ground) =>
       Result.err(
@@ -10261,17 +11406,20 @@ export class CanonicalPublicOperations {
           ...(ground === undefined ? {} : { ground }),
         }),
       );
-    const filler = state.doc.nodeAt(control.before + 1);
-    const fillerHash =
-      filler === null
-        ? panic("An empty control holds its filler paragraph.")
-        : blockContentHash(filler, editingBookmarksOf(state.doc));
-    if (
-      operation.precondition &&
-      fillerHash !== operation.precondition.blockContentHash
-    )
-      return refusal("preconditionFailed");
-    if (fillerHash !== anchor.contentHash) return refusal("changedBlock");
+    if (!skipSnapshotCheck) {
+      const filler = doc.nodeAt(control.before + 1);
+      const fillerHash =
+        filler === null
+          ? panic("An empty control holds its filler paragraph.")
+          : blockContentHash(filler, editingBookmarksOf(doc));
+      if (
+        operation.precondition &&
+        fillerHash !== operation.precondition.blockContentHash
+      )
+        return refusal("preconditionFailed");
+      if (anchor !== undefined && fillerHash !== anchor.contentHash)
+        return refusal("changedBlock");
+    }
     const beside = besideEmptyControl({
       operation,
       control,
@@ -10299,7 +11447,6 @@ export class CanonicalPublicOperations {
     requestedInsertion,
     listStart,
     options,
-    state,
     story,
     diff,
     tracked,
@@ -10307,6 +11454,11 @@ export class CanonicalPublicOperations {
     mintList,
     besideDeletions,
     batchComments,
+    liveProjection,
+    liveDocument,
+    liveNoteReferences,
+    liveReservedBlockIds,
+    skipSnapshotCheck,
   }: ResolveCanonicalPublicOperationOptions) {
     const refusal: ResolutionRefusal = (reason, message, ground) =>
       Result.err(
@@ -10365,11 +11517,18 @@ export class CanonicalPublicOperations {
     const anchor = Object.hasOwn(options.snapshot.anchors, blockId)
       ? options.snapshot.anchors[blockId]
       : undefined;
-    const projection = this.options.session.projectStory(story);
-    if (!anchor || projection.isErr()) return refusal("missingBlock");
+    const projection =
+      liveProjection !== undefined
+        ? Result.ok(liveProjection)
+        : this.options.session.projectStory(story);
+    if ((!skipSnapshotCheck && !anchor) || projection.isErr())
+      return refusal("missingBlock");
+    const doc = projection.value.doc;
+    const sourceDocument =
+      liveDocument ?? readModel(this.options.session.document);
     const paragraph = projection.value.paragraph(blockId);
     if (!paragraph)
-      return holdsParagraph(state.doc, blockId)
+      return holdsParagraph(doc, blockId)
         ? refusal(
             "unsupportedBlock",
             "The session has no address in this paragraph.",
@@ -10385,7 +11544,8 @@ export class CanonicalPublicOperations {
       )
     )
       return refusal("unsupportedMode");
-    const noteReferences = collectNoteReferenceLabels(state.doc);
+    const noteReferences =
+      liveNoteReferences ?? collectNoteReferenceLabels(doc);
     const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
       fieldResults: "text",
       noteReferences,
@@ -10408,7 +11568,7 @@ export class CanonicalPublicOperations {
       .map((edit) =>
         pendingMarkEditRefusal({
           edit,
-          doc: state.doc,
+          doc,
           paragraphPos: paragraph.start - 1,
           paragraph: paragraph.node,
           cleanText: clean.text,
@@ -10428,16 +11588,16 @@ export class CanonicalPublicOperations {
             : { ground: pendingRefusal.canonicalRefusal }),
         }),
       );
-    const hash = blockContentHash(
-      paragraph.node,
-      editingBookmarksOf(state.doc),
-    );
-    if (
-      operation.precondition &&
-      hash !== operation.precondition.blockContentHash
-    )
-      return refusal("preconditionFailed");
-    if (hash !== anchor.contentHash) return refusal("changedBlock");
+    if (!skipSnapshotCheck) {
+      const hash = blockContentHash(paragraph.node, editingBookmarksOf(doc));
+      if (
+        operation.precondition &&
+        hash !== operation.precondition.blockContentHash
+      )
+        return refusal("preconditionFailed");
+      if (anchor !== undefined && hash !== anchor.contentHash)
+        return refusal("changedBlock");
+    }
     // A paragraph put in the cell of a row or cell pending deletion goes with
     // it once that deletion is accepted, as text written there would
     // (`pendingDeletion`): the requested place does not survive acceptance.
@@ -10458,16 +11618,14 @@ export class CanonicalPublicOperations {
     // the deletion keeps a paragraph to remove it by identity. A tracked
     // deletion leaves the paragraph in place, so its sides stay apart, and it
     // removes the paragraph by identity once the insertion beside it applies.
-    const blockAfter = state.doc.resolve(
-      positionAfter(paragraph, state.doc),
-    ).nodeAfter;
+    const blockAfter = doc.resolve(positionAfter(paragraph, doc)).nodeAfter;
     const preservesRangeOrder = (
       source: ProjectedParagraph,
       after: PMNode | null,
     ): boolean => {
       if (tracked || after?.type.name !== "table") return false;
       const located = locateParagraphThroughTextBoxes(
-        readModel(this.options.session.document),
+        sourceDocument,
         story,
         source.blockId,
       );
@@ -10489,9 +11647,7 @@ export class CanonicalPublicOperations {
     // Tracked, the paragraphs right before it a pending deletion takes whole
     // go on acceptance: the block before them is the one before it.
     const gone =
-      tracked && !suggested
-        ? goneWholeBefore(state.doc, paragraph.start - 1)
-        : [];
+      tracked && !suggested ? goneWholeBefore(doc, paragraph.start - 1) : [];
     // A merge of the batch that joins one on with a separator leaves it
     // words, as do blocks the batch puts after it.
     const keptByMerge = new Set(
@@ -10515,7 +11671,7 @@ export class CanonicalPublicOperations {
       (opening === undefined
         ? undefined
         : projection.value.paragraph(opening)?.start) ?? paragraph.start;
-    const blockBefore = nodeBeforeBoundaries(state.doc.resolve(joinStart - 1));
+    const blockBefore = nodeBeforeBoundaries(doc.resolve(joinStart - 1));
     const previousId: unknown =
       blockBefore?.type.name === "paragraph"
         ? blockBefore.attrs["paraId"]
@@ -10524,11 +11680,7 @@ export class CanonicalPublicOperations {
     // the batch's blocks before it stand (`lastPutBetween`).
     const endsContainer =
       blockAfter === null ||
-      (tracked &&
-        followersGoOnAcceptance(
-          state.doc,
-          positionAfter(paragraph, state.doc),
-        ));
+      (tracked && followersGoOnAcceptance(doc, positionAfter(paragraph, doc)));
     const lastPutBefore = (before: unknown) =>
       lastPutBetween({
         besideDeletions,
@@ -10564,7 +11716,7 @@ export class CanonicalPublicOperations {
     const marksSectionEnd = (source: ProjectedParagraph): boolean => {
       if (source.node.attrs["_sectionProperties"] == null) return false;
       const follower = nodePastBoundaries(
-        state.doc.resolve(source.start - 1 + source.node.nodeSize),
+        doc.resolve(source.start - 1 + source.node.nodeSize),
       );
       const firstAfter = besideDeletions
         .placedBeside(source.blockId)
@@ -10581,12 +11733,12 @@ export class CanonicalPublicOperations {
       // start: the walk back starts there too.
       let beforePos = joinStart - 1;
       for (
-        let boundary = state.doc.resolve(beforePos).nodeBefore;
+        let boundary = doc.resolve(beforePos).nodeBefore;
         boundary !== null && standsBesideBlocks(boundary);
-        boundary = state.doc.resolve(beforePos).nodeBefore
+        boundary = doc.resolve(beforePos).nodeBefore
       )
         beforePos -= boundary.nodeSize;
-      let afterPos = positionAfter(paragraph, state.doc);
+      let afterPos = positionAfter(paragraph, doc);
       let before = blockBefore;
       let after = blockAfter;
       const idOf = (block: PMNode | null): unknown =>
@@ -10616,14 +11768,14 @@ export class CanonicalPublicOperations {
           goesWithItsBreak(before))
       ) {
         beforePos -= before.nodeSize;
-        before = state.doc.resolve(beforePos).nodeBefore;
+        before = doc.resolve(beforePos).nodeBefore;
       }
       while (after !== null && standsBesideBlocks(after)) {
         afterPos += after.nodeSize;
-        after = state.doc.resolve(afterPos).nodeAfter;
+        after = doc.resolve(afterPos).nodeAfter;
       }
       while (after !== null && tableWillBeRemoved(after)) {
-        const beyond = state.doc.resolve(afterPos + after.nodeSize).nodeAfter;
+        const beyond = doc.resolve(afterPos + after.nodeSize).nodeAfter;
         // Past a table only a pending deletion takes, a paragraph the batch
         // deletes too leaves this one closing what remains: it still stands
         // between the tables as the batch runs.
@@ -10676,7 +11828,7 @@ export class CanonicalPublicOperations {
             isInsertedPPrMark(current.attrs["pPrMark"])
           ) {
             const located = locateParagraphThroughTextBoxes(
-              readModel(this.options.session.document),
+              sourceDocument,
               story,
               id,
             );
@@ -10730,14 +11882,14 @@ export class CanonicalPublicOperations {
           if (firstAfter !== undefined) return settle(placesTable(firstAfter));
           const deleted = projection.value.paragraph(id);
           if (deleted === undefined) return settle(false);
-          let pos = positionAfter(deleted, state.doc);
-          current = state.doc.resolve(pos).nodeAfter;
+          let pos = positionAfter(deleted, doc);
+          current = doc.resolve(pos).nodeAfter;
           while (
             current !== null &&
             (standsBesideBlocks(current) || tableWillBeRemoved(current))
           ) {
             pos += current.nodeSize;
-            current = state.doc.resolve(pos).nodeAfter;
+            current = doc.resolve(pos).nodeAfter;
           }
         }
       };
@@ -10788,10 +11940,7 @@ export class CanonicalPublicOperations {
         skipAlike,
         deleted: besideDeletions.deleted,
         template: options.tableTemplates?.get(operation.id),
-        styles: () =>
-          createStyleEngine(
-            readModel(this.options.session.document).package.styles,
-          ),
+        styles: () => createStyleEngine(sourceDocument.package.styles),
       });
     const staysInCell = staysInAnchorCell({
       operation,
@@ -10896,7 +12045,7 @@ export class CanonicalPublicOperations {
         named: paragraph,
         formattingSource: paragraph,
         projection: projection.value,
-        document: readModel(this.options.session.document),
+        document: sourceDocument,
         noteReferences,
         story,
         mintList,
@@ -11039,7 +12188,7 @@ export class CanonicalPublicOperations {
         named,
         formattingSource,
         projection: projection.value,
-        document: readModel(this.options.session.document),
+        document: sourceDocument,
         noteReferences,
         story,
         mintList,
@@ -11085,7 +12234,7 @@ export class CanonicalPublicOperations {
       const endsOnceAccepted =
         tracked &&
         operation.moveId === undefined &&
-        followersGoOnAcceptance(state.doc, positionAfter(paragraph, state.doc));
+        followersGoOnAcceptance(doc, positionAfter(paragraph, doc));
       const lastBefore = lastPutBefore(previousId);
       const followsPutTable =
         !followed && lastBefore !== undefined && placesTable(lastBefore);
@@ -11105,7 +12254,7 @@ export class CanonicalPublicOperations {
         paragraph,
         projection: projection.value,
         projectionStory: story,
-        doc: state.doc,
+        doc,
         tracked,
         suggested,
         gainsFollower,
@@ -11139,7 +12288,7 @@ export class CanonicalPublicOperations {
           followed && !endsOnceAccepted
             ? { type: "none" }
             : deletedRunBefore({
-                doc: state.doc,
+                doc,
                 paragraphStart: joinStart,
                 besideDeletions,
                 tracked,
@@ -11404,9 +12553,10 @@ export class CanonicalPublicOperations {
     switch (operation.type) {
       case "splitBlock": {
         const allocated = createEditorIntentIdAllocator({
-          reservedBlockIds: this.options.session.reservedBlockIds,
+          reservedBlockIds:
+            liveReservedBlockIds ?? this.options.session.reservedBlockIds,
         })(
-          readModel(this.options.session.document),
+          sourceDocument,
           { type: "splitParagraph", at: from.value, to: to.value },
           this.options.session.idLease,
         );
@@ -11636,8 +12786,8 @@ export class CanonicalPublicOperations {
       })();
       if (operation.type === "replaceBlock" && wholeSourceChange)
         blockRetirement = rangeCommentsAnchoredInBlock(
-          readModel(this.options.session.document),
-          state.doc,
+          sourceDocument,
+          doc,
           story,
           operation.blockId,
         );
@@ -12041,7 +13191,7 @@ export class CanonicalPublicOperations {
           gap.from === gap.to &&
           (change.start === start || change.start === end) &&
           surveyAcceptedReplacedAnnotations(
-            state.doc,
+            doc,
             range.from,
             range.to,
           ).carried.some((mark) => mark.type.name === "hyperlink")

@@ -4324,6 +4324,24 @@ class CanonicalSession {
   }
 
   /**
+   * Project a staged draft document incrementally from `previous`, reusing
+   * unchanged top-level block conversions and projections.
+   */
+  projectDraft(
+    document: Document,
+    story: OpStory,
+    previous: CanonicalProjection,
+  ): Result<CanonicalProjection, CanonicalSessionError> {
+    return project({
+      document,
+      styles: this.styles,
+      caches: this.caches,
+      story,
+      previous,
+    });
+  }
+
+  /**
    * Batches a fork of this session committed, in order, as one commit here:
    * they fold in turn, each settling at its own end, and undo as one step.
    */

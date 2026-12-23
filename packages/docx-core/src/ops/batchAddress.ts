@@ -13,19 +13,23 @@ import { panic } from "better-result";
 import type { BlockContent, Document, Table } from "../model/document";
 import { storyBody } from "./blocks";
 import { idKey } from "./ids";
+import { contentWidth, paragraphLength } from "./offsets";
 import { isAnchoredComment } from "./sequencing/commentTransform";
 import type { SequencedOpEffect } from "./sequencing/envelope";
+import { isInlineInsertion } from "./sequencing/points";
 import {
   mapPositionOverOp,
   mapRangeOverOp,
   type TextRange,
 } from "./sequencing/position";
 import { operationTargets } from "./sequencing/rebase";
+import { locateParagraphThroughTextBoxes } from "./textBoxRouting";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type OpStory,
   SPLIT_HALVES,
+  type TableInsertionPoint,
   type TextPosition,
 } from "./types";
 
@@ -66,6 +70,8 @@ export type BatchAppliedIdentity =
 
 export type BatchAppliedStep = {
   ops: readonly DocumentOp[];
+  /** Pre-step document used to measure split/join effects when `effects` is omitted. */
+  before?: Document;
   effects?: readonly (SequencedOpEffect | undefined)[];
   /**
    * Snapshot anchor id when the applied operation inserted blocks after it
@@ -81,7 +87,7 @@ type TrackedParagraph = {
   kind: "paragraph";
   /** Immutable identity key (`idKey(snapshotId)` or `idKey(insertedId)`). */
   key: string;
-  /** Current live `paraId` in the document (can change on `deletedFinalHoldsPrevious`). */
+  /** Current live `paraId` in the document (can change on end-of-list deletion). */
   id: string;
   /** Container key holding this block. */
   containerKey: string;
@@ -116,11 +122,12 @@ type GoneBlock =
 type RecordedOp = {
   op: DocumentOp;
   effect: SequencedOpEffect | undefined;
-  /**
-   * Snapshot key deleted by `deletedFinalHoldsPrevious` at this op, when this
-   * op is the `JOIN_BLOCKS` that retired the previous paragraph's id onto it.
-   */
-  deletedFinalKey?: string;
+  /** Live block id keys deleted outright by this op (direct deletion or final-deletion). */
+  deletedLiveIds?: ReadonlySet<string>;
+  /** Live block id key emptied in place (lone/table-preceded final DELETE_BLOCKS). */
+  emptiedLiveId?: string;
+  /** When end-of-list DELETE_BLOCKS moves `fromKey`'s words onto `toId`. */
+  renamedLiveBlock?: { fromKey: string; toId: string };
 };
 
 const opBlockKeys = (
@@ -133,6 +140,8 @@ const opBlockKeys = (
   };
   const targets = operationTargets(op);
   if (targets !== undefined) for (const id of targets) add(id);
+  if (op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS)
+    for (const id of op.blockIds) add(id);
   if (effect?.type === "touchedBlocks")
     for (const id of effect.blockIds) add(id);
   if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK) add(op.newBlockId);
@@ -157,6 +166,67 @@ const firstGreater = (indices: readonly number[], cursor: number): number => {
     else hi = mid;
   }
   return indices[lo] ?? -1;
+};
+
+const measureStepEffects = (
+  before: Document,
+  story: OpStory,
+  ops: readonly DocumentOp[],
+): (SequencedOpEffect | undefined)[] => {
+  const lengthDelta = new Map<string, number>();
+  const currentLength = (blockId: string): number | undefined => {
+    const located = locateParagraphThroughTextBoxes(before, story, blockId);
+    const para = located?.blocks[located.index];
+    if (para?.type !== "paragraph") return undefined;
+    return paragraphLength(para) + (lengthDelta.get(idKey(blockId)) ?? 0);
+  };
+  return ops.map((op): SequencedOpEffect | undefined => {
+    if (op.type === DOCUMENT_OP_TYPES.INSERT_TEXT) {
+      const key = idKey(op.at.blockId);
+      lengthDelta.set(key, (lengthDelta.get(key) ?? 0) + op.text.length);
+      return undefined;
+    }
+    if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT && isInlineInsertion(op)) {
+      const key = idKey(op.at.blockId);
+      lengthDelta.set(
+        key,
+        (lengthDelta.get(key) ?? 0) + contentWidth(op.slice.content),
+      );
+      return undefined;
+    }
+    if (
+      op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+      op.revision === undefined
+    ) {
+      const key = idKey(op.from.blockId);
+      lengthDelta.set(
+        key,
+        (lengthDelta.get(key) ?? 0) - (op.to.offset - op.from.offset),
+      );
+      return undefined;
+    }
+    if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK) {
+      const len = currentLength(op.at.blockId);
+      return {
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        newHalf:
+          op.newHalf ??
+          (len !== undefined && op.at.offset === len
+            ? SPLIT_HALVES.SECOND
+            : SPLIT_HALVES.FIRST),
+      };
+    }
+    if (
+      op.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+      op.revision === undefined
+    ) {
+      const len = currentLength(op.blockId);
+      return len === undefined
+        ? undefined
+        : { type: DOCUMENT_OP_TYPES.JOIN_BLOCKS, firstLength: len };
+    }
+    return undefined;
+  });
 };
 
 /**
@@ -265,28 +335,45 @@ export class BatchAddressTranslator {
     return entry;
   }
 
-  private firstStandingParagraphIn(
+  private boundaryParagraphIn(
     containerKey: string,
+    edge: "first" | "last",
   ): TrackedParagraph | undefined {
     const list = this.containers.get(containerKey);
     if (list === undefined) return undefined;
-    for (const block of list) {
-      const found = this.paragraphOfBlock(block);
+    if (edge === "first") {
+      for (const block of list) {
+        const found = this.paragraphOfBlock(block, "first");
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const block = list[i];
+      if (block === undefined) continue;
+      const found = this.paragraphOfBlock(block, "last");
       if (found !== undefined) return found;
     }
     return undefined;
   }
 
-  private paragraphOfBlock(block: TrackedBlock): TrackedParagraph | undefined {
+  private paragraphOfBlock(
+    block: TrackedBlock,
+    edge: "first" | "last",
+  ): TrackedParagraph | undefined {
     if (block.kind === "paragraph") return block;
     if (block.kind === "table") {
-      for (const cellKey of block.cellContainerKeys) {
-        const found = this.firstStandingParagraphIn(cellKey);
+      const keys =
+        edge === "first"
+          ? block.cellContainerKeys
+          : [...block.cellContainerKeys].reverse();
+      for (const cellKey of keys) {
+        const found = this.boundaryParagraphIn(cellKey, edge);
         if (found !== undefined) return found;
       }
       return undefined;
     }
-    return this.firstStandingParagraphIn(block.childContainerKey);
+    return this.boundaryParagraphIn(block.childContainerKey, edge);
   }
 
   private gapAddressOf(
@@ -296,34 +383,116 @@ export class BatchAddressTranslator {
     if (block.kind === "paragraph")
       return { side, blockId: block.id, target: "paragraph" };
     if (block.kind === "table") {
-      const representative = this.paragraphOfBlock(block);
+      const representative = this.paragraphOfBlock(block, "first");
       return representative === undefined
         ? undefined
         : { side, blockId: representative.id, target: "table" };
     }
-    const representative = this.paragraphOfBlock(block);
+    // For a block wrapper (e.g. content control), `before` anchors at its first
+    // paragraph and `after` at its last paragraph so an insertion after the
+    // wrapper lands past all of its paragraphs rather than inside after the first.
+    const representative = this.paragraphOfBlock(
+      block,
+      side === "before" ? "first" : "last",
+    );
     return representative === undefined
       ? undefined
       : { side, blockId: representative.id, target: "paragraph" };
   }
 
+  private resolveInsertionSlot(at: TableInsertionPoint):
+    | {
+        list: TrackedBlock[];
+        containerKey: string;
+        insertAt: number;
+      }
+    | undefined {
+    const anchor = this.paragraphByLiveId.get(idKey(at.blockId));
+    if (anchor === undefined) return undefined;
+    switch (at.type) {
+      case "before":
+      case "after": {
+        const list = this.containers.get(anchor.containerKey);
+        if (list === undefined) return undefined;
+        const idx = list.indexOf(anchor);
+        if (idx < 0) return undefined;
+        return {
+          list,
+          containerKey: anchor.containerKey,
+          insertAt: at.type === "after" ? idx + 1 : idx,
+        };
+      }
+      case "beforeTable":
+      case "afterTable": {
+        const table = this.tableByCellContainer.get(anchor.containerKey);
+        if (table === undefined) return undefined;
+        const list = this.containers.get(table.containerKey);
+        if (list === undefined) return undefined;
+        const idx = list.indexOf(table);
+        if (idx < 0) return undefined;
+        return {
+          list,
+          containerKey: table.containerKey,
+          insertAt: at.type === "afterTable" ? idx + 1 : idx,
+        };
+      }
+      case "containerStart": {
+        const list = this.containers.get(anchor.containerKey);
+        if (list === undefined) return undefined;
+        return {
+          list,
+          containerKey: anchor.containerKey,
+          insertAt: 0,
+        };
+      }
+      default: {
+        const exhaustive: never = at;
+        return exhaustive;
+      }
+    }
+  }
+
+  private indexStepForBlock(blockKey: string, stepIdx: number): void {
+    const list = this.opsByBlock.get(blockKey);
+    if (list === undefined) this.opsByBlock.set(blockKey, [stepIdx]);
+    else if (list.at(-1) !== stepIdx) list.push(stepIdx);
+  }
+
   /** Record the effects of one applied operation in listed order. */
   record(step: BatchAppliedStep): void {
-    const { ops, effects, insertedAfterSnapshotId, paragraphIdentity } = step;
+    const { ops, before, insertedAfterSnapshotId, paragraphIdentity } = step;
+    const effects =
+      step.effects ??
+      (before !== undefined
+        ? measureStepEffects(before, this.story, ops)
+        : undefined);
+    const startIdx = this.opsLog.length;
     for (const [index, op] of ops.entries()) {
       const effect = effects?.at(index);
       const stepIdx = this.opsLog.length;
       const recorded: RecordedOp = { op, effect };
       this.opsLog.push(recorded);
       for (const key of opBlockKeys(op, effect)) {
-        const list = this.opsByBlock.get(key);
-        if (list === undefined) this.opsByBlock.set(key, [stepIdx]);
-        else list.push(stepIdx);
+        this.indexStepForBlock(key, stepIdx);
       }
-      this.applyIdentityEffect(op, effect, recorded, {
-        insertedAfterSnapshotId,
-        paragraphIdentity,
+      this.applyIdentityEffect(op, effect, recorded, stepIdx, {
+        ...(insertedAfterSnapshotId === undefined
+          ? {}
+          : { insertedAfterSnapshotId }),
+        ...(paragraphIdentity === undefined ? {} : { paragraphIdentity }),
       });
+    }
+    // If a final-deletion step cleared and then retired the final paragraph
+    // (`deletedFinalHoldsPrevious`), mark every op of this step with the live
+    // id it deletes so points and ranges hit one uniform rule.
+    if (paragraphIdentity?.type === "deletedFinalHoldsPrevious") {
+      const deletedFinal = new Set([idKey(paragraphIdentity.blockId)]);
+      for (let i = startIdx; i < this.opsLog.length; i += 1) {
+        const entry = this.opsLog[i];
+        if (entry !== undefined && entry.deletedLiveIds === undefined) {
+          entry.deletedLiveIds = deletedFinal;
+        }
+      }
     }
   }
 
@@ -331,6 +500,7 @@ export class BatchAddressTranslator {
     op: DocumentOp,
     effect: SequencedOpEffect | undefined,
     recorded: RecordedOp,
+    stepIdx: number,
     meta: Pick<
       BatchAppliedStep,
       "insertedAfterSnapshotId" | "paragraphIdentity"
@@ -339,10 +509,57 @@ export class BatchAddressTranslator {
     switch (op.type) {
       case DOCUMENT_OP_TYPES.DELETE_BLOCKS: {
         if (op.revision !== undefined) return;
-        for (const blockId of op.blockIds) {
-          const target = this.paragraphByLiveId.get(idKey(blockId));
-          if (target !== undefined) this.removeBlock(target);
+        const selected = op.blockIds
+          .map((id) => this.paragraphByLiveId.get(idKey(id)))
+          .filter((p): p is TrackedParagraph => p !== undefined);
+        if (selected.length === 0) return;
+        const first = selected.at(0);
+        const last = selected.at(-1);
+        if (first === undefined || last === undefined) return;
+        const list = this.containers.get(first.containerKey);
+        if (list === undefined) return;
+        const firstIdx = list.indexOf(first);
+        const lastIdx = list.indexOf(last);
+        if (firstIdx < 0 || lastIdx < 0) return;
+
+        // Per DeleteBlocksOp contract: at the end of a block list, the last
+        // selected paragraph survives, taking the preceding paragraph's content
+        // and keeping its own id; without a preceding paragraph it empties.
+        if (lastIdx === list.length - 1) {
+          const prev = list[firstIdx - 1];
+          if (prev?.kind === "paragraph") {
+            const deletedLive = new Set<string>();
+            for (const target of selected) {
+              deletedLive.add(idKey(target.id));
+              this.removeBlock(target);
+            }
+            const prevOldKey = idKey(prev.id);
+            recorded.deletedLiveIds = deletedLive;
+            recorded.renamedLiveBlock = { fromKey: prevOldKey, toId: last.id };
+            this.indexStepForBlock(prevOldKey, stepIdx);
+            this.paragraphByLiveId.delete(prevOldKey);
+            prev.id = last.id;
+            this.paragraphByLiveId.set(idKey(prev.id), prev);
+            return;
+          }
+          // No preceding paragraph: every selected paragraph except the last
+          // is removed, and the last stays in place, emptied.
+          const deletedLive = new Set<string>();
+          for (const target of selected.slice(0, -1)) {
+            deletedLive.add(idKey(target.id));
+            this.removeBlock(target);
+          }
+          if (deletedLive.size > 0) recorded.deletedLiveIds = deletedLive;
+          recorded.emptiedLiveId = idKey(last.id);
+          return;
         }
+
+        const deletedLive = new Set<string>();
+        for (const target of selected) {
+          deletedLive.add(idKey(target.id));
+          this.removeBlock(target);
+        }
+        recorded.deletedLiveIds = deletedLive;
         return;
       }
       case DOCUMENT_OP_TYPES.DELETE_TABLE: {
@@ -351,7 +568,9 @@ export class BatchAddressTranslator {
         if (cellPara === undefined) return;
         const table = this.tableByCellContainer.get(cellPara.containerKey);
         if (table === undefined) return;
-        this.removeTable(table);
+        const deletedLive = this.removeTable(table);
+        for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+        recorded.deletedLiveIds = deletedLive;
         return;
       }
       case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
@@ -366,7 +585,7 @@ export class BatchAddressTranslator {
           idKey(identity.retiredBlockId) === idKey(op.blockId)
         ) {
           // Final paragraph C is deleted; previous paragraph B takes live id C.
-          recorded.deletedFinalKey = second.key;
+          recorded.deletedLiveIds = new Set([idKey(second.id)]);
           this.removeBlock(second);
           this.paragraphByLiveId.delete(idKey(first.id));
           first.id = identity.blockId;
@@ -407,21 +626,15 @@ export class BatchAddressTranslator {
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_BLOCKS: {
-        if (op.at.type !== "before" && op.at.type !== "after") return;
-        const anchor = this.paragraphByLiveId.get(idKey(op.at.blockId));
-        if (anchor === undefined) return;
-        const list = this.containers.get(anchor.containerKey);
-        if (list === undefined) return;
-        const at = list.indexOf(anchor);
-        if (at < 0) return;
+        const slot = this.resolveInsertionSlot(op.at);
+        if (slot === undefined) return;
         const added: TrackedBlock[] = [];
         for (const block of op.blocks) {
-          const tracked = this.registerBlock(block, anchor.containerKey);
+          const tracked = this.registerBlock(block, slot.containerKey);
           if (tracked !== undefined) added.push(tracked);
         }
         if (added.length === 0) return;
-        const insertAt = op.at.type === "after" ? at + 1 : at;
-        list.splice(insertAt, 0, ...added);
+        slot.list.splice(slot.insertAt, 0, ...added);
         if (meta.insertedAfterSnapshotId !== undefined) {
           this.recordPutAfter(
             idKey(meta.insertedAfterSnapshotId),
@@ -431,23 +644,69 @@ export class BatchAddressTranslator {
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_TABLE: {
-        if (op.at.type !== "before" && op.at.type !== "after") return;
-        const anchor = this.paragraphByLiveId.get(idKey(op.at.blockId));
-        if (anchor === undefined) return;
-        const list = this.containers.get(anchor.containerKey);
-        if (list === undefined) return;
-        const at = list.indexOf(anchor);
-        if (at < 0) return;
-        const table = this.registerTable(op.table, anchor.containerKey);
-        const insertAt = op.at.type === "after" ? at + 1 : at;
-        list.splice(insertAt, 0, table);
+        const slot = this.resolveInsertionSlot(op.at);
+        if (slot === undefined) return;
+        const table = this.registerTable(op.table, slot.containerKey);
+        slot.list.splice(slot.insertAt, 0, table);
         if (meta.insertedAfterSnapshotId !== undefined) {
           this.recordPutAfter(idKey(meta.insertedAfterSnapshotId), [table.key]);
         }
         return;
       }
-      default:
+      // Operations that change no block identity or container block list.
+      case DOCUMENT_OP_TYPES.INSERT_TEXT:
+      case DOCUMENT_OP_TYPES.INSERT_CONTENT:
+      case DOCUMENT_OP_TYPES.DELETE_RANGE:
+      case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
+      case DOCUMENT_OP_TYPES.SPLIT_INLINE:
+      case DOCUMENT_OP_TYPES.JOIN_INLINE:
+      case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
+      case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
+      case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
+      case DOCUMENT_OP_TYPES.CREATE_COMMENT:
+      case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
+      case DOCUMENT_OP_TYPES.SET_COMMENT_RESOLUTION:
+      case DOCUMENT_OP_TYPES.DELETE_COMMENT:
+      case DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE:
+      case DOCUMENT_OP_TYPES.CREATE_NUMBERING_INSTANCE:
+      case DOCUMENT_OP_TYPES.DELETE_NUMBERING_INSTANCE:
+      case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
+      case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
+      case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
+      case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
+      case DOCUMENT_OP_TYPES.SET_DRAWING:
+      case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
+      case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
+      case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
+      case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
+      case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:
+      case DOCUMENT_OP_TYPES.REMOVE_HEADER_FOOTER:
+      case DOCUMENT_OP_TYPES.RESTORE_STORY_PARTS:
+      case DOCUMENT_OP_TYPES.ADD_NOTE:
+      case DOCUMENT_OP_TYPES.REMOVE_NOTE:
+      case DOCUMENT_OP_TYPES.REPLACE_INLINE:
+      case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
         return;
+      // Structural operations not yet wired to the translator: fail loudly.
+      case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
+      case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
+      case DOCUMENT_OP_TYPES.INSERT_ROW:
+      case DOCUMENT_OP_TYPES.DELETE_ROW:
+      case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
+      case DOCUMENT_OP_TYPES.INSERT_COLUMN:
+      case DOCUMENT_OP_TYPES.DELETE_COLUMN:
+      case DOCUMENT_OP_TYPES.MERGE_CELLS:
+      case DOCUMENT_OP_TYPES.SPLIT_CELL:
+      case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
+      case DOCUMENT_OP_TYPES.SET_TABLE:
+        panic(
+          "BatchAddressTranslator does not yet translate this structural operation",
+          { type: op.type },
+        );
+      default: {
+        const exhaustive: never = op;
+        return exhaustive;
+      }
     }
   }
 
@@ -470,19 +729,25 @@ export class BatchAddressTranslator {
     }
   }
 
-  private removeTable(table: TrackedTable): void {
+  private removeTable(table: TrackedTable): Set<string> {
+    const deletedLive = new Set<string>();
     this.removeBlock(table);
     for (const cellKey of table.cellContainerKeys) {
       const blocks = this.containers.get(cellKey);
       if (blocks !== undefined) {
         for (const child of [...blocks]) {
-          if (child.kind === "table") this.removeTable(child);
-          else this.removeBlock(child);
+          if (child.kind === "table") {
+            for (const id of this.removeTable(child)) deletedLive.add(id);
+          } else {
+            if (child.kind === "paragraph") deletedLive.add(idKey(child.id));
+            this.removeBlock(child);
+          }
         }
       }
       this.containers.delete(cellKey);
       this.tableByCellContainer.delete(cellKey);
     }
+    return deletedLive;
   }
 
   private joinParagraph(
@@ -536,7 +801,6 @@ export class BatchAddressTranslator {
         },
       };
     }
-    const snapshotKey = idKey(snapshotBlockId);
     let current: TextRange = {
       story: this.story,
       blockId: snapshotBlockId,
@@ -545,14 +809,28 @@ export class BatchAddressTranslator {
     };
     let cursor = -1;
     for (;;) {
-      const indices = this.opsByBlock.get(idKey(current.blockId));
+      const currentKey = idKey(current.blockId);
+      const indices = this.opsByBlock.get(currentKey);
       if (indices === undefined) break;
       const nextIdx = firstGreater(indices, cursor);
       if (nextIdx < 0) break;
       const entry =
         this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
-      if (entry.deletedFinalKey === snapshotKey)
+      if (
+        entry.deletedLiveIds?.has(currentKey) ||
+        entry.emptiedLiveId === currentKey
+      )
         return { status: "removedContent" };
+      if (entry.renamedLiveBlock?.fromKey === currentKey) {
+        current = {
+          story: current.story,
+          blockId: entry.renamedLiveBlock.toId,
+          from: current.from,
+          to: current.to,
+        };
+        cursor = nextIdx;
+        continue;
+      }
       const mapped = mapRangeOverOp(current, entry.op, entry.effect);
       if (mapped.status !== "ok") return mapped;
       current = mapped.range;
@@ -570,18 +848,15 @@ export class BatchAddressTranslator {
 
   /**
    * Translate a snapshot point `(snapshotBlockId, offset)` to its current live
-   * position (contract 3.2). Identity is checked first: a point into a directly
-   * deleted paragraph always gives `missingBlock`, regardless of whether the
-   * engine deleted it via `DELETE_BLOCKS` or `deletedFinalHoldsPrevious`.
+   * position (contract 3.2). Uses one uniform live-deletion check across all
+   * deletion forms: if an entry deletes the live paragraph the point is in, it
+   * returns `missingBlock`.
    */
   translatePoint(
     snapshotBlockId: string,
     offset: number,
     zeroWidthBefore?: number,
   ): TranslationResult<LivePointAddress> {
-    const snapshotKey = idKey(snapshotBlockId);
-    const gone = this.gone.get(snapshotKey);
-    if (gone?.type === "deleted") return { status: "missingBlock" };
     let point: TextPosition = {
       story: this.story,
       blockId: snapshotBlockId,
@@ -590,26 +865,39 @@ export class BatchAddressTranslator {
     };
     let cursor = -1;
     for (;;) {
-      const indices = this.opsByBlock.get(idKey(point.blockId));
+      const currentKey = idKey(point.blockId);
+      const indices = this.opsByBlock.get(currentKey);
       if (indices === undefined) break;
       const nextIdx = firstGreater(indices, cursor);
       if (nextIdx < 0) break;
       const entry =
         this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
+      if (entry.deletedLiveIds?.has(currentKey))
+        return { status: "missingBlock" };
+      if (entry.emptiedLiveId === currentKey) {
+        if (point.offset === 0) {
+          cursor = nextIdx;
+          continue;
+        }
+        return { status: "removedContent" };
+      }
+      if (entry.renamedLiveBlock?.fromKey === currentKey) {
+        point = {
+          story: point.story,
+          blockId: entry.renamedLiveBlock.toId,
+          offset: point.offset,
+          ...(point.zeroWidthBefore === undefined
+            ? {}
+            : { zeroWidthBefore: point.zeroWidthBefore }),
+        };
+        cursor = nextIdx;
+        continue;
+      }
       const { op, effect } = entry;
-      const pointBlockKey = idKey(point.blockId);
-      if (entry.deletedFinalKey === pointBlockKey)
-        return { status: "missingBlock" };
-      if (
-        op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS &&
-        op.revision === undefined &&
-        op.blockIds.some((id) => idKey(id) === pointBlockKey)
-      )
-        return { status: "missingBlock" };
       if (
         op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
         op.revision === undefined &&
-        idKey(op.from.blockId) === pointBlockKey &&
+        idKey(op.from.blockId) === currentKey &&
         op.from.offset < point.offset &&
         point.offset < op.to.offset
       )

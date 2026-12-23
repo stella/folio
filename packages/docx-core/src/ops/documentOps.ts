@@ -220,7 +220,6 @@ export {
   type LiveRangeAddress,
   type TranslationResult,
 } from "./batchAddress";
-export type { SequencedOpEffect } from "./sequencing/envelope";
 export { applyBatch, applyClientBatch } from "./sequencing/applyBatch";
 export {
   CLIENT_BATCH_KINDS,
