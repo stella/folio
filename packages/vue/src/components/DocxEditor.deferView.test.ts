@@ -5,6 +5,7 @@ import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
 import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
+import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditorInternal";
 import {
   PAGE_RENDERER,
   type PageRendererName,
@@ -1288,8 +1289,13 @@ test("Vue: embedded and host fonts arriving in the pre-mount gap re-layout befor
           h(DocxEditor, {
             ref: editorRef,
             accessibleName: "Document editor",
-            buffer,
-            fonts: [{ family: "CustomHostFont", source: new ArrayBuffer(8) }],
+            documentBuffer: buffer,
+            fonts: [
+              {
+                family: "CustomHostFont",
+                src: "https://example.test/custom.woff2",
+              },
+            ],
             showToolbar: false,
           });
       },
@@ -1299,7 +1305,14 @@ test("Vue: embedded and host fonts arriving in the pre-mount gap re-layout befor
 
   try {
     await nextTick();
-    await waitFor(() => (editorRef.value?.getTotalPages() ?? 0) > 0, 2000);
+    await waitFor(
+      () =>
+        (editorRef.value?.getTotalPages() ?? 0) > 0 &&
+        readInternalFolioEditor(editorRef.value?.getEditor())
+          ?.readCurrentState()
+          ?.doc.textContent.includes("Font gap body") === true,
+      2000,
+    );
     const ref = editorRef.value;
     expect(ref).not.toBeNull();
     expect(ref?.getEditor()?.isViewRequested()).toBe(false);

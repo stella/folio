@@ -892,7 +892,7 @@ test("React: with fallback held, painted, waiting->ready, painter load failure, 
 });
 
 const TEST_HOST_FONTS = [
-  { family: "CustomHostFont", source: new ArrayBuffer(8) },
+  { family: "CustomHostFont", src: "https://example.test/custom.woff2" },
 ];
 
 test("React: embedded and host fonts arriving in the pre-mount gap re-layout before mount", async () => {
