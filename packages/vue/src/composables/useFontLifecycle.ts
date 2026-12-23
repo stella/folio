@@ -32,9 +32,9 @@ export type FontLifecycleDependencies = {
 };
 
 const DEFAULT_DEPENDENCIES: FontLifecycleDependencies = {
-  loadEmbedded: loadEmbeddedFontFaces,
-  loadHost: loadHostFontFaces,
-  remove: removeFontFaces,
+  loadEmbedded: (buffer) => loadEmbeddedFontFaces(buffer),
+  loadHost: (fonts) => loadHostFontFaces(fonts),
+  remove: (faces) => removeFontFaces(faces),
 };
 
 /**

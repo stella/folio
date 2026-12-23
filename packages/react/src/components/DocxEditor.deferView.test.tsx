@@ -961,6 +961,8 @@ test("React: embedded and host fonts arriving in the pre-mount gap re-layout bef
     const ref = editorRef.current;
     expect(ref).not.toBeNull();
     expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+    expect(embeddedSpy).toHaveBeenCalledTimes(1);
+    expect(hostSpy).toHaveBeenCalledTimes(1);
 
     let layoutEvents = 0;
     const unsub = ref?.onLayoutChange(() => {

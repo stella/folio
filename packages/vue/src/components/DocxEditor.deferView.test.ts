@@ -1316,6 +1316,8 @@ test("Vue: embedded and host fonts arriving in the pre-mount gap re-layout befor
     const ref = editorRef.value;
     expect(ref).not.toBeNull();
     expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+    expect(embeddedSpy).toHaveBeenCalledTimes(1);
+    expect(hostSpy).toHaveBeenCalledTimes(1);
 
     let layoutEvents = 0;
     const unsub = ref?.onLayoutChange(() => {
