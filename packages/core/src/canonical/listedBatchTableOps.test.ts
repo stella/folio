@@ -1,6 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import {
+  buildTableDocx,
+  type TableSpec,
+} from "../__tests__/tableOperationDocument";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -8,6 +12,7 @@ import {
 } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
+import type { Table } from "../types/document";
 import * as canonicalListRendering from "./canonicalListRendering";
 
 const buildTableDoc = async () =>
@@ -149,6 +154,142 @@ describe("listed-order table operations (batch contract 3.4)", () => {
     for (const mode of ["direct", "tracked-changes"] as const) {
       await expectBatchEqualsReplay({ bytes, mode, operations });
     }
+  });
+});
+
+describe("table structure a cell's own blocks do not show", () => {
+  const cell = (row: number, column: number, text: string) => ({
+    row,
+    column,
+    rowSpan: 1,
+    columnSpan: 1,
+    text,
+  });
+  const nested: TableSpec = {
+    rows: 1,
+    columns: 2,
+    cells: [
+      {
+        ...cell(0, 0, "Outer"),
+        nested: {
+          rows: 2,
+          columns: 1,
+          cells: [cell(0, 0, "Upper"), cell(1, 0, "Lower")],
+        },
+      },
+      cell(0, 1, "Beside"),
+    ],
+  };
+  const flat: TableSpec = {
+    rows: 2,
+    columns: 2,
+    cells: [
+      cell(0, 0, "A1"),
+      cell(0, 1, "B1"),
+      cell(1, 0, "A2"),
+      cell(1, 1, "B2"),
+    ],
+  };
+  const mapCells = (
+    table: Table,
+    content: (
+      blocks: Table["rows"][number]["cells"][number]["content"],
+    ) => Table["rows"][number]["cells"][number]["content"],
+  ): Table => ({
+    ...table,
+    rows: table.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((entry) => ({
+        ...entry,
+        content: content(entry.content),
+      })),
+    })),
+  });
+  const nestedFirst = (table: Table) =>
+    mapCells(table, (blocks) => [
+      ...blocks.filter(({ type }) => type === "table"),
+      ...blocks.filter(({ type }) => type !== "table"),
+    ]);
+  const controlled = (table: Table) =>
+    mapCells(table, (blocks) => [
+      {
+        type: "blockSdt",
+        properties: { sdtType: "richText" },
+        content: blocks,
+      },
+    ]);
+
+  const expectReplay = async (
+    bytes: ArrayBuffer,
+    operationsOf: (id: (text: string) => string) => FolioDocumentOperation[],
+    directlyApplied: readonly string[],
+  ) => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const operations = operationsOf(
+      (text) => reviewer.snapshot().blocks.find((b) => b.text === text)!.id,
+    );
+    for (const mode of ["direct", "tracked-changes"] as const) {
+      await expectBatchEqualsReplay({ bytes, mode, operations });
+    }
+    const { applied } = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations,
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(applied.map(({ id }) => id)).toEqual([...directlyApplied]);
+    return reviewer.snapshot().blocks;
+  };
+
+  test("a nested table keeps its rows when a column joins the outer table", async () => {
+    await expectReplay(
+      await buildTableDocx(nested),
+      (id) => [
+        { id: "column", type: "insertTableColumn", blockId: id("Outer") },
+        {
+          id: "merge",
+          type: "mergeTableCells",
+          blockId: id("Upper"),
+          endBlockId: id("Lower"),
+        },
+        { id: "row", type: "deleteTableRow", blockId: id("Lower") },
+      ],
+      ["column", "merge"],
+    );
+  });
+
+  test("a cell that opens with a nested table still names its own table", async () => {
+    const blocks = await expectReplay(
+      await buildTableDocx(nested, nestedFirst),
+      (id) => [
+        {
+          id: "text",
+          type: "replaceBlock",
+          blockId: id("Beside"),
+          text: "Changed",
+        },
+        { id: "table", type: "deleteTable", blockId: id("Beside") },
+      ],
+      ["text", "table"],
+    );
+    expect(blocks.some(({ table }) => table !== undefined)).toBe(false);
+  });
+
+  test("a paragraph in a content control names the cell around it", async () => {
+    await expectReplay(
+      await buildTableDocx(flat, controlled),
+      (id) => [
+        { id: "column", type: "insertTableColumn", blockId: id("A1") },
+        { id: "row", type: "deleteTableRow", blockId: id("A1") },
+        { id: "after", type: "insertTableRow", blockId: id("A1") },
+      ],
+      ["column", "row", "after"],
+    );
   });
 });
 
