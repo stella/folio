@@ -36,6 +36,7 @@ import type {
 import type { DeepReadonly } from "../../types/documentModel";
 import { mergeParagraphFormatting } from "../../utils/paragraphFormattingMerge";
 import { cascadeStyleTextFormatting } from "./styleToggleCascade";
+import type { CellParagraphOverlay } from "./tableParagraphProperties";
 
 /**
  * Resolved style properties ready for rendering
@@ -63,22 +64,9 @@ export type ReadonlyTextFormatting = DeepReadonly<TextFormatting>;
  * by the caller — see `resolveTableBaseStyle`/`resolveTableStyleConditional`
  * in toProseDoc.ts).
  *
- * Deliberately narrower than the full {@link ParagraphFormatting}: spacing
- * affects table-row height, while `frame` participates in lossless page-break
- * ownership checks. Other fields remain out of scope until their table-style
- * projection is modeled end to end.
+ * The overlay carries effective properties only, never source markup.
  */
-export type TableCellParagraphSpacingOverlay = DeepReadonly<
-  Pick<
-    ParagraphFormatting,
-    | "spaceBefore"
-    | "spaceAfter"
-    | "lineSpacing"
-    | "lineSpacingRule"
-    | "contextualSpacing"
-    | "frame"
-  >
->;
+export type TableCellParagraphSpacingOverlay = CellParagraphOverlay;
 
 /**
  * Word's default-template Normal style, used as a last-resort fallback for a
@@ -238,10 +226,23 @@ export class StyleResolver {
       tableParagraphOverlay,
     });
     let formatting = defaults;
-    for (const layer of [overlay, style]) {
-      formatting = mergeParagraphFormatting(formatting, layer) ?? formatting;
+    if (overlay) {
+      const { alignmentPrecedence, ...properties } = overlay;
+      formatting = mergeParagraphFormatting(formatting, properties);
+      // MS-DOCX §2.3.1. The default paragraph style’s left or start alignment
+      // yields to the table. Direct formatting is applied after this merge.
+      if (
+        alignmentPrecedence === "tableOverDefaultLeft" &&
+        (style?.alignment === "left" || style?.alignment === "start") &&
+        style === this.defaultParagraphStyle?.pPr
+      ) {
+        return {
+          ...mergeParagraphFormatting(formatting, style),
+          alignment: overlay.alignment,
+        };
+      }
     }
-    return formatting;
+    return mergeParagraphFormatting(formatting, style) ?? formatting;
   }
 
   private resolveParagraphStyleCascade(
@@ -433,7 +434,7 @@ type ParagraphFormattingLayersOptions = {
   tableParagraphOverlay: TableCellParagraphSpacingOverlay | undefined;
 };
 
-/** Paragraph tiers that can contribute numbering; the table overlay is spacing-only. */
+/** Paragraph tiers available to consumers without a table context. */
 const paragraphNumberingLayers = (
   resolver: StyleResolver,
   styleId: string | undefined | null,

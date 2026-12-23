@@ -508,6 +508,8 @@ export type DocumentSettings = WritableRecord & {
    * `w:compat/w:compatSetting[@w:name="compatibilityMode"]`.
    */
   compatibilityMode?: number;
+  /** The document’s compatibility setting for table styles (MS-DOCX §2.3.1). */
+  overrideTableStyleFontSizeAndJustification?: boolean;
   /** `w:compat/w:noColumnBalance` requests natural fill-first columns in legacy modes. */
   noColumnBalance?: boolean;
   /**

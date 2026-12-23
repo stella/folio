@@ -41,6 +41,7 @@ import {
 } from "../../layout-engine/types";
 import type { DisplayMode } from "../../managers/EditorModeManager";
 import { markupViewSources } from "../../prosemirror/conversion/markupViewSource";
+import { storyConversionOptions } from "../../prosemirror/conversion/storyConversionOptions";
 import { footnoteToProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { projectStoryMarkupView } from "../../prosemirror/markupViewProjection";
 import type {
@@ -448,16 +449,13 @@ export function convertNoteStoryToFlowBlocks(
   options: ConvertFootnoteOptions,
   referenceMarkText?: string,
 ): { flowBlocks: FlowBlock[]; hasReferenceMark: boolean } {
-  const proseOptions: Parameters<typeof footnoteToProseDoc>[1] = {};
-  if (options.styles) {
-    proseOptions.styles = options.styles;
-  }
-  if (options.theme !== undefined) {
-    proseOptions.theme = options.theme;
-  }
-  if (options.numbering !== undefined) {
-    proseOptions.numbering = options.numbering;
-  }
+  const proseOptions = storyConversionOptions({
+    styles: options.styles,
+    theme: options.theme,
+    numbering: options.numbering,
+    overrideTableStyleFontSizeAndJustification:
+      options.overrideTableStyleFontSizeAndJustification,
+  });
   const pmDoc = footnoteToProseDoc(content, proseOptions);
   const flowOptions: Parameters<typeof toFlowBlocks>[1] = {
     showCommentHighlights:

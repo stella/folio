@@ -115,6 +115,9 @@ export const canonicalMarkupDocument = ({
   const options =
     converted?.options ??
     storyConversionOptions({
+      overrideTableStyleFontSizeAndJustification:
+        resolved.document.package.settings
+          ?.overrideTableStyleFontSizeAndJustification,
       styles: storyStyles,
       theme,
       numbering: storyNumbering,

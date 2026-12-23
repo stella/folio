@@ -216,12 +216,16 @@ import type {
   TextBoxAttrs,
 } from "../schema/nodes";
 import {
-  extractTableParagraphOverlay,
   paragraphStyleCascadeAttrs,
   resolveRunFormattingWithoutDefaults,
 } from "../styles/paragraphStyleCascade";
 import { listIndentationProvenancePatch } from "../styles/resolvedStyleAttrs";
 import { cascadeStyleTextFormatting } from "../styles/styleToggleCascade";
+import {
+  cellParagraphOverlay,
+  extractTableParagraphOverlay,
+  type TableParagraphOverlay,
+} from "../styles/tableParagraphProperties";
 import {
   tableCellStyleRegions,
   tableRowStyleRegions,
@@ -259,6 +263,8 @@ const DETACHED_WATERMARK_HOST = Symbol.for("stll.detachedWatermarkHost");
  * Options for document conversion
  */
 export type ToProseDocOptions = {
+  /** Table paragraph precedence for a story converted outside its document. */
+  overrideTableStyleFontSizeAndJustification?: boolean;
   /** Style definitions for resolving paragraph styles */
   styles?: DeepReadonly<StyleDefinitions>;
   /** Package definitions used to recompute secondary-story list rendering. */
@@ -693,6 +699,7 @@ export const collectPairedBookmarkIds = (
  * compile until it is placed in one half or the other.
  */
 const CONVERSION_CONTEXT_DEPENDENCY = {
+  overrideTableStyleFontSizeAndJustification: "package",
   listRenderings: "package",
   numbering: "package",
   theme: "package",
@@ -861,6 +868,7 @@ type CachedBlock = {
 };
 
 type ProjectionPackageInputs = {
+  overrideTableStyleFontSizeAndJustification: boolean;
   styles: DeepReadonly<StyleDefinitions> | undefined;
   theme: DeepReadonly<Theme> | null;
   numbering: NumberingDefinitions | undefined;
@@ -940,6 +948,8 @@ export class ProjectionBlockCache {
       this.context !== undefined &&
       current !== undefined &&
       current.styles === inputs.styles &&
+      current.overrideTableStyleFontSizeAndJustification ===
+        inputs.overrideTableStyleFontSizeAndJustification &&
       current.theme === inputs.theme &&
       current.numbering === inputs.numbering &&
       current.warn === inputs.warn &&
@@ -950,6 +960,8 @@ export class ProjectionBlockCache {
     this.blocks = new WeakMap();
     this.context = {
       styleResolver: createStyleEngine(inputs.styles),
+      overrideTableStyleFontSizeAndJustification:
+        inputs.overrideTableStyleFontSizeAndJustification,
       listRenderings: new Map<string, ResolvedListRendering>(),
       numbering:
         inputs.numbering === undefined
@@ -1016,6 +1028,8 @@ export class ProjectionBlockCache {
       openCommentIds: state.openCommentIds,
     };
     const blockContext: TableConversionContext = {
+      overrideTableStyleFontSizeAndJustification:
+        context.overrideTableStyleFontSizeAndJustification,
       listRenderings: context.listRenderings,
       numbering: context.numbering,
       theme: context.theme,
@@ -1066,6 +1080,9 @@ export function toProseDoc(
   // (eigenpal/docx-editor#833).
   const cache = options?.blockCache;
   const packageInputs: ProjectionPackageInputs = {
+    overrideTableStyleFontSizeAndJustification:
+      document.package.settings?.overrideTableStyleFontSizeAndJustification ===
+      true,
     styles: options?.styles ?? document.package.styles,
     theme: options?.theme ?? document.package.theme ?? null,
     numbering: document.package.numbering,
@@ -1091,6 +1108,8 @@ export function toProseDoc(
     openCommentIds: new Set<number>(),
   };
   const conversionContext: TableConversionContext = {
+    overrideTableStyleFontSizeAndJustification:
+      packageInputs.overrideTableStyleFontSizeAndJustification,
     listRenderings:
       shared?.listRenderings ?? new Map<string, ResolvedListRendering>(),
     numbering:
@@ -1213,6 +1232,8 @@ export function toProseDoc(
           getDocumentParagraphPropertySourceContract(document) ?? null,
         _finalSectionStart: finalSectionStart,
         _adjustLineHeightInTable: adjustLineHeightInTable,
+        _overrideTableStyleFontSizeAndJustification:
+          packageInputs.overrideTableStyleFontSizeAndJustification,
         _doNotUseIndentAsNumberingTabStop: doNotUseIndentAsNumberingTabStop,
       },
       [
@@ -2615,7 +2636,7 @@ type TableConditionalStyle = {
   tcPr?: DeepReadonly<TableCellFormatting>;
   trPr?: DeepReadonly<TableRowFormatting>;
   rPr?: DeepReadonly<TextFormatting>;
-  pPr?: TableCellParagraphSpacingOverlay;
+  pPr?: TableParagraphOverlay;
 };
 
 /**
@@ -2801,6 +2822,7 @@ function resolveTextFormatting(
  * preserve their layout when opened from DOCX files.
  */
 type TableConversionContext = {
+  overrideTableStyleFontSizeAndJustification: boolean;
   listRenderings: Map<string, ResolvedListRendering>;
   numbering: NumberingMap | undefined;
   theme: DeepReadonly<Theme> | null | undefined;
@@ -3658,6 +3680,10 @@ function convertTableCell({
       transportTableCellsWithParagraphPropertySources(vMergeContinuationCells);
   }
 
+  const tableParagraphOverlay = cellParagraphOverlay(
+    conditionalStyle?.pPr,
+    context.overrideTableStyleFontSizeAndJustification,
+  );
   const convertCellBlocks = (blocks: BlockContent[]): PMNode[] => {
     const nodes: PMNode[] = [];
     for (const block of blocks) {
@@ -3670,8 +3696,8 @@ function convertTableCell({
               ...(conditionalStyle?.rPr !== undefined
                 ? { extraRunFormatting: conditionalStyle.rPr }
                 : {}),
-              ...(conditionalStyle?.pPr !== undefined
-                ? { tableParagraphOverlay: conditionalStyle.pPr }
+              ...(tableParagraphOverlay !== undefined
+                ? { tableParagraphOverlay }
                 : {}),
             }),
           );
@@ -3750,6 +3776,7 @@ export function standaloneTableCellToProseMirror(
     cell,
     styleResolver: null,
     context: {
+      overrideTableStyleFontSizeAndJustification: false,
       listRenderings: new Map<string, ResolvedListRendering>(),
       theme: null,
       numbering: undefined,
@@ -6904,7 +6931,9 @@ export function headerFooterToProseDoc(
   const nextNoteReferenceOccurrenceId =
     createNoteReferenceOccurrenceAllocator();
   const pairedBookmarkIds = collectPairedBookmarkIds(content);
-  const conversionContext = {
+  const conversionContext: TableConversionContext = {
+    overrideTableStyleFontSizeAndJustification:
+      options?.overrideTableStyleFontSizeAndJustification === true,
     listRenderings: new Map<string, ResolvedListRendering>(),
     theme,
     numbering:
@@ -7011,9 +7040,14 @@ export function headerFooterToProseDoc(
   }
 
   const pmDoc = stampNumberedRefFieldBaselines(
-    schema.node("doc", null, [
-      ...continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes),
-    ]),
+    schema.node(
+      "doc",
+      {
+        _overrideTableStyleFontSizeAndJustification:
+          conversionContext.overrideTableStyleFontSizeAndJustification,
+      },
+      [...continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes)],
+    ),
   );
   assertValidProseMirrorDocument(
     pmDoc,

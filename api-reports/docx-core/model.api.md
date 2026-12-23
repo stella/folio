@@ -390,6 +390,7 @@ export type DocumentSettings = WritableRecord & {
     };
     docVars?: WritableRecord & Record<string, string>;
     compatibilityMode?: number;
+    overrideTableStyleFontSizeAndJustification?: boolean;
     noColumnBalance?: boolean;
     defaultTabStop: number;
     evenAndOddHeaders?: boolean;

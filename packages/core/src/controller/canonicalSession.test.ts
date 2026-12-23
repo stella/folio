@@ -2868,3 +2868,72 @@ test("a header text edit keeps the splice path, which writes the header part who
   edit.publish().unwrap();
   expect(session.captureSaveSnapshot().structure).toBe("stable");
 });
+
+test.each([true, false])(
+  "header and note tables use document alignment precedence (%s)",
+  (override) => {
+    const part = (
+      paraId: string,
+    ): Document["package"]["document"]["content"] => [
+      {
+        type: "table",
+        formatting: { styleId: "Banner" },
+        columnWidths: [4000],
+        rows: [
+          {
+            type: "tableRow",
+            cells: [
+              {
+                type: "tableCell",
+                content: [{ type: "paragraph", paraId, content: [] }],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const source = seed("Body");
+    source.package.styles = {
+      styles: [
+        {
+          type: "paragraph",
+          styleId: "Normal",
+          default: true,
+          pPr: { alignment: "left" },
+        },
+        { type: "table", styleId: "Banner", pPr: { alignment: "center" } },
+      ],
+    };
+    source.package.settings = {
+      defaultTabStop: 720,
+      overrideTableStyleFontSizeAndJustification: override,
+    };
+    source.package.headers = new Map([
+      [
+        "rId1",
+        {
+          type: "header",
+          hdrFtrType: "default",
+          content: part("22222222"),
+        },
+      ],
+    ]);
+    source.package.footnotes = [
+      {
+        type: "footnote",
+        id: 1,
+        content: part("33333333"),
+      },
+    ];
+    const session = createCanonicalSession(source).unwrap();
+    for (const story of [
+      { kind: "header", rId: "rId1" },
+      { kind: "footnote", id: 1 },
+    ] as const) {
+      const { doc } = session.projectStory(story).unwrap();
+      expect(doc.child(0).child(0).child(0).child(0).attrs["alignment"]).toBe(
+        override ? "left" : "center",
+      );
+    }
+  },
+);

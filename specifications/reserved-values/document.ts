@@ -18,6 +18,8 @@ export const DOCUMENT_SETTINGS_RESERVED = {
   documentProtection: NO_RESERVED_VALUE,
   docVars: NO_RESERVED_VALUE,
   compatibilityMode: NO_RESERVED_VALUE,
+  // This named compatSetting uses a literal boolean, not a style toggle.
+  overrideTableStyleFontSizeAndJustification: NO_RESERVED_VALUE,
   defaultTabStop: NO_RESERVED_VALUE,
   noColumnBalance: NO_RESERVED_VALUE,
   evenAndOddHeaders: toggle("w:evenAndOddHeaders@val"),
