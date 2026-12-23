@@ -1,5 +1,5 @@
 {
-  "reason": "Scheduling the view after the first paint, mounting it for the first input, and the list of methods that work without it all run while a document opens.",
-  "react": { "minified": 8300, "gzip": 2750 },
-  "vue": { "minified": 8800, "gzip": 2700 }
+  "reason": "Scheduling the view after the first paint, mounting and forwarding the first input event (keydown, paste, beforeinput, compositionstart), pre-mount font re-layout from prepared state, and the list of methods that work without the view all run while a document opens.",
+  "react": { "minified": 9000, "gzip": 3050 },
+  "vue": { "minified": 9500, "gzip": 3000 }
 }
