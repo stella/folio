@@ -2333,8 +2333,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             pagesContainerRef.current &&
             pageRendererRef.current === PAGE_RENDERER.displayList
           ) {
-            onErrorRef.current?.(error);
             reportLayoutOutcome("failed");
+            onErrorRef.current?.(error);
           }
         },
       });
@@ -2446,7 +2446,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }
           reportLayoutOutcome("painted", options.firstPaintStage);
         } catch (error) {
-          reportLayoutOutcome("failed");
+          // The full layout still follows a preview that failed.
+          if (!preview) reportLayoutOutcome("failed");
           throw error;
         }
       },

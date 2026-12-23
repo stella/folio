@@ -844,9 +844,7 @@ export function useDocxEditor(
         manager.notifyFirstPaint(stage);
         return;
       case "failed":
-        if (manager.readCurrentState() !== null) {
-          isReady.value = true;
-        }
+        // The view mounts next, and its mount sets isReady.
         manager.notifyLayoutFailed();
         return;
       case "waiting":
@@ -863,8 +861,8 @@ export function useDocxEditor(
     },
     onError: (error) => {
       if (!destroyed && toValue(pageRenderer) === PAGE_RENDERER.displayList) {
-        onError?.(error);
         reportLayoutOutcome("failed");
+        onError?.(error);
       }
     },
   });
@@ -978,8 +976,9 @@ export function useDocxEditor(
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
+      // The full layout still follows a preview that failed.
+      if (!preview) reportLayoutOutcome("failed");
       onError?.(error);
-      reportLayoutOutcome("failed");
     }
   }
 
