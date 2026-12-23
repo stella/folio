@@ -96,6 +96,7 @@ import {
   convertsWithOtherNodes,
   freezeKeptBlock,
   freezesKeptBlocks,
+  nodeMayReadListCounters,
   restoreListCounterState,
   sameCheckpoint,
   type SectionMarginsTwips,
@@ -790,7 +791,7 @@ export function toFlowBlocks(
           listCounterState,
           originalListCounterState,
           lastSectionMarginsTwips,
-          blocks.length - sectionStartBlockCount,
+          blocks.length === sectionStartBlockCount,
         );
   };
   /** The live state, read in place: valid until the next node converts. */
@@ -798,17 +799,27 @@ export function toFlowBlocks(
     final: listCounterState,
     original: originalListCounterState,
     margins: lastSectionMarginsTwips,
-    sectionBlocks: blocks.length - sectionStartBlockCount,
+    atSectionStart: blocks.length === sectionStartBlockCount,
   });
   const startsFrom = (state: ConversionCheckpoint): boolean =>
     sameCheckpoint(pending ?? takeLiveCheckpointView(), state);
+  const startsFromNonListState = (state: ConversionCheckpoint): boolean => {
+    const current = pending ?? takeLiveCheckpointView();
+    return (
+      current.atSectionStart === state.atSectionStart &&
+      current.margins.top === state.margins.top &&
+      current.margins.bottom === state.margins.bottom &&
+      current.margins.left === state.margins.left &&
+      current.margins.right === state.margins.right
+    );
+  };
   const bringLiveStateUpToDate = (): ConversionCheckpoint | undefined => {
     const state = pending;
     if (state === undefined) return undefined;
     restoreListCounterState(listCounterState, state.final);
     restoreListCounterState(originalListCounterState, state.original);
     lastSectionMarginsTwips = state.margins;
-    sectionStartBlockCount = blocks.length - state.sectionBlocks;
+    sectionStartBlockCount = state.atSectionStart ? blocks.length : -1;
     pending = undefined;
     return state;
   };
@@ -875,74 +886,103 @@ export function toFlowBlocks(
   const converted: TopLevelConversion[] = [];
   let lastBefore: ConversionCheckpoint | undefined;
   let pos = offset;
+  const readProjectedMarker = (): { marker: ParagraphListMarker } | undefined =>
+    projectedMarker;
+  const advanceReusedState = (
+    reusedBefore: ConversionCheckpoint,
+    fullCheckpointMatch: boolean,
+    keptAt: number,
+  ): void => {
+    lastBefore = reusedBefore;
+    if (fullCheckpointMatch) {
+      pending = stateAfter(keptAt);
+    } else if (pending !== undefined) {
+      const nextAtSectionStart = stateAfter(keptAt)?.atSectionStart ?? false;
+      if (pending.atSectionStart !== nextAtSectionStart) {
+        pending = { ...pending, atSectionStart: nextAtSectionStart };
+      }
+    }
+  };
   for (let index = 0; index < nodeCount; index += 1) {
     const node = doc.child(index);
     const keptAt = keptIndex(index);
     const previous = keptAt === undefined ? undefined : kept[keptAt];
-    if (
-      keptAt !== undefined &&
-      previous !== undefined &&
-      !convertsWithOtherNodes(node) &&
-      startsFrom(previous.before) &&
-      (previous.openedStoryWithTable === true) ===
-        (blocks.length === 0 && previous.blocks.at(0)?.kind === "table")
-    ) {
-      if (previous.pos === pos && previous.firstSdt === sdtSeq) {
-        // The node converts as it did: the same blocks.
-        for (const block of previous.blocks) blocks.push(block);
-        sdtSeq += previous.sdts;
-        converted.push(previous);
-        lastBefore = previous.before;
-        pending = stateAfter(keptAt);
-        pos += node.nodeSize;
-        continue;
-      }
-      const moved =
-        previous.paragraphMarker !== undefined &&
-        previous.ids.length === 1 &&
-        previous.sdts === 0
-          ? paragraphBlocks?.take(
-              node,
-              pos,
-              previous.paragraphMarker.marker,
-              () => previous.ids[0] ?? nextBlockId(),
-            )
-          : undefined;
-      if (moved !== undefined) {
-        // The node converts as it did, moved: its paragraph moved.
-        trackedPush(moved);
-        converted.push({
-          ...previous,
-          pos,
-          firstSdt: sdtSeq,
-          blocks: [moved],
-        });
-        lastBefore = previous.before;
-        pending = stateAfter(keptAt);
-        pos += node.nodeSize;
-        continue;
-      }
-      if (node.type.name === "table" && previous.sdts === 0) {
-        // The table converts as it did, moved: its blocks move with it, ids
-        // and all, instead of converting every cell again.
-        const delta = pos - previous.pos;
-        const shifted = previous.blocks.map((block) => {
-          const copy = shiftFlowBlockPmAnchors(block, delta);
-          if (block.kind === "table" && copy.kind === "table")
-            noteTableOrigin(copy, block);
-          return copy;
-        });
-        for (const block of shifted) blocks.push(block);
-        converted.push({
-          ...previous,
-          pos,
-          firstSdt: sdtSeq,
-          blocks: shifted,
-        });
-        lastBefore = previous.before;
-        pending = stateAfter(keptAt);
-        pos += node.nodeSize;
-        continue;
+    if (keptAt !== undefined && previous !== undefined) {
+      const fullCheckpointMatch =
+        !convertsWithOtherNodes(node) && startsFrom(previous.before);
+      const listIndependentReuse =
+        !fullCheckpointMatch &&
+        previous.listIndependent === true &&
+        !convertsWithOtherNodes(node) &&
+        startsFromNonListState(previous.before);
+      if (
+        (fullCheckpointMatch || listIndependentReuse) &&
+        (previous.openedStoryWithTable === true) ===
+          (blocks.length === 0 && previous.blocks.at(0)?.kind === "table")
+      ) {
+        const reusedBefore = fullCheckpointMatch
+          ? previous.before
+          : (pending ?? checkpoint(lastBefore));
+        if (previous.pos === pos && previous.firstSdt === sdtSeq) {
+          // The node converts as it did: the same blocks.
+          for (const block of previous.blocks) blocks.push(block);
+          sdtSeq += previous.sdts;
+          converted.push(
+            fullCheckpointMatch
+              ? previous
+              : { ...previous, before: reusedBefore },
+          );
+          advanceReusedState(reusedBefore, fullCheckpointMatch, keptAt);
+          pos += node.nodeSize;
+          continue;
+        }
+        const moved =
+          previous.paragraphMarker !== undefined &&
+          previous.ids.length === 1 &&
+          previous.sdts === 0
+            ? paragraphBlocks?.take(
+                node,
+                pos,
+                previous.paragraphMarker.marker,
+                () => previous.ids[0] ?? nextBlockId(),
+              )
+            : undefined;
+        if (moved !== undefined) {
+          // The node converts as it did, moved: its paragraph moved.
+          trackedPush(moved);
+          converted.push({
+            ...previous,
+            before: reusedBefore,
+            pos,
+            firstSdt: sdtSeq,
+            blocks: [moved],
+          });
+          advanceReusedState(reusedBefore, fullCheckpointMatch, keptAt);
+          pos += node.nodeSize;
+          continue;
+        }
+        if (node.type.name === "table" && previous.sdts === 0) {
+          // The table converts as it did, moved: its blocks move with it, ids
+          // and all, instead of converting every cell again.
+          const delta = pos - previous.pos;
+          const shifted = previous.blocks.map((block) => {
+            const copy = shiftFlowBlockPmAnchors(block, delta);
+            if (block.kind === "table" && copy.kind === "table")
+              noteTableOrigin(copy, block);
+            return copy;
+          });
+          for (const block of shifted) blocks.push(block);
+          converted.push({
+            ...previous,
+            before: reusedBefore,
+            pos,
+            firstSdt: sdtSeq,
+            blocks: shifted,
+          });
+          advanceReusedState(reusedBefore, fullCheckpointMatch, keptAt);
+          pos += node.nodeSize;
+          continue;
+        }
       }
     }
     const resumed = bringLiveStateUpToDate();
@@ -959,6 +999,8 @@ export function toFlowBlocks(
     visit(node, pos);
     const ids = takeHandedOutBlockIds();
     const projected = blocks.slice(firstBlock);
+    const listIndependent =
+      !nodeMayReadListCounters(node) && readProjectedMarker()?.marker == null;
     converted.push({
       node,
       pos,
@@ -976,6 +1018,7 @@ export function toFlowBlocks(
       projected[0]?.kind === "paragraph"
         ? { paragraphMarker: projectedMarker }
         : {}),
+      ...(listIndependent ? { listIndependent: true } : {}),
     });
     lastBefore = before;
     pos += node.nodeSize;
