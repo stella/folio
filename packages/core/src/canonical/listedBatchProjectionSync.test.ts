@@ -108,4 +108,46 @@ describe("listed-order projection freshness across long pending-deletion runs", 
         .map((c) => c.blockId),
     );
   });
+
+  test("delete Q after a table then insertTable after Q places the new table right after the existing table", async () => {
+    const doc: Document = {
+      package: {
+        document: {
+          content: [
+            para("0000000A", "Alpha"),
+            table("000000E1"),
+            para("0000000B", "Bravo"),
+            para("0000000C", "Charlie"),
+          ],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const res = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: [
+          { id: "op0", type: "deleteBlock", blockId: "0000000B" },
+          {
+            id: "op1",
+            type: "insertTable",
+            blockId: "0000000B",
+            position: "after",
+            rows: [["NewCell"]],
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(res.skipped).toEqual([]);
+    expect(res.applied.map((a) => a.id)).toEqual(["op0", "op1"]);
+    const texts = reviewer.getContent().map((b) => b.text);
+    // Alpha, original table ("Cell"), inserted table ("NewCell"), Charlie.
+    expect(texts).toEqual(["Alpha", "Cell", "NewCell", "Charlie"]);
+  });
 });
