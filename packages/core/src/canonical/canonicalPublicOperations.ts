@@ -9497,6 +9497,32 @@ export class CanonicalPublicOperations {
       precedesRemovedTable &&
       paragraph.node.attrs["_sectionProperties"] != null &&
       operation.moveId === undefined;
+    // Past pending whole-paragraph deletions, find the block that will stand
+    // before this paragraph once accepted (matching `sectionEndDeletionAsItRuns`).
+    const standingBefore = (() => {
+      if (!tracked) return before;
+      let pos = paragraph.start - 1;
+      while (pos > 0) {
+        const candidate = nodeBeforeBoundaries(doc.resolve(pos));
+        if (
+          candidate !== null &&
+          candidate.type.name === "paragraph" &&
+          goesWholeOnAcceptance(candidate)
+        ) {
+          const id: unknown = candidate.attrs["paraId"];
+          const info =
+            typeof id === "string" ? projection.paragraph(id) : undefined;
+          if (info === undefined) break;
+          pos = info.start - 1;
+          continue;
+        }
+        return candidate;
+      }
+      return null;
+    })();
+    const previousStanding = followsInsertedTable
+      ? undefined
+      : neighbour(standingBefore);
     // The paragraph before it is the one that stands there when the deletion
     // runs, whichever the batch inserts or deletes there
     // (`sectionEndDeletionAsItRuns`).
@@ -9504,9 +9530,9 @@ export class CanonicalPublicOperations {
       keepsSectionMark &&
       !keepsTablesApart &&
       (followsInsertedParagraph ||
-        (previous !== undefined &&
+        (previousStanding !== undefined &&
           (previousGainsFollower ||
-            previous.node.attrs["_sectionProperties"] == null)));
+            previousStanding.node.attrs["_sectionProperties"] == null)));
     const keepsSectionBreakBeforeBlock = tracked && joinsIntoSectionMark;
     // After a block, no paragraph can take that mark over: it keeps the mark
     // and loses its words, as deleting it directly does.
@@ -9514,7 +9540,7 @@ export class CanonicalPublicOperations {
       keepsSectionMark &&
       !followsInsertedParagraph &&
       (followsInsertedTable ||
-        (before !== null && before.type.name !== "paragraph"));
+        (standingBefore !== null && standingBefore.type.name !== "paragraph"));
     const tracking = (
       resolved: Omit<
         Extract<PreparedOperation, { type: "plain" }>,
@@ -9715,7 +9741,7 @@ export class CanonicalPublicOperations {
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
             (paragraph.node.attrs["_sectionProperties"] == null ||
-              previous?.node.attrs["_sectionProperties"] != null)))
+              previousStanding?.node.attrs["_sectionProperties"] != null)))
       )
         return tracking({
           intents: [
