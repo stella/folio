@@ -542,4 +542,59 @@ describe("table splitting with footnotes (property)", () => {
       tableFrags.some((f) => f.toRow === 3 && f.bottomClip === undefined),
     ).toBe(true);
   });
+
+  test("attributes footnotes using cell vertical alignment and nested table line positions", () => {
+    // Tall 2-column row (16 lines = 256px > 220px body):
+    // Col 0 has 16 lines so the row splits at ~192px onto page 2.
+    // Col 1 is bottom-aligned with a 1-line paragraph citing footnote 1 ->
+    // its line sits at y = 240..256 (page 2), so footnote 1 must land on page 2.
+    const col0 = makeParagraph("c0-p", 16);
+    const col1 = makeParagraph("c1-p", 1, 1);
+    const rowHeight = 16 * LINE;
+    const table: TableBlock = {
+      kind: "table",
+      id: "t-valign",
+      columnWidths: [180, 180],
+      rows: [
+        {
+          id: "r0",
+          cells: [
+            {
+              id: "c0",
+              blocks: [col0.block],
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+            {
+              id: "c1",
+              verticalAlign: "bottom",
+              blocks: [col1.block],
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+          ],
+        },
+      ],
+    };
+    const measure: TableMeasure = {
+      kind: "table",
+      columnWidths: [180, 180],
+      totalWidth: 360,
+      totalHeight: rowHeight,
+      rows: [
+        {
+          height: rowHeight,
+          cells: [
+            { width: 180, height: rowHeight, blocks: [col0.measure] },
+            { width: 180, height: rowHeight, blocks: [col1.measure] },
+          ],
+        },
+      ],
+    };
+    const layout = layoutDocument([table], [measure], {
+      ...OPTIONS,
+      footnoteHeightById: new Map([[1, 20]]),
+    });
+    expect(layout.pages.length).toBe(2);
+    expect(layout.pages[0]?.footnoteIds ?? []).toEqual([]);
+    expect(layout.pages[1]?.footnoteIds).toEqual([1]);
+  });
 });

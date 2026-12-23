@@ -1744,7 +1744,10 @@ export function renderTableFragment(
   tableEl.style.width = `${fragment.width}px`;
   tableEl.style.height = `${fragment.height}px`;
   const hasFloatingCellContent = tableHasFloatingCellContent(block);
-  tableEl.style.overflow = hasFloatingCellContent ? "visible" : "hidden";
+  const isClippedFragment =
+    fragment.topClip !== undefined || fragment.bottomClip !== undefined;
+  tableEl.style.overflow =
+    hasFloatingCellContent && !isClippedFragment ? "visible" : "hidden";
 
   // Store metadata
   tableEl.dataset["blockId"] = String(fragment.blockId);
