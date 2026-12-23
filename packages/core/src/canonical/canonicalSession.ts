@@ -46,9 +46,6 @@ import {
   freshLeasedIds,
   ID_LEASE_KINDS,
   type IdLease,
-  type InsertBlocksOp,
-  type InsertContentOp,
-  type InsertTextOp,
   isBlockBoundary,
   normalizeForOps,
   OP_STORIES,
@@ -2449,7 +2446,6 @@ type JournalledOpsOptions = {
   admission?: CanonicalAdmission;
 };
 
-type StageableOperation = InsertBlocksOp | InsertContentOp | InsertTextOp;
 type OperationEffect = Pick<AppliedDocumentOp, "inverse" | "touched"> & {
   document?: never;
 };
@@ -3970,20 +3966,30 @@ class CanonicalSession {
     };
 
     return {
-      apply: (
-        before: Document,
-        input: StageableOperation,
-      ): Result<VerifiedOperation, DocumentOpRefusal> =>
-        applyBatch(before, [input]),
       applyBatch,
-      append: (view: VerifiedOperation): boolean => {
-        const step = verified.get(view);
-        if (step === undefined || step.before !== document) return false;
-        verified.delete(view);
-        document = step.document;
-        batches.push(step.ops);
-        effects.push(step.effect);
-        recorded.push(step.recorded);
+      append: (views: readonly VerifiedOperation[]): boolean => {
+        // Validate the entire chain first so a broken step leaves staging untouched.
+        const resolved: {
+          view: VerifiedOperation;
+          step: NonNullable<ReturnType<typeof verified.get>>;
+        }[] = [];
+        const seen = new Set<VerifiedOperation>();
+        let cursor = document;
+        for (const view of views) {
+          if (seen.has(view)) return false;
+          const step = verified.get(view);
+          if (step === undefined || step.before !== cursor) return false;
+          seen.add(view);
+          resolved.push({ view, step });
+          cursor = step.document;
+        }
+        for (const { view, step } of resolved) {
+          verified.delete(view);
+          document = step.document;
+          batches.push(step.ops);
+          effects.push(step.effect);
+          recorded.push(step.recorded);
+        }
         return true;
       },
       prepare: (

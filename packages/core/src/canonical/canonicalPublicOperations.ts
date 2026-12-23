@@ -5917,7 +5917,9 @@ type CanonicalPublicOperationsOptions = {
 type PublicOperationStaging = ReturnType<
   CanonicalSession["beginVerifiedOperationStaging"]
 >;
-type VerifiedOperation = Parameters<PublicOperationStaging["append"]>[0];
+type VerifiedOperation = Parameters<
+  PublicOperationStaging["append"]
+>[0][number];
 
 type IntentAllocation = InferOk<
   ReturnType<ReturnType<typeof createEditorIntentIdAllocator>>
@@ -5943,7 +5945,6 @@ type CompilePublicIntentsOptions = {
   /** A window-owned paragraph allocation, independent of the session revision lease. */
   paragraphAllocationLease?: IdLease;
   allocations?: readonly IntentAllocation[];
-  verifyOperation?: PublicOperationStaging["apply"];
   verifyBatch?: PublicOperationStaging["applyBatch"];
   /** The story the intents edit. */
   story: OpStory;
@@ -6069,14 +6070,12 @@ const compilePublicIntents = ({
   idLease,
   paragraphAllocationLease,
   allocations: admittedAllocations,
-  verifyOperation,
   verifyBatch,
   story,
 }: CompilePublicIntentsOptions) => {
   // Each application below settles at its own end: each is its own batch.
   const batches: (readonly DocumentOp[])[] = [];
   const recorded: RecordedRevisionIds[] = [];
-  let verifiedOperation: VerifiedOperation | undefined;
   const verifiedBatches: VerifiedOperation[] = [];
   const absorbed: ParagraphAbsorption[] = [];
   const source = document;
@@ -6177,22 +6176,10 @@ const compilePublicIntents = ({
             },
     });
     if (compiled.isErr()) return Result.err(compiled.error);
-    const [only] = compiled.value.ops;
-    let verified: ReturnType<PublicOperationStaging["applyBatch"]> | undefined;
-    if (verifyBatch !== undefined) {
-      verified = verifyBatch(document, compiled.value.ops);
-    } else if (
-      verifyOperation !== undefined &&
-      intents.length === 1 &&
-      compiled.value.ops.length === 1 &&
-      ((sourceIntent.type === "insertParagraphs" &&
-        only?.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS) ||
-        (sourceIntent.type === "replaceText" &&
-          (only?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
-            only?.type === DOCUMENT_OP_TYPES.INSERT_TEXT)))
-    ) {
-      verified = verifyOperation(document, only);
-    }
+    const verified =
+      verifyBatch === undefined
+        ? undefined
+        : verifyBatch(document, compiled.value.ops);
     let applied: VerifiedOperation;
     if (verified === undefined) {
       const unverified = applyDocumentOps(document, compiled.value.ops);
@@ -6205,7 +6192,6 @@ const compilePublicIntents = ({
     } else {
       if (verified.isErr()) return Result.err(verified.error);
       absorbed.push(...(verified.value.absorbed ?? []));
-      verifiedOperation = verified.value;
       applied = verified.value;
     }
     // An intent the document already satisfies is a no-op.
@@ -6243,8 +6229,6 @@ const compilePublicIntents = ({
       } else {
         const noted = applyDocumentOps(after, notes.ops);
         if (noted.isErr()) return Result.err(noted.error);
-        // The staged operation no longer holds the whole edit.
-        verifiedOperation = undefined;
         after = noted.value.document;
         appliedRevisions.push(...notes.revisions);
       }
@@ -6309,7 +6293,6 @@ const compilePublicIntents = ({
     ...combineRecordedRevisions(recorded),
     nextRevisionId,
     allocations,
-    verifiedOperation,
     verifiedBatches,
     absorbed,
   });
@@ -7803,7 +7786,7 @@ export class CanonicalPublicOperations {
             stepReuseStaging &&
             withHeadings === document &&
             stepVerifiedBatches.length === stepBatches.length &&
-            stepVerifiedBatches.every((step) => operationStaging.append(step));
+            operationStaging.append(stepVerifiedBatches);
 
           return {
             status: "applied",
@@ -8706,7 +8689,6 @@ export class CanonicalPublicOperations {
       paragraphAllocationLease?: IdLease;
       allocations?: CompilePublicIntentsOptions["allocations"];
       reservedBlockIds?: ReadonlySet<string>;
-      verifyOperation?: PublicOperationStaging["apply"];
       verifyBatch?: PublicOperationStaging["applyBatch"];
       commentAllocation?: {
         id: number;
@@ -8821,7 +8803,7 @@ export class CanonicalPublicOperations {
       paragraphAllocationLease,
       allocations,
       reservedBlockIds = session.reservedBlockIds,
-      verifyOperation,
+      verifyBatch,
       commentAllocation: admittedComment,
       survivors = committedSurvivors,
     }: PrepareOperationOptions) => {
@@ -9019,8 +9001,8 @@ export class CanonicalPublicOperations {
         ...(allocations === undefined ? {} : { allocations }),
         ...(withHeadings === sourceDocument &&
         resolvedOperation.type === "plain" &&
-        verifyOperation !== undefined
-          ? { verifyOperation }
+        verifyBatch !== undefined
+          ? { verifyBatch }
           : {}),
       });
       if (compiled.isErr())
@@ -9279,7 +9261,10 @@ export class CanonicalPublicOperations {
         suggestionId,
         allocations: compiled.value.allocations,
         commentAllocation,
-        verifiedOperation: compiled.value.verifiedOperation,
+        verifiedBatches:
+          withHeadings === sourceDocument && resolvedOperation.type === "plain"
+            ? compiled.value.verifiedBatches
+            : [],
       };
     };
     type OperationAttempt = ReturnType<typeof prepareOperation>;
@@ -9326,8 +9311,8 @@ export class CanonicalPublicOperations {
       batches.push(...prepared.batches);
       if (reuseStaging)
         reuseStaging =
-          prepared.verifiedOperation !== undefined &&
-          operationStaging.append(prepared.verifiedOperation);
+          prepared.verifiedBatches.length === prepared.batches.length &&
+          operationStaging.append(prepared.verifiedBatches);
       nextRevisionId = Math.max(nextRevisionId, prepared.nextRevisionId);
       const revisionId = primaryRevisionId({
         operation,
@@ -9564,7 +9549,7 @@ export class CanonicalPublicOperations {
             nextRevisionId,
             columnInsertions: insertedColumnCounts,
             ...(reuseStaging
-              ? { verifyOperation: operationStaging.apply }
+              ? { verifyBatch: operationStaging.applyBatch }
               : {}),
           }),
         );
@@ -9821,7 +9806,7 @@ export class CanonicalPublicOperations {
           ...(paragraphAllocationLease === undefined
             ? {}
             : { paragraphAllocationLease }),
-          ...(reuseStaging ? { verifyOperation: operationStaging.apply } : {}),
+          ...(reuseStaging ? { verifyBatch: operationStaging.applyBatch } : {}),
           ...(member.commentAllocation === undefined
             ? {}
             : { commentAllocation: member.commentAllocation }),
