@@ -57,6 +57,7 @@ import {
   SDT_LOCK_VALUES,
   SDT_TYPE_VALUES,
   SHADING_PATTERN_VALUES,
+  SHAPE_TYPE_VALUES,
   TAB_LEADER_VALUES,
   TAB_STOP_ALIGNMENT_VALUES,
   TABLE_CELL_VERTICAL_ALIGNMENT_VALUES,
@@ -2161,6 +2162,19 @@ export const readTextBoxAttrs = (
     TEXT_BOX_AUTHORED_EMU_ATTRS,
   );
   optionalString(attrs, "outlineColor", "textBox.attrs.outlineColor", issues);
+  optionalOneOf(
+    attrs,
+    "shapeType",
+    "textBox.attrs.shapeType",
+    issues,
+    SHAPE_TYPE_VALUES,
+  );
+  optionalString(
+    attrs,
+    "geometryAdjustments",
+    "textBox.attrs.geometryAdjustments",
+    issues,
+  );
   optionalOneOf(
     attrs,
     "outlineStyle",

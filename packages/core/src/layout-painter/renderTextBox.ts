@@ -14,10 +14,6 @@ import {
   nestedTableMeasure,
   type NestedTablePlacedMeasure,
 } from "../layout-engine/measure/tableFragmentRows";
-import {
-  effectiveTextBoxMargins,
-  resolveTextBoxPresetGeometry,
-} from "../layout-engine/measure/textBoxGeometry";
 import { layoutTextBoxContent } from "../layout-engine/measure/textBoxParagraphLayout";
 import type {
   TableBlock,
@@ -194,23 +190,12 @@ export function renderTextBoxFragment(
     containerEl.style.border = `${block.outlineWidth}px ${cssBorderStyleForDash(outlineDash)} ${color}`;
   }
 
-  // Preset geometry corner radius + internal padding (bodyPr margins + preset text-rect inset)
-  const presetGeometry = resolveTextBoxPresetGeometry({
-    width: fragment.width,
-    height: fragment.height,
-    shapeType: block.shapeType,
-    geometryAdjustments: block.geometryAdjustments,
-  });
-  if (presetGeometry.borderRadius > 0) {
-    containerEl.style.borderRadius = `${presetGeometry.borderRadius}px`;
+  if (measure.cornerRadius > 0) {
+    containerEl.style.borderRadius = `${measure.cornerRadius}px`;
   }
-  const margins = effectiveTextBoxMargins({
-    width: fragment.width,
-    height: fragment.height,
-    margins: block.margins,
-    shapeType: block.shapeType,
-    geometryAdjustments: block.geometryAdjustments,
-  });
+
+  // Internal padding
+  const margins = measure.contentInsets;
   containerEl.style.padding = `${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px`;
   // Distributed and justified anchors need line-level placement, including
   // wrapped lines and multi-paragraph content. Preserve them for round trips,

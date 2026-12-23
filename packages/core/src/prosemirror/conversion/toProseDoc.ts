@@ -6887,7 +6887,10 @@ function convertTextBox(
       outlineColor,
       outlineStyle,
       shapeType: textBox.shapeType,
-      geometryAdjustments: textBox.geometryAdjustments,
+      geometryAdjustments:
+        textBox.geometryAdjustments === undefined
+          ? undefined
+          : JSON.stringify(textBox.geometryAdjustments),
       ...transformAttrs,
       marginTop,
       marginBottom,

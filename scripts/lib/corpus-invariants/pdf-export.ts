@@ -236,6 +236,7 @@ const CONSTRUCT_CLASSES = {
   [UNSUPPORTED_CONSTRUCT.headerFooterContent]: REPORT_CLASSES.unmatched,
   [UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign]: REPORT_CLASSES.unmatched,
   [UNSUPPORTED_CONSTRUCT.textBoxGradientFill]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.textBoxRoundedCorners]: REPORT_CLASSES.unmatched,
   [UNSUPPORTED_CONSTRUCT.fragmentKind]: REPORT_CLASSES.integrity,
   [UNSUPPORTED_CONSTRUCT.missingBlock]: REPORT_CLASSES.integrity,
   [UNSUPPORTED_CONSTRUCT.measureMismatch]: REPORT_CLASSES.integrity,

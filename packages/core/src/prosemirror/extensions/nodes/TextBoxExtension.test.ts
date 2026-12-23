@@ -64,6 +64,23 @@ describe("TextBoxExtension toDOM border", () => {
   );
 });
 
+test("a copied text box carries its preset geometry", () => {
+  const geometryAdjustments = '[{"name":"adj","formula":"val 5000"}]';
+  const node = schema.node(
+    "textBox",
+    { shapeType: "roundRect", geometryAdjustments },
+    [schema.node("paragraph")],
+  );
+  expect(node.type.spec.toDOM?.(node)).toEqual([
+    "div",
+    expect.objectContaining({
+      "data-shape-type": "roundRect",
+      "data-geometry-adjustments": geometryAdjustments,
+    }),
+    0,
+  ]);
+});
+
 describe("TextBoxExtension WordArt DOM attrs", () => {
   test.each(['{"enabled":true}', '{"preset":7}', "not-json"])(
     "rejects malformed WordArt attr %s",

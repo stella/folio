@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import { DEFAULT_TEXTBOX_MARGINS } from "../layout-engine/types";
 import type {
   ImageRun,
   ParagraphBlock,
@@ -1369,8 +1370,22 @@ describe("renderTableFragment floating cell content", () => {
                   ],
                   totalHeight: 20,
                 },
-                { kind: "textBox", width: 70, height: 30, innerMeasures: [] },
-                { kind: "textBox", width: 90, height: 50, innerMeasures: [] },
+                {
+                  kind: "textBox",
+                  width: 70,
+                  height: 30,
+                  cornerRadius: 0,
+                  contentInsets: DEFAULT_TEXTBOX_MARGINS,
+                  innerMeasures: [],
+                },
+                {
+                  kind: "textBox",
+                  width: 90,
+                  height: 50,
+                  cornerRadius: 0,
+                  contentInsets: DEFAULT_TEXTBOX_MARGINS,
+                  innerMeasures: [],
+                },
               ],
               width: 100,
               height: 24,

@@ -56,6 +56,7 @@ import type { NumberingMap } from "./numberingParser";
 import type { ParseContext } from "./parseContext";
 import { narrowEnum, ShapeTypeSchema } from "./parserEnums";
 import type { PreviewLedger } from "./previewBudget";
+import { parseGeometryAdjustments } from "./shapeParser";
 import type { StyleMap } from "./styleParser";
 import {
   findChildByLocalName,
@@ -444,9 +445,6 @@ export function parseTextBox(
   // Parse outline
   const outline = parseOutline(spPr ?? null, context);
 
-  // Parse preset geometry (e.g. roundRect)
-  const geometry = parseTextBoxPresetGeometry(spPr ?? null);
-
   // Parse body properties (margins)
   const bodyProps = parseBodyProperties(bodyPr ?? null);
 
@@ -468,12 +466,7 @@ export function parseTextBox(
   if (outline) {
     textBox.outline = outline;
   }
-  if (geometry.shapeType) {
-    textBox.shapeType = geometry.shapeType;
-  }
-  if (geometry.geometryAdjustments) {
-    textBox.geometryAdjustments = geometry.geometryAdjustments;
-  }
+  Object.assign(textBox, parseTextBoxGeometry(spPr ?? null));
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
   }
@@ -583,9 +576,6 @@ export function parseTextBoxFromShape(
   // Parse outline
   const outline = parseOutline(spPr ?? null);
 
-  // Parse preset geometry (e.g. roundRect)
-  const geometry = parseTextBoxPresetGeometry(spPr ?? null);
-
   // Parse body properties (margins)
   const bodyProps = parseBodyProperties(bodyPr ?? null);
 
@@ -606,12 +596,7 @@ export function parseTextBoxFromShape(
   if (outline) {
     textBox.outline = outline;
   }
-  if (geometry.shapeType) {
-    textBox.shapeType = geometry.shapeType;
-  }
-  if (geometry.geometryAdjustments) {
-    textBox.geometryAdjustments = geometry.geometryAdjustments;
-  }
+  Object.assign(textBox, parseTextBoxGeometry(spPr ?? null));
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
   }
@@ -697,35 +682,29 @@ export function hasTextBoxFill(textBox: TextBox): boolean {
   return textBox.fill !== undefined && textBox.fill.type !== "none";
 }
 
-function parseTextBoxPresetGeometry(spPr: XmlElement | null): {
-  shapeType?: TextBox["shapeType"];
-  geometryAdjustments?: TextBox["geometryAdjustments"];
-} {
-  if (!spPr) {
+/** The preset geometry of a text box, absent for a plain rectangle. */
+const parseTextBoxGeometry = (
+  spPr: XmlElement | null,
+): Pick<TextBox, "shapeType" | "geometryAdjustments"> => {
+  const preset = findChildByLocalName(spPr, "prstGeom");
+  const shapeType = narrowEnum(
+    getAttribute(preset, null, "prst"),
+    ShapeTypeSchema,
+  );
+  // `textBox` is the model's own name for a text box, not a preset.
+  if (
+    shapeType === undefined ||
+    shapeType === "rect" ||
+    shapeType === "textBox"
+  ) {
     return {};
   }
-  const prstGeom = findChildByLocalName(spPr, "prstGeom");
-  if (!prstGeom) {
-    return {};
-  }
-  const prst = getAttribute(prstGeom, null, "prst");
-  const shapeType = narrowEnum(prst, ShapeTypeSchema);
-  const avLst = findChildByLocalName(prstGeom, "avLst");
-  const adjustments: NonNullable<TextBox["geometryAdjustments"]> = [];
-  if (avLst) {
-    for (const gd of findChildrenByLocalName(avLst, "gd")) {
-      const name = getAttribute(gd, null, "name");
-      const formula = getAttribute(gd, null, "fmla");
-      if (name !== null && formula !== null) {
-        adjustments.push({ name, formula });
-      }
-    }
-  }
+  const geometryAdjustments = parseGeometryAdjustments(spPr);
   return {
-    ...(shapeType && shapeType !== "rect" ? { shapeType } : {}),
-    ...(adjustments.length > 0 ? { geometryAdjustments: adjustments } : {}),
+    shapeType,
+    ...(geometryAdjustments === undefined ? {} : { geometryAdjustments }),
   };
-}
+};
 
 /**
  * Check if text box has outline

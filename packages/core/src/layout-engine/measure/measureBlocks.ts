@@ -60,8 +60,10 @@ import {
   findClearLineY,
   measureParagraph,
   MIN_WRAP_SEGMENT_WIDTH,
+  NO_WRAP_MEASURE_WIDTH,
 } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
+import { measureTextBox } from "./measureTextBox";
 import {
   isPageAnchoredTable,
   recordAssumedTableAnchorPageY,
@@ -103,16 +105,6 @@ import {
   recordTextBoxClearance,
   type TextBoxClearancePageStarts,
 } from "./textBoxClearancePages";
-import { effectiveTextBoxMargins } from "./textBoxGeometry";
-import { layoutTextBoxContent } from "./textBoxParagraphLayout";
-
-/**
- * Pseudo-infinite measurement width (px) used for `w:noWrap` table cells so
- * the paragraph line breaker never inserts a soft break. Large enough to
- * exceed any realistic single Word line; small enough to stay well clear of
- * floating-point precision concerns when summed downstream.
- */
-const NO_WRAP_MEASURE_WIDTH = 1_000_000;
 
 export type MeasureBlocksOptions = {
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
@@ -1537,71 +1529,15 @@ function measureBlockWithOutcome(
   }
 }
 
-export function measureTextBoxBlock(
+export const measureTextBoxBlock = (
   tb: TextBoxBlock,
   fieldValues: FieldTextValues,
-): TextBoxMeasure {
-  const margins = effectiveTextBoxMargins({
-    width: tb.width,
-    height: tb.height ?? tb.width,
-    margins: tb.margins,
-    shapeType: tb.shapeType,
-    geometryAdjustments: tb.geometryAdjustments,
+): TextBoxMeasure =>
+  measureTextBox(tb, {
+    paragraph: (block, width) =>
+      measureParagraph(block, width, { fieldValues }),
+    table: (block, width) => measureTableBlock(block, width, fieldValues),
   });
-  const innerWidth = Math.max(0, tb.width - margins.left - margins.right);
-  const innerMeasures = tb.content.map((block) => {
-    if (block.kind === "table") {
-      return measureTableBlock(block, innerWidth, fieldValues);
-    }
-    const measureWidth =
-      tb.textWrap === "none" ? NO_WRAP_MEASURE_WIDTH : innerWidth;
-    return measureParagraph(block, measureWidth, { fieldValues });
-  });
-  let naturalContentWidth = 0;
-  for (let index = 0; index < innerMeasures.length; index++) {
-    const measure = innerMeasures[index]!;
-    if (measure.kind === "table") {
-      naturalContentWidth = Math.max(naturalContentWidth, measure.totalWidth);
-      continue;
-    }
-    const block = tb.content[index];
-    if (!block || block.kind !== "paragraph") {
-      continue;
-    }
-    const indent = block.attrs?.indent;
-    const left = indent?.left ?? 0;
-    const right = indent?.right ?? 0;
-    for (let lineIndex = 0; lineIndex < measure.lines.length; lineIndex++) {
-      const line = measure.lines[lineIndex]!;
-      const firstLineOffset =
-        lineIndex === 0 ? (indent?.firstLine ?? 0) - (indent?.hanging ?? 0) : 0;
-      const start = left + firstLineOffset;
-      const end = start + line.width + right;
-      naturalContentWidth = Math.max(
-        naturalContentWidth,
-        Math.max(0, end) - Math.min(0, start),
-      );
-    }
-  }
-  const fittedWidth = naturalContentWidth + margins.left + margins.right;
-  const totalWidth =
-    tb.autoFit === "shape" && tb.textWrap === "none"
-      ? Math.max(tb.width, fittedWidth)
-      : tb.width;
-  const contentHeight = layoutTextBoxContent(
-    tb.content,
-    innerMeasures,
-  ).totalHeight;
-  const contentBoxHeight = contentHeight + margins.top + margins.bottom;
-  const totalHeight =
-    tb.autoFit === "shape" ? contentBoxHeight : (tb.height ?? contentBoxHeight);
-  return {
-    kind: "textBox",
-    width: totalWidth,
-    height: totalHeight,
-    innerMeasures,
-  };
-}
 
 /**
  * Measure all blocks with floating image support.

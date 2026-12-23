@@ -9,9 +9,9 @@
 import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
+import { measureTextBox } from "../../layout-engine/measure/measureTextBox";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { getExactTableRowBottomMargins } from "../../layout-engine/measure/tableCellGrid";
-import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
 import {
   type ResolvedFlowBlock,
   resolveEffectiveParagraphSpacingTree,
@@ -32,7 +32,6 @@ import type {
   TextRun,
 } from "../../layout-engine/types";
 import {
-  DEFAULT_TEXTBOX_MARGINS as TEXTBOX_MARGINS,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
   isFloatingImageRun,
@@ -566,30 +565,12 @@ function measureFootnoteBlock(block: FlowBlock, contentWidth: number): Measure {
         height: block.height,
       };
 
-    case "textBox": {
-      const margins = block.margins ?? TEXTBOX_MARGINS;
-      const width = block.width;
-      const innerWidth = Math.max(1, width - margins.left - margins.right);
-      const innerMeasures = block.content.map((contentBlock) => {
-        if (contentBlock.kind === "table") {
-          return measureFootnoteTable(contentBlock, innerWidth);
-        }
-        return measureParagraph(contentBlock, innerWidth, {
-          fieldValues: NO_FIELD_VALUES,
-        });
+    case "textBox":
+      return measureTextBox(block, {
+        paragraph: (content, width) =>
+          measureParagraph(content, width, { fieldValues: NO_FIELD_VALUES }),
+        table: measureFootnoteTable,
       });
-      const contentHeight = layoutTextBoxContent(
-        block.content,
-        innerMeasures,
-      ).totalHeight;
-
-      return {
-        kind: "textBox",
-        width,
-        height: block.height ?? contentHeight + margins.top + margins.bottom,
-        innerMeasures,
-      };
-    }
 
     case "pageBreak":
       return { kind: "pageBreak" };

@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 
+import { DEFAULT_TEXTBOX_MARGINS } from "../types";
 import type {
   FieldRun,
   FlowBlock,
@@ -89,6 +90,8 @@ export const fieldTextBox = (
       kind: "textBox",
       width: CELL_WIDTH_PX,
       height,
+      cornerRadius: 0,
+      contentInsets: DEFAULT_TEXTBOX_MARGINS,
       innerMeasures: [paragraph.measure],
     },
   };

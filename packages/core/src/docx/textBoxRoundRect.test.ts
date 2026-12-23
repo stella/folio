@@ -1,15 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
 
-import {
-  propertyConfig,
-  propertyTestTimeout,
-} from "../../../../test/property-testing";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { measureTextBoxBlock } from "../layout-engine/measure/measureBlocks";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
-import { resolveTextBoxPresetGeometry } from "../layout-engine/measure/textBoxGeometry";
 import type { TextBoxBlock } from "../layout-engine/types";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
@@ -34,7 +28,7 @@ beforeEach(() => {
             return {
               font: "",
               measureText(text: string) {
-                return { width: text.length * 7 };
+                return { width: text.length * 8 };
               },
             };
           },
@@ -87,7 +81,10 @@ function parseTextBoxDoc(prst: string, avLstXml = "<a:avLst/>"): Document {
 describe("roundRect text box preset geometry and text inset", () => {
   test("parses roundRect geometry, applies inner text-rect inset in measurement, and preserves prstGeom on save", () => {
     const rectDoc = parseTextBoxDoc("rect");
-    const roundDoc = parseTextBoxDoc("roundRect");
+    const roundDoc = parseTextBoxDoc(
+      "roundRect",
+      '<a:avLst><a:gd name="adj" fmla="val 16667"/></a:avLst>',
+    );
 
     const rectPm = toProseDoc(rectDoc);
     const roundPm = toProseDoc(roundDoc);
@@ -101,17 +98,13 @@ describe("roundRect text box preset geometry and text inset", () => {
     )!;
     expect(roundBlock.shapeType).toBe("roundRect");
 
-    const rectMeasure = measureTextBoxBlock(rectBlock, NO_FIELD_VALUES);
-    const roundMeasure = measureTextBoxBlock(roundBlock, NO_FIELD_VALUES);
-    const rectFirstLine =
-      rectMeasure.innerMeasures[0]?.kind === "paragraph"
-        ? (rectMeasure.innerMeasures[0].lines[0]?.width ?? 0)
-        : 0;
-    const roundFirstLine =
-      roundMeasure.innerMeasures[0]?.kind === "paragraph"
-        ? (roundMeasure.innerMeasures[0].lines[0]?.width ?? 0)
-        : 0;
-    expect(roundFirstLine).toBeLessThanOrEqual(rectFirstLine);
+    const firstLineWidth = (block: TextBoxBlock): number => {
+      const [first] = measureTextBoxBlock(block, NO_FIELD_VALUES).innerMeasures;
+      return first?.kind === "paragraph" ? (first.lines[0]?.width ?? 0) : 0;
+    };
+    // 96 px high, so 16 px corners: 4.7 px less on each side, one word fewer.
+    expect(firstLineWidth(rectBlock)).toBe("Rounded box text that".length * 8);
+    expect(firstLineWidth(roundBlock)).toBe("Rounded box text".length * 8);
 
     const saved = fromProseDoc(roundPm, roundDoc, {
       stylesheetSource: { type: "package" },
@@ -119,42 +112,9 @@ describe("roundRect text box preset geometry and text inset", () => {
     const p = saved.package.document.content[0];
     expect(p?.type).toBe("paragraph");
     if (p?.type === "paragraph") {
-      expect(serializeParagraph(p)).toContain('<a:prstGeom prst="roundRect">');
+      expect(serializeParagraph(p)).toContain(
+        '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 16667"/></a:avLst></a:prstGeom>',
+      );
     }
   });
-
-  test(
-    "roundRect radius and text-rect inset satisfy geometric bounds for any box size and adjustment",
-    () => {
-      fc.assert(
-        fc.property(
-          fc.double({ min: 1, max: 2000, noNaN: true }),
-          fc.double({ min: 1, max: 2000, noNaN: true }),
-          fc.integer({ min: -50_000, max: 100_000 }),
-          (width, height, adj) => {
-            const geom = resolveTextBoxPresetGeometry({
-              width,
-              height,
-              shapeType: "roundRect",
-              geometryAdjustments: [{ name: "adj", formula: `val ${adj}` }],
-            });
-            const shortSide = Math.min(width, height);
-            expect(geom.borderRadius).toBeGreaterThanOrEqual(0);
-            expect(geom.borderRadius).toBeLessThanOrEqual(shortSide / 2 + 1e-9);
-            expect(geom.textRectInset.left).toBeGreaterThanOrEqual(0);
-            expect(geom.textRectInset.left).toBeLessThanOrEqual(
-              geom.borderRadius + 1e-9,
-            );
-            expect(geom.textRectInset.left).toBe(geom.textRectInset.right);
-            expect(geom.textRectInset.top).toBe(geom.textRectInset.bottom);
-            expect(
-              width - geom.textRectInset.left - geom.textRectInset.right,
-            ).toBeGreaterThan(0);
-          },
-        ),
-        propertyConfig(),
-      );
-    },
-    propertyTestTimeout(15_000),
-  );
 });

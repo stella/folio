@@ -168,7 +168,7 @@ function hasUnsupportedGeometry(spPr: XmlElement | null): boolean {
   );
 }
 
-function parseGeometryAdjustments(
+export function parseGeometryAdjustments(
   spPr: XmlElement | null,
 ): Shape["geometryAdjustments"] {
   const prstGeom = spPr ? findChildByLocalName(spPr, "prstGeom") : null;

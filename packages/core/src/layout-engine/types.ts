@@ -1371,6 +1371,10 @@ export type TextBoxMeasure = {
   kind: "textBox";
   width: number;
   height: number;
+  /** Corner radius of the box in px, 0 for square corners. */
+  cornerRadius: number;
+  /** Distance from each edge to the content the lines were measured with. */
+  contentInsets: { top: number; right: number; bottom: number; left: number };
   /** Pre-measured inner content (avoids re-measuring during render) */
   innerMeasures: (ParagraphMeasure | TableMeasure)[];
 };

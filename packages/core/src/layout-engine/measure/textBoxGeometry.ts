@@ -1,95 +1,112 @@
-import type { ShapeGeometryAdjustment, ShapeType } from "@stll/docx-core/model";
-
 import { DEFAULT_TEXTBOX_MARGINS } from "../types";
+import type { TextBoxBlock, TextBoxMeasure } from "../types";
 
-export type TextBoxMargins = {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-};
+const ADJUSTMENT_SCALE = 100_000;
+/** `roundRect` corner adjustment when `a:avLst` states none. */
+const ROUND_RECT_DEFAULT_ADJUSTMENT = 16_667;
+/** `roundRect` pins its adjustment here: the corners then meet. */
+const ROUND_RECT_MAX_ADJUSTMENT = 50_000;
+/** `roundRect` text rectangle: `il = x1 * 29289 / 100000`, where `x1` is the corner radius. */
+const ROUND_RECT_TEXT_INSET_PER_RADIUS = 29_289 / ADJUSTMENT_SCALE;
 
-export type TextBoxPresetGeometry = {
-  borderRadius: number;
-  textRectInset: TextBoxMargins;
-};
+const LITERAL_FORMULA_RE = /^val\s+(-?\d+)$/u;
 
-const ZERO_INSET: TextBoxMargins = { top: 0, right: 0, bottom: 0, left: 0 };
+type TextBoxGeometry = Pick<TextBoxBlock, "shapeType" | "geometryAdjustments">;
 
-/** Default `roundRect` corner adjustment per ECMA-376 §20.1.9.18 (`16667 / 100000`). */
-const ROUND_RECT_DEFAULT_ADJ = 16_667;
-const ROUND_RECT_MAX_ADJ = 50_000;
-const ROUND_RECT_ADJ_SCALE = 100_000;
-/**
- * Inner text-rectangle factor for `roundRect` per ECMA-376
- * `presetShapeDefinitions.xml`: `il = ssd2 * 29289 / 100000` (1 - sqrt(2)/2).
- */
-const ROUND_RECT_TEXT_INSET_RATIO = 29_289 / 100_000;
-
-function parseAdjustmentVal(
-  adjustments: readonly ShapeGeometryAdjustment[] | undefined,
+const statedAdjustment = (
+  { geometryAdjustments }: TextBoxGeometry,
   name: string,
-): number | undefined {
-  if (!adjustments) {
-    return undefined;
+): number | undefined => {
+  const formula = geometryAdjustments?.find((guide) => guide.name === name);
+  const literal = LITERAL_FORMULA_RE.exec(formula?.formula.trim() ?? "")?.[1];
+  return literal === undefined ? undefined : Number.parseInt(literal, 10);
+};
+
+/** The corner radius as a share of the box's short side, 0 to 0.5. */
+export const textBoxCornerRatio = (geometry: TextBoxGeometry): number => {
+  if (geometry.shapeType !== "roundRect") {
+    return 0;
   }
-  const entry = adjustments.find((gd) => gd.name === name);
-  if (!entry) {
-    return undefined;
-  }
-  const match = /^val\s+(-?\d+)$/u.exec(entry.formula.trim());
-  if (!match?.[1]) {
-    return undefined;
-  }
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
+  const adjustment =
+    statedAdjustment(geometry, "adj") ?? ROUND_RECT_DEFAULT_ADJUSTMENT;
+  return (
+    Math.max(0, Math.min(ROUND_RECT_MAX_ADJUSTMENT, adjustment)) /
+    ADJUSTMENT_SCALE
+  );
+};
+
+/** The extent of a box's content, without insets. */
+export type TextBoxContentSize = { width: number; height: number };
+
+/** Whether each paragraph stays on one line, whatever the box's width. */
+export const keepsTextOnOneLine = ({
+  textWrap,
+}: Pick<TextBoxBlock, "textWrap">): boolean => textWrap === "none";
+
+const fitsWidth = (block: TextBoxBlock): boolean =>
+  block.autoFit === "shape" && keepsTextOnOneLine(block);
+
+/** The height the box states, or `undefined` when it follows its content. */
+const statedHeight = (block: TextBoxBlock): number | undefined =>
+  block.autoFit === "shape" ? undefined : block.height;
 
 /**
- * Resolve DrawingML preset geometry corner radius and inner text-rectangle
- * inset for a text box (ECMA-376 §20.1.9.18).
+ * The corner radius of a box holding `content`, in the size the box ends up
+ * with. The radius insets the content, which makes a fitted side longer, which
+ * makes the radius larger: a side of `s` px plus `growth` px per pixel of short
+ * side closes at `s / (1 - growth)`, and `growth` is at most 0.3.
  */
-export function resolveTextBoxPresetGeometry(box: {
-  width: number;
-  height: number;
-  shapeType?: ShapeType | undefined;
-  geometryAdjustments?: readonly ShapeGeometryAdjustment[] | undefined;
-}): TextBoxPresetGeometry {
-  if (box.shapeType !== "roundRect") {
-    return { borderRadius: 0, textRectInset: ZERO_INSET };
+export const fittedCornerRadius = (
+  block: TextBoxBlock,
+  content: TextBoxContentSize,
+): number => {
+  const ratio = textBoxCornerRatio(block);
+  if (ratio === 0) {
+    return 0;
   }
-  const shortSide = Math.max(0, Math.min(box.width, box.height));
-  if (shortSide === 0) {
-    return { borderRadius: 0, textRectInset: ZERO_INSET };
-  }
-  const rawAdj =
-    parseAdjustmentVal(box.geometryAdjustments, "adj") ??
-    ROUND_RECT_DEFAULT_ADJ;
-  const clampedAdj = Math.max(0, Math.min(ROUND_RECT_MAX_ADJ, rawAdj));
-  const borderRadius = shortSide * (clampedAdj / ROUND_RECT_ADJ_SCALE);
-  const inset = borderRadius * ROUND_RECT_TEXT_INSET_RATIO;
-  return {
-    borderRadius,
-    textRectInset: { top: inset, right: inset, bottom: inset, left: inset },
-  };
-}
+  const margins = block.margins ?? DEFAULT_TEXTBOX_MARGINS;
+  const growth = 2 * ratio * ROUND_RECT_TEXT_INSET_PER_RADIUS;
+  const width = fitsWidth(block)
+    ? Math.max(
+        block.width,
+        (content.width + margins.left + margins.right) / (1 - growth),
+      )
+    : block.width;
+  const height =
+    statedHeight(block) ??
+    (content.height + margins.top + margins.bottom) / (1 - growth);
+  return Math.max(0, Math.min(width, height)) * ratio;
+};
 
-/**
- * Combine `wps:bodyPr` margins with preset geometry text-rectangle insets.
- */
-export function effectiveTextBoxMargins(box: {
-  width: number;
-  height: number;
-  margins?: TextBoxMargins | undefined;
-  shapeType?: ShapeType | undefined;
-  geometryAdjustments?: readonly ShapeGeometryAdjustment[] | undefined;
-}): TextBoxMargins {
-  const base = box.margins ?? DEFAULT_TEXTBOX_MARGINS;
-  const { textRectInset } = resolveTextBoxPresetGeometry(box);
+/** The body insets plus the distance the preset's text rectangle adds. */
+export const textBoxContentInsets = (
+  block: TextBoxBlock,
+  cornerRadius: number,
+): TextBoxMeasure["contentInsets"] => {
+  const margins = block.margins ?? DEFAULT_TEXTBOX_MARGINS;
+  const inset = cornerRadius * ROUND_RECT_TEXT_INSET_PER_RADIUS;
   return {
-    top: base.top + textRectInset.top,
-    right: base.right + textRectInset.right,
-    bottom: base.bottom + textRectInset.bottom,
-    left: base.left + textRectInset.left,
+    top: margins.top + inset,
+    right: margins.right + inset,
+    bottom: margins.bottom + inset,
+    left: margins.left + inset,
   };
-}
+};
+
+/** The box around `content` whose corners have the given radius. */
+export const textBoxFrame = (
+  block: TextBoxBlock,
+  content: TextBoxContentSize,
+  cornerRadius: number,
+): Omit<TextBoxMeasure, "kind" | "innerMeasures"> => {
+  const contentInsets = textBoxContentInsets(block, cornerRadius);
+  const { top, right, bottom, left } = contentInsets;
+  return {
+    width: fitsWidth(block)
+      ? Math.max(block.width, content.width + left + right)
+      : block.width,
+    height: statedHeight(block) ?? content.height + top + bottom,
+    cornerRadius,
+    contentInsets,
+  };
+};

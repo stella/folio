@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { DEFAULT_TEXTBOX_MARGINS } from "./types";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -60,6 +61,8 @@ describe("inline text box effect extent", () => {
       kind: "textBox",
       width: 300,
       height: 100,
+      cornerRadius: 0,
+      contentInsets: DEFAULT_TEXTBOX_MARGINS,
       innerMeasures: [],
     };
     const blocks: FlowBlock[] = [box, paragraph("after")];

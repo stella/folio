@@ -158,6 +158,14 @@ export const NO_FIELD_VALUES: FieldTextValues = new Map();
 export const NO_LINE_GAPS: ReadonlyMap<number, number> = new Map();
 
 /**
+ * Pseudo-infinite measurement width (px) for content that never wraps
+ * (`w:noWrap` cells, `wrap="none"` text boxes), so the line breaker inserts no
+ * soft break. Large enough to exceed any realistic line; small enough to keep
+ * its precision when summed downstream.
+ */
+export const NO_WRAP_MEASURE_WIDTH = 1_000_000;
+
+/**
  * Options for paragraph measurement
  */
 export type MeasureParagraphOptions = {

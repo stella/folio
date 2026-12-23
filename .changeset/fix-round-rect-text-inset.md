@@ -3,4 +3,4 @@
 "@stll/folio-core": patch
 ---
 
-Preserve DrawingML `roundRect` preset geometry on text boxes, render rounded corners, and apply the ECMA-376 `roundRect` inner text-rectangle inset in both measurement and painting.
+Text boxes with rounded corners keep their shape on save, are painted with rounded corners, and hold their text inside the corners. A box that grows with its text is measured and painted with the same corner radius and insets.

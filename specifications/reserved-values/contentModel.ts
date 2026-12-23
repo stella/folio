@@ -749,6 +749,7 @@ export type ExhaustiveShapeTextBodyMarginsReserved = ExhaustiveFields<
 export const SHAPE_RESERVED = {
   type: NO_RESERVED_VALUE,
   shapeType: NO_RESERVED_VALUE,
+  presetGeometry: NO_RESERVED_VALUE,
   geometryAdjustments: NO_RESERVED_VALUE,
   id: NO_RESERVED_VALUE,
   name: NO_RESERVED_VALUE,
@@ -784,6 +785,8 @@ export const TEXT_BOX_RESERVED = {
   anchor: NO_RESERVED_VALUE,
   fill: NO_RESERVED_VALUE,
   outline: NO_RESERVED_VALUE,
+  shapeType: NO_RESERVED_VALUE,
+  geometryAdjustments: NO_RESERVED_VALUE,
   transform: NO_RESERVED_VALUE,
   content: NO_RESERVED_VALUE,
   wordArt: NO_RESERVED_VALUE,
