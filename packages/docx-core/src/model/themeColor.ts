@@ -260,8 +260,6 @@ export const knownThemeColor = (
   value: DeepReadonly<ThemeColorValue>,
 ): ThemeColor | undefined => (typeof value === "string" ? value : undefined);
 
-const SCHEME_COLOR_SLOT_SET: ReadonlySet<string> = new Set(SCHEME_COLOR_SLOTS);
-
 /**
  * Parse a `w:clrSchemeMapping` attribute value (`ST_ColorSchemeIndex`,
  * §17.18.6, e.g. `light1`, `dark2`, `accent1`) into its DrawingML theme slot.
@@ -269,14 +267,14 @@ const SCHEME_COLOR_SLOT_SET: ReadonlySet<string> = new Set(SCHEME_COLOR_SLOTS);
 export const readClrSchemeMappingSlot = (
   raw: string | null | undefined,
 ): SchemeColorSlot | undefined => {
-  if (raw === null || raw === undefined || raw === "") {
+  if (raw === null || raw === undefined) {
     return undefined;
   }
   if (isThemeColor(raw)) {
     const target = THEME_COLOR_TARGETS[raw];
     return target.kind === "slot" ? target.slot : undefined;
   }
-  return SCHEME_COLOR_SLOT_SET.has(raw) ? (raw as SchemeColorSlot) : undefined;
+  return SCHEME_COLOR_SLOTS.find((candidate) => candidate === raw);
 };
 
 /**

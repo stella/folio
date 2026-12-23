@@ -9,6 +9,7 @@ import {
 
 import type {
   ColorValue,
+  DrawingColorValue,
   SchemeColorSlot,
   Theme,
   ThemeColorScheme,
@@ -259,7 +260,6 @@ export function resolveColor(
   color: DeepReadonly<ColorValue> | undefined | null,
   theme: DeepReadonly<Theme> | null | undefined,
   defaultColor: string = "000000",
-  clrSchemeMapping?: DeepReadonly<ClrSchemeMapping> | null,
 ): string {
   // `defaultColor` is normally a hardcoded literal, but validate it too
   // (defense in depth) so a bad caller-supplied fallback can't leak through.
@@ -279,10 +279,7 @@ export function resolveColor(
 
   // Check for theme color first
   if (color.themeColor) {
-    const slot = themeColorSlot(
-      color.themeColor,
-      clrSchemeMapping ?? undefined,
-    );
+    const slot = themeColorSlot(color.themeColor);
     if (slot) {
       hexColor = getThemeColorValue(theme, slot);
     } else {
@@ -310,6 +307,98 @@ export function resolveColor(
   // Ensure proper format — falls back to the (already validated) default
   // when the resolved value isn't a real hex color (see HEX_COLOR_PATTERN).
   return `#${normalizeHexColor(hexColor) ?? safeDefault}`;
+}
+
+/** Scale and shift a color's HSL luminance, both in 100,000ths. */
+function applyLuminance(
+  hex: string,
+  modulation: number,
+  offset: number,
+): string {
+  const { r, g, b } = hexToRgb(hex);
+  const max = Math.max(r, g, b) / 255;
+  const min = Math.min(r, g, b) / 255;
+  const luminance = (max + min) / 2;
+  const chroma = max - min;
+  const saturation =
+    chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * luminance - 1));
+  const target = Math.min(
+    1,
+    Math.max(0, (luminance * modulation + offset) / 100_000),
+  );
+  const targetChroma = (1 - Math.abs(2 * target - 1)) * saturation;
+  const floor = target - targetChroma / 2;
+  // Hue is unchanged, so each channel keeps its place between min and max.
+  const channel = (value: number): number =>
+    255 *
+    (floor +
+      (chroma === 0 ? 0 : ((value / 255 - min) / chroma) * targetChroma));
+  return rgbToHex(channel(r), channel(g), channel(b));
+}
+
+/**
+ * The CSS color a DrawingML color paints, or undefined when folio cannot tell
+ * (a color element it keeps but does not read).
+ */
+export function resolveDrawingColor(
+  color: DeepReadonly<DrawingColorValue> | undefined,
+  theme: DeepReadonly<Theme> | null | undefined,
+  clrSchemeMapping?: DeepReadonly<ClrSchemeMapping>,
+): string | undefined {
+  if (color === undefined) {
+    return undefined;
+  }
+  const slot =
+    color.themeColor === undefined
+      ? undefined
+      : themeColorSlot(color.themeColor, clrSchemeMapping);
+  let hex = normalizeHexColor(
+    slot === undefined ? color.rgb : getThemeColorValue(theme, slot),
+  );
+  if (hex === undefined) {
+    return undefined;
+  }
+  if (color.themeTint !== undefined) {
+    hex = applyTint(hex, 1 - parseModifierValue(color.themeTint));
+  }
+  if (color.themeShade !== undefined) {
+    hex = applyShade(hex, parseModifierValue(color.themeShade));
+  }
+  if (
+    color.luminanceModulation !== undefined ||
+    color.luminanceOffset !== undefined
+  ) {
+    hex = applyLuminance(
+      hex,
+      color.luminanceModulation ?? 100_000,
+      color.luminanceOffset ?? 0,
+    );
+  }
+  const alpha = Math.min(100_000, Math.max(0, color.alpha ?? 100_000));
+  return alpha === 100_000
+    ? `#${hex}`
+    : `#${hex}${Math.round((alpha / 100_000) * 255)
+        .toString(16)
+        .padStart(2, "0")
+        .toUpperCase()}`;
+}
+
+const DRAWING_CSS_COLOR = /^#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?$/u;
+
+/** The DrawingML color for a CSS hex color, as a pasted drawing states one. */
+export function drawingColorFromCss(
+  css: string | undefined,
+): DrawingColorValue | undefined {
+  const [, rgb, alpha] = DRAWING_CSS_COLOR.exec(css ?? "") ?? [];
+  if (rgb === undefined) {
+    return undefined;
+  }
+  return {
+    rgb: rgb.toUpperCase(),
+    ...(alpha === undefined
+      ? {}
+      : { alpha: Math.round((Number.parseInt(alpha, 16) / 255) * 100_000) }),
+  };
 }
 
 /**

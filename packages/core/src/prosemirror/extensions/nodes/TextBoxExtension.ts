@@ -11,6 +11,10 @@ import {
   normalizeShapeTextAnchor,
   PRESET_GEOMETRY_VALUES,
 } from "../../../types/documentEnumValues";
+import {
+  drawingColorFromCss,
+  resolveDrawingColor,
+} from "../../../utils/colorResolver";
 import { expectTextBoxAttrs } from "../../attrs";
 import type { TextBoxAttrs as SchemaTextBoxAttrs } from "../../schema/nodes";
 import { createNodeExtension } from "../create";
@@ -136,12 +140,9 @@ export const TextBoxExtension: (
       textBoxName: { default: null },
       alt: { default: null },
       title: { default: null },
-      fillColor: { default: null },
-      fillColorValue: { default: null },
-      gradientFill: { default: null },
+      fill: { default: null },
       outlineWidth: { default: null },
       outlineColor: { default: null },
-      outlineColorValue: { default: null },
       outlineStyle: { default: null },
       shapeType: { default: null },
       geometryAdjustments: { default: null },
@@ -197,6 +198,8 @@ export const TextBoxExtension: (
           const autoFit = parseTextBoxAutoFit(d["autoFit"]);
           const shapeType = parseTextBoxShapeType(d["shapeType"]);
           const textWrap = parseTextBoxTextWrap(d["textWrap"]);
+          const fillColor = drawingColorFromCss(d["fillColor"]);
+          const outlineColor = drawingColorFromCss(d["outlineColor"]);
           const verticalAlign = parseTextBoxVerticalAlign(d["verticalAlign"]);
           return {
             _docxTextBodyContentState: { type: "authored" },
@@ -208,11 +211,11 @@ export const TextBoxExtension: (
               : {}),
             ...(textWrap ? { textWrap } : {}),
             ...(d["textboxId"] ? { textBoxId: d["textboxId"] } : {}),
-            ...(d["fillColor"] ? { fillColor: d["fillColor"] } : {}),
+            ...(fillColor ? { fill: { type: "solid", color: fillColor } } : {}),
             ...(d["outlineWidth"]
               ? { outlineWidth: Number(d["outlineWidth"]) }
               : {}),
-            ...(d["outlineColor"] ? { outlineColor: d["outlineColor"] } : {}),
+            ...(outlineColor ? { outlineColor } : {}),
             ...(d["outlineStyle"]
               ? {
                   outlineStyle: d["outlineStyle"] as NonNullable<
@@ -290,14 +293,18 @@ export const TextBoxExtension: (
       if (attrs.textBoxId) {
         domAttrs["data-textbox-id"] = attrs.textBoxId;
       }
-      if (attrs.fillColor) {
-        domAttrs["data-fill-color"] = attrs.fillColor;
+      // The page paints a box from its layout block, which has the document's
+      // theme; this element resolves against the default one.
+      const fillColor = resolveDrawingColor(attrs.fill?.color, null);
+      const outlineColor = resolveDrawingColor(attrs.outlineColor, null);
+      if (fillColor) {
+        domAttrs["data-fill-color"] = fillColor;
       }
       if (attrs.outlineWidth) {
         domAttrs["data-outline-width"] = String(attrs.outlineWidth);
       }
-      if (attrs.outlineColor) {
-        domAttrs["data-outline-color"] = attrs.outlineColor;
+      if (outlineColor) {
+        domAttrs["data-outline-color"] = outlineColor;
       }
       if (attrs.outlineStyle) {
         domAttrs["data-outline-style"] = attrs.outlineStyle;
@@ -365,8 +372,8 @@ export const TextBoxExtension: (
       }
 
       // Background
-      if (attrs.fillColor) {
-        styles.push(`background-color: ${attrs.fillColor}`);
+      if (fillColor) {
+        styles.push(`background-color: ${fillColor}`);
       }
 
       // Border/outline. `outlineStyle === "none"` is the explicit no-outline
@@ -374,7 +381,7 @@ export const TextBoxExtension: (
       // like its export.
       if (attrs.outlineWidth && attrs.outlineWidth > 0) {
         const style = attrs.outlineStyle || "solid";
-        const color = attrs.outlineColor || "#000000";
+        const color = outlineColor ?? "#000000";
         styles.push(`border: ${attrs.outlineWidth}px ${style} ${color}`);
       } else if (attrs.outlineStyle !== "none") {
         // Default thin border for text boxes

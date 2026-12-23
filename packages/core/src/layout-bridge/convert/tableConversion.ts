@@ -49,6 +49,7 @@ import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
 import type { Theme } from "../../types/document";
 import { normalizeShapeTextAnchor } from "../../types/documentEnumValues";
 import type { DeepReadonly } from "../../types/documentModel";
+import { resolveDrawingColor } from "../../utils/colorResolver";
 import { resolveShadingFill } from "../../utils/formatToStyle";
 import { convertAltChunkPlaceholder } from "./altChunkPlaceholder";
 import { fixedTableColumnWidths } from "./fixedTableColumnWidths";
@@ -737,22 +738,31 @@ export function convertTextBoxNode(
   if (attrs.textWrap !== undefined) {
     textBox.textWrap = attrs.textWrap;
   }
-  if (attrs.fillColor !== undefined) {
-    textBox.fillColor = attrs.fillColor;
-  } else {
-    const fillGradient = resolveLinearGradientFill(
-      attrs.gradientFill,
-      opts.theme,
-    );
-    if (fillGradient !== undefined) {
-      textBox.fillGradient = fillGradient;
-    }
+  const fillColor = resolveDrawingColor(
+    attrs.fill?.color,
+    opts.theme,
+    opts.clrSchemeMapping,
+  );
+  const fillGradient = resolveLinearGradientFill(
+    attrs.fill,
+    opts.theme,
+    opts.clrSchemeMapping,
+  );
+  if (fillColor !== undefined) {
+    textBox.fillColor = fillColor;
+  } else if (fillGradient !== undefined) {
+    textBox.fillGradient = fillGradient;
   }
   if (attrs.outlineWidth !== undefined) {
     textBox.outlineWidth = attrs.outlineWidth;
   }
-  if (attrs.outlineColor !== undefined) {
-    textBox.outlineColor = attrs.outlineColor;
+  const outlineColor = resolveDrawingColor(
+    attrs.outlineColor,
+    opts.theme,
+    opts.clrSchemeMapping,
+  );
+  if (outlineColor !== undefined) {
+    textBox.outlineColor = outlineColor;
   }
   if (attrs.outlineStyle !== undefined) {
     textBox.outlineStyle = attrs.outlineStyle;

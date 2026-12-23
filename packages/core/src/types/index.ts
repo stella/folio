@@ -10,6 +10,7 @@ export type {
   ThemeColorValue,
   SchemeColorSlot,
   ColorValue,
+  DrawingColorValue,
   BorderSpec,
   ShadingProperties,
 

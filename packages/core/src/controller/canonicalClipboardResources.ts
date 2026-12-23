@@ -213,6 +213,32 @@ const THEME_FONT_SLOTS = new Map(
 
 const THEME_FONT_REFERENCES: ReadonlySet<string> = new Set(FONT_THEME_VALUES);
 
+const isThemedColor = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "themeColor") === "string";
+
+/** Whether a drawing color, or the fill or line that holds it, is themed. */
+const statesThemeColor = (owner: object): boolean => {
+  const gradient: unknown = Reflect.get(owner, "gradient");
+  const stops: unknown =
+    typeof gradient === "object" && gradient !== null
+      ? Reflect.get(gradient, "stops")
+      : undefined;
+  return (
+    isThemedColor(owner) ||
+    isThemedColor(Reflect.get(owner, "color")) ||
+    (Array.isArray(stops) &&
+      stops.some((stop: unknown) =>
+        isThemedColor(
+          typeof stop === "object" && stop !== null
+            ? Reflect.get(stop, "color")
+            : undefined,
+        ),
+      ))
+  );
+};
+
 type LowerSourceThemeOptions = { value: unknown; source: Document };
 
 const lowerSourceTheme = ({
@@ -220,6 +246,12 @@ const lowerSourceTheme = ({
   source,
 }: LowerSourceThemeOptions): Result<void, DocumentOpRefusal> => {
   let unavailable: string | undefined;
+  // Captured drawing markup would restate the theme references lowered below.
+  visitReferences(value, (key, _item, owner) => {
+    if (key === "rawXml" && statesThemeColor(owner)) {
+      Reflect.deleteProperty(owner, key);
+    }
+  });
   visitReferences(value, (key, item, owner) => {
     if (unavailable !== undefined) return;
     const fontSlot = THEME_FONT_SLOTS.get(key);

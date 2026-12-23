@@ -94,7 +94,10 @@ describe("drawingUtils position parsing", () => {
 describe("drawingUtils.parseColorElement", () => {
   test("accepts a well-formed srgbClr value and uppercases it", () => {
     const result = parseColorElement(wrap(el("a:srgbClr", { val: "ff8800" })));
-    expect(result).toEqual({ rgb: "FF8800" });
+    expect(result).toEqual({
+      rgb: "FF8800",
+      rawXml: '<a:srgbClr val="ff8800"/>',
+    });
   });
 
   test("rejects srgbClr values that are not exactly six hex digits", () => {
@@ -117,14 +120,20 @@ describe("drawingUtils.parseColorElement", () => {
     const result = parseColorElement(
       wrap(el("a:sysClr", { val: "windowText", lastClr: `not-hex"/>` })),
     );
-    expect(result).toEqual({ rgb: "000000" });
+    expect(result).toEqual({
+      rgb: "000000",
+      rawXml: '<a:sysClr val="windowText" lastClr="not-hex&quot;/&gt;"/>',
+    });
   });
 
   test("uses the validated lastClr from sysClr when present", () => {
     const result = parseColorElement(
       wrap(el("a:sysClr", { val: "windowText", lastClr: "1f497d" })),
     );
-    expect(result).toEqual({ rgb: "1F497D" });
+    expect(result).toEqual({
+      rgb: "1F497D",
+      rawXml: '<a:sysClr val="windowText" lastClr="1f497d"/>',
+    });
   });
 });
 

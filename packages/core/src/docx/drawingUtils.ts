@@ -10,6 +10,7 @@ import {
   isSchemeColorValue,
   PARSE_WARNING_CODES,
   presetLineDashFrom,
+  SCHEME_COLOR_VALUE_BY_THEME_COLOR,
   THEME_COLOR_BY_SCHEME_COLOR_VALUE,
   type ThemeColor,
   themeColorSlot,
@@ -17,6 +18,7 @@ import {
 
 import type {
   ColorValue,
+  DrawingColorValue,
   EffectExtentSlots,
   ImagePadding,
   ImagePosition,
@@ -39,6 +41,10 @@ import {
   ImageWrapTextSchema,
   narrowEnum,
 } from "./parserEnums";
+import {
+  NUMBERS_PER_PERCENT,
+  percentageSpelling,
+} from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findChildByLocalName,
@@ -95,95 +101,145 @@ const PRESET_COLORS: Record<string, string> = {
   magenta: "FF00FF",
 };
 
-/**
- * Apply color modifiers (shade, tint) from child elements of a color element.
- * Converts DrawingML 100000ths-scale values to hex (0-FF) for OOXML compatibility.
- */
-function applyColorModifiers(
-  color: ColorValue,
+/** A transform's `@val` in 100,000ths, spelled as a number or as a percentage. */
+const colorTransformValue = (
+  color: XmlElement,
+  localName: string,
+): number | undefined => {
+  const raw = getAttribute(findChildByLocalName(color, localName), null, "val");
+  if (raw === null) {
+    return undefined;
+  }
+  const percent = percentageSpelling(raw);
+  const value =
+    percent === undefined
+      ? Number.parseInt(raw, 10)
+      : percent * NUMBERS_PER_PERCENT.thousandthPercent;
+  return Number.isNaN(value) ? undefined : value;
+};
+
+/** 100,000ths as the two-digit hex modifier {@link ColorValue} states. */
+const hexModifier = (value: number): string =>
+  Math.round((Math.min(100_000, Math.max(0, value)) / 100_000) * 255)
+    .toString(16)
+    .padStart(2, "0")
+    .toUpperCase();
+
+/** The transforms folio paints, on the color they apply to. */
+function withColorTransforms(
+  color: DrawingColorValue,
   element: XmlElement,
-): ColorValue {
-  const children = getChildElements(element);
-
-  const shade = children.find((el) => el.name === "a:shade");
-  if (shade) {
-    const val = getAttribute(shade, null, "val");
-    if (val) {
-      color.themeShade = Math.round((Number.parseInt(val, 10) / 100_000) * 255)
-        .toString(16)
-        .padStart(2, "0")
-        .toUpperCase();
-    }
-  }
-
-  const tint = children.find((el) => el.name === "a:tint");
-  if (tint) {
-    const val = getAttribute(tint, null, "val");
-    if (val) {
-      color.themeTint = Math.round((Number.parseInt(val, 10) / 100_000) * 255)
-        .toString(16)
-        .padStart(2, "0")
-        .toUpperCase();
-    }
-  }
-
-  return color;
+): DrawingColorValue {
+  const shade = colorTransformValue(element, "shade");
+  const tint = colorTransformValue(element, "tint");
+  const luminanceModulation = colorTransformValue(element, "lumMod");
+  const luminanceOffset = colorTransformValue(element, "lumOff");
+  const alpha = colorTransformValue(element, "alpha");
+  return {
+    ...color,
+    ...(shade === undefined ? {} : { themeShade: hexModifier(shade) }),
+    ...(tint === undefined ? {} : { themeTint: hexModifier(tint) }),
+    ...(luminanceModulation === undefined ? {} : { luminanceModulation }),
+    ...(luminanceOffset === undefined ? {} : { luminanceOffset }),
+    ...(alpha === undefined ? {} : { alpha }),
+  };
 }
 
+type ReadColor = {
+  color: DrawingColorValue;
+  /** Whether the element without its transforms is written back as authored. */
+  restated: boolean;
+};
+
+type BaseColorReader = (element: XmlElement) => ReadColor | undefined;
+
+/** A color kind folio keeps whole without reading a value from it. */
+const unreadColor = (): ReadColor => ({ color: {}, restated: false });
+
 /**
- * Parse a color value from a DrawingML element.
- * Handles: a:srgbClr, a:schemeClr, a:sysClr, a:prstClr
- * Applies shade/tint modifiers when present.
+ * `EG_ColorChoice`: how each element that states a color gives its base value.
+ * A reader returns undefined for a malformed one.
+ */
+const BASE_COLOR_READERS = new Map<string, BaseColorReader>([
+  ["scrgbClr", unreadColor],
+  ["hslClr", unreadColor],
+  [
+    "srgbClr",
+    (element) => {
+      const val = getAttribute(element, null, "val");
+      if (!isHexColor(val)) {
+        return undefined;
+      }
+      const rgb = val.toUpperCase();
+      return { color: { rgb }, restated: rgb === val };
+    },
+  ],
+  [
+    "schemeClr",
+    (element) => {
+      const val = getAttribute(element, null, "val") ?? "";
+      // `phClr` and anything outside `ST_SchemeColorVal` name no theme slot.
+      const themeColor = schemeColorToThemeColor(val);
+      return themeColor === undefined
+        ? unreadColor()
+        : {
+            color: { themeColor },
+            restated: SCHEME_COLOR_VALUE_BY_THEME_COLOR[themeColor] === val,
+          };
+    },
+  ],
+  [
+    "sysClr",
+    (element: XmlElement) => {
+      // Fall back to black if `lastClr` is missing or malformed.
+      const lastClr = getAttribute(element, null, "lastClr");
+      return {
+        color: { rgb: isHexColor(lastClr) ? lastClr.toUpperCase() : "000000" },
+        restated: false,
+      };
+    },
+  ],
+  [
+    "prstClr",
+    (element) => {
+      const rgb = PRESET_COLORS[getAttribute(element, null, "val") ?? ""];
+      return rgb === undefined
+        ? unreadColor()
+        : { color: { rgb }, restated: false };
+    },
+  ],
+]);
+
+/**
+ * Parse the color a DrawingML fill, line or gradient stop holds.
+ *
+ * The element is captured whenever its base color and transforms say more than
+ * the model writes back, so a save never restates an authored color.
  */
 export function parseColorElement(
   element: XmlElement | null,
-): ColorValue | undefined {
-  if (!element) {
+): DrawingColorValue | undefined {
+  const colorElement = element
+    ? getChildElements(element).find((child) =>
+        BASE_COLOR_READERS.has(getLocalName(child.name ?? "")),
+      )
+    : undefined;
+  if (!colorElement) {
     return undefined;
   }
-
-  const children = getChildElements(element);
-
-  // sRGB color: a:srgbClr[@val] — must be 6 hex digits per OOXML
-  const srgbClr = children.find((el) => el.name === "a:srgbClr");
-  if (srgbClr) {
-    const val = getAttribute(srgbClr, null, "val");
-    if (isHexColor(val)) {
-      return applyColorModifiers({ rgb: val.toUpperCase() }, srgbClr);
-    }
+  const base = BASE_COLOR_READERS.get(getLocalName(colorElement.name ?? ""))?.(
+    colorElement,
+  );
+  if (base === undefined) {
+    return undefined;
   }
-
-  // Scheme color (theme): a:schemeClr[@val]
-  const schemeClr = children.find((el) => el.name === "a:schemeClr");
-  if (schemeClr) {
-    // `phClr` and anything outside `ST_SchemeColorVal` name no theme slot; the
-    // reference falls through to the next colour kind rather than being read as
-    // a colour it does not mean.
-    const themeColor = schemeColorToThemeColor(
-      getAttribute(schemeClr, null, "val") ?? "",
-    );
-    if (themeColor !== undefined) {
-      return applyColorModifiers({ themeColor }, schemeClr);
-    }
+  if (base.restated && getChildElements(colorElement).length === 0) {
+    return base.color;
   }
-
-  // System color: a:sysClr[@lastClr] — fall back to black if missing/malformed
-  const sysClr = children.find((el) => el.name === "a:sysClr");
-  if (sysClr) {
-    const lastClr = getAttribute(sysClr, null, "lastClr");
-    return { rgb: isHexColor(lastClr) ? lastClr.toUpperCase() : "000000" };
-  }
-
-  // Preset color: a:prstClr[@val]
-  const prstClr = children.find((el) => el.name === "a:prstClr");
-  if (prstClr) {
-    const val = getAttribute(prstClr, null, "val");
-    if (val && PRESET_COLORS[val]) {
-      return { rgb: PRESET_COLORS[val] };
-    }
-  }
-
-  return undefined;
+  return {
+    ...withColorTransforms(base.color, colorElement),
+    rawXml: captureVerbatimXml(colorElement),
+  };
 }
 
 // ============================================================================

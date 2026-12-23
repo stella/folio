@@ -1,6 +1,10 @@
 ---
 "@stll/docx-core": minor
-"@stll/folio-core": patch
+"@stll/folio-core": minor
+"@stll/folio-react": patch
+"@stll/folio-vue": patch
 ---
 
-Resolve DrawingML theme color tokens (`bg1`, `bg2`, `tx1`, `tx2`) in text boxes through the document's `w:clrSchemeMapping` and theme, and preserve the original theme color tokens when saving.
+Keep the authored DrawingML color of a shape or text box fill, outline and gradient stop through an edit, and resolve theme colors through the document's `w:clrSchemeMapping` in the body, headers, footers and notes.
+
+The `shape` and `textBox` nodes carry one `fill` and one `outlineColor` attribute. They replace `fillColor`, `fillColorValue`, `fillType`, `gradientFill`, `gradientType`, `gradientAngle`, `gradientStops` and `outlineColorValue`.

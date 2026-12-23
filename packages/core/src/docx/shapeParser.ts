@@ -33,6 +33,7 @@ import type {
   Shape,
   ShapeFill,
 } from "../types/document";
+import type { DeepReadonly } from "../types/documentModel";
 import { parseDrawingAnchor } from "./drawingAnchor";
 import {
   parseAnchorPosition,
@@ -271,6 +272,11 @@ const shapeNeedsRawPreservation = (spPr: XmlElement | null): boolean =>
 // ---------------------------------------------------------------------------
 // MAIN ENTRY POINTS
 // ---------------------------------------------------------------------------
+
+/** `a:noFill`: the shape paints nothing inside its outline. */
+export const statesNoFill = (
+  fill: DeepReadonly<ShapeFill> | undefined,
+): boolean => fill?.type === "none";
 
 /**
  * Parse a `<wps:wsp>` element into a Shape model. Does NOT pick up the

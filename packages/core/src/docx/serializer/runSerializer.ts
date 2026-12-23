@@ -28,7 +28,7 @@ import { replayableNumberingChangeXml } from "../../internal/paragraphFormatting
 import type {
   BlockContent,
   BreakContent,
-  ColorValue,
+  DrawingColorValue,
   DrawingContent,
   FieldCharContent,
   Image,
@@ -372,13 +372,58 @@ function serializeNoBreakHyphen(_content: NoBreakHyphenContent): string {
 // DRAWING / IMAGE / SHAPE SERIALIZATION
 // ============================================================================
 
-/** Serialize a color value to DrawingML a:srgbClr or a:schemeClr */
-function serializeDrawingColor(color: ColorValue | undefined): string {
+/** A two-digit hex modifier in the 100,000ths a DrawingML transform is stated in. */
+const colorModifierValue = (hex: string | undefined): number | undefined => {
+  const value = hex === undefined ? Number.NaN : Number.parseInt(hex, 16);
+  return Number.isNaN(value)
+    ? undefined
+    : Math.round((Math.min(255, Math.max(0, value)) / 255) * 100_000);
+};
+
+/** The transforms a color states, as the children of its element. */
+const serializeColorTransforms = (color: DrawingColorValue): string =>
+  Object.entries({
+    tint: colorModifierValue(color.themeTint),
+    shade: colorModifierValue(color.themeShade),
+    lumMod: color.luminanceModulation,
+    lumOff: color.luminanceOffset,
+    alpha: color.alpha,
+  })
+    .map(([name, value]) =>
+      value === undefined ? "" : `<a:${name} val="${intAttr(value)}"/>`,
+    )
+    .join("");
+
+type DrawingColorElement = {
+  name: "schemeClr" | "srgbClr";
+  val: string;
+  color: DrawingColorValue;
+};
+
+const drawingColorElement = ({
+  name,
+  val,
+  color,
+}: DrawingColorElement): string => {
+  const transforms = serializeColorTransforms(color);
+  const open = `<a:${name} val="${escapeXmlAttribute(val)}"`;
+  return transforms === "" ? `${open}/>` : `${open}>${transforms}</a:${name}>`;
+};
+
+/** Serialize a color value to its DrawingML color element. */
+function serializeDrawingColor(color: DrawingColorValue | undefined): string {
   if (!color) {
     return "";
   }
+  if (color.rawXml) {
+    return color.rawXml;
+  }
   if (color.rgb && isValidHexColor(color.rgb)) {
-    return `<a:srgbClr val="${escapeXmlAttribute(color.rgb.replace("#", ""))}"/>`;
+    return drawingColorElement({
+      name: "srgbClr",
+      val: color.rgb.replace("#", ""),
+      color,
+    });
   }
   // A theme colour outside `ST_ThemeColor`, and `none`, name no DrawingML
   // scheme colour; the reference is then written as no fill at all.
@@ -386,18 +431,9 @@ function serializeDrawingColor(color: ColorValue | undefined): string {
   const schemeColor = themeColor
     ? SCHEME_COLOR_VALUE_BY_THEME_COLOR[themeColor]
     : null;
-  if (schemeColor !== null) {
-    let clr = `<a:schemeClr val="${schemeColor}"`;
-    if (color.themeTint) {
-      clr += `><a:tint val="${escapeXmlAttribute(color.themeTint)}"/></a:schemeClr>`;
-    } else if (color.themeShade) {
-      clr += `><a:shade val="${escapeXmlAttribute(color.themeShade)}"/></a:schemeClr>`;
-    } else {
-      clr += `/>`;
-    }
-    return clr;
-  }
-  return "";
+  return schemeColor === null
+    ? ""
+    : drawingColorElement({ name: "schemeClr", val: schemeColor, color });
 }
 
 /** Serialize shape fill to DrawingML */

@@ -15,20 +15,17 @@ import { panic } from "better-result";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import {
-  type ClrSchemeMapping,
   DRAWING_RAW_XML_MODES,
   gridSpanInColumns,
   PARSE_WARNING_CODES,
   type PreservedMarkup,
   tableWithPhysicalColumns,
-  themeColorSlot,
 } from "@stll/docx-core/model";
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 
 import { rangedCommentIds } from "../../docx/commentAnchorIndex";
 import { capturesDeclaredChild } from "../../docx/containerChildren";
 import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
-import { resolveColorValueToHex } from "../../docx/drawingUtils";
 import { withFieldWrapperCaptures } from "../../docx/fieldWrapperCaptures";
 import { canReplayEditableImageRawXml } from "../../docx/imageRawXml";
 import {
@@ -89,6 +86,7 @@ import type {
   Deletion,
   Document,
   DrawingAnchor,
+  DrawingColorValue,
   DrawingContent,
   EffectExtentSlots,
   Hyperlink,
@@ -133,7 +131,6 @@ import type {
 import { outlineAttrForDash } from "../../types/documentEnumValues";
 import type { DeepReadonly, OwnRecord } from "../../types/documentModel";
 import { cssBorderStyleForDash } from "../../utils/borderCss";
-import { resolveColor } from "../../utils/colorResolver";
 import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
 import { mergeParagraphFormatting } from "../../utils/paragraphFormattingMerge";
 import { tableOfContentsStyleLevel } from "../../utils/tableOfContentsStyle";
@@ -706,7 +703,6 @@ const CONVERSION_CONTEXT_DEPENDENCY = {
   listRenderings: "package",
   numbering: "package",
   theme: "package",
-  clrSchemeMapping: "package",
   pageBreakRunSourceDescendants: "package",
   warnPageBreakProjection: "package",
   tableReviewGeometry: "package",
@@ -875,7 +871,6 @@ type ProjectionPackageInputs = {
   overrideTableStyleFontSizeAndJustification: boolean;
   styles: DeepReadonly<StyleDefinitions> | undefined;
   theme: DeepReadonly<Theme> | null;
-  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined;
   numbering: NumberingDefinitions | undefined;
   warn: ParseContext["warn"] | undefined;
   tableReviewGeometry: ToProseDocOptions["tableReviewGeometry"];
@@ -956,7 +951,6 @@ export class ProjectionBlockCache {
       current.overrideTableStyleFontSizeAndJustification ===
         inputs.overrideTableStyleFontSizeAndJustification &&
       current.theme === inputs.theme &&
-      current.clrSchemeMapping === inputs.clrSchemeMapping &&
       current.numbering === inputs.numbering &&
       current.warn === inputs.warn &&
       current.tableReviewGeometry === inputs.tableReviewGeometry
@@ -974,7 +968,6 @@ export class ProjectionBlockCache {
           ? undefined
           : getCachedNumberingMap(inputs.numbering),
       theme: inputs.theme,
-      clrSchemeMapping: inputs.clrSchemeMapping,
       // Answers per queried object, so one index serves every projection.
       pageBreakRunSourceDescendants: buildPageBreakRunSourceDescendantIndex([]),
       warnPageBreakProjection: pageBreakProjectionWarn(inputs.warn),
@@ -1092,7 +1085,6 @@ export function toProseDoc(
       true,
     styles: options?.styles ?? document.package.styles,
     theme: options?.theme ?? document.package.theme ?? null,
-    clrSchemeMapping: document.package.settings?.clrSchemeMapping,
     numbering: document.package.numbering,
     warn: options?.warn,
     tableReviewGeometry: options?.tableReviewGeometry,
@@ -1126,8 +1118,6 @@ export function toProseDoc(
         ? undefined
         : getCachedNumberingMap(packageInputs.numbering)),
     theme: shared?.theme ?? packageInputs.theme,
-    clrSchemeMapping:
-      shared?.clrSchemeMapping ?? packageInputs.clrSchemeMapping,
     nextTextBoxGroupId: textBoxGroupIdsFrom(salt, story.textBoxGroups),
     nextHyperlinkInstanceIndex: () => story.hyperlinks.value++,
     nextNoteReferenceOccurrenceId: () =>
@@ -2836,7 +2826,6 @@ type TableConversionContext = {
   listRenderings: Map<string, ResolvedListRendering>;
   numbering: NumberingMap | undefined;
   theme: DeepReadonly<Theme> | null | undefined;
-  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined;
   nextTextBoxGroupId: () => string;
   /** Told when a paragraph puts the group id it drew on what it converts. */
   placedTextBoxGroup?: () => void;
@@ -3790,7 +3779,6 @@ export function standaloneTableCellToProseMirror(
       overrideTableStyleFontSizeAndJustification: false,
       listRenderings: new Map<string, ResolvedListRendering>(),
       theme: null,
-      clrSchemeMapping: undefined,
       numbering: undefined,
       nextTextBoxGroupId,
       nextHyperlinkInstanceIndex,
@@ -5576,16 +5564,14 @@ const authoredEmuAttrs = <Values extends Record<string, number | undefined>>(
     : undefined;
 
 /**
- * A text box's gradient fill, copied for the reason {@link copiedDrawingAnchor}
- * is: ProseMirror keeps object-valued attrs by reference. Any other fill is
- * stated by `fillColor`, or not at all.
+ * A drawing's fill or outline color, copied for the reason
+ * {@link copiedDrawingAnchor} is: ProseMirror keeps object-valued attrs by
+ * reference.
  */
-const copiedGradientFill = (
-  fill: ShapeFill | undefined,
-): ShapeFill | undefined =>
-  fill?.type === "gradient" && fill.gradient !== undefined
-    ? structuredClone(fill)
-    : undefined;
+const copiedDrawingPaint = <Paint extends DrawingColorValue | ShapeFill>(
+  paint: Paint | undefined,
+): Paint | undefined =>
+  paint === undefined ? undefined : structuredClone(paint);
 
 /**
  * A copy of the anchor record: ProseMirror keeps object-valued attrs by
@@ -6109,36 +6095,7 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   const heightPx = shapeSize?.height ? emuToPixels(shapeSize.height) : 80;
   const shapeAttrs: { shapeType?: Shape["shapeType"] } = shape;
 
-  let fillColor: string | undefined;
-  let fillColorValue: NonNullable<Shape["fill"]>["color"] | undefined;
-  let fillType: string = "solid";
-  let gradientType: string | undefined;
-  let gradientAngle: number | undefined;
-  let gradientStops: string | undefined;
-  if (shape.fill) {
-    fillType = shape.fill.type;
-    if (shape.fill.color) {
-      fillColorValue = shape.fill.color;
-      fillColor = resolveColorValueToHex(shape.fill.color);
-    }
-    // Extract gradient data
-    if (shape.fill.type === "gradient" && shape.fill.gradient) {
-      const g = shape.fill.gradient;
-      gradientType = g.type;
-      gradientAngle = g.angle;
-      // Convert stops to serializable format with CSS colors
-      gradientStops = JSON.stringify(
-        g.stops.map((s) => ({
-          position: s.position,
-          color: s.color.rgb ? `#${s.color.rgb}` : "#000000",
-        })),
-      );
-    }
-  }
-
   let outlineWidth: number | undefined;
-  let outlineColor: string | undefined;
-  let outlineColorValue: NonNullable<Shape["outline"]>["color"] | undefined;
   let outlineStyle: string | undefined = "none";
   let outlineCap: NonNullable<Shape["outline"]>["cap"] | undefined;
   let outlineJoin: NonNullable<Shape["outline"]>["join"] | undefined;
@@ -6147,10 +6104,6 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   if (shape.outline) {
     if (shape.outline.width) {
       outlineWidth = emuToStrokePixels(shape.outline.width);
-    }
-    if (shape.outline.color) {
-      outlineColorValue = shape.outline.color;
-      outlineColor = resolveColorValueToHex(shape.outline.color);
     }
     outlineStyle = outlineAttrForDash(shape.outline.dash);
     outlineCap = shape.outline.cap;
@@ -6223,15 +6176,9 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
       outlineWidth: shape.outline?.width,
       ...wrapDistanceEmu(shape.wrap),
     }),
-    fillColor,
-    fillColorValue,
-    fillType,
-    gradientType,
-    gradientAngle,
-    gradientStops,
+    fill: copiedDrawingPaint(shape.fill),
     outlineWidth,
-    outlineColor,
-    outlineColorValue,
+    outlineColor: copiedDrawingPaint(shape.outline?.color),
     outlineStyle,
     outlineCap,
     outlineJoin,
@@ -6635,23 +6582,6 @@ function textBoxFromShape(shape: Shape, textBody: ShapeTextBody): TextBox {
 /**
  * Convert a TextBox to a ProseMirror textBox node
  */
-function resolveDrawingColor(
-  color: DeepReadonly<ColorValue>,
-  theme: DeepReadonly<Theme> | null | undefined,
-  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined,
-): string | undefined {
-  if (color.rgb) {
-    return resolveColor(color, theme, "000000", clrSchemeMapping);
-  }
-  if (
-    color.themeColor &&
-    themeColorSlot(color.themeColor, clrSchemeMapping) !== undefined
-  ) {
-    return resolveColor(color, theme, "000000", clrSchemeMapping);
-  }
-  return undefined;
-}
-
 function convertTextBox(
   textBox: TextBox,
   styleResolver: StyleEngine | null,
@@ -6681,34 +6611,11 @@ function convertTextBox(
     ? emuToPixels(textBoxSize.height)
     : undefined;
 
-  // Convert fill color
-  let fillColor: string | undefined;
-  let fillColorValue: ColorValue | undefined;
-  if (textBox.fill?.type === "solid" && textBox.fill.color) {
-    fillColorValue = textBox.fill.color;
-    fillColor = resolveDrawingColor(
-      textBox.fill.color,
-      options.context.theme,
-      options.context.clrSchemeMapping,
-    );
-  }
-  const gradientFill = copiedGradientFill(textBox.fill);
-
   // Convert outline
   let outlineWidth: number | undefined;
-  let outlineColor: string | undefined;
-  let outlineColorValue: ColorValue | undefined;
   let outlineStyle: string | undefined;
   if (textBox.outline && textBox.outline.width) {
     outlineWidth = emuToStrokePixels(textBox.outline.width);
-    if (textBox.outline.color) {
-      outlineColorValue = textBox.outline.color;
-      outlineColor = resolveDrawingColor(
-        textBox.outline.color,
-        options.context.theme,
-        options.context.clrSchemeMapping,
-      );
-    }
     outlineStyle = outlineAttrForDash(textBox.outline.dash) ?? "solid";
   }
 
@@ -6922,12 +6829,9 @@ function convertTextBox(
       textBoxName: textBox.name,
       alt: textBox.alt,
       title: textBox.title,
-      fillColor,
-      fillColorValue,
-      gradientFill,
+      fill: copiedDrawingPaint(textBox.fill),
       outlineWidth,
-      outlineColor,
-      outlineColorValue,
+      outlineColor: copiedDrawingPaint(textBox.outline?.color),
       outlineStyle,
       shapeType: textBox.shapeType,
       geometryAdjustments:
@@ -6992,7 +6896,6 @@ export function headerFooterToProseDoc(
       options?.overrideTableStyleFontSizeAndJustification === true,
     listRenderings: new Map<string, ResolvedListRendering>(),
     theme,
-    clrSchemeMapping: undefined,
     numbering:
       options?.numbering === undefined
         ? undefined

@@ -102,6 +102,8 @@ const CONVERSION_CONSTANTS: {
   defaultFont: (left, right) => left.defaultFont === right.defaultFont,
   defaultSize: (left, right) => left.defaultSize === right.defaultSize,
   theme: (left, right) => left.theme === right.theme,
+  clrSchemeMapping: (left, right) =>
+    sameFields(left.clrSchemeMapping, right.clrSchemeMapping),
   styles: (left, right) => left.styles === right.styles,
   fontAlternates: (left, right) =>
     sameEntries(left.fontAlternates, right.fontAlternates),

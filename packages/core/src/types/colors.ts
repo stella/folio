@@ -3,6 +3,7 @@ export type {
   BorderStyle,
   BorderStyleValue,
   ColorValue,
+  DrawingColorValue,
   SchemeColorSlot,
   ShadingProperties,
   ThemeColor,

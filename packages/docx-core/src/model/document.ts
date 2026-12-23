@@ -94,6 +94,7 @@ import type {
   StyleDefinitions,
   Theme,
 } from "./styles";
+import type { ClrSchemeMapping } from "./themeColor";
 
 export {
   MAX_RETAINED_PARSE_WARNINGS_PER_CODE,
@@ -178,13 +179,19 @@ export {
 } from "./relationshipId";
 
 // Color & Styling Primitives
-export type { ColorValue, BorderSpec, ShadingProperties } from "./colors";
+export type {
+  BorderSpec,
+  ColorValue,
+  DrawingColorValue,
+  ShadingProperties,
+} from "./colors";
 
 // Theme colour vocabularies, generated from the schema, and the one mapping
 // between them.
 export {
   CLR_SCHEME_MAPPING_KEYS,
   type ClrSchemeMappingKey,
+  SCHEME_COLOR_SLOTS,
   type SchemeColorSlot,
   type SchemeColorValue,
   THEME_COLORS,

@@ -23,11 +23,13 @@ import {
   type BorderSpec,
   type BorderStyleValue,
   type CellMargins,
+  type ClrSchemeMapping,
   type ColorValue,
   type Comment,
   type ConditionalFormatStyle,
   type DocumentSettings,
   type DrawingAnchor,
+  type DrawingColorValue,
   type DrawingContent,
   type DrawingRawXmlMode,
   type EffectExtentSlots,
@@ -79,6 +81,7 @@ import {
   type Relationship,
   type RelationshipId,
   type RunContent,
+  SCHEME_COLOR_SLOTS,
   type SectionProperties,
   type ShadingProperties,
   type ShapeOutline,
@@ -384,7 +387,7 @@ const unrecognisedToken = object({
   raw: string,
 });
 
-const colorValue = object({
+const colorValueFields = {
   rgb: optional(string),
   themeColor: optional(
     oneOf(
@@ -395,7 +398,17 @@ const colorValue = object({
   themeTint: optional(string),
   themeShade: optional(string),
   auto: optional(boolean),
-} satisfies ModelFields<ColorValue>);
+} satisfies ModelFields<ColorValue>;
+
+const colorValue = object(colorValueFields);
+
+const drawingColorValue = object({
+  ...colorValueFields,
+  rawXml: optional(string),
+  luminanceModulation: optional(number),
+  luminanceOffset: optional(number),
+  alpha: optional(number),
+} satisfies ModelFields<DrawingColorValue>);
 
 const preservedAttributeShape = object({
   namespace: optional(string),
@@ -1034,7 +1047,7 @@ const lineEnd = object({
 const shapeOutline = object({
   rawXml: optional(string),
   width: optional(number),
-  color: optional(colorValue),
+  color: optional(drawingColorValue),
   dash: optional(
     oneOf(
       literal(...PRESET_LINE_DASH_VALS),
@@ -1967,6 +1980,23 @@ export const numberingInstance = object({
   preservedAttributes: optional(preservedAttributes),
 } satisfies ModelFields<NumberingInstance>);
 
+const schemeColorSlot = literal(...SCHEME_COLOR_SLOTS);
+
+const clrSchemeMapping = object({
+  bg1: optional(schemeColorSlot),
+  t1: optional(schemeColorSlot),
+  bg2: optional(schemeColorSlot),
+  t2: optional(schemeColorSlot),
+  accent1: optional(schemeColorSlot),
+  accent2: optional(schemeColorSlot),
+  accent3: optional(schemeColorSlot),
+  accent4: optional(schemeColorSlot),
+  accent5: optional(schemeColorSlot),
+  accent6: optional(schemeColorSlot),
+  hyperlink: optional(schemeColorSlot),
+  followedHyperlink: optional(schemeColorSlot),
+} satisfies ModelFields<ClrSchemeMapping>);
+
 export const abstractNumbering = object({
   abstractNumId: numericId,
   nsid: optional(string),
@@ -2058,6 +2088,7 @@ export const documentSettings: Validator = object({
   consecutiveHyphenLimit: optional(number),
   hyphenationZoneTwips: optional(number),
   lineBreakRules: boundedJson,
+  clrSchemeMapping: optional(clrSchemeMapping),
   splitPageBreakAndParagraphMark: optional(boolean),
   endnotePr: boundedJson,
 } satisfies RecordFields<NonNullable<StoryParts["settings"]>>);

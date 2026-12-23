@@ -3,6 +3,7 @@
 import type {
   BorderSpec,
   ColorValue,
+  DrawingColorValue,
   ShadingProperties,
 } from "../../packages/docx-core/src/model/colors";
 import type { RecordField } from "../../packages/docx-core/src/model/deepReadonly";
@@ -62,6 +63,19 @@ export const COLOR_VALUE_RESERVED = {
 export type ExhaustiveColorValueReserved = ExhaustiveFields<
   ColorValue,
   keyof typeof COLOR_VALUE_RESERVED
+>;
+
+export const DRAWING_COLOR_VALUE_RESERVED = {
+  ...COLOR_VALUE_RESERVED,
+  rawXml: NO_RESERVED_VALUE,
+  luminanceModulation: NO_RESERVED_VALUE,
+  luminanceOffset: NO_RESERVED_VALUE,
+  alpha: NO_RESERVED_VALUE,
+} satisfies Record<RecordField<DrawingColorValue>, ReservedValueDisposition>;
+
+export type ExhaustiveDrawingColorValueReserved = ExhaustiveFields<
+  DrawingColorValue,
+  keyof typeof DRAWING_COLOR_VALUE_RESERVED
 >;
 
 /** Every `CT_Border` slot folio parses; `w:pgBorders` reuses the side names. */

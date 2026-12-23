@@ -3,7 +3,7 @@
  * fill resolution.
  */
 
-import type { ImagePadding } from "@stll/docx-core/model";
+import type { ClrSchemeMapping, ImagePadding } from "@stll/docx-core/model";
 
 import type {
   TextBoxBlock,
@@ -11,7 +11,7 @@ import type {
 } from "../../layout-engine/types";
 import type { ShapeFill, Theme } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
-import { resolveColor } from "../../utils/colorResolver";
+import { resolveDrawingColor } from "../../utils/colorResolver";
 
 const EMUS_PER_PIXEL = 9525;
 
@@ -52,12 +52,14 @@ export function inlineEffectExtentPx(
 const GRADIENT_POSITION_SCALE = 100_000;
 
 /**
- * A linear `a:gradFill` with its stop colors resolved through the theme. A path
+ * A linear `a:gradFill` with its stop colors resolved through the theme and
+ * the document's color mapping. A path
  * gradient (`a:path`) is not painted: nothing here places its focus.
  */
 export function resolveLinearGradientFill(
   fill: ShapeFill | undefined,
   theme: DeepReadonly<Theme> | null | undefined,
+  clrSchemeMapping: DeepReadonly<ClrSchemeMapping> | undefined,
 ): TextBoxGradientFill | undefined {
   const gradient = fill?.gradient;
   if (
@@ -70,7 +72,8 @@ export function resolveLinearGradientFill(
   const stops = gradient.stops
     .map((stop) => ({
       offset: Math.min(1, Math.max(0, stop.position / GRADIENT_POSITION_SCALE)),
-      color: resolveColor(stop.color, theme),
+      color:
+        resolveDrawingColor(stop.color, theme, clrSchemeMapping) ?? "#000000",
     }))
     .toSorted((left, right) => left.offset - right.offset);
   return {

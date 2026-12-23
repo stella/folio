@@ -9,7 +9,7 @@
  * and are kept together to avoid circular import issues.
  */
 
-import type { BorderSpec, ColorValue } from "./colors";
+import type { BorderSpec, ColorValue, DrawingColorValue } from "./colors";
 import type { WritableRecord } from "./deepReadonly";
 import type {
   ParagraphFormatting,
@@ -1254,7 +1254,7 @@ export type ShapeFill = WritableRecord & {
    */
   rawXml?: string;
   /** Solid fill color */
-  color?: ColorValue;
+  color?: DrawingColorValue;
   /** Gradient stops for gradient fill */
   gradient?: WritableRecord & {
     type: "linear" | "radial" | "rectangular" | "path";
@@ -1266,7 +1266,7 @@ export type ShapeFill = WritableRecord & {
     scaled?: boolean;
     stops: (WritableRecord & {
       position: number; // 0-100000
-      color: ColorValue;
+      color: DrawingColorValue;
     })[];
   };
 };
@@ -1283,7 +1283,7 @@ export type ShapeOutline = WritableRecord & {
   /** Line width in EMUs */
   width?: number;
   /** Line color */
-  color?: ColorValue;
+  color?: DrawingColorValue;
   /**
    * `a:prstDash@val`: the preset dash pattern, in DrawingML's own vocabulary.
    *
