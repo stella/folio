@@ -3794,6 +3794,7 @@ describe("tracked operations and their resolution", () => {
       "emptyContainer",
       "cutContainer",
       "chainedJoin",
+      "markerOnly",
     ] as const;
     const positions = ["before", "after"] as const;
     const decisionModes = [
@@ -4004,109 +4005,169 @@ describe("tracked operations and their resolution", () => {
           // before `tab` when the container stands after, after `tab` when it stands before.
           const chainJoinOffset =
             standingPosition === "after" ? 0 : insertOffset + 1;
-          const ops: DocumentOp[] =
-            thirdOp === "chainedJoin"
-              ? [
-                  {
-                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                    at: {
-                      story: OP_STORIES.MAIN,
-                      blockId: "00000001",
-                      offset: insertOffset,
-                    },
-                    slice: {
-                      content: [{ type: "run", content: [{ type: "tab" }] }],
-                      openStart: 0,
-                      openEnd: 0,
-                    },
-                    newIds: { revision: [10, 11, 12], control: [100, 101] },
-                    revision: rev(1, 0),
-                  },
-                  {
+          let ops: DocumentOp[];
+          if (thirdOp === "markerOnly") {
+            ops = [
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset,
+                },
+                text: "xy",
+                runProps: {},
+                newIds: { revision: [10, 11, 12], control: [100, 101] },
+                revision: rev(1, 0),
+              },
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset + 1,
+                },
+                slice: {
+                  content: [
+                    isCommentAnchor(firstMarker)
+                      ? (secondMarker ?? {
+                          type: "bookmarkStart",
+                          id: 3,
+                          name: "_M2",
+                        })
+                      : firstMarker,
+                  ],
+                  openStart: 0,
+                  openEnd: 0,
+                },
+                newIds: { revision: [20, 21, 22], control: [200, 201] },
+                revision: rev(2, 1),
+              },
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: standingPosition === "after" ? 0 : insertOffset + 2,
+                },
+                text: "z",
+                runProps: {},
+                newIds: { revision: [30, 31, 32], control: [300, 301] },
+                revision: rev(3, 2),
+              },
+            ];
+          } else if (thirdOp === "chainedJoin") {
+            ops = [
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset,
+                },
+                slice: {
+                  content: [{ type: "run", content: [{ type: "tab" }] }],
+                  openStart: 0,
+                  openEnd: 0,
+                },
+                newIds: { revision: [10, 11, 12], control: [100, 101] },
+                revision: rev(1, 0),
+              },
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: chainJoinOffset,
+                },
+                text: "xx",
+                runProps: {},
+                newIds: { revision: [20, 21, 22], control: [200, 201] },
+                revision: rev(2, 1),
+              },
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: chainJoinOffset + 1,
+                },
+                slice: {
+                  content: [
+                    isCommentAnchor(firstMarker) ? wrappedMarker : firstMarker,
+                  ],
+                  openStart: 0,
+                  openEnd: 0,
+                },
+                newIds: { revision: [30, 31, 32], control: [300, 301] },
+                revision: rev(3, 2),
+              },
+            ];
+          } else {
+            ops = [
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset,
+                },
+                slice: {
+                  content: insertedSlice,
+                  openStart: 0,
+                  openEnd: 0,
+                },
+                newIds: { revision: [10, 11, 12], control: [100, 101] },
+                revision: rev(1, 0),
+              },
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: {
+                  story: OP_STORIES.MAIN,
+                  blockId: "00000001",
+                  offset: insertOffset,
+                },
+                text: "x",
+                runProps: {},
+                newIds: { revision: [20, 21, 22], control: [200, 201] },
+                revision: rev(2, 1),
+              },
+              thirdOp === "insertBetween"
+                ? {
                     type: DOCUMENT_OP_TYPES.INSERT_TEXT,
                     at: {
                       story: OP_STORIES.MAIN,
                       blockId: "00000001",
-                      offset: chainJoinOffset,
+                      offset: insertOffset + 1,
                     },
-                    text: "xx",
+                    text: "y",
                     runProps: {},
-                    newIds: { revision: [20, 21, 22], control: [200, 201] },
-                    revision: rev(2, 1),
-                  },
-                  {
-                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                    at: {
+                    newIds: {
+                      revision: [30, 31, 32],
+                      control: [300, 301],
+                    },
+                    revision: rev(3, 2),
+                  }
+                : {
+                    type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                    from: {
                       story: OP_STORIES.MAIN,
                       blockId: "00000001",
-                      offset: chainJoinOffset + 1,
+                      offset: deleteStart,
                     },
-                    slice: {
-                      content: [
-                        isCommentAnchor(firstMarker)
-                          ? wrappedMarker
-                          : firstMarker,
-                      ],
-                      openStart: 0,
-                      openEnd: 0,
+                    to: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: deleteStart + 1,
                     },
-                    newIds: { revision: [30, 31, 32], control: [300, 301] },
+                    newIds: {
+                      revision: [30, 31, 32],
+                      control: [300, 301],
+                    },
                     revision: rev(3, 2),
                   },
-                ]
-              : [
-                  {
-                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                    at: {
-                      story: OP_STORIES.MAIN,
-                      blockId: "00000001",
-                      offset: insertOffset,
-                    },
-                    slice: { content: insertedSlice, openStart: 0, openEnd: 0 },
-                    newIds: { revision: [10, 11, 12], control: [100, 101] },
-                    revision: rev(1, 0),
-                  },
-                  {
-                    type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                    at: {
-                      story: OP_STORIES.MAIN,
-                      blockId: "00000001",
-                      offset: insertOffset,
-                    },
-                    text: "x",
-                    runProps: {},
-                    newIds: { revision: [20, 21, 22], control: [200, 201] },
-                    revision: rev(2, 1),
-                  },
-                  thirdOp === "insertBetween"
-                    ? {
-                        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                        at: {
-                          story: OP_STORIES.MAIN,
-                          blockId: "00000001",
-                          offset: insertOffset + 1,
-                        },
-                        text: "y",
-                        runProps: {},
-                        newIds: { revision: [30, 31, 32], control: [300, 301] },
-                        revision: rev(3, 2),
-                      }
-                    : {
-                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                        from: {
-                          story: OP_STORIES.MAIN,
-                          blockId: "00000001",
-                          offset: deleteStart,
-                        },
-                        to: {
-                          story: OP_STORIES.MAIN,
-                          blockId: "00000001",
-                          offset: deleteStart + 1,
-                        },
-                        newIds: { revision: [30, 31, 32], control: [300, 301] },
-                        revision: rev(3, 2),
-                      },
-                ];
+            ];
+          }
           let current = initial;
           const stamps: RevisionStamp[] = [];
           for (const op of ops) {
@@ -4169,7 +4230,10 @@ describe("tracked operations and their resolution", () => {
           expectSettled(atOnce);
           // Direct claim: a range marker that was in no container before the
           // operations is in none after rejecting them all.
-          if (decision === REVISION_DECISIONS.REJECT) {
+          if (
+            decision === REVISION_DECISIONS.REJECT &&
+            thirdOp !== "markerOnly"
+          ) {
             const finalParagraph = paragraphById(atOnce, "00000001");
             expect(
               markersInsideContainers(finalParagraph?.content ?? []),
@@ -4717,6 +4781,92 @@ describe("tracked operations and their resolution", () => {
         "00000001",
       )?.content,
     ).toStrictEqual([link("p"), link("h")]);
+
+    // Pinned 21aa0d58 (seed 498834141): marker-only insertion splitting a
+    // joined insertion while a later insertion stands on the outer edge.
+    let markerOnlyDoc = docOf([link("ab")]);
+    markerOnlyDoc = applyMust(markerOnlyDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+      text: "xy",
+      runProps: {},
+      newIds: revIds(100),
+      revision: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+    });
+    markerOnlyDoc = applyMust(markerOnlyDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
+      slice: {
+        content: [{ type: "bookmarkStart", id: 11, name: "_B11" }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      newIds: revIds(200),
+      revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    });
+    markerOnlyDoc = applyMust(markerOnlyDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+      text: "x",
+      runProps: {},
+      newIds: revIds(300),
+      revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    });
+    const mIns1 = stampedIds(markerOnlyDoc, [
+      { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+    ]);
+    const mBm = stampedIds(markerOnlyDoc, [
+      { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    ]);
+    const mIns3 = stampedIds(markerOnlyDoc, [
+      { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    ]);
+    const mAllReject = resolved(
+      markerOnlyDoc,
+      [...mIns1, ...mBm, ...mIns3],
+      REVISION_DECISIONS.REJECT,
+    );
+    const mBatch12 = resolved(
+      markerOnlyDoc,
+      [...mIns1, ...mBm],
+      REVISION_DECISIONS.REJECT,
+    );
+    const mSeq1Then2 = resolved(
+      resolved(markerOnlyDoc, mIns1, REVISION_DECISIONS.REJECT),
+      mBm,
+      REVISION_DECISIONS.REJECT,
+    );
+    const mSeq2Then1 = resolved(
+      resolved(markerOnlyDoc, mBm, REVISION_DECISIONS.REJECT),
+      mIns1,
+      REVISION_DECISIONS.REJECT,
+    );
+    for (const mid of [mBatch12, mSeq1Then2, mSeq2Then1]) {
+      assertExactModel(
+        projectedWithCuts(resolved(mid, mIns3, REVISION_DECISIONS.REJECT)),
+        projectedWithCuts(mAllReject),
+      );
+    }
+    expect(paragraphById(mAllReject, "00000001")?.content).toStrictEqual([
+      {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          { type: "bookmarkStart", id: 11, name: "_B11" },
+          { type: "run", content: [{ type: "text", text: "ab" }] },
+        ],
+      },
+    ]);
+    const mAccept3Ref = projectedWithCuts(
+      resolved(mSeq2Then1, mIns3, REVISION_DECISIONS.ACCEPT),
+    );
+    for (const mid of [mBatch12, mSeq1Then2]) {
+      assertExactModel(
+        projectedWithCuts(resolved(mid, mIns3, REVISION_DECISIONS.ACCEPT)),
+        mAccept3Ref,
+      );
+    }
   });
 });
 
