@@ -162,10 +162,12 @@ import type {
   LayoutMeasureInputs,
   LayoutSession,
   LayoutTemplatePreview,
+  PaginationPass,
 } from "./layoutSession";
 import {
   canShiftPlacement,
   localParagraphEdit,
+  matchingPass,
   measureLocalParagraph,
   paginationKey,
   reuseParagraphPages,
@@ -906,6 +908,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     let stabilizedFieldValues = NO_FIELD_VALUES;
     // The misses of the resolution `stabilizedFieldValues` came from.
     let unplacedFields: readonly UnplacedField[] = [];
+    let wrapChanged = false;
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): Layout => {
@@ -916,6 +919,9 @@ function runLayoutPipelineMeasured<THfPMs>(
         measure: (inputs) =>
           measureBody({ fieldValues: stabilizedFieldValues, ...inputs }),
       });
+      // A new field pass has its own forward measures. Only a replacement
+      // within this pass means placement itself changed the wrap.
+      if (settled.measures !== forwardMeasures) wrapChanged = true;
       if (newMeasures !== settled.measures) {
         newMeasures = settled.measures;
         pendingArtifacts = {
@@ -1038,14 +1044,50 @@ function runLayoutPipelineMeasured<THfPMs>(
 
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
     }
-    const optionsKey =
-      !endnoteAreas && ordinaryFlow ? paginationKey(layoutOptsUsed) : undefined;
-    const reused =
-      optionsKey !== undefined && edit
-        ? reuseParagraphPages({ edit, measures: newMeasures, optionsKey })
-        : undefined;
-    newLayout = reused ?? layoutWithNoteAreas(layoutOptsUsed);
-    const firstPlacement = newLayout;
+    // Replay the original sequence from the fallback measurement, never
+    // start from a guessed fixed point. Each pass still resolves fields and
+    // plans note windows, including the usual convergence checks and caps.
+    const MAX_CACHED_PASSES = 6;
+    let passes: PaginationPass[] | undefined =
+      ordinaryFlow && !endnoteAreas ? [] : undefined;
+    let replay = edit;
+    let measuredFields = NO_FIELD_VALUES;
+    const place = () => {
+      if (!passes) return layoutWithNoteAreas(layoutOptsUsed);
+      const optionsKey = paginationKey(layoutOptsUsed);
+      if (optionsKey === undefined || passes.length === MAX_CACHED_PASSES) {
+        passes = undefined;
+        replay = undefined;
+        return layoutWithNoteAreas(layoutOptsUsed);
+      }
+      const pass = matchingPass(replay, passes.length, measuredFields);
+      const reused =
+        replay && (passes.length === 0 || pass)
+          ? reuseParagraphPages({
+              edit: replay,
+              measures: forwardMeasures,
+              optionsKey,
+              pass,
+            })
+          : undefined;
+      if (!reused) replay = undefined;
+      const placed = reused ?? layoutWithNoteAreas(layoutOptsUsed);
+      if (reused) {
+        newMeasures = forwardMeasures;
+        pendingArtifacts.measures = newMeasures;
+        outcome.measures = newMeasures;
+      }
+      if (wrapChanged) passes = undefined;
+      else
+        passes.push({
+          layout: placed,
+          optionsKey,
+          measures: forwardMeasures,
+          fields: measuredFields,
+        });
+      return placed;
+    };
+    newLayout = place();
 
     const rebuildFootnotePageMap = (): void => {
       pageFootnoteMap = new Map<number, number[]>();
@@ -1062,7 +1104,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): void => {
       layoutOptsUsed = withFootnoteHeights(nextLayoutOpts);
-      newLayout = layoutWithNoteAreas(layoutOptsUsed);
+      newLayout = place();
       if (hasFootnotes) {
         rebuildFootnotePageMap();
       }
@@ -1105,7 +1147,13 @@ function runLayoutPipelineMeasured<THfPMs>(
         }
         previousFieldValues = values;
         stabilizedFieldValues = values;
-        forwardMeasures = measureBody({ fieldValues: values });
+        measuredFields = values;
+        const next = passes && matchingPass(replay, passes.length, values);
+        const local = replay && keptMeasures?.[replay.index];
+        if (next && replay && local) {
+          forwardMeasures = next.measures.slice();
+          forwardMeasures[replay.index] = local;
+        } else forwardMeasures = measureBody({ fieldValues: values });
         relayoutWithCurrentMeasures(layoutOptsUsed);
         pendingArtifacts = {
           blocks: bodyBlocks,
@@ -1217,15 +1265,13 @@ function runLayoutPipelineMeasured<THfPMs>(
       recordUnplacedField(field);
     }
 
-    // A replacement pass used different measures or note reservations.
-    // Replaying the provisional layout would still require full placement.
-    if (
-      newLayout === firstPlacement &&
-      optionsKey !== undefined &&
-      newMeasures === forwardMeasures &&
-      (reused || bodyBlocks.every(canShiftPlacement))
-    ) {
-      pendingArtifacts.pagination = { layout: newLayout, optionsKey };
+    const first = passes?.at(0);
+    if (passes && first && (replay || bodyBlocks.every(canShiftPlacement))) {
+      pendingArtifacts.pagination = {
+        layout: first.layout,
+        optionsKey: first.optionsKey,
+        ...(passes.length > 1 ? { passes } : {}),
+      };
     }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {

@@ -1,5 +1,6 @@
 import type { Node as PMNode } from "prosemirror-model";
 
+import { fieldValuesEqual } from "../fields/resolveFieldValues";
 import { hasPageBreakBefore } from "../layout-engine/keep-together";
 import {
   measuredLineAdvance,
@@ -7,9 +8,11 @@ import {
 } from "../layout-engine/lineFlow";
 import { getParagraphFragmentPmRange } from "../layout-engine/paragraphFragmentRange";
 import type {
+  FieldTextValues,
   FlowBlock,
   Layout,
   LayoutOptions,
+  MeasuredFieldText,
   ParagraphBlock,
   ParagraphMeasure,
 } from "../layout-engine/types";
@@ -18,31 +21,24 @@ import {
   findDirtyBlockIndexes,
   type IncrementalMeasureInput,
 } from "../paged-layout/incrementalMeasure";
-import type { LayoutArtifacts } from "./layoutSession";
+import type { LayoutArtifacts, PaginationPass } from "./layoutSession";
 
 // Only these blocks keep all body positions in the fragment range or
-// in the freshly converted flow. Decline unknown carriers and SDT wrappers.
+// in the freshly converted flow or in the control stack shifted below.
 export function canShiftPlacement(block: FlowBlock): boolean {
   switch (block.kind) {
     case "pageBreak":
     case "sectionBreak":
       return true;
     case "paragraph":
-      return (
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.fixedPosition === undefined &&
-        !block.attrs?.runInWithNext
-      );
+      return block.fixedPosition === undefined && !block.attrs?.runInWithNext;
     case "table":
-      return (
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.rows.every((row) =>
-          row.cells.every((cell) =>
-            cell.blocks.every(
-              (child) => child.kind === "paragraph" && canShiftPlacement(child),
-            ),
+      return block.rows.every((row) =>
+        row.cells.every((cell) =>
+          cell.blocks.every(
+            (child) => child.kind === "paragraph" && canShiftPlacement(child),
           ),
-        )
+        ),
       );
     default:
       return false;
@@ -53,6 +49,7 @@ export function canShiftPlacement(block: FlowBlock): boolean {
 export function hasLocalText(block: ParagraphBlock) {
   return (
     canShiftPlacement(block) &&
+    (block.sdtGroups?.length ?? 0) === 0 &&
     block.runs.every(
       (run) =>
         run.kind === "text" &&
@@ -168,7 +165,7 @@ export function localParagraphEdit({
   const old = previous.blocks[index];
   const block = current.blocks[index];
   const width = current.blockWidths[index];
-  const prior = previous.measures[index];
+  const prior = (cached.passes?.at(0)?.measures ?? previous.measures)[index];
   const delta = after.content.size - before.content.size;
   const { from, to } = dirtyRange;
   if (
@@ -261,28 +258,50 @@ export function measureLocalParagraph(
     )
       return undefined;
   }
-  const measures = previous.measures.slice();
+  const measures = (
+    edit.cached.passes?.at(0)?.measures ?? previous.measures
+  ).slice();
   measures[index] = measure(block, width, index);
   return measures;
+}
+
+// A field is addressed by its run position. The edit cannot contain a field.
+export function matchingPass(
+  edit: LocalEdit | undefined,
+  index: number,
+  fields: FieldTextValues,
+) {
+  const pass = edit?.cached.passes?.at(index);
+  if (!edit || !pass || !fields.size || !edit.delta)
+    return pass && fieldValuesEqual(pass.fields, fields) ? pass : undefined;
+  const shifted = new Map<number, MeasuredFieldText>();
+  for (const [pos, value] of pass.fields)
+    shifted.set(pos >= edit.end ? pos + edit.delta : pos, value);
+  return fieldValuesEqual(shifted, fields) ? pass : undefined;
 }
 
 type ReuseOptions = {
   edit: LocalEdit;
   measures: LayoutArtifacts["measures"];
   optionsKey: string;
+  pass?: PaginationPass | undefined;
 };
 
 export function reuseParagraphPages({
   edit,
   measures,
   optionsKey,
+  pass,
 }: ReuseOptions): Layout | undefined {
-  const { cached, prior, block, index, delta, start, end } = edit;
+  const { block, index, delta, start, end } = edit;
+  const cached = pass ?? edit.cached;
+  const prior = pass ? pass.measures[index] : edit.prior;
   const measured = measures[index];
   // With identical line advances and spacing, the incoming block, line
   // and note carry at every boundary are unchanged too.
   if (
     cached.optionsKey !== optionsKey ||
+    prior?.kind !== "paragraph" ||
     measured?.kind !== "paragraph" ||
     !sameLines(prior, measured)
   )
@@ -320,6 +339,11 @@ export function reuseParagraphPages({
           ...fragment,
           pmStart: fragment.pmStart + delta,
           pmEnd: fragment.pmEnd + delta,
+          ...(fragment.sdtGroups && {
+            sdtGroups: fragment.sdtGroups.map((group) =>
+              Object.assign({}, group, { pmPos: group.pmPos + delta }),
+            ),
+          }),
         });
       }
     }

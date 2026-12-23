@@ -7,7 +7,7 @@ import type {
 } from "../layout-bridge/convert/flowConversionShared";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
-import type { Layout, Measure } from "../layout-engine/types";
+import type { FieldTextValues, Layout, Measure } from "../layout-engine/types";
 import type { DisplayMode } from "../managers/EditorModeManager";
 import type {
   TemplatePreviewEntry,
@@ -15,11 +15,22 @@ import type {
   TemplatePreviewValues,
 } from "../prosemirror/plugins/templatePreviewValues";
 
+export type PaginationPass = {
+  layout: Layout;
+  optionsKey: string;
+  measures: Measure[];
+  fields: FieldTextValues;
+};
+
 export type LayoutArtifacts = {
   blocks: ResolvedFlowBlock[];
   blockWidths: number[];
   measures: Measure[];
-  pagination?: { layout: Layout; optionsKey: string };
+  pagination?: {
+    layout: Layout;
+    optionsKey: string;
+    passes?: PaginationPass[];
+  };
 };
 
 export type LayoutTemplatePreview = {
