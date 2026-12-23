@@ -28,10 +28,19 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import {
+  getParagraphPropertySource,
+  getParagraphPropertySourceToken,
+} from "../docx/paragraphPropertySource";
+import { parseDocx } from "../docx/parser";
+import { createDocx } from "../docx/rezip";
+import { serializeDocument } from "../docx/serializer/documentSerializer";
+import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import { markupViewSources } from "../prosemirror/conversion/markupViewSource";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Paragraph } from "../types/document";
 import { readModel } from "../types/documentModel";
+import { CANONICAL_ADMISSION } from "./canonicalLockGuard";
 import {
   type CanonicalProjection,
   createCanonicalSession,
@@ -925,23 +934,113 @@ describe("incremental projection oracle", () => {
   );
 
   test(
-    "step-by-step touched property source carry matches whole-document carry",
-    () => {
+    "step-by-step touched property source carry in applyBatch matches whole-document carry",
+    async () => {
       const seedDoc: Document = {
         package: {
+          numbering: {
+            abstractNums: [
+              {
+                abstractNumId: 1,
+                levels: [
+                  {
+                    ilvl: 0,
+                    start: 1,
+                    numFmt: "decimal",
+                    lvlText: "%1.",
+                  },
+                ],
+              },
+            ],
+            nums: [{ numId: 1, abstractNumId: 1 }],
+          },
+          footnotes: [
+            {
+              type: "footnote",
+              id: 1,
+              content: [para("0000F001", "Footnote detail")],
+            },
+          ],
           document: {
             content: [
-              para("00000100", "Alpha clause text"),
-              para("00000101", "Bravo clause text"),
-              para("00000102", "Charlie clause text"),
-              para("00000103", "Delta clause text"),
+              para("00000100", "Alpha clause text", {
+                formatting: {
+                  alignment: "both",
+                  spaceAfter: 120,
+                  indentLeft: 720,
+                  indentFirstLine: 360,
+                  numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+                  preserved: [
+                    {
+                      tagName: "w:customProp",
+                      rawXml: '<w:customProp w:val="alpha"/>',
+                      position: 0,
+                    },
+                  ],
+                },
+              }),
+              {
+                type: "paragraph",
+                paraId: "00000101",
+                formatting: {
+                  alignment: "center",
+                  indentLeft: 360,
+                  preserved: [
+                    {
+                      tagName: "w:customProp",
+                      rawXml: '<w:customProp w:val="bravo"/>',
+                      position: 0,
+                    },
+                  ],
+                },
+                content: [
+                  {
+                    type: "run",
+                    content: [{ type: "text", text: "Bravo clause text" }],
+                  },
+                  { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+                ],
+              },
+              para("00000102", "Charlie clause text", {
+                formatting: {
+                  spaceBefore: 80,
+                  numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+                },
+              }),
+              para("00000103", "Delta clause text", {
+                formatting: {
+                  alignment: "right",
+                  indentRight: 240,
+                },
+              }),
             ],
           },
         },
       };
+      const parsed = await parseDocx(await createDocx(seedDoc));
+      // Confirm parsed paragraphs carry real property sources before testing.
+      const parsedParas = parsed.package.document.content.filter(
+        (b): b is Paragraph => b.type === "paragraph",
+      );
+      expect(
+        parsedParas.some((p) => getParagraphPropertySource(p) !== undefined),
+      ).toBe(true);
+
       const stepArb = fc.oneof(
         fc.record({
           kind: fc.constant("insertText" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("deleteRange" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("formatRange" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("setParaProps" as const),
           idx: fc.integer({ min: 0, max: 5 }),
         }),
         fc.record({
@@ -957,17 +1056,47 @@ describe("incremental projection oracle", () => {
           kind: fc.constant("split" as const),
           idx: fc.integer({ min: 0, max: 5 }),
         }),
+        fc.record({
+          kind: fc.constant("commentRange" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("commentPoint" as const),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+        fc.record({
+          kind: fc.constant("removeNote" as const),
+        }),
       );
+
+      type StepKind =
+        | "insertText"
+        | "deleteRange"
+        | "formatRange"
+        | "setParaProps"
+        | "insertAfter"
+        | "deleteBlock"
+        | "split"
+        | "commentRange"
+        | "commentPoint"
+        | "removeNote";
+      const seenSteps = new Set<StepKind>();
+
       fc.assert(
         fc.property(
-          fc.array(stepArb, { minLength: 1, maxLength: 6 }),
+          fc.array(stepArb, { minLength: 2, maxLength: 8 }),
           (steps) => {
-            const session = createCanonicalSession(seedDoc).unwrap();
+            const session = createCanonicalSession(parsed).unwrap();
+            const staging = session.beginVerifiedOperationStaging(
+              canonicalOperationStagingAccess,
+              CANONICAL_ADMISSION.edit,
+            );
             const initial = readModel(session.document);
             let incremental = initial;
             let raw = initial;
             let nextParaNum = 0x3000;
             let nextRev = 20;
+            let nextComment = 50;
             const freshId = () =>
               (nextParaNum++).toString(16).toUpperCase().padStart(8, "0");
 
@@ -976,101 +1105,278 @@ describe("incremental projection oracle", () => {
                 b.type === "paragraph" && b.paraId !== undefined ? [b] : [],
               );
               if (paras.length === 0) break;
-              const target = paras[step.idx % paras.length];
-              if (target?.paraId === undefined) continue;
-              const len = paragraphLength(target);
+
               let ops: readonly DocumentOp[] = [];
-              switch (step.kind) {
-                case "insertText":
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                      at: {
+              if (step.kind === "removeNote") {
+                const notePara = paras.find((p) =>
+                  p.content.some(
+                    (c) =>
+                      c.type === "run" &&
+                      c.content.some(
+                        (r) => r.type === "footnoteRef" && r.id === 1,
+                      ),
+                  ),
+                );
+                if (notePara?.paraId === undefined) continue;
+                const refOffset = paragraphLength(notePara) - 1;
+                if (refOffset < 0) continue;
+                ops = [
+                  {
+                    type: DOCUMENT_OP_TYPES.REMOVE_NOTE,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: notePara.paraId,
+                      offset: refOffset,
+                    },
+                    story: { kind: "footnote", id: 1 },
+                  },
+                ];
+              } else {
+                const target = paras[step.idx % paras.length];
+                if (target?.paraId === undefined) continue;
+                const len = paragraphLength(target);
+                switch (step.kind) {
+                  case "insertText":
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                        at: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: Math.min(len, 2),
+                        },
+                        text: "XY",
+                      },
+                    ];
+                    break;
+                  case "deleteRange":
+                    if (len < 3) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                        from: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: 1,
+                        },
+                        to: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: 3,
+                        },
+                      },
+                    ];
+                    break;
+                  case "formatRange":
+                    if (len < 3) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+                        from: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: 0,
+                        },
+                        to: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: 3,
+                        },
+                        patch: { bold: true },
+                      },
+                    ];
+                    break;
+                  case "setParaProps":
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
                         story: OP_STORIES.MAIN,
                         blockId: target.paraId,
-                        offset: Math.min(len, 2),
+                        patch: { alignment: "left" },
                       },
-                      text: "XY",
-                    },
-                  ];
-                  break;
-                case "insertAfter":
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-                      story: OP_STORIES.MAIN,
-                      at: { type: "after", blockId: target.paraId },
-                      blocks: [para(freshId(), "Added")],
-                    },
-                  ];
-                  break;
-                case "deleteBlock":
-                  if (paras.length <= 1) continue;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-                      story: OP_STORIES.MAIN,
-                      blockIds: [target.paraId],
-                      ...(step.tracked
-                        ? {
-                            revision: {
-                              id: nextRev++,
-                              author: "R",
-                              date: "2026-12-23T00:00:00Z",
-                            },
-                          }
-                        : {}),
-                    },
-                  ];
-                  break;
-                case "split":
-                  if (len < 3) continue;
-                  ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-                      at: {
+                    ];
+                    break;
+                  case "insertAfter":
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
                         story: OP_STORIES.MAIN,
-                        blockId: target.paraId,
-                        offset: 2,
+                        at: { type: "after", blockId: target.paraId },
+                        blocks: [para(freshId(), "Added")],
                       },
-                      newBlockId: freshId(),
-                      newHalf: SPLIT_HALVES.SECOND,
-                    },
-                  ];
-                  break;
+                    ];
+                    break;
+                  case "deleteBlock":
+                    if (paras.length <= 1) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                        story: OP_STORIES.MAIN,
+                        blockIds: [target.paraId],
+                        ...(step.tracked
+                          ? {
+                              revision: {
+                                id: nextRev++,
+                                author: "R",
+                                date: "2026-12-23T00:00:00Z",
+                              },
+                            }
+                          : {}),
+                      },
+                    ];
+                    break;
+                  case "split":
+                    if (len < 3) continue;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+                        at: {
+                          story: OP_STORIES.MAIN,
+                          blockId: target.paraId,
+                          offset: 2,
+                        },
+                        newBlockId: freshId(),
+                        newHalf: SPLIT_HALVES.SECOND,
+                      },
+                    ];
+                    break;
+                  case "commentRange": {
+                    if (len < 2) continue;
+                    const id = nextComment++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "R",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshId(), "Comment")],
+                        },
+                        anchor: {
+                          kind: "range",
+                          from: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 0,
+                          },
+                          to: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 2,
+                          },
+                        },
+                      },
+                    ];
+                    break;
+                  }
+                  case "commentPoint": {
+                    const id = nextComment++;
+                    ops = [
+                      {
+                        type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+                        comment: {
+                          id,
+                          author: "R",
+                          date: "2026-12-23T00:00:00Z",
+                          done: false,
+                          content: [para(freshId(), "Point")],
+                        },
+                        anchor: {
+                          kind: "point",
+                          at: {
+                            story: OP_STORIES.MAIN,
+                            blockId: target.paraId,
+                            offset: 0,
+                          },
+                        },
+                      },
+                    ];
+                    break;
+                  }
+                }
               }
-              const incApplied = applyDocumentOps(incremental, ops);
+
+              const incApplied = staging.applyBatch(incremental, ops);
               const rawApplied = applyDocumentOps(raw, ops);
               if (incApplied.isErr() || rawApplied.isErr()) continue;
-              incremental =
-                incApplied.value.touched.modified.length === 0 &&
-                incApplied.value.touched.inserted.length === 0
-                  ? incApplied.value.document
-                  : preservePropertySources({
-                      target: incApplied.value.document,
-                      source: incremental,
-                      stories: [OP_STORIES.MAIN],
-                    });
+              seenSteps.add(step.kind);
+              incremental = readModel(incApplied.value.document);
               raw = rawApplied.value.document;
             }
 
             const whole = preservePropertySourcesWholeStories({
               target: raw,
               source: initial,
-              stories: [OP_STORIES.MAIN],
             });
-            expect(
-              toProseDoc(incremental, {
-                tableReviewGeometry: "physical",
-              }).toJSON(),
-            ).toEqual(
-              toProseDoc(whole, { tableReviewGeometry: "physical" }).toJSON(),
+            const initialIds = new Set(
+              initial.package.document.content.flatMap((b) =>
+                b.type === "paragraph" && b.paraId !== undefined
+                  ? [b.paraId]
+                  : [],
+              ),
             );
+            // Before final staging, every surviving original paragraph must already
+            // carry its property source from applyBatch's touched-only carry.
+            const rawIncParas = incremental.package.document.content.filter(
+              (b): b is Paragraph => b.type === "paragraph",
+            );
+            const wholeParas = whole.package.document.content.filter(
+              (b): b is Paragraph => b.type === "paragraph",
+            );
+            expect(rawIncParas.length).toBe(wholeParas.length);
+            for (const [i, incP] of rawIncParas.entries()) {
+              const wholeP = wholeParas[i]!;
+              if (incP.paraId !== undefined && initialIds.has(incP.paraId)) {
+                expect(getParagraphPropertySource(incP)).toEqual(
+                  getParagraphPropertySource(wholeP),
+                );
+                expect(getParagraphPropertySourceToken(incP)).toEqual(
+                  getParagraphPropertySourceToken(wholeP),
+                );
+              }
+            }
+
+            // Final staging runs preservePropertySources once against initial
+            // (handling split-half derivation over the final text).
+            const staged = preservePropertySources({
+              target: incremental,
+              source: initial,
+            });
+            const stagedParas = staged.package.document.content.filter(
+              (b): b is Paragraph => b.type === "paragraph",
+            );
+            expect(stagedParas.length).toBe(wholeParas.length);
+            for (const [i, stagedP] of stagedParas.entries()) {
+              const wholeP = wholeParas[i]!;
+              expect(getParagraphPropertySource(stagedP)).toEqual(
+                getParagraphPropertySource(wholeP),
+              );
+              expect(getParagraphPropertySourceToken(stagedP)).toEqual(
+                getParagraphPropertySourceToken(wholeP),
+              );
+            }
+            expect(serializeDocument(staged)).toEqual(serializeDocument(whole));
           },
         ),
-        propertyConfig({ numRuns: 40 }),
+        propertyConfig({ numRuns: 50 }),
+      );
+
+      expect([...seenSteps].sort()).toEqual(
+        [
+          "commentPoint",
+          "commentRange",
+          "deleteBlock",
+          "deleteRange",
+          "formatRange",
+          "insertAfter",
+          "insertText",
+          "removeNote",
+          "setParaProps",
+          "split",
+        ].sort(),
       );
     },
-    propertyTestTimeout(20_000),
+    propertyTestTimeout(30_000),
   );
 });

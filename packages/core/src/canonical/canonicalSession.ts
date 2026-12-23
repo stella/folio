@@ -207,6 +207,7 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
+  carryTouchedPropertySources,
   preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
@@ -1110,11 +1111,6 @@ type ProjectStoryOptions = {
   caches?: StoryProjectionCaches;
   /** A projection of the story whose top-level blocks this one may keep. */
   previous?: CanonicalProjection;
-  /**
-   * Align each paragraph's source with its node when the paragraph is first
-   * addressed, not now, unless it holds comments: for a session opening a
-   * story, which addresses few of its paragraphs before an edit.
-   */
   /**
    * Align each paragraph only when first addressed. True on initial session
    * open and on unpublished intermediate drafts; false on commits.
@@ -3937,17 +3933,12 @@ class CanonicalSession {
           } = applied;
           // Carry property sources onto unsealed touched paragraphs before draft
           // projections seal them, so final staging reuses cached blocks.
-          const next =
-            touched.modified.length === 0 && touched.inserted.length === 0
-              ? rawNext
-              : preservePropertySources({
-                  target: rawNext,
-                  source: before,
-                  stories: changedStories({
-                    document: rawNext,
-                    previous: before,
-                  }),
-                });
+          const next = carryTouchedPropertySources({
+            target: rawNext,
+            source: before,
+            stories: changedStories({ document: rawNext, previous: before }),
+            touched,
+          });
           const view = Object.freeze({
             document: next,
             revisions: Object.freeze([...revisions]),
