@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "title": "#4596: tracked merge into an emptied pending-deletion footnote paragraph omits the separator [0a5fd21d2acf8582]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 99442381,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1867066997,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Party"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2179196682,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "7735D914"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 3946821298,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "04D9A0FF",
+          "separator": " "
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 99442381"
+}

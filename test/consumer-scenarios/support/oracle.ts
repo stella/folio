@@ -1053,6 +1053,8 @@ export type Model = {
   replacedBlocks: Map<string, string>;
   /** Live paragraphs whose every word is a pending deletion (`JoinSources`). */
   deletedContentIds: ReadonlySet<string>;
+  /** Live paragraphs whose parsed content is empty and whose mark is pending deletion. */
+  provenEmptyJoinIds: ReadonlySet<string>;
   /** Paragraphs a pending insertion added after another (`JoinSources`). */
   addedAfterIds: ReadonlySet<string>;
   /** Live paragraphs whose mark accepting removes (`JoinSources`). */
@@ -1478,6 +1480,8 @@ export const modelOf = (
       joinSources.type !== "assumed"
         ? (joinSources.deletedContentIds ?? new Set())
         : new Set(),
+    provenEmptyJoinIds:
+      joinSources.type === "marked" ? joinSources.emptyIds : new Set(),
     addedAfterIds:
       joinSources.type === "marked"
         ? (joinSources.addedAfterIds ?? new Set())
@@ -2971,6 +2975,67 @@ const textBoxRowsOf = (model: Model, row: ModelRow): ModelRow[] => {
 const pastTextBoxes = (model: Model, row: ModelRow): ModelRow =>
   textBoxRowsOf(model, row).at(-1) ?? row;
 
+const isTextBoxRow = (model: Model, row: ModelRow): boolean =>
+  row.inTextBoxOf !== undefined ||
+  (row.pre !== undefined && model.inTextBox?.has(row.pre.id) === true);
+
+const sameStoryContainer = (
+  model: Model,
+  left: ModelRow,
+  right: ModelRow,
+): boolean =>
+  sameContainer(left.pre?.table, right.pre?.table) &&
+  isTextBoxRow(model, left) === isTextBoxRow(model, right);
+
+/**
+ * Whether every remaining block in `row`'s container from `next` on is an
+ * emptied paragraph whose mark is already pending deletion, matching
+ * `wordsAfterJoin` -> `"noneRemaining"` in `canonicalPublicOperations.ts`.
+ * Walks in document order and stops at the first row of another container;
+ * returns `"unknown"` when a blank pending-deletion paragraph might still hold
+ * an image, break, or field.
+ */
+const trailingAllDeletedInContainer = (
+  model: Model,
+  row: ModelRow,
+  next: ModelRow,
+): "noneRemaining" | "standing" | "unknown" => {
+  if (row.after.length > 0 || !sameStoryContainer(model, row, next))
+    return "standing";
+  const rowInTable = row.pre?.table !== undefined;
+  const rowInBox = isTextBoxRow(model, row);
+  let sawDeletedMark = false;
+  const startIndex = model.rows.indexOf(next);
+  for (const candidate of model.rows.slice(startIndex)) {
+    if (!sameStoryContainer(model, row, candidate)) {
+      if (!rowInTable && !rowInBox && candidate.pre?.table !== undefined)
+        return "standing";
+      if (!rowInBox && isTextBoxRow(model, candidate)) return "standing";
+      break;
+    }
+    if (
+      candidate.text.length > 0 ||
+      candidate.edits.length > 0 ||
+      candidate.before.length > 0 ||
+      candidate.after.length > 0 ||
+      candidate.removed
+    )
+      return "standing";
+    if (
+      candidate.pre === undefined ||
+      !model.joinSourceIds.has(candidate.pre.id)
+    )
+      return "standing";
+    const provenEmpty =
+      model.provenEmptyJoinIds.has(candidate.pre.id) ||
+      (model.mode !== "suggested" &&
+        model.deletedContentIds.has(candidate.pre.id));
+    if (!provenEmpty) return "unknown";
+    sawDeletedMark = true;
+  }
+  return sawDeletedMark ? "noneRemaining" : "standing";
+};
+
 type Container = TableLocation | undefined;
 
 const sameContainer = (left: Container, right: Container): boolean =>
@@ -3821,6 +3886,18 @@ export const EXPECTATIONS = {
       next.removed = false;
       next.edits.push({ start: 0, end: next.text.length, replace: "" });
       row.mergeSeparator = "";
+    }
+    if (
+      model.mode !== "direct" &&
+      row.mergeSeparator !== "" &&
+      next !== undefined
+    ) {
+      const trailing = trailingAllDeletedInContainer(model, row, next);
+      if (trailing === "unknown")
+        throw new Unmodelled(
+          "a join into a blank paragraph pending deletion whose inline content is unknown",
+        );
+      if (trailing === "noneRemaining") row.mergeSeparator = "";
     }
     const merged = operation["mergedParagraphProperties"] as
       ParagraphRequest | undefined;
