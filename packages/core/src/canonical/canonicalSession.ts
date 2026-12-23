@@ -26,6 +26,7 @@ import {
   tableWithPhysicalColumns,
 } from "@stll/docx-core/model";
 import {
+  adjacentEditorParagraphGroups,
   type AppliedDocumentOp,
   CLIENT_BATCH_KINDS,
   type ClientBatchKind,
@@ -40,7 +41,6 @@ import {
   documentStories,
   type EditorIntent,
   type EditorIntentMode,
-  editorParagraphGroups,
   findStoryBody,
   formatParaId,
   freshLeasedIds,
@@ -53,6 +53,7 @@ import {
   normalizeForOps,
   OP_STORIES,
   type OpStory,
+  packageParagraphIdIndex,
   packageParagraphIds,
   paragraphIdsIn,
   paragraphsThroughTextBoxes,
@@ -2652,6 +2653,9 @@ class CanonicalSession {
     this.currentDocument = document;
     this.currentProjection = projection;
     const blockIds = packageParagraphIds(document.package);
+    // Seed the persistent paragraph-id index once from the opened package so
+    // subsequent structural edits derive O(1) deltas rather than rescanning.
+    packageParagraphIdIndex(document.package);
     this.sourceBlockIds = saveSource?.sourceBlockIds ?? new Set(blockIds);
     for (const blockId of blockIds)
       this.allocatedBlockIds.add(blockId.toUpperCase());
@@ -3553,6 +3557,9 @@ class CanonicalSession {
   ): Result<CanonicalCommit, CanonicalSessionError> {
     const first = intents.at(0);
     if (first === undefined) return noChange("The intent batch is empty.");
+    // Re-anchor the live package in the persistent paragraph-id index before
+    // compiling/applying ops so a minor GC between keys cannot force a rescan.
+    packageParagraphIdIndex(this.currentDocument.package);
     const story = intentStory(first);
     if (intents.some((intent) => !sameStory(story, intentStory(intent))))
       return refuse(
@@ -3984,16 +3991,16 @@ class CanonicalSession {
       );
     const at = projection.inputAddressAt(state.selection.from);
     if (at.isErr()) return at;
-    const groups = editorParagraphGroups(this.currentDocument, at.value.story);
-    const index = groups.findIndex(({ paragraphs }) =>
-      paragraphs.some((paragraph) => paragraph.paraId === at.value.blockId),
+    const adjacent = adjacentEditorParagraphGroups(
+      this.currentDocument,
+      at.value.story,
+      at.value.blockId,
+      direction,
     );
-    if (index < 0 || (direction === "backward" && index === 0))
+    if (adjacent === undefined)
       return noChange("There is no adjacent paragraph to join.");
-    const firstGroup = groups.at(direction === "backward" ? index - 1 : index);
-    const secondGroup = groups.at(direction === "backward" ? index : index + 1);
-    const first = firstGroup?.paragraphs.at(-1);
-    const second = secondGroup?.paragraphs.at(0);
+    const first = adjacent.first.paragraphs.at(-1);
+    const second = adjacent.second.paragraphs.at(0);
     if (!first?.paraId || !second?.paraId)
       return noChange("There is no adjacent paragraph to join.");
     if (
@@ -5008,6 +5015,7 @@ class CanonicalSession {
           )
             this.storySelections.delete(key);
         this.currentDocument = applied.value.document;
+        packageParagraphIdIndex(this.currentDocument.package);
         this.currentProjection = heldBody;
         if (leaseJudgement?.type === "allowed")
           this.leased?.commit(leaseJudgement.census, leaseJudgement.ids);

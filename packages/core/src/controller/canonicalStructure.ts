@@ -14,7 +14,7 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type EditorIntent,
-  editorParagraphGroups,
+  editorParagraphGroupAt,
   editorPositionAtPhysicalPosition,
   idKey,
   OP_STORIES,
@@ -1543,9 +1543,15 @@ export const prepareCanonicalAutoformat = (
     effectiveNumbering(address.source)?.kind === "reference"
   )
     return undefined;
-  const group = editorParagraphGroups(document, logical.story).find(
-    ({ blockId }) => blockId === logical.blockId,
+  const candidate = editorParagraphGroupAt(
+    document,
+    logical.story,
+    logical.blockId,
   );
+  const group =
+    candidate !== undefined && candidate.blockId === logical.blockId
+      ? candidate
+      : undefined;
   if (group === undefined) panic("Autoformat lost its logical paragraph");
   const source = address.source;
   const prefix = group.text.slice(0, logical.offset);
