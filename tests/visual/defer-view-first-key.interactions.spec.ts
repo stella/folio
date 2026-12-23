@@ -492,3 +492,26 @@ for (const [adapter, port] of [
     }
   });
 }
+
+test("typing right after opening needs no click [Vue]", async ({ page }) => {
+  await page.goto(
+    `http://localhost:${vuePort}/?session=canonical&file=${MULTI_PAGE_FIXTURE}`,
+  );
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (sel) =>
+            document.activeElement !== null &&
+            document.activeElement === document.querySelector(sel),
+          HIDDEN_PM_SELECTOR,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  const before = await readSnapshot(page, "Vue");
+  await page.keyboard.press("a");
+  await expect
+    .poll(async () => (await readSnapshot(page, "Vue")).text)
+    .toBe(`a${before.text}`);
+});

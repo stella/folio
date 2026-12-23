@@ -1165,10 +1165,9 @@ export function useDocxEditor(
     syncSecondaryStoryEditors();
 
     const focusReadyView = (): void => {
-      // Only move focus to the body when the open eagerly requested the view
-      // (never on a background deferred mount) and never steal focus from
-      // another focused field.
-      if (toValue(readOnly) || toValue(deferView)) return;
+      // The body takes focus so the user can type at once, unless another
+      // field holds it by the time the view mounts.
+      if (toValue(readOnly)) return;
       requestAnimationFrame(() => {
         if (editorView.value !== view || view.hasFocus()) return;
         const ownerDoc = view.dom.ownerDocument;
