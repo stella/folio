@@ -15,6 +15,7 @@ import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import { itemAt } from "../../../../test/itemAt";
+import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorProps, DocxEditorRef } from "./DocxEditor.props";
 
@@ -494,16 +495,10 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     container.querySelector('[aria-label="Horizontal ruler"]');
   // The toolbar and ruler are independent lazy chunks.
   const waitForControl = async (label: string) => {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const control = container.querySelector<HTMLElement>(
-        `[aria-label="${label}"]`,
-      );
-      if (control) return control;
-      await act(
-        async () => await new Promise((resolve) => setTimeout(resolve, 10)),
-      );
-    }
-    throw new TypeError(`Missing ${label}.`);
+    const control = () =>
+      container.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+    await actUntil(() => control() !== null);
+    return control() ?? panic(`Missing ${label}.`);
   };
   const toggle = async () => {
     const button = await waitForControl("Ruler");

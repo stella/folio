@@ -14,6 +14,7 @@ import { createDocx } from "@stll/folio-core/docx/rezip";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { fromMarkdown } from "@stll/folio-core/markdown";
 
+import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -78,6 +79,9 @@ test("a host opens the repeated header on page two and inserts there only on req
   try {
     await act(async () => root.render(render(false)));
     await act(async () => editor.current?.ensureEditorView({ focus: false }));
+    await actUntil(
+      () => editor.current?.getEditor()?.getLayout()?.pages.length === 2,
+    );
     const held = editor.current ?? panic("Expected the mounted editor");
     expect(held.getEditor()?.getLayout()?.pages.length).toBe(2);
     expect(held.openHeaderFooter("header", 0)).toBe(false);

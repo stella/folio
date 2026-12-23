@@ -14,6 +14,7 @@ import { createDocx } from "@stll/folio-core/docx/rezip";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { fromMarkdown } from "@stll/folio-core/markdown";
 
+import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -49,14 +50,8 @@ test("onPagesChange waits for layout, emits once per load, and tracks scroll wit
   const onPagesChange = mock((pages: { current: number; total: number }) => {
     pagesEvents.push(pages);
   });
-  // Reading the file takes as many turns as the machine needs.
-  const pagesReported = async (count: number) => {
-    const deadline = performance.now() + 4000;
-    while (pagesEvents.length < count && performance.now() < deadline)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      });
-  };
+  const pagesReported = (count: number) =>
+    actUntil(() => pagesEvents.length >= count);
   const renderEditor = (documentBuffer: Uint8Array | null) => (
     <IntlProvider locale="en" timeZone="UTC" messages={getFolioMessages("en")}>
       <DocxEditor

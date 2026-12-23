@@ -17,6 +17,7 @@ import * as conversion from "@stll/folio-core/prosemirror/conversion/toProseDoc"
 import { CANONICAL_GAP } from "@stll/folio-core/types/canonicalCapabilities";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
+import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -105,16 +106,11 @@ const mountCanonicalEditor = async (text: string, errors: Error[]) => {
 
 /** Waits until the painted pages show `text`. */
 const waitForPaintedText = async (container: HTMLElement, text: string) => {
-  for (
-    let attempt = 0;
-    attempt < 400 &&
-    !container.querySelector(".layout-page")?.textContent?.includes(text);
-    attempt++
-  ) {
-    await act(
-      async () => await new Promise((resolve) => setTimeout(resolve, 10)),
-    );
-  }
+  await actUntil(
+    () =>
+      container.querySelector(".layout-page")?.textContent?.includes(text) ??
+      false,
+  );
   expect(container.querySelector(".layout-page")?.textContent).toContain(text);
 };
 
