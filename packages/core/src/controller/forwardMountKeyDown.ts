@@ -37,6 +37,13 @@ export const forwardMountKeyDown = ({
   }
   view.focus();
   applyPendingSelection?.();
+  const handledByDom =
+    view.someProp("handleDOMEvents", (handlers) =>
+      handlers.keydown?.(view, event),
+    ) ?? false;
+  if (handledByDom || event.defaultPrevented) {
+    return true;
+  }
   const handled =
     view.someProp("handleKeyDown", (handler) => handler(view, event)) ?? false;
   if (handled) {
