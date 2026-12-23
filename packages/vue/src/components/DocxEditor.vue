@@ -656,6 +656,7 @@ import { useFormattingActions } from "../composables/useFormattingActions";
 import { useHyperlinkManagement } from "../composables/useHyperlinkManagement";
 import { useImageActions } from "../composables/useImageActions";
 import { useKeyboardShortcuts } from "../composables/useKeyboardShortcuts";
+import { useMissedListener } from "../composables/useMissedListener";
 import { useOutlineSidebar } from "../composables/useOutlineSidebar";
 import { usePageSetupControls } from "../composables/usePageSetupControls";
 import { usePagesPointer } from "../composables/usePagesPointer";
@@ -767,13 +768,14 @@ provideFolioUI(props.components);
 const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
-// `emit("change")` calls the listener a host gave as the declared `onChange`
-// prop too, beside the ones a prop cannot hold, such as `.once`. Calling the
-// prop as well would report each change twice.
+// An event with a declared callback goes to the host once: through `emit`, or
+// to the callback where `emit` does not call it.
+const missedListener = useMissedListener(props);
 
 /** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
   emit("change", doc);
+  missedListener("onChange")?.(doc);
   emit("update:document", doc);
 }
 
@@ -784,6 +786,7 @@ function reportEditorError(error: Error): void {
   if (CanonicalSessionRefusalError.is(error))
     showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
   emit("error", error);
+  missedListener("onError")?.(error);
 }
 
 const editorMode = ref<EditorMode>(props.mode);
@@ -1398,7 +1401,10 @@ const commentManagement = useCommentManagement({
   commentsProp: () => props.comments,
   commentsFromRoom: () => props.collaboration !== undefined,
   canonicalTick: stateTick,
-  onCommentsChange: (next) => emit("comments-change", next),
+  onCommentsChange: (next) => {
+    emit("comments-change", next);
+    missedListener("onCommentsChange")?.(next);
+  },
   reLayout,
   readOnly: () => readOnly.value,
   onReadOnlyEditAttempt: reportReadonlyEditAttempt,
@@ -1805,6 +1811,7 @@ function setEditorMode(mode: EditorMode): void {
   }
   editorMode.value = mode;
   emit("mode-change", mode);
+  missedListener("onModeChange")?.(mode);
 }
 
 function handleMenuAction(action: string): void {
@@ -2109,6 +2116,7 @@ const documentSearch = useFindReplace({
   onReadonlyEditAttempt: reportReadonlyEditAttempt,
   onResultChange: (result) => {
     emit("find-result-change", result);
+    missedListener("onFindResultChange")?.(result);
   },
 });
 watch(layout, () => {

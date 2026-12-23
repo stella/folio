@@ -196,7 +196,11 @@ for (const readOnly of [true, false]) {
   );
 }
 
-test("a host that passes a callback hears of each change once", async () => {
+test.each([
+  { change: "onChange", commentsChange: "onCommentsChange" },
+  // What a template's `:on-change` and `:on-comments-change` compile to.
+  { change: "on-change", commentsChange: "on-comments-change" },
+])("a host that passes $change hears of each change once", async (names) => {
   const container = document.createElement("div");
   document.body.append(container);
   const documentBuffer = await commentedDocument();
@@ -214,10 +218,10 @@ test("a host that passes a callback hears of each change once", async () => {
         showRuler: false,
         onReady: () => ready.resolve(),
         onError: ready.reject,
-        onChange: () => {
+        [names.change]: () => {
           documents += 1;
         },
-        onCommentsChange: (next: Comment[]) => {
+        [names.commentsChange]: (next: Comment[]) => {
           comments.push(next.map(({ id }) => id));
         },
         // What a template's `@comments-change.once` compiles to.
