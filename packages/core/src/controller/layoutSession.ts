@@ -5,6 +5,10 @@ import type {
   ListCounterOptionKey,
   ToFlowBlocksOptions,
 } from "../layout-bridge/convert/flowConversionShared";
+import type {
+  CachedFootnoteEntry,
+  CachedFootnoteSeparatorBand,
+} from "../layout-bridge/convert/footnoteLayout";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
 import type { FieldTextValues, Layout, Measure } from "../layout-engine/types";
@@ -14,6 +18,7 @@ import type {
   TemplatePreviewHiddenRange,
   TemplatePreviewValues,
 } from "../prosemirror/plugins/templatePreviewValues";
+import type { NumberingDefinitions } from "../types/document";
 
 export type PaginationPass = {
   layout: Layout;
@@ -60,6 +65,15 @@ export type LayoutMeasureInputs = Omit<
   markupView: DisplayMode;
 };
 
+export type FootnoteLayoutCache = {
+  contentWidth: number;
+  numbering: NumberingDefinitions | undefined;
+  overrideTableStyleFontSizeAndJustification: boolean | undefined;
+  entries: Map<number, CachedFootnoteEntry>;
+  separator: CachedFootnoteSeparatorBand;
+  continuationSeparator: CachedFootnoteSeparatorBand;
+};
+
 // Controller-owned memory for the incremental layout loop: the previous run's
 // artifacts and the inputs that produced them, so a relayout can decide whether
 // it can reuse work or must recompute.
@@ -75,6 +89,8 @@ export type LayoutSession = {
    * notes with it, so an edit that moves no note lays them out once.
    */
   lastNoteFields: NoteFieldInputs | null;
+  /** Measured footnote content and separator bands kept across unchanged body edits. */
+  footnoteLayoutCache: FootnoteLayoutCache | null;
   /** Body paragraph blocks kept from earlier layout runs, so an edit converts only what it changed. */
   paragraphBlocks: ParagraphBlockCache;
 };
@@ -86,5 +102,6 @@ export const createLayoutSession = (): LayoutSession => ({
   lastMeasureInputs: null,
   lastTemplatePreview: { entries: [], hidden: [], mode: "plain" },
   lastNoteFields: null,
+  footnoteLayoutCache: null,
   paragraphBlocks: new ParagraphBlockCache(),
 });

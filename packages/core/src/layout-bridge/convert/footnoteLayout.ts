@@ -1008,6 +1008,24 @@ export function measureFootnoteSeparatorBand(
   return { height, ruleTop: Math.min(ruleTop, height) };
 }
 
+export type CachedFootnoteEntry = {
+  footnote: Footnote;
+  displayNumber: number;
+  content: FootnoteContent;
+  hasFields: boolean;
+};
+
+export type CachedFootnoteSeparatorBand = {
+  separator: Footnote | undefined;
+  band: FootnoteSeparatorBand | undefined;
+  hasFields: boolean;
+};
+
+export type FootnoteContentMapCache = {
+  previous?: ReadonlyMap<number, CachedFootnoteEntry>;
+  next: Map<number, CachedFootnoteEntry>;
+};
+
 /**
  * Build footnote content for all footnotes referenced in the document.
  * Returns a Map<footnoteId, FootnoteContent>.
@@ -1017,6 +1035,7 @@ export function buildFootnoteContentMap(
   footnoteRefs: { footnoteId: number }[],
   contentWidth: number,
   options: ConvertFootnoteOptions = {},
+  cache?: FootnoteContentMapCache,
 ): Map<number, FootnoteContent> {
   const contentMap = new Map<number, FootnoteContent>();
   const footnoteById = new Map<number, Footnote>();
@@ -1039,17 +1058,47 @@ export function buildFootnoteContentMap(
     if (!footnote) {
       continue;
     }
-    contentMap.set(
-      footnoteId,
-      stackFootnoteContent(
-        convertFootnoteToContent(
-          footnote,
-          displayNumber,
-          contentWidth,
-          options,
-        ),
+    const cached = cache?.previous?.get(footnoteId);
+    if (
+      cached !== undefined &&
+      cached.footnote === footnote &&
+      cached.displayNumber === displayNumber &&
+      !cached.hasFields
+    ) {
+      contentMap.set(footnoteId, cached.content);
+      cache?.next.set(footnoteId, cached);
+      continue;
+    }
+    let hasFields = false;
+    const resolveFields = options.resolveFields;
+    const convertOptions: ConvertFootnoteOptions =
+      cache !== undefined && resolveFields !== undefined
+        ? {
+            ...options,
+            resolveFields: (blocks, note) => {
+              const values = resolveFields(blocks, note);
+              if (values.size > 0) {
+                hasFields = true;
+              }
+              return values;
+            },
+          }
+        : options;
+    const content = stackFootnoteContent(
+      convertFootnoteToContent(
+        footnote,
+        displayNumber,
+        contentWidth,
+        convertOptions,
       ),
     );
+    contentMap.set(footnoteId, content);
+    cache?.next.set(footnoteId, {
+      footnote,
+      displayNumber,
+      content,
+      hasFields,
+    });
   }
 
   return contentMap;
