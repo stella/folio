@@ -1,5 +1,13 @@
 # @stll/folio-nuxt
 
+## 0.5.18
+
+### Patch Changes
+
+- [#4958](https://github.com/stella/folio/pull/4958) [`87f4074`](https://github.com/stella/folio/commit/87f40745e98649721f43383277fdac4399076c63) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the Nuxt module with Bun. The package entry points and module options are unchanged.
+- Updated dependencies [[`241f0fb`](https://github.com/stella/folio/commit/241f0fbeaa829bd0a007e42fd44c37534f2bfeba), [`355d72b`](https://github.com/stella/folio/commit/355d72be9e0b041749da80087b743dcd1666e096), [`4d2b080`](https://github.com/stella/folio/commit/4d2b08001022d65f2798615289009106de0c713e), [`f0e102f`](https://github.com/stella/folio/commit/f0e102f2feffcdc3845e311fa63bee4c236dd4b1), [`2b64279`](https://github.com/stella/folio/commit/2b642793df1ef437b7889088838479d1b8b096c2), [`ee09ec2`](https://github.com/stella/folio/commit/ee09ec2e78e05b737887954291a6a3753cb63f14)]:
+  - @stll/folio-vue@0.47.4
+
 ## 0.5.17
 
 ### Patch Changes
