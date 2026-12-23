@@ -1724,7 +1724,12 @@ class ReplayModel {
           }
         }
         this.rebuildTableCellKeys(tbl);
-        this.syncTableCellsFromAfter(tbl, liveTableBlocks, promotedCells);
+        this.syncTableCellsFromAfter({
+          tbl,
+          liveTableBlocks,
+          after,
+          extraOldCells: promotedCells,
+        });
       }
       return;
     }
@@ -1766,7 +1771,7 @@ class ReplayModel {
           this.putAfterRow.set(binding.rowKey, [newRow.key]);
         else existing.push(newRow.key);
       }
-      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      this.syncTableCellsFromAfter({ tbl, liveTableBlocks, after });
       return;
     }
 
@@ -1805,7 +1810,7 @@ class ReplayModel {
           this.putAfterCol.set(binding.colEndKey, keys);
         else existing.push(...keys);
       }
-      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      this.syncTableCellsFromAfter({ tbl, liveTableBlocks, after });
       return;
     }
 
@@ -1824,19 +1829,68 @@ class ReplayModel {
         tbl.columns.splice(colIdx, 1);
         this.colByKey.delete(col.key);
       }
-      this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+      this.syncTableCellsFromAfter({ tbl, liveTableBlocks, after });
       return;
     }
 
     // mergeTableCells / splitTableCell
-    this.syncTableCellsFromAfter(tbl, liveTableBlocks);
+    this.syncTableCellsFromAfter({ tbl, liveTableBlocks, after });
   }
 
-  private syncTableCellsFromAfter(
-    tbl: TableEntry,
+  /**
+   * Move each nested table the document still holds to the cell it now stands
+   * in: a cell ends with a paragraph, so that is the cell of the outer
+   * table's first block after it.
+   */
+  private moveStandingNestedTables(
+    cells: Iterable<TableCellEntry>,
     liveTableBlocks: readonly FolioAIBlock[],
-    extraOldCells: readonly TableCellEntry[] = [],
+    after: readonly FolioAIBlock[],
   ): void {
+    const places = new Map(after.map((b, index) => [idKey(b.id), index]));
+    const placeOf = (entry: TrackedEntry): number | undefined => {
+      const para =
+        entry.kind === "paragraph" ? entry : this.firstParaInTable(entry);
+      return para === undefined ? undefined : places.get(idKey(para.id));
+    };
+    for (const cell of cells) {
+      for (const child of [...(this.containers.get(cell.container) ?? [])]) {
+        if (child.kind !== "table") continue;
+        const place = placeOf(child);
+        if (place === undefined) continue;
+        const next = liveTableBlocks.find(
+          (b) => (places.get(idKey(b.id)) ?? -1) > place,
+        );
+        const owner =
+          next === undefined
+            ? undefined
+            : this.paraByLiveId.get(idKey(next.id));
+        if (owner === undefined) {
+          return panic("The replay lost the cell around a nested table");
+        }
+        if (owner.container === child.container) continue;
+        const from = this.containers.get(child.container);
+        from?.splice(from.indexOf(child), 1);
+        child.container = owner.container;
+        const list = this.containers.get(owner.container) ?? [];
+        const at = list.findIndex((entry) => (placeOf(entry) ?? -1) > place);
+        list.splice(at < 0 ? list.length : at, 0, child);
+        this.containers.set(owner.container, list);
+      }
+    }
+  }
+
+  private syncTableCellsFromAfter({
+    tbl,
+    liveTableBlocks,
+    after,
+    extraOldCells = [],
+  }: {
+    tbl: TableEntry;
+    liveTableBlocks: readonly FolioAIBlock[];
+    after: readonly FolioAIBlock[];
+    extraOldCells?: readonly TableCellEntry[];
+  }): void {
     // Map existing cells by their surviving paragraphs.
     const oldCells = new Set<TableCellEntry>();
     const cellByParaId = new Map<string, TableCellEntry>();
@@ -2021,6 +2075,7 @@ class ReplayModel {
       tbl.rows = nextRows;
     }
 
+    this.moveStandingNestedTables(oldCells, liveTableBlocks, after);
     for (const oldCell of oldCells) {
       if (keptCells.has(oldCell)) {
         const list = this.containers.get(oldCell.container);

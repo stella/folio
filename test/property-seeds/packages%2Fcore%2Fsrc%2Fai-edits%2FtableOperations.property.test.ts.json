@@ -315,6 +315,22 @@
       "counterexample": "[{\"rows\":1,\"columns\":1,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\",\"nested\":{\"rows\":3,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n0\"},{\"row\":1,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"}]}}]},[{\"anchor\":363083496,\"other\":0,\"kind\":\"splitTableCell\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":15724081,\"other\":0,\"kind\":\"replaceBlock\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":559405376,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
       "note": "#4208: a split of a cell a column deletion only narrows left a half in the removed column, losing a replacement written there.",
       "date": "2026-12-07"
+    },
+    {
+      "seed": -414916344,
+      "path": "80:4:4:4:7:11:7:7:9:9:9:9:9:16:10:6:16:13:7:9:8:9:9:9:9:16:2:23:8:15:2:13",
+      "digest": "0dfc2ef7",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c0\",\"nested\":{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n5\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n6\"}]}},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c1\"},{\"row\":0,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c2\"},{\"row\":1,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c3\"},{\"row\":1,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c4\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c5\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c6\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{__proto__:null,\"anchor\":1638303871,\"other\":107879148,\"kind\":\"mergeTableCells\",\"position\":\"after\",\"valueCount\":undefined},{__proto__:null,\"anchor\":943623764,\"other\":616212091,\"kind\":\"deleteTableRow\",\"position\":\"before\",\"valueCount\":2}]]",
+      "note": "A row a merge collapsed in a nested table stays gone after a column joins the outer table.",
+      "date": "2026-12-23"
+    },
+    {
+      "seed": 1723084018,
+      "path": "46:0:1:1:0:0:3:1:2:2:13:5:8:5:9:10:0:0:1:1:1:1:1:1:9:3:3:3:3:3:3:3:3:3:5:3:4:3:3:3:3:4:3:3:4:4:4:4:4:5:4:6:5:4:7:8:5:5:4:6:4:4:4:5:5:5",
+      "digest": "2d0e32cb",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c1\",\"nested\":{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]}},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c2\"}]},[{\"anchor\":0,\"other\":545080195,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":116513360,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A nested table a merge of the outer table moves keeps its rows.",
+      "date": "2026-12-23"
     }
   ]
 }

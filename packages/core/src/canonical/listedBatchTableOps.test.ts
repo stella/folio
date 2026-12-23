@@ -263,6 +263,22 @@ describe("table structure a cell's own blocks do not show", () => {
     );
   });
 
+  test("a nested table a merge moves is still addressed by its own rows", async () => {
+    await expectReplay(
+      await buildTableDocx(nested),
+      (id) => [
+        {
+          id: "merge",
+          type: "mergeTableCells",
+          blockId: id("Beside"),
+          endBlockId: id("Outer"),
+        },
+        { id: "row", type: "deleteTableRow", blockId: id("Lower") },
+      ],
+      ["merge", "row"],
+    );
+  });
+
   test("a cell that opens with a nested table still names its own table", async () => {
     const blocks = await expectReplay(
       await buildTableDocx(nested, nestedFirst),
