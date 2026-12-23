@@ -3753,7 +3753,8 @@ describe("tracked operations and their resolution", () => {
   });
 
   test("L3: containers cut or emptied beside every kind of range marker resolve identically in every order", () => {
-    const firstMarkers: readonly ParagraphContent[] = [
+    type RangeMarker = Hyperlink["children"][number];
+    const firstMarkers: readonly RangeMarker[] = [
       { type: "bookmarkStart", id: 1, name: "_M" },
       { type: "bookmarkEnd", id: 1 },
       { type: "commentRangeStart", id: 7 },
@@ -3801,9 +3802,9 @@ describe("tracked operations and their resolution", () => {
       "rejectTwoAcceptThird",
     ] as const;
 
-    const wrapInContainer = (
+    const wrapStanding = (
       kind: (typeof standingKinds)[number],
-      children: ParagraphContent[],
+      run: Run,
       sdtId: number,
     ): ParagraphContent => {
       switch (kind) {
@@ -3811,34 +3812,35 @@ describe("tracked operations and their resolution", () => {
           return {
             type: "inlineSdt",
             properties: { sdtType: "richText", id: sdtId, tag: "clause" },
-            content: children,
+            content: [run],
           };
         case "hyperlink":
           return {
             type: "hyperlink",
             rId: "rId9",
             href: "https://example.org",
-            children,
+            children: [run],
           };
         case "bidi":
           return {
             type: "inlineWrapper",
             kind: "bidi",
             control: "embedding",
-            content: children,
+            content: [run],
           };
         case "smartTag":
           return {
             type: "inlineWrapper",
             kind: "smartTag",
             element: "date",
-            content: children,
+            content: [run],
           };
         case "simpleField":
           return {
             type: "simpleField",
             instruction: "DATE",
-            content: children,
+            fieldType: "DATE",
+            content: [run],
           };
         case "complexField":
           return {
@@ -3848,7 +3850,42 @@ describe("tracked operations and their resolution", () => {
             fieldCode: [
               { type: "run", content: [{ type: "instrText", text: " DATE " }] },
             ],
-            fieldResult: children,
+            fieldResult: [run],
+          };
+      }
+    };
+    const wrapMarker = (
+      kind: (typeof wrapperKinds)[number],
+      marker: RangeMarker,
+      sdtId: number,
+    ): ParagraphContent => {
+      switch (kind) {
+        case "inlineSdt":
+          return {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: sdtId, tag: "clause" },
+            content: [marker],
+          };
+        case "hyperlink":
+          return {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [marker],
+          };
+        case "bidi":
+          return {
+            type: "inlineWrapper",
+            kind: "bidi",
+            control: "embedding",
+            content: [marker],
+          };
+        case "smartTag":
+          return {
+            type: "inlineWrapper",
+            kind: "smartTag",
+            element: "date",
+            content: [marker],
           };
       }
     };
@@ -3882,290 +3919,294 @@ describe("tracked operations and their resolution", () => {
       return found;
     };
 
-    const tally: Tally = new Map();
-    const law = fc.property(
-      fc.record({
-        standingKind: fc.constantFrom(...standingKinds),
-        wrapperKind: fc.constantFrom(...wrapperKinds),
-        firstMarker: fc.constantFrom(...firstMarkers),
-        secondMarker: fc.option(fc.constantFrom(...secondMarkers), {
-          nil: undefined,
+    const law = (tally: Tally) =>
+      fc.property(
+        fc.record({
+          standingKind: fc.constantFrom(...standingKinds),
+          wrapperKind: fc.constantFrom(...wrapperKinds),
+          firstMarker: fc.constantFrom(...firstMarkers),
+          secondMarker: fc.option(fc.constantFrom(...secondMarkers), {
+            nil: undefined,
+          }),
+          standingPosition: fc.constantFrom(...positions),
+          thirdOp: fc.constantFrom(...thirdOps),
+          decisionMode: fc.constantFrom(...decisionModes),
         }),
-        standingPosition: fc.constantFrom(...positions),
-        thirdOp: fc.constantFrom(...thirdOps),
-        decisionMode: fc.constantFrom(...decisionModes),
-      }),
-      ({
-        standingKind,
-        wrapperKind,
-        firstMarker,
-        secondMarker,
-        standingPosition,
-        thirdOp,
-        decisionMode,
-      }) => {
-        // `emptyContainer` deletes the sole character `"a"` (emptying the
-        // container); `cutContainer` deletes `"a"` from `"ab"` (cutting the
-        // container while leaving `"b"` inside).
-        const standingText = thirdOp === "cutContainer" ? "ab" : "a";
-        const standingContainer = wrapInContainer(
+        ({
           standingKind,
-          [{ type: "run", content: [{ type: "text", text: standingText }] }],
-          1,
-        );
-        const initialParagraph: Paragraph = {
-          type: "paragraph",
-          paraId: "00000001",
-          content: [standingContainer],
-        };
-        const initial: Document = {
-          package: {
-            document: {
-              content: [initialParagraph],
-              comments: [
-                {
-                  id: 7,
-                  author: "A",
-                  content: [
-                    { type: "paragraph", paraId: "7FFFFFF0", content: [] },
-                  ],
-                },
-                {
-                  id: 8,
-                  author: "A",
-                  content: [
-                    { type: "paragraph", paraId: "7FFFFFF2", content: [] },
-                  ],
-                },
-              ],
-            },
-          },
-        };
-        const rev = (
-          id: number,
-          step: 0 | 1 | 2,
-        ): { id: number; author: string; date: string } => ({
-          id,
-          author: "C",
-          date: `2026-03-04T05:00:0${step}Z`,
-        });
-        const insertOffset =
-          standingPosition === "after" ? 0 : paragraphLength(initialParagraph);
-        const wrappedMarker = wrapInContainer(wrapperKind, [firstMarker], 2);
-        const insertedSlice: ParagraphContent[] = [
-          wrappedMarker,
-          { type: "run", content: [{ type: "text", text: "c" }] },
-          ...(secondMarker === undefined ? [] : [secondMarker]),
-        ];
-        // `deleteStart` targets the first character inside `standingContainer`:
-        // after op 0 (`"c"`) and op 1 (`"x"`), the container starts at offset 2
-        // when it stands after the insertions, or offset 0 when it stands before.
-        const deleteStart = standingPosition === "after" ? 2 : 0;
-        // In `chainedJoin`, op 1 joins op 0 (`tab`) rather than `standingContainer`:
-        // before `tab` when the container stands after, after `tab` when it stands before.
-        const chainJoinOffset =
-          standingPosition === "after" ? 0 : insertOffset + 1;
-        const ops: DocumentOp[] =
-          thirdOp === "chainedJoin"
-            ? [
-                {
-                  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                  at: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: insertOffset,
-                  },
-                  slice: {
-                    content: [{ type: "run", content: [{ type: "tab" }] }],
-                    openStart: 0,
-                    openEnd: 0,
-                  },
-                  newIds: { revision: [10, 11, 12], control: [100, 101] },
-                  revision: rev(1, 0),
-                },
-                {
-                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                  at: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: chainJoinOffset,
-                  },
-                  text: "xx",
-                  runProps: {},
-                  newIds: { revision: [20, 21, 22], control: [200, 201] },
-                  revision: rev(2, 1),
-                },
-                {
-                  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                  at: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: chainJoinOffset + 1,
-                  },
-                  slice: {
+          wrapperKind,
+          firstMarker,
+          secondMarker,
+          standingPosition,
+          thirdOp,
+          decisionMode,
+        }) => {
+          // `emptyContainer` deletes the sole character `"a"` (emptying the
+          // container); `cutContainer` deletes `"a"` from `"ab"` (cutting the
+          // container while leaving `"b"` inside).
+          const standingText = thirdOp === "cutContainer" ? "ab" : "a";
+          const standingContainer = wrapStanding(
+            standingKind,
+            { type: "run", content: [{ type: "text", text: standingText }] },
+            1,
+          );
+          const initialParagraph: Paragraph = {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [standingContainer],
+          };
+          const initial: Document = {
+            package: {
+              document: {
+                content: [initialParagraph],
+                comments: [
+                  {
+                    id: 7,
+                    author: "A",
                     content: [
-                      isCommentAnchor(firstMarker)
-                        ? wrappedMarker
-                        : firstMarker,
+                      { type: "paragraph", paraId: "7FFFFFF0", content: [] },
                     ],
-                    openStart: 0,
-                    openEnd: 0,
                   },
-                  newIds: { revision: [30, 31, 32], control: [300, 301] },
-                  revision: rev(3, 2),
-                },
-              ]
-            : [
-                {
-                  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-                  at: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: insertOffset,
+                  {
+                    id: 8,
+                    author: "A",
+                    content: [
+                      { type: "paragraph", paraId: "7FFFFFF2", content: [] },
+                    ],
                   },
-                  slice: { content: insertedSlice, openStart: 0, openEnd: 0 },
-                  newIds: { revision: [10, 11, 12], control: [100, 101] },
-                  revision: rev(1, 0),
-                },
-                {
-                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                  at: {
-                    story: OP_STORIES.MAIN,
-                    blockId: "00000001",
-                    offset: insertOffset,
-                  },
-                  text: "x",
-                  runProps: {},
-                  newIds: { revision: [20, 21, 22], control: [200, 201] },
-                  revision: rev(2, 1),
-                },
-                thirdOp === "insertBetween"
-                  ? {
-                      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                      at: {
-                        story: OP_STORIES.MAIN,
-                        blockId: "00000001",
-                        offset: insertOffset + 1,
-                      },
-                      text: "y",
-                      runProps: {},
-                      newIds: { revision: [30, 31, 32], control: [300, 301] },
-                      revision: rev(3, 2),
-                    }
-                  : {
-                      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                      from: {
-                        story: OP_STORIES.MAIN,
-                        blockId: "00000001",
-                        offset: deleteStart,
-                      },
-                      to: {
-                        story: OP_STORIES.MAIN,
-                        blockId: "00000001",
-                        offset: deleteStart + 1,
-                      },
-                      newIds: { revision: [30, 31, 32], control: [300, 301] },
-                      revision: rev(3, 2),
+                ],
+              },
+            },
+          };
+          const rev = (
+            id: number,
+            step: 0 | 1 | 2,
+          ): { id: number; author: string; date: string } => ({
+            id,
+            author: "C",
+            date: `2026-03-04T05:00:0${step}Z`,
+          });
+          const insertOffset =
+            standingPosition === "after"
+              ? 0
+              : paragraphLength(initialParagraph);
+          const wrappedMarker = wrapMarker(wrapperKind, firstMarker, 2);
+          const insertedSlice: ParagraphContent[] = [
+            wrappedMarker,
+            { type: "run", content: [{ type: "text", text: "c" }] },
+            ...(secondMarker === undefined ? [] : [secondMarker]),
+          ];
+          // `deleteStart` targets the first character inside `standingContainer`:
+          // after op 0 (`"c"`) and op 1 (`"x"`), the container starts at offset 2
+          // when it stands after the insertions, or offset 0 when it stands before.
+          const deleteStart = standingPosition === "after" ? 2 : 0;
+          // In `chainedJoin`, op 1 joins op 0 (`tab`) rather than `standingContainer`:
+          // before `tab` when the container stands after, after `tab` when it stands before.
+          const chainJoinOffset =
+            standingPosition === "after" ? 0 : insertOffset + 1;
+          const ops: DocumentOp[] =
+            thirdOp === "chainedJoin"
+              ? [
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
                     },
-              ];
-        let current = initial;
-        const stamps: RevisionStamp[] = [];
-        for (const op of ops) {
-          const applied = applyDocumentOp(current, op);
-          if (applied.isErr()) throw applied.error;
-          const stamp = stampOf(op);
-          if (stamp === undefined)
-            panic("Every generated operation carries a revision stamp.");
-          stamps.push(stamp);
-          current = applied.value.document;
-        }
-        expect(stamps.length).toBe(3);
-        const perOp = stamps.map((stamp) => stampedIds(current, [stamp]));
-        const [ids0, ids1, ids2] = perOp;
-        if (ids0 === undefined || ids1 === undefined || ids2 === undefined)
-          panic("Three operations produce three revision id sets.");
-        expect(perOp.flat().length).toBeGreaterThan(0);
-        count(tally, `container:${standingKind}`);
-        count(tally, `marker:${firstMarker.type}`);
-        count(tally, `thirdOp:${thirdOp}`);
-        count(tally, `side:${standingPosition}`);
-        count(tally, `decisionMode:${decisionMode}`);
-        if (decisionMode === "rejectTwoAcceptThird") {
-          // Mixed decision: reject [0, 1] as a 2-of-3 batch then accept [2],
-          // compared against rejecting [0] then [1] then accepting [2] and
-          // accepting [2] first then rejecting [0, 1].
-          const batchTwo = resolved(
-            resolved(current, [...ids0, ...ids1], REVISION_DECISIONS.REJECT),
-            ids2,
-            REVISION_DECISIONS.ACCEPT,
-          );
-          const expected = projectedWithCuts(batchTwo);
-          expectSettled(batchTwo);
-          const seq = resolved(
-            resolved(
-              resolved(current, ids0, REVISION_DECISIONS.REJECT),
-              ids1,
+                    slice: {
+                      content: [{ type: "run", content: [{ type: "tab" }] }],
+                      openStart: 0,
+                      openEnd: 0,
+                    },
+                    newIds: { revision: [10, 11, 12], control: [100, 101] },
+                    revision: rev(1, 0),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: chainJoinOffset,
+                    },
+                    text: "xx",
+                    runProps: {},
+                    newIds: { revision: [20, 21, 22], control: [200, 201] },
+                    revision: rev(2, 1),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: chainJoinOffset + 1,
+                    },
+                    slice: {
+                      content: [
+                        isCommentAnchor(firstMarker)
+                          ? wrappedMarker
+                          : firstMarker,
+                      ],
+                      openStart: 0,
+                      openEnd: 0,
+                    },
+                    newIds: { revision: [30, 31, 32], control: [300, 301] },
+                    revision: rev(3, 2),
+                  },
+                ]
+              : [
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
+                    },
+                    slice: { content: insertedSlice, openStart: 0, openEnd: 0 },
+                    newIds: { revision: [10, 11, 12], control: [100, 101] },
+                    revision: rev(1, 0),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
+                    },
+                    text: "x",
+                    runProps: {},
+                    newIds: { revision: [20, 21, 22], control: [200, 201] },
+                    revision: rev(2, 1),
+                  },
+                  thirdOp === "insertBetween"
+                    ? {
+                        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                        at: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: insertOffset + 1,
+                        },
+                        text: "y",
+                        runProps: {},
+                        newIds: { revision: [30, 31, 32], control: [300, 301] },
+                        revision: rev(3, 2),
+                      }
+                    : {
+                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                        from: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: deleteStart,
+                        },
+                        to: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: deleteStart + 1,
+                        },
+                        newIds: { revision: [30, 31, 32], control: [300, 301] },
+                        revision: rev(3, 2),
+                      },
+                ];
+          let current = initial;
+          const stamps: RevisionStamp[] = [];
+          for (const op of ops) {
+            const applied = applyDocumentOp(current, op);
+            if (applied.isErr()) throw applied.error;
+            const stamp = stampOf(op);
+            if (stamp === undefined)
+              panic("Every generated operation carries a revision stamp.");
+            stamps.push(stamp);
+            current = applied.value.document;
+          }
+          expect(stamps.length).toBe(3);
+          const perOp = stamps.map((stamp) => stampedIds(current, [stamp]));
+          const [ids0, ids1, ids2] = perOp;
+          if (ids0 === undefined || ids1 === undefined || ids2 === undefined)
+            panic("Three operations produce three revision id sets.");
+          expect(perOp.flat().length).toBeGreaterThan(0);
+          count(tally, `container:${standingKind}`);
+          count(tally, `marker:${firstMarker.type}`);
+          count(tally, `thirdOp:${thirdOp}`);
+          count(tally, `side:${standingPosition}`);
+          count(tally, `decisionMode:${decisionMode}`);
+          if (decisionMode === "rejectTwoAcceptThird") {
+            // Mixed decision: reject [0, 1] as a 2-of-3 batch then accept [2],
+            // compared against rejecting [0] then [1] then accepting [2] and
+            // accepting [2] first then rejecting [0, 1].
+            const batchTwo = resolved(
+              resolved(current, [...ids0, ...ids1], REVISION_DECISIONS.REJECT),
+              ids2,
+              REVISION_DECISIONS.ACCEPT,
+            );
+            const expected = projectedWithCuts(batchTwo);
+            expectSettled(batchTwo);
+            const seq = resolved(
+              resolved(
+                resolved(current, ids0, REVISION_DECISIONS.REJECT),
+                ids1,
+                REVISION_DECISIONS.REJECT,
+              ),
+              ids2,
+              REVISION_DECISIONS.ACCEPT,
+            );
+            assertExactModel(projectedWithCuts(seq), expected);
+            expectSettled(seq);
+            const acceptFirst = resolved(
+              resolved(current, ids2, REVISION_DECISIONS.ACCEPT),
+              [...ids0, ...ids1],
               REVISION_DECISIONS.REJECT,
-            ),
-            ids2,
-            REVISION_DECISIONS.ACCEPT,
-          );
-          assertExactModel(projectedWithCuts(seq), expected);
-          expectSettled(seq);
-          const acceptFirst = resolved(
-            resolved(current, ids2, REVISION_DECISIONS.ACCEPT),
-            [...ids0, ...ids1],
-            REVISION_DECISIONS.REJECT,
-          );
-          assertExactModel(projectedWithCuts(acceptFirst), expected);
-          expectSettled(acceptFirst);
-          return;
-        }
-        const decision =
-          decisionMode === "allReject"
-            ? REVISION_DECISIONS.REJECT
-            : REVISION_DECISIONS.ACCEPT;
-        const atOnce = resolved(current, perOp.flat(), decision);
-        const expected = projectedWithCuts(atOnce);
-        expectSettled(atOnce);
-        // Direct claim: a range marker that was in no container before the
-        // operations is in none after rejecting them all.
-        if (decision === REVISION_DECISIONS.REJECT) {
-          const finalParagraph = paragraphById(atOnce, "00000001");
-          expect(
-            markersInsideContainers(finalParagraph?.content ?? []),
-          ).toStrictEqual([]);
-        }
-        // All 1+1+1 orders:
-        foldEveryOrder({
-          items: perOp,
-          initial: current,
-          step: (before, ids) => resolved(before, ids, decision),
-          visit: (folded) => {
-            assertExactModel(projectedWithCuts(folded), expected);
-            expectSettled(folded);
-          },
-        });
-        // All three 2-of-3 batch + 1 orders:
-        for (const [pair, last] of [
-          [[...ids0, ...ids1], ids2],
-          [[...ids0, ...ids2], ids1],
-          [[...ids1, ...ids2], ids0],
-        ] as const) {
-          const twoThenOne = resolved(
-            resolved(current, pair, decision),
-            last,
-            decision,
-          );
-          assertExactModel(projectedWithCuts(twoThenOne), expected);
-          expectSettled(twoThenOne);
-        }
-      },
-    );
-    assertProperty(law, {
+            );
+            assertExactModel(projectedWithCuts(acceptFirst), expected);
+            expectSettled(acceptFirst);
+            return;
+          }
+          const decision =
+            decisionMode === "allReject"
+              ? REVISION_DECISIONS.REJECT
+              : REVISION_DECISIONS.ACCEPT;
+          const atOnce = resolved(current, perOp.flat(), decision);
+          const expected = projectedWithCuts(atOnce);
+          expectSettled(atOnce);
+          // Direct claim: a range marker that was in no container before the
+          // operations is in none after rejecting them all.
+          if (decision === REVISION_DECISIONS.REJECT) {
+            const finalParagraph = paragraphById(atOnce, "00000001");
+            expect(
+              markersInsideContainers(finalParagraph?.content ?? []),
+            ).toStrictEqual([]);
+          }
+          // All 1+1+1 orders:
+          foldEveryOrder({
+            items: perOp,
+            initial: current,
+            step: (before, ids) => resolved(before, ids, decision),
+            visit: (folded) => {
+              assertExactModel(projectedWithCuts(folded), expected);
+              expectSettled(folded);
+            },
+          });
+          // All three 2-of-3 batch + 1 orders:
+          for (const [pair, last] of [
+            [[...ids0, ...ids1], ids2],
+            [[...ids0, ...ids2], ids1],
+            [[...ids1, ...ids2], ids0],
+          ] as const) {
+            const twoThenOne = resolved(
+              resolved(current, pair, decision),
+              last,
+              decision,
+            );
+            assertExactModel(projectedWithCuts(twoThenOne), expected);
+            expectSettled(twoThenOne);
+          }
+        },
+      );
+    assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "L3: containers cut or emptied beside every kind of range marker resolve identically in every order",
     });
+    const tally: Tally = new Map();
+    checkCoverageSample(law(tally), 60);
     for (const kind of standingKinds)
       expect(tally.get(`container:${kind}`) ?? 0).toBeGreaterThan(0);
     for (const marker of firstMarkers)
@@ -4322,6 +4363,301 @@ describe("tracked operations and their resolution", () => {
       link("a"),
       link("z"),
     ]);
+
+    // Three-step removed chain: retiring one after the other subtracts one
+    // level per neighbour (not the whole chain depth).
+    const chain3 = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "z" }] }],
+        resolutionJoins: { before: 3, after: 0, remove: 0 },
+      },
+      link("b"),
+    ]);
+    const chain3Batch = resolved(chain3, [1, 2, 3], REVISION_DECISIONS.REJECT);
+    const chain3Seq = resolved(
+      resolved(
+        resolved(chain3, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(chain3Batch),
+      projectedWithCuts(chain3Seq),
+    );
+
+    // Standing joined insertion between two removed insertions blocks an
+    // earlier removed insertion from capping a later one across it.
+    const barrier = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "p" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      link("b"),
+    ]);
+    const barrierBatch = resolved(barrier, [1, 3], REVISION_DECISIONS.REJECT);
+    const barrierSeq = resolved(
+      resolved(barrier, [1], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(barrierBatch),
+      projectedWithCuts(barrierSeq),
+    );
+  });
+
+  test("L3: rejecting any subset of chained insertions and cuts at once equals rejecting them one by one", () => {
+    const initialContainers: readonly ParagraphContent[] = [
+      {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [{ type: "run", content: [{ type: "text", text: "ab" }] }],
+      },
+      {
+        type: "inlineSdt",
+        properties: { sdtType: "richText", id: 1, tag: "clause" },
+        content: [
+          {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [
+              { type: "run", content: [{ type: "text", text: "ab" }] },
+            ],
+          },
+        ],
+      },
+      {
+        type: "inlineWrapper",
+        kind: "bidi",
+        control: "embedding",
+        content: [
+          {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: 2, tag: "inner" },
+            content: [
+              {
+                type: "hyperlink",
+                rId: "rId9",
+                href: "https://example.org",
+                children: [
+                  { type: "run", content: [{ type: "text", text: "ab" }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: "inlineWrapper",
+        kind: "smartTag",
+        element: "date",
+        content: [
+          {
+            type: "inlineWrapper",
+            kind: "bidi",
+            control: "embedding",
+            content: [{ type: "run", content: [{ type: "text", text: "ab" }] }],
+          },
+        ],
+      },
+      { type: "run", content: [{ type: "text", text: "ab" }] },
+    ];
+    const stepArb = fc.record({
+      opKind: fc.constantFrom(
+        "insertText1" as const,
+        "insertText2" as const,
+        "deleteOne" as const,
+      ),
+      offsetPick: fc.nat({ max: 32 }),
+      inSubset: fc.boolean(),
+    });
+    const law = fc.property(
+      fc.record({
+        initialNode: fc.constantFrom(...initialContainers),
+        steps: fc.array(stepArb, { minLength: 3, maxLength: 6 }),
+        restDecision: fc.constantFrom(
+          REVISION_DECISIONS.ACCEPT,
+          REVISION_DECISIONS.REJECT,
+        ),
+        orderSeeds: fc.array(
+          fc.array(fc.nat({ max: 100 }), { minLength: 6, maxLength: 6 }),
+          {
+            minLength: 6,
+            maxLength: 6,
+          },
+        ),
+      }),
+      ({ initialNode, steps, restDecision, orderSeeds }) => {
+        let current: Document = {
+          package: {
+            document: {
+              content: [
+                {
+                  type: "paragraph",
+                  paraId: "00000001",
+                  content: [initialNode],
+                },
+              ],
+              comments: [
+                {
+                  id: 7,
+                  author: "A",
+                  content: [
+                    { type: "paragraph", paraId: "7FFFFFF0", content: [] },
+                  ],
+                },
+              ],
+            },
+          },
+        };
+        const appliedStamps: { stamp: RevisionStamp; inSubset: boolean }[] = [];
+        for (const [index, step] of steps.entries()) {
+          const para = paragraphById(current, "00000001");
+          if (para === undefined) break;
+          const len = paragraphLength(para);
+          const offset = len === 0 ? 0 : step.offsetPick % (len + 1);
+          const id = index + 1;
+          const revBase = (index + 1) * 100;
+          const newIds = {
+            revision: [revBase, revBase + 1, revBase + 2, revBase + 3],
+            control: [revBase + 50, revBase + 51],
+          };
+          const revision = {
+            id,
+            author: "C",
+            date: `2026-03-04T05:00:0${index}Z`,
+          };
+          const op: DocumentOp =
+            step.opKind === "deleteOne" && len > 0
+              ? {
+                  type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                  from: {
+                    story: OP_STORIES.MAIN,
+                    blockId: "00000001",
+                    offset: step.offsetPick % len,
+                  },
+                  to: {
+                    story: OP_STORIES.MAIN,
+                    blockId: "00000001",
+                    offset: (step.offsetPick % len) + 1,
+                  },
+                  newIds,
+                  revision,
+                }
+              : {
+                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                  at: { story: OP_STORIES.MAIN, blockId: "00000001", offset },
+                  text: step.opKind === "insertText1" ? "x" : "xy",
+                  runProps: {},
+                  newIds,
+                  revision,
+                };
+          const applied = applyDocumentOp(current, op);
+          if (applied.isErr()) continue;
+          const stamp = stampOf(op);
+          if (stamp === undefined) continue;
+          appliedStamps.push({ stamp, inSubset: step.inSubset });
+          current = applied.value.document;
+        }
+        const entries = appliedStamps
+          .map(({ stamp, inSubset }) => ({
+            ids: stampedIds(current, [stamp]),
+            inSubset,
+          }))
+          .filter(({ ids }) => ids.length > 0);
+        if (entries.length < 3) return;
+        let subset = entries
+          .filter(({ inSubset }) => inSubset)
+          .map(({ ids }) => ids);
+        let rest = entries
+          .filter(({ inSubset }) => !inSubset)
+          .map(({ ids }) => ids);
+        if (subset.length < 2) {
+          subset = entries.slice(0, 2).map(({ ids }) => ids);
+          rest = entries.slice(2).map(({ ids }) => ids);
+        }
+        const finish = (doc: Document): Document =>
+          rest.length === 0 ? doc : resolved(doc, rest.flat(), restDecision);
+        const batchSub = resolved(
+          current,
+          subset.flat(),
+          REVISION_DECISIONS.REJECT,
+        );
+        expectSettled(batchSub);
+        const batchDone = finish(batchSub);
+        const expected = projectedWithCuts(batchDone);
+        expectSettled(batchDone);
+        if (subset.length <= 4) {
+          foldEveryOrder({
+            items: subset,
+            initial: current,
+            step: (before, ids) =>
+              resolved(before, ids, REVISION_DECISIONS.REJECT),
+            visit: (folded) => {
+              expectSettled(folded);
+              const done = finish(folded);
+              assertExactModel(projectedWithCuts(done), expected);
+              expectSettled(done);
+            },
+          });
+        } else {
+          for (const keys of orderSeeds) {
+            const ordered = subset
+              .map((ids, idx) => ({ ids, key: keys[idx] ?? idx, idx }))
+              .toSorted((a, b) => a.key - b.key || a.idx - b.idx)
+              .map(({ ids }) => ids);
+            const folded = resolvedInTurn(
+              current,
+              ordered,
+              REVISION_DECISIONS.REJECT,
+            );
+            expectSettled(folded);
+            const done = finish(folded);
+            assertExactModel(projectedWithCuts(done), expected);
+            expectSettled(done);
+          }
+        }
+      },
+    );
+    assertProperty(law, {
+      numRuns: NUM_RUNS / 5,
+      id: "L3: rejecting any subset of chained insertions and cuts at once equals rejecting them one by one",
+    });
   });
 });
 

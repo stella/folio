@@ -3600,19 +3600,7 @@ const withAcceptedOpenSeams = (
   return opened ?? nodes;
 };
 
-/**
- * Bounds removed insertions' `before` and `after` joins in one linear pass per
- * direction by strictly earlier removed insertions on that side. An equal or
- * missing date never caps a join.
- *
- * When no earlier removed insertion on `side` keeps range markers, the bounded
- * depth replaces `resolutionJoins[side]` on `nodes` directly so every reader in
- * `resolveList` sees the effective join. When an earlier removed insertion on
- * `side` does keep range markers, `resolutionJoins[side]` stays intact so
- * pending or surviving pieces on the opposite side can still receive those
- * markers, while `effectiveJoin` records the O(1) record-join depth beyond
- * those removed insertions.
- */
+/** The join left after retiring the removed neighbours one after the other. */
 const withEffectiveRemovedJoins = (
   nodes: readonly InlineNode[],
   resolution: Resolution,
@@ -3631,24 +3619,10 @@ const withEffectiveRemovedJoins = (
   ): number => fallback;
   if (resolution.decision !== REVISION_DECISIONS.REJECT)
     return { nodes, effectiveJoin: passthrough };
-  const sweep = (
-    side: SourceOwnerSide,
-  ): {
-    rewrite: Map<number, number>;
-    effective: Map<number, number>;
-  } => {
-    const rewrite = new Map<number, number>();
+  let rewritten: InlineNode[] | undefined;
+  const sweep = (side: SourceOwnerSide): Map<number, number> => {
     const effectiveMap = new Map<number, number>();
-    const stack: (
-      | {
-          pending: false;
-          date: string;
-          effectiveOuter: number;
-          removedDepth: number;
-          anyKeptMarkers: boolean;
-        }
-      | { pending: true; date: string }
-    )[] = [];
+    const stack: { date: string; reach: number; markers: boolean }[] = [];
     const start = side === "before" ? 0 : nodes.length - 1;
     const end = side === "before" ? nodes.length : -1;
     const step = side === "before" ? 1 : -1;
@@ -3659,57 +3633,69 @@ const withEffectiveRemovedJoins = (
         stack.length = 0;
         continue;
       }
-      if (
-        !resolution.ids.has(node.info.id) ||
-        !removesContent(node, resolution.decision)
-      ) {
-        const pendingDate = node.info.date ?? "";
-        if (pendingDate === "") {
-          stack.length = 0;
-        } else {
-          while (stack.length > 0 && (stack.at(-1)?.date ?? "") >= pendingDate)
-            stack.pop();
-          stack.push({ pending: true, date: pendingDate });
-        }
-        continue;
-      }
       const date = node.info.date ?? "";
       if (date === "") {
         stack.length = 0;
         continue;
       }
+      const joins = node.resolutionJoins;
+      if (
+        !resolution.ids.has(node.info.id) ||
+        !removesContent(node, resolution.decision)
+      ) {
+        if (joins !== undefined && recordJoin(joins, side) > 0) {
+          stack.length = 0;
+        } else {
+          while (stack.length > 0 && (stack.at(-1)?.date ?? "") >= date)
+            stack.pop();
+          stack.push({ date, reach: -1, markers: false });
+        }
+        continue;
+      }
       while (stack.length > 0 && (stack.at(-1)?.date ?? "") >= date)
         stack.pop();
-      const joins = node.resolutionJoins;
       const raw =
         joins === undefined
           ? Number.POSITIVE_INFINITY
           : recordJoin(joins, side);
       const top = stack.at(-1);
-      const activeTop = top !== undefined && !top.pending ? top : undefined;
+      const active = top !== undefined && top.reach >= 0 ? top : undefined;
       const effective =
-        activeTop === undefined
+        active === undefined
           ? raw
-          : Math.max(
-              0,
-              Math.min(raw - activeTop.removedDepth, activeTop.effectiveOuter),
-            );
+          : Math.max(0, Math.min(raw - 1, active.reach));
       if (joins !== undefined && effective < raw) {
         effectiveMap.set(index, effective);
-        if (joins.remove === 0 && !(activeTop?.anyKeptMarkers ?? false))
-          rewrite.set(index, effective);
+        if (joins.remove === 0 && !(active?.markers ?? false)) {
+          rewritten ??= [...nodes];
+          const current = rewritten[index];
+          if (
+            current !== undefined &&
+            isTrackedWrapper(current) &&
+            current.resolutionJoins !== undefined
+          ) {
+            const currentJoins = current.resolutionJoins;
+            const nextJoins = { ...currentJoins, [side]: effective };
+            if (resolution.deferredOnlyRemovals.has(currentJoins))
+              resolution.deferredOnlyRemovals.add(nextJoins);
+            const updated: InlineNode = {
+              ...current,
+              resolutionJoins: nextJoins,
+            };
+            carryResolutionState(resolution, current, updated);
+            rewritten[index] = updated;
+          }
+        }
       }
       stack.push({
-        pending: false,
         date,
-        effectiveOuter: effective,
-        removedDepth: (activeTop?.removedDepth ?? 0) + 1,
-        anyKeptMarkers:
-          (activeTop?.anyKeptMarkers ?? false) ||
+        reach: effective,
+        markers:
+          (active?.markers ?? false) ||
           paragraphRemains(node.content).length > 0,
       });
     }
-    return { rewrite, effective: effectiveMap };
+    return effectiveMap;
   };
   const before = sweep("before");
   const after = sweep("after");
@@ -3718,34 +3704,10 @@ const withEffectiveRemovedJoins = (
     side: SourceOwnerSide,
     fallback: number,
   ): number => {
-    const map = side === "before" ? before.effective : after.effective;
-    const bounded = map.get(index);
+    const bounded = (side === "before" ? before : after).get(index);
     return bounded === undefined ? fallback : Math.min(bounded, fallback);
   };
-  if (before.rewrite.size === 0 && after.rewrite.size === 0)
-    return { nodes, effectiveJoin };
-  const rewritten = nodes.map((node, index) => {
-    const nextBefore = before.rewrite.get(index);
-    const nextAfter = after.rewrite.get(index);
-    if (
-      (nextBefore === undefined && nextAfter === undefined) ||
-      !isTrackedWrapper(node) ||
-      node.resolutionJoins === undefined
-    )
-      return node;
-    const joins = node.resolutionJoins;
-    const nextJoins = {
-      ...joins,
-      ...(nextBefore === undefined ? {} : { before: nextBefore }),
-      ...(nextAfter === undefined ? {} : { after: nextAfter }),
-    };
-    if (resolution.deferredOnlyRemovals.has(joins))
-      resolution.deferredOnlyRemovals.add(nextJoins);
-    const updated: InlineNode = { ...node, resolutionJoins: nextJoins };
-    carryResolutionState(resolution, node, updated);
-    return updated;
-  });
-  return { nodes: rewritten, effectiveJoin };
+  return { nodes: rewritten ?? nodes, effectiveJoin };
 };
 
 const resolveList = ({
