@@ -3600,14 +3600,186 @@ const withAcceptedOpenSeams = (
   return opened ?? nodes;
 };
 
+/** The join a pending added neighbour `across` records facing `side`. */
+const pendingJoinFacing = (
+  across: InlineNode | undefined,
+  side: SourceOwnerSide,
+  resolution: Resolution,
+): number =>
+  across !== undefined &&
+  isTrackedWrapper(across) &&
+  isAddedRevision(across) &&
+  !resolution.ids.has(across.info.id) &&
+  across.resolutionJoins !== undefined
+    ? recordJoin(across.resolutionJoins, side === "before" ? "after" : "before")
+    : 0;
+
+/** The join left after retiring the removed neighbours one after the other. */
+const withEffectiveRemovedJoins = (
+  nodes: readonly InlineNode[],
+  resolution: Resolution,
+  hasKept: (index: number, node: TrackedWrapper) => boolean,
+): {
+  nodes: readonly InlineNode[];
+  effectiveJoin: (
+    index: number,
+    side: SourceOwnerSide,
+    fallback: number,
+  ) => number;
+} => {
+  if (resolution.decision !== REVISION_DECISIONS.REJECT)
+    return {
+      nodes,
+      effectiveJoin: (_index, _side, fallback) => fallback,
+    };
+  let rewritten: InlineNode[] | undefined;
+  const keptCache = new Map<number, boolean>();
+  const keeps = (index: number, node: TrackedWrapper): boolean => {
+    let kept = keptCache.get(index);
+    if (kept === undefined) keptCache.set(index, (kept = hasKept(index, node)));
+    return kept;
+  };
+  const sweep = (side: SourceOwnerSide): Map<number, number> => {
+    const effectiveMap = new Map<number, number>();
+    const stack: [date: string, reach: number, markers: boolean][] = [];
+    const start = side === "before" ? 0 : nodes.length - 1;
+    const end = side === "before" ? nodes.length : -1;
+    const step = side === "before" ? 1 : -1;
+    for (let index = start; index !== end; index += step) {
+      const node = nodes[index];
+      if (node === undefined || standsInKeptCut(node)) continue;
+      if (!isTrackedWrapper(node) || !isAddedRevision(node)) {
+        stack.length = 0;
+        continue;
+      }
+      const date = node.info.date ?? "";
+      const joins = node.resolutionJoins;
+      if (
+        !resolution.ids.has(node.info.id) ||
+        !removesContent(node, resolution.decision)
+      ) {
+        // Side-local half of isBesideContent: a join on the far side can belong
+        // to a neighbour this same batch removes.
+        if (
+          node.type !== "insertion" ||
+          joins === undefined ||
+          recordJoin(joins, side) > 0 ||
+          joins.remove > 0 ||
+          node.content.every(isKeptBoundaryCarrier)
+        ) {
+          stack.length = 0;
+        } else {
+          while (stack.length > 0 && (stack.at(-1)?.[0] ?? "") >= date)
+            stack.pop();
+          stack.push([date, -1, false]);
+        }
+        continue;
+      }
+      for (let last = stack.at(-1); last !== undefined; last = stack.at(-1)) {
+        if (last[1] < 0 ? last[0] <= date : last[0] < date) break;
+        stack.pop();
+      }
+      const raw = joins === undefined ? 0 : recordJoin(joins, side);
+      const top = stack.at(-1);
+      const active = top !== undefined && top[1] >= 0 ? top : undefined;
+      const effective =
+        active === undefined ? raw : Math.max(0, Math.min(raw - 1, active[1]));
+      if (joins !== undefined && active !== undefined && effective < raw) {
+        effectiveMap.set(index, effective);
+        if (joins.remove === 0 && !active[2]) {
+          rewritten ??= [...nodes];
+          const current = rewritten[index];
+          if (
+            current !== undefined &&
+            isTrackedWrapper(current) &&
+            current.resolutionJoins !== undefined
+          ) {
+            const currentJoins = current.resolutionJoins;
+            const nextJoins = { ...currentJoins, [side]: effective };
+            if (resolution.deferredOnlyRemovals.has(currentJoins))
+              resolution.deferredOnlyRemovals.add(nextJoins);
+            const updated: InlineNode = {
+              ...current,
+              resolutionJoins: nextJoins,
+            };
+            carryResolutionState(resolution, current, updated);
+            rewritten[index] = updated;
+          }
+        }
+      }
+      stack.push([
+        date,
+        Math.max(
+          effective,
+          pendingJoinFacing(nodes[index - step], side, resolution),
+        ),
+        (active?.[2] ?? false) || keeps(index, node),
+      ]);
+    }
+    return effectiveMap;
+  };
+  const before = sweep("before");
+  const after = sweep("after");
+  const effectiveJoin = (
+    index: number,
+    side: SourceOwnerSide,
+    fallback: number,
+  ): number => {
+    const bounded = (side === "before" ? before : after).get(index);
+    return bounded === undefined ? fallback : Math.min(bounded, fallback);
+  };
+  return { nodes: rewritten ?? nodes, effectiveJoin };
+};
+
 const resolveList = ({
   nodes: listed,
   resolution,
   path,
 }: ResolveListOptions): ResolvedList => {
-  const nodes = withAcceptedOpenSeams(
-    withRemovedPiecesMet(listed, resolution),
+  const keptBoundaries = (
+    node: TrackedWrapper,
+    removed: readonly InlineNode[],
+    index: number,
+    ownedCommentRanges: ReadonlySet<number>,
+    relocated: RelocatedBoundaries = resolution.relocated,
+  ): InlineNode[] =>
+    removedContentBoundaries({
+      nodes: removed,
+      rejecting: resolution.decision === REVISION_DECISIONS.REJECT,
+      // Endpoints follow keptPaths; a range deletion removes an enclosed
+      // comment reference as deleting that range directly does.
+      pairedComments:
+        node.type === "deletion" && node.resolutionJoins !== undefined
+          ? NO_COMMENT_RANGES
+          : resolution.pairedComments,
+      ownedCommentRanges,
+      relocated,
+      revisionDate: node.info.date ?? "",
+      leavesPending: (revisionId) => !resolution.ids.has(revisionId),
+      keptPaths: resolution.keptDeletionPaths,
+      path: [...path, index],
+      keepAutomaticMark: (run) =>
+        automaticNoteMarkRuns([run]).map((mark) =>
+          resolveRun(mark, resolution),
+        ),
+    });
+  const { nodes, effectiveJoin } = withEffectiveRemovedJoins(
+    withAcceptedOpenSeams(withRemovedPiecesMet(listed, resolution), resolution),
     resolution,
+    (index, node) => {
+      const removed = rejectCopyOriginAncestorsInNodes(node.content, 1);
+      return (
+        keptBoundaries(
+          node,
+          removed,
+          index,
+          resolution.pairedComments.size > 0
+            ? pairedCommentRanges(removed)
+            : NO_COMMENT_RANGES,
+          { ranges: new Set(), nodes: new WeakMap() },
+        ).length > 0
+      );
+    },
   );
   const out: SourceOccurrence[] = [];
   const seams: number[] = [];
@@ -5015,22 +5187,9 @@ const resolveList = ({
     // to beyond it, and keeps that join, without the rejected one's wrapper.
     // That join can be recorded by the pending insertion beyond it, made
     // inside that record, toward the rejected one.
-    const joinedFromBeyond = (side: SourceOwnerSide): number => {
-      const across = side === "before" ? out.at(-1)?.node : pending[index + 1];
-      const facing = side === "before" ? "after" : "before";
-      return across !== undefined &&
-        isTrackedWrapper(across) &&
-        isAddedRevision(across) &&
-        !resolution.ids.has(across.info.id)
-        ? recordJoin(
-            across.resolutionJoins ?? { before: 0, after: 0, remove: 0 },
-            facing,
-          )
-        : 0;
-    };
     const fromBeyond = {
-      before: joinedFromBeyond("before"),
-      after: joinedFromBeyond("after"),
+      before: pendingJoinFacing(out.at(-1)?.node, "before", resolution),
+      after: pendingJoinFacing(pending[index + 1], "after", resolution),
     };
     const beyond = (
       neighbour: TrackedWrapper,
@@ -5607,6 +5766,7 @@ const resolveList = ({
    */
   const heldAcrossJoin = (
     node: TrackedWrapper,
+    index: number,
     joins: NonNullable<TrackedWrapper["resolutionJoins"]>,
     before: InlineNode | undefined,
     after: InlineNode | undefined,
@@ -5616,13 +5776,13 @@ const resolveList = ({
       after !== undefined &&
       keptCutHeldBy(after, { side: "before", id: node.info.id })
     )
-      return recordJoin(joins, "before");
+      return effectiveJoin(index, "before", recordJoin(joins, "before"));
     if (
       recordJoin(joins, "before") === 0 &&
       before !== undefined &&
       keptCutHeldBy(before, { side: "after", id: node.info.id })
     )
-      return recordJoin(joins, "after");
+      return effectiveJoin(index, "after", recordJoin(joins, "after"));
     return 0;
   };
   /**
@@ -5899,7 +6059,13 @@ const resolveList = ({
    */
   const exactKept = new Map<
     number,
-    { from: string; count?: number; piece?: "before" | "after" }
+    {
+      from: string;
+      count?: number;
+      before?: number;
+      after?: number;
+      piece?: "before" | "after";
+    }
   >();
   /**
    * The kept markers standing in a row from `from`, stepping by `step`, that
@@ -5949,12 +6115,21 @@ const resolveList = ({
     before: number;
     takesSeam: boolean;
     handed: KeptRunSides;
-  }): { from: string; count: number; piece?: SourceOwnerSide } | undefined => {
+  }):
+    | {
+        from: string;
+        count: number;
+        before: number;
+        after: number;
+        piece?: SourceOwnerSide;
+      }
+    | undefined => {
     const holder = pending[index];
     if (holder === undefined || !isTrackedWrapper(holder)) return undefined;
     const dates: string[] = [];
     let count = 0;
     const counted = { before: 0, after: 0 };
+    const boundaries = { before: 0, after: 0 };
     const take = (
       at: (position: number) => InlineNode | undefined,
       from: number,
@@ -5980,8 +6155,10 @@ const resolveList = ({
         }
         const date = keptCutFrom(node);
         if (date !== undefined) dates.push(date);
-        count += keptBoundaryCount([node]);
+        const boundaryCount = keptBoundaryCount([node]);
+        count += boundaryCount;
         counted[piece] += 1;
+        boundaries[piece === "after" ? "before" : "after"] += boundaryCount;
         put(
           position,
           withKeptCutPieceConsumed(node, resolution.relocated.nodes),
@@ -6041,8 +6218,19 @@ const resolveList = ({
         recordJoin(joins, side) > 0,
     );
     return piece === undefined
-      ? { from: earliest, count }
-      : { from: earliest, count, piece };
+      ? {
+          from: earliest,
+          count,
+          before: boundaries.before,
+          after: boundaries.after,
+        }
+      : {
+          from: earliest,
+          count,
+          before: boundaries.before,
+          after: boundaries.after,
+          piece,
+        };
   };
   /**
    * Boundaries kept from removed content just before a seam, and its depth.
@@ -6545,26 +6733,7 @@ const resolveList = ({
             ? pairedCommentRanges(removalContent)
             : NO_COMMENT_RANGES;
         const keptOf = (removed: readonly InlineNode[]) =>
-          removedContentBoundaries({
-            nodes: removed,
-            rejecting: resolution.decision === REVISION_DECISIONS.REJECT,
-            // Endpoints follow keptPaths; a range deletion removes an enclosed
-            // comment reference as deleting that range directly does.
-            pairedComments:
-              node.type === "deletion" && node.resolutionJoins !== undefined
-                ? NO_COMMENT_RANGES
-                : resolution.pairedComments,
-            ownedCommentRanges,
-            relocated: resolution.relocated,
-            revisionDate: node.info.date ?? "",
-            leavesPending: (revisionId) => !resolution.ids.has(revisionId),
-            keptPaths: resolution.keptDeletionPaths,
-            path: [...path, index],
-            keepAutomaticMark: (run) =>
-              automaticNoteMarkRuns([run]).map((mark) =>
-                resolveRun(mark, resolution),
-              ),
-          });
+          keptBoundaries(node, removed, index, ownedCommentRanges);
         // Each boundary kept from the removed content records that it stands
         // in the cut the removal made, as of the removed revision: a later
         // join takes it, where an authored or accepted one blocks the join.
@@ -7076,11 +7245,19 @@ const resolveList = ({
               ? Math.max(
                   joins.remove === 0
                     ? Math.min(
-                        recordJoin(joins, "before"),
-                        recordJoin(joins, "after"),
+                        effectiveJoin(
+                          index,
+                          "before",
+                          recordJoin(joins, "before"),
+                        ),
+                        effectiveJoin(
+                          index,
+                          "after",
+                          recordJoin(joins, "after"),
+                        ),
                       )
                     : 0,
-                  heldAcrossJoin(node, joins, before, after),
+                  heldAcrossJoin(node, index, joins, before, after),
                 )
               : 0;
           const removalCut = Math.max(
@@ -7099,8 +7276,16 @@ const resolveList = ({
               removalDates.set(out.length, made);
             if (joins !== undefined)
               removalJoins.set(out.length, {
-                before: recordJoin(joins, "before"),
-                after: recordJoin(joins, "after"),
+                before: effectiveJoin(
+                  index,
+                  "before",
+                  recordJoin(joins, "before"),
+                ),
+                after: effectiveJoin(
+                  index,
+                  "after",
+                  recordJoin(joins, "after"),
+                ),
                 type: carriedJoin > 0 ? "carriedJoin" : "cut",
               });
           }
@@ -7262,7 +7447,12 @@ const resolveList = ({
               })
             : undefined;
         if (keptBefore !== undefined)
-          exactKept.set(out.length, { ...keptBefore, piece: "after" });
+          exactKept.set(out.length, {
+            ...keptBefore,
+            before: keptBefore.count,
+            after: 0,
+            piece: "after",
+          });
       }
       // An accepted insertion joined to nothing on a side ends there every
       // join made inside its content: no seam reaches past that edge, as
@@ -7367,7 +7557,12 @@ const resolveList = ({
               })
             : undefined;
         if (keptAfter !== undefined)
-          exactKept.set(out.length, { ...keptAfter, piece: "before" });
+          exactKept.set(out.length, {
+            ...keptAfter,
+            before: 0,
+            after: keptAfter.count,
+            piece: "before",
+          });
       }
       continue;
     }
@@ -8325,12 +8520,16 @@ const resolveList = ({
         deferred.from === keptFromIn(recorded - entry.count, recorded)
       )
         continue;
-      const after = keptRun({
-        at: (index) => out[index]?.node,
-        from: recorded,
-        step: 1,
-        limit: deferred.count,
-      });
+      const deferredAfterLimit = deferred.after ?? deferred.count;
+      const after =
+        deferredAfterLimit === 0
+          ? NO_KEPT_RUN
+          : keptRun({
+              at: (index) => out[index]?.node,
+              from: recorded,
+              step: 1,
+              limit: deferredAfterLimit,
+            });
       // Boundaries the removal kept from content made after the deferred
       // ones' revision were put beside the cut, not made inside the record
       // it split: they stand, and only the deferred ones float.
@@ -8347,12 +8546,18 @@ const resolveList = ({
         floating.delete(recorded);
       } else {
         // Or just before them, kept as of an earlier revision.
-        const before = keptRun({
-          at: (index) => (floated.has(index) ? undefined : out[index]?.node),
-          from: recorded - entry.count - 1,
-          step: -1,
-          limit: deferred.count - after.boundaries,
-        }).records;
+        const deferredBeforeLimit =
+          deferred.before ?? deferred.count - after.boundaries;
+        const before =
+          deferredBeforeLimit <= 0
+            ? 0
+            : keptRun({
+                at: (index) =>
+                  floated.has(index) ? undefined : out[index]?.node,
+                from: recorded - entry.count - 1,
+                step: -1,
+                limit: deferredBeforeLimit,
+              }).records;
         if (after.records === 0 && before === 0) continue;
         const end = recorded + after.records;
         floating.delete(recorded);
@@ -8409,21 +8614,25 @@ const resolveList = ({
     // Only those the rejection kept, nearest the seam: boundaries another
     // removal kept beside them stand where they are, as resolving both at
     // once leaves them.
-    const limit = kept?.count ?? Number.POSITIVE_INFINITY;
+    const afterLimit = kept?.after ?? kept?.count ?? Number.POSITIVE_INFINITY;
     // A kept revision's own content beside the seam its join recorded is
     // authored content, not boundaries kept there: it stays where it is.
-    const afterRun = ownContentAfter.has(recorded)
-      ? NO_KEPT_RUN
-      : standingAt(recorded, 1, limit);
+    const afterRun =
+      ownContentAfter.has(recorded) || afterLimit === 0
+        ? NO_KEPT_RUN
+        : standingAt(recorded, 1, afterLimit);
     const after = afterRun.records;
     // A counted provenance can name boundaries on both sides: the seam's own
     // and those of a seam deferred into it, kept from the same revision.
+    let beforeLimit = Number.POSITIVE_INFINITY;
+    if (kept?.before !== undefined) beforeLimit = kept.before;
+    else if (afterRun.boundaries > 0)
+      beforeLimit =
+        kept?.count === undefined ? 0 : kept.count - afterRun.boundaries;
     const before =
-      ownContentBefore.has(recorded) ||
-      (afterRun.boundaries > 0 &&
-        (kept?.count === undefined || afterRun.boundaries >= kept.count))
+      ownContentBefore.has(recorded) || beforeLimit <= 0
         ? 0
-        : standingAt(recorded - 1, -1, limit - afterRun.boundaries).records;
+        : standingAt(recorded - 1, -1, beforeLimit).records;
     // Those nearest the seam kept from content made after the revision its
     // provenance names were put beside the cut, not made in the record it
     // split: where the records around them are not its pieces, they stand.

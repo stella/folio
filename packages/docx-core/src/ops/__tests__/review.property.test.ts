@@ -3751,6 +3751,973 @@ describe("tracked operations and their resolution", () => {
     expect(tally.get("fresh-split") ?? 0).toBeGreaterThan(0);
     expect(tally.get("loaded-comments") ?? 0).toBeGreaterThan(0);
   });
+
+  test("L3: containers cut or emptied beside every kind of range marker resolve identically in every order", () => {
+    type RangeMarker = Hyperlink["children"][number];
+    const firstMarkers: readonly RangeMarker[] = [
+      { type: "bookmarkStart", id: 1, name: "_M" },
+      { type: "bookmarkEnd", id: 1 },
+      { type: "commentRangeStart", id: 7 },
+      { type: "commentRangeEnd", id: 7 },
+      { type: "moveFromRangeStart", id: 2, name: "moveFrom2", author: "A" },
+      { type: "moveFromRangeEnd", id: 2 },
+      { type: "moveToRangeStart", id: 1, name: "move1", author: "A" },
+      { type: "moveToRangeEnd", id: 1 },
+    ];
+    // Bare top-level comment range endpoints are refused by tracked
+    // `insertContent` (`DEPENDENT_RECORDS`); they enter inside a container
+    // (as `firstMarker` does via `wrappedMarker`).
+    const secondMarkers: readonly ParagraphContent[] = [
+      { type: "bookmarkStart", id: 3, name: "_M2" },
+      { type: "bookmarkEnd", id: 3 },
+      { type: "moveFromRangeStart", id: 4, name: "moveFrom4", author: "A" },
+      { type: "moveFromRangeEnd", id: 4 },
+      { type: "moveToRangeStart", id: 5, name: "move5", author: "A" },
+      { type: "moveToRangeEnd", id: 5 },
+    ];
+    const standingKinds = [
+      "inlineSdt",
+      "hyperlink",
+      "bidi",
+      "smartTag",
+      "simpleField",
+      "complexField",
+    ] as const;
+    const wrapperKinds = [
+      "hyperlink",
+      "bidi",
+      "smartTag",
+      "inlineSdt",
+    ] as const;
+    const thirdOps = [
+      "insertBetween",
+      "emptyContainer",
+      "cutContainer",
+      "chainedJoin",
+    ] as const;
+    const positions = ["before", "after"] as const;
+    const decisionModes = [
+      "allReject",
+      "allAccept",
+      "rejectTwoAcceptThird",
+    ] as const;
+
+    const wrapStanding = (
+      kind: (typeof standingKinds)[number],
+      run: Run,
+      sdtId: number,
+    ): ParagraphContent => {
+      switch (kind) {
+        case "inlineSdt":
+          return {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: sdtId, tag: "clause" },
+            content: [run],
+          };
+        case "hyperlink":
+          return {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [run],
+          };
+        case "bidi":
+          return {
+            type: "inlineWrapper",
+            kind: "bidi",
+            control: "embedding",
+            content: [run],
+          };
+        case "smartTag":
+          return {
+            type: "inlineWrapper",
+            kind: "smartTag",
+            element: "date",
+            content: [run],
+          };
+        case "simpleField":
+          return {
+            type: "simpleField",
+            instruction: "DATE",
+            fieldType: "DATE",
+            content: [run],
+          };
+        case "complexField":
+          return {
+            type: "complexField",
+            instruction: "DATE",
+            fieldType: "DATE",
+            fieldCode: [
+              { type: "run", content: [{ type: "instrText", text: " DATE " }] },
+            ],
+            fieldResult: [run],
+          };
+      }
+    };
+    const wrapMarker = (
+      kind: (typeof wrapperKinds)[number],
+      marker: RangeMarker,
+      sdtId: number,
+    ): ParagraphContent => {
+      switch (kind) {
+        case "inlineSdt":
+          return {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: sdtId, tag: "clause" },
+            content: [marker],
+          };
+        case "hyperlink":
+          return {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [marker],
+          };
+        case "bidi":
+          return {
+            type: "inlineWrapper",
+            kind: "bidi",
+            control: "embedding",
+            content: [marker],
+          };
+        case "smartTag":
+          return {
+            type: "inlineWrapper",
+            kind: "smartTag",
+            element: "date",
+            content: [marker],
+          };
+      }
+    };
+
+    const markersInsideContainers = (
+      nodes: readonly InlineNode[],
+      inside = false,
+    ): InlineNode[] => {
+      const found: InlineNode[] = [];
+      for (const node of nodes) {
+        const children = childNodes(node);
+        if (children !== undefined) {
+          const isContainer = !isTrackedWrapper(node) && node.type !== "run";
+          found.push(
+            ...markersInsideContainers(children, inside || isContainer),
+          );
+        } else if (
+          inside &&
+          (node.type === "bookmarkStart" ||
+            node.type === "bookmarkEnd" ||
+            node.type === "commentRangeStart" ||
+            node.type === "commentRangeEnd" ||
+            node.type === "moveFromRangeStart" ||
+            node.type === "moveFromRangeEnd" ||
+            node.type === "moveToRangeStart" ||
+            node.type === "moveToRangeEnd")
+        ) {
+          found.push(node);
+        }
+      }
+      return found;
+    };
+
+    const law = (tally: Tally) =>
+      fc.property(
+        fc.record({
+          standingKind: fc.constantFrom(...standingKinds),
+          wrapperKind: fc.constantFrom(...wrapperKinds),
+          firstMarker: fc.constantFrom(...firstMarkers),
+          secondMarker: fc.option(fc.constantFrom(...secondMarkers), {
+            nil: undefined,
+          }),
+          standingPosition: fc.constantFrom(...positions),
+          thirdOp: fc.constantFrom(...thirdOps),
+          decisionMode: fc.constantFrom(...decisionModes),
+        }),
+        ({
+          standingKind,
+          wrapperKind,
+          firstMarker,
+          secondMarker,
+          standingPosition,
+          thirdOp,
+          decisionMode,
+        }) => {
+          // `emptyContainer` deletes the sole character `"a"` (emptying the
+          // container); `cutContainer` deletes `"a"` from `"ab"` (cutting the
+          // container while leaving `"b"` inside).
+          const standingText = thirdOp === "cutContainer" ? "ab" : "a";
+          const standingContainer = wrapStanding(
+            standingKind,
+            { type: "run", content: [{ type: "text", text: standingText }] },
+            1,
+          );
+          const initialParagraph: Paragraph = {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [standingContainer],
+          };
+          const initial: Document = {
+            package: {
+              document: {
+                content: [initialParagraph],
+                comments: [
+                  {
+                    id: 7,
+                    author: "A",
+                    content: [
+                      { type: "paragraph", paraId: "7FFFFFF0", content: [] },
+                    ],
+                  },
+                  {
+                    id: 8,
+                    author: "A",
+                    content: [
+                      { type: "paragraph", paraId: "7FFFFFF2", content: [] },
+                    ],
+                  },
+                ],
+              },
+            },
+          };
+          const rev = (
+            id: number,
+            step: 0 | 1 | 2,
+          ): { id: number; author: string; date: string } => ({
+            id,
+            author: "C",
+            date: `2026-03-04T05:00:0${step}Z`,
+          });
+          const insertOffset =
+            standingPosition === "after"
+              ? 0
+              : paragraphLength(initialParagraph);
+          const wrappedMarker = wrapMarker(wrapperKind, firstMarker, 2);
+          const insertedSlice: ParagraphContent[] = [
+            wrappedMarker,
+            { type: "run", content: [{ type: "text", text: "c" }] },
+            ...(secondMarker === undefined ? [] : [secondMarker]),
+          ];
+          // `deleteStart` targets the first character inside `standingContainer`:
+          // after op 0 (`"c"`) and op 1 (`"x"`), the container starts at offset 2
+          // when it stands after the insertions, or offset 0 when it stands before.
+          const deleteStart = standingPosition === "after" ? 2 : 0;
+          // In `chainedJoin`, op 1 joins op 0 (`tab`) rather than `standingContainer`:
+          // before `tab` when the container stands after, after `tab` when it stands before.
+          const chainJoinOffset =
+            standingPosition === "after" ? 0 : insertOffset + 1;
+          const ops: DocumentOp[] =
+            thirdOp === "chainedJoin"
+              ? [
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
+                    },
+                    slice: {
+                      content: [{ type: "run", content: [{ type: "tab" }] }],
+                      openStart: 0,
+                      openEnd: 0,
+                    },
+                    newIds: { revision: [10, 11, 12], control: [100, 101] },
+                    revision: rev(1, 0),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: chainJoinOffset,
+                    },
+                    text: "xx",
+                    runProps: {},
+                    newIds: { revision: [20, 21, 22], control: [200, 201] },
+                    revision: rev(2, 1),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: chainJoinOffset + 1,
+                    },
+                    slice: {
+                      content: [
+                        isCommentAnchor(firstMarker)
+                          ? wrappedMarker
+                          : firstMarker,
+                      ],
+                      openStart: 0,
+                      openEnd: 0,
+                    },
+                    newIds: { revision: [30, 31, 32], control: [300, 301] },
+                    revision: rev(3, 2),
+                  },
+                ]
+              : [
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
+                    },
+                    slice: { content: insertedSlice, openStart: 0, openEnd: 0 },
+                    newIds: { revision: [10, 11, 12], control: [100, 101] },
+                    revision: rev(1, 0),
+                  },
+                  {
+                    type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                    at: {
+                      story: OP_STORIES.MAIN,
+                      blockId: "00000001",
+                      offset: insertOffset,
+                    },
+                    text: "x",
+                    runProps: {},
+                    newIds: { revision: [20, 21, 22], control: [200, 201] },
+                    revision: rev(2, 1),
+                  },
+                  thirdOp === "insertBetween"
+                    ? {
+                        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                        at: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: insertOffset + 1,
+                        },
+                        text: "y",
+                        runProps: {},
+                        newIds: { revision: [30, 31, 32], control: [300, 301] },
+                        revision: rev(3, 2),
+                      }
+                    : {
+                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                        from: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: deleteStart,
+                        },
+                        to: {
+                          story: OP_STORIES.MAIN,
+                          blockId: "00000001",
+                          offset: deleteStart + 1,
+                        },
+                        newIds: { revision: [30, 31, 32], control: [300, 301] },
+                        revision: rev(3, 2),
+                      },
+                ];
+          let current = initial;
+          const stamps: RevisionStamp[] = [];
+          for (const op of ops) {
+            const applied = applyDocumentOp(current, op);
+            if (applied.isErr()) throw applied.error;
+            const stamp = stampOf(op);
+            if (stamp === undefined)
+              panic("Every generated operation carries a revision stamp.");
+            stamps.push(stamp);
+            current = applied.value.document;
+          }
+          expect(stamps.length).toBe(3);
+          const perOp = stamps.map((stamp) => stampedIds(current, [stamp]));
+          const [ids0, ids1, ids2] = perOp;
+          if (ids0 === undefined || ids1 === undefined || ids2 === undefined)
+            panic("Three operations produce three revision id sets.");
+          expect(perOp.flat().length).toBeGreaterThan(0);
+          count(tally, `container:${standingKind}`);
+          count(tally, `marker:${firstMarker.type}`);
+          count(tally, `thirdOp:${thirdOp}`);
+          count(tally, `side:${standingPosition}`);
+          count(tally, `decisionMode:${decisionMode}`);
+          if (decisionMode === "rejectTwoAcceptThird") {
+            // Mixed decision: reject [0, 1] as a 2-of-3 batch then accept [2],
+            // compared against rejecting [0] then [1] then accepting [2] and
+            // accepting [2] first then rejecting [0, 1].
+            const batchTwo = resolved(
+              resolved(current, [...ids0, ...ids1], REVISION_DECISIONS.REJECT),
+              ids2,
+              REVISION_DECISIONS.ACCEPT,
+            );
+            const expected = projectedWithCuts(batchTwo);
+            expectSettled(batchTwo);
+            const seq = resolved(
+              resolved(
+                resolved(current, ids0, REVISION_DECISIONS.REJECT),
+                ids1,
+                REVISION_DECISIONS.REJECT,
+              ),
+              ids2,
+              REVISION_DECISIONS.ACCEPT,
+            );
+            assertExactModel(projectedWithCuts(seq), expected);
+            expectSettled(seq);
+            const acceptFirst = resolved(
+              resolved(current, ids2, REVISION_DECISIONS.ACCEPT),
+              [...ids0, ...ids1],
+              REVISION_DECISIONS.REJECT,
+            );
+            assertExactModel(projectedWithCuts(acceptFirst), expected);
+            expectSettled(acceptFirst);
+            return;
+          }
+          const decision =
+            decisionMode === "allReject"
+              ? REVISION_DECISIONS.REJECT
+              : REVISION_DECISIONS.ACCEPT;
+          const atOnce = resolved(current, perOp.flat(), decision);
+          const expected = projectedWithCuts(atOnce);
+          expectSettled(atOnce);
+          // Direct claim: a range marker that was in no container before the
+          // operations is in none after rejecting them all.
+          if (decision === REVISION_DECISIONS.REJECT) {
+            const finalParagraph = paragraphById(atOnce, "00000001");
+            expect(
+              markersInsideContainers(finalParagraph?.content ?? []),
+            ).toStrictEqual([]);
+          }
+          // All 1+1+1 orders:
+          foldEveryOrder({
+            items: perOp,
+            initial: current,
+            step: (before, ids) => resolved(before, ids, decision),
+            visit: (folded) => {
+              assertExactModel(projectedWithCuts(folded), expected);
+              expectSettled(folded);
+            },
+          });
+          // All three 2-of-3 batch + 1 orders:
+          for (const [pair, last] of [
+            [[...ids0, ...ids1], ids2],
+            [[...ids0, ...ids2], ids1],
+            [[...ids1, ...ids2], ids0],
+          ] as const) {
+            const twoThenOne = resolved(
+              resolved(current, pair, decision),
+              last,
+              decision,
+            );
+            assertExactModel(projectedWithCuts(twoThenOne), expected);
+            expectSettled(twoThenOne);
+          }
+        },
+      );
+    assertProperty(law(new Map()), {
+      numRuns: NUM_RUNS / 5,
+      id: "L3: containers cut or emptied beside every kind of range marker resolve identically in every order",
+    });
+    const tally: Tally = new Map();
+    checkCoverageSample(law(tally), 60);
+    for (const kind of standingKinds)
+      expect(tally.get(`container:${kind}`) ?? 0).toBeGreaterThan(0);
+    for (const marker of firstMarkers)
+      expect(tally.get(`marker:${marker.type}`) ?? 0).toBeGreaterThan(0);
+    for (const op of thirdOps)
+      expect(tally.get(`thirdOp:${op}`) ?? 0).toBeGreaterThan(0);
+    for (const side of positions)
+      expect(tally.get(`side:${side}`) ?? 0).toBeGreaterThan(0);
+    for (const mode of decisionModes)
+      expect(tally.get(`decisionMode:${mode}`) ?? 0).toBeGreaterThan(0);
+  });
+
+  test("L3: equal-date, undated loaded, one-sided and partial-batch joins preserve container boundaries", () => {
+    const link = (text: string): Hyperlink => ({
+      type: "hyperlink",
+      rId: "rId9",
+      href: "https://example.org",
+      children: [{ type: "run", content: [{ type: "text", text }] }],
+    });
+    const docOf = (content: ParagraphContent[]): Document => ({
+      package: {
+        document: {
+          content: [{ type: "paragraph", paraId: "00000001", content }],
+        },
+      },
+    });
+    // 1. Equal-date and undated loaded revisions never cap or retire a join
+    // on date alone (both orders and undated without `resolutionJoins`).
+    for (const equalSide of ["before", "after"] as const) {
+      for (const loaded of [false, true]) {
+        const insB: Insertion = loaded
+          ? {
+              type: "insertion",
+              info: { id: 2, author: "B" },
+              content: [
+                { type: "run", content: [{ type: "text", text: "y" }] },
+              ],
+            }
+          : {
+              type: "insertion",
+              info: { id: 2, author: "B", date: "2026-03-04T05:00:00Z" },
+              content: [
+                { type: "run", content: [{ type: "text", text: "y" }] },
+              ],
+              resolutionJoins: { before: 0, after: 0, remove: 0 },
+            };
+        const insA: Insertion = {
+          type: "insertion",
+          info: loaded
+            ? { id: 1, author: "A" }
+            : { id: 1, author: "A", date: "2026-03-04T05:00:00Z" },
+          content: [link("x")],
+          resolutionJoins: { before: 1, after: 1, remove: 0 },
+        };
+        const content: ParagraphContent[] =
+          equalSide === "before"
+            ? [link("a"), insB, insA, link("b")]
+            : [link("a"), insA, insB, link("b")];
+        const tracked = docOf(content);
+        const rejBThenAccA = resolved(
+          resolved(tracked, [2], REVISION_DECISIONS.REJECT),
+          [1],
+          REVISION_DECISIONS.ACCEPT,
+        );
+        const accAThenRejB = resolved(
+          resolved(tracked, [1], REVISION_DECISIONS.ACCEPT),
+          [2],
+          REVISION_DECISIONS.REJECT,
+        );
+        if (!loaded)
+          assertExactModel(
+            projectedWithCuts(rejBThenAccA),
+            projectedWithCuts(accAThenRejB),
+          );
+        // Accepting insA after rejecting insB must still rejoin the hyperlink.
+        const para = paragraphById(rejBThenAccA, "00000001");
+        expect(para?.content.length).toBe(1);
+        expect(para?.content[0]?.type).toBe("hyperlink");
+      }
+    }
+    // 2. One-sided kept-marker insertion into an earlier removed insertion
+    // beside a container leaves the marker outside the container.
+    const oneSided = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "bookmarkStart", id: 1, name: "_M" }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+    ]);
+    const oneSidedBatch = resolved(oneSided, [1, 2], REVISION_DECISIONS.REJECT);
+    const oneSidedSeq = resolved(
+      resolved(oneSided, [1], REVISION_DECISIONS.REJECT),
+      [2],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(oneSidedBatch),
+      projectedWithCuts(oneSidedSeq),
+    );
+    expect(paragraphById(oneSidedBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      { type: "bookmarkStart", id: 1, name: "_M" },
+    ]);
+    // 3. Partial-batch rejection of [ins0, ins1] retires ins2's facing join
+    // so accepting ins2 does not merge it into the adjacent hyperlink.
+    const partial = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [link("z")],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+    ]);
+    const partialBatch = resolved(
+      resolved(partial, [1, 2], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.ACCEPT,
+    );
+    const partialSeq = resolved(
+      resolved(
+        resolved(partial, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [3],
+      REVISION_DECISIONS.ACCEPT,
+    );
+    assertExactModel(
+      projectedWithCuts(partialBatch),
+      projectedWithCuts(partialSeq),
+    );
+    expect(paragraphById(partialBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      link("z"),
+    ]);
+
+    // Three-step removed chain: retiring one after the other subtracts one
+    // level per neighbour (not the whole chain depth).
+    const chain3 = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "z" }] }],
+        resolutionJoins: { before: 3, after: 0, remove: 0 },
+      },
+      link("b"),
+    ]);
+    const chain3Batch = resolved(chain3, [1, 2, 3], REVISION_DECISIONS.REJECT);
+    const chain3Seq = resolved(
+      resolved(
+        resolved(chain3, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(chain3Batch),
+      projectedWithCuts(chain3Seq),
+    );
+
+    // Standing joined insertion between two removed insertions blocks an
+    // earlier removed insertion from capping a later one across it.
+    const barrier = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "C", date: "2026-03-04T05:00:02Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "p" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "C", date: "2026-03-04T05:00:01Z" },
+        content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+        resolutionJoins: { before: 1, after: 0, remove: 0 },
+      },
+      link("b"),
+    ]);
+    const barrierBatch = resolved(barrier, [1, 3], REVISION_DECISIONS.REJECT);
+    const barrierSeq = resolved(
+      resolved(barrier, [1], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(barrierBatch),
+      projectedWithCuts(barrierSeq),
+    );
+
+    // Review-3 case 1: undated loaded insertion retires a following dated
+    // insertion's join just as retireFacingJoins("later") does one by one.
+    let undatedDoc = docOf([
+      link("a"),
+      {
+        type: "insertion",
+        info: { id: 1, author: "A" },
+        content: [link("x")],
+      },
+    ]);
+    const applyMust = (doc: Document, op: DocumentOp): Document => {
+      const next = applyDocumentOp(doc, op);
+      if (next.isErr())
+        throw new Error(`applyDocumentOp failed: ${next.error.message}`);
+      return next.value.document;
+    };
+    const revIds = (base: number) => ({
+      revision: [base, base + 1, base + 2, base + 3],
+      control: [base + 50, base + 51],
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 2 },
+      text: "y",
+      runProps: {},
+      newIds: revIds(200),
+      revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 3 },
+      text: "zz",
+      runProps: {},
+      newIds: revIds(300),
+      revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    });
+    undatedDoc = applyMust(undatedDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 4 },
+      slice: {
+        content: [{ type: "bookmarkStart", id: 2, name: "_M" }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      newIds: revIds(400),
+      revision: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    });
+    const undatedRest = stampedIds(undatedDoc, [
+      { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+      { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    ]);
+    const undatedBatch = resolved(
+      resolved(undatedDoc, [1, 2], REVISION_DECISIONS.REJECT),
+      undatedRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    const undatedSeq = resolved(
+      resolved(
+        resolved(undatedDoc, [1], REVISION_DECISIONS.REJECT),
+        [2],
+        REVISION_DECISIONS.REJECT,
+      ),
+      undatedRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(undatedBatch),
+      projectedWithCuts(undatedSeq),
+    );
+    expect(paragraphById(undatedBatch, "00000001")?.content).toStrictEqual([
+      link("a"),
+      { type: "bookmarkStart", id: 2, name: "_M" },
+    ]);
+
+    // Review-3 case 2: duplicate bookmark dropped by removedContentBoundaries
+    // leaves kept.length === 0, so the insertion still retires its neighbour.
+    let dupBmDoc = docOf([
+      {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          { type: "run", content: [{ type: "text", text: "a" }] },
+          { type: "bookmarkStart", id: 1, name: "_Dup" },
+        ],
+      },
+    ]);
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
+      slice: {
+        content: [
+          {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [
+              { type: "bookmarkStart", id: 1, name: "_Dup" },
+              { type: "run", content: [{ type: "text", text: "x" }] },
+            ],
+          },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      newIds: revIds(100),
+      revision: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+    });
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 2 },
+      text: "y",
+      runProps: {},
+      newIds: revIds(200),
+      revision: { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    });
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 3 },
+      text: "zz",
+      runProps: {},
+      newIds: revIds(300),
+      revision: { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+    });
+    dupBmDoc = applyMust(dupBmDoc, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 4 },
+      slice: {
+        content: [{ type: "bookmarkStart", id: 2, name: "_M" }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      newIds: revIds(400),
+      revision: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    });
+    const dupFirstTwo = stampedIds(dupBmDoc, [
+      { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+      { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    ]);
+    const dupRest = stampedIds(dupBmDoc, [
+      { id: 3, author: "C", date: "2026-03-04T05:00:02Z" },
+      { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+    ]);
+    const dupFirst = stampedIds(dupBmDoc, [
+      { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+    ]);
+    const dupSecond = stampedIds(dupBmDoc, [
+      { id: 2, author: "C", date: "2026-03-04T05:00:01Z" },
+    ]);
+    const dupBatch = resolved(
+      resolved(dupBmDoc, dupFirstTwo, REVISION_DECISIONS.REJECT),
+      dupRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    const dupSeq = resolved(
+      resolved(
+        resolved(dupBmDoc, dupFirst, REVISION_DECISIONS.REJECT),
+        dupSecond,
+        REVISION_DECISIONS.REJECT,
+      ),
+      dupRest,
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(projectedWithCuts(dupBatch), projectedWithCuts(dupSeq));
+    expect(paragraphById(dupBatch, "00000001")?.content).toStrictEqual([
+      {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          { type: "run", content: [{ type: "text", text: "a" }] },
+          { type: "bookmarkStart", id: 1, name: "_Dup" },
+        ],
+      },
+      { type: "bookmarkStart", id: 2, name: "_M" },
+    ]);
+
+    // Review-3 case 3: pending insertion that is not isBesideContent (remove: 1
+    // or resolutionJoins: undefined) stops retirement across it, matching main.
+    for (const midJoins of [
+      { before: 0, after: 0, remove: 1 },
+      undefined,
+    ] as const) {
+      const midDoc = docOf([
+        link("a"),
+        {
+          type: "insertion",
+          info: { id: 1, author: "C", date: "2026-03-04T05:00:00Z" },
+          content: [link("x")],
+          resolutionJoins: { before: 0, after: 0, remove: 0 },
+        },
+        {
+          type: "insertion",
+          info: { id: 2, author: "C", date: "2026-03-04T05:00:02Z" },
+          content: [link("p")],
+          ...(midJoins === undefined ? {} : { resolutionJoins: midJoins }),
+        },
+        {
+          type: "insertion",
+          info: { id: 3, author: "C", date: "2026-03-04T05:00:01Z" },
+          content: [link("y")],
+          resolutionJoins: { before: 2, after: 0, remove: 0 },
+        },
+        {
+          type: "insertion",
+          info: { id: 4, author: "C", date: "2026-03-04T05:00:03Z" },
+          content: [{ type: "bookmarkStart", id: 1, name: "_M" }],
+          resolutionJoins: { before: 3, after: 0, remove: 0 },
+        },
+      ]);
+      const midBatch = resolved(
+        resolved(
+          resolved(midDoc, [1, 3], REVISION_DECISIONS.REJECT),
+          [2],
+          REVISION_DECISIONS.ACCEPT,
+        ),
+        [4],
+        REVISION_DECISIONS.REJECT,
+      );
+      const midSeq = resolved(
+        resolved(
+          resolved(
+            resolved(midDoc, [1], REVISION_DECISIONS.REJECT),
+            [3],
+            REVISION_DECISIONS.REJECT,
+          ),
+          [2],
+          REVISION_DECISIONS.ACCEPT,
+        ),
+        [4],
+        REVISION_DECISIONS.REJECT,
+      );
+      assertExactModel(projectedWithCuts(midBatch), projectedWithCuts(midSeq));
+    }
+
+    // Pending P=(0,1,0) beside removed A=(0,0,0), B=(2,0,0) (P < A < B):
+    // rejecting [A, B] together preserves B.before=1 through P.after and
+    // retires P.after to 0, matching rejecting A then B and subsequent ACCEPT P.
+    const facingDoc = docOf([
+      {
+        type: "insertion",
+        info: { id: 1, author: "A", date: "2026-03-04T05:00:00Z" },
+        content: [link("p")],
+        resolutionJoins: { before: 0, after: 1, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 2, author: "A", date: "2026-03-04T05:00:01Z" },
+        content: [link("a")],
+        resolutionJoins: { before: 0, after: 0, remove: 0 },
+      },
+      {
+        type: "insertion",
+        info: { id: 3, author: "A", date: "2026-03-04T05:00:02Z" },
+        content: [link("b")],
+        resolutionJoins: { before: 2, after: 0, remove: 0 },
+      },
+      link("h"),
+    ]);
+    const facingBatch = resolved(facingDoc, [2, 3], REVISION_DECISIONS.REJECT);
+    const facingSeq = resolved(
+      resolved(facingDoc, [2], REVISION_DECISIONS.REJECT),
+      [3],
+      REVISION_DECISIONS.REJECT,
+    );
+    assertExactModel(
+      projectedWithCuts(facingBatch),
+      projectedWithCuts(facingSeq),
+    );
+    assertExactModel(
+      projectedWithCuts(resolved(facingBatch, [1], REVISION_DECISIONS.ACCEPT)),
+      projectedWithCuts(resolved(facingSeq, [1], REVISION_DECISIONS.ACCEPT)),
+    );
+    expect(
+      paragraphById(
+        resolved(facingBatch, [1], REVISION_DECISIONS.ACCEPT),
+        "00000001",
+      )?.content,
+    ).toStrictEqual([link("p"), link("h")]);
+  });
 });
 
 /** The paragraphs an operation names. */
