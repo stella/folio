@@ -947,10 +947,13 @@ export const runGapKeyAndEventProof = async (
           );
         }
       }
+      const gapView = gap.ref.getEditor()?.getView();
+      if (eventCase.expectFocusOnView) {
+        expect(document.activeElement).toBe(gapView?.dom);
+      }
       eventCase.dispatch(mountedTarget);
 
       expect(gap.ref.getEditor()?.isViewRequested()).toBe(true);
-      const gapView = gap.ref.getEditor()?.getView();
       const mountedView = mounted.ref.getEditor()?.getView();
       expect(gapView).not.toBeNull();
       const gapText = gapView?.state.doc.textContent ?? "";
@@ -963,9 +966,6 @@ export const runGapKeyAndEventProof = async (
         expect(gapView?.state.doc.childCount).toBe(
           eventCase.expectParagraphCount,
         );
-      }
-      if (eventCase.expectFocusOnView) {
-        expect(document.activeElement).toBe(gapView?.dom);
       }
       if (eventCase.expectViewDomEvent) {
         expect(viewDomSawEvent).toBe(true);

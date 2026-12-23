@@ -950,7 +950,14 @@ test("React: embedded and host fonts arriving in the pre-mount gap re-layout bef
   });
 
   try {
-    await waitFor(() => (editorRef.current?.getTotalPages() ?? 0) > 0, 2000);
+    await waitFor(
+      () =>
+        readInternalFolioEditor(editorRef.current?.getEditor())
+          ?.readCurrentState()
+          ?.doc.textContent.includes("Font gap body") === true &&
+        (editorRef.current?.getTotalPages() ?? 0) > 0,
+      2000,
+    );
     const ref = editorRef.current;
     expect(ref).not.toBeNull();
     expect(ref?.getEditor()?.isViewRequested()).toBe(false);
