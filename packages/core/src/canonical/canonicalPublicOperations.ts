@@ -7305,6 +7305,7 @@ export class CanonicalPublicOperations {
       const run = runListedBatch({
         batch,
         story,
+        publicStory,
         session,
         snapshotDocument,
         snapshotProjection,

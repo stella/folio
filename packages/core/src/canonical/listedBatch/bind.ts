@@ -15,7 +15,10 @@ import {
   buildCleanBlockText,
   resolveCleanTextRange,
 } from "../../ai-edits/clean-text";
-import type { NoteReferenceLabels } from "../../ai-edits/note-references";
+import {
+  cutsIntoNoteReference,
+  type NoteReferenceLabels,
+} from "../../ai-edits/note-references";
 import {
   collectNoteReferenceLabels,
   hashFolioAIBlockText,
@@ -170,6 +173,47 @@ const skipped = (
   ...(refusal === undefined ? {} : { refusal }),
 });
 
+const bindCleanSpan = ({
+  operationId,
+  clean,
+  start,
+  end,
+  snapshotProjection,
+  allowPoint = false,
+}: {
+  operationId: string;
+  clean: ReturnType<typeof buildCleanBlockText>;
+  start: number;
+  end: number;
+  snapshotProjection: CanonicalProjection;
+  allowPoint?: boolean;
+}):
+  | {
+      status: "ok";
+      logicalRange?: { from: TextPosition; to: TextPosition };
+      logicalPoint?: TextPosition;
+    }
+  | BindResult => {
+  if (cutsIntoNoteReference(clean, start, end)) {
+    return skipped(operationId, "protectedReference");
+  }
+  const range = resolveCleanTextRange({
+    cleanBlock: clean,
+    startOffset: start,
+    endOffset: end,
+  });
+  if (!range) return skipped(operationId, "unsupportedBlock");
+  const from = snapshotProjection.addressAt(range.from);
+  const to = snapshotProjection.addressAt(range.to);
+  if (from.isErr() || to.isErr()) {
+    return skipped(operationId, "unsupportedBlock", undefined, INVALID_REQUEST);
+  }
+  if (allowPoint && end === start) {
+    return { status: "ok", logicalPoint: from.value };
+  }
+  return { status: "ok", logicalRange: { from: from.value, to: to.value } };
+};
+
 /** Bind one operation once against the snapshot before any operation runs. */
 export const bindListedOperation = ({
   operation,
@@ -259,31 +303,27 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
+        allowPoint: true,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          ...(end > start
-            ? { logicalRange: { from: from.value, to: to.value } }
-            : { logicalPoint: from.value }),
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
+          ...(boundSpan.logicalPoint === undefined
+            ? {}
+            : { logicalPoint: boundSpan.logicalPoint }),
         },
       };
     }
@@ -300,29 +340,23 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          logicalRange: { from: from.value, to: to.value },
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
         },
       };
     }
@@ -353,29 +387,23 @@ export const bindListedOperation = ({
       if (clean.text.indexOf(effective.find, start + 1) >= 0)
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.find.length;
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          logicalRange: { from: from.value, to: to.value },
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
         },
       };
     }
@@ -393,31 +421,27 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
+        allowPoint: true,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          ...(end > start
-            ? { logicalRange: { from: from.value, to: to.value } }
-            : { logicalPoint: from.value }),
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
+          ...(boundSpan.logicalPoint === undefined
+            ? {}
+            : { logicalPoint: boundSpan.logicalPoint }),
         },
       };
     }
@@ -441,29 +465,23 @@ export const bindListedOperation = ({
       if (clean.text.indexOf(effective.quote, start + 1) >= 0)
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.quote.length;
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          logicalRange: { from: from.value, to: to.value },
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
         },
       };
     }
@@ -485,29 +503,23 @@ export const bindListedOperation = ({
       if (named.length > 1) return skipped(operation.id, "ambiguousFind");
       const start = reference.offset;
       const end = start + effective.marker.length;
-      const range = resolveCleanTextRange({
-        cleanBlock: clean,
-        startOffset: start,
-        endOffset: end,
+      const boundSpan = bindCleanSpan({
+        operationId: operation.id,
+        clean,
+        start,
+        end,
+        snapshotProjection,
       });
-      if (!range) return skipped(operation.id, "unsupportedBlock");
-      const from = snapshotProjection.addressAt(range.from);
-      const to = snapshotProjection.addressAt(range.to);
-      if (from.isErr() || to.isErr()) {
-        return skipped(
-          operation.id,
-          "unsupportedBlock",
-          undefined,
-          INVALID_REQUEST,
-        );
-      }
+      if (boundSpan.status !== "ok") return boundSpan;
       return {
         status: "bound",
         entry: {
           operation: effective,
           snapshotBlockId: blockId,
           ...(listStart === undefined ? {} : { listStart }),
-          logicalRange: { from: from.value, to: to.value },
+          ...(boundSpan.logicalRange === undefined
+            ? {}
+            : { logicalRange: boundSpan.logicalRange }),
         },
       };
     }

@@ -10,7 +10,10 @@ import { buildCleanBlockText } from "../../ai-edits/clean-text";
 import type { NoteReferenceLabels } from "../../ai-edits/note-references";
 import { hashFolioAIBlockText } from "../../ai-edits/snapshot";
 import type { FolioAIEditSkipReason } from "../../ai-edits/types";
-import type { FolioDocumentOperation } from "../../document-operations";
+import type {
+  FolioDocumentOperation,
+  FolioDocumentOperationStory,
+} from "../../document-operations";
 import type { CanonicalProjection } from "../canonicalSession";
 import type { BoundListedOperation } from "./bind";
 
@@ -34,6 +37,7 @@ const cleanOffsetOfDocPos = (
 
 export type TranslateBoundOperationOptions = {
   entry: BoundListedOperation;
+  publicStory: FolioDocumentOperationStory;
   translator: BatchAddressTranslator;
   liveProjection: CanonicalProjection;
   getLiveNoteReferences: () => NoteReferenceLabels;
@@ -45,6 +49,7 @@ type TranslatedCleanRange =
       blockId: string;
       startOffset: number;
       endOffset: number;
+      liveText: string;
       selectedTextHash: string;
     }
   | { status: "skipped"; reason: FolioAIEditSkipReason };
@@ -106,20 +111,21 @@ const translateToLiveCleanRange = ({
     liveClean.offsets,
     livePara.start + endGap.position,
   );
+  const liveText = liveClean.text.slice(startOffset, endOffset);
   return {
     status: "ok",
     blockId: liveBlockId,
     startOffset,
     endOffset,
-    selectedTextHash: hashFolioAIBlockText(
-      liveClean.text.slice(startOffset, endOffset),
-    ),
+    liveText,
+    selectedTextHash: hashFolioAIBlockText(liveText),
   };
 };
 
 /** Translate one snapshot-bound operation into a live single-call operation. */
 export const translateBoundOperation = ({
   entry,
+  publicStory,
   translator,
   liveProjection,
   getLiveNoteReferences,
@@ -283,6 +289,8 @@ export const translateBoundOperation = ({
         getLiveNoteReferences,
       });
       if (moved.status !== "ok") return moved;
+      if (publicStory !== "main")
+        return { status: "skipped", reason: "unsupportedBlock" };
       const { find: _find, blockId: _blockId, ...rest } = operation;
       return {
         status: "ok",
@@ -291,7 +299,7 @@ export const translateBoundOperation = ({
           type: "replaceRange",
           range: {
             type: "textRange",
-            story: "main",
+            story: publicStory,
             blockId: moved.blockId,
             startOffset: moved.startOffset,
             endOffset: moved.endOffset,
@@ -317,6 +325,8 @@ export const translateBoundOperation = ({
         getLiveNoteReferences,
       });
       if (moved.status !== "ok") return moved;
+      if (publicStory !== "main")
+        return { status: "skipped", reason: "unsupportedBlock" };
       const { quote: _quote, blockId: _blockId, ...rest } = operation;
       return {
         status: "ok",
@@ -325,7 +335,7 @@ export const translateBoundOperation = ({
           type: "commentOnRange",
           range: {
             type: "textRange",
-            story: "main",
+            story: publicStory,
             blockId: moved.blockId,
             startOffset: moved.startOffset,
             endOffset: moved.endOffset,
@@ -342,9 +352,15 @@ export const translateBoundOperation = ({
         getLiveNoteReferences,
       });
       if (moved.status !== "ok") return moved;
+      if (moved.liveText.length === 0)
+        return { status: "skipped", reason: "removedContent" };
       return {
         status: "ok",
-        operation: { ...operation, blockId: moved.blockId },
+        operation: {
+          ...operation,
+          blockId: moved.blockId,
+          marker: moved.liveText,
+        },
       };
     }
     case "deleteTable":

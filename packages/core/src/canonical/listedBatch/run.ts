@@ -24,6 +24,7 @@ import type {
   FolioDocumentOperation,
   FolioDocumentOperationBatch,
   FolioDocumentOperationResult,
+  FolioDocumentOperationStory,
 } from "../../document-operations";
 import type { CanonicalRefusalGround } from "../../types/canonicalCapabilities";
 import type { Document } from "../../types/document";
@@ -74,6 +75,7 @@ export type ApplyOneListedOperation = (args: {
 export type RunListedBatchOptions = {
   batch: FolioDocumentOperationBatch;
   story: OpStory;
+  publicStory: FolioDocumentOperationStory;
   session: CanonicalSession;
   snapshotDocument: Document;
   snapshotProjection: CanonicalProjection;
@@ -120,6 +122,7 @@ const skipAllRemaining = (
 export const runListedBatch = ({
   batch,
   story,
+  publicStory,
   session,
   snapshotDocument,
   snapshotProjection,
@@ -204,6 +207,7 @@ export const runListedBatch = ({
     const { operation, snapshotBlockId, listStart } = entry;
     const translated = translateBoundOperation({
       entry,
+      publicStory,
       translator,
       liveProjection,
       getLiveNoteReferences,

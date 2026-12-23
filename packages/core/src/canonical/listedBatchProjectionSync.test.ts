@@ -218,4 +218,116 @@ describe("listed-order projection freshness across long pending-deletion runs", 
       validationSpy.mockRestore();
     }
   });
+
+  test("listed-order deleteNote renumbers later note references across one batch", async () => {
+    const doc: Document = {
+      package: {
+        footnotes: [
+          {
+            type: "footnote",
+            id: 1,
+            content: [para("0000F001", "First footnote")],
+          },
+          {
+            type: "footnote",
+            id: 2,
+            content: [para("0000F002", "Second footnote")],
+          },
+        ],
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "0000000A",
+              content: [
+                { type: "run", content: [{ type: "text", text: "Alpha" }] },
+                { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+              ],
+            },
+            {
+              type: "paragraph",
+              paraId: "0000000B",
+              content: [
+                { type: "run", content: [{ type: "text", text: "Bravo" }] },
+                { type: "run", content: [{ type: "footnoteRef", id: 2 }] },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: [
+          { id: "n1", type: "deleteNote", blockId: "0000000A", marker: "[^1]" },
+          { id: "n2", type: "deleteNote", blockId: "0000000B", marker: "[^2]" },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    expect(result.applied.map((a) => a.id)).toEqual(["n1", "n2"]);
+    expect(reviewer.snapshot().blocks.map((b) => b.text)).toEqual([
+      "Alpha",
+      "Bravo",
+    ]);
+  });
+
+  test("listed-order replaceInBlock and quoted commentOnBlock follow moved offsets without re-searching", async () => {
+    const doc: Document = {
+      package: {
+        document: {
+          content: [para("0000000A", "Alpha beta gamma delta")],
+        },
+      },
+    };
+    const bytes = await createDocx(doc);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: [
+          {
+            id: "r1",
+            type: "replaceInBlock",
+            blockId: "0000000A",
+            find: "Alpha",
+            replace: "delta Alpha",
+          },
+          {
+            id: "r2",
+            type: "replaceInBlock",
+            blockId: "0000000A",
+            find: "delta",
+            replace: "omega",
+          },
+          {
+            id: "c1",
+            type: "commentOnBlock",
+            blockId: "0000000A",
+            quote: "gamma",
+            comment: { text: "Check gamma" },
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    expect(result.applied.map((a) => a.id)).toEqual(["r1", "r2", "c1"]);
+    // r2 bound to the original trailing "delta" even though r1 inserted a new "delta" earlier.
+    expect(reviewer.snapshot().blocks.map((b) => b.text)).toEqual([
+      "delta Alpha beta gamma omega",
+    ]);
+  });
 });
