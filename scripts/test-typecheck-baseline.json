@@ -705,9 +705,6 @@
   "packages/core/src/controller/fontLoadLayout.property.test.ts": {
     "TS2741": 1
   },
-  "packages/core/src/controller/hiddenEditorApi.test.ts": {
-    "TS2739": 1
-  },
   "packages/core/src/controller/hiddenEditorManager.test.ts": {
     "TS2353": 1,
     "TS2367": 1,

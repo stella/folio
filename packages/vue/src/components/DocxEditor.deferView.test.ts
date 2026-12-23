@@ -1,0 +1,767 @@
+import { afterAll, expect, spyOn, test } from "bun:test";
+
+import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
+import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
+import type { Document } from "@stll/folio-core/types/document";
+
+import {
+  assertRefProbeCoverage,
+  createHeaderFooterProofDocument,
+  createProofDocument,
+  createTrackedChangeProofDocument,
+  type DeferViewDocxEditorRef,
+  DOCX_EDITOR_REF_GAP_PROBES,
+  getRefGapProbeEntries,
+  type MountedEditorHarness,
+  readSelectionPair,
+  runCaptureEventsEquivalence,
+  runGapKeyAndEventProof,
+  saveBytes,
+} from "../../../../test/deferViewProofTable";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+import type { DocxEditorRef } from "./DocxEditor/types";
+
+// Compile-time check: every key of Vue's DocxEditorRef is covered by the shared proof table.
+type AssertAllVueRefKeysCovered = {
+  [K in keyof DocxEditorRef]: (typeof DOCX_EDITOR_REF_GAP_PROBES)[K];
+};
+const _checkVueKeys: Record<keyof AssertAllVueRefKeysCovered, true> | null =
+  null;
+void _checkVueKeys;
+
+const releaseDom = acquireHarnessDom();
+afterAll(releaseDom);
+registerVueSfcLoader();
+
+const { createApp, defineComponent, h, nextTick, shallowRef } =
+  await import("vue");
+const { default: DocxEditor } = await import("./DocxEditor.vue");
+
+const waitFor = async (
+  predicate: () => boolean,
+  timeoutMs = 4000,
+): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(predicate()).toBe(true);
+};
+
+const mountVueEditor = async (options: {
+  document?: Document;
+  mode: "gap" | "mounted" | "auto";
+  onEditorViewReady?: () => void;
+  onError?: (error: Error) => void;
+}): Promise<
+  MountedEditorHarness & {
+    setDocument: (nextDoc?: Document) => Promise<void>;
+    releaseGap: () => void;
+  }
+> => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  let holdAfterPaint: ReturnType<typeof spyOn> | null = null;
+  const heldCallbacks: Array<() => void> = [];
+  if (options.mode === "gap") {
+    holdAfterPaint = spyOn(
+      afterFirstPaint,
+      "scheduleAfterFirstPaint",
+    ).mockImplementation((cb) => {
+      heldCallbacks.push(cb);
+      return () => {};
+    });
+  }
+
+  const docRef = shallowRef<Document | undefined>(options.document);
+  const editorRef = shallowRef<DocxEditorRef | null>(null);
+  const app = createApp(
+    defineComponent({
+      setup() {
+        return () =>
+          h(DocxEditor, {
+            ref: editorRef,
+            accessibleName: "Document editor",
+            ...(docRef.value !== undefined ? { document: docRef.value } : {}),
+            showToolbar: false,
+            ...(options.onEditorViewReady
+              ? { onEditorViewReady: options.onEditorViewReady }
+              : {}),
+            ...(options.onError ? { onError: options.onError } : {}),
+          });
+      },
+    }),
+  );
+  app.mount(container);
+  await nextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+
+  if (options.mode === "mounted") {
+    await waitFor(() => editorRef.value?.getEditor()?.getView() !== null);
+  } else if (options.mode === "gap" && options.document !== undefined) {
+    await waitFor(() => editorRef.value?.getEditor()?.getLayout() !== null);
+  }
+
+  const ref = editorRef.value;
+  if (!ref) throw new Error("Expected mounted Vue DocxEditorRef");
+
+  return {
+    ref: ref as unknown as DeferViewDocxEditorRef,
+    container: (container.firstElementChild as HTMLElement | null) ?? container,
+    setDocument: async (nextDoc?: Document) => {
+      docRef.value = nextDoc;
+      await nextTick();
+    },
+    releaseGap: () => {
+      holdAfterPaint?.mockRestore();
+      holdAfterPaint = null;
+      while (heldCallbacks.length > 0) {
+        const cb = heldCallbacks.shift();
+        cb?.();
+      }
+    },
+    cleanup: async () => {
+      holdAfterPaint?.mockRestore();
+      holdAfterPaint = null;
+      app.unmount();
+      container.remove();
+    },
+  };
+};
+
+test("Vue: every DocxEditorRef member produces equal results, selection, and bytes in the gap vs after mount", async () => {
+  const { document: doc } = await createProofDocument();
+  const { document: altDocument, buffer: altBuffer } =
+    await createProofDocument("Replacement document");
+
+  const inspect = await mountVueEditor({ document: doc, mode: "gap" });
+  try {
+    assertRefProbeCoverage(Object.keys(inspect.ref));
+  } finally {
+    await inspect.cleanup();
+  }
+
+  for (const [key, probe] of getRefGapProbeEntries()) {
+    const gap = await mountVueEditor({ document: doc, mode: "gap" });
+    const mounted = await mountVueEditor({ document: doc, mode: "mounted" });
+    try {
+      expect(gap.ref.getEditor()?.isViewRequested()).toBe(false);
+      expect(mounted.ref.getEditor()?.isViewRequested()).toBe(true);
+
+      const gapResult = await probe.run({
+        ref: gap.ref,
+        altDocument,
+        altBuffer,
+      });
+      const mountedResult = await probe.run({
+        ref: mounted.ref,
+        altDocument,
+        altBuffer,
+      });
+
+      expect(gapResult, `Vue ref member ${key} result mismatch`).toEqual(
+        mountedResult,
+      );
+      expect(
+        gap.ref.getEditor()?.isViewRequested(),
+        `Vue ref member ${key} viewRequested mismatch`,
+      ).toBe(probe.expectMounted);
+
+      if (probe.expectMounted) {
+        expect(
+          readSelectionPair(gap.ref),
+          `Vue ref member ${key} selection mismatch`,
+        ).toEqual(readSelectionPair(mounted.ref));
+      }
+      if (probe.compareBytes) {
+        expect(
+          await saveBytes(gap.ref),
+          `Vue ref member ${key} saved bytes mismatch`,
+        ).toEqual(await saveBytes(mounted.ref));
+      }
+    } finally {
+      await gap.cleanup();
+      await mounted.cleanup();
+    }
+  }
+}, 60_000);
+
+test("Vue: no document loaded mounts nothing and reports no error", async () => {
+  const errors: Error[] = [];
+  const harness = await mountVueEditor({
+    mode: "gap",
+    onError: (err) => errors.push(err),
+  });
+  try {
+    expect(harness.ref.getEditor()?.isViewRequested() ?? false).toBe(false);
+    expect(harness.ref.getDocument()).toBeNull();
+    expect(harness.ref.createAIEditSnapshot()).toBeNull();
+    expect(harness.ref.find("anything")).toBeNull();
+    expect(harness.ref.getEditor()?.isViewRequested() ?? false).toBe(false);
+    expect(errors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("Vue: all 11 capture events mount synchronously without stealing focus", async () => {
+  const { document: doc } = await createProofDocument();
+  await runCaptureEventsEquivalence({
+    mount: (mode) => mountVueEditor({ document: doc, mode }),
+  });
+}, 30_000);
+
+test("Vue: save() in the gap returns identical bytes to save() after mount", async () => {
+  const { document: doc } = await createProofDocument("Save parity paragraph");
+  const gap = await mountVueEditor({ document: doc, mode: "gap" });
+  const mounted = await mountVueEditor({ document: doc, mode: "mounted" });
+  try {
+    expect(gap.ref.getEditor()?.isViewRequested()).toBe(false);
+    const gapBytes = await saveBytes(gap.ref);
+    const mountedBytes = await saveBytes(mounted.ref);
+    expect(gapBytes).not.toBeNull();
+    expect(gapBytes).toEqual(mountedBytes);
+  } finally {
+    await gap.cleanup();
+    await mounted.cleanup();
+  }
+});
+
+test("Vue lifecycle: open and wait fires onEditorViewReady exactly once (no manual ensure)", async () => {
+  const { document: doc } = await createProofDocument();
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: doc,
+    mode: "auto",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  try {
+    await waitFor(() => readyCount === 1);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(readyCount).toBe(1);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("Vue lifecycle: zoom change in the gap still fires onEditorViewReady exactly once", async () => {
+  const { document: doc } = await createProofDocument();
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: doc,
+    mode: "auto",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  try {
+    harness.ref.setZoom(1.25);
+    await waitFor(() => readyCount === 1);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(readyCount).toBe(1);
+    expect(harness.ref.getZoom()).toBe(1.25);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("Vue lifecycle: frame that never fires still mounts via bounded fallback", async () => {
+  const { document: doc } = await createProofDocument();
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: doc,
+    mode: "auto",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  try {
+    await waitFor(() => readyCount === 1, 1500);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(readyCount).toBe(1);
+  } finally {
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+    await harness.cleanup();
+  }
+});
+
+test("Vue lifecycle: throwing layout still mounts via notifyLayoutFailed", async () => {
+  const { document: doc } = await createProofDocument();
+  let threwOnce = false;
+  const origBuild = documentFontFacts.buildDocumentFontFacts;
+  const spy = spyOn(
+    documentFontFacts,
+    "buildDocumentFontFacts",
+  ).mockImplementation((...args) => {
+    if (!threwOnce) {
+      threwOnce = true;
+      throw new Error("Simulated layout failure");
+    }
+    return origBuild(...args);
+  });
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: doc,
+    mode: "auto",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  try {
+    await waitFor(() => readyCount === 1, 1500);
+    expect(threwOnce).toBe(true);
+    expect(readyCount).toBe(1);
+  } finally {
+    spy.mockRestore();
+    await harness.cleanup();
+  }
+});
+
+test("Vue lifecycle: unmount in the gap fires onEditorViewReady zero times", async () => {
+  const { document: doc } = await createProofDocument();
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: doc,
+    mode: "gap",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+  await harness.cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(readyCount).toBe(0);
+});
+
+test("Vue lifecycle: second document loaded in the gap mounts once with the second document", async () => {
+  const { document: docA } = await createProofDocument("First document body");
+  const { document: docB } = await createProofDocument("Second document body");
+  let readyCount = 0;
+  const harness = await mountVueEditor({
+    document: docA,
+    mode: "gap",
+    onEditorViewReady: () => {
+      readyCount += 1;
+    },
+  });
+  try {
+    expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+    await harness.setDocument(docB);
+    harness.releaseGap();
+    await waitFor(() => readyCount === 1);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(readyCount).toBe(1);
+    expect(harness.ref.getEditor()?.getView()?.state.doc.textContent).toContain(
+      "Second document body",
+    );
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("Vue: tracked changes appear in the review panel during the gap without mounting EditorView", async () => {
+  const { document: doc } = await createTrackedChangeProofDocument(
+    "Tracked clause addition",
+  );
+  const harness = await mountVueEditor({ document: doc, mode: "gap" });
+  try {
+    expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+    const origFocus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = () => {};
+    try {
+      harness.ref.setCommentsPanelOpen(true);
+      await waitFor(() => {
+        const panel = harness.container.querySelector(
+          '[data-testid="folio-comments"]',
+        );
+        return (
+          panel?.textContent?.includes("Tracked clause addition") === true &&
+          panel.textContent.includes("Reviewer")
+        );
+      }, 1500);
+    } finally {
+      HTMLElement.prototype.focus = origFocus;
+    }
+    expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("Vue: header/footer openHeaderFooter in the gap matches after mount", async () => {
+  const { document: doc, headerRId } = await createHeaderFooterProofDocument();
+  const gap = await mountVueEditor({ document: doc, mode: "gap" });
+  const mounted = await mountVueEditor({ document: doc, mode: "mounted" });
+  try {
+    expect(gap.ref.getEditor()?.isViewRequested()).toBe(false);
+    expect(mounted.ref.getEditor()?.isViewRequested()).toBe(true);
+
+    const gapOpened = gap.ref.openHeaderFooter("header", 1);
+    const mountedOpened = mounted.ref.openHeaderFooter("header", 1);
+    expect(gapOpened).toBe(mountedOpened);
+    expect(gap.ref.getEditor()?.isViewRequested()).toBe(true);
+    expect(
+      (
+        gap.ref.getEditorRef() as {
+          getHfView?: (rId: string) => unknown;
+        } | null
+      )?.getHfView?.(headerRId) != null,
+    ).toBe(
+      (
+        mounted.ref.getEditorRef() as {
+          getHfView?: (rId: string) => unknown;
+        } | null
+      )?.getHfView?.(headerRId) != null,
+    );
+    expect(await saveBytes(gap.ref)).toEqual(await saveBytes(mounted.ref));
+  } finally {
+    await gap.cleanup();
+    await mounted.cleanup();
+  }
+});
+
+test("Vue: header/footer views stay unbuilt in the gap, getHfView mounts and returns current header, and second document drops old views", async () => {
+  const first = await createHeaderFooterProofDocument("First Doc Header");
+  const second = await createHeaderFooterProofDocument("Second Doc Header");
+  expect(second.headerRId).toBe(first.headerRId);
+  const gap = await mountVueEditor({ document: first.document, mode: "gap" });
+  try {
+    expect(gap.ref.getEditor()?.isViewRequested()).toBe(false);
+    // No HF ProseMirror view is built during the gap before first paint.
+    expect(gap.container.querySelector("[data-hf-r-id]")).toBeNull();
+
+    const readHfText = (): string | null => {
+      const hfView = (
+        gap.ref.getEditorRef() as {
+          getHfView?: (
+            rId: string,
+          ) => { state?: { doc?: { textContent?: string } } } | null;
+        } | null
+      )?.getHfView?.(first.headerRId);
+      return hfView?.state?.doc?.textContent ?? null;
+    };
+
+    // Calling getHfView in the gap mounts the view and returns the HF editor.
+    expect(readHfText()).toContain("First Doc Header");
+    expect(gap.ref.getEditor()?.isViewRequested()).toBe(true);
+
+    // Swapping to a second document with the same rId shows the second header.
+    await gap.setDocument(second.document);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    expect(readHfText()).toContain("Second Doc Header");
+    expect(readHfText()).not.toContain("First Doc Header");
+  } finally {
+    await gap.cleanup();
+  }
+});
+
+test("Vue: ready fires before mount, deferred mount skips duplicate layout and preserves focus on another input", async () => {
+  const { document: doc } = await createProofDocument();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const externalInput = document.createElement("input");
+  externalInput.type = "text";
+  document.body.append(externalInput);
+  externalInput.focus();
+
+  const heldCallbacks: Array<() => void> = [];
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation((cb) => {
+    heldCallbacks.push(cb);
+    return () => {};
+  });
+
+  const docRef = shallowRef<Document | undefined>(doc);
+  const editorRef = shallowRef<DocxEditorRef | null>(null);
+  let readyCount = 0;
+  let layoutEvents = 0;
+  const app = createApp(
+    defineComponent({
+      setup() {
+        return () =>
+          h(DocxEditor, {
+            ref: editorRef,
+            accessibleName: "Document editor",
+            ...(docRef.value !== undefined ? { document: docRef.value } : {}),
+            showToolbar: false,
+            onReady: () => {
+              readyCount += 1;
+            },
+          });
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await waitFor(() => readyCount === 1 && heldCallbacks.length > 0, 1500);
+    const ref = editorRef.value;
+    expect(ref).not.toBeNull();
+    // Ready fired and view is still deferred.
+    expect(ref?.getEditor()?.isViewRequested()).toBe(false);
+    expect(container.querySelector(".docx-editor__loading")).toBeNull();
+
+    const unsubLayout = ref?.onLayoutChange(() => {
+      layoutEvents += 1;
+    });
+    try {
+      // Mount the deferred view while externalInput holds focus.
+      for (const cb of heldCallbacks.splice(0)) cb();
+      await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(ref?.getEditor()?.isViewRequested()).toBe(true);
+      expect(ref?.getEditor()?.getView()).not.toBeNull();
+      // No second initial layout when painted layout already matches.
+      expect(layoutEvents).toBe(0);
+      // Focus must remain on externalInput.
+      expect(document.activeElement).toBe(externalInput);
+    } finally {
+      unsubLayout?.();
+    }
+  } finally {
+    holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+    externalInput.remove();
+  }
+});
+
+test("Vue: first key and capture events in the gap produce equal doc and selection to after mount", async () => {
+  await runGapKeyAndEventProof(
+    (mode, document) => mountVueEditor({ document, mode }),
+    (container) =>
+      (container.querySelector(
+        ".docx-editor-vue__pages-viewport",
+      ) as HTMLElement | null) ?? container,
+  );
+});
+
+test("Vue: second document and refused-then-valid start deferred, refused does not become ready, and refused/unloaded drops old HF views", async () => {
+  const { Result } = await import("better-result");
+  const canonicalSessionMod =
+    await import("@stll/folio-core/canonical/canonicalSession");
+  const { CanonicalSessionError } = canonicalSessionMod;
+  const { CANONICAL_CONDITION } =
+    await import("@stll/folio-core/types/canonicalCapabilities");
+  const refusedDoc = (await createProofDocument("Refused Vue body")).document;
+  const first = await createHeaderFooterProofDocument("First Vue HF");
+  const second = await createHeaderFooterProofDocument("Second Vue HF");
+
+  const origCreate = canonicalSessionMod.createCanonicalSession;
+  const sessionSpy = spyOn(
+    canonicalSessionMod,
+    "createCanonicalSession",
+  ).mockImplementation((doc, styles, options) => {
+    if (doc === refusedDoc) {
+      return Result.err(
+        new CanonicalSessionError({
+          ground: { condition: CANONICAL_CONDITION.notReady },
+          message: "Refused by test",
+          reason: "refused",
+        }),
+      );
+    }
+    return origCreate(doc, styles, options);
+  });
+
+  // 1) Refused document must not emit ready.
+  const container = document.createElement("div");
+  document.body.append(container);
+  let readyCount = 0;
+  const docRef = shallowRef<Document | undefined>(refusedDoc);
+  const editorRef = shallowRef<DocxEditorRef | null>(null);
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => () => {});
+  const app = createApp(
+    defineComponent({
+      setup() {
+        return () =>
+          h(DocxEditor, {
+            ref: editorRef,
+            accessibleName: "Document editor",
+            ...(docRef.value !== undefined ? { document: docRef.value } : {}),
+            showToolbar: false,
+            onError: () => {},
+            onReady: () => {
+              readyCount += 1;
+            },
+          });
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await nextTick();
+    expect(readyCount).toBe(0);
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(false);
+
+    // 2) Refused -> valid starts deferred (unrequested) and builds no HF views early.
+    docRef.value = first.document;
+    await nextTick();
+    await waitFor(() => readyCount === 1, 1500);
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(false);
+    expect(container.querySelector("[data-hf-r-id]")).toBeNull();
+
+    // 3) Mount first doc via getHfView, then swap to second doc -> starts deferred & drops old HF views.
+    const hf1 = (
+      editorRef.value?.getEditorRef() as {
+        getHfView?: (rId: string) => unknown;
+      } | null
+    )?.getHfView?.(first.headerRId);
+    expect(hf1).not.toBeNull();
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(true);
+    expect(container.querySelector("[data-hf-r-id]")).not.toBeNull();
+
+    docRef.value = second.document;
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await nextTick();
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(false);
+    expect(container.querySelector("[data-hf-r-id]")).toBeNull();
+
+    // 4) Mount second doc, then swap to refused -> drops old HF views.
+    (
+      editorRef.value?.getEditorRef() as {
+        getHfView?: (rId: string) => unknown;
+      } | null
+    )?.getHfView?.(second.headerRId);
+    expect(container.querySelector("[data-hf-r-id]")).not.toBeNull();
+    docRef.value = refusedDoc;
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await nextTick();
+    expect(container.querySelector("[data-hf-r-id]")).toBeNull();
+  } finally {
+    sessionSpy.mockRestore();
+    holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});
+
+test("Vue: outline reads prepared state in the gap on initial load and document swap without mounting EditorView", async () => {
+  const { createDocx } = await import("@stll/folio-core/docx/createDocx");
+  const { ensureParaIds } = await import("@stll/folio-core/docx/ensureParaIds");
+  const { parseDocx } = await import("@stll/folio-core/docx/parser");
+  const { createEmptyDocument } =
+    await import("@stll/folio-core/utils/createDocument");
+
+  const buildHeadingDoc = async (headingText: string): Promise<Document> => {
+    const base = createEmptyDocument({ initialText: headingText });
+    const firstPara = base.package.document.content[0];
+    if (firstPara && firstPara.type === "paragraph") {
+      firstPara.formatting = {
+        ...firstPara.formatting,
+        styleId: "Heading1",
+      };
+    }
+    base.package.styles = {
+      ...base.package.styles,
+      styles: [
+        ...(base.package.styles?.styles ?? []),
+        { styleId: "Heading1", name: "heading 1", type: "paragraph" },
+      ],
+    };
+    const { docx } = await ensureParaIds(await createDocx(base));
+    return parseDocx(docx.slice().buffer);
+  };
+
+  const doc1 = await buildHeadingDoc("Alpha Heading");
+  const doc2 = await buildHeadingDoc("Beta Heading");
+
+  const headingCollector =
+    await import("@stll/folio-core/utils/headingCollector");
+  const collectedTexts: string[][] = [];
+  const origCollect = headingCollector.collectHeadings;
+  const collectSpy = spyOn(
+    headingCollector,
+    "collectHeadings",
+  ).mockImplementation((doc, styles) => {
+    const result = origCollect(doc, styles);
+    collectedTexts.push(result.map((heading) => heading.text));
+    return result;
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const docRef = shallowRef<Document | undefined>(doc1);
+  const editorRef = shallowRef<DocxEditorRef | null>(null);
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => () => {});
+  const app = createApp(
+    defineComponent({
+      setup() {
+        return () =>
+          h(DocxEditor, {
+            ref: editorRef,
+            accessibleName: "Document editor",
+            ...(docRef.value !== undefined ? { document: docRef.value } : {}),
+            showToolbar: false,
+            showOutline: true,
+          });
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await waitFor(
+      () => collectedTexts.some((list) => list.includes("Alpha Heading")),
+      1500,
+    );
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(false);
+
+    docRef.value = doc2;
+    await nextTick();
+    await waitFor(
+      () => collectedTexts.some((list) => list.includes("Beta Heading")),
+      1500,
+    );
+    expect(editorRef.value?.getEditor()?.isViewRequested()).toBe(false);
+
+    // Mount the view, then perform 10 caret/selection moves: outline must NOT
+    // re-collect headings on selection changes.
+    const view = editorRef.value?.getEditor()?.getView();
+    expect(view).not.toBeNull();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const countBeforeMoves = collectedTexts.length;
+    if (view) {
+      const { TextSelection } = await import("prosemirror-state");
+      const maxPos = Math.max(1, view.state.doc.content.size - 1);
+      for (let i = 0; i < 10; i += 1) {
+        const pos = Math.min(1 + (i % maxPos), maxPos);
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)),
+        );
+      }
+    }
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(collectedTexts.length).toBe(countBeforeMoves);
+  } finally {
+    collectSpy.mockRestore();
+    holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});

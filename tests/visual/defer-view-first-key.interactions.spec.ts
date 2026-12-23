@@ -1,0 +1,479 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import type {} from "../parity/canonicalBridge";
+import { reactPort, vuePort } from "../parity/canonicalInteractionAssertions";
+
+type Adapter = "React" | "Vue";
+
+type Snapshot = {
+  text: string;
+  paragraphs: number;
+  anchor: number;
+  head: number;
+  bold: boolean;
+  scrollTop: number;
+  mounted: boolean;
+};
+
+const HIDDEN_PM_SELECTOR =
+  ".paged-editor__hidden-pm .ProseMirror, .docx-editor-vue__hidden-pm .ProseMirror";
+
+const CONTAINER_SELECTOR: Record<Adapter, string> = {
+  React: ".paged-editor",
+  Vue: ".docx-editor-vue__pages-viewport",
+};
+
+const SCROLL_SELECTOR: Record<Adapter, string> = {
+  React: ".paged-editor",
+  Vue: ".docx-editor-vue__editor-scroll",
+};
+
+const MULTI_PAGE_FIXTURE = "docx-editor-demo.docx";
+
+const readSnapshot = async (page: Page, adapter: Adapter): Promise<Snapshot> =>
+  page.evaluate((sel) => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    const scrollEl =
+      document.querySelector<HTMLElement>(sel) ?? document.documentElement;
+    if (!view) {
+      return {
+        text: "",
+        paragraphs: 0,
+        anchor: 0,
+        head: 0,
+        bold: false,
+        scrollTop: scrollEl.scrollTop,
+        mounted: false,
+      };
+    }
+    let paragraphs = 0;
+    view.state.doc.descendants((node) => {
+      if (node.type.name === "paragraph") paragraphs += 1;
+    });
+    const { anchor, head, $from } = view.state.selection;
+    const stored = view.state.storedMarks ?? $from.marks();
+    const bold = stored.some((m) => m.type.name === "bold");
+    return {
+      text: view.state.doc.textContent,
+      paragraphs,
+      anchor,
+      head,
+      bold,
+      scrollTop: scrollEl.scrollTop,
+      mounted: true,
+    };
+  }, SCROLL_SELECTOR[adapter]);
+
+const openInMode = async (
+  page: Page,
+  adapter: Adapter,
+  port: number,
+  mode: "gap" | "mounted",
+  fixture = MULTI_PAGE_FIXTURE,
+): Promise<void> => {
+  if (mode === "gap") {
+    // Hold only the deferred-mount rAF and 100 ms fallback timer once page 1
+    // is in the DOM and the hidden editor has not mounted yet (never block
+    // MessageChannel, which React's scheduler needs to commit initial render).
+    await page.addInitScript((pmSel: string) => {
+      const origSetTimeout = window.setTimeout.bind(window);
+      const origRaf = window.requestAnimationFrame.bind(window);
+      const shouldHold = (): boolean =>
+        document.querySelector(".layout-page") !== null &&
+        document.querySelector(pmSel) === null;
+      window.setTimeout = ((
+        fn: TimerHandler,
+        delay?: number,
+        ...args: unknown[]
+      ) => {
+        if (delay === 100 && document.querySelector(pmSel) === null) {
+          return origSetTimeout(fn, 60_000, ...args);
+        }
+        return origSetTimeout(fn, delay, ...args);
+      }) as typeof window.setTimeout;
+      window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+        if (shouldHold()) {
+          return origSetTimeout(() => cb(performance.now()), 60_000);
+        }
+        return origRaf(cb);
+      }) as typeof window.requestAnimationFrame;
+    }, HIDDEN_PM_SELECTOR);
+  }
+
+  await page.goto(
+    `http://localhost:${port}/?session=canonical&file=${encodeURIComponent(fixture)}`,
+  );
+  await page.waitForSelector(".layout-page", { timeout: 20_000 });
+  await expect
+    .poll(() => page.locator(".layout-page").count(), { timeout: 20_000 })
+    .toBeGreaterThanOrEqual(2);
+
+  if (mode === "mounted") {
+    await page.waitForSelector(HIDDEN_PM_SELECTOR, { timeout: 20_000 });
+  }
+
+  // Ensure the container itself is focusable and focused (not view.dom).
+  // In "gap" mode, suppress focusin/focus ONLY during this synchronous setup
+  // focus so the deferred-view capture listener is NOT tripped before the key
+  // under test is pressed (otherwise the view would mount on focusin instead
+  // of on keydown).
+  await page.evaluate(
+    ({ sel, suppressFocus }) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`Missing container ${sel}`);
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      if (suppressFocus) {
+        const stop = (e: Event): void => {
+          e.stopImmediatePropagation();
+        };
+        window.addEventListener("focusin", stop, true);
+        window.addEventListener("focus", stop, true);
+        try {
+          el.focus();
+        } finally {
+          window.removeEventListener("focusin", stop, true);
+          window.removeEventListener("focus", stop, true);
+        }
+      } else {
+        el.focus();
+      }
+    },
+    { sel: CONTAINER_SELECTOR[adapter], suppressFocus: mode === "gap" },
+  );
+};
+
+const clickMiddleOfFirstTextRun = async (page: Page): Promise<void> => {
+  const target = page
+    .locator(".layout-page")
+    .first()
+    .locator("span")
+    .filter({ hasText: /\S/ })
+    .first();
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Missing first text run on page 1");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+};
+
+type KeyCase = {
+  name: string;
+  run: (page: Page, adapter: Adapter) => Promise<void>;
+  assertVue: (snap: Snapshot, base: Snapshot) => void;
+};
+
+const CASES: readonly KeyCase[] = [
+  {
+    name: "char:a",
+    run: async (page) => {
+      await page.keyboard.press("a");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(`a${base.text}`);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(2);
+      expect(snap.head).toBe(2);
+    },
+  },
+  {
+    // Sends insertText("@") after Alt+Ctrl keydown; proves focus lands on
+    // view.dom during the mount keydown rather than OS AltGr layout mapping.
+    name: "altgr-focus-insertText:@",
+    run: async (page) => {
+      await page.keyboard.down("Alt");
+      await page.keyboard.down("Control");
+      await page.keyboard.press("KeyV");
+      await page.keyboard.up("Control");
+      await page.keyboard.up("Alt");
+      await page.keyboard.insertText("@");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(`@${base.text}`);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(2);
+      expect(snap.head).toBe(2);
+    },
+  },
+  {
+    name: "Enter",
+    run: async (page) => {
+      await page.keyboard.press("Enter");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs + 1);
+      expect(snap.anchor).toBe(3);
+      expect(snap.head).toBe(3);
+    },
+  },
+  {
+    // Click inside the first line of text during the gap to place the caret
+    // inside text, then press Backspace so a character is actually deleted.
+    name: "Backspace",
+    run: async (page) => {
+      await clickMiddleOfFirstTextRun(page);
+      await page.keyboard.press("Backspace");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text.length).toBe(base.text.length - 1);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBeGreaterThanOrEqual(1);
+    },
+  },
+  {
+    name: "ArrowRight",
+    run: async (page) => {
+      await page.keyboard.press("ArrowRight");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(2);
+      expect(snap.head).toBe(2);
+    },
+  },
+  {
+    name: "Tab",
+    run: async (page) => {
+      await page.keyboard.press("Tab");
+    },
+    assertVue: (snap, base) => {
+      // At paragraph start of docx-editor-demo.docx, Tab adjusts paragraph
+      // indent rather than inserting a tab character.
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(1);
+      expect(snap.head).toBe(1);
+    },
+  },
+  {
+    name: "PageDown",
+    run: async (page) => {
+      await page.keyboard.press("PageDown");
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(1);
+      expect(snap.head).toBe(1);
+      expect(snap.scrollTop).toBeGreaterThan(0);
+    },
+  },
+  {
+    name: "Mod+B",
+    run: async (page) => {
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      await page.keyboard.press(`${mod}+b`);
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(1);
+      expect(snap.bold).toBe(!base.bold);
+    },
+  },
+  {
+    name: "paste",
+    run: async (page, adapter) => {
+      await page.evaluate((sel) => {
+        const el =
+          document.querySelector<HTMLElement>(sel) ?? document.activeElement;
+        if (!el) return;
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "PASTED");
+        el.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }, CONTAINER_SELECTOR[adapter]);
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(base.text);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(1);
+    },
+  },
+  {
+    name: "cdp-composition",
+    run: async (page) => {
+      const client = await page.context().newCDPSession(page);
+      try {
+        await page.keyboard.down("KeyE");
+        await client.send("Input.imeSetComposition", {
+          text: "é",
+          selectionStart: 1,
+          selectionEnd: 1,
+        });
+        await client.send("Input.insertText", { text: "é" });
+        await page.keyboard.up("KeyE");
+      } finally {
+        await client.detach();
+      }
+    },
+    assertVue: (snap, base) => {
+      expect(snap.mounted).toBe(true);
+      expect(snap.text).toBe(`eé${base.text}`);
+      expect(snap.paragraphs).toBe(base.paragraphs);
+      expect(snap.anchor).toBe(3);
+      expect(snap.head).toBe(3);
+    },
+  },
+];
+
+test("first key in the gap matches after-mount snapshot identically [React]", async ({
+  browser,
+}) => {
+  for (const keyCase of CASES) {
+    const ctxGap = await browser.newContext();
+    const pageGap = await ctxGap.newPage();
+    const ctxMounted = await browser.newContext();
+    const pageMounted = await ctxMounted.newPage();
+    try {
+      await openInMode(pageGap, "React", reactPort, "gap");
+      await openInMode(pageMounted, "React", reactPort, "mounted");
+
+      const mountedBefore =
+        (await pageGap.locator(HIDDEN_PM_SELECTOR).count()) > 0;
+      expect(mountedBefore).toBe(false);
+
+      await keyCase.run(pageGap, "React");
+      await keyCase.run(pageMounted, "React");
+      await pageGap.waitForTimeout(50);
+      await pageMounted.waitForTimeout(50);
+
+      const gapSnap = await readSnapshot(pageGap, "React");
+      const mountedSnap = await readSnapshot(pageMounted, "React");
+
+      expect(gapSnap.mounted).toBe(true);
+      expect(gapSnap).toEqual(mountedSnap);
+    } finally {
+      await ctxGap.close();
+      await ctxMounted.close();
+    }
+  }
+});
+
+test("first key in the gap produces expected document and selection per key [Vue]", async ({
+  browser,
+}) => {
+  const ctxBase = await browser.newContext();
+  const pageBase = await ctxBase.newPage();
+  let base: Snapshot;
+  try {
+    await openInMode(pageBase, "Vue", vuePort, "mounted");
+    base = await readSnapshot(pageBase, "Vue");
+  } finally {
+    await ctxBase.close();
+  }
+
+  for (const keyCase of CASES) {
+    const ctxGap = await browser.newContext();
+    const pageGap = await ctxGap.newPage();
+    try {
+      await openInMode(pageGap, "Vue", vuePort, "gap");
+
+      const mountedBefore =
+        (await pageGap.locator(HIDDEN_PM_SELECTOR).count()) > 0;
+      expect(mountedBefore).toBe(false);
+
+      await keyCase.run(pageGap, "Vue");
+      await pageGap.waitForTimeout(50);
+
+      const gapSnap = await readSnapshot(pageGap, "Vue");
+      keyCase.assertVue(gapSnap, base);
+    } finally {
+      await ctxGap.close();
+    }
+  }
+});
+
+for (const [adapter, port] of [
+  ["React", reactPort],
+  ["Vue", vuePort],
+] as const) {
+  test(`Enter and Space on a focused role=button inside pages run once without typing into doc [${adapter}]`, async ({
+    browser,
+  }) => {
+    const ctxBase = await browser.newContext();
+    const pageBase = await ctxBase.newPage();
+    let base: Snapshot;
+    try {
+      await openInMode(pageBase, adapter, port, "mounted");
+      base = await readSnapshot(pageBase, adapter);
+    } finally {
+      await ctxBase.close();
+    }
+
+    for (const key of ["Enter", " "] as const) {
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      try {
+        await openInMode(page, adapter, port, "gap");
+
+        // Insert a focusable role="button" inside the first page (same
+        // attributes as list marker actions) and focus it without triggering
+        // capture focusin so the button is focused while still in the gap.
+        await page.evaluate(() => {
+          const pageEl = document.querySelector(".layout-page");
+          if (!pageEl) throw new Error("Missing .layout-page");
+          const btn = document.createElement("span");
+          btn.setAttribute("role", "button");
+          btn.setAttribute("tabindex", "0");
+          btn.id = "test-list-marker-btn";
+          (globalThis as Record<string, unknown>)["__btnActivations"] = 0;
+          btn.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              (globalThis as Record<string, unknown>)["__btnActivations"] =
+                ((globalThis as Record<string, unknown>)[
+                  "__btnActivations"
+                ] as number) + 1;
+            }
+          });
+          pageEl.append(btn);
+          const stop = (e: Event): void => {
+            e.stopImmediatePropagation();
+          };
+          window.addEventListener("focusin", stop, true);
+          window.addEventListener("focus", stop, true);
+          try {
+            btn.focus();
+          } finally {
+            window.removeEventListener("focusin", stop, true);
+            window.removeEventListener("focus", stop, true);
+          }
+        });
+
+        const mountedBefore =
+          (await page.locator(HIDDEN_PM_SELECTOR).count()) > 0;
+        expect(mountedBefore).toBe(false);
+
+        await page.keyboard.press(key);
+        await page.waitForTimeout(40);
+
+        const activations = (await page.evaluate(
+          () => (globalThis as Record<string, unknown>)["__btnActivations"],
+        )) as number;
+        const after = await readSnapshot(page, adapter);
+        expect(activations).toBe(1);
+        expect(after.text).toBe(base.text);
+        expect(after.paragraphs).toBe(base.paragraphs);
+        expect(after.anchor).toBe(base.anchor);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+}
