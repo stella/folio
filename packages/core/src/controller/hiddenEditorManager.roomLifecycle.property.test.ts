@@ -29,6 +29,13 @@ const makeRoomSource = (initialText: string, paraId: string) => {
   return doc;
 };
 
+type ConnectionCounters = {
+  opens: number;
+  closes: number;
+  active: number;
+  maxActive: number;
+};
+
 const createRoomHarness = (
   snapshot: string,
   initialText: string,
@@ -39,12 +46,31 @@ const createRoomHarness = (
     document: source,
     snapshot,
   });
-  const makeCollaboration = (actor: string): CanonicalRoomCollaboration => ({
+  const makeCollaboration = (
+    actor: string,
+    counters?: ConnectionCounters,
+  ): CanonicalRoomCollaboration => ({
     snapshot,
     actor,
     connect: () => {
       const connection = memoryRoom.connect();
-      return Object.assign(connection, { close: connection.disconnect });
+      if (counters) {
+        counters.opens += 1;
+        counters.active += 1;
+        counters.maxActive = Math.max(counters.maxActive, counters.active);
+      }
+      let closed = false;
+      const close = (): void => {
+        if (!closed) {
+          closed = true;
+          if (counters) {
+            counters.closes += 1;
+            counters.active -= 1;
+          }
+        }
+        connection.disconnect();
+      };
+      return Object.assign(connection, { close });
     },
   });
 
@@ -100,16 +126,22 @@ const createRoomHarness = (
   };
 };
 
-type Step =
+type StepAction =
   | { type: "prepare" }
   | { type: "attachHost" }
   | { type: "peerEdit"; ch: string }
   | { type: "ensureView" }
   | { type: "retryViewCreation" }
   | { type: "destroyView" }
+  | { type: "leaveRoom" }
   | { type: "switchToSecondDoc" };
 
-const stepArb: fc.Arbitrary<Step> = fc.oneof(
+type Step = {
+  action: StepAction;
+  settleAfter: boolean;
+};
+
+const stepActionArb: fc.Arbitrary<StepAction> = fc.oneof(
   fc.constant({ type: "prepare" as const }),
   fc.constant({ type: "attachHost" as const }),
   fc
@@ -118,8 +150,14 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.constant({ type: "ensureView" as const }),
   fc.constant({ type: "retryViewCreation" as const }),
   fc.constant({ type: "destroyView" as const }),
+  fc.constant({ type: "leaveRoom" as const }),
   fc.constant({ type: "switchToSecondDoc" as const }),
 );
+
+const stepArb: fc.Arbitrary<Step> = fc.record({
+  action: stepActionArb,
+  settleAfter: fc.boolean(),
+});
 
 describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
   let releaseDom: (() => void) | undefined;
@@ -216,9 +254,16 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
 
             const host = document.createElement("div");
             let hostAttached = false;
+            const counters: ConnectionCounters = {
+              opens: 0,
+              closes: 0,
+              active: 0,
+              maxActive: 0,
+            };
             let active = roomA;
             let activeId = "prop-room-a";
-            let activeCollab = roomA.makeCollaboration("local-a");
+            let activeCollab: CanonicalRoomCollaboration | undefined =
+              roomA.makeCollaboration("local-a", counters);
 
             const manager = createHiddenEditorManager({
               getHost: () => (hostAttached ? host : null),
@@ -244,7 +289,7 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
 
             try {
               for (const step of steps) {
-                switch (step.type) {
+                switch (step.action.type) {
                   case "prepare":
                     manager.prepareSession();
                     break;
@@ -255,7 +300,7 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
                     }
                     break;
                   case "peerEdit":
-                    active.peerType(step.ch);
+                    active.peerType(step.action.ch);
                     break;
                   case "ensureView":
                     manager.ensureView();
@@ -266,14 +311,21 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
                   case "destroyView":
                     manager.destroyView();
                     break;
+                  case "leaveRoom":
+                    activeCollab = undefined;
+                    manager.syncExternalDocument();
+                    break;
                   case "switchToSecondDoc":
                     active = roomB;
                     activeId = "prop-room-b";
-                    activeCollab = roomB.makeCollaboration("local-b");
+                    activeCollab = roomB.makeCollaboration("local-b", counters);
                     manager.syncExternalDocument();
                     break;
                 }
-                await settle();
+                expect(counters.maxActive).toBeLessThanOrEqual(1);
+                if (step.settleAfter) {
+                  await settle();
+                }
               }
 
               if (!hostAttached) {
@@ -284,30 +336,41 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
               await settle();
 
               const view = manager.getView() ?? panic("Mounted view expected");
-              expect(view.state.doc.textContent).toBe(
-                active.peerView.state.doc.textContent,
-              );
-              expect(view.editable).toBe(true);
+              expect(counters.maxActive).toBeLessThanOrEqual(1);
+              if (activeCollab !== undefined) {
+                expect(counters.active).toBe(1);
+                expect(view.state.doc.textContent).toBe(
+                  active.peerView.state.doc.textContent,
+                );
+                expect(view.editable).toBe(true);
 
-              view.dom.dispatchEvent(
-                new InputEvent("beforeinput", {
-                  inputType: "insertText",
-                  data: "Z",
-                  cancelable: true,
-                  bubbles: true,
-                }),
-              );
-              await settle();
-              expect(active.peerView.state.doc.textContent).toBe(
-                view.state.doc.textContent,
-              );
-              expect(view.state.doc.textContent).toContain("Z");
+                view.dom.dispatchEvent(
+                  new InputEvent("beforeinput", {
+                    inputType: "insertText",
+                    data: "Z",
+                    cancelable: true,
+                    bubbles: true,
+                  }),
+                );
+                await settle();
+                expect(active.peerView.state.doc.textContent).toBe(
+                  view.state.doc.textContent,
+                );
+                expect(view.state.doc.textContent).toContain("Z");
+              } else {
+                expect(counters.active).toBe(0);
+                expect(view.editable).toBe(true);
+              }
             } finally {
               manager.destroyView();
+              await settle();
               host.remove();
               roomA.destroy();
               roomB.destroy();
             }
+            expect(counters.maxActive).toBeLessThanOrEqual(1);
+            expect(counters.active).toBe(0);
+            expect(counters.closes).toBe(counters.opens);
           },
         ),
         propertyConfig({ numRuns: 20 }),
