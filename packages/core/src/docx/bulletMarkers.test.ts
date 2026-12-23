@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Paragraph } from "../types/document";
+import {
+  lookupOoxmlSymbolUnicodeTwin,
+  SYMBOL_BULLET_ENTRIES_BY_FONT,
+} from "../utils/ooxmlSymbol";
 import { parseBlockContent } from "./blockContentParser";
 import { convertBulletToUnicode } from "./bulletMarkers";
 import { parseNumbering } from "./numberingParser";
@@ -70,14 +75,72 @@ describe("bullet w:lvlText characters", () => {
   test("read the same character as a symbol-font code in a symbol face or without a face", () => {
     const paragraphs = parseListParagraphs([1, 2]);
 
+    // In Wingdings, 0x6F ("o") is `box3` (□); without a named face, legacy
+    // default maps bare "o" to ○.
     expect(
       paragraphs.map((paragraph) => paragraph.listRendering?.marker),
-    ).toEqual(["○", "○"]);
-    expect(layoutMarkers(paragraphs)).toEqual(["○", "○"]);
+    ).toEqual(["□", "○"]);
+    expect(layoutMarkers(paragraphs)).toEqual(["□", "○"]);
   });
 
   test("keeps symbol-font private-use codes mapped whatever face is named", () => {
     expect(convertBulletToUnicode("", "Courier New")).toBe("•");
     expect(convertBulletToUnicode("", "Wingdings")).toBe("■");
+  });
+
+  test("maps every code in each symbol font table for both low-byte and 0xF0xx forms", () => {
+    for (const [font, entries] of Object.entries(
+      SYMBOL_BULLET_ENTRIES_BY_FONT,
+    )) {
+      for (const [low, expected] of entries) {
+        expect(convertBulletToUnicode(String.fromCodePoint(low), font)).toBe(
+          expected,
+        );
+        expect(
+          convertBulletToUnicode(String.fromCodePoint(0xf0_00 + low), font),
+        ).toBe(expected);
+      }
+    }
+  });
+
+  test("does not leak one symbol font's code table into another symbol font", () => {
+    const fonts = Object.keys(SYMBOL_BULLET_ENTRIES_BY_FONT) as Array<
+      keyof typeof SYMBOL_BULLET_ENTRIES_BY_FONT
+    >;
+    const mapsByFont = new Map(
+      fonts.map((font) => [
+        font,
+        new Map<number, string>(SYMBOL_BULLET_ENTRIES_BY_FONT[font]),
+      ]),
+    );
+
+    // Explicit check: Symbol 0x6C–0x77 are Greek letters, never Wingdings boxes.
+    for (const greekCode of [0x6c, 0x6d, 0x70, 0x71]) {
+      expect(lookupOoxmlSymbolUnicodeTwin(greekCode, "Symbol")).toBeUndefined();
+      expect(
+        lookupOoxmlSymbolUnicodeTwin(0xf0_00 + greekCode, "Symbol"),
+      ).toBeUndefined();
+    }
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...fonts),
+        fc.constantFrom(...fonts),
+        fc.boolean(),
+        (fontX, fontY, usePua) => {
+          const mapX = mapsByFont.get(fontX)!;
+          const mapY = mapsByFont.get(fontY)!;
+          for (const [low, glyphY] of mapY) {
+            const code = usePua ? 0xf0_00 + low : low;
+            const resolvedX = lookupOoxmlSymbolUnicodeTwin(code, fontX);
+            const expectedX = mapX.get(low);
+            expect(resolvedX).toBe(expectedX);
+            if (expectedX === undefined) {
+              expect(resolvedX).not.toBe(glyphY);
+            }
+          }
+        },
+      ),
+    );
   });
 });

@@ -54,7 +54,7 @@ export const convertBulletToUnicode = (
     return bulletChar;
   }
 
-  const mapped = lookupOoxmlSymbolUnicodeTwin(charCode);
+  const mapped = lookupOoxmlSymbolUnicodeTwin(charCode, fontName);
   if (mapped !== undefined) {
     return mapped;
   }
