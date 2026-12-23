@@ -390,17 +390,14 @@ test.describe("ref-backed layout store stays current after typing", () => {
 
     await expect.poll(readPageWidth).toBeGreaterThan(widthAt100 * 1.4);
 
-    const lineAt150 = await renderedLineBox(page, "Typed Zoom target");
-    const caretAt150 = await page
-      .locator("[data-folio-caret-rect]")
-      .first()
-      .boundingBox();
-    expect(lineAt150).not.toBeNull();
-    expect(caretAt150).not.toBeNull();
-    expect(caretAt150!.y).toBeLessThan(lineAt150!.bottom + 2);
-    expect(caretAt150!.y + caretAt150!.height).toBeGreaterThan(
-      lineAt150!.top - 2,
-    );
+    await drawnWhen(page, PEER_SELECTION_ADAPTER, {
+      line: { text: "Typed Zoom target" },
+      what: "the caret stands on the zoomed line",
+      holds: ({ line, carets }) =>
+        carets.length === 1 &&
+        carets[0]!.top < line.bottom + 2 &&
+        carets[0]!.bottom > line.top - 2,
+    });
 
     await page.evaluate(() => {
       globalThis.__folioPlayground?.getEditorRef()?.setZoom(1);
@@ -553,10 +550,13 @@ test.describe("ref-backed layout store stays current after typing", () => {
     );
 
     await select(page, 1, 1);
-    const beforeCaretX =
-      (await page.locator("[data-folio-caret-rect]").first().boundingBox())
-        ?.x ?? 0;
-    expect(beforeCaretX).toBeGreaterThan(0);
+    const before = await drawnWhen(page, PEER_SELECTION_ADAPTER, {
+      line: { text: "Caret stays live" },
+      what: "the caret stands at the start of the line",
+      holds: ({ line, carets }) =>
+        carets.length === 1 && Math.abs(carets[0]!.left - line.left) < 2,
+    });
+    const beforeCaretX = before.carets[0]!.left;
 
     // Attach a throwing layoutComplete subscriber; swallow the uncaught error on the page.
     page.on("pageerror", () => {});
