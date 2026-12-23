@@ -57,9 +57,16 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     };
   const api: HiddenEditorApi = {
     ensureView: record("ensureView"),
+    ensureViewIfLoaded: record("ensureViewIfLoaded"),
     isViewRequested: () => {
       calls.push({ method: "isViewRequested", args: [] });
       return true;
+    },
+    isCanonicalComposing: () => false,
+    mountedBy: () => false,
+    readCurrentState: () => {
+      calls.push({ method: "readCurrentState", args: [] });
+      return sentinelState;
     },
     getState: () => {
       calls.push({ method: "getState", args: [] });
@@ -239,14 +246,18 @@ describe("createFolioEditor", () => {
     expect(editor.insertField(field, target)).toBe(true);
     expect(await editor.updateFields()).toBe(true);
     expect(calls).toEqual([
+      { method: "ensureViewIfLoaded", args: [] },
       { method: "insertField", args: [field, undefined] },
+      { method: "ensureViewIfLoaded", args: [] },
       { method: "insertField", args: [field, target] },
+      { method: "ensureViewIfLoaded", args: [] },
       { method: "updateFields", args: [] },
     ]);
     expect(editor.getState()).toBe(sentinelState);
     expect(
       editor.applyCanonicalSectionProperties({ marginLeft: 900 }),
     ).toBeNull();
+    expect(editor.autocomplete).toBe(editor.autocomplete);
   });
 
   test("getters yield documented defaults when there is no view", () => {

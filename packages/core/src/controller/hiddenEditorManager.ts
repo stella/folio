@@ -166,6 +166,12 @@ import {
   INTERNAL_CLIPBOARD_TYPE,
 } from "../utils/clipboardFiles";
 import {
+  type AfterFirstPaintOptions,
+  DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS,
+  type FirstPaintStage,
+  scheduleAfterFirstPaint,
+} from "./afterFirstPaint";
+import {
   type AnonymizationStorySource,
   createAnonymizationHighlights,
   type FolioAnonymizationTerm,
@@ -198,6 +204,7 @@ import {
   createCanonicalInputBoundary,
   unclassifiedMutationMessage,
 } from "./canonicalInput";
+import { setCanonicalInputTimer } from "./canonicalInputTimer";
 import {
   type CanonicalRoomCollaboration,
   type CanonicalRoomEditor,
@@ -465,6 +472,20 @@ export type HiddenEditorManagerDeps = {
   onRemoteSelectionsChange: (
     selections: HiddenProseMirrorRemoteSelection[],
   ) => void;
+  /**
+   * When true (and no canonicalRoom is active), external document syncs defer
+   * `new EditorView` until `ensureView()` is called; pre-paint layout calls
+   * `prepareSession()` and `ensureView()` reuses that seeded session and state.
+   */
+  deferView?: () => boolean;
+  /**
+   * Outer editor container enclosing body, header, footer, note, and comment
+   * surfaces. Capture listeners attached here mount a deferred view before any
+   * user event reaches its target handler.
+   */
+  getInteractionContainer?: () => EventTarget | null;
+  /** Optional clock, frame, and visibility overrides for deferred-mount tests. */
+  afterFirstPaintOptions?: AfterFirstPaintOptions;
 };
 
 export type HiddenEditorTransactionUpdate = {
@@ -512,9 +533,21 @@ export type HiddenEditorManager = {
   refreshFonts: () => void;
   /** Request the view (sets the requested flag, then attempts creation). */
   ensureView: () => void;
+  /**
+   * Seed the canonical session and build its initial EditorState without
+   * mounting an EditorView yet. Arms the deferred mount (capture listeners +
+   * bounded fallback timer). A subsequent `ensureView()` with unchanged inputs
+   * reuses this session and state verbatim.
+   */
+  prepareSession: () => EditorState | null;
+  /** Signal that the first painted page is committed so the deferred mount runs after paint. */
+  notifyFirstPaint: (stage: FirstPaintStage) => void;
+  /** Signal that initial layout failed so the deferred view mounts immediately on the next tick. */
+  notifyLayoutFailed: () => void;
   /** Re-attempt a previously-requested-but-deferred creation (no-op otherwise). */
   retryViewCreation: () => void;
   isViewRequested: () => boolean;
+  readCurrentState: () => EditorState | null;
   destroyView: () => void;
   syncExternalDocument: () => void;
   syncEditable: () => void;
@@ -529,6 +562,48 @@ export type HiddenEditorManager = {
    */
   readCanonicalDocument: () => ReadonlyDocument | null;
 };
+
+/** User events whose capture phase mounts a deferred EditorView synchronously. */
+export const DEFERRED_VIEW_CAPTURE_EVENTS: readonly string[] = [
+  "pointerdown",
+  "mousedown",
+  "touchstart",
+  "keydown",
+  "beforeinput",
+  "paste",
+  "drop",
+  "dragover",
+  "contextmenu",
+  "focusin",
+  "compositionstart",
+];
+
+type PreparedSessionInputs = {
+  document: ReadonlyDocument | null;
+  documentIdentity: string;
+  canonicalRoom: CanonicalRoomCollaboration | null;
+  styles: DeepReadonly<StyleDefinitions> | null | undefined;
+  extensionManager: ExtensionManager | undefined;
+  externalPlugins: readonly Plugin[];
+};
+
+const samePluginList = (
+  left: readonly Plugin[],
+  right: readonly Plugin[],
+): boolean =>
+  left.length === right.length &&
+  left.every((plugin, index) => plugin === right[index]);
+
+const samePreparedSessionInputs = (
+  left: PreparedSessionInputs,
+  right: PreparedSessionInputs,
+): boolean =>
+  left.document === right.document &&
+  left.documentIdentity === right.documentIdentity &&
+  left.canonicalRoom === right.canonicalRoom &&
+  left.styles === right.styles &&
+  left.extensionManager === right.extensionManager &&
+  samePluginList(left.externalPlugins, right.externalPlugins);
 
 const isTemplatePlugin = (plugin: Plugin) =>
   templateDirectivesKey.owns(plugin) || templateSlashMenuKey.owns(plugin);
@@ -620,7 +695,10 @@ export const createHiddenEditorManager = (
     room?.leave();
     room = undefined;
   };
-  const seedSession = (document: ReadonlyDocument | null): boolean => {
+  const seedSession = (
+    document: ReadonlyDocument | null,
+    options?: { preserveModeOverride?: boolean },
+  ): boolean => {
     autocomplete.clear();
     offAutocompleteEdits();
     offAutocompleteEdits = () => {};
@@ -663,7 +741,9 @@ export const createHiddenEditorManager = (
       autocomplete.noteEdit(classifyAutocompleteEdit(batch)),
     );
     canonicalSessionEpoch += 1;
-    modeOverride = null;
+    if (!options?.preserveModeOverride) {
+      modeOverride = null;
+    }
     syncCanonicalMode();
     if (canonicalRoom !== undefined) {
       const session = result.value;
@@ -1763,6 +1843,190 @@ export const createHiddenEditorManager = (
   // that originated from editing (which get passed back through props).
   let lastDocumentId: string | null = null;
   let lastCanonicalRoom: CanonicalRoomCollaboration | null = null;
+  let pendingInitialState: {
+    state: EditorState;
+    inputs: PreparedSessionInputs;
+  } | null = null;
+  let cancelAfterPaintMount: (() => void) | null = null;
+  let prePaintFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let captureAttachment: {
+    target: EventTarget;
+    listener: (event: Event) => void;
+  } | null = null;
+  const mountEvents = new WeakSet<Event>();
+
+  const readPreparedSessionInputs = (): PreparedSessionInputs => ({
+    document: deps.getDocument(),
+    documentIdentity: deps.getDocumentIdentity(),
+    canonicalRoom: deps.getCanonicalRoom?.() ?? null,
+    styles: deps.getStyles(),
+    extensionManager: deps.getExtensionManager(),
+    externalPlugins: [...deps.getExternalPlugins()],
+  });
+
+  const resetSession = (options?: { preserveModeOverride?: boolean }): void => {
+    autocomplete.clear();
+    offAutocompleteEdits();
+    offAutocompleteEdits = () => {};
+    offHistoryDrop();
+    offHistoryDrop = () => {};
+    leaveRoom();
+    pendingInitialState = null;
+    canonicalSaved = undefined;
+    editorSession = { type: "unopened" };
+    if (!options?.preserveModeOverride) {
+      modeOverride = null;
+    }
+    input.reset();
+  };
+
+  const detachCaptureListeners = (): void => {
+    if (captureAttachment === null) return;
+    const { target, listener } = captureAttachment;
+    captureAttachment = null;
+    for (const type of DEFERRED_VIEW_CAPTURE_EVENTS) {
+      target.removeEventListener(type, listener, true);
+    }
+  };
+
+  const clearPrePaintFallback = (): void => {
+    if (prePaintFallbackTimer === null) return;
+    const clearTimer = deps.afterFirstPaintOptions?.clearTimer ?? clearTimeout;
+    clearTimer(prePaintFallbackTimer);
+    prePaintFallbackTimer = null;
+  };
+
+  const disarmDeferredMount = (): void => {
+    clearPrePaintFallback();
+    cancelAfterPaintMount?.();
+    cancelAfterPaintMount = null;
+    detachCaptureListeners();
+  };
+
+  const ensureViewIfLoaded = (): void => {
+    if (deps.getDocument() !== null) ensureView();
+  };
+
+  const attachCaptureListeners = (): void => {
+    const target = deps.getInteractionContainer?.() ?? null;
+    if (target === null || captureAttachment?.target === target) return;
+    detachCaptureListeners();
+    const listener = (event: Event): void => {
+      const hadView = view !== null;
+      disarmDeferredMount();
+      ensureViewIfLoaded();
+      if (!hadView && view !== null) {
+        mountEvents.add(event);
+      }
+    };
+    for (const type of DEFERRED_VIEW_CAPTURE_EVENTS) {
+      target.addEventListener(type, listener, true);
+    }
+    captureAttachment = { target, listener };
+  };
+
+  const armDeferredMount = (): void => {
+    attachCaptureListeners();
+    if (prePaintFallbackTimer === null && cancelAfterPaintMount === null) {
+      const setTimer =
+        deps.afterFirstPaintOptions?.setTimer ?? setCanonicalInputTimer;
+      const fallbackMs =
+        deps.afterFirstPaintOptions?.fallbackMs ??
+        DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS;
+      prePaintFallbackTimer = setTimer(() => {
+        prePaintFallbackTimer = null;
+        if (view === null && !isDestroying) {
+          ensureViewIfLoaded();
+        }
+      }, fallbackMs);
+    }
+  };
+
+  const notifyFirstPaint = (stage: FirstPaintStage): void => {
+    if (view !== null || isDestroying || pendingInitialState === null) return;
+    clearPrePaintFallback();
+    if (cancelAfterPaintMount !== null) return;
+    attachCaptureListeners();
+    cancelAfterPaintMount = scheduleAfterFirstPaint(
+      () => {
+        cancelAfterPaintMount = null;
+        if (view === null && !isDestroying) {
+          ensureViewIfLoaded();
+        }
+      },
+      stage,
+      deps.afterFirstPaintOptions,
+    );
+  };
+
+  const notifyLayoutFailed = (): void => {
+    if (view !== null || isDestroying || pendingInitialState === null) return;
+    clearPrePaintFallback();
+    cancelAfterPaintMount?.();
+    cancelAfterPaintMount = scheduleAfterFirstPaint(
+      () => {
+        cancelAfterPaintMount = null;
+        if (view === null && !isDestroying) {
+          ensureViewIfLoaded();
+        }
+      },
+      "firstPaint",
+      { ...deps.afterFirstPaintOptions, requestFrame: null },
+    );
+  };
+
+  const prepareSession = (): EditorState | null => {
+    if (view !== null) return view.state;
+    if (isDestroying) return null;
+    const currentInputs = readPreparedSessionInputs();
+    if (!currentInputs.document) {
+      disarmDeferredMount();
+      if (deps.deferView?.()) requested = false;
+      resetSession();
+      return null;
+    }
+    if (
+      editorSession.type === "refused" &&
+      editorSession.documentIdentity === currentInputs.documentIdentity
+    ) {
+      disarmDeferredMount();
+      if (deps.deferView?.()) requested = false;
+      pendingInitialState = null;
+      return null;
+    }
+    if (
+      pendingInitialState !== null &&
+      editorSession.type === "canonical" &&
+      samePreparedSessionInputs(pendingInitialState.inputs, currentInputs)
+    ) {
+      syncCanonicalMode();
+      armDeferredMount();
+      return pendingInitialState.state;
+    }
+    const sameIdentity =
+      pendingInitialState !== null &&
+      pendingInitialState.inputs.document === currentInputs.document &&
+      pendingInitialState.inputs.documentIdentity ===
+        currentInputs.documentIdentity;
+    if (!sameIdentity && deps.deferView?.()) {
+      requested = false;
+    }
+    disarmDeferredMount();
+    resetSession({ preserveModeOverride: sameIdentity });
+    if (
+      !seedSession(currentInputs.document, {
+        preserveModeOverride: sameIdentity,
+      }) ||
+      editorSession.type !== "canonical"
+    ) {
+      if (deps.deferView?.()) requested = false;
+      return null;
+    }
+    const state = canonicalState(editorSession.session);
+    pendingInitialState = { state, inputs: currentInputs };
+    armDeferredMount();
+    return state;
+  };
 
   const tryCreate = (): void => {
     if (!requested || view !== null || isDestroying) {
@@ -1772,11 +2036,45 @@ export const createHiddenEditorManager = (
     if (!host) {
       return;
     }
-    const document = deps.getDocument();
+    const currentInputs = readPreparedSessionInputs();
+    const document = currentInputs.document;
+    if (
+      editorSession.type === "refused" &&
+      editorSession.documentIdentity === currentInputs.documentIdentity
+    ) {
+      disarmDeferredMount();
+      if (deps.deferView?.()) requested = false;
+      pendingInitialState = null;
+      return;
+    }
 
-    input.reset();
-    if (!seedSession(document) || editorSession.type !== "canonical") return;
-    const initialState = canonicalState(editorSession.session);
+    let initialState: EditorState;
+    if (
+      pendingInitialState !== null &&
+      editorSession.type === "canonical" &&
+      samePreparedSessionInputs(pendingInitialState.inputs, currentInputs)
+    ) {
+      syncCanonicalMode();
+      initialState = pendingInitialState.state;
+      pendingInitialState = null;
+    } else {
+      const preserveModeOverride =
+        pendingInitialState !== null &&
+        pendingInitialState.inputs.document === document &&
+        pendingInitialState.inputs.documentIdentity ===
+          currentInputs.documentIdentity;
+      disarmDeferredMount();
+      resetSession({ preserveModeOverride });
+      if (
+        !seedSession(document, { preserveModeOverride }) ||
+        editorSession.type !== "canonical"
+      ) {
+        if (deps.deferView?.()) requested = false;
+        return;
+      }
+      initialState = canonicalState(editorSession.session);
+    }
+    disarmDeferredMount();
 
     const editorProps: DirectEditorProps = {
       state: initialState,
@@ -2147,7 +2445,15 @@ export const createHiddenEditorManager = (
 
   const isViewRequested = (): boolean => requested;
 
+  const readCurrentState = (): EditorState | null =>
+    view?.state ?? pendingInitialState?.state ?? null;
+
   const destroyView = (): void => {
+    disarmDeferredMount();
+    pendingInitialState = null;
+    if (deps.deferView?.()) {
+      requested = false;
+    }
     if (view && !isDestroying) {
       isDestroying = true;
       autocomplete.clear();
@@ -2164,6 +2470,10 @@ export const createHiddenEditorManager = (
       lastFont = undefined;
       input.reset();
       isDestroying = false;
+      return;
+    }
+    if (!isDestroying) {
+      resetSession();
     }
   };
 
@@ -2175,15 +2485,34 @@ export const createHiddenEditorManager = (
       return;
     }
     if (!view) {
-      // The session is seeded with its view and reads input and composition
-      // from it, so a host gets the view as soon as it syncs a document, not
-      // when something first reads a story. Without a document there is
-      // nothing to seed yet; the sync that brings one creates the view.
-      if (deps.getDocument() !== null) ensureView();
+      const currentInputs = readPreparedSessionInputs();
+      if (currentInputs.document === null) {
+        disarmDeferredMount();
+        if (deps.deferView?.()) requested = false;
+        resetSession();
+        return;
+      }
+      // Defer `new EditorView` when opted in and not joining a live room;
+      // pre-paint layout calls `prepareSession()` and `ensureView()` reuses it.
+      if (
+        currentInputs.canonicalRoom !== null ||
+        !(deps.deferView?.() ?? false)
+      ) {
+        ensureView();
+        return;
+      }
+      // Mode/author changes do not invalidate `pendingInitialState`; any other
+      // input change re-prepares in place and keeps the deferred mount armed.
+      prepareSession();
       return;
     }
 
     const document = deps.getDocument();
+    if (document === null) {
+      destroyView();
+      resetSession();
+      return;
+    }
     const currentDocId = deps.getDocumentIdentity();
     const currentCanonicalRoom = deps.getCanonicalRoom?.() ?? null;
     const roomChanged = currentCanonicalRoom !== lastCanonicalRoom;
@@ -2939,13 +3268,22 @@ export const createHiddenEditorManager = (
     },
     isDestroying: () => isDestroying,
     ensureView,
+    ensureViewIfLoaded,
     isViewRequested,
+    isCanonicalComposing: () =>
+      editorSession.type === "canonical" && editorSession.session.isComposing,
+    mountedBy: (event) => mountEvents.has(event),
+    readCurrentState,
   });
 
   return {
     ensureView,
+    prepareSession,
+    notifyFirstPaint,
+    notifyLayoutFailed,
     retryViewCreation,
     isViewRequested,
+    readCurrentState,
     destroyView,
     syncExternalDocument,
     syncEditable,

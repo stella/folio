@@ -68,7 +68,10 @@ const apiOver = (model: ReadonlyDocument, state: EditorState) => {
     getDocumentContext: () => model,
     isDestroying: () => false,
     ensureView: () => {},
+    ensureViewIfLoaded: () => {},
     isViewRequested: () => true,
+    isCanonicalComposing: () => false,
+    mountedBy: () => false,
   });
 };
 
@@ -152,7 +155,10 @@ describe("the hidden editor's document in a canonical session", () => {
       getCanonicalDocument: () => session,
       isDestroying: () => false,
       ensureView: () => {},
+      ensureViewIfLoaded: () => {},
       isViewRequested: () => true,
+      isCanonicalComposing: () => false,
+      mountedBy: () => false,
     });
     expect(api.getDocument()).toBe(session);
   });

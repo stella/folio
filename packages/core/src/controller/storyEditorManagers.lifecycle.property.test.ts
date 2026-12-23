@@ -97,7 +97,10 @@ const harness = () => {
     getCanonicalDocument: () => readSessionDocument(),
     isDestroying: () => false,
     ensureView: () => {},
+    ensureViewIfLoaded: () => {},
     isViewRequested: () => true,
+    isCanonicalComposing: () => frozen,
+    mountedBy: () => false,
     canonicalOperations: {
       updateCanonicalInputLifecycle: () => false,
       applyCanonicalOperations: (ops) => {
@@ -298,13 +301,27 @@ test("generated canonical story lifecycle follows the owner while host props sta
               owner.notes.sync();
               owner.parts.sync();
             }).not.toThrow();
+            // When there is no session (refused/unloaded), stale story views are destroyed.
             expect(
-              owner.notes.getView({ kind: "footnote", noteId: id }) ===
-                footView,
-            ).toBe(true);
-            expect(owner.parts.getView(footer.rId) === footerView).toBe(true);
+              owner.notes.getView({ kind: "footnote", noteId: id }),
+            ).toBeNull();
+            expect(owner.parts.getView(footer.rId)).toBeNull();
+            expect(footView.isDestroyed).toBe(true);
+            expect(footerView.isDestroyed).toBe(true);
             owner.resume();
             owner.sync();
+            const resumedEnd = owner.notes.activate({
+              kind: "endnote",
+              noteId: id,
+            });
+            const resumedFoot = owner.notes.activate({
+              kind: "footnote",
+              noteId: id,
+            });
+            const resumedFooter = owner.parts.getView(footer.rId);
+            if (!resumedEnd || !resumedFoot || !resumedFooter) {
+              panic("Expected story views to remount after resuming session.");
+            }
             owner.bodyEdit(text);
             record();
             owner.apply([
@@ -315,10 +332,10 @@ test("generated canonical story lifecycle follows the owner while host props sta
               },
             ]);
             record();
-            expect(endView.isDestroyed).toBe(true);
+            expect(resumedEnd.isDestroyed).toBe(true);
             expect(
               owner.notes.getView({ kind: "footnote", noteId: id }) ===
-                footView,
+                resumedFoot,
             ).toBe(true);
             owner.apply([
               {
@@ -328,7 +345,7 @@ test("generated canonical story lifecycle follows the owner while host props sta
               },
             ]);
             record();
-            expect(footView.isDestroyed).toBe(true);
+            expect(resumedFoot.isDestroyed).toBe(true);
             expect(owner.notes.getActive()).toBeNull();
             owner.apply([
               {
@@ -339,7 +356,7 @@ test("generated canonical story lifecycle follows the owner while host props sta
               },
             ]);
             record();
-            expect(footerView.isDestroyed).toBe(true);
+            expect(resumedFooter.isDestroyed).toBe(true);
             for (let index = snapshots.length - 2; index >= 0; index--) {
               owner.undo();
               assertExactModel(owner.session.document, snapshots.at(index));

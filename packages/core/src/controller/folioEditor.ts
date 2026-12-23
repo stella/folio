@@ -24,6 +24,10 @@ import {
   NO_AUTOCOMPLETE,
 } from "./hiddenEditorApi";
 import type { LayoutRunOptions } from "./layoutRunOptions";
+import {
+  bindRefWithViewPolicy,
+  FOLIO_EDITOR_NO_VIEW_KEYS,
+} from "./refViewPolicy";
 
 export type FolioEditorDeps = {
   // The live hidden-editor API; null until the view exists (the adapter holds
@@ -65,7 +69,10 @@ export type FolioEditorDocumentIO = {
 
 // The headless controller surface (Seam 6). The HiddenEditorApi methods plus
 // layout access and event subscription.
-export type FolioEditor = Omit<HiddenEditorApi, "autocomplete"> & {
+export type FolioEditor = Omit<
+  HiddenEditorApi,
+  "autocomplete" | "readCurrentState" | "isCanonicalComposing" | "mountedBy"
+> & {
   autocomplete: FolioAutocompleteApi;
   getDocx: FolioEditorDocumentIO["getDocx"];
   loadDocument: FolioEditorDocumentIO["loadDocument"];
@@ -81,12 +88,50 @@ export type FolioEditor = Omit<HiddenEditorApi, "autocomplete"> & {
   on: FolioEditorEmitter["on"];
 };
 
+/**
+ * Non-ensuring internal accessor for package-internal readers (React/Vue
+ * chrome, tracked changes, outline, comments, anonymization). Intentionally
+ * omits ensuring getters (`getView`, `getState`): internal code reads the
+ * mounted or prepared state via `readCurrentState()` and never triggers a
+ * deferred `EditorView` mount.
+ */
+export type InternalFolioEditor = {
+  readCurrentState: () => EditorState | null;
+  readLiveView: () => ReturnType<HiddenEditorApi["getView"]>;
+  getLayout: () => Layout | null;
+  on: FolioEditorEmitter["on"];
+  isViewRequested: () => boolean;
+  mountedBy: (event: Event) => boolean;
+  hasCanonicalPendingChanges: () => boolean | null;
+  getCanonicalComments: HiddenEditorApi["getCanonicalComments"];
+  getCanonicalCommittedVersion: HiddenEditorApi["getCanonicalCommittedVersion"];
+  getCanonicalDocument: HiddenEditorApi["getCanonicalDocument"];
+  getDocument: HiddenEditorApi["getDocument"];
+  getCanonicalStoryProjection: HiddenEditorApi["getCanonicalStoryProjection"];
+  setCanonicalMode: HiddenEditorApi["setCanonicalMode"];
+  getAnonymizationHighlights: HiddenEditorApi["getAnonymizationHighlights"];
+  editorPositionAt: HiddenEditorApi["editorPositionAt"];
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+};
+
+const internalFolioEditors = new WeakMap<FolioEditor, InternalFolioEditor>();
+
+/**
+ * Retrieve the non-ensuring internal accessor associated with a host
+ * `FolioEditor` created by `createFolioEditor`.
+ */
+export const readInternalFolioEditor = (
+  host: FolioEditor | null | undefined,
+): InternalFolioEditor | null =>
+  host ? (internalFolioEditors.get(host) ?? null) : null;
+
 export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
   const getDocumentIO = () =>
     deps.getDocumentIO?.() ??
     panic("FolioEditor document I/O requires a getDocumentIO dependency");
 
-  return {
+  const raw: FolioEditor = {
     getDocx: (options) => getDocumentIO().getDocx(options),
 
     loadDocument: (document) => getDocumentIO().loadDocument(document),
@@ -94,6 +139,8 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     loadDocx: (input) => getDocumentIO().loadDocx(input),
 
     ensureView: () => deps.getEditorApi()?.ensureView(),
+
+    ensureViewIfLoaded: () => deps.getEditorApi()?.ensureViewIfLoaded(),
 
     isViewRequested: () => deps.getEditorApi()?.isViewRequested() ?? false,
 
@@ -237,4 +284,31 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     // implementation (e.g. a class-based one whose `on` relies on `this`).
     on: (event, listener) => deps.emitter.on(event, listener),
   };
+
+  const internal: InternalFolioEditor = {
+    readCurrentState: () => deps.getEditorApi()?.readCurrentState() ?? null,
+    readLiveView: () => raw.getView(),
+    getLayout: () => raw.getLayout(),
+    on: (event, listener) => raw.on(event, listener),
+    isViewRequested: () => raw.isViewRequested(),
+    mountedBy: (event) => deps.getEditorApi()?.mountedBy(event) ?? false,
+    hasCanonicalPendingChanges: () => raw.hasCanonicalPendingChanges(),
+    getCanonicalComments: () => raw.getCanonicalComments(),
+    getCanonicalCommittedVersion: () => raw.getCanonicalCommittedVersion(),
+    getCanonicalDocument: () => raw.getCanonicalDocument(),
+    getDocument: () => raw.getDocument(),
+    getCanonicalStoryProjection: (story) =>
+      raw.getCanonicalStoryProjection(story),
+    setCanonicalMode: (mode) => raw.setCanonicalMode(mode),
+    getAnonymizationHighlights: () => raw.getAnonymizationHighlights(),
+    editorPositionAt: (position) => raw.editorPositionAt(position),
+    canUndo: () => raw.canUndo(),
+    canRedo: () => raw.canRedo(),
+  };
+
+  const host = bindRefWithViewPolicy(raw, FOLIO_EDITOR_NO_VIEW_KEYS, () =>
+    deps.getEditorApi()?.ensureViewIfLoaded(),
+  );
+  internalFolioEditors.set(host, internal);
+  return host;
 };

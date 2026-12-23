@@ -1,3 +1,4 @@
+import type { FirstPaintStage } from "./afterFirstPaint";
 import type { runLayoutPipelineWithPainter } from "./layoutPipelineExecution";
 
 const PREVIEW_TIMEOUT_MS = 100;
@@ -7,7 +8,7 @@ const PREVIEW_TIMEOUT_MS = 100;
 export function stageOpening(options: {
   show: (preview: HTMLDivElement) => void;
   run: (compute: typeof runLayoutPipelineWithPainter) => void;
-  finish: () => void;
+  finish: (stage: FirstPaintStage) => void;
   error: (error: Error) => void;
 }) {
   let done = false;
@@ -21,35 +22,35 @@ export function stageOpening(options: {
     window.cancelAnimationFrame(frame);
     window.clearTimeout(timeout);
   };
-  const finish = () => {
+  const finish = (stage: FirstPaintStage) => {
     if (done) return;
     clear();
-    options.finish();
+    options.finish(stage);
   };
   const fail = (cause: unknown) => {
     if (done) return;
-    finish();
+    finish("firstPaint");
     options.error(cause instanceof Error ? cause : new Error(String(cause)));
   };
   const loading = import("./openingPreview");
   // A slow chunk or throttled frame must never block the real editor.
-  timeout = window.setTimeout(finish, PREVIEW_TIMEOUT_MS);
+  timeout = window.setTimeout(() => finish("firstPaint"), PREVIEW_TIMEOUT_MS);
   void loading
     .then(({ paintOpening }) => {
       if (done) return undefined;
       const node = paintOpening(options.run);
       if (!node) {
-        finish();
+        finish("firstPaint");
         return undefined;
       }
       preview = node;
       options.show(node);
       if (!node.isConnected) {
-        finish();
+        finish("firstPaint");
         return undefined;
       }
       frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(finish);
+        frame = window.requestAnimationFrame(() => finish("previewPainted"));
       });
       return undefined;
     })

@@ -43,6 +43,11 @@ const makeDeps = (
   getView: () => (view === null ? null : asView(view)),
   getDocumentContext: () => null,
   isDestroying: () => isDestroying,
+  ensureView: () => {},
+  ensureViewIfLoaded: () => {},
+  isViewRequested: () => view !== null,
+  isCanonicalComposing: () => false,
+  mountedBy: () => false,
 });
 
 describe("createHiddenEditorApi", () => {
