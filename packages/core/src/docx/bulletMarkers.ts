@@ -30,6 +30,24 @@ const isTextFontCharacter = (
   !isOoxmlSymbolFont(fontName);
 
 /**
+ * A printable code in a named symbol face stands for a pictograph, as its
+ * private-use twin does. Only the Symbol face keeps ASCII digits and
+ * punctuation as themselves.
+ */
+const isSymbolFacePictograph = (
+  charCode: number,
+  fontName: string | undefined,
+): boolean =>
+  fontName !== undefined &&
+  isOoxmlSymbolFont(fontName) &&
+  ((charCode >= 0x41 && charCode <= 0x5a) ||
+    (charCode >= 0x61 && charCode <= 0x7a) ||
+    (charCode >= 0xa0 && charCode < 0x01_00) ||
+    (charCode > 0x20 &&
+      charCode < 0x7f &&
+      fontName.trim().toLowerCase() !== "symbol"));
+
+/**
  * Map a bullet level's `w:lvlText` to the character painted for it.
  *
  * `fontName` is the level's own `w:rFonts` face. When it is an ordinary text
@@ -54,12 +72,15 @@ export const convertBulletToUnicode = (
     return bulletChar;
   }
 
-  const mapped = lookupOoxmlSymbolUnicodeTwin(charCode);
+  const mapped = lookupOoxmlSymbolUnicodeTwin(charCode, fontName);
   if (mapped !== undefined) {
     return mapped;
   }
 
-  if (charCode >= 0xe0_00 && charCode <= 0xf8_ff) {
+  if (
+    (charCode >= 0xe0_00 && charCode <= 0xf8_ff) ||
+    isSymbolFacePictograph(charCode, fontName)
+  ) {
     return "\u2022";
   }
 
