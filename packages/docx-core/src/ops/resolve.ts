@@ -215,7 +215,7 @@ import {
   withReviewFields,
 } from "./review";
 import { isOwnRecord, type RevisionOwner } from "./revisionOwner";
-import { runsMergeable } from "./runMerge";
+import { preservedAttributesEqual, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { resolveSectionChange, sectionResolutionPatch } from "./sectionReview";
 import { identitySlots, withInlineIdentity } from "./slots";
@@ -978,7 +978,10 @@ const alikeAtReviewSeam = (left: InlineNode, right: InlineNode): boolean =>
     left.preservedAttributes !== undefined &&
     right.preservedAttributes !== undefined &&
     left.preservedAttributes !== right.preservedAttributes &&
-    runsMergeable(left, right) &&
+    preservedAttributesEqual(
+      left.preservedAttributes,
+      right.preservedAttributes,
+    ) &&
     sameOwnFields(left, {
       ...right,
       preservedAttributes: left.preservedAttributes,
