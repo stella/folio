@@ -11,6 +11,7 @@ import {
   blockContentHash,
   editingBookmarksOf,
 } from "../../ai-edits/blockContentHash";
+import { describeCharacterSplit } from "../../ai-edits/character-boundaries";
 import {
   buildCleanBlockText,
   resolveCleanTextRange,
@@ -173,8 +174,21 @@ const skipped = (
   ...(refusal === undefined ? {} : { refusal }),
 });
 
+type BoundSpanResult =
+  | { status: "range"; range: { from: TextPosition; to: TextPosition } }
+  | { status: "point"; point: TextPosition }
+  | BindResult;
+
+const ANNOTATING_OPERATION_TYPES: ReadonlySet<FolioDocumentOperation["type"]> =
+  new Set<FolioDocumentOperation["type"]>([
+    "formatRange",
+    "commentOnRange",
+    "commentOnBlock",
+  ]);
+
 const bindCleanSpan = ({
   operationId,
+  operationType,
   clean,
   start,
   end,
@@ -182,18 +196,21 @@ const bindCleanSpan = ({
   allowPoint = false,
 }: {
   operationId: string;
+  operationType: FolioDocumentOperation["type"];
   clean: ReturnType<typeof buildCleanBlockText>;
   start: number;
   end: number;
   snapshotProjection: CanonicalProjection;
   allowPoint?: boolean;
-}):
-  | {
-      status: "ok";
-      logicalRange?: { from: TextPosition; to: TextPosition };
-      logicalPoint?: TextPosition;
-    }
-  | BindResult => {
+}): BoundSpanResult => {
+  const characterSplit = describeCharacterSplit(
+    clean.text,
+    [start, end],
+    ANNOTATING_OPERATION_TYPES.has(operationType) ? "codePoint" : "grapheme",
+  );
+  if (characterSplit !== null) {
+    return skipped(operationId, "splitsCharacter", characterSplit);
+  }
   if (cutsIntoNoteReference(clean, start, end)) {
     return skipped(operationId, "protectedReference");
   }
@@ -209,9 +226,51 @@ const bindCleanSpan = ({
     return skipped(operationId, "unsupportedBlock", undefined, INVALID_REQUEST);
   }
   if (allowPoint && end === start) {
-    return { status: "ok", logicalPoint: from.value };
+    return { status: "point", point: from.value };
   }
-  return { status: "ok", logicalRange: { from: from.value, to: to.value } };
+  return { status: "range", range: { from: from.value, to: to.value } };
+};
+
+const boundEntryFromSpan = ({
+  operation,
+  snapshotBlockId,
+  listStart,
+  span,
+}: {
+  operation: FolioDocumentOperation;
+  snapshotBlockId: string;
+  listStart: ListedListStartPlace | undefined;
+  span: BoundSpanResult;
+}): BindResult => {
+  switch (span.status) {
+    case "skipped":
+    case "bound":
+      return span;
+    case "range":
+      return {
+        status: "bound",
+        entry: {
+          operation,
+          snapshotBlockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          logicalRange: span.range,
+        },
+      };
+    case "point":
+      return {
+        status: "bound",
+        entry: {
+          operation,
+          snapshotBlockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          logicalPoint: span.point,
+        },
+      };
+    default: {
+      const unreachable: never = span;
+      return unreachable;
+    }
+  }
 };
 
 /** Bind one operation once against the snapshot before any operation runs. */
@@ -303,29 +362,20 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
-        allowPoint: true,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+          allowPoint: true,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-          ...(boundSpan.logicalPoint === undefined
-            ? {}
-            : { logicalPoint: boundSpan.logicalPoint }),
-        },
-      };
     }
     case "formatRange": {
       const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
@@ -340,25 +390,19 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-        },
-      };
     }
     case "insertBeforeBlock":
     case "insertAfterBlock":
@@ -387,25 +431,19 @@ export const bindListedOperation = ({
       if (clean.text.indexOf(effective.find, start + 1) >= 0)
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.find.length;
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-        },
-      };
     }
     case "replaceRange":
     case "commentOnRange": {
@@ -421,29 +459,20 @@ export const bindListedOperation = ({
       ) {
         return skipped(operation.id, "staleRange");
       }
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
-        allowPoint: true,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+          allowPoint: true,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-          ...(boundSpan.logicalPoint === undefined
-            ? {}
-            : { logicalPoint: boundSpan.logicalPoint }),
-        },
-      };
     }
     case "commentOnBlock": {
       if (effective.quote === undefined) {
@@ -465,25 +494,19 @@ export const bindListedOperation = ({
       if (clean.text.indexOf(effective.quote, start + 1) >= 0)
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.quote.length;
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-        },
-      };
     }
     case "deleteNote": {
       const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
@@ -503,25 +526,19 @@ export const bindListedOperation = ({
       if (named.length > 1) return skipped(operation.id, "ambiguousFind");
       const start = reference.offset;
       const end = start + effective.marker.length;
-      const boundSpan = bindCleanSpan({
-        operationId: operation.id,
-        clean,
-        start,
-        end,
-        snapshotProjection,
+      return boundEntryFromSpan({
+        operation: effective,
+        snapshotBlockId: blockId,
+        listStart,
+        span: bindCleanSpan({
+          operationId: operation.id,
+          operationType: effective.type,
+          clean,
+          start,
+          end,
+          snapshotProjection,
+        }),
       });
-      if (boundSpan.status !== "ok") return boundSpan;
-      return {
-        status: "bound",
-        entry: {
-          operation: effective,
-          snapshotBlockId: blockId,
-          ...(listStart === undefined ? {} : { listStart }),
-          ...(boundSpan.logicalRange === undefined
-            ? {}
-            : { logicalRange: boundSpan.logicalRange }),
-        },
-      };
     }
     case "deleteTable":
     case "insertTableRow":

@@ -23,6 +23,12 @@ import {
   type TextRange,
 } from "./sequencing/position";
 import { operationTargets } from "./sequencing/rebase";
+import {
+  findStoryBody,
+  packageStoryOf,
+  sameStory,
+  textBoxStoriesIn,
+} from "./stories";
 import { locateParagraphThroughTextBoxes } from "./textBoxRouting";
 import {
   DOCUMENT_OP_TYPES,
@@ -128,6 +134,25 @@ type RecordedOp = {
   emptiedLiveId?: string;
   /** When end-of-list DELETE_BLOCKS moves `fromKey`'s words onto `toId`. */
   renamedLiveBlock?: { fromKey: string; toId: string };
+};
+
+const opTargetStory = (op: DocumentOp): OpStory | undefined => {
+  if ("story" in op && op.story !== undefined) return op.story;
+  if (
+    "at" in op &&
+    typeof op.at === "object" &&
+    op.at !== null &&
+    "story" in op.at
+  )
+    return op.at.story;
+  if (
+    "from" in op &&
+    typeof op.from === "object" &&
+    op.from !== null &&
+    "story" in op.from
+  )
+    return op.from.story;
+  return undefined;
 };
 
 const opBlockKeys = (
@@ -258,6 +283,15 @@ export class BatchAddressTranslator {
     const body = storyBody(document, story);
     if (body !== undefined) {
       translator.registerContainer("root", body.content);
+    }
+    for (const [index, box] of textBoxStoriesIn(document, story).entries()) {
+      const boxBody = findStoryBody(document, box);
+      if (boxBody !== undefined) {
+        translator.registerContainer(
+          `textBox:${String(index)}`,
+          boxBody.content,
+        );
+      }
     }
     return translator;
   }
@@ -468,6 +502,12 @@ export class BatchAddressTranslator {
         : undefined);
     const startIdx = this.opsLog.length;
     for (const [index, op] of ops.entries()) {
+      const targetStory = opTargetStory(op);
+      if (
+        targetStory !== undefined &&
+        !sameStory(packageStoryOf(targetStory), this.story)
+      )
+        continue;
       const effect = effects?.at(index);
       const stepIdx = this.opsLog.length;
       const recorded: RecordedOp = { op, effect };

@@ -8,17 +8,27 @@ import type { BatchAddressTranslator } from "@stll/docx-core/ops";
 
 import { buildCleanBlockText } from "../../ai-edits/clean-text";
 import type { NoteReferenceLabels } from "../../ai-edits/note-references";
-import { hashFolioAIBlockText } from "../../ai-edits/snapshot";
 import type { FolioAIEditSkipReason } from "../../ai-edits/types";
-import type {
-  FolioDocumentOperation,
-  FolioDocumentOperationStory,
-} from "../../document-operations";
+import type { FolioDocumentOperation } from "../../document-operations";
 import type { CanonicalProjection } from "../canonicalSession";
 import type { BoundListedOperation } from "./bind";
 
+export type ResolvedLiveCleanRange = {
+  readonly startOffset: number;
+  readonly endOffset: number;
+};
+
 export type TranslateResult =
-  | { status: "ok"; operation: FolioDocumentOperation }
+  | {
+      status: "ok";
+      operation: FolioDocumentOperation;
+      /**
+       * Translated clean-text range in the batch's story, so block/range/note
+       * operations never re-search the live text or route through a public
+       * `textRange` handle limited to `"main"`.
+       */
+      resolvedRange?: ResolvedLiveCleanRange;
+    }
   | { status: "skipped"; reason: FolioAIEditSkipReason; message?: string };
 
 const cleanOffsetOfDocPos = (
@@ -37,7 +47,6 @@ const cleanOffsetOfDocPos = (
 
 export type TranslateBoundOperationOptions = {
   entry: BoundListedOperation;
-  publicStory: FolioDocumentOperationStory;
   translator: BatchAddressTranslator;
   liveProjection: CanonicalProjection;
   getLiveNoteReferences: () => NoteReferenceLabels;
@@ -50,7 +59,6 @@ type TranslatedCleanRange =
       startOffset: number;
       endOffset: number;
       liveText: string;
-      selectedTextHash: string;
     }
   | { status: "skipped"; reason: FolioAIEditSkipReason };
 
@@ -118,14 +126,12 @@ const translateToLiveCleanRange = ({
     startOffset,
     endOffset,
     liveText,
-    selectedTextHash: hashFolioAIBlockText(liveText),
   };
 };
 
 /** Translate one snapshot-bound operation into a live single-call operation. */
 export const translateBoundOperation = ({
   entry,
-  publicStory,
   translator,
   liveProjection,
   getLiveNoteReferences,
@@ -234,28 +240,7 @@ export const translateBoundOperation = ({
         operation: { ...operation, blockId: liveBlockId, offset: liveOffset },
       };
     }
-    case "formatRange": {
-      const moved = translateToLiveCleanRange({
-        entry,
-        translator,
-        liveProjection,
-        getLiveNoteReferences,
-      });
-      if (moved.status !== "ok") return moved;
-      return {
-        status: "ok",
-        operation: {
-          ...operation,
-          range: {
-            ...operation.range,
-            blockId: moved.blockId,
-            startOffset: moved.startOffset,
-            endOffset: moved.endOffset,
-            selectedTextHash: moved.selectedTextHash,
-          },
-        },
-      };
-    }
+    case "formatRange":
     case "replaceRange":
     case "commentOnRange": {
       const moved = translateToLiveCleanRange({
@@ -274,14 +259,17 @@ export const translateBoundOperation = ({
             blockId: moved.blockId,
             startOffset: moved.startOffset,
             endOffset: moved.endOffset,
-            selectedTextHash: moved.selectedTextHash,
           },
+        },
+        resolvedRange: {
+          startOffset: moved.startOffset,
+          endOffset: moved.endOffset,
         },
       };
     }
     case "replaceInBlock": {
-      // Snapshot-bound find translates directly to a live `replaceRange` so
-      // the live document is never searched again (contract section 2).
+      // Pass the translated range directly so the live document is never
+      // searched again and every story (main, header, footer, note) works.
       const moved = translateToLiveCleanRange({
         entry,
         translator,
@@ -289,22 +277,12 @@ export const translateBoundOperation = ({
         getLiveNoteReferences,
       });
       if (moved.status !== "ok") return moved;
-      if (publicStory !== "main")
-        return { status: "skipped", reason: "unsupportedBlock" };
-      const { find: _find, blockId: _blockId, ...rest } = operation;
       return {
         status: "ok",
-        operation: {
-          ...rest,
-          type: "replaceRange",
-          range: {
-            type: "textRange",
-            story: publicStory,
-            blockId: moved.blockId,
-            startOffset: moved.startOffset,
-            endOffset: moved.endOffset,
-            selectedTextHash: moved.selectedTextHash,
-          },
+        operation: { ...operation, blockId: moved.blockId },
+        resolvedRange: {
+          startOffset: moved.startOffset,
+          endOffset: moved.endOffset,
         },
       };
     }
@@ -325,22 +303,12 @@ export const translateBoundOperation = ({
         getLiveNoteReferences,
       });
       if (moved.status !== "ok") return moved;
-      if (publicStory !== "main")
-        return { status: "skipped", reason: "unsupportedBlock" };
-      const { quote: _quote, blockId: _blockId, ...rest } = operation;
       return {
         status: "ok",
-        operation: {
-          ...rest,
-          type: "commentOnRange",
-          range: {
-            type: "textRange",
-            story: publicStory,
-            blockId: moved.blockId,
-            startOffset: moved.startOffset,
-            endOffset: moved.endOffset,
-            selectedTextHash: moved.selectedTextHash,
-          },
+        operation: { ...operation, blockId: moved.blockId },
+        resolvedRange: {
+          startOffset: moved.startOffset,
+          endOffset: moved.endOffset,
         },
       };
     }
@@ -360,6 +328,10 @@ export const translateBoundOperation = ({
           ...operation,
           blockId: moved.blockId,
           marker: moved.liveText,
+        },
+        resolvedRange: {
+          startOffset: moved.startOffset,
+          endOffset: moved.endOffset,
         },
       };
     }

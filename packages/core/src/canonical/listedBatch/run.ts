@@ -24,7 +24,6 @@ import type {
   FolioDocumentOperation,
   FolioDocumentOperationBatch,
   FolioDocumentOperationResult,
-  FolioDocumentOperationStory,
 } from "../../document-operations";
 import type { CanonicalRefusalGround } from "../../types/canonicalCapabilities";
 import type { Document } from "../../types/document";
@@ -38,7 +37,10 @@ import {
   type BoundListedOperation,
   createLazyNoteReferenceReader,
 } from "./bind";
-import { translateBoundOperation } from "./translate";
+import {
+  type ResolvedLiveCleanRange,
+  translateBoundOperation,
+} from "./translate";
 
 export type AppliedStepOutcome =
   | {
@@ -63,6 +65,7 @@ export type AppliedStepOutcome =
 export type ApplyOneListedOperation = (args: {
   originalOperation: FolioDocumentOperation;
   translatedOperation: FolioDocumentOperation;
+  resolvedRange?: ResolvedLiveCleanRange;
   listStart: BoundListedOperation["listStart"];
   document: Document;
   liveProjection: CanonicalProjection;
@@ -75,7 +78,6 @@ export type ApplyOneListedOperation = (args: {
 export type RunListedBatchOptions = {
   batch: FolioDocumentOperationBatch;
   story: OpStory;
-  publicStory: FolioDocumentOperationStory;
   session: CanonicalSession;
   snapshotDocument: Document;
   snapshotProjection: CanonicalProjection;
@@ -122,7 +124,6 @@ const skipAllRemaining = (
 export const runListedBatch = ({
   batch,
   story,
-  publicStory,
   session,
   snapshotDocument,
   snapshotProjection,
@@ -207,7 +208,6 @@ export const runListedBatch = ({
     const { operation, snapshotBlockId, listStart } = entry;
     const translated = translateBoundOperation({
       entry,
-      publicStory,
       translator,
       liveProjection,
       getLiveNoteReferences,
@@ -227,6 +227,9 @@ export const runListedBatch = ({
     const outcome = applyOne({
       originalOperation: operation,
       translatedOperation: translated.operation,
+      ...(translated.resolvedRange === undefined
+        ? {}
+        : { resolvedRange: translated.resolvedRange }),
       listStart,
       document,
       liveProjection,

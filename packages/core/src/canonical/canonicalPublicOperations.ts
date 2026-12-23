@@ -6487,6 +6487,8 @@ type ResolveCanonicalPublicOperationOptions = {
   liveReservedBlockIds?: ReadonlySet<string>;
   /** True when snapshot anchor and content-hash preconditions were already verified at bind time. */
   skipSnapshotCheck?: boolean;
+  /** Live clean-text range already translated from the snapshot in the batch's story. */
+  resolvedRange?: { readonly startOffset: number; readonly endOffset: number };
 };
 
 type BatchCommentOperation = Extract<
@@ -7305,7 +7307,6 @@ export class CanonicalPublicOperations {
       const run = runListedBatch({
         batch,
         story,
-        publicStory,
         session,
         snapshotDocument,
         snapshotProjection,
@@ -7346,6 +7347,7 @@ export class CanonicalPublicOperations {
         applyOne: ({
           originalOperation,
           translatedOperation,
+          resolvedRange,
           listStart,
           document,
           liveProjection,
@@ -7382,6 +7384,7 @@ export class CanonicalPublicOperations {
             liveNoteReferences,
             liveReservedBlockIds,
             skipSnapshotCheck: true,
+            ...(resolvedRange === undefined ? {} : { resolvedRange }),
           });
           if (compiled.isErr()) {
             return {
@@ -10955,6 +10958,7 @@ export class CanonicalPublicOperations {
     liveNoteReferences,
     liveReservedBlockIds,
     skipSnapshotCheck,
+    resolvedRange,
   }: ResolveCanonicalPublicOperationOptions) {
     const refusal: ResolutionRefusal = (reason, message, ground) =>
       Result.err(
@@ -11812,6 +11816,12 @@ export class CanonicalPublicOperations {
     let text = "";
     switch (operation.type) {
       case "replaceInBlock": {
+        if (resolvedRange !== undefined) {
+          start = resolvedRange.startOffset;
+          end = resolvedRange.endOffset;
+          text = operation.replace;
+          break;
+        }
         if (operation.find === "") return refusal("emptyOperation");
         start = clean.text.indexOf(operation.find);
         if (start < 0) return refusal("missingFind");
@@ -11822,6 +11832,11 @@ export class CanonicalPublicOperations {
         break;
       }
       case "deleteNote": {
+        if (resolvedRange !== undefined) {
+          start = resolvedRange.startOffset;
+          end = resolvedRange.endOffset;
+          break;
+        }
         // The marker names a live reference as this block reads it: a
         // reference pending deletion reads as no marker at all.
         const named = clean.structuralBoundaries.filter(
@@ -11840,7 +11855,10 @@ export class CanonicalPublicOperations {
         break;
       }
       case "commentOnBlock":
-        if (operation.quote !== undefined) {
+        if (resolvedRange !== undefined) {
+          start = resolvedRange.startOffset;
+          end = resolvedRange.endOffset;
+        } else if (operation.quote !== undefined) {
           start = clean.text.indexOf(operation.quote);
           if (start < 0) return refusal("missingFind");
           if (clean.text.indexOf(operation.quote, start + 1) >= 0)
@@ -11851,13 +11869,18 @@ export class CanonicalPublicOperations {
       case "replaceRange":
       case "formatRange":
       case "commentOnRange":
-        start = operation.range.startOffset;
-        end = operation.range.endOffset;
-        if (
-          hashFolioAIBlockText(clean.text.slice(start, end)) !==
-          operation.range.selectedTextHash
-        )
-          return refusal("staleRange");
+        if (resolvedRange !== undefined) {
+          start = resolvedRange.startOffset;
+          end = resolvedRange.endOffset;
+        } else {
+          start = operation.range.startOffset;
+          end = operation.range.endOffset;
+          if (
+            hashFolioAIBlockText(clean.text.slice(start, end)) !==
+            operation.range.selectedTextHash
+          )
+            return refusal("staleRange");
+        }
         text = operation.type === "replaceRange" ? operation.replace : "";
         break;
       case "replaceBlock":
