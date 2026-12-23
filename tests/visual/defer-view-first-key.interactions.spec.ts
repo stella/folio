@@ -591,7 +591,7 @@ for (const [adapter, port] of [
         }
         first.formatting = {
           ...first.formatting,
-          indent: { ...first.formatting?.indent, left: 720 },
+          indentLeft: 720,
         };
         ref.loadDocument(clone);
         const el = document.querySelector<HTMLElement>(sel);
@@ -619,7 +619,7 @@ for (const [adapter, port] of [
         }
         first.formatting = {
           ...first.formatting,
-          indent: { ...first.formatting?.indent, left: 720 },
+          indentLeft: 720,
         };
         ref.loadDocument(clone);
         ref.ensureEditorView({ focus: false });
