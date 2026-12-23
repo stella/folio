@@ -3871,12 +3871,19 @@ class CanonicalSession {
         .applyDocumentOps(before, ops)
         .map((applied) => {
           const {
-            document: next,
+            document: rawNext,
             inverse,
             touched,
             revisions,
             folded,
           } = applied;
+          // Carry property sources onto unsealed paragraphs before draft
+          // projections seal them, so final staging reuses cached blocks.
+          const next = preservePropertySources({
+            target: rawNext,
+            source: before,
+            stories: changedStories({ document: rawNext, previous: before }),
+          });
           const view = Object.freeze({
             document: next,
             revisions: Object.freeze([...revisions]),
