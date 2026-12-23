@@ -2396,6 +2396,7 @@ type VerifiedOperation = {
   readonly document: ReadonlyDocument;
   readonly revisions: readonly number[];
   readonly folded: readonly number[];
+  readonly absorbed: AppliedDocumentOp["touched"]["absorbed"];
 };
 
 type CanonicalSessionSeedOptions = {
@@ -3848,56 +3849,64 @@ class CanonicalSession {
       {
         before: Document;
         document: Document;
-        op: StageableOperation;
+        ops: DocumentOp[];
         effect: OperationEffect;
         recorded: RecordedRevisionIds;
       }
     >();
     let document = base;
-    // Each verified operation applied as its own batch.
+    // Each verified operation batch applied in turn.
     const batches: DocumentOp[][] = [];
     const effects: OperationEffect[] = [];
     const recorded: RecordedRevisionIds[] = [];
+
+    const applyBatch = (
+      before: Document,
+      input: readonly DocumentOp[],
+    ): Result<VerifiedOperation, DocumentOpRefusal> => {
+      // Own the operations that are both applied and journalled. Neither
+      // caller changes nor a speculative attempt can rewrite that pairing.
+      const ops = structuredClone([...input]);
+      return this.requireMutationOps()
+        .applyDocumentOps(before, ops)
+        .map((applied) => {
+          const {
+            document: next,
+            inverse,
+            touched,
+            revisions,
+            folded,
+          } = applied;
+          const view = Object.freeze({
+            document: next,
+            revisions: Object.freeze([...revisions]),
+            folded: Object.freeze([...folded]),
+            absorbed: touched.absorbed,
+          });
+          verified.set(view, {
+            before,
+            document: next,
+            ops,
+            effect: { inverse, touched },
+            recorded: { revisions, folded },
+          });
+          return view;
+        });
+    };
 
     return {
       apply: (
         before: Document,
         input: StageableOperation,
-      ): Result<VerifiedOperation, DocumentOpRefusal> => {
-        // Own the operation that is both applied and journalled. Neither
-        // caller changes nor a speculative attempt can rewrite that pairing.
-        const op = structuredClone(input);
-        return this.requireMutationOps()
-          .applyDocumentOps(before, [op])
-          .map((applied) => {
-            const {
-              document: next,
-              inverse,
-              touched,
-              revisions,
-              folded,
-            } = applied;
-            const view = Object.freeze({
-              document: next,
-              revisions: Object.freeze([...revisions]),
-              folded: Object.freeze([...folded]),
-            });
-            verified.set(view, {
-              before,
-              document: next,
-              op,
-              effect: { inverse, touched },
-              recorded: { revisions, folded },
-            });
-            return view;
-          });
-      },
+      ): Result<VerifiedOperation, DocumentOpRefusal> =>
+        applyBatch(before, [input]),
+      applyBatch,
       append: (view: VerifiedOperation): boolean => {
         const step = verified.get(view);
         if (step === undefined || step.before !== document) return false;
         verified.delete(view);
         document = step.document;
-        batches.push([step.op]);
+        batches.push(step.ops);
         effects.push(step.effect);
         recorded.push(step.recorded);
         return true;

@@ -5944,6 +5944,7 @@ type CompilePublicIntentsOptions = {
   paragraphAllocationLease?: IdLease;
   allocations?: readonly IntentAllocation[];
   verifyOperation?: PublicOperationStaging["apply"];
+  verifyBatch?: PublicOperationStaging["applyBatch"];
   /** The story the intents edit. */
   story: OpStory;
 };
@@ -6069,12 +6070,14 @@ const compilePublicIntents = ({
   paragraphAllocationLease,
   allocations: admittedAllocations,
   verifyOperation,
+  verifyBatch,
   story,
 }: CompilePublicIntentsOptions) => {
   // Each application below settles at its own end: each is its own batch.
   const batches: (readonly DocumentOp[])[] = [];
   const recorded: RecordedRevisionIds[] = [];
   let verifiedOperation: VerifiedOperation | undefined;
+  const verifiedBatches: VerifiedOperation[] = [];
   const absorbed: ParagraphAbsorption[] = [];
   const source = document;
   // The changes pending joins of earlier operations of the batch own, under
@@ -6175,7 +6178,10 @@ const compilePublicIntents = ({
     });
     if (compiled.isErr()) return Result.err(compiled.error);
     const [only] = compiled.value.ops;
-    const verified =
+    let verified: ReturnType<PublicOperationStaging["applyBatch"]> | undefined;
+    if (verifyBatch !== undefined) {
+      verified = verifyBatch(document, compiled.value.ops);
+    } else if (
       verifyOperation !== undefined &&
       intents.length === 1 &&
       compiled.value.ops.length === 1 &&
@@ -6184,22 +6190,27 @@ const compilePublicIntents = ({
         (sourceIntent.type === "replaceText" &&
           (only?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
             only?.type === DOCUMENT_OP_TYPES.INSERT_TEXT)))
-        ? verifyOperation(document, only)
-        : undefined;
+    ) {
+      verified = verifyOperation(document, only);
+    }
     let applied: VerifiedOperation;
     if (verified === undefined) {
       const unverified = applyDocumentOps(document, compiled.value.ops);
       if (unverified.isErr()) return Result.err(unverified.error);
       absorbed.push(...(unverified.value.touched.absorbed ?? []));
-      applied = unverified.value;
+      applied = {
+        ...unverified.value,
+        absorbed: unverified.value.touched.absorbed,
+      };
     } else {
-      // A verified operation inserts blocks or text: it absorbs no paragraph.
       if (verified.isErr()) return Result.err(verified.error);
+      absorbed.push(...(verified.value.absorbed ?? []));
       verifiedOperation = verified.value;
       applied = verified.value;
     }
     // An intent the document already satisfies is a no-op.
     if (applied.document === document) continue;
+    if (verifyBatch !== undefined) verifiedBatches.push(applied);
     // The notes whose last live reference the intent's tracked deletion
     // took go with it, as operations of their own beside the intent's. A
     // comparison states each note's own changes as a story of its own, as
@@ -6223,12 +6234,20 @@ const compilePublicIntents = ({
     const notes = noteDeletion?.unwrap();
     const appliedRevisions = [...applied.revisions];
     if (notes !== undefined && notes.ops.length > 0) {
-      const noted = applyDocumentOps(after, notes.ops);
-      if (noted.isErr()) return Result.err(noted.error);
-      // The staged operation no longer holds the whole edit.
-      verifiedOperation = undefined;
-      after = noted.value.document;
-      appliedRevisions.push(...notes.revisions);
+      if (verifyBatch !== undefined) {
+        const noted = verifyBatch(after, notes.ops);
+        if (noted.isErr()) return Result.err(noted.error);
+        verifiedBatches.push(noted.value);
+        after = readModel(noted.value.document);
+        appliedRevisions.push(...noted.value.revisions);
+      } else {
+        const noted = applyDocumentOps(after, notes.ops);
+        if (noted.isErr()) return Result.err(noted.error);
+        // The staged operation no longer holds the whole edit.
+        verifiedOperation = undefined;
+        after = noted.value.document;
+        appliedRevisions.push(...notes.revisions);
+      }
     }
     document = after;
     const now =
@@ -6291,6 +6310,7 @@ const compilePublicIntents = ({
     nextRevisionId,
     allocations,
     verifiedOperation,
+    verifiedBatches,
     absorbed,
   });
 };
@@ -7531,7 +7551,7 @@ export class CanonicalPublicOperations {
             ...(withHeadings === document &&
             resolvedOp.type === "plain" &&
             stepReuseStaging
-              ? { verifyOperation: operationStaging.apply }
+              ? { verifyBatch: operationStaging.applyBatch }
               : {}),
           });
           if (compiledIntents.isErr()) {
@@ -7776,8 +7796,13 @@ export class CanonicalPublicOperations {
           });
           const stagedVerified =
             stepReuseStaging &&
-            compiledIntents.value.verifiedOperation !== undefined &&
-            operationStaging.append(compiledIntents.value.verifiedOperation);
+            withHeadings === document &&
+            resolvedOp.type === "plain" &&
+            compiledIntents.value.verifiedBatches.length ===
+              stepBatches.length &&
+            compiledIntents.value.verifiedBatches.every((step) =>
+              operationStaging.append(step),
+            );
 
           return {
             status: "applied",
@@ -8681,6 +8706,7 @@ export class CanonicalPublicOperations {
       allocations?: CompilePublicIntentsOptions["allocations"];
       reservedBlockIds?: ReadonlySet<string>;
       verifyOperation?: PublicOperationStaging["apply"];
+      verifyBatch?: PublicOperationStaging["applyBatch"];
       commentAllocation?: {
         id: number;
         content: ReturnType<typeof canonicalCommentBody>;
