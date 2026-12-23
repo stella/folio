@@ -5441,7 +5441,7 @@ const applyFolioAIEditOperationsInternal = ({
     ) {
       skipped.push({
         id: operation.id,
-        reason: "overlappingOperation",
+        reason: "removedContent",
         message: `operation ${JSON.stringify(removedBy.id)}, earlier in this batch, already claims its target.`,
       });
       continue;
@@ -5496,7 +5496,7 @@ const applyFolioAIEditOperationsInternal = ({
     if (claimedBy !== null) {
       skipped.push({
         id: operation.id,
-        reason: "overlappingOperation",
+        reason: "removedContent",
         message: `operation ${JSON.stringify(claimedBy)}, earlier in this batch, already claims its target.`,
       });
       continue;

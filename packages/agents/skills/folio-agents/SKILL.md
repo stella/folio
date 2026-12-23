@@ -159,7 +159,7 @@ stay exported for validation-only paths.
   was read. Give each block or stretch of text at most one operation that
   deletes, rewrites, splits or merges it: a later operation on a target an
   earlier one of the same call already claims is skipped
-  (`overlappingOperation`). Send it again, on its own, after re-reading.
+  (`removedContent`). Send it again, on its own, after re-reading.
 - Offsets and ranges count UTF-16 code units and must fall between two
   characters: not inside an emoji, and for a text change or split not between
   a letter and its combining marks either (`splitsCharacter`, with the

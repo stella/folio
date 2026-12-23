@@ -1199,7 +1199,7 @@ const COMPARE_SKIP_DISPOSITION = {
   documentVersionMismatch: "fatal",
   documentNotEditable: "fatal",
   payloadDoesNotFit: "unwritable",
-  overlappingOperation: "fatal",
+  removedContent: "fatal",
   splitsCharacter: "unwritable",
   protectedReference: "unwritable",
   missingStyle: "fatal",

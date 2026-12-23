@@ -144,7 +144,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
               ? [
                   {
                     id: order === "split-first" ? "edit" : "split",
-                    reason: "overlappingOperation",
+                    reason: "removedContent",
                   },
                 ]
               : [],
@@ -716,7 +716,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
         skipped: [
           {
             id: reverse ? "insert" : "merge",
-            reason: "overlappingOperation",
+            reason: "removedContent",
           },
         ],
         texts: reverse

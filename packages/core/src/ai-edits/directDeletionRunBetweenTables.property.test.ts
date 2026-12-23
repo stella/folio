@@ -259,7 +259,7 @@ const mixedBatchArbitrary: fc.Arbitrary<FolioDocumentOperation[]> = fc
     }),
   );
 
-const OVERLAPPING = "overlappingOperation";
+const OVERLAPPING = "removedContent";
 
 /**
  * What a direct batch refuses because another of its operations claims the

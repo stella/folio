@@ -4539,7 +4539,7 @@ describe("Folio AI edit operations", () => {
     expect(result.skipped).toEqual([
       {
         id: "insert-row",
-        reason: "overlappingOperation",
+        reason: "removedContent",
         message:
           'operation "delete-column", earlier in this batch, already claims its target.',
       },

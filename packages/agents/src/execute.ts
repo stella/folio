@@ -770,7 +770,7 @@ const explainSkipReason = (reason: string): string => {
   if (reason === "splitsCharacter") {
     return "an offset falls inside a single character (between the two halves of an emoji or other surrogate pair, or, for a text change or split, between a letter and its combining marks or inside an emoji sequence); nothing was applied. Move the offset to the boundary before or after that character and retry.";
   }
-  if (reason === "overlappingOperation") {
+  if (reason === "removedContent") {
     return "an earlier operation in this batch already deletes, rewrites, splits or merges this block, or edits an overlapping stretch of its text; nothing of this operation was applied. Re-read the document after this batch and send it again on its own.";
   }
   if (reason === "missingStyle") {
