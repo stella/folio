@@ -4009,6 +4009,62 @@ const resolveList = ({
    * means that the enclosing cut goes with its pieces in this resolution.
    * `undefined` means no such record encloses the change.
    */
+  /**
+   * How deep a join recorded on `side` of `node` reaches once earlier
+   * insertions removed in this resolution on that side are gone. An insertion
+   * made inside an earlier removed insertion loses that wrapper level and is
+   * capped by that earlier insertion's own outer join on `side`. For another
+   * author's removed insertion with the same date, one joining toward the
+   * current node was made inside or beside it and is skipped; otherwise the
+   * join reached into it and is capped the same way.
+   */
+  const carriedJoinOn = (
+    node: TrackedWrapper,
+    index: number,
+    side: SourceOwnerSide,
+    depth: number,
+  ): number => {
+    let remaining = depth;
+    if (remaining === 0) return 0;
+    const step = side === "after" ? 1 : -1;
+    const toward = side === "after" ? "before" : "after";
+    let current = node;
+    let date = node.info.date ?? "";
+    for (
+      let at = index + step;
+      at >= 0 && at < pending.length && remaining > 0;
+      at += step
+    ) {
+      const candidate = pending[at];
+      if (candidate === undefined) break;
+      if (standsInKeptCut(candidate)) continue;
+      if (
+        !isTrackedWrapper(candidate) ||
+        !isAddedRevision(candidate) ||
+        !resolution.ids.has(candidate.info.id) ||
+        !removesContent(candidate, resolution.decision)
+      )
+        break;
+      const candidateDate = candidate.info.date ?? "";
+      if (candidateDate > date) continue;
+      if (candidateDate === date) {
+        if (sameStamp(candidate, current)) continue;
+        if (
+          candidate.resolutionJoins !== undefined &&
+          recordJoin(candidate.resolutionJoins, toward) > 0
+        )
+          continue;
+      }
+      const outer =
+        candidate.resolutionJoins === undefined
+          ? remaining - 1
+          : recordJoin(candidate.resolutionJoins, side);
+      remaining = Math.min(Math.max(0, remaining - 1), outer);
+      date = candidateDate;
+      current = candidate;
+    }
+    return remaining;
+  };
   const enclosingRecordCut = (
     node: TrackedWrapper,
     index: number,
@@ -4079,10 +4135,19 @@ const resolveList = ({
     };
     const outer = {
       before:
-        (before.resolutionJoins?.before ?? 0) ||
-        heldFromBeyond(before, "before"),
+        carriedJoinOn(
+          before,
+          beforeAt ?? index - 1,
+          "before",
+          before.resolutionJoins?.before ?? 0,
+        ) || heldFromBeyond(before, "before"),
       after:
-        (after.resolutionJoins?.after ?? 0) || heldFromBeyond(after, "after"),
+        carriedJoinOn(
+          after,
+          afterAt ?? index + 1,
+          "after",
+          after.resolutionJoins?.after ?? 0,
+        ) || heldFromBeyond(after, "after"),
       remove: 0,
     };
     const side = oneSidedKeptPiece(outer);
@@ -4096,31 +4161,46 @@ const resolveList = ({
    */
   const madeInNewContent = (node: TrackedWrapper, index: number): boolean => {
     const made = node.info.date ?? "";
-    const piece = (step: 1 | -1): TrackedWrapper | "edge" | undefined => {
+    const piece = (
+      step: 1 | -1,
+    ): { node: TrackedWrapper; at: number } | "edge" | undefined => {
       for (let at = index + step; ; at += step) {
         const candidate = at < 0 ? undefined : pending[at];
         if (candidate === undefined) return "edge";
         if (!isAddedRevision(candidate)) return undefined;
         if ((candidate.info.date ?? "") < made)
-          return isTrackedWrapper(candidate) ? candidate : undefined;
+          return isTrackedWrapper(candidate)
+            ? { node: candidate, at }
+            : undefined;
       }
     };
     const before = piece(-1);
     const after = piece(1);
     if (before === undefined || after === undefined) return false;
     const pieces = [before, after].filter(
-      (side): side is TrackedWrapper => side !== "edge",
+      (side): side is { node: TrackedWrapper; at: number } => side !== "edge",
     );
     const [first, second] = pieces;
     return (
       first !== undefined &&
-      (second === undefined || sameStamp(first, second)) &&
+      (second === undefined || sameStamp(first.node, second.node)) &&
       pieces.every(
-        ({ info, resolutionJoins }) =>
-          resolution.ids.has(info.id) &&
-          resolutionJoins?.before === 0 &&
-          resolutionJoins.after === 0 &&
-          resolutionJoins.remove === 0,
+        ({ node: pieceNode, at }) =>
+          resolution.ids.has(pieceNode.info.id) &&
+          pieceNode.resolutionJoins !== undefined &&
+          pieceNode.resolutionJoins.remove === 0 &&
+          carriedJoinOn(
+            pieceNode,
+            at,
+            "before",
+            recordJoin(pieceNode.resolutionJoins, "before"),
+          ) === 0 &&
+          carriedJoinOn(
+            pieceNode,
+            at,
+            "after",
+            recordJoin(pieceNode.resolutionJoins, "after"),
+          ) === 0,
       )
     );
   };
@@ -4986,18 +5066,21 @@ const resolveList = ({
         holdsSeamJoin(neighbour, side)
       )
         return false;
+      const toward = side === "after" ? "before" : "after";
+      const own = joins?.[toward] ?? 0;
       const neighbourDate = neighbour.info.date ?? "";
-      if (made === "later") return neighbourDate > date;
+      const neighbourLater =
+        neighbourDate > date ||
+        (neighbourDate === date && !sameStamp(neighbour, node) && own === 0);
+      if (made === "later") return neighbourLater;
       // A join closed to records there counts no wrapper: it takes the kept
       // boundaries that name its side.
       if (made === "laterInWrapper")
         return (
-          neighbourDate > date &&
+          neighbourLater &&
           neighbour.resolutionJoins?.[side] === 1 &&
           neighbour.resolutionJoins.plainSides?.includes(side) !== true
         );
-      const toward = side === "after" ? "before" : "after";
-      const own = joins?.[toward] ?? 0;
       if (neighbourDate >= date || own === 0) return false;
       // An asymmetric source cut joins its own deeper piece on the far
       // side. Removing the insertion made in that piece exposes the
@@ -5600,50 +5683,6 @@ const resolveList = ({
    * across its place, as resolving that content after this rejection hands
    * it on.
    */
-  /**
-   * How deep a join recorded on `side` of `node` reaches once earlier
-   * insertions removed in this resolution on that side are gone. An insertion
-   * made inside an earlier removed insertion loses that wrapper level and is
-   * capped by that earlier insertion's own outer join on `side`.
-   */
-  const carriedJoinOn = (
-    node: TrackedWrapper,
-    index: number,
-    side: SourceOwnerSide,
-    depth: number,
-  ): number => {
-    let remaining = depth;
-    if (remaining === 0) return 0;
-    const step = side === "after" ? 1 : -1;
-    let date = node.info.date ?? "";
-    for (
-      let at = index + step;
-      at >= 0 && at < pending.length && remaining > 0;
-      at += step
-    ) {
-      const candidate = pending[at];
-      if (candidate === undefined) break;
-      if (standsInKeptCut(candidate)) continue;
-      if (
-        !isTrackedWrapper(candidate) ||
-        !isAddedRevision(candidate) ||
-        !resolution.ids.has(candidate.info.id) ||
-        !removesContent(candidate, resolution.decision)
-      )
-        break;
-      const candidateDate = candidate.info.date ?? "";
-      if (candidateDate > date) continue;
-      if (candidateDate < date) {
-        const outer =
-          candidate.resolutionJoins === undefined
-            ? remaining - 1
-            : recordJoin(candidate.resolutionJoins, side);
-        remaining = Math.min(Math.max(0, remaining - 1), outer);
-        date = candidateDate;
-      }
-    }
-    return remaining;
-  };
   /**
    * The join a removed insertion joined on one side only carries to kept
    * markers on its other side that name it as their cut's piece: they stood
