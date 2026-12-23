@@ -39,6 +39,84 @@ export type TranslateBoundOperationOptions = {
   getLiveNoteReferences: () => NoteReferenceLabels;
 };
 
+type TranslatedCleanRange =
+  | {
+      status: "ok";
+      blockId: string;
+      startOffset: number;
+      endOffset: number;
+      selectedTextHash: string;
+    }
+  | { status: "skipped"; reason: FolioAIEditSkipReason };
+
+const translateToLiveCleanRange = ({
+  entry,
+  translator,
+  liveProjection,
+  getLiveNoteReferences,
+}: Pick<
+  TranslateBoundOperationOptions,
+  "entry" | "translator" | "liveProjection" | "getLiveNoteReferences"
+>): TranslatedCleanRange => {
+  const { snapshotBlockId } = entry;
+  let liveBlockId: string;
+  let liveStartLogical: number;
+  let liveEndLogical: number;
+  if (entry.logicalRange !== undefined) {
+    const moved = translator.translateRange(
+      snapshotBlockId,
+      entry.logicalRange.from.offset,
+      entry.logicalRange.to.offset,
+    );
+    if (moved.status !== "ok")
+      return { status: "skipped", reason: moved.status };
+    liveBlockId = moved.address.blockId;
+    liveStartLogical = moved.address.start;
+    liveEndLogical = moved.address.end;
+  } else if (entry.logicalPoint !== undefined) {
+    const moved = translator.translatePoint(
+      snapshotBlockId,
+      entry.logicalPoint.offset,
+      entry.logicalPoint.zeroWidthBefore,
+    );
+    if (moved.status !== "ok")
+      return { status: "skipped", reason: moved.status };
+    liveBlockId = moved.address.blockId;
+    liveStartLogical = moved.address.offset;
+    liveEndLogical = moved.address.offset;
+  } else {
+    return panic("Bound range operation lost its logical range or point");
+  }
+  const livePara = liveProjection.paragraph(liveBlockId);
+  if (livePara === undefined)
+    return { status: "skipped", reason: "removedContent" };
+  const startGap = livePara.gaps.at(liveStartLogical)?.at(0);
+  const endGap = livePara.gaps.at(liveEndLogical)?.at(0);
+  if (startGap === undefined || endGap === undefined)
+    return { status: "skipped", reason: "removedContent" };
+  const liveClean = buildCleanBlockText(livePara.node, livePara.start - 1, {
+    fieldResults: "text",
+    noteReferences: getLiveNoteReferences(),
+  });
+  const startOffset = cleanOffsetOfDocPos(
+    liveClean.offsets,
+    livePara.start + startGap.position,
+  );
+  const endOffset = cleanOffsetOfDocPos(
+    liveClean.offsets,
+    livePara.start + endGap.position,
+  );
+  return {
+    status: "ok",
+    blockId: liveBlockId,
+    startOffset,
+    endOffset,
+    selectedTextHash: hashFolioAIBlockText(
+      liveClean.text.slice(startOffset, endOffset),
+    ),
+  };
+};
+
 /** Translate one snapshot-bound operation into a live single-call operation. */
 export const translateBoundOperation = ({
   entry,
@@ -150,55 +228,124 @@ export const translateBoundOperation = ({
       };
     }
     case "formatRange": {
-      const logical =
-        entry.logicalRange ?? panic("Bound formatRange lost its logical range");
-      const moved = translator.translateRange(
-        snapshotBlockId,
-        logical.from.offset,
-        logical.to.offset,
-      );
-      if (moved.status !== "ok")
-        return { status: "skipped", reason: moved.status };
-      const livePara = liveProjection.paragraph(moved.address.blockId);
-      if (livePara === undefined)
-        return { status: "skipped", reason: "removedContent" };
-      const startGap = livePara.gaps.at(moved.address.start)?.at(0);
-      const endGap = livePara.gaps.at(moved.address.end)?.at(0);
-      if (startGap === undefined || endGap === undefined)
-        return { status: "skipped", reason: "removedContent" };
-      const liveClean = buildCleanBlockText(livePara.node, livePara.start - 1, {
-        fieldResults: "text",
-        noteReferences: getLiveNoteReferences(),
+      const moved = translateToLiveCleanRange({
+        entry,
+        translator,
+        liveProjection,
+        getLiveNoteReferences,
       });
-      const liveStart = cleanOffsetOfDocPos(
-        liveClean.offsets,
-        livePara.start + startGap.position,
-      );
-      const liveEnd = cleanOffsetOfDocPos(
-        liveClean.offsets,
-        livePara.start + endGap.position,
-      );
+      if (moved.status !== "ok") return moved;
       return {
         status: "ok",
         operation: {
           ...operation,
           range: {
             ...operation.range,
-            blockId: moved.address.blockId,
-            startOffset: liveStart,
-            endOffset: liveEnd,
-            selectedTextHash: hashFolioAIBlockText(
-              liveClean.text.slice(liveStart, liveEnd),
-            ),
+            blockId: moved.blockId,
+            startOffset: moved.startOffset,
+            endOffset: moved.endOffset,
+            selectedTextHash: moved.selectedTextHash,
           },
         },
       };
     }
-    case "replaceInBlock":
     case "replaceRange":
-    case "commentOnBlock":
-    case "commentOnRange":
-    case "deleteNote":
+    case "commentOnRange": {
+      const moved = translateToLiveCleanRange({
+        entry,
+        translator,
+        liveProjection,
+        getLiveNoteReferences,
+      });
+      if (moved.status !== "ok") return moved;
+      return {
+        status: "ok",
+        operation: {
+          ...operation,
+          range: {
+            ...operation.range,
+            blockId: moved.blockId,
+            startOffset: moved.startOffset,
+            endOffset: moved.endOffset,
+            selectedTextHash: moved.selectedTextHash,
+          },
+        },
+      };
+    }
+    case "replaceInBlock": {
+      // Snapshot-bound find translates directly to a live `replaceRange` so
+      // the live document is never searched again (contract section 2).
+      const moved = translateToLiveCleanRange({
+        entry,
+        translator,
+        liveProjection,
+        getLiveNoteReferences,
+      });
+      if (moved.status !== "ok") return moved;
+      const { find: _find, blockId: _blockId, ...rest } = operation;
+      return {
+        status: "ok",
+        operation: {
+          ...rest,
+          type: "replaceRange",
+          range: {
+            type: "textRange",
+            story: "main",
+            blockId: moved.blockId,
+            startOffset: moved.startOffset,
+            endOffset: moved.endOffset,
+            selectedTextHash: moved.selectedTextHash,
+          },
+        },
+      };
+    }
+    case "commentOnBlock": {
+      if (operation.quote === undefined) {
+        const moved = translator.translateBlock(snapshotBlockId);
+        if (moved.status !== "ok")
+          return { status: "skipped", reason: moved.status };
+        return {
+          status: "ok",
+          operation: { ...operation, blockId: moved.address.blockId },
+        };
+      }
+      const moved = translateToLiveCleanRange({
+        entry,
+        translator,
+        liveProjection,
+        getLiveNoteReferences,
+      });
+      if (moved.status !== "ok") return moved;
+      const { quote: _quote, blockId: _blockId, ...rest } = operation;
+      return {
+        status: "ok",
+        operation: {
+          ...rest,
+          type: "commentOnRange",
+          range: {
+            type: "textRange",
+            story: "main",
+            blockId: moved.blockId,
+            startOffset: moved.startOffset,
+            endOffset: moved.endOffset,
+            selectedTextHash: moved.selectedTextHash,
+          },
+        },
+      };
+    }
+    case "deleteNote": {
+      const moved = translateToLiveCleanRange({
+        entry,
+        translator,
+        liveProjection,
+        getLiveNoteReferences,
+      });
+      if (moved.status !== "ok") return moved;
+      return {
+        status: "ok",
+        operation: { ...operation, blockId: moved.blockId },
+      };
+    }
     case "deleteTable":
     case "insertTableRow":
     case "deleteTableRow":

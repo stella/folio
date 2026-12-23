@@ -66,7 +66,7 @@ export const isListedBatchOperationType = (
   operation: FolioDocumentOperation,
 ): boolean => {
   switch (operation.type) {
-    // Step 3: paragraph operations + gap-anchored table insertions + formatRange.
+    // Step 3 + 4: paragraph, gap-anchored table, text, format, comment, note ops.
     case "insertBeforeBlock":
     case "insertAfterBlock":
     case "deleteBlock":
@@ -77,14 +77,12 @@ export const isListedBatchOperationType = (
     case "insertTable":
     case "insertSignatureTable":
     case "formatRange":
-      return true;
-    // Step 4 (text, range, comment, note) — not migrated yet.
     case "replaceInBlock":
     case "replaceRange":
     case "commentOnBlock":
     case "commentOnRange":
     case "deleteNote":
-      return false;
+      return true;
     // Step 5 (table structure) — not migrated yet.
     case "deleteTable":
     case "insertTableRow":
@@ -344,11 +342,175 @@ export const bindListedOperation = ({
           ...(listStart === undefined ? {} : { listStart }),
         },
       };
-    case "replaceInBlock":
+    case "replaceInBlock": {
+      if (effective.find === "") return skipped(operation.id, "emptyOperation");
+      const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
+        fieldResults: "text",
+        noteReferences: getSnapshotNoteReferences(),
+      });
+      const start = clean.text.indexOf(effective.find);
+      if (start < 0) return skipped(operation.id, "missingFind");
+      if (clean.text.indexOf(effective.find, start + 1) >= 0)
+        return skipped(operation.id, "ambiguousFind");
+      const end = start + effective.find.length;
+      const range = resolveCleanTextRange({
+        cleanBlock: clean,
+        startOffset: start,
+        endOffset: end,
+      });
+      if (!range) return skipped(operation.id, "unsupportedBlock");
+      const from = snapshotProjection.addressAt(range.from);
+      const to = snapshotProjection.addressAt(range.to);
+      if (from.isErr() || to.isErr()) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          undefined,
+          INVALID_REQUEST,
+        );
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          logicalRange: { from: from.value, to: to.value },
+        },
+      };
+    }
     case "replaceRange":
-    case "commentOnBlock":
-    case "commentOnRange":
-    case "deleteNote":
+    case "commentOnRange": {
+      const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
+        fieldResults: "text",
+        noteReferences: getSnapshotNoteReferences(),
+      });
+      const start = effective.range.startOffset;
+      const end = effective.range.endOffset;
+      if (
+        hashFolioAIBlockText(clean.text.slice(start, end)) !==
+        effective.range.selectedTextHash
+      ) {
+        return skipped(operation.id, "staleRange");
+      }
+      const range = resolveCleanTextRange({
+        cleanBlock: clean,
+        startOffset: start,
+        endOffset: end,
+      });
+      if (!range) return skipped(operation.id, "unsupportedBlock");
+      const from = snapshotProjection.addressAt(range.from);
+      const to = snapshotProjection.addressAt(range.to);
+      if (from.isErr() || to.isErr()) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          undefined,
+          INVALID_REQUEST,
+        );
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          ...(end > start
+            ? { logicalRange: { from: from.value, to: to.value } }
+            : { logicalPoint: from.value }),
+        },
+      };
+    }
+    case "commentOnBlock": {
+      if (effective.quote === undefined) {
+        return {
+          status: "bound",
+          entry: {
+            operation: effective,
+            snapshotBlockId: blockId,
+            ...(listStart === undefined ? {} : { listStart }),
+          },
+        };
+      }
+      const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
+        fieldResults: "text",
+        noteReferences: getSnapshotNoteReferences(),
+      });
+      const start = clean.text.indexOf(effective.quote);
+      if (start < 0) return skipped(operation.id, "missingFind");
+      if (clean.text.indexOf(effective.quote, start + 1) >= 0)
+        return skipped(operation.id, "ambiguousFind");
+      const end = start + effective.quote.length;
+      const range = resolveCleanTextRange({
+        cleanBlock: clean,
+        startOffset: start,
+        endOffset: end,
+      });
+      if (!range) return skipped(operation.id, "unsupportedBlock");
+      const from = snapshotProjection.addressAt(range.from);
+      const to = snapshotProjection.addressAt(range.to);
+      if (from.isErr() || to.isErr()) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          undefined,
+          INVALID_REQUEST,
+        );
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          logicalRange: { from: from.value, to: to.value },
+        },
+      };
+    }
+    case "deleteNote": {
+      const clean = buildCleanBlockText(paragraph.node, paragraph.start - 1, {
+        fieldResults: "text",
+        noteReferences: getSnapshotNoteReferences(),
+      });
+      const named = clean.structuralBoundaries.filter(
+        (boundary) =>
+          boundary.type === "noteReference" &&
+          clean.text.slice(
+            boundary.offset,
+            boundary.offset + boundary.length,
+          ) === effective.marker,
+      );
+      const reference = named.at(0);
+      if (reference === undefined) return skipped(operation.id, "missingFind");
+      if (named.length > 1) return skipped(operation.id, "ambiguousFind");
+      const start = reference.offset;
+      const end = start + effective.marker.length;
+      const range = resolveCleanTextRange({
+        cleanBlock: clean,
+        startOffset: start,
+        endOffset: end,
+      });
+      if (!range) return skipped(operation.id, "unsupportedBlock");
+      const from = snapshotProjection.addressAt(range.from);
+      const to = snapshotProjection.addressAt(range.to);
+      if (from.isErr() || to.isErr()) {
+        return skipped(
+          operation.id,
+          "unsupportedBlock",
+          undefined,
+          INVALID_REQUEST,
+        );
+      }
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          logicalRange: { from: from.value, to: to.value },
+        },
+      };
+    }
     case "deleteTable":
     case "insertTableRow":
     case "deleteTableRow":

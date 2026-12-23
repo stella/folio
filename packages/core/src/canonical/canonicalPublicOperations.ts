@@ -7398,6 +7398,8 @@ export class CanonicalPublicOperations {
           if (
             tracked &&
             batch.existingRevisions === "refuse-cross-author" &&
+            translatedOperation.type !== "commentOnBlock" &&
+            translatedOperation.type !== "commentOnRange" &&
             createExistingRevisionGuard({
               doc: liveProjection.doc,
               author,
