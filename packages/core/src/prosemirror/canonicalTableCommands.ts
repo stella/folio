@@ -95,7 +95,8 @@ const targetBetween = (
 
 /**
  * A position inside the first paragraph that belongs to the node itself, which
- * addresses it. A paragraph of a nested table would address the inner table.
+ * addresses it. A paragraph of a nested table would address the inner table,
+ * and one of a text box belongs to the box's own story.
  */
 const firstParagraphPosition = (node: PMNode, position: number) => {
   let found: number | undefined;
@@ -107,6 +108,7 @@ const firstParagraphPosition = (node: PMNode, position: number) => {
     if (
       found !== undefined ||
       child.type.name === "table" ||
+      child.type.name === "textBox" ||
       child.attrs["_omittedGridSlot"] != null ||
       child.attrs["_originallyEmpty"] === true
     )

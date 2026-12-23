@@ -286,3 +286,83 @@ test.each(["clear", "gallery"])(
     }
   },
 );
+
+test.each(["clear", "gallery"])(
+  "%s addresses the table when its first cell holds only a text box",
+  async (action) => {
+    const source = await fixture(row("First", direct) + row("Second", direct));
+    const block = source.package.document.content[0];
+    if (block?.type !== "table") throw new TypeError("Expected a table");
+    const first = block.rows[0]?.cells[0]?.content[0];
+    if (first?.type !== "paragraph")
+      throw new TypeError("Expected a paragraph");
+    first.content = [
+      {
+        type: "run",
+        content: [
+          {
+            type: "shape",
+            shape: {
+              type: "shape",
+              shapeType: "textBox",
+              id: "1",
+              size: { width: 2000000, height: 800000 },
+              textBody: {
+                content: [
+                  {
+                    type: "paragraph",
+                    paraId: "0000000F",
+                    content: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Boxed" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ];
+    const c = createCanonicalHarnessCase(source, "editing");
+    if (c.type !== "ready") throw new TypeError("Expected canonical editor");
+    const d = c.driver;
+    try {
+      expect(d.state.doc.child(0).child(0).child(0).child(0).type.name).toBe(
+        "textBox",
+      );
+      let at = -1;
+      d.state.doc.descendants((node, pos) => {
+        if (node.text === "Second") at = pos;
+      });
+      expect(at).toBeGreaterThan(0);
+      d.dispatch(
+        d.state.tr.setSelection(TextSelection.create(d.state.doc, at)),
+      );
+      const before = d.snapshot();
+      expect(
+        d.execute(
+          action === "clear"
+            ? d.commandManager.requireCommand("clearTableCellBordersAndFills")()
+            : d.commandManager.requireCommand("applyTableStyle")({
+                styleId: "GridTable4-Accent1",
+              }),
+        ),
+      ).toBe(true);
+      const tableNode = d.state.doc.child(0);
+      if (action === "clear")
+        for (const index of [0, 1])
+          expect(tableNode.child(index).child(0).attrs["backgroundColor"]).toBe(
+            "335577",
+          );
+      else expect(tableNode.attrs["styleId"]).toBe("GridTable4-Accent1");
+      expect(d.state.doc.textContent).toContain("Boxed");
+      expect(d.history.undo()).toBe(true);
+      expect(d.snapshot()).toStrictEqual(before);
+    } finally {
+      d.dispose();
+    }
+  },
+);
