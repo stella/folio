@@ -274,7 +274,7 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     },
 
     relayout: () => {
-      const state = deps.getEditorApi()?.getState();
+      const state = deps.getEditorApi()?.readCurrentState() ?? null;
       if (state) {
         deps.runLayout(state, { reason: "manual" });
       }

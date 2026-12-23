@@ -166,11 +166,14 @@ import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 import { resolveHeaderFooterContent } from "@stll/folio-core/utils/headerFooter";
 
 import { rawDocument } from "../utils/rawDocument";
-import { useVisualLineNavigation } from "./useVisualLineNavigation";
-
+import {
+  VUE_LAYOUT_INPUT_KEYS,
+  type VueLayoutInputKey,
+} from "./layoutInputsInternal";
 // ============================================================================
 // CONSTANTS (mirror React PagedEditor.tsx)
 // ============================================================================
+import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 const DEFAULT_PAGE_GAP = 24;
 const DEFAULT_SUGGESTION_AUTHOR = "User";
@@ -1614,21 +1617,23 @@ export function useDocxEditor(
   }
 
   function reLayout(): void {
-    const view = editorView.value;
-    if (view) {
-      runLayoutPipeline(view.state, { reason: "manual" });
+    const state = editorView.value?.state ?? editorState.value;
+    if (state) {
+      runLayoutPipeline(state, { reason: "manual" });
     }
   }
 
+  const layoutInputSources = {
+    showMarginGuides,
+    marginGuideColor,
+    pageRenderer,
+    markupView,
+    showCommentHighlights,
+    altChunkMarkerText,
+  } as const satisfies Record<VueLayoutInputKey, MaybeRefOrGetter<unknown>>;
+
   watch(
-    [
-      () => toValue(showMarginGuides),
-      () => toValue(marginGuideColor),
-      () => toValue(pageRenderer),
-      () => toValue(markupView),
-      () => toValue(showCommentHighlights),
-      () => toValue(altChunkMarkerText),
-    ],
+    VUE_LAYOUT_INPUT_KEYS.map((key) => () => toValue(layoutInputSources[key])),
     () => reLayout(),
   );
 

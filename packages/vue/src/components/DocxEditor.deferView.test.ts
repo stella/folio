@@ -21,6 +21,10 @@ import {
 } from "../../../../test/deferViewProofTable";
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+import {
+  VUE_LAYOUT_INPUT_KEYS,
+  type VueLayoutInputKey,
+} from "../composables/layoutInputsInternal";
 import type { DocxEditorRef } from "./DocxEditor/types";
 
 // Compile-time check: every key of Vue's DocxEditorRef is covered by the shared proof table.
@@ -779,6 +783,100 @@ test("Vue: outline reads prepared state in the gap on initial load and document 
     expect(collectedTexts.at(-1)?.at(0)).toContain("xxx");
   } finally {
     collectSpy.mockRestore();
+    holdAfterPaint.mockRestore();
+    app.unmount();
+    container.remove();
+  }
+});
+
+test("Vue: every watched layout input change in the pre-mount gap repaints pages before mount", async () => {
+  const { useDocxEditor } = await import("../composables/useDocxEditor");
+  const holdAfterPaint = spyOn(
+    afterFirstPaint,
+    "scheduleAfterFirstPaint",
+  ).mockImplementation(() => () => {});
+
+  const container = document.createElement("div");
+  const pagesEl = document.createElement("div");
+  const hiddenEl = document.createElement("div");
+  container.append(pagesEl, hiddenEl);
+  document.body.append(container);
+
+  const showMarginGuides = shallowRef(false);
+  const marginGuideColor = shallowRef<string | undefined>(undefined);
+  const pageRenderer = shallowRef<"dom" | "display-list">("dom");
+  const markupView = shallowRef<"all-markup" | "no-markup" | "original">(
+    "all-markup",
+  );
+  const showCommentHighlights = shallowRef(true);
+  const altChunkMarkerText = shallowRef("initial-alt");
+
+  const mutators = {
+    showMarginGuides: () => {
+      showMarginGuides.value = true;
+    },
+    marginGuideColor: () => {
+      marginGuideColor.value = "rgb(10, 20, 30)";
+    },
+    pageRenderer: () => {
+      pageRenderer.value = "display-list";
+    },
+    markupView: () => {
+      markupView.value = "no-markup";
+    },
+    showCommentHighlights: () => {
+      showCommentHighlights.value = false;
+    },
+    altChunkMarkerText: () => {
+      altChunkMarkerText.value = "updated-alt";
+    },
+  } as const satisfies Record<VueLayoutInputKey, () => void>;
+
+  let composable!: ReturnType<typeof useDocxEditor>;
+  const Host = defineComponent({
+    setup() {
+      composable = useDocxEditor({
+        hiddenContainer: shallowRef(hiddenEl),
+        pagesContainer: shallowRef(pagesEl),
+        interactionContainer: shallowRef(container),
+        deferView: true,
+        showMarginGuides,
+        marginGuideColor,
+        pageRenderer,
+        markupView,
+        showCommentHighlights,
+        altChunkMarkerText,
+      });
+      return () => h("div");
+    },
+  });
+
+  const app = createApp(Host);
+  app.mount(container);
+
+  try {
+    composable.loadDocument((await createProofDocument()).document);
+    await waitFor(() => composable.layout.value !== null, 2000);
+    expect(composable.editorView.value).toBeNull();
+
+    const layoutEvents = { count: 0 };
+    const off = composable.editor.on("layoutComplete", () => {
+      layoutEvents.count += 1;
+    });
+
+    try {
+      for (const key of VUE_LAYOUT_INPUT_KEYS) {
+        const before = layoutEvents.count;
+        mutators[key]();
+        await nextTick();
+        await waitFor(() => layoutEvents.count > before, 1000);
+        expect(layoutEvents.count).toBeGreaterThan(before);
+        expect(composable.editorView.value).toBeNull();
+      }
+    } finally {
+      off();
+    }
+  } finally {
     holdAfterPaint.mockRestore();
     app.unmount();
     container.remove();
