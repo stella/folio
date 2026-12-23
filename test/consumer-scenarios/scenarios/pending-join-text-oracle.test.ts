@@ -694,7 +694,7 @@ test("same-batch insertion after a paragraph keeps its merge separator before a 
       mode: "tracked-changes",
       operations: [{ id: "delete-b", type: "deleteBlock", blockId: second.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(deleteLast.applied.length, 1);
 
