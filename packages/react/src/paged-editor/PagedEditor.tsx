@@ -2310,11 +2310,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       },
       [],
     );
+    // Never the last state laid out: after a swap that is another document's.
     const readLayoutState = useCallback(
       () =>
         hiddenPMRef.current?.readCurrentState() ??
-        readPrecomputedInitialStateRef.current() ??
-        layoutSessionRef.current.lastEditorState,
+        readPrecomputedInitialStateRef.current(),
       [],
     );
     const displayListPainterLoaderRef = useRef<ReturnType<
@@ -6442,19 +6442,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             }
             // Before the hidden view exists the pages come from a pre-view
             // layout; re-run that state, as the hyphenation follow-up does.
-            const view = hiddenPMRef.current?.getView();
-            const state =
-              view?.state ?? layoutSessionRef.current.lastEditorState;
+            const state = readLayoutState();
             if (!state) {
               return;
             }
             runLayoutPipelineRef.current(state, { reason: "font-ready" });
-            if (view) {
-              runtime.updateSelection(view.state);
+            if (hiddenPMRef.current?.getView()) {
+              runtime.updateSelection(state);
             }
           },
         }),
-      [runtime],
+      [runtime, readLayoutState],
     );
 
     // Register the document's embedded fonts (obfuscated `word/fonts/*.odttf`) as

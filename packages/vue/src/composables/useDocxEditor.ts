@@ -714,6 +714,10 @@ export function useDocxEditor(
     ];
   }
 
+  // Never the last state laid out: after a swap that is another document's.
+  const readLayoutState = (): EditorState | null =>
+    editorView.value?.state ?? manager.readCurrentState();
+
   const emitter = createFolioEditorEmitter();
   const syncCoordinator = new LayoutSelectionGate();
   const session = createLayoutSession();
@@ -722,9 +726,7 @@ export function useDocxEditor(
   // reports the failure once. Mirrors React's PagedEditor.
   const hyphenationReadiness = createHyphenationReadiness({
     relayout: () => {
-      // Falls back to the last laid-out state before the view exists, as
-      // React's PagedEditor does for its pre-view layout.
-      const state = editorView.value?.state ?? session.lastEditorState;
+      const state = readLayoutState();
       if (state) {
         runLayoutPipeline(state, { reason: "hyphenation-ready" });
       }
@@ -742,7 +744,7 @@ export function useDocxEditor(
         if (initialFontWaitPending) {
           return;
         }
-        const state = editorView.value?.state ?? session.lastEditorState;
+        const state = readLayoutState();
         if (state) {
           runLayoutPipeline(state, { reason: "font-ready" });
         }
@@ -851,9 +853,6 @@ export function useDocxEditor(
         return;
     }
   }
-
-  const readLayoutState = (): EditorState | null =>
-    editorView.value?.state ?? manager.readCurrentState();
 
   const readDisplayListPainter = createDisplayListPainterLoader({
     onReady: () => {
