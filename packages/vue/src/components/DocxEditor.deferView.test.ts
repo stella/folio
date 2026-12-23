@@ -1078,21 +1078,44 @@ test("Vue: with fallback held, painter load failure and renderer switch while wa
 });
 
 test("Vue: reLayout after a document swap with no prepared state never lays out the previous document", async () => {
+  const { Result } = await import("better-result");
+  const canonicalSessionMod =
+    await import("@stll/folio-core/canonical/canonicalSession");
+  const { CanonicalSessionError } = canonicalSessionMod;
+  const { CANONICAL_CONDITION } =
+    await import("@stll/folio-core/types/canonicalCapabilities");
   const { useDocxEditor } = await import("../composables/useDocxEditor");
+  const refusedDoc = (await createProofDocument("Beta refused")).document;
+  const origCreate = canonicalSessionMod.createCanonicalSession;
+  const sessionSpy = spyOn(
+    canonicalSessionMod,
+    "createCanonicalSession",
+  ).mockImplementation((doc, styles, options) => {
+    if (doc === refusedDoc) {
+      return Result.err(
+        new CanonicalSessionError({
+          ground: { condition: CANONICAL_CONDITION.notReady },
+          message: "Refused by test",
+          reason: "refused",
+        }),
+      );
+    }
+    return origCreate(doc, styles, options);
+  });
+
   const container = document.createElement("div");
   const pagesEl = document.createElement("div");
   const hiddenEl = document.createElement("div");
   container.append(pagesEl, hiddenEl);
   document.body.append(container);
 
-  const pagesRef = shallowRef<HTMLElement | null>(pagesEl);
   let composable!: ReturnType<typeof useDocxEditor>;
   const app = createApp(
     defineComponent({
       setup() {
         composable = useDocxEditor({
           hiddenContainer: shallowRef(hiddenEl),
-          pagesContainer: pagesRef,
+          pagesContainer: shallowRef(pagesEl),
           interactionContainer: shallowRef(container),
           deferView: true,
         });
@@ -1108,17 +1131,16 @@ test("Vue: reLayout after a document swap with no prepared state never lays out 
     await waitFor(() => composable.editorView.value !== null, 2000);
     expect(composable.editorState.value?.doc.textContent).toContain("Alpha");
 
-    // Detach pagesContainer and swap to Document B so destroyView() clears
-    // pendingInitialState while editorState still references Document A.
-    pagesRef.value = null;
-    await nextTick();
+    // Swap to a refused Document B: destroyView() clears pendingInitialState
+    // while editorState still holds Document A. reLayout() must NOT lay out A.
     let layoutEvents = 0;
     const off = composable.editor.on("layoutComplete", () => {
       layoutEvents += 1;
     });
     try {
-      composable.loadDocument((await createProofDocument("Beta doc")).document);
+      composable.loadDocument(refusedDoc);
       await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 20));
       expect(composable.editorView.value).toBeNull();
 
       composable.reLayout();
@@ -1128,6 +1150,7 @@ test("Vue: reLayout after a document swap with no prepared state never lays out 
       off();
     }
   } finally {
+    sessionSpy.mockRestore();
     app.unmount();
     container.remove();
   }
