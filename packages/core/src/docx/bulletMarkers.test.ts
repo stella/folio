@@ -151,19 +151,25 @@ describe("bullet w:lvlText characters", () => {
     );
   });
 
-  test("shows an unmapped symbol-font code as a bullet in both forms", () => {
+  test("shows an unmapped symbol-font code as a round bullet", () => {
     fc.assert(
       fc.property(
         fc.constantFrom(...Object.keys(SYMBOL_BULLET_ENTRIES_BY_FONT)),
         fc.oneof(
-          fc.integer({ min: 0x41, max: 0x5a }),
-          fc.integer({ min: 0x61, max: 0x7a }),
+          fc.integer({ min: 0x21, max: 0x7e }),
           fc.integer({ min: 0xa1, max: 0xff }),
         ),
         (font, code) => {
-          expect(convertBulletToUnicode(String.fromCodePoint(code), font)).toBe(
-            convertBulletToUnicode(String.fromCodePoint(0xf0_00 + code), font),
+          fc.pre(lookupOoxmlSymbolUnicodeTwin(code, font) === undefined);
+          const char = String.fromCodePoint(code);
+          const keepsAscii =
+            font === "symbol" && code < 0x7f && !/[A-Za-z]/u.test(char);
+          expect(convertBulletToUnicode(char, font)).toBe(
+            keepsAscii ? char : "\u2022",
           );
+          expect(
+            convertBulletToUnicode(String.fromCodePoint(0xf0_00 + code), font),
+          ).toBe("\u2022");
         },
       ),
       propertyConfig(),

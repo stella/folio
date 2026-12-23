@@ -30,9 +30,9 @@ const isTextFontCharacter = (
   !isOoxmlSymbolFont(fontName);
 
 /**
- * A letter or upper Latin-1 code in a named symbol face stands for a
- * pictograph, as its private-use twin does. ASCII punctuation and digits stay:
- * they read alike in the faces that hold them.
+ * A printable code in a named symbol face stands for a pictograph, as its
+ * private-use twin does. Only the Symbol face keeps ASCII digits and
+ * punctuation as themselves.
  */
 const isSymbolFacePictograph = (
   charCode: number,
@@ -42,7 +42,10 @@ const isSymbolFacePictograph = (
   isOoxmlSymbolFont(fontName) &&
   ((charCode >= 0x41 && charCode <= 0x5a) ||
     (charCode >= 0x61 && charCode <= 0x7a) ||
-    (charCode >= 0xa0 && charCode < 0x01_00));
+    (charCode >= 0xa0 && charCode < 0x01_00) ||
+    (charCode > 0x20 &&
+      charCode < 0x7f &&
+      fontName.trim().toLowerCase() !== "symbol"));
 
 /**
  * Map a bullet level's `w:lvlText` to the character painted for it.
