@@ -130,6 +130,7 @@ import {
   collectPairedBookmarkIds,
   footnoteToProseDoc,
   headerFooterToProseDoc,
+  patchProseDocWindow,
   ProjectionBlockCache,
   toProseDoc,
 } from "../prosemirror/conversion/toProseDoc";
@@ -1948,15 +1949,66 @@ const project = ({
     }),
     tableReviewGeometry: "physical" as const,
   };
+  const markersOf = caches?.comments.read ?? paragraphCommentMarkers;
   const converted = Result.try({
     try: () => {
-      if (story === OP_STORIES.MAIN)
+      if (story === OP_STORIES.MAIN) {
+        if (
+          previous !== undefined &&
+          previous.reusable &&
+          sameStory(previous.story, story) &&
+          caches !== undefined &&
+          previous.doc.childCount === previous.content.length
+        ) {
+          const prevContent = previous.content;
+          const nextContent = body.content;
+          let start = 0;
+          while (
+            start < nextContent.length &&
+            start < prevContent.length &&
+            prevContent[start] === nextContent[start]
+          )
+            start += 1;
+          let after = 0;
+          while (
+            after < nextContent.length - start &&
+            after < prevContent.length - start &&
+            prevContent[prevContent.length - 1 - after] ===
+              nextContent[nextContent.length - 1 - after]
+          )
+            after += 1;
+          const end = prevContent.length - after;
+          const newEnd = nextContent.length - after;
+          const nextFacts = updatedStoryFacts({
+            previous: previous.facts,
+            before: prevContent.slice(start, end),
+            after: nextContent.slice(start, newEnd),
+            markersOf,
+          });
+          if (nextFacts !== undefined) {
+            const patched = patchProseDocWindow({
+              document,
+              previousDoc: previous.doc,
+              previousContent: prevContent,
+              start,
+              end,
+              newEnd,
+              pairedBookmarkIds: nextFacts.pairedBookmarkIds,
+              rangedCommentIds: nextFacts.rangedIds,
+              openBefore: previous.blocks[start - 1]?.openAfter ?? [],
+              followingOpenBefore: previous.blocks[end]?.openBefore,
+              options: { ...options, blockCache: caches.blocks },
+            });
+            if (patched !== undefined) return patched;
+          }
+        }
         return toProseDoc(
           document,
           caches === undefined
             ? options
             : { ...options, blockCache: caches.blocks },
         );
+      }
       if (story.kind === "header" || story.kind === "footer")
         return headerFooterToProseDoc(body.content, options);
       return footnoteToProseDoc(body.content, options);
@@ -1973,7 +2025,7 @@ const project = ({
     doc: converted.value,
     content: body.content,
     story,
-    markersOf: caches?.comments.read ?? paragraphCommentMarkers,
+    markersOf,
     inline: caches?.inline,
     // A projection after an edit aligns every paragraph it walks, so a
     // commit is refused when its result does not align.
