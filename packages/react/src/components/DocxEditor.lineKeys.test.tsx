@@ -13,6 +13,7 @@ import { IntlProvider } from "use-intl";
 import {
   checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
+  checkPageSetupWhileOpening,
   checkPagesWhileOpening,
   installEqualLetters,
   type LineKeyEditor,
@@ -127,3 +128,16 @@ test(
     ),
   30_000,
 );
+
+test("a document that differs in its page setup only gets its own pages", () =>
+  withEditor(({ pages, editor }) =>
+    checkPageSetupWhileOpening({
+      holdFonts,
+      surface: pages,
+      step: inOneTask,
+      focus: () => editor.focus(),
+      load: async (document) => {
+        await act(async () => editor.loadDocument(document));
+      },
+    }),
+  ));

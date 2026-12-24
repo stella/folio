@@ -16,14 +16,15 @@
  * @packageDocumentation
  * @internal
  */
-import type { Node as PMNode } from "prosemirror-model";
-
 import { isNavigationKey } from "../prosemirror/nativeSelection";
 import type { FirstPaintStage } from "./afterFirstPaint";
 
 type Opening = {
-  /** The opened document's content. */
-  doc: PMNode;
+  /**
+   * Which document opens. Not its content: another document can hold the same
+   * content on other pages.
+   */
+  documentIdentity: string;
   /** Settles once the fonts the first layout measures have loaded. */
   fonts: Promise<unknown>;
   /**
@@ -41,8 +42,8 @@ export type OpeningLayout = {
   /** Start waiting. Returns the cancellation, for a document replaced or closed. */
   open: (opening: Opening) => () => void;
   isPending: () => boolean;
-  /** Whether the layout of this content is still to come. */
-  waitsFor: (doc: PMNode) => boolean;
+  /** Whether the first layout of this document is still to come. */
+  waitsFor: (documentIdentity: string) => boolean;
   /** Run the waiting layout now. Does nothing when none is waiting. */
   finish: () => void;
   /** A complete layout of the opened document was committed. */
@@ -50,7 +51,7 @@ export type OpeningLayout = {
 };
 
 type PendingOpening = {
-  doc: PMNode;
+  documentIdentity: string;
   end: () => void;
   complete: (stage: FirstPaintStage) => void;
   settled: () => void;
@@ -60,10 +61,10 @@ export const createOpeningLayout = (): OpeningLayout => {
   // The wait of the prepared state and the wait of its view can overlap.
   const pending = new Set<PendingOpening>();
   return {
-    open({ doc, fonts, preview, layout, onSettled }) {
+    open({ documentIdentity, fonts, preview, layout, onSettled }) {
       let cancelPreview: (() => void) | null = null;
       const entry: PendingOpening = {
-        doc,
+        documentIdentity,
         end: () => {
           pending.delete(entry);
           cancelPreview?.();
@@ -91,7 +92,8 @@ export const createOpeningLayout = (): OpeningLayout => {
       return entry.end;
     },
     isPending: () => pending.size > 0,
-    waitsFor: (doc) => [...pending].some((entry) => entry.doc.eq(doc)),
+    waitsFor: (documentIdentity) =>
+      [...pending].some((entry) => entry.documentIdentity === documentIdentity),
     finish: () => {
       for (const entry of [...pending]) entry.complete("firstPaint");
     },

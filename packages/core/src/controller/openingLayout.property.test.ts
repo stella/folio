@@ -11,13 +11,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { schema } from "../prosemirror/schema";
 import type { FirstPaintStage } from "./afterFirstPaint";
 import { createOpeningLayout } from "./openingLayout";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-const DOC = schema.node("doc", null, [schema.node("paragraph")]);
 const EVENTS = [
   "fontsLoaded",
   "fontsFailed",
@@ -40,7 +38,7 @@ describe("opening layout", () => {
           let showPages: ((stage: FirstPaintStage) => void) | null = null;
           let previewShowing = false;
           const cancel = opening.open({
-            doc: DOC,
+            documentIdentity: "opened",
             fonts: fonts.promise,
             preview: (finish) => {
               expect(ends).toEqual([]);
@@ -88,7 +86,8 @@ describe("opening layout", () => {
             await Promise.resolve();
             await Promise.resolve();
             expect(ends).toHaveLength(opening.isPending() ? 0 : 1);
-            expect(opening.waitsFor(DOC)).toBe(opening.isPending());
+            expect(opening.waitsFor("opened")).toBe(opening.isPending());
+            expect(opening.waitsFor("replaced")).toBe(false);
             if (!opening.isPending()) expect(previewShowing).toBe(false);
           }
           fonts.resolve();

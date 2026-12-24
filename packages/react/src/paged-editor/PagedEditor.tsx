@@ -1776,7 +1776,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const queuedInputBeforeHiddenEditorRef = useRef<QueuedHiddenEditorInput[]>(
       [],
     );
-    const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -5067,7 +5066,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           return;
         }
 
-        const pagesEl = pagesContainerRef.current;
+        // The button keeps a position, which a replaced document's pages
+        // cannot give. A pointer move does not end the opening for it.
+        const pagesEl = readCurrentPages();
         if (!pagesEl) {
           return;
         }
@@ -5211,7 +5212,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }, TABLE_INSERT_HIDE_DELAY);
         }
       },
-      [readOnly, clearTableInsertTimer, zoom, setTableInsertButton],
+      [
+        readOnly,
+        clearTableInsertTimer,
+        zoom,
+        setTableInsertButton,
+        readCurrentPages,
+      ],
     );
 
     /**
@@ -6034,22 +6041,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A seeded view can receive its load identity after its first layout.
-      // During typing the view can also be ahead of the last laid-out state
-      // when the host echoes an edit. Neither transition is a new document.
+      // A document already laid out, or about to be, does not open again when
+      // the host echoes an edit. Equal content does not tell: page setup and
+      // headers are outside it, so another document can share it.
       const view = hiddenPMRef.current?.getView();
       if (
         view &&
-        (viewLayoutIdentityRef.current === documentIdentity ||
-          layoutSessionRef.current.lastPmDoc === view.state.doc ||
-          openingLayout.waitsFor(view.state.doc))
+        (layoutDocumentRef.current === documentIdentity ||
+          openingLayout.waitsFor(documentIdentity))
       ) {
-        // Its pages stay, and are this document's from now on.
-        if (!openingLayout.waitsFor(view.state.doc))
-          layoutDocumentRef.current = documentIdentity;
-        viewLayoutIdentityRef.current = documentIdentity;
         return undefined;
       }
+      // A view that stays across the replacement still waits for the old one.
+      cancelViewOpening.current?.();
       const preparedState = view
         ? null
         : (hiddenPMRef.current?.prepareSession() ?? null);
@@ -6063,7 +6067,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
       const markLaidOut = () => {
-        if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
       };
       // A view mounted meanwhile has its own wait.
@@ -6071,7 +6074,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         !view && Boolean(hiddenPMRef.current?.getView());
       const fontWaitStartedAt = performance.now();
       const cancel = openingLayout.open({
-        doc: initialState.doc,
+        documentIdentity,
         fonts: waitForInitialLayoutFonts(document, initialState.doc),
         preview: (finish) => {
           const show = openingRef.current;
@@ -6181,6 +6184,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         };
 
         if (
+          layoutDocumentRef.current === documentIdentityRef.current &&
           layoutSessionRef.current.lastPmDoc?.eq(view.state.doc) &&
           layoutSessionRef.current.lastMeasureInputs?.markupView ===
             markupView &&
@@ -6189,7 +6193,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               markupView !== "no-markup" &&
               markupView !== "original")
         ) {
-          layoutDocumentRef.current = documentIdentityRef.current;
           // The doc is already laid out, but the painted pages may carry a
           // fill preview the fresh view's plugin no longer holds (or vice
           // versa) — the substituted values live in the flow blocks, so a
@@ -6217,7 +6220,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const isCurrent = () => hiddenPMRef.current?.getView() === view;
         cancelViewOpening.current?.();
         cancelViewOpening.current = openingLayout.open({
-          doc: view.state.doc,
+          documentIdentity: documentIdentityRef.current,
           fonts: waitForInitialLayoutFonts(document, view.state.doc),
           preview: (finish) => {
             const show = openingRef.current;
@@ -6279,7 +6282,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       cancelViewOpening.current?.();
       cancelViewOpening.current = undefined;
       queueMicrotask(runLayoutInputDeferredByFontWait);
-      viewLayoutIdentityRef.current = null;
       // Focus, selection and input asked of this view are not the next one's.
       shouldFocusHiddenEditorOnReadyRef.current = false;
       pendingHiddenEditorSelectionRef.current = null;

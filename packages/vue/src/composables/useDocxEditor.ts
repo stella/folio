@@ -1186,7 +1186,7 @@ export function useDocxEditor(
   function beginOpening({ state, isCurrent, layOut }: BeginOpeningOptions) {
     cancelOpening?.();
     cancelOpening = openingLayout.open({
-      doc: state.doc,
+      documentIdentity: String(loadSequence),
       fonts: waitForInitialLayoutFonts(docModel.value, state.doc),
       preview: (finish) => {
         const show = openingPreview?.();

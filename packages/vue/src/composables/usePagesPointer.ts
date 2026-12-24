@@ -297,6 +297,9 @@ export function usePagesPointer(
     // Skip the hit-test during text drag-selects so the (+) doesn't
     // pop in mid-selection when the drag path crosses a table edge.
     if (isDragging) return;
+    // The button keeps a position, which a replaced document's pages cannot
+    // give. A pointer move does not end the opening for it.
+    if (opts.layout.value === null) return;
     const pagesEl = opts.pagesRef.value;
     if (!pagesEl) return;
     const viewportEl = opts.pagesViewportRef.value;

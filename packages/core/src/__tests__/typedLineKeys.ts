@@ -9,6 +9,7 @@ import { expect } from "bun:test";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { itemAt } from "../../../../test/itemAt";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
 import type { Document } from "../types/document";
@@ -17,6 +18,7 @@ import {
   PAINTED_START_SELECTOR,
   readPaintedStart,
 } from "../utils/paintedPositions";
+import { tableFromSpec } from "./tableOperationDocument";
 
 const LETTER_WIDTH = 8;
 const LINE_SELECTOR = ".layout-page-content .layout-line";
@@ -370,4 +372,126 @@ export const checkPagesWhileOpening = async ({
     }
   }
   delete globalThis.__folioLayoutInstrumentation;
+};
+
+const DEFAULT_MARGIN = { twips: 1440, painted: "96px" };
+const OTHER_MARGIN = { twips: 2880, painted: "192px" };
+
+/** Every paragraph has its id, so both editors take the document over at once. */
+const documentWithTable = (): Document => {
+  const document = documentOfLines(["MMMMMMMM"]);
+  const linesBelow = documentOfLines(["MM"]);
+  const table = tableFromSpec({
+    rows: 1,
+    columns: 1,
+    cells: [{ row: 0, column: 0, rowSpan: 1, columnSpan: 1, text: "" }],
+  });
+  const cell = itemAt(itemAt(table.rows, 0).cells, 0);
+  cell.content = createEmptyDocument({
+    initialText: "MM",
+  }).package.document.content.filter((block) => block.type === "paragraph");
+  document.package.document.content.push(
+    table,
+    ...linesBelow.package.document.content,
+  );
+  return document;
+};
+
+/** The same content, paragraph identifiers included, on other pages. */
+const withTopMargin = (document: Document, marginTop: number): Document => {
+  const copy = structuredClone(document);
+  copy.package.document.finalSectionProperties = {
+    ...copy.package.document.finalSectionProperties,
+    marginTop,
+  };
+  return copy;
+};
+
+/**
+ * A document that differs from the one it replaces in its page setup only, not
+ * in its content, still needs its own layout, and a press gets it at once. Until
+ * then a pointer over the pages of the replaced document takes no table
+ * position from them.
+ */
+export const checkPageSetupWhileOpening = async ({
+  focus,
+  holdFonts,
+  load,
+  surface,
+  step,
+}: Pick<LineKeyEditor, "step"> & {
+  /** The host focuses the editor, which makes the body view. */
+  focus: () => void;
+  /** Make the next openings wait for `fonts` before their first layout. */
+  holdFonts: (fonts: Promise<boolean>) => void;
+  /** Load the document without asking for its body view. */
+  load: (document: Document) => Promise<void>;
+  /** The element around the pages and the controls over them. */
+  surface: HTMLElement;
+}): Promise<void> => {
+  const settled = () =>
+    step(
+      () => new Promise((resolve) => setTimeout(resolve, OPENING_SETTLED_MS)),
+    );
+  const topMargin = () =>
+    surface.querySelector<HTMLElement>(".layout-page-content")?.style.top;
+  const insertRowShown = async () => {
+    await step(() =>
+      (
+        surface.querySelector(".layout-table-cell") ??
+        panic("Expected a painted table")
+      ).dispatchEvent(
+        new MouseEvent("mousemove", { bubbles: true, clientX: 0, clientY: 0 }),
+      ),
+    );
+    return surface.querySelector('button[aria-label^="Insert row"]') !== null;
+  };
+  const document = documentWithTable();
+  for (const input of ["press", "focus"] as const) {
+    // `focus` makes the view first, and the press comes after it.
+    holdFonts(Promise.resolve(true));
+    await load(withTopMargin(document, DEFAULT_MARGIN.twips));
+    await settled();
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: DEFAULT_MARGIN.painted,
+    });
+    expect(await insertRowShown()).toBe(true);
+
+    const fonts = Promise.withResolvers<boolean>();
+    holdFonts(fonts.promise);
+    await load(withTopMargin(document, OTHER_MARGIN.twips));
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: DEFAULT_MARGIN.painted,
+    });
+    expect({ input, insertRow: await insertRowShown() }).toEqual({
+      input,
+      insertRow: false,
+    });
+    if (input === "focus") {
+      await step(focus);
+      expect({ input, insertRow: await insertRowShown() }).toEqual({
+        input,
+        insertRow: false,
+      });
+    }
+    const atPress = await step(() => {
+      surface
+        .querySelector(LINE_SELECTOR)
+        ?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      return topMargin();
+    });
+    expect({ input, top: atPress }).toEqual({
+      input,
+      top: OTHER_MARGIN.painted,
+    });
+    fonts.resolve(true);
+    await settled();
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: OTHER_MARGIN.painted,
+    });
+    expect(await insertRowShown()).toBe(true);
+  }
 };

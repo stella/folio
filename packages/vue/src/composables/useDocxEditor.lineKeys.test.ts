@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import {
   checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
+  checkPageSetupWhileOpening,
   checkPagesWhileOpening,
   installEqualLetters,
   type LineKeyEditor,
@@ -16,8 +17,14 @@ import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
+import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+import type { DocxEditorRef } from "../components/DocxEditor/types";
+
+registerVueSfcLoader();
+
 const { createApp, defineComponent, h, shallowRef } = await import("vue");
 const { useDocxEditor } = await import("./useDocxEditor");
+const { default: DocxEditor } = await import("../components/DocxEditor.vue");
 
 let restoreLetters = () => {};
 beforeAll(() => {
@@ -102,6 +109,47 @@ test(
     ),
   30_000,
 );
+
+test("a document that differs in its page setup only gets its own pages", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const editor = shallowRef<DocxEditorRef | null>(null);
+  const first = createEmptyDocument();
+  const app = createApp(
+    defineComponent({
+      setup: () => () =>
+        h(DocxEditor, {
+          ref: editor,
+          accessibleName: "Document editor",
+          document: first,
+          showToolbar: false,
+        }),
+    }),
+  );
+  app.mount(container);
+  const task = () => new Promise((resolve) => setTimeout(resolve, 0));
+  try {
+    await task();
+    const mounted = editor.value ?? panic("Expected mounted Vue editor");
+    await checkPageSetupWhileOpening({
+      holdFonts,
+      surface: container,
+      focus: () => mounted.focus(),
+      step: async (step) => {
+        const result = await step();
+        await task();
+        return result;
+      },
+      load: async (document) => {
+        mounted.loadDocument(document);
+        await task();
+      },
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+});
 
 test("a key of an input method stays with it", () =>
   withEditor(({ view }) => {
