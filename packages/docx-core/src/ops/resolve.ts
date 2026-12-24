@@ -199,6 +199,12 @@ import {
   type ResolutionInlineOp,
   tryMaterializeResolution,
 } from "./resolutionMaterialization";
+import {
+  keysInBoth,
+  type ParagraphNames,
+  paragraphsToResolve,
+  revisionKey,
+} from "./resolutionScope";
 import { edgeChain, edgeChainPastRemoved } from "./resolvedEdges";
 import {
   reachableRowIds,
@@ -12131,6 +12137,126 @@ const removeEmptiedHolder = ({
 const storyIdentityKeys = (document: Document, story: OpStory): Set<string> =>
   new Set(identityKeysIn(storyBody(document, story).content));
 
+type ParagraphRecordFacts = ParagraphNames & {
+  /** The slot keys a story's census counts in the paragraph. */
+  own: ReadonlySet<string>;
+  holdsRangeBoundary: boolean;
+};
+
+/**
+ * What a paragraph's records name, read once per paragraph object. Operations
+ * never change a record they are given, so a paragraph an edit left as it was
+ * reads as it did.
+ */
+const PARAGRAPH_RECORD_FACTS = new WeakMap<Paragraph, ParagraphRecordFacts>();
+const paragraphRecordFacts = (paragraph: Paragraph): ParagraphRecordFacts => {
+  const known = PARAGRAPH_RECORD_FACTS.get(paragraph);
+  if (known !== undefined) return known;
+  const own = new Set(identityKeysIn(paragraph));
+  const facts: ParagraphRecordFacts = {
+    own,
+    named: new Set([
+      ...own,
+      ...reservedIdentityKeysIn(paragraph),
+      ...[...reachableIds(paragraph)].map(revisionKey),
+    ]),
+    handsOver: trackedWithin(paragraph.content).some(
+      ({ resolutionJoins: joins }) =>
+        joins?.retainedAfter !== undefined ||
+        joins?.retainedEnclosing !== undefined,
+    ),
+    holdsRangeBoundary: heldRangeBoundaries(paragraph.content).length > 0,
+  };
+  PARAGRAPH_RECORD_FACTS.set(paragraph, facts);
+  return facts;
+};
+
+/** Records whose resolution reads and changes nothing outside their paragraph. */
+const LOCAL_RECORDS: ReadonlySet<InlineNode["type"]> = new Set([
+  "run",
+  "text",
+  "tab",
+  "break",
+  "hyperlink",
+  "insertion",
+  "deletion",
+  "moveFrom",
+  "moveTo",
+]);
+const LOCAL_JOIN_FIELDS: ReadonlySet<string> = new Set([
+  "before",
+  "after",
+  "remove",
+  "openSides",
+  "plainSides",
+]);
+const LOCAL_MARK_FIELDS: ReadonlySet<string> = new Set(["kind", "info"]);
+
+const holdsOnlyLocalRecords = (nodes: readonly InlineNode[]): boolean =>
+  nodes.every(
+    (node) =>
+      LOCAL_RECORDS.has(node.type) &&
+      (!isTrackedWrapper(node) ||
+        (Object.keys(node.resolutionJoins ?? {}).every((field) =>
+          LOCAL_JOIN_FIELDS.has(field),
+        ) &&
+          validRetainedIdentities(node))) &&
+      holdsOnlyLocalRecords(childNodes(node) ?? []),
+  );
+
+const readsAsSettled = (
+  paragraph: Paragraph,
+  decision: RevisionDecision,
+): boolean => {
+  const { content, pPrMark } = paragraph;
+  if (
+    !Object.keys(pPrMark ?? {}).every((field) =>
+      LOCAL_MARK_FIELDS.has(field),
+    ) ||
+    !holdsOnlyLocalRecords(content)
+  )
+    return false;
+  const resolution = createResolution(new Set(), decision);
+  const { nodes, changed, edges } = resolveList({
+    nodes: content,
+    resolution,
+    path: [],
+  });
+  return (
+    !changed &&
+    edges === undefined &&
+    resolution.rejoined.size === 0 &&
+    nodes.length === content.length &&
+    nodes.every((node, index) => node === content[index])
+  );
+};
+
+const SETTLED_PARAGRAPHS: Record<
+  RevisionDecision,
+  WeakMap<Paragraph, boolean>
+> = {
+  [REVISION_DECISIONS.ACCEPT]: new WeakMap(),
+  [REVISION_DECISIONS.REJECT]: new WeakMap(),
+};
+
+/**
+ * Whether resolving none of a paragraph's changes leaves it as it is, and it
+ * holds nothing another paragraph's resolution reads: read once per paragraph
+ * object, as {@link paragraphRecordFacts} is. A resolution that selects no id
+ * the paragraph names asks every question about it as this one does, so it
+ * has the same answer and need not read the paragraph again.
+ */
+const isSettledParagraph = (
+  paragraph: Paragraph,
+  decision: RevisionDecision,
+): boolean => {
+  const known = SETTLED_PARAGRAPHS[decision].get(paragraph);
+  if (known !== undefined) return known;
+  const settled = readsAsSettled(paragraph, decision);
+  SETTLED_PARAGRAPHS[decision].set(paragraph, settled);
+  return settled;
+};
+
 type AcceptedClosedBoundaryOptions = {
   nodes: readonly InlineNode[];
   edge: "first" | "last";
@@ -12998,11 +13124,21 @@ const planSingleRecordResolution = (
       ),
     );
   }
-  const present = storyIdentityKeys(document, op.story);
+  const requested = new Set(op.revisionIds.map(revisionKey));
+  const found = new Set<string>();
+  for (const { paragraph } of paragraphs)
+    for (const key of keysInBoth(
+      paragraphRecordFacts(paragraph).own,
+      requested,
+    ))
+      found.add(key);
+  // Tables carry records of their own, which no paragraph names.
+  const present =
+    found.size === requested.size
+      ? found
+      : storyIdentityKeys(document, op.story);
   const ids = new Set(
-    op.revisionIds.filter((id) =>
-      present.has(slotKey({ space: IDENTITY_SPACES.REVISION, id })),
-    ),
+    op.revisionIds.filter((id) => present.has(revisionKey(id))),
   );
   if (ids.size === 0) {
     return Result.ok({
@@ -13015,12 +13151,24 @@ const planSingleRecordResolution = (
     });
   }
   let resolution = createResolution(ids, op.decision);
+  const isSettled = (paragraph: Paragraph): boolean =>
+    isSettledParagraph(paragraph, op.decision);
+  let resolving = paragraphsToResolve({
+    paragraphs,
+    ids,
+    namesOf: paragraphRecordFacts,
+    isSettled,
+  });
   const rejectedNoteReferences: NoteReferenceDecisions =
     op.decision === REVISION_DECISIONS.REJECT
-      ? noteReferenceDecisions({ paragraphs, decision: op.decision, ids })
+      ? noteReferenceDecisions({
+          paragraphs: resolving,
+          decision: op.decision,
+          ids,
+        })
       : { removed: [], restored: new Map() };
   const reachable = new Set([
-    ...paragraphs.flatMap(({ paragraph }) => [...reachableIds(paragraph)]),
+    ...resolving.flatMap(({ paragraph }) => [...reachableIds(paragraph)]),
     ...reachableRowIds(document, op.story),
   ]);
   // Every record a story's census counts a revision id for is reached: a
@@ -13035,9 +13183,13 @@ const planSingleRecordResolution = (
       `Revision ${unreachable} is counted in the story but held by no record resolution reaches.`,
     );
 
-  const blockerIds = seamHolderIds(
-    paragraphs.flatMap(({ paragraph }) => paragraph.content),
-  );
+  let blockerIds: ReadonlySet<number> | undefined;
+  const isSeamHolder = (id: number): boolean => {
+    blockerIds ??= seamHolderIds(
+      paragraphs.flatMap(({ paragraph }) => paragraph.content),
+    );
+    return blockerIds.has(id);
+  };
   const validProvenance = (nodes: readonly InlineNode[]): boolean =>
     nodes.every(
       (node) =>
@@ -13049,12 +13201,12 @@ const planSingleRecordResolution = (
         (!isTrackedWrapper(node) ||
           node.resolutionJoins?.deferredRemove === undefined ||
           node.resolutionJoins.deferredRemove.every((group) =>
-            group.blockers.every((id) => blockerIds.has(id)),
+            group.blockers.every(isSeamHolder),
           )) &&
         validProvenance(childNodes(node) ?? []),
     );
   if (
-    paragraphs.some(({ paragraph }) => {
+    resolving.some(({ paragraph }) => {
       const depth = paragraph.pPrMark?.resolutionJoin;
       return (
         !validProvenance(paragraph.content) ||
@@ -13075,7 +13227,7 @@ const planSingleRecordResolution = (
   const inline: ResolutionInlineOp[] = [];
   const joins: JoinPlan[] = [];
   const holders = new Set(
-    paragraphs.flatMap(({ paragraph }) =>
+    resolving.flatMap(({ paragraph }) =>
       standsForInsertions(paragraph) ? [idKey(paragraph.paraId ?? "")] : [],
     ),
   );
@@ -13084,7 +13236,7 @@ const planSingleRecordResolution = (
   const resolvedContents = new Map<string, readonly InlineNode[]>();
   const resolvedCutEdges = new Map<string, CutEdges>();
   const prepareContents = () => {
-    const prepared = paragraphs.map(({ paragraph }) => ({
+    const prepared = resolving.map(({ paragraph }) => ({
       paragraph,
       content: prepareDeferredRemovals(
         withoutResolvedHolderMarks(paragraph.content, resolution.ids),
@@ -13097,7 +13249,7 @@ const planSingleRecordResolution = (
       prepared.map((entry, index) => [entry.paragraph, index] as const),
     );
     const blocks = storyBody(document, op.story);
-    for (const location of paragraphs) {
+    for (const location of resolving) {
       const mark = location.paragraph.pPrMark;
       if (
         mark === undefined ||
@@ -13143,7 +13295,10 @@ const planSingleRecordResolution = (
   for (;;) {
     const selectedBefore = ids.size;
     const keptDeletionPaths =
-      op.decision === REVISION_DECISIONS.ACCEPT
+      op.decision === REVISION_DECISIONS.ACCEPT &&
+      resolving.some(
+        ({ paragraph }) => paragraphRecordFacts(paragraph).holdsRangeBoundary,
+      )
         ? keptDeletionBoundaryPaths({
             body: storyBody(document, op.story),
             selected: ids,
@@ -13205,7 +13360,7 @@ const planSingleRecordResolution = (
     switch (closure.type) {
       case "initial": {
         const domain = new Set([
-          ...present,
+          ...storyIdentityKeys(document, op.story),
           ...reservedIdentityKeysIn(storyBody(document, op.story)),
         ]);
         closure = {
@@ -13242,12 +13397,21 @@ const planSingleRecordResolution = (
     resolvedContents.clear();
     resolvedCutEdges.clear();
     resolvedChanged.clear();
+    resolving = paragraphsToResolve({
+      paragraphs,
+      ids,
+      namesOf: paragraphRecordFacts,
+      isSettled,
+    });
     preparedContents = prepareContents();
   }
   const noteReferences =
     op.decision === REVISION_DECISIONS.ACCEPT
-      ? noteReferenceDecisions({ paragraphs, decision: op.decision, ids })
-          .removed
+      ? noteReferenceDecisions({
+          paragraphs: resolving,
+          decision: op.decision,
+          ids,
+        }).removed
       : rejectedNoteReferences.removed;
   // Boundaries kept from removed content can leave a range ending before it starts.
   const normalizedRangeContents = wellFormedRanges({
@@ -13269,10 +13433,21 @@ const planSingleRecordResolution = (
     });
   }
   // A blocker the resolution emptied away, unnamed, leaves the story too.
-  const standing = seamHolderIds([...resolvedContents.values()].flat());
+  const resolvedBefore = new Map(resolvedContents);
+  let standing: ReadonlySet<number> | undefined;
+  const stands = (id: number): boolean => {
+    standing ??= seamHolderIds(
+      paragraphs.flatMap(
+        ({ paragraph }) =>
+          resolvedBefore.get(idKey(paragraph.paraId ?? "")) ??
+          paragraph.content,
+      ),
+    );
+    return standing.has(id);
+  };
   for (const [key, content] of resolvedContents) {
     const settled = settleDeferredRemovals(content, {
-      fateOf: (id) => (standing.has(id) ? "pending" : "removed"),
+      fateOf: (id) => (stands(id) ? "pending" : "removed"),
     });
     if (settled === content) continue;
     resolvedContents.set(key, settled);
@@ -13338,7 +13513,9 @@ const planSingleRecordResolution = (
       const firstCut = resolvedCutEdges.get(key)?.first ?? 0;
       const mark = candidate.pPrMark;
       if (
-        !(resolvedContents.get(key) ?? []).every(isKeptBoundaryCarrier) ||
+        !(resolvedContents.get(key) ?? candidate.content).every(
+          isKeptBoundaryCarrier,
+        ) ||
         mark === undefined ||
         !markWasAdded(mark.kind)
       ) {

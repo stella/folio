@@ -82,10 +82,10 @@ for (const decision of Object.values(REVISION_DECISIONS)) {
         expect(edit.document.package.endnotes?.map(({ id }) => id)).toEqual(
           ids.filter((id) => id % 2 === 1),
         );
-        // One removed-reference scan and one shared note census visit this paragraph.
+        // Only the shared note census visits a paragraph the decision leaves alone.
         expect(
           scans.mock.calls.filter(([content]) => content === untouched.content),
-        ).toHaveLength(2);
+        ).toHaveLength(1);
         expect(
           applyDocumentOps(edit.document, edit.inverse).unwrap().document,
         ).toEqual(document);
