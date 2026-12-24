@@ -67,12 +67,6 @@ export const applyDocumentOpEnvelope: (document: Document_2, envelope: {
 // @public
 export const applyDocumentOps: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
-// @public
-export const BATCH_ANNOTATION_KINDS: Readonly<{
-    FORMATTING: "formatting";
-    COMMENT: "comment";
-}>;
-
 // @public (undocumented)
 export const BATCH_REJECTION_REASONS: {
     readonly INVALID_BATCH: "invalidBatch";
@@ -98,38 +92,52 @@ export type BatchAck = {
     rev: number;
 };
 
-// @public (undocumented)
-export type BatchAnnotationKind = (typeof BATCH_ANNOTATION_KINDS)[keyof typeof BATCH_ANNOTATION_KINDS];
-
 // @public
-export type BatchBlockAccess<Block> = {
-    addresses: readonly Block[];
-    removes: readonly Block[];
+export class BatchAddressTranslator {
+    bindTableStructure(snapshotBlockId: string): TableStructureBinding | undefined;
+    // (undocumented)
+    static fromDocument(document: Document_2, story: OpStory, options?: {
+        isAddressableParagraph?: (id: string) => boolean;
+    }): BatchAddressTranslator;
+    record(step: BatchAppliedStep): void;
+    translateBlock(snapshotBlockId: string): TranslationResult<LiveBlockAddress>;
+    translateGap(snapshotBlockId: string, side: "before" | "after", besideTableKey?: string): TranslationResult<LiveGapAddress>;
+    translatePoint(snapshotBlockId: string, offset: number, zeroWidthBefore?: number): TranslationResult<LivePointAddress>;
+    translateRange(snapshotBlockId: string, start: number, end: number): TranslationResult<LiveRangeAddress>;
+    translateTable(tableKey: string): TranslationResult<LiveBlockAddress>;
+    translateTableCell(tableKey: string, cellKey: string): TranslationResult<LiveBlockAddress>;
+    translateTableColumn(tableKey: string, colKey: string): TranslationResult<LiveTableColumnAddress>;
+    translateTableColumnGap(tableKey: string, colKey: string, side: "before" | "after"): TranslationResult<LiveTableColumnAddress>;
+    translateTableRow(tableKey: string, rowKey: string): TranslationResult<LiveBlockAddress>;
+    translateTableRowGap(tableKey: string, rowKey: string, side: "before" | "after"): TranslationResult<LiveTableRowGapAddress>;
+}
+
+// @public (undocumented)
+export type BatchAppliedIdentity = {
+    type: "joined";
+    blockId: string;
+    retiredBlockId: string;
+} | {
+    type: "deletedFinalHoldsPrevious";
+    blockId: string;
+    retiredBlockId: string;
+} | {
+    type: "retained";
+    blockId: string;
 };
 
-// @public
-export type BatchOrderAddress = {
-    type: "annotation";
-    kind: BatchAnnotationKind;
-    position: number;
-    inputIndex: number;
-} | {
-    type: "content";
-    position: number;
-    rank: number;
-    inputIndex: number;
-} | {
-    type: "cell";
-    tablePosition: number;
-    bottom: number;
-    right: number;
-    inputIndex: number;
-} | {
-    type: "column";
-    tablePosition: number;
-    columnIndex: number;
-    insertion: boolean;
-    inputIndex: number;
+// @public (undocumented)
+export type BatchAppliedStep = {
+    ops: readonly DocumentOp[];
+    before?: Document_2;
+    after?: Document_2;
+    hasLiveParagraph?: (id: string) => boolean;
+    candidateRemovedIds?: readonly string[];
+    effects?: readonly (SequencedOpEffect | undefined)[];
+    insertedAfterSnapshotId?: string;
+    insertedAfterRowKey?: string;
+    insertedAfterColKey?: string;
+    paragraphIdentity?: BatchAppliedIdentity;
 };
 
 // @public (undocumented)
@@ -319,9 +327,6 @@ export type CommentState = {
 };
 
 // @public
-export const compareBatchOrder: (left: BatchOrderAddress, right: BatchOrderAddress) => number;
-
-// @public
 export const compareGaps: (left: Gap, right: Gap) => number;
 
 // @public
@@ -329,11 +334,6 @@ export const compileEditorIntent: (document: Document_2, input: CompileEditorInt
 
 // @public
 export const compileParagraphFormatIntents: (document: Document_2, input: CompileParagraphFormatIntentsOptions) => Result<readonly DocumentOp[] | null, DocumentOpRefusal>;
-
-// @public
-export const contentRank: (operation: ContentRankOperation, target: {
-    hasDeletedSplit: boolean;
-}) => number;
 
 // @public (undocumented)
 export type CopyOriginAncestorList = NonNullable<BookmarkEnd["copyOriginAncestors"]>;
@@ -482,12 +482,6 @@ export type DeleteTableOp = {
     revision?: RevisionStamp;
     newIds?: NewIds;
 };
-
-// @public
-export const deletionRemovesBlock: (deletion: {
-    endsContainer: boolean;
-    carrier: FinalBreakCarrier<unknown>["type"];
-}) => boolean;
 
 // @public
 export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
@@ -837,26 +831,6 @@ export const EXCLUSIVE_PARTS: Readonly<{
 // @public
 export type ExclusivePart = (typeof EXCLUSIVE_PARTS)[keyof typeof EXCLUSIVE_PARTS];
 
-// @public
-export type FinalBreakCandidate<Paragraph> = {
-    paragraph: Paragraph;
-    deleted: boolean;
-};
-
-// @public
-export type FinalBreakCarrier<Paragraph> = {
-    type: "kept";
-    paragraph: Paragraph;
-} | {
-    type: "runStart";
-    paragraph: Paragraph;
-} | {
-    type: "none";
-};
-
-// @public
-export const finalBreakCarrier: <Paragraph>(before: readonly FinalBreakCandidate<Paragraph>[]) => FinalBreakCarrier<Paragraph>;
-
 // @public (undocumented)
 export const findStoryBody: (document: Document_2, story: OpStory) => DocumentBody | undefined;
 
@@ -897,9 +871,6 @@ export const gapOutsideExhaustedComments: (input: {
     };
     isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
-
-// @public
-export const groupInsertionRuns: <T>(operations: readonly T[], insertionPositionOf: (operation: T) => number | null, keepsGap?: (operation: T) => boolean) => T[][];
 
 // @public
 export type HeaderFooterStory = {
@@ -1164,6 +1135,44 @@ export type LeasedIdCensus = Readonly<Record<IdLeaseKind, ReadonlySet<number>>>;
 // @public
 export const leasedIdCensus: (document: Document_2) => LeasedIdCensus;
 
+// @public (undocumented)
+export type LiveBlockAddress = {
+    blockId: string;
+};
+
+// @public (undocumented)
+export type LiveGapAddress = {
+    side: "before" | "after";
+    blockId: string;
+    target: "paragraph" | "table";
+};
+
+// @public (undocumented)
+export type LivePointAddress = {
+    blockId: string;
+    offset: number;
+    zeroWidthBefore?: number;
+};
+
+// @public (undocumented)
+export type LiveRangeAddress = {
+    blockId: string;
+    start: number;
+    end: number;
+};
+
+// @public (undocumented)
+export type LiveTableColumnAddress = {
+    blockId: string;
+    columnIndex: number;
+};
+
+// @public (undocumented)
+export type LiveTableRowGapAddress = {
+    side: "before" | "after";
+    blockId: string;
+};
+
 // @public
 export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) => {
     paragraph: Paragraph;
@@ -1241,12 +1250,6 @@ export const OP_STORIES: Readonly<{
 
 // @public (undocumented)
 export type OpStory = typeof OP_STORIES.MAIN | HeaderFooterStory | NoteStory;
-
-// @public
-export const orderAddressingBeforeRemoval: <T, Block>(ordered: readonly T[], accessOf: (operation: T) => BatchBlockAccess<Block>) => T[];
-
-// @public
-export const orderBatchOperations: <T>(operations: readonly T[], addressOf: (operation: T) => BatchOrderAddress) => T[];
 
 // @public
 export const orphanRootCommentIds: (document: Document_2) => Set<number>;
@@ -2052,6 +2055,16 @@ export type TableIntentOperation = {
 // @public
 export type TableRowIntentOperation = Omit<InsertRowOp, "revision" | "newIds"> | Omit<DeleteRowOp, "revision" | "newIds">;
 
+// @public (undocumented)
+export type TableStructureBinding = {
+    tableKey: string;
+    outermostTableKey: string;
+    rowKey: string;
+    colStartKey: string;
+    colEndKey: string;
+    cellKey: string;
+};
+
 // @public
 export const textBoxContentsIn: (document: Document_2, story: OpStory) => readonly (readonly BlockContent[])[];
 
@@ -2083,6 +2096,16 @@ export const transformBatch: (batch: DocumentBatch, over: readonly SequencedBatc
 
 // @public
 export const transformPosition: (position: TextPosition, over: readonly SequencedBatch[], affinity?: "before" | "after") => TextPosition | undefined;
+
+// @public
+export type TranslationResult<T> = {
+    status: "ok";
+    address: T;
+} | {
+    status: "missingBlock";
+} | {
+    status: "removedContent";
+};
 
 // @public
 export const trimIdLease: (lease: IdLease, ids: readonly LeasedId[]) => IdLease;

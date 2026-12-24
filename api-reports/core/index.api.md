@@ -1281,11 +1281,10 @@ export type FolioAIEditSkipReason =
 */
 | "payloadDoesNotFit"
 /**
-* Content this operation names was taken away by an earlier operation of
-* the same batch: that operation deletes, rewrites, splits or merges the
-* block this one edits, or edits an overlapping stretch of its text.
-* Nothing of it was applied; `message` names the earlier operation.
-* Re-read the document after the batch and send it again, on its own.
+* The text this operation names no longer stands as the caller read it: an
+* operation listed earlier in the batch removed or rewrote some of it, put
+* content inside it, or split it across two paragraphs. Nothing of it was
+* applied. Re-read the document after the batch and send it again.
 */
 | "removedContent"
 /**

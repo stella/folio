@@ -843,6 +843,7 @@ export type ToProseDocOptions = {
     blockCache?: ProjectionBlockCache;
     tableReviewGeometry?: "physical";
     textBoxGroupSalt?: string;
+    validate?: boolean;
 };
 
 // @public
