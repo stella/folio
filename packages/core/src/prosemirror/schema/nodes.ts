@@ -1053,7 +1053,7 @@ export type TextBoxAttrs = {
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
   /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
-  shapeType?: ShapeType;
+  shapeType?: Exclude<ShapeType, "textBox">;
   /** JSON-serialized preset-geometry adjustments. */
   geometryAdjustments?: string;
   /** DrawingML rotation and/or flips, serialized as CSS transform functions. */

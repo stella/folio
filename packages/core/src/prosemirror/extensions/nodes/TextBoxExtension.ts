@@ -9,7 +9,7 @@
 import {
   IMAGE_WRAP_TYPE_VALUES,
   normalizeShapeTextAnchor,
-  SHAPE_TYPE_VALUES,
+  PRESET_GEOMETRY_VALUES,
 } from "../../../types/documentEnumValues";
 import { expectTextBoxAttrs } from "../../attrs";
 import type { TextBoxAttrs as SchemaTextBoxAttrs } from "../../schema/nodes";
@@ -46,10 +46,10 @@ function parseTextBoxWrapType(
   return undefined;
 }
 
-const parseTextBoxShapeType = (
+export const parseTextBoxShapeType = (
   raw: string | undefined,
 ): TextBoxAttrs["shapeType"] =>
-  SHAPE_TYPE_VALUES.find((value) => value === raw);
+  PRESET_GEOMETRY_VALUES.find((value) => value === raw);
 
 function parseTextBoxAutoFit(raw: string | undefined): TextBoxAttrs["autoFit"] {
   if (raw === "none" || raw === "normal" || raw === "shape") {

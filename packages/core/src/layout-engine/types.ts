@@ -1117,7 +1117,7 @@ export type TextBoxBlock = {
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
   /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
-  shapeType?: ShapeType;
+  shapeType?: Exclude<ShapeType, "textBox">;
   /** DrawingML preset geometry adjustment values (`a:avLst/a:gd`). */
   geometryAdjustments?: ShapeGeometryAdjustment[];
   /** DrawingML rotation and/or flips, serialized as CSS transform functions. */

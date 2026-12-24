@@ -209,7 +209,12 @@ const paintUnrotatedTextBoxFragment = ({
     }
   }
 
-  if (measure.cornerRadius > 0 && primitives.length > 0) {
+  const paintsFrame = primitives.some(
+    (primitive) =>
+      primitive.kind === "rect" &&
+      ((primitive.fill?.a ?? 0) > 0 || (primitive.stroke?.color.a ?? 0) > 0),
+  );
+  if (measure.cornerRadius > 0 && paintsFrame) {
     context.unsupported.report({
       construct: UNSUPPORTED_CONSTRUCT.textBoxRoundedCorners,
       pageIndex: context.pageIndex,

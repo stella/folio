@@ -1222,7 +1222,7 @@ export type TextBoxBlock = {
     outlineWidth?: number;
     outlineColor?: string;
     outlineStyle?: OutlineStyleAttr;
-    shapeType?: ShapeType;
+    shapeType?: Exclude<ShapeType, "textBox">;
     geometryAdjustments?: ShapeGeometryAdjustment[];
     transform?: string;
     margins?: {

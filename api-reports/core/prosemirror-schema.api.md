@@ -798,7 +798,7 @@ export type TextBoxAttrs = {
     outlineWidth?: number;
     outlineColor?: string;
     outlineStyle?: OutlineStyleAttr;
-    shapeType?: ShapeType;
+    shapeType?: Exclude<ShapeType, "textBox">;
     geometryAdjustments?: string;
     transform?: string;
     docxRotation?: number | null;
