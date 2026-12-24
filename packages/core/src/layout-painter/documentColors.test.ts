@@ -21,6 +21,28 @@ describe("document automatic text color", () => {
     expect(getAutomaticTextColorForBackground("#A9A9A9")).toBe("#000000");
   });
 
+  test("a translucent background counts as what it shows over the page", () => {
+    expect(getAutomaticTextColorForBackground("#111111E6")).toBe("#FFFFFF");
+    expect(getAutomaticTextColorForBackground("#11111119")).toBe("#000000");
+    expect(getAutomaticTextColorForBackground("#11111100")).toBe("#000000");
+    expect(getAutomaticTextColorForBackground("#111111FF")).toBe("#FFFFFF");
+  });
+
+  test("a gradient counts as the mean of its stops, each over the page", () => {
+    expect(getAutomaticTextColorForBackground(["#000000", "#202020"])).toBe(
+      "#FFFFFF",
+    );
+    expect(getAutomaticTextColorForBackground(["#000000E6", "#202020E6"])).toBe(
+      "#FFFFFF",
+    );
+    expect(getAutomaticTextColorForBackground(["#000000", "#00000000"])).toBe(
+      getAutomaticTextColorForBackground("#808080"),
+    );
+    expect(
+      getAutomaticTextColorForBackground(["#000000", "red"]),
+    ).toBeUndefined();
+  });
+
   test("leaves automatic text theme-adaptive when shading is not a concrete color", () => {
     expect(getAutomaticTextColorForBackground("auto")).toBeUndefined();
     expect(getAutomaticTextColorForBackground(undefined)).toBeUndefined();

@@ -20,6 +20,8 @@ import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findAttributeByNamespaceUri,
   getLocalName,
+  getNamespaceUri,
+  NAMESPACES,
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
   OOXML_NAMESPACE_SCOPE,
   parseXml,
@@ -166,6 +168,45 @@ export const withRelationshipIds = (
     renamed = true;
   });
   return renamed
+    ? (parsed.value.elements ?? []).map(captureVerbatimXml).join("")
+    : xml;
+};
+
+/** Each `a:schemeClr` of `element` and below it as the `a:srgbClr` `hexOf` gives. */
+const resolveSchemeColors = (
+  element: XmlElement,
+  hexOf: (value: string) => string | undefined,
+): boolean => {
+  let resolved = false;
+  const name = element.name ?? "";
+  if (
+    getLocalName(name) === "schemeClr" &&
+    getNamespaceUri(element) === NAMESPACES.a
+  ) {
+    const hex = hexOf(String(element.attributes?.["val"] ?? ""));
+    if (hex !== undefined) {
+      element.name = name.replace(/schemeClr$/u, "srgbClr");
+      element.attributes = { ...element.attributes, val: hex };
+      resolved = true;
+    }
+  }
+  for (const child of element.elements ?? [])
+    if (resolveSchemeColors(child, hexOf)) resolved = true;
+  return resolved;
+};
+
+/**
+ * Kept markup with each theme color `hexOf` resolves stated as RGB, its
+ * transforms and everything around it as they were; undefined when the markup
+ * cannot be read.
+ */
+export const withSchemeColorsResolved = (
+  xml: string,
+  hexOf: (value: string) => string | undefined,
+): string | undefined => {
+  const parsed = parsedMarkup(xml);
+  if (parsed.isErr()) return undefined;
+  return resolveSchemeColors(parsed.value, hexOf)
     ? (parsed.value.elements ?? []).map(captureVerbatimXml).join("")
     : xml;
 };

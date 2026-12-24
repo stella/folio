@@ -7436,9 +7436,12 @@ function convertPMTextBox(
   // Convert outline back. `outlineStyle === "none"` is the explicit no-outline
   // sentinel: drop the `<a:ln>` even if a width lingers, matching the shape path.
   const outlineWidth = attrs.outlineWidth ?? 0;
+  const outlineDash = normalizeShapeOutlineDash(attrs.outlineStyle);
   if (
     attrs.outlineStyle !== "none" &&
-    (outlineWidth > 0 || attrs.outlineColor !== undefined)
+    (outlineWidth > 0 ||
+      outlineDash !== undefined ||
+      attrs.outlineColor !== undefined)
   ) {
     shape.outline = {
       ...(outlineWidth > 0
@@ -7449,9 +7452,9 @@ function convertPMTextBox(
               authoredEmu,
               emuToStrokePixels,
             ),
-            dash: normalizeShapeOutlineDash(attrs.outlineStyle) ?? "solid",
           }
         : {}),
+      ...(outlineDash === undefined ? {} : { dash: outlineDash }),
       ...(attrs.outlineColor === undefined
         ? {}
         : { color: structuredClone(attrs.outlineColor) }),

@@ -6612,12 +6612,10 @@ function convertTextBox(
     : undefined;
 
   // Convert outline
-  let outlineWidth: number | undefined;
-  let outlineStyle: string | undefined;
-  if (textBox.outline && textBox.outline.width) {
-    outlineWidth = emuToStrokePixels(textBox.outline.width);
-    outlineStyle = outlineAttrForDash(textBox.outline.dash) ?? "solid";
-  }
+  const outlineEmu = textBox.outline?.width ?? 0;
+  const outlineWidth =
+    outlineEmu === 0 ? undefined : emuToStrokePixels(outlineEmu);
+  const outlineStyle = outlineAttrForDash(textBox.outline?.dash);
 
   const transformAttrs = authoredTransformAttrs(textBox.transform);
 

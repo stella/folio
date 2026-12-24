@@ -14,6 +14,7 @@ import {
 import {
   drawingColorFromCss,
   resolveDrawingColor,
+  statedDrawingColor,
 } from "../../../utils/colorResolver";
 import { expectTextBoxAttrs } from "../../attrs";
 import type { TextBoxAttrs as SchemaTextBoxAttrs } from "../../schema/nodes";
@@ -297,14 +298,16 @@ export const TextBoxExtension: (
       // theme; this element resolves against the default one.
       const fillColor = resolveDrawingColor(attrs.fill?.color, null);
       const outlineColor = resolveDrawingColor(attrs.outlineColor, null);
-      if (fillColor) {
-        domAttrs["data-fill-color"] = fillColor;
+      const statedFillColor = statedDrawingColor(attrs.fill?.color);
+      const statedOutlineColor = statedDrawingColor(attrs.outlineColor);
+      if (statedFillColor) {
+        domAttrs["data-fill-color"] = statedFillColor;
       }
       if (attrs.outlineWidth) {
         domAttrs["data-outline-width"] = String(attrs.outlineWidth);
       }
-      if (outlineColor) {
-        domAttrs["data-outline-color"] = outlineColor;
+      if (statedOutlineColor) {
+        domAttrs["data-outline-color"] = statedOutlineColor;
       }
       if (attrs.outlineStyle) {
         domAttrs["data-outline-style"] = attrs.outlineStyle;

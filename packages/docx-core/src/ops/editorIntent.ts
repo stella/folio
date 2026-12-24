@@ -89,6 +89,7 @@ import {
   type KeyMembership,
   packageIdentityKeyIndex,
   packageReservedKeyIndex,
+  paragraphIdsIn,
   slotKey,
 } from "./ids";
 import {
@@ -2033,7 +2034,11 @@ const compileBlockPaste = (
     if (identified.isErr()) return Result.err(identified.error);
     const fresh = freshParagraphIds({
       document: current,
-      reserved: mode.reservedBlockIds,
+      // Paragraphs of its text boxes took theirs.
+      reserved: new Set([
+        ...(mode.reservedBlockIds ?? []),
+        ...paragraphIdsIn(identified.value).map(idKey),
+      ]),
       lease: mode.idLease,
       count: content.length,
       opType,
@@ -3406,6 +3411,12 @@ type IdentifyClipboardContentOptions = IdentifyClipboardParagraphsOptions & {
   identifyLast: boolean;
 };
 
+const isIdentifiedParagraph = (value: object): value is { paraId: string } =>
+  "type" in value &&
+  value.type === "paragraph" &&
+  "paraId" in value &&
+  typeof value.paraId === "string";
+
 const identifyClipboardContent = ({
   document,
   paragraphs,
@@ -3621,23 +3632,38 @@ const identifyClipboardContent = ({
         opType: DOCUMENT_OP_TYPES.INSERT_CONTENT,
       }),
     );
+  const identified = (paragraph: { paraId?: string }) => {
+    const id = freshBlock();
+    if (id !== undefined) paragraph.paraId = id;
+    return id !== undefined;
+  };
+  const exhausted = () =>
+    Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.INVALID_BLOCK_ID,
+        message: "The pasted block identity allocator is exhausted.",
+        opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      }),
+    );
+  // A paragraph of a text box keeps its id unless the destination holds it,
+  // as it does beside the box it was copied from.
+  const pastedParagraphs = new Set<object>(copy);
+  const collidingInDrawings: { paraId?: string }[] = [];
+  visit(copy, (value) => {
+    if (!isIdentifiedParagraph(value) || pastedParagraphs.has(value)) return;
+    const key = idKey(value.paraId);
+    if (blockIds.has(key) || packageOccupancy().paragraphs.has(key))
+      collidingInDrawings.push(value);
+    else blockIds.add(key);
+  });
   // Only split-off paragraphs need new IDs; the inline tail keeps its
   // destination identity, including when the session has exhausted block IDs.
   for (const [index, paragraph] of copy.entries()) {
     delete paragraph.paraId;
     if (index === copy.length - 1 && !identifyLast) continue;
-    const id = freshBlock();
-    if (id === undefined) {
-      return Result.err(
-        new DocumentOpRefusal({
-          reason: DOCUMENT_OP_REFUSAL_REASONS.INVALID_BLOCK_ID,
-          message: "The pasted block identity allocator is exhausted.",
-          opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-        }),
-      );
-    }
-    paragraph.paraId = id;
+    if (!identified(paragraph)) return exhausted();
   }
+  if (!collidingInDrawings.every(identified)) return exhausted();
   return Result.ok({ paragraphs: copy, controls: controlCopies });
 };
 

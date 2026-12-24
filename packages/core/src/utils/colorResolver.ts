@@ -374,13 +374,25 @@ export function resolveDrawingColor(
       color.luminanceOffset ?? 0,
     );
   }
-  const alpha = Math.min(100_000, Math.max(0, color.alpha ?? 100_000));
-  return alpha === 100_000
+  const alpha = Math.round(
+    (Math.min(100_000, Math.max(0, color.alpha ?? 100_000)) / 100_000) * 255,
+  );
+  return alpha === 255
     ? `#${hex}`
-    : `#${hex}${Math.round((alpha / 100_000) * 255)
-        .toString(16)
-        .padStart(2, "0")
-        .toUpperCase()}`;
+    : `#${hex}${alpha.toString(16).padStart(2, "0").toUpperCase()}`;
+}
+
+/**
+ * The CSS color a DrawingML color states by itself, or undefined for one only
+ * a theme resolves: markup that leaves its document must not carry a guess.
+ */
+export function statedDrawingColor(
+  color: DeepReadonly<DrawingColorValue> | undefined,
+): string | undefined {
+  return color?.themeColor !== undefined &&
+    themeColorSlot(color.themeColor) !== undefined
+    ? undefined
+    : resolveDrawingColor(color, null);
 }
 
 const DRAWING_CSS_COLOR = /^#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?$/u;

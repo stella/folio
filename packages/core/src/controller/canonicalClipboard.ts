@@ -106,10 +106,12 @@ import {
   storyRelationshipsOf,
 } from "./canonicalClipboardParts";
 import {
+  CLIPBOARD_PACKAGES,
   flattenClipboardStyleReferences,
   importClipboardStyles,
   reconcileExternalClipboardStyles,
 } from "./canonicalClipboardResources";
+import { withCopiedDrawings } from "./clipboardDrawings";
 
 /** A refusal under the gap, rule or condition it belongs to. */
 const refuse = (message: string, ground: CanonicalRefusalGround) =>
@@ -1128,50 +1130,6 @@ const withoutEmptiedRuns = (
   }
 };
 
-const imageNodesIn = (slice: Slice): ProseNode[] => {
-  const images: ProseNode[] = [];
-  slice.content.descendants((node) => {
-    if (node.type.name === "image") images.push(node);
-  });
-  return images;
-};
-
-/**
- * `pasted`, a slice read back from the HTML of `copied`, with each picture as
- * it was copied; `pasted` itself where the two do not hold the same pictures.
- */
-const withCopiedPictures = ({
-  pasted,
-  copied,
-}: {
-  pasted: Slice;
-  copied: Slice;
-}): Slice => {
-  const images = imageNodesIn(copied);
-  const read = imageNodesIn(pasted);
-  if (
-    images.length !== read.length ||
-    images.some(
-      ({ attrs }, index) => attrs["src"] !== read[index]?.attrs["src"],
-    )
-  )
-    return pasted;
-  let index = 0;
-  const restore = (fragment: Fragment): Fragment => {
-    const nodes: ProseNode[] = [];
-    fragment.forEach((node) => {
-      if (node.type.name !== "image") {
-        nodes.push(node.isLeaf ? node : node.copy(restore(node.content)));
-        return;
-      }
-      const image = images[index++] ?? panic("A copied picture is missing.");
-      nodes.push(node.type.create(image.attrs, null, node.marks));
-    });
-    return Fragment.from(nodes);
-  };
-  return new Slice(restore(pasted.content), pasted.openStart, pasted.openEnd);
-};
-
 /** Whether `source` and `destination` were opened from the same package bytes. */
 const isSamePackage = (
   source: Document | undefined,
@@ -1306,10 +1264,17 @@ export const prepareCanonicalPaste = ({
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
+  const sourcePackage = samePackage
+    ? CLIPBOARD_PACKAGES.same
+    : CLIPBOARD_PACKAGES.other;
   const copied =
-    samePackage && sourceCopy !== undefined
-      ? withCopiedPictures({ pasted: received, copied: sourceCopy.slice })
-      : received;
+    sourceCopy === undefined
+      ? received
+      : withCopiedDrawings({
+          pasted: received,
+          copied: sourceCopy.slice,
+          sourcePackage,
+        });
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -1501,6 +1466,7 @@ export const prepareCanonicalPaste = ({
     const importedStyles = importClipboardStyles({
       destination,
       source: sourceDocument,
+      sourcePackage,
       paragraphs,
       annotationParagraphs,
       tableStyleIds: tables.flatMap(({ formatting }) =>

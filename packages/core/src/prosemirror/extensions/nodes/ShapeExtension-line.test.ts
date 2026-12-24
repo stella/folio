@@ -63,7 +63,7 @@ const renderShape = ({
     outlineWidth: (shape.outline?.width ?? 0) / EMU_PER_PIXEL,
     ...(shape.outline?.cap ? { outlineCap: shape.outline.cap } : {}),
     ...(shape.outline?.join ? { outlineJoin: shape.outline.join } : {}),
-    fillType: "none",
+    fill: { type: "none" },
   });
   const output = shapeSpec.toDOM?.(node);
   if (!output || typeof output !== "object" || !("dom" in output)) {

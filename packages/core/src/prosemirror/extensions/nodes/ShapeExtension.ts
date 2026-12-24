@@ -14,6 +14,7 @@ import { SHAPE_GRADIENT_TYPE_VALUES } from "../../../types/documentEnumValues";
 import {
   drawingColorFromCss,
   resolveDrawingColor,
+  statedDrawingColor,
 } from "../../../utils/colorResolver";
 import { expectShapeAttrs } from "../../attrs";
 import type {
@@ -490,6 +491,17 @@ const gradientStopsOf = (gradient: ShapeGradient): GradientStop[] =>
     color: resolveDrawingColor(color, null) ?? "#000000",
   }));
 
+/** The stops as data attributes carry them, or none when a theme resolves one. */
+const statedGradientStops = (
+  gradient: ShapeGradient,
+): GradientStop[] | undefined => {
+  const stops = gradient.stops.flatMap(({ position, color }) => {
+    const stated = statedDrawingColor(color);
+    return stated === undefined ? [] : [{ position, color: stated }];
+  });
+  return stops.length === gradient.stops.length ? stops : undefined;
+};
+
 /** The fill a pasted shape's data attributes state. */
 const shapeFillFromDataset = (d: DOMStringMap): ShapeFill | undefined => {
   if (d["fillType"] === "none") {
@@ -748,26 +760,30 @@ export const ShapeExtension: (
       const { fill } = attrs;
       const fillColor = resolveDrawingColor(fill?.color, null);
       const outlineColor = resolveDrawingColor(attrs.outlineColor, null);
-      if (fillColor) {
-        domAttrs["data-fill-color"] = fillColor;
+      const statedFillColor = statedDrawingColor(fill?.color);
+      const statedOutlineColor = statedDrawingColor(attrs.outlineColor);
+      const statedStops =
+        fill?.gradient === undefined
+          ? undefined
+          : statedGradientStops(fill.gradient);
+      if (statedFillColor) {
+        domAttrs["data-fill-color"] = statedFillColor;
       }
-      if (fill) {
+      if (fill && (fill.gradient === undefined || statedStops !== undefined)) {
         domAttrs["data-fill-type"] = fill.type;
       }
-      if (fill?.gradient) {
+      if (fill?.gradient && statedStops !== undefined) {
         domAttrs["data-gradient-type"] = fill.gradient.type;
         if (fill.gradient.angle !== undefined) {
           domAttrs["data-gradient-angle"] = String(fill.gradient.angle);
         }
-        domAttrs["data-gradient-stops"] = JSON.stringify(
-          gradientStopsOf(fill.gradient),
-        );
+        domAttrs["data-gradient-stops"] = JSON.stringify(statedStops);
       }
       if (attrs.outlineWidth) {
         domAttrs["data-outline-width"] = String(attrs.outlineWidth);
       }
-      if (outlineColor) {
-        domAttrs["data-outline-color"] = outlineColor;
+      if (statedOutlineColor) {
+        domAttrs["data-outline-color"] = statedOutlineColor;
       }
       if (attrs.outlineStyle) {
         domAttrs["data-outline-style"] = attrs.outlineStyle;
