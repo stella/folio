@@ -577,6 +577,8 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
 
         shown.document = second.document;
         shown.identity = "second";
+        manager.retireReplacedView();
+        expect(manager.isCanonicalComposing()).toBe(false);
         manager.syncExternalDocument();
         headers.sync();
         const surviving = headers.getView(first.headerRId);

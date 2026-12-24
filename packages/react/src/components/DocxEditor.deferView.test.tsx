@@ -92,6 +92,8 @@ const mountReactEditor = async (options: {
   previous?: Document;
   /** Leave the focus in the replaced document's view. */
   focusPrevious?: boolean;
+  /** `document` opens read-only, in the commit that brings it. */
+  readOnly?: boolean;
   mode: "gap" | "mounted" | "auto";
   strictMode?: boolean;
   onEditorViewReady?: (view: EditorView | null) => void;
@@ -136,6 +138,7 @@ const mountReactEditor = async (options: {
           accessibleName="Document editor"
           {...(doc !== undefined ? { document: doc } : {})}
           showToolbar={false}
+          readOnly={options.readOnly === true && doc === options.document}
           {...(options.onEditorViewReady
             ? { onEditorViewReady: options.onEditorViewReady }
             : {})}
@@ -356,11 +359,16 @@ test("React reopen: focus in the replaced view carries a key press into the new 
 test("React reopen: a view mounted after the paint keeps the focus where it was", async () => {
   const { document: previous } = await createProofDocument(REPLACED_TEXT);
   const { document: doc } = await createProofDocument("Second document body");
-  for (const focusPrevious of [true, false]) {
+  for (const { focusPrevious, readOnly } of [
+    { focusPrevious: true, readOnly: false },
+    { focusPrevious: true, readOnly: true },
+    { focusPrevious: false, readOnly: false },
+  ]) {
     const harness = await mountReactEditor({
       document: doc,
       previous,
       focusPrevious,
+      readOnly,
       mode: "gap",
     });
     const outside = document.createElement("input");
@@ -373,8 +381,12 @@ test("React reopen: a view mounted after the paint keeps the focus where it was"
       });
       const view = harness.ref.getEditor()?.getView();
       expect(view?.state.doc.textContent).toBe("Second document body");
+      // A read-only editor takes its keys on the page container.
+      const inEditor = readOnly
+        ? view?.dom.closest(".paged-editor")
+        : view?.dom;
       expect(document.activeElement).toBe(
-        focusPrevious ? (view?.dom ?? null) : outside,
+        focusPrevious ? (inEditor ?? null) : outside,
       );
     } finally {
       outside.remove();

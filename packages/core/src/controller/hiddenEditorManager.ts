@@ -2465,7 +2465,12 @@ export const createHiddenEditorManager = (
     deps.onEditorViewReady(view);
     if (!replacesView || view !== mounted) return;
     replacesView = false;
-    if (host.ownerDocument.activeElement === host) mounted.focus();
+    if (host.ownerDocument.activeElement === host) {
+      // A view that is not editable leaves the focus where it is, on a host
+      // that cannot hold it any longer.
+      if (mounted.editable) mounted.focus();
+      else mounted.dom.focus({ preventScroll: true });
+    }
     host.removeAttribute("tabindex");
     deps.onSelectionChange(mounted.state);
   };
