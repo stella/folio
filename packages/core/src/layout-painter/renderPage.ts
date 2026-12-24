@@ -290,6 +290,12 @@ export type RenderPageOptions = {
   runningStyleReferences?: RunningStyleReferences;
   /** Section index -> page count in that section, for SECTIONPAGES fields. */
   sectionPageCounts?: ReadonlyMap<number, number>;
+  /**
+   * The font set (a `readFontSetSignature` value) the pages are painted in.
+   * Painting measures too, so a page painted in another set is painted again
+   * even where its layout came out the same.
+   */
+  fontSet?: string;
   /** Custom page class name */
   pageClassName?: string;
   /** Show page borders (for debugging) */
@@ -2529,7 +2535,7 @@ type PageContainerState = {
   pageStates: PageShellState[];
   totalPages: number;
   optionsHash: string;
-  fieldContextHash: string;
+  paintContextHash: string;
   pageDataMap: Map<
     HTMLElement,
     { page: Page; index: number; rendered: boolean }
@@ -3193,8 +3199,12 @@ function sortedMapFingerprint<K, V>(
   return [`${prefix}:${entries.join(",")}`];
 }
 
-function computeFieldContextHash(options: RenderPageOptions): string {
-  const parts: string[] = [];
+/**
+ * What a page's painting reads beyond the page itself. A change repaints the
+ * pages on screen in place; the shells of the others stay as they are.
+ */
+function computePaintContextHash(options: RenderPageOptions): string {
+  const parts: string[] = [`fonts:${options.fontSet ?? ""}`];
   parts.push(
     ...sortedMapFingerprint("section-pages", options.sectionPageCounts),
   );
@@ -3287,7 +3297,7 @@ export function renderPages(
   const pc = container as PageContainer;
   const prevState = pc.__pageRenderState;
   const currentOptionsHash = computeOptionsHash(options);
-  const currentFieldContextHash = computeFieldContextHash(options);
+  const currentPaintContextHash = computePaintContextHash(options);
   const useVirtualization = totalPages >= VIRTUALIZATION_THRESHOLD;
 
   // Determine if we can do an incremental update
@@ -3305,8 +3315,8 @@ export function renderPages(
     // If total page count changed, NUMPAGES fields in headers/footers are stale.
     // Force re-render of all currently-rendered pages.
     const totalPagesChanged = prevState.totalPages !== totalPages;
-    const fieldContextChanged =
-      prevState.fieldContextHash !== currentFieldContextHash;
+    const paintContextChanged =
+      prevState.paintContextHash !== currentPaintContextHash;
 
     // Update existing pages
     const commonCount = Math.min(prevShells.length, pages.length);
@@ -3362,7 +3372,7 @@ export function renderPages(
       if (
         prev.fingerprint === newFp &&
         !totalPagesChanged &&
-        !fieldContextChanged
+        !paintContextChanged
       ) {
         // Page unchanged — data map already points at the fresh page object.
         continue;
@@ -3370,7 +3380,7 @@ export function renderPages(
 
       // Page changed — update the shell
       const shell = prev.element;
-      const pageContextChanged = totalPagesChanged || fieldContextChanged;
+      const pageContextChanged = totalPagesChanged || paintContextChanged;
       if (pageContextChanged) {
         clearRenderedPage(shell);
         data.rendered = false;
@@ -3458,7 +3468,7 @@ export function renderPages(
 
     // Update stored state with fresh options (blockLookup, footnotes, etc.)
     prevState.totalPages = totalPages;
-    prevState.fieldContextHash = currentFieldContextHash;
+    prevState.paintContextHash = currentPaintContextHash;
     prevState.currentOptions = options;
 
     // Incremental path: existing shells were repopulated in place; fire
@@ -3627,7 +3637,7 @@ export function renderPages(
     })),
     totalPages,
     optionsHash: currentOptionsHash,
-    fieldContextHash: currentFieldContextHash,
+    paintContextHash: currentPaintContextHash,
     pageDataMap,
     currentOptions: options,
   };

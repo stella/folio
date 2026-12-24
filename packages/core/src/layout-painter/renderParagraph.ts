@@ -2713,7 +2713,14 @@ function createTextMeasurer(
         fontPrefixParts.push(DOCX_BOLD_FONT_WEIGHT);
       }
       fontPrefixParts.push(`${(size * 96) / 72}px`);
-      return `${fontPrefixParts.join(" ")} ${resolveFontFamily(family, { alternateFontName: alternateFamily, embeddedFontFamilyMap: style.embeddedFontFamilyMap, documentFontFacts: style.documentFontFacts }).cssFallback}`;
+      // `getResolvedData` also records the family as measured, so that a face
+      // of it loading later is heard.
+      const { cssFallback } = getResolvedData(family, {
+        alternateFontFamily: alternateFamily,
+        embeddedFontFamilyMap: style.embeddedFontFamilyMap,
+        documentFontFacts: style.documentFontFacts,
+      });
+      return `${fontPrefixParts.join(" ")} ${cssFallback}`;
     };
     const baseFont = fontString(
       fontFamily,

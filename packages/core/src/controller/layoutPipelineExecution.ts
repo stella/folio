@@ -1611,6 +1611,8 @@ function runLayoutPipelineMeasured<THfPMs>(
             : { footnoteContentById: footnoteContentMap }),
         }).paintPage;
       }
+      // Read after measuring, so that it counts the families measured above.
+      renderOpts.fontSet = readFontSetSignature();
       renderPages(newLayout.pages, pagesContainer, renderOpts);
       recordPhaseDuration("render-pages", phaseStartedAt);
     }
