@@ -8,5 +8,15 @@
       "note": "#5002: the last row goes on in the second column of the page the chain would open, and its notes leave the first column too short for the chain.",
       "date": "2026-12-24"
     }
+  ],
+  "core.layout.table-keep-next-chains": [
+    {
+      "seed": -1604857054,
+      "path": "62058:7:6:8:9:9:9:9:9",
+      "digest": "d21d0489",
+      "counterexample": "[{\"aboveLines\":9,\"heading\":\"lead\",\"headerCount\":0,\"body\":[{\"decoys\":false,\"lines\":1,\"keepNext\":true,\"cantSplit\":false,\"hasNote\":true},{\"decoys\":false,\"lines\":1,\"keepNext\":true,\"cantSplit\":false,\"hasNote\":true},{\"decoys\":false,\"lines\":1,\"keepNext\":true,\"cantSplit\":false,\"hasNote\":true},{\"decoys\":false,\"lines\":1,\"keepNext\":true,\"cantSplit\":false,\"hasNote\":true}],\"below\":\"paragraph\",\"belowLines\":1,\"columns\":2,\"sectionAboveLines\":3,\"keepNextOverflow\":\"move-chain\"}]",
+      "note": "A paragraph tied to a table through every row moved to a column too short for the group, though the next page holds it.",
+      "date": "2026-12-24"
+    }
   ]
 }

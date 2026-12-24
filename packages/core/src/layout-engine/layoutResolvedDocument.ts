@@ -553,12 +553,14 @@ function layoutDocumentPass(
     // next page instead.
     const joinedChain = joinedKeepNextChains.get(i);
     if (joinedChain) {
-      const { plan, room, nextRegionHolds, nextPageHolds } = priceGroup({
+      const pricing = {
         chain: joinedChain,
         fromIndex: i,
         suppressSpaceBefore: breakDecision.suppressSpaceBefore,
         limit: Number.POSITIVE_INFINITY,
-      });
+      };
+      const { plan, room, nextRegionHolds, nextPageHolds } =
+        priceGroup(pricing);
       heldJoinedChain = plan.height <= room ? joinedChain : undefined;
       if (
         !heldJoinedChain &&
@@ -569,6 +571,16 @@ function layoutDocumentPass(
         const pageBeforeChain = paginator.getCurrentState().page.number;
         if (nextRegionHolds) {
           paginator.forceColumnBreak();
+          // Priced where the last column ended, a paragraph that may break
+          // counted only its opening; in a column it stays whole.
+          const moved = priceGroup(pricing);
+          if (
+            moved.plan.height > moved.room &&
+            moved.nextPageHolds &&
+            !(splitNearestKeptMember && moved.plan.lastSplittableMember >= 0)
+          ) {
+            paginator.advanceToNextPage();
+          }
         } else {
           paginator.advanceToNextPage();
         }
