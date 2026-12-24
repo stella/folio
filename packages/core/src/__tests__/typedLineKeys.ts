@@ -371,7 +371,7 @@ export const checkPagesWhileOpening = async ({
       await pause(OPENING_SETTLED_MS);
     }
   }
-  delete globalThis.__folioLayoutInstrumentation;
+  globalThis.__folioLayoutInstrumentation = undefined;
 };
 
 const DEFAULT_MARGIN = { twips: 1440, painted: "96px" };

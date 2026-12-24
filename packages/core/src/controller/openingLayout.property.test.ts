@@ -35,7 +35,7 @@ describe("opening layout", () => {
           const opening = createOpeningLayout();
           const fonts = Promise.withResolvers<void>();
           const ends: ("layout" | "settled" | "cancelled")[] = [];
-          let showPages: ((stage: FirstPaintStage) => void) | null = null;
+          const shown: { finish?: (stage: FirstPaintStage) => void } = {};
           let previewShowing = false;
           const cancel = opening.open({
             documentIdentity: "opened",
@@ -43,7 +43,7 @@ describe("opening layout", () => {
             preview: (finish) => {
               expect(ends).toEqual([]);
               if (!hasPreview) return null;
-              showPages = finish;
+              shown.finish = finish;
               previewShowing = true;
               return () => {
                 previewShowing = false;
@@ -66,7 +66,7 @@ describe("opening layout", () => {
                 fonts.reject(new DOMException("A face failed", "NetworkError"));
                 break;
               case "previewShown":
-                showPages?.("previewPainted");
+                shown.finish?.("previewPainted");
                 break;
               case "finish":
                 opening.finish();

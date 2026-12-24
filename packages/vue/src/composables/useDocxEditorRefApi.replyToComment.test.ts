@@ -55,6 +55,7 @@ test("a reply through the ref takes a fresh id from the session under its parent
           commentsDirty: ref(false),
           clearCommentsDirty: unused,
           layout: editor.layout,
+          finishOpening: unused,
           pagesRef,
           scrollRootRef: pagesRef,
           zoom: ref(1),
