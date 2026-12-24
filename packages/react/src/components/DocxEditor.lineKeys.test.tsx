@@ -6,7 +6,7 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, beforeAll, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
@@ -141,3 +141,28 @@ test("a document that differs in its page setup only gets its own pages", () =>
       },
     }),
   ));
+
+test("the boxes around the pages fit them in the pass that paints them", () =>
+  withEditor(async ({ pages, editor }) => {
+    const sizes = () => ({
+      page: pages.querySelector<HTMLElement>(".layout-page")?.style.width,
+      viewport: pages.querySelector<HTMLElement>(".paged-editor__viewport")
+        ?.style.width,
+    });
+    const before = sizes();
+    expect(before.viewport).toBe(before.page);
+    const fonts = Promise.withResolvers<boolean>();
+    holdFonts(fonts.promise);
+    await act(async () =>
+      editor.loadDocument(
+        createEmptyDocument({ initialText: "MM", pageWidth: 7200 }),
+      ),
+    );
+    await act(async () => editor.ensureEditorView({ focus: false }));
+    const atOnce = await inOneTask(() => {
+      editor.getEditor()?.relayout();
+      return sizes();
+    });
+    expect(atOnce).toEqual({ page: "480px", viewport: "480px" });
+    fonts.resolve(true);
+  }));

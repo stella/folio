@@ -854,6 +854,39 @@ const viewportStyles: CSSProperties = {
   backgroundColor: "transparent",
 };
 
+type PagesFrameInput = {
+  pageCount: number;
+  widestPageWidth: number;
+  pageHeight: number;
+  pageGap: number;
+  zoom: number;
+  pageEndGutter: number;
+};
+
+/** The sizes of the two boxes around the pages, for the pages they hold. */
+const pagesFrame = ({
+  pageCount,
+  widestPageWidth,
+  pageHeight,
+  pageGap,
+  zoom,
+  pageEndGutter,
+}: PagesFrameInput) => {
+  const height = pageCount * pageHeight + (pageCount - 1) * pageGap + 48;
+  const scaledWidth = Math.max(1, widestPageWidth * zoom + pageEndGutter);
+  return {
+    extent: {
+      width: `max(100%, ${String(scaledWidth)}px)`,
+      height: `${String(Math.max(1, height * zoom))}px`,
+    },
+    viewport: {
+      left: `max(0px, calc((100% - ${String(scaledWidth)}px) / 2))`,
+      width: `${String(widestPageWidth)}px`,
+      minHeight: `${String(height)}px`,
+    },
+  };
+};
+
 type SelectionGeometryModule = typeof SelectionGeometry;
 
 let selectionGeometryPromise: Promise<SelectionGeometryModule> | null = null;
@@ -1732,6 +1765,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       pageCount: number;
       widestPageWidth: number;
     } | null>(null);
+    const pagesExtentRef = useRef<HTMLDivElement | null>(null);
+    const pagesViewportRef = useRef<HTMLDivElement | null>(null);
+    const frameScaleRef = useRef({ zoom, pageEndGutter });
+    useLayoutEffect(() => {
+      frameScaleRef.current = { zoom, pageEndGutter };
+    }, [zoom, pageEndGutter]);
     const layoutRef = useRef<Layout | null>(null);
     const layoutDocumentRef = useRef(documentIdentity);
     const blocksRef = useRef<FlowBlock[]>([]);
@@ -2454,10 +2493,25 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             laidOutLayoutInputSignatureRef.current = layoutInputSignature;
             if (documentIdentity === documentIdentityRef.current)
               openingLayout.settle();
-            setPageExtent({
+            const extent = {
               pageCount: outcome.layout.pages.length,
               widestPageWidth,
+            };
+            // The pages are painted now, so the boxes around them fit them
+            // now: until the next render they would centre and scroll these
+            // pages as the previous ones, and a position read or pressed in
+            // between would be off.
+            const frame = pagesFrame({
+              ...extent,
+              ...frameScaleRef.current,
+              pageHeight: pageSize.h,
+              pageGap,
             });
+            if (pagesExtentRef.current)
+              Object.assign(pagesExtentRef.current.style, frame.extent);
+            if (pagesViewportRef.current)
+              Object.assign(pagesViewportRef.current.style, frame.viewport);
+            setPageExtent(extent);
             // Update our own selection overlay before invoking host callbacks so
             // a throwing listener cannot leave the caret stale, and cancel any
             // redundant rAF scheduled by PAINTER_PAINTED_EVENT during this pass.
@@ -6854,24 +6908,22 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Render
     // =========================================================================
 
-    // Calculate total height for scroll
-    const totalHeight = useMemo(() => {
-      if (!pageExtent) {
-        return DEFAULT_PAGE_HEIGHT_PX + 48;
-      }
-      const numPages = pageExtent.pageCount;
-      return numPages * pageSize.h + (numPages - 1) * pageGap + 48;
-    }, [pageExtent, pageSize.h, pageGap]);
-    const scaledViewportHeight = Math.max(1, totalHeight * zoom);
-    const widestPageWidth = pageExtent?.widestPageWidth ?? pageSize.w;
-    const scaledViewportWidth = Math.max(
-      1,
-      widestPageWidth * zoom + pageEndGutter,
+    // The layout pass writes the same sizes when it paints.
+    const frame = useMemo(
+      () =>
+        pagesFrame({
+          pageCount: pageExtent?.pageCount ?? 1,
+          widestPageWidth: pageExtent?.widestPageWidth ?? pageSize.w,
+          pageHeight: pageExtent ? pageSize.h : DEFAULT_PAGE_HEIGHT_PX,
+          pageGap,
+          zoom,
+          pageEndGutter,
+        }),
+      [pageExtent, pageSize, pageGap, zoom, pageEndGutter],
     );
     const viewportExtentStyle: CSSProperties = {
       position: "relative",
-      width: `max(100%, ${String(scaledViewportWidth)}px)`,
-      height: scaledViewportHeight,
+      ...frame.extent,
       backgroundColor: "transparent",
       // The page keeps its unscaled width and is shrunk via `transform: scale()`,
       // which doesn't shrink the layout box — so at zoom < 1 the unscaled page
@@ -6885,9 +6937,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ...viewportStyles,
       position: "absolute",
       top: 0,
-      left: `max(0px, calc((100% - ${String(scaledViewportWidth)}px) / 2))`,
-      width: widestPageWidth,
-      minHeight: totalHeight,
+      ...frame.viewport,
       transform: (() => {
         const parts: string[] = [];
         if (zoom !== 1) {
@@ -7020,10 +7070,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         {/* Viewport for visible pages */}
         <div
+          ref={pagesExtentRef}
           className="paged-editor__viewport-extent"
           style={viewportExtentStyle}
         >
-          <div className="paged-editor__viewport" style={scaledViewportStyle}>
+          <div
+            ref={pagesViewportRef}
+            className="paged-editor__viewport"
+            style={scaledViewportStyle}
+          >
             {/* Pages container */}
             <div
               ref={pagesContainerRef}
