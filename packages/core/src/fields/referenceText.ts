@@ -127,18 +127,30 @@ export const referenceText = (
     : applyTextFormatSwitch(text, request.textCase);
 };
 
+export type BookmarkedField = {
+  instruction: string;
+  /** A locked field keeps its result, so nothing reaches through it. */
+  locked: boolean;
+};
+
 export type BookmarkedText = {
   /** Every paragraph's text, joined with spaces. */
   joined: string;
   /** The text as one field result, unless one cannot hold what is there. */
   reference: string | undefined;
+  /** Keys of the bookmarks whose text the fields in it repeat. */
+  repeats: ReadonlySet<string>;
 };
 
 export type BookmarkedTextBuilder = {
   addText: (text: string) => void;
+  /** The result a field shows. */
+  addField: (field: BookmarkedField, result: string) => void;
   /** Content a field result of plain text cannot repeat: a break, a picture. */
   addUnrepeatable: () => void;
   endParagraph: () => void;
+  /** Whether what is there so far may still be one field result. */
+  isRepeatable: () => boolean;
   finish: () => BookmarkedText;
 };
 
@@ -149,27 +161,111 @@ export type BookmarkedTextBuilder = {
  */
 export const createBookmarkedText = (): BookmarkedTextBuilder => {
   const paragraphs: string[] = [];
+  const repeats = new Set<string>();
   let current = "";
+  let currentHasText = false;
   let repeatable = true;
+  const addText = (text: string) => {
+    current += text;
+    currentHasText ||= text.trim() !== "";
+  };
   const endParagraph = () => {
-    if (current.trim() !== "") paragraphs.push(current);
+    if (currentHasText) paragraphs.push(current);
     current = "";
+    currentHasText = false;
   };
   return {
-    addText: (text) => {
-      current += text;
+    addText,
+    addField: ({ instruction, locked }, result) => {
+      addText(result);
+      const request = locked ? undefined : parseReference(instruction);
+      if (request?.shows === "text") repeats.add(bookmarkKey(request.bookmark));
     },
     addUnrepeatable: () => {
       repeatable = false;
     },
     endParagraph,
+    isRepeatable: () =>
+      repeatable && paragraphs.length + (currentHasText ? 1 : 0) <= 1,
     finish: () => {
       endParagraph();
       const joined = paragraphs.join(" ").trim();
       return {
         joined,
         reference: repeatable && paragraphs.length === 1 ? joined : undefined,
+        repeats,
       };
     },
   };
+};
+
+/**
+ * The bookmarks that repeat themselves, directly or through others: the
+ * members of every cycle (Tarjan's strongly connected components).
+ */
+const bookmarksInCycles = (
+  repeats: ReadonlyMap<string, ReadonlySet<string>>,
+): Set<string> => {
+  type Visit = { key: string; order: number; lowest: number };
+  const visits = new Map<string, Visit>();
+  const component: Visit[] = [];
+  const settled = new Set<string>();
+  const cyclic = new Set<string>();
+  const path: { visit: Visit; targets: Iterator<string, undefined> }[] = [];
+  const enter = (key: string) => {
+    const visit = { key, order: visits.size, lowest: visits.size };
+    visits.set(key, visit);
+    component.push(visit);
+    path.push({ visit, targets: (repeats.get(key) ?? new Set()).values() });
+  };
+  for (const root of repeats.keys()) {
+    if (!visits.has(root)) enter(root);
+    for (let step = path.at(-1); step; step = path.at(-1)) {
+      const { visit, targets } = step;
+      const target = targets.next().value;
+      if (target !== undefined) {
+        const known = visits.get(target);
+        if (target === visit.key) cyclic.add(target);
+        else if (!known) {
+          if (repeats.has(target)) enter(target);
+        } else if (!settled.has(target)) {
+          visit.lowest = Math.min(visit.lowest, known.order);
+        }
+        continue;
+      }
+      path.pop();
+      const parent = path.at(-1)?.visit;
+      if (parent) parent.lowest = Math.min(parent.lowest, visit.lowest);
+      if (visit.lowest !== visit.order) continue;
+      const members = component.splice(component.indexOf(visit));
+      for (const { key } of members) {
+        settled.add(key);
+        if (members.length > 1) cyclic.add(key);
+      }
+    }
+  }
+  return cyclic;
+};
+
+/**
+ * The text a REF field repeats for each bookmark, by name, for the page and
+ * for updating fields alike. A bookmark that repeats itself has none: each
+ * update would add its text to itself once more.
+ */
+export const referenceTextsOf = (
+  bookmarks: Iterable<readonly [name: string, text: BookmarkedText]>,
+): Map<string, string> => {
+  const texts = new Map<string, string>();
+  const repeats = new Map<string, ReadonlySet<string>>();
+  for (const [name, text] of bookmarks) {
+    if (text.reference === undefined) continue;
+    texts.set(name, text.reference);
+    if (text.repeats.size > 0) repeats.set(bookmarkKey(name), text.repeats);
+  }
+  if (repeats.size === 0) return texts;
+  const cyclic = bookmarksInCycles(repeats);
+  for (const name of [...texts.keys()]) {
+    if (cyclic.has(bookmarkKey(name))) texts.delete(name);
+  }
+  return texts;
 };

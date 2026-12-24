@@ -1,22 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
+import { applyDocumentOps } from "@stll/docx-core/ops";
 
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { updateFieldOps } from "../canonical/updateFields";
-import { bookmarkRanges } from "../fields/bookmarkRanges";
-import { buildBookmarkText } from "../fields/bookmarkText";
-import { evaluateFieldInstruction } from "../fields/evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
-import {
-  resetBlockIdCounter,
-  toFlowBlocks,
-} from "../layout-bridge/convert/toFlowBlocks";
-import type { FlowBlock } from "../layout-engine/types";
+import * as fieldResolution from "../fields/resolveFieldValues";
+import { collectFieldRuns } from "../layout-engine/fieldRuns";
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import type { FieldRun } from "../layout-engine/types";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
 import type {
@@ -26,6 +24,7 @@ import type {
   ParagraphContent,
   Run,
 } from "../types/document";
+import { createFreshRenderRig } from "./__tests__/freshRenderHarness";
 
 const CACHED = "cached";
 
@@ -34,11 +33,35 @@ const run = (text: string): Run => ({
   content: [{ type: "text", text }],
 });
 
+const TARGET = "Target";
+const OTHER = "Other";
+type Bookmark = typeof TARGET | typeof OTHER;
+
 /** One stretch of a paragraph, and the text a reference repeats for it. */
 type Piece = {
   content: ParagraphContent[];
   /** Undefined when a field result of plain text cannot repeat it. */
-  repeats: string | undefined;
+  repeats: string | undefined | { bookmark: Bookmark };
+};
+
+const referenceTo = (
+  instruction: string,
+  locked = false,
+): ParagraphContent => ({
+  type: "simpleField",
+  instruction,
+  fieldType: "REF",
+  content: [run(CACHED)],
+  ...(locked ? { fldLock: true } : {}),
+});
+const reference = (bookmark: Bookmark): Piece => ({
+  content: [referenceTo(`REF ${bookmark}`)],
+  repeats: { bookmark },
+});
+/** A note reference shows no text of its own. */
+const NOTE: Piece = {
+  content: [{ type: "run", content: [{ type: "footnoteRef", id: 3 }] }],
+  repeats: "",
 };
 
 const text = (value: string): Piece => ({
@@ -48,6 +71,13 @@ const text = (value: string): Piece => ({
 const words = fc.constantFrom("Clause", "one of", " two ", "ab", "Über", "ß");
 const pieceArb: fc.Arbitrary<Piece> = fc.oneof(
   { weight: 24, arbitrary: words.map(text) },
+  { weight: 2, arbitrary: fc.constant(reference(TARGET)) },
+  { weight: 3, arbitrary: fc.constant(reference(OTHER)) },
+  { weight: 2, arbitrary: fc.constant(NOTE) },
+  fc.constant<Piece>({
+    content: [referenceTo(`REF ${TARGET}`, true)],
+    repeats: CACHED,
+  }),
   fc.constant<Piece>({
     content: [{ type: "run", content: [{ type: "tab" }] }],
     repeats: "\t",
@@ -110,15 +140,22 @@ const pieceArb: fc.Arbitrary<Piece> = fc.oneof(
   })),
 );
 
-type Edge = "paragraph" | "blocks";
+/**
+ * Where a bookmark opens or closes: in a paragraph, between the blocks its
+ * paragraphs stand among, or outside the table or text box they stand in.
+ */
+type Edge = "paragraph" | "blocks" | "outside";
 type Case = {
   paragraphs: { pieces: Piece[]; level: 0 | 1 | undefined }[];
   /** First and last paragraph the bookmark touches, as fractions. */
   place: readonly [number, number];
   cut: readonly [number, number];
   startEdge: Edge;
-  endEdge: "paragraph" | "blocks" | "none";
-  home: "body" | "cell" | "textBox";
+  endEdge: Edge | "none";
+  /** `nextCell` starts what stands outside at the end of the cell before. */
+  home: "body" | "cell" | "nextCell" | "textBox";
+  /** What the other bookmark covers after its own words. */
+  other: Bookmark | undefined;
   second: boolean;
   before: boolean;
   bookmark: string;
@@ -157,52 +194,98 @@ const switchArb = fc
   )
   .map((parts) => parts.join(""));
 
-const caseArb: fc.Arbitrary<Case> = fc.record({
-  paragraphs: fc.array(
-    fc.record({
-      pieces: fc.array(pieceArb, { maxLength: 4 }),
-      level: fc.constantFrom(undefined, 0 as const, 1 as const),
-    }),
-    { minLength: 1, maxLength: 3 },
-  ),
-  place: fc.oneof(
-    fc.nat(2).map((index) => [index, index] as const),
-    fc.tuple(fc.nat(2), fc.nat(2)),
-  ),
-  // Mostly a start early and an end late, so that most ranges hold text.
-  cut: fc.oneof(
-    {
-      weight: 3,
-      arbitrary: fc.tuple(fc.nat(1), fc.integer({ min: 2, max: 4 })),
-    },
-    { weight: 1, arbitrary: fc.tuple(fc.nat(4), fc.nat(4)) },
-  ),
-  startEdge: fc.constantFrom<Edge>("paragraph", "paragraph", "blocks"),
-  endEdge: fc.constantFrom("paragraph", "paragraph", "blocks", "none"),
-  home: fc.constantFrom("body", "body", "cell", "textBox"),
-  second: fc.boolean(),
-  before: fc.boolean(),
-  bookmark: fc.constantFrom(
-    "Target",
-    "Target",
-    "TARGET",
-    "TARGET",
-    "target",
-    "target",
-    "Missing",
-  ),
-  switches: switchArb,
-});
+/** Nothing encloses the body, so outside is between its blocks. */
+const withBodyEdges = (input: Case): Case => {
+  if (input.home !== "body") return input;
+  const { startEdge, endEdge } = input;
+  return {
+    ...input,
+    startEdge: startEdge === "outside" ? "blocks" : startEdge,
+    endEdge: endEdge === "outside" ? "blocks" : endEdge,
+  };
+};
+
+const caseArb: fc.Arbitrary<Case> = fc
+  .record({
+    paragraphs: fc.array(
+      fc.record({
+        pieces: fc.oneof(
+          { weight: 5, arbitrary: fc.array(pieceArb, { maxLength: 4 }) },
+          { weight: 1, arbitrary: fc.constant<Piece[]>([NOTE]) },
+        ),
+        level: fc.constantFrom(undefined, 0 as const, 1 as const),
+      }),
+      { minLength: 1, maxLength: 3 },
+    ),
+    place: fc.oneof(
+      fc.nat(2).map((index) => [index, index] as const),
+      fc.tuple(fc.nat(2), fc.nat(2)),
+    ),
+    // Mostly a start early and an end late, so that most ranges hold text.
+    cut: fc.oneof(
+      {
+        weight: 3,
+        arbitrary: fc.tuple(fc.nat(1), fc.integer({ min: 2, max: 4 })),
+      },
+      { weight: 1, arbitrary: fc.tuple(fc.nat(4), fc.nat(4)) },
+    ),
+    startEdge: fc.constantFrom<Edge>(
+      "paragraph",
+      "paragraph",
+      "blocks",
+      "outside",
+    ),
+    endEdge: fc.constantFrom(
+      "paragraph",
+      "paragraph",
+      "paragraph",
+      "blocks",
+      "blocks",
+      "outside",
+      "none",
+    ),
+    home: fc.constantFrom("body", "body", "cell", "nextCell", "textBox"),
+    other: fc.constantFrom(undefined, undefined, TARGET, OTHER),
+    second: fc.boolean(),
+    before: fc.boolean(),
+    bookmark: fc.constantFrom(
+      "Target",
+      "Target",
+      "TARGET",
+      "TARGET",
+      "target",
+      "target",
+      "Missing",
+    ),
+    switches: switchArb,
+  })
+  .map(withBodyEdges);
 
 const paraId = (index: number) => `3000000${String(index)}`;
+const START: BlockContent = { type: "bookmarkStart", id: 7, name: TARGET };
+const END: BlockContent = { type: "bookmarkEnd", id: 7 };
 
 const buildCase = (input: Case) => {
   const count = input.paragraphs.length;
-  const first = Math.min(input.place[0], count - 1);
-  const last = Math.max(first, Math.min(input.place[1], count - 1));
+  const first =
+    input.startEdge === "outside" ? 0 : Math.min(input.place[0], count - 1);
+  const last =
+    input.endEdge === "outside"
+      ? count - 1
+      : Math.max(first, Math.min(input.place[1], count - 1));
+  let revisionId = 900;
+  const withOwnRevisionId = (item: ParagraphContent): ParagraphContent =>
+    item.type === "insertion" || item.type === "deletion"
+      ? { ...item, info: { ...item.info, id: revisionId++ } }
+      : item;
   const covered: Piece[][] = [];
   const target: BlockContent[] = [];
-  for (const [index, { pieces, level }] of input.paragraphs.entries()) {
+  for (const [index, { pieces: drawn, level }] of input.paragraphs.entries()) {
+    // Updating leaves the fields in a text box alone; the page resolves them.
+    const pieces =
+      input.home === "textBox"
+        ? drawn.filter(({ repeats }) => typeof repeats !== "object")
+        : drawn;
     const from =
       index === first && input.startEdge === "paragraph"
         ? Math.min(input.cut[0], pieces.length)
@@ -215,11 +298,12 @@ const buildCase = (input: Case) => {
     const ends = index === last;
     const end = starts ? Math.max(from, to) : to;
     if (index >= first && index <= last) covered.push(pieces.slice(from, end));
-    const inline = (piece: Piece[]) => piece.flatMap(({ content }) => content);
+    const inline = (piece: Piece[]) =>
+      piece.flatMap(({ content }) => content).map(withOwnRevisionId);
     const content: ParagraphContent[] = [
       ...inline(pieces.slice(0, from)),
       ...(starts && input.startEdge === "paragraph"
-        ? [{ type: "bookmarkStart" as const, id: 7, name: "Target" }]
+        ? [{ type: "bookmarkStart" as const, id: 7, name: TARGET }]
         : []),
       ...inline(pieces.slice(from, end)),
       ...(ends && input.endEdge === "paragraph"
@@ -228,7 +312,7 @@ const buildCase = (input: Case) => {
       ...inline(pieces.slice(end)),
     ];
     if (starts && input.startEdge === "blocks") {
-      target.push({ type: "bookmarkStart", id: 7, name: "Target" });
+      target.push(START);
     }
     target.push({
       type: "paragraph",
@@ -253,7 +337,7 @@ const buildCase = (input: Case) => {
           }),
     });
     if (ends && input.endEdge === "blocks") {
-      target.push({ type: "bookmarkEnd", id: 7 });
+      target.push(END);
     }
   }
   if (input.second) {
@@ -268,35 +352,56 @@ const buildCase = (input: Case) => {
     });
   }
   const instruction = `REF ${input.bookmark}${input.switches}`;
-  const reference: Paragraph = {
+  const outer: Paragraph = {
     type: "paragraph",
     paraId: paraId(9),
+    content: [run("see "), referenceTo(instruction)],
+  };
+  const other: Paragraph = {
+    type: "paragraph",
+    paraId: paraId(6),
     content: [
-      run("see "),
-      {
-        type: "simpleField",
-        instruction,
-        fieldType: "REF",
-        content: [run(CACHED)],
-      },
+      { type: "bookmarkStart", id: 9, name: OTHER },
+      run("other words "),
+      ...(input.other === undefined ? [] : reference(input.other).content),
+      { type: "bookmarkEnd", id: 9 },
     ],
   };
+  const opening = input.startEdge === "outside" ? [START] : [];
+  const closing = input.endEdge === "outside" ? [END] : [];
   const host = (): BlockContent[] => {
-    if (input.home === "cell") {
+    if (input.home === "cell" || input.home === "nextCell") {
+      const inCellBefore = input.home === "nextCell";
+      const before: BlockContent[] = [
+        {
+          type: "paragraph",
+          paraId: paraId(5),
+          content: [run("the cell before")],
+        },
+        ...(inCellBefore ? opening : []),
+      ];
       return [
+        ...(inCellBefore ? [] : opening),
         {
           type: "table",
           rows: [
             {
               type: "tableRow",
-              cells: [{ type: "tableCell", content: target }],
+              cells: [
+                ...(inCellBefore
+                  ? [{ type: "tableCell" as const, content: before }]
+                  : []),
+                { type: "tableCell", content: target },
+              ],
             },
           ],
         },
+        ...closing,
       ];
     }
     if (input.home === "textBox") {
       return [
+        ...opening,
         {
           type: "paragraph",
           paraId: paraId(7),
@@ -317,6 +422,7 @@ const buildCase = (input: Case) => {
             },
           ],
         },
+        ...closing,
       ];
     }
     return target;
@@ -334,50 +440,39 @@ const buildCase = (input: Case) => {
         ],
       },
       document: {
-        content: input.before ? [reference, ...host()] : [...host(), reference],
+        content: input.before
+          ? [outer, other, ...host()]
+          : [...host(), other, outer],
       },
     },
   };
   return { document, instruction, covered };
 };
 
-/** What the page shows for every REF field, laid out as the editor does. */
+/** What the page shows for every REF field, in document order. */
 const paintedReferences = (document: Document): string[] => {
-  const pm = toProseDoc(document);
-  resetBlockIdCounter();
-  const blocks = toFlowBlocks(pm);
-  const bookmarkText = buildBookmarkText(blocks, bookmarkRanges(pm));
-  const shown: string[] = [];
-  const visit = (block: FlowBlock): void => {
-    if (block.kind === "textBox") block.content.forEach(visit);
-    if (block.kind === "table") {
-      for (const row of block.rows) {
-        for (const cell of row.cells) cell.blocks.forEach(visit);
-      }
-    }
-    if (block.kind !== "paragraph") return;
-    for (const item of block.runs) {
-      if (item.kind !== "field" || !item.instruction?.startsWith("REF")) {
-        continue;
-      }
-      shown.push(
-        evaluateFieldInstruction(
-          item.instruction,
-          {
-            pageNumber: 1,
-            totalPages: 1,
-            bookmarkPages: new Map(),
-            bookmarkText,
-            seqValues: new Map(),
-            clock: DEFAULT_FIELD_CLOCK,
-          },
-          { fallback: item.fallback ?? "" },
-        ),
-      );
-    }
-  };
-  blocks.forEach(visit);
-  return shown;
+  const resolved = spyOn(fieldResolution, "resolveFieldValues");
+  try {
+    const rig = createFreshRenderRig({
+      initialDoc: toProseDoc(document),
+      leadingFrame: true,
+      ext: null,
+    });
+    const blocks = rig.committedArtifacts()?.blocks;
+    if (!blocks) return panic("no layout was committed");
+    const result = resolved.mock.results.at(-1);
+    const values = result?.type === "return" ? result.value.values : new Map();
+    const fields: FieldRun[] = [];
+    for (const block of blocks) collectFieldRuns(block, fields);
+    return fields
+      .filter(({ instruction }) => instruction?.startsWith("REF"))
+      .map(({ pmStart, fallback }) => {
+        const value = values.get(pmStart ?? -1);
+        return value?.type === "fixed" ? value.text : (fallback ?? "");
+      });
+  } finally {
+    resolved.mockRestore();
+  }
 };
 
 const updated = (document: Document): Document => {
@@ -388,51 +483,105 @@ const updated = (document: Document): Document => {
       numberedReferences: numberedReferencesByParagraph(toProseDoc(document)),
       clock: DEFAULT_FIELD_CLOCK,
     }) ?? [];
-  const contents = new Map(
-    ops.map(({ blockId, content }) => [blockId, content]),
-  );
-  return {
-    ...document,
-    package: {
-      ...document.package,
-      document: {
-        ...document.package.document,
-        content: document.package.document.content.map((block) => {
-          const content =
-            block.type === "paragraph" && contents.get(block.paraId ?? "");
-          return block.type === "paragraph" && content
-            ? { ...block, content: [...content] }
-            : block;
-        }),
-      },
-    },
-  };
+  const applied = applyDocumentOps(document, ops);
+  if (applied.isErr()) throw applied.error;
+  return applied.value.document;
 };
 
-const savedReference = (document: Document): string => {
-  for (const block of document.package.document.content) {
-    if (block.type !== "paragraph" || block.paraId !== paraId(9)) continue;
-    for (const item of block.content) {
-      if (item.type !== "simpleField") continue;
-      return item.content
-        .flatMap((child) => (child.type === "run" ? child.content : []))
-        .map((child) => (child.type === "text" ? child.text : ""))
-        .join("");
+/** The saved result of every REF field, in document order. */
+const savedReferences = ({ package: { document } }: Document): string[] => {
+  const saved: string[] = [];
+  const visitInline = (items: readonly ParagraphContent[]): void => {
+    for (const item of items) {
+      if (item.type === "run") {
+        for (const child of item.content) {
+          if (child.type === "shape" && child.shape.textBody) {
+            visitBlocks(child.shape.textBody.content);
+          }
+        }
+      }
+      if (item.type !== "simpleField" || !item.instruction.startsWith("REF")) {
+        continue;
+      }
+      saved.push(
+        item.content
+          .flatMap((child) => (child.type === "run" ? child.content : []))
+          .map((child) => (child.type === "text" ? child.text : ""))
+          .join(""),
+      );
     }
+  };
+  const visitBlocks = (blocks: readonly BlockContent[]): void => {
+    for (const block of blocks) {
+      if (block.type === "paragraph") visitInline(block.content);
+      if (block.type !== "table") continue;
+      for (const row of block.rows) {
+        for (const cell of row.cells) visitBlocks(cell.content);
+      }
+    }
+  };
+  visitBlocks(document.content);
+  return saved;
+};
+
+/** The result of the reference outside both bookmarks. */
+const outerOf = (input: Case, results: readonly string[]) =>
+  results.at(input.before ? 0 : -1) ?? "no reference";
+
+/** Whether the range closes in the cell or story it opens in. */
+const closesWhereItOpens = ({ home, startEdge, endEdge }: Case): boolean => {
+  if (endEdge === "none") return false;
+  if (home === "body") return true;
+  if (home === "textBox") {
+    return startEdge !== "outside" && endEdge !== "outside";
   }
-  return "no reference";
+  // A start outside takes its place from the first paragraph of the cell.
+  return endEdge !== "outside";
 };
 
 /** The text a plain reference repeats, said without either implementation. */
 const expectedText = (input: Case, covered: Piece[][]): string | undefined => {
+  const inTarget = new Set(
+    covered
+      .flat()
+      .flatMap(({ repeats }) => (typeof repeats === "object" ? [repeats] : []))
+      .map(({ bookmark }) => bookmark),
+  );
   const pieces = covered.flat();
-  // Without an end, only a start inside a paragraph marks that paragraph.
-  if (pieces.some(({ repeats }) => repeats === undefined)) return undefined;
-  const texts = covered
-    .map((paragraph) => paragraph.map(({ repeats }) => repeats).join(""))
-    .filter((value) => value.trim() !== "");
-  if (input.bookmark === "Missing" || texts.length !== 1) return undefined;
-  return texts[0]?.trim();
+  const wordsWith = (textOf: (bookmark: Bookmark) => string) =>
+    covered
+      .map((paragraph) =>
+        paragraph
+          .map(({ repeats }) =>
+            typeof repeats === "object" ? textOf(repeats.bookmark) : repeats,
+          )
+          .join(""),
+      )
+      .filter((value) => value.trim() !== "");
+  const holdsText =
+    closesWhereItOpens(input) &&
+    pieces.every(({ repeats }) => repeats !== undefined) &&
+    wordsWith(() => CACHED).length === 1;
+  if (!holdsText || input.bookmark === "Missing") return undefined;
+  if (inTarget.has(TARGET)) return undefined;
+  if (inTarget.has(OTHER) && input.other === TARGET) return undefined;
+  // The other bookmark repeats itself, or ends with the text of this one.
+  const textOfOther = input.other === OTHER ? CACHED : "other words";
+  return wordsWith(() => textOfOther)[0]?.trim();
+};
+
+const PLAIN: Case = {
+  paragraphs: [{ pieces: [text("one of")], level: undefined }],
+  place: [0, 0],
+  cut: [0, 4],
+  startEdge: "paragraph",
+  endEdge: "paragraph",
+  home: "body",
+  other: undefined,
+  second: false,
+  before: false,
+  bookmark: TARGET,
+  switches: "",
 };
 
 describe("REF fields", () => {
@@ -440,27 +589,32 @@ describe("REF fields", () => {
     "show on the page what updating them writes",
     () => {
       assertProperty(
-        fc.property(caseArb, (input) => {
-          const { document, instruction, covered } = buildCase(input);
-          const painted = paintedReferences(document);
-          const after = updated(document);
-          const written = savedReference(after);
-          const asksForMore = /\\[nrwptf]/u.test(input.switches);
-          if (asksForMore) expect(painted).toEqual([CACHED]);
-          else
-            expect([instruction, ...painted]).toEqual([instruction, written]);
-          // Once written, the page and a second update agree with it.
-          expect(paintedReferences(after)).toEqual([written]);
-          expect(savedReference(updated(after))).toBe(written);
+        fc.property(caseArb, (input) =>
+          withFakeTextMeasure(() => {
+            const { document, instruction, covered } = buildCase(input);
+            const painted = paintedReferences(document);
+            const after = updated(document);
+            const written = savedReferences(after);
+            const outer = outerOf(input, written);
+            const asksForMore = /\\[nrwptf]/u.test(input.switches);
+            // The page leaves what depends on more than the text to an update.
+            const shown = asksForMore
+              ? written.with(input.before ? 0 : -1, CACHED)
+              : written;
+            expect([instruction, ...painted]).toEqual([instruction, ...shown]);
+            // Once written, the page and a second update agree with it.
+            expect(paintedReferences(after)).toEqual(written);
+            expect(savedReferences(updated(after))).toEqual(written);
 
-          if (input.endEdge === "none") return;
-          const expected = expectedText(input, covered);
-          if (/\\[ft]|Arabic/u.test(input.switches)) {
-            expect(written).toBe(CACHED);
-          } else if (!asksForMore && !input.switches.includes("\\*")) {
-            expect(written).toBe(expected ?? CACHED);
-          }
-        }),
+            if (input.endEdge === "none") return;
+            const expected = expectedText(input, covered);
+            if (/\\[ft]|Arabic/u.test(input.switches)) {
+              expect(outer).toBe(CACHED);
+            } else if (!asksForMore && !input.switches.includes("\\*")) {
+              expect(outer).toBe(expected ?? CACHED);
+            }
+          }),
+        ),
         { id: "fields.reference-text-paint-update", numRuns: 400 },
       );
     },
@@ -477,25 +631,79 @@ describe("REF fields", () => {
     ["REF Target \\f", CACHED, CACHED],
     ["REF Target \\n \\p", CACHED, CACHED],
   ])("%s shows %s and saves %s", (instruction, shown, written) => {
-    const { document } = buildCase({
-      paragraphs: [
-        { pieces: [text("Only "), text("two words"), text(" here")], level: 0 },
-      ],
-      place: [0, 0],
-      cut: [1, 2],
-      startEdge: "paragraph",
-      endEdge: "paragraph",
-      home: "body",
-      second: true,
-      before: false,
-      bookmark: instruction.split(" ")[1] ?? "",
-      switches: instruction
-        .split(" ")
-        .slice(2)
-        .map((word) => ` ${word}`)
-        .join(""),
+    withFakeTextMeasure(() => {
+      const { document } = buildCase({
+        ...PLAIN,
+        paragraphs: [
+          {
+            pieces: [text("Only "), text("two words"), text(" here")],
+            level: 0,
+          },
+        ],
+        cut: [1, 2],
+        second: true,
+        bookmark: instruction.split(" ")[1] ?? "",
+        switches: instruction
+          .split(" ")
+          .slice(2)
+          .map((word) => ` ${word}`)
+          .join(""),
+      });
+      expect(paintedReferences(document)).toEqual([shown]);
+      expect(savedReferences(updated(document))).toEqual([written]);
     });
-    expect(paintedReferences(document)).toEqual([shown]);
-    expect(savedReference(updated(document))).toBe(written);
+  });
+
+  test.each<[name: string, input: Partial<Case>, results: string[]]>([
+    [
+      "a bookmark that holds a reference to itself",
+      {
+        paragraphs: [
+          { pieces: [text("x "), reference(TARGET)], level: undefined },
+        ],
+      },
+      [CACHED, CACHED],
+    ],
+    [
+      "two bookmarks with a reference to each other",
+      {
+        paragraphs: [
+          { pieces: [text("x "), reference(OTHER)], level: undefined },
+        ],
+        other: TARGET,
+      },
+      [CACHED, CACHED, CACHED],
+    ],
+    [
+      "a bookmark that opens before the table it stands in",
+      { home: "cell", startEdge: "outside" },
+      ["one of"],
+    ],
+    [
+      "a bookmark that opens at the end of the cell before",
+      { home: "nextCell", startEdge: "outside" },
+      ["one of"],
+    ],
+    [
+      "a bookmark over a paragraph with only a note reference",
+      {
+        paragraphs: [
+          { pieces: [text("one of")], level: undefined },
+          { pieces: [NOTE], level: undefined },
+        ],
+        place: [0, 1],
+      },
+      ["one of"],
+    ],
+  ])("%s: the page and two updates agree", (_name, input, results) => {
+    withFakeTextMeasure(() => {
+      const { document } = buildCase({ ...PLAIN, ...input });
+      const once = updated(document);
+      expect({
+        page: paintedReferences(document),
+        first: savedReferences(once),
+        second: savedReferences(updated(once)),
+      }).toEqual({ page: results, first: results, second: results });
+    });
   });
 });

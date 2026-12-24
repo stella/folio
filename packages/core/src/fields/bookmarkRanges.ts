@@ -3,7 +3,11 @@ import type { Node as PMNode } from "prosemirror-model";
 import { subtreeHolds } from "../internal/subtreeHolds";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
 import { expectBookmarkBoundaryAttrs } from "../prosemirror/bookmarkBoundaryAttrs";
-import { bookmarkKey } from "./referenceText";
+import {
+  type BookmarkedTextBuilder,
+  bookmarkKey,
+  createBookmarkedText,
+} from "./referenceText";
 
 /** A bookmark a REF field can repeat, over document positions. */
 export type BookmarkRange = {
@@ -18,8 +22,9 @@ type OpenRange = {
   name: string;
   from: number;
   to?: number;
-  /** The paragraph the range starts in, unless it starts between blocks. */
-  host?: { node: PMNode; pos: number };
+  paragraphs: number[];
+  /** What it covers so far, but for the fields: they come with the layout. */
+  text: BookmarkedTextBuilder;
 };
 
 const isField = (node: PMNode): boolean =>
@@ -66,121 +71,152 @@ const isShown = (node: PMNode): boolean =>
     ({ type }) => type.name === "deletion" || type.name === "hidden",
   );
 
-const paragraphsOf = (
-  doc: PMNode,
-  { from, to, host }: Required<Pick<OpenRange, "from" | "to">> & OpenRange,
-): number[] | undefined => {
-  const paragraphs: number[] = [];
-  const range = { repeatable: true };
-  let withText = 0;
-  let countedText = false;
-  const visit = (node: PMNode, pos: number): boolean => {
-    if (!range.repeatable) return false;
-    if (node.isInline) {
-      if (node.type.name === "sdt") return true;
-      if (!isShown(node)) return false;
-      if (!REPEATABLE_INLINE.has(node.type.name)) range.repeatable = false;
-      if (!countedText && node.isText && node.text?.trim()) {
-        countedText = true;
-        withText += 1;
-        if (withText > 1) range.repeatable = false;
-      }
-      return false;
-    }
-    const holdsRange = pos < from && to < pos + node.nodeSize;
-    if (!holdsRange && !REPEATABLE_BLOCKS.has(node.type.name)) {
-      range.repeatable = false;
-      return false;
-    }
-    if (node.type.name === "paragraph") {
-      paragraphs.push(pos);
-      countedText = false;
-    }
-    return true;
-  };
-  const end = host && host.pos + host.node.nodeSize;
-  if (host && end !== undefined && to <= end) {
-    visit(host.node, host.pos);
-    const start = host.pos + 1;
-    host.node.nodesBetween(
-      Math.max(from - start, 0),
-      Math.min(to - start, host.node.content.size),
-      visit,
-      start,
-    );
-  } else {
-    doc.nodesBetween(from, to, visit);
-  }
-  return range.repeatable ? paragraphs : undefined;
-};
+/** A note reference is text that holds the note's id, which it never shows. */
+const isNoteReference = (node: PMNode): boolean =>
+  node.marks.some(({ type }) => type.name === "footnoteRef");
 
+/**
+ * One walk of the document, as updating fields takes one: every range that is
+ * open takes in what the walk passes, until no field result can hold it.
+ */
 const collectRanges = (doc: PMNode): BookmarkRange[] => {
   const ranges: OpenRange[] = [];
-  const visitStory = (
-    story: PMNode,
-    contentStart: number,
-    open: Map<number, OpenRange>,
-  ): void => {
-    const visit = (
+
+  const visitStory = (story: PMNode, contentStart: number): void => {
+    const open = new Map<number, OpenRange>();
+    const repeatable = new Set<OpenRange>();
+    // A start between blocks takes its place from the paragraph after it,
+    // however deep in a table that stands.
+    const pending: { id: number; name: string }[] = [];
+
+    const start = (name: string, from: number, paragraph?: number) => {
+      const range: OpenRange = {
+        name,
+        from,
+        paragraphs: paragraph === undefined ? [] : [paragraph],
+        text: createBookmarkedText(),
+      };
+      ranges.push(range);
+      repeatable.add(range);
+      return range;
+    };
+    const startPending = (from: number, paragraph?: number): void => {
+      for (const { id, name } of pending.splice(0)) {
+        open.set(id, start(name, from, paragraph));
+      }
+    };
+    const end = (id: number, to: number): void => {
+      const range = open.get(id);
+      if (!range) return;
+      open.delete(id);
+      range.to = to;
+      repeatable.delete(range);
+    };
+    const addUnrepeatable = (): void => {
+      for (const { text } of repeatable) text.addUnrepeatable();
+      repeatable.clear();
+    };
+
+    const visitInline = (
       parent: PMNode,
-      start: number,
-      host: OpenRange["host"],
+      contentStartsAt: number,
+      paragraph: number,
     ): void => {
       // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
       parent.forEach((node, offset) => {
-        const pos = start + offset;
+        const pos = contentStartsAt + offset;
         if (isBoundary(node)) {
           const marker = expectBookmarkBoundaryAttrs(node);
-          if (marker.type === "start") {
-            const range: OpenRange = {
-              name: marker.name,
-              from: pos + node.nodeSize,
-              ...(host ? { host } : {}),
-            };
-            ranges.push(range);
-            open.set(marker.id, range);
-          } else {
-            const range = open.get(marker.id);
-            if (range) range.to = pos;
-            open.delete(marker.id);
+          if (marker.type === "end") end(marker.id, pos);
+          else {
+            open.set(
+              marker.id,
+              start(marker.name, pos + node.nodeSize, paragraph),
+            );
           }
           return;
         }
-        if (!holdsBookmark(node) || isField(node)) return;
-        if (node.type.name === "textBox") {
-          visitStory(node, pos + 1, new Map());
+        if (isField(node)) return;
+        if (node.type.name === "sdt") {
+          visitInline(node, pos + 1, paragraph);
           return;
         }
-        if (node.type.name !== "paragraph") {
-          visit(node, pos + 1, host);
-          return;
+        if (isShown(node)) {
+          if (!REPEATABLE_INLINE.has(node.type.name)) addUnrepeatable();
+          else if (node.isText && !isNoteReference(node)) {
+            for (const range of repeatable) {
+              range.text.addText(node.text ?? "");
+              if (!range.text.isRepeatable()) repeatable.delete(range);
+            }
+          }
         }
-        const paragraph = { node, pos };
-        for (const { name } of expectParagraphAttrs(node).bookmarks ?? []) {
-          ranges.push({
-            name,
-            from: pos + 1,
-            to: pos + node.nodeSize - 1,
-            host: paragraph,
-          });
+        if (node.type.name === "textBox" && holdsBookmark(node)) {
+          visitStory(node, pos + 1);
         }
-        visit(node, pos + 1, paragraph);
       });
     };
-    visit(story, contentStart, undefined);
+
+    const visitParagraph = (node: PMNode, pos: number): void => {
+      for (const range of repeatable) {
+        range.text.endParagraph();
+        range.paragraphs.push(pos);
+      }
+      startPending(pos + 1, pos);
+      const whole = (expectParagraphAttrs(node).bookmarks ?? []).map(
+        ({ name }) => start(name, pos + 1, pos),
+      );
+      if (repeatable.size > 0 || holdsBookmark(node)) {
+        visitInline(node, pos + 1, pos);
+      }
+      for (const range of whole) {
+        range.to = pos + node.nodeSize - 1;
+        repeatable.delete(range);
+      }
+    };
+
+    const visitBlocks = (parent: PMNode, contentStartsAt: number): void => {
+      // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
+      parent.forEach((node, offset) => {
+        const pos = contentStartsAt + offset;
+        if (isBoundary(node)) {
+          const marker = expectBookmarkBoundaryAttrs(node);
+          if (marker.type === "end") end(marker.id, pos);
+          else pending.push(marker);
+          return;
+        }
+        if (node.type.name === "paragraph") {
+          visitParagraph(node, pos);
+          return;
+        }
+        if (node.type.name === "textBox") {
+          // The paragraph that holds it may not stand beside it.
+          startPending(pos);
+          addUnrepeatable();
+          if (holdsBookmark(node)) visitStory(node, pos + 1);
+          return;
+        }
+        // No field result holds the edge of a table or a cell.
+        const passable = REPEATABLE_BLOCKS.has(node.type.name);
+        if (!passable) addUnrepeatable();
+        if (repeatable.size > 0 || pending.length > 0 || holdsBookmark(node)) {
+          visitBlocks(node, pos + 1);
+        }
+        if (!passable) addUnrepeatable();
+      });
+    };
+    visitBlocks(story, contentStart);
   };
-  visitStory(doc, 0, new Map());
+  visitStory(doc, 0);
 
   const names = new Set<string>();
   const result: BookmarkRange[] = [];
-  for (const range of ranges) {
-    const { name, from, to } = range;
+  for (const { name, from, to, paragraphs, text } of ranges) {
     const key = bookmarkKey(name);
     if (names.has(key)) continue;
     names.add(key);
-    if (to === undefined) continue;
-    const paragraphs = paragraphsOf(doc, { ...range, from, to });
-    if (paragraphs) result.push({ name, from, to, paragraphs });
+    if (to !== undefined && text.isRepeatable()) {
+      result.push({ name, from, to, paragraphs });
+    }
   }
   return result;
 };

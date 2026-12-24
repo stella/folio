@@ -9,8 +9,10 @@ import { evaluateField } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import {
+  type BookmarkedText,
   type BookmarkedTextBuilder,
   createBookmarkedText,
+  referenceTextsOf,
 } from "./referenceText";
 
 type BookmarkTextInputs = {
@@ -33,8 +35,8 @@ export function buildBookmarkText(
   ranges: readonly BookmarkRange[],
   inputs: BookmarkTextInputs = {},
 ): Map<string, string> {
-  const map = new Map<string, string>();
-  if (ranges.length === 0) return map;
+  if (ranges.length === 0) return new Map();
+  const bookmarks: [name: string, text: BookmarkedText][] = [];
   const paragraphs = new Map<number, ParagraphBlock>();
   collectParagraphs(blocks, paragraphs);
   for (const range of ranges) {
@@ -45,11 +47,11 @@ export function buildBookmarkText(
       // A view or a preview may leave a paragraph out of the blocks.
       else text.addUnrepeatable();
       text.endParagraph();
+      if (!text.isRepeatable()) break;
     }
-    const { reference } = text.finish();
-    if (reference !== undefined) map.set(range.name, reference);
+    bookmarks.push([range.name, text.finish()]);
   }
-  return map;
+  return referenceTextsOf(bookmarks);
 }
 
 function collectParagraphs(
@@ -91,7 +93,10 @@ function addParagraphText(
       if (!run.isDeletion && !run.hidden) text.addText("\t");
     } else if (run.kind === "field") {
       if (!run.isDeletion && !run.hidden) {
-        text.addText(bookmarkFieldText(run, inputs));
+        text.addField(
+          { instruction: run.instruction ?? "", locked: run.fldLock === true },
+          bookmarkFieldText(run, inputs),
+        );
       }
     } else if (
       run.kind === "text" &&

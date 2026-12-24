@@ -33,11 +33,13 @@ import {
 } from "../fields/expressionEvaluator";
 import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
 import {
+  type BookmarkedText,
   type BookmarkedTextBuilder,
   bookmarkKey,
   createBookmarkedText,
   parseReference,
   referenceText,
+  referenceTextsOf,
 } from "../fields/referenceText";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
 import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
@@ -249,8 +251,6 @@ type BookmarkInfo = {
   name: string;
   /** All the text it covers, for a formula that reads it as a number. */
   text: string;
-  /** Its text as one field result, unless one cannot hold it. */
-  reference: string | undefined;
   startOrder: number;
   inTextBox: boolean;
   page: number;
@@ -494,6 +494,12 @@ const isHiddenRun = (
     ?.hidden ??
   false;
 
+type CollectedBookmarks = {
+  bookmarks: Map<string, BookmarkInfo>;
+  /** The text a REF field repeats, for each bookmark that has one. */
+  referenceTexts: Map<string, string>;
+};
+
 /**
  * The bookmarks of the main story and of the text boxes in it: the first of
  * each name, by `bookmarkKey`. A text box is a story of its own, so a range
@@ -502,7 +508,7 @@ const isHiddenRun = (
 function collectBookmarks(
   { package: { document, styles } }: Document,
   locations: readonly ParagraphLocation[],
-): Map<string, BookmarkInfo> {
+): CollectedBookmarks {
   const styleEngine = createStyleEngine(styles);
   const locationOf = new Map(
     locations.map((location) => [location.paragraph, location]),
@@ -530,7 +536,6 @@ function collectBookmarks(
         info: {
           name,
           text: "",
-          reference: undefined,
           startOrder: loc.order,
           inTextBox: outer !== undefined,
           page: loc.page,
@@ -558,6 +563,21 @@ function collectBookmarks(
     const addText = (text: string): void => {
       whole.addText(text);
       for (const entry of active.values()) entry.text.addText(text);
+    };
+    const addField = (field: Field): void => {
+      const reference = {
+        instruction:
+          field.type === "complexField"
+            ? (expandComplexFieldInstruction(field, () => undefined) ??
+              field.instruction)
+            : field.instruction,
+        locked: field.fldLock === true,
+      };
+      const result = displayTextOf(field);
+      whole.addField(reference, result);
+      for (const entry of active.values()) {
+        entry.text.addField(reference, result);
+      }
     };
     const addUnrepeatable = (): void => {
       whole.addUnrepeatable();
@@ -610,10 +630,10 @@ function collectBookmarks(
             for (const child of item.content) {
               if (child.type === "bookmarkEnd") strayEnds.add(child.id);
             }
-            if (!removed) addText(displayTextOf(item));
+            if (!removed) addField(item);
             break;
           case "complexField":
-            if (!removed) addText(displayTextOf(item));
+            if (!removed) addField(item);
             break;
           case "run":
             if (!removed) visitRun(item, loc);
@@ -688,6 +708,7 @@ function collectBookmarks(
   visitStory(document.content, undefined);
 
   const bookmarks = new Map<string, BookmarkInfo>();
+  const repeatable: [name: string, text: BookmarkedText][] = [];
   for (const entry of starts) {
     const { id, info, text, paragraph, closed } = entry;
     const key = bookmarkKey(info.name);
@@ -696,11 +717,13 @@ function collectBookmarks(
     // A start no end answers is kept as a bookmark of its whole paragraph.
     const covered = closed || strayEnds.has(id) ? text : paragraph;
     if (!covered) continue;
-    const { joined, reference } = covered.finish();
-    info.text = joined;
-    info.reference = closed || covered === paragraph ? reference : undefined;
+    const finished = covered.finish();
+    info.text = finished.joined;
+    if (closed || covered === paragraph) {
+      repeatable.push([info.name, finished]);
+    }
   }
-  return bookmarks;
+  return { bookmarks, referenceTexts: referenceTextsOf(repeatable) };
 }
 
 // ============================================================================
@@ -1242,12 +1265,13 @@ export function updateFieldOps({
       layout,
       getParagraphPmStart,
     );
-    const bookmarks = collectBookmarks(workingDocument, locations);
+    const { bookmarks, referenceTexts } = collectBookmarks(
+      workingDocument,
+      locations,
+    );
     const bookmarkTextMap = new Map<string, string>();
-    const referenceTexts = new Map<string, string>();
-    for (const { name, text, reference } of bookmarks.values()) {
+    for (const { name, text } of bookmarks.values()) {
       bookmarkTextMap.set(name, text);
-      if (reference !== undefined) referenceTexts.set(name, reference);
     }
     const styleIndex = buildStyleIndex(locations, styles);
     const seqCounters = new Map<string, number>();
