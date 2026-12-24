@@ -184,7 +184,11 @@ export const commitListedBatch = ({
       before: state,
       after: prepared.value.projection.doc,
       applied: trackedOperations,
-      operations: batch.operations,
+      // A relocation keeps its paragraph's comments at the destination.
+      operations: batch.operations.filter(
+        (operation) =>
+          operation.type !== "deleteBlock" || operation.moveId === undefined,
+      ),
       sourceRanges: deletionSpansById,
       acceptedCommentIds: review.acceptedCommentIds,
     });

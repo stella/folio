@@ -208,7 +208,7 @@ describe("applyDocumentOperations", () => {
 });
 
 describe("a batch that splits a block and deletes it", () => {
-  test("refuses the deletion, whose block the split already claims, and loses no word", async () => {
+  test("deletes the first half, which keeps the block's id, and no other word", async () => {
     const reviewer = await openReviewer(await plainDocument());
     const text = "The Buyer pays each invoice within thirty days.";
     const target = reviewer.getContent().find((block) => block.text === text);
@@ -226,18 +226,21 @@ describe("a batch that splits a block and deletes it", () => {
     );
     assert.deepEqual(
       result.applied.map(({ id }) => id),
-      ["split"],
+      ["split", "delete"],
     );
-    assert.deepEqual(
-      result.issues.map(({ operationId, code }) => ({ operationId, code })),
-      [{ operationId: "delete", code: "removedContent" }],
-    );
+    assert.deepEqual(result.issues, []);
+    const others = reviewer
+      .getContent()
+      .filter(({ text: words }) => !text.includes(words) || words === "")
+      .map((block) => block.text);
     reviewer.acceptAll();
     const texts = reviewer.getContent().map((block) => block.text);
     assert.ok(
-      texts.includes(text.slice(0, 20)) && texts.includes(text.slice(20)),
-      `the split block's two halves: ${JSON.stringify(texts)}`,
+      texts.includes(text.slice(20)) && !texts.includes(text.slice(0, 20)),
+      `the second half alone: ${JSON.stringify(texts)}`,
     );
+    for (const words of others)
+      assert.ok(texts.includes(words), `"${words}" is gone`);
   });
 });
 

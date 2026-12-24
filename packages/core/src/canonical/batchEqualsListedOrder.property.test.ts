@@ -6,7 +6,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { LISTED_ORDER_FAMILIES } from "../../../../test/consumer-scenarios/support/listed-order-families";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -37,6 +36,58 @@ const MODES = [
   "suggested",
   "direct",
 ] as const satisfies readonly FolioDocumentOperationMode[];
+
+/** One pair of every kind of dependency between two edits. */
+const PINNED_PAIRS = [
+  ["body", "direct", "commentA", "commentA"],
+  ["body", "tracked-changes", "commentA", "commentA"],
+  ["body", "direct", "mergeA", "deleteB"],
+  ["body", "tracked-changes", "mergeA", "deleteB"],
+  ["body", "direct", "mergeSpacedA", "formatRangeA"],
+  ["body", "tracked-changes", "mergeSpacedA", "replaceA"],
+  ["body", "tracked-changes", "replaceA", "mergeSpacedA"],
+  ["body", "direct", "deleteA", "deleteA"],
+  ["body", "direct", "deleteA", "splitA"],
+  ["body", "tracked-changes", "deleteA", "splitA"],
+  ["body", "direct", "splitA", "insertAfterA"],
+  ["body", "direct", "splitA", "tableAfterA"],
+  ["body", "tracked-changes", "splitA", "insertAfterA"],
+  ["body", "tracked-changes", "splitA", "tableAfterA"],
+  ["footnote", "direct", "deleteA", "insertBeforeB"],
+  ["body", "direct", "deleteC", "insertBeforeC"],
+  ["body", "direct", "deleteC", "tableAfterC"],
+  ["cell", "direct", "tableBeforeB", "deleteB"],
+  ["body", "tracked-changes", "deleteA", "insertBeforeB"],
+  ["cell", "tracked-changes", "deleteB", "tableBeforeB"],
+  ["body", "direct", "propertiesA", "insertBeforeA"],
+  ["body", "tracked-changes", "propertiesA", "insertBeforeA"],
+  ["body", "direct", "insertBeforeB", "insertAfterA"],
+  ["body", "direct", "insertBeforeB", "tableAfterA"],
+  ["body", "tracked-changes", "insertBeforeB", "insertAfterA"],
+  ["body", "tracked-changes", "insertBeforeB", "tableAfterA"],
+  ["body", "direct", "mergeAlignedA", "propertiesB"],
+  ["body", "tracked-changes", "mergeA", "mergeB"],
+  ["body", "suggested", "mergeA", "propertiesB"],
+  ["body", "direct", "replaceA", "findA"],
+  ["body", "direct", "tableAfterA", "mergeA"],
+  ["body", "tracked-changes", "deleteA", "deleteA"],
+  ["body", "suggested", "deleteA", "commentA"],
+  ["body", "tracked-changes", "tableAfterA", "mergeA"],
+  ["body", "direct", "mergeA", "splitA"],
+  ["body", "direct", "mergeA", "tableBeforeB"],
+  ["body", "tracked-changes", "deleteA", "mergeSpacedA"],
+  ["body", "tracked-changes", "deleteA", "commentA"],
+  ["body", "tracked-changes", "mergeA", "tableAfterA"],
+  ["body", "direct", "mergeA", "findRepeatedB"],
+  ["body", "tracked-changes", "deleteA", "propertiesA"],
+  ["body", "tracked-changes", "mergeB", "tableAfterC"],
+  ["body", "tracked-changes", "mergeA", "propertiesB"],
+] as const satisfies readonly (readonly [
+  PairContainer,
+  FolioDocumentOperationMode,
+  string,
+  string,
+])[];
 
 const editNamed = (edits: readonly PairEdit[], name: string): PairEdit => {
   const edit = edits.find((candidate) => candidate.name === name);
@@ -75,16 +126,14 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
     {
       id: "a batch of two edits equals the edits one at a time, in the order listed",
       numRuns: 200,
-      examples: LISTED_ORDER_FAMILIES.map(
-        ({ seen: [container, mode, first, second] }): Pair => [
-          container,
-          mode,
-          [
-            editNamed(PAIR_FIRST_EDITS, first),
-            editNamed(PAIR_SECOND_EDITS, second),
-          ],
+      examples: PINNED_PAIRS.map(([container, mode, first, second]): Pair => [
+        container,
+        mode,
+        [
+          editNamed(PAIR_FIRST_EDITS, first),
+          editNamed(PAIR_SECOND_EDITS, second),
         ],
-      ),
+      ]),
     },
   );
 });
@@ -134,7 +183,6 @@ test("insertions after a paragraph keep their order around its split", async () 
   ]);
 });
 
-// A batch does not do this yet: the family "insertion after a split paragraph".
 test("an insertion after a paragraph split before it stands between the halves", async () => {
   expect(await textsAfter(["split", "insert 1"], false)).toEqual([
     "Alpha",

@@ -1,6 +1,6 @@
 import type { Node as PMNode } from "prosemirror-model";
 
-import type { BatchClaim } from "./batch-claims";
+import type { EditClaim } from "./editClaims";
 import { getOwnedRevisionRanges } from "./read";
 
 export const EXISTING_REVISION_CONFLICT_MESSAGE =
@@ -43,7 +43,7 @@ export const createExistingRevisionGuard = ({
       at.parent.child(index - 1).type.name === "paragraph"
     );
   };
-  return (claim: BatchClaim): boolean => {
+  return (claim: EditClaim): boolean => {
     switch (claim.type) {
       case "text":
       case "annotation":

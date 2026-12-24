@@ -9,8 +9,8 @@
  *
  * The model keeps block texts and requested properties in reading order, plus
  * an independent cell grid and main-story links on unchanged paragraphs. A batch
- * resolves every operation against the document as it was read (see the
- * batch-claims contract), so a batch's expectations compose in order over
+ * names every target in the document as it was read and applies its operations
+ * in the order listed, so a batch's expectations compose in that order over
  * the same pre-state, and an operation the engine refused contributes
  * nothing. An operation the model cannot predict (a type marked `null` in
  * `EXPECTATIONS`, or a target it cannot place) leaves that batch's text
@@ -39,11 +39,6 @@ import {
   parseDocx,
 } from "@stll/folio-core/server";
 
-import {
-  blanksGoingWhole,
-  pendingJoinTargets,
-  sequentialGroups,
-} from "./batch-replay-order.ts";
 import { recordFeatureHit, recordHit, type StepKind } from "./coverage.ts";
 import { openReviewer, scenarioEngine, toArrayBuffer } from "./documents.ts";
 import {
@@ -1004,6 +999,10 @@ type ModelRow = {
   inInsertedTable?: "first-cell" | "cell";
   /** For a block the batch inserts: the id of the operation inserting it. */
   insertedBy?: string;
+  /** The block this one was put right after; the next one put there follows it. */
+  putAfter?: ModelRow;
+  /** What an insertion copies from this inserted paragraph. */
+  copied?: Row;
   /** A text box paragraph removed with the paragraph the box is drawn in. */
   removedWithTextBox?: boolean;
   /** For a block inserted next to a text box paragraph: that paragraph, whose box holds it. */
@@ -3391,11 +3390,17 @@ const insertBlock =
       throw new Unmodelled(
         `a paragraph in the cell of block ${String(operation["blockId"])} goes with its row pending deletion`,
       );
-    const copied = copiedParagraph(model, named, position);
+    // Behind the blocks the batch already put after the anchor, a block
+    // copies the last of them.
+    const previous =
+      position === "after"
+        ? anchor.after.findLast(({ putAfter }) => putAfter === anchor)
+        : undefined;
+    const copied = previous ?? copiedParagraph(model, named, position);
     const inherited =
       operation["inheritFormatting"] === false
         ? undefined
-        : liveParagraph(copied);
+        : (previous?.copied ?? liveParagraph(copied));
     const { fields: requested, checks } = paragraphRequestForLiveRow({
       model,
       request: operation,
@@ -3428,6 +3433,15 @@ const insertBlock =
         });
       }
       if (holder) row.inTextBoxOf = holder;
+      const stated = Object.entries(row.fields).filter(
+        ([, value]) => value !== ANY && value !== undefined,
+      );
+      row.copied = Object.assign(
+        { id: "", text, kind: "paragraph" },
+        index === 0 || scope === "allParagraphs" ? inherited : undefined,
+        Object.fromEntries(stated),
+        { id: "", text },
+      );
       return row;
     });
     const first = rows.at(0);
@@ -3529,6 +3543,34 @@ const addToTable = ({
 };
 
 /**
+ * The paragraphs among `rows`, outside tables, that accepting removes whole:
+ * a reader lists one as a blank block, and its own mark is pending deletion
+ * (`markDeleted`). The two sides of such paragraphs are one gap, as the
+ * engine places blocks, unless words before them run on through them: the
+ * paragraph before the blank ones has a mark pending deletion too, and the
+ * join stops the gap. A cell paragraph stays: the gap is the table's.
+ */
+const blanksGoingWhole = (
+  rows: readonly Row[],
+  markDeleted: ReadonlySet<string>,
+): Set<string> => {
+  const goWhole = new Set<string>();
+  let joinRunsOn = false;
+  for (const { id, text, table } of rows) {
+    if (table !== undefined) {
+      joinRunsOn = false;
+      continue;
+    }
+    if (text === "" && markDeleted.has(id)) {
+      if (!joinRunsOn) goWhole.add(id);
+      continue;
+    }
+    joinRunsOn = markDeleted.has(id);
+  }
+  return goWhole;
+};
+
+/**
  * Whether accepting removes `row` whole: a block pending deletion, mark and
  * all, that no operation wrote into and no pending join runs through.
  */
@@ -3544,9 +3586,9 @@ const goesWhole = (row: ModelRow): boolean =>
  * This is the engine's rule, read on the model rather than imported, since
  * the scenarios run against published packages: a block put after a block,
  * paragraph or table, lands right after it, one put before a block at the
- * start of the gap (`insertionGap`), and each lands behind the blocks the
- * batch put into that gap before it (`InsertionGapOrder`), which `gap.push`
- * says here.
+ * start of the gap (`insertionGap`). A block put after one the batch already
+ * put blocks after lands behind those (`putAfter`); blocks put before one
+ * block stand in the order they were put.
  */
 const gapOf = (
   model: Model,
@@ -3584,7 +3626,15 @@ const pushBesideBlocks = (
     if (nearTable) row.besideTable = true;
     if (model.replaying !== undefined) row.insertedBy = model.replaying;
   }
-  gap.push(...rows);
+  if (position === "after") {
+    const last = gap.findLastIndex(({ putAfter }) => putAfter === anchor);
+    // Rows, cells and cell paragraphs of a bordering table stand nearer it.
+    const first = nearTable
+      ? gap.filter(({ besideTable }) => besideTable !== true).length
+      : 0;
+    for (const row of rows) row.putAfter = anchor;
+    gap.splice(last < 0 ? first : last + 1, 0, ...rows);
+  } else gap.push(...rows);
   // After a text box's last paragraph, a block put in the box and one put in
   // the body after the paragraph the box is drawn in share a gap, but not a
   // place: a reader lists the box's paragraphs before the body's next block,
@@ -6368,45 +6418,9 @@ export const assertRequestedOutcome = async (
   const noteReferences = new Map<string, readonly FolioDocumentStoryHandle[]>(
     pre.targets.noteReferences,
   );
-  // A block put after a paragraph accepting removes replays in the gap the
-  // model puts it in (`insertionAnchor`): after the paragraph an emptied
-  // one's join leaves, beside a block the batch puts after that one.
-  const landsAfter = (operation: AppliedOperation): string | undefined => {
-    const named = model.rows.find(
-      (row) =>
-        row.outsidePreState === true && row.pre?.id === operation["blockId"],
-    );
-    if (named === undefined) return undefined;
-    const block =
-      operation.type === "insertAfterBlock"
-        ? insertedParagraph(operation)
-        : "table";
-    const anchor = insertionAnchor(model, named, "after", block);
-    return anchor === named ? undefined : anchor.pre?.id;
-  };
-  const replayOperations = sequentialGroups({
-    applied: outcome.applied,
-    preRows: pre.rows,
-    liveRows: pre.liveRows,
-    mode: pre.mode,
-    landsAfter,
-    inTextBox: model.inTextBox,
-    ...(pre.mode === "tracked-changes" &&
-      pre.joinSources.type === "marked" && {
-        joinsInto: pendingJoinTargets({
-          rows: pre.liveRows,
-          markDeleted: pre.joinSources.ids,
-          wordsDeleted: pre.joinSources.deletedContentIds ?? new Set(),
-        }),
-      }),
-    ...(pre.joinSources.type === "live" && {
-      goWhole: pre.joinSources.goWhole,
-    }),
-  }).flat();
   model.listed = outcome.applied;
-  for (const operation of replayOperations) {
+  for (const [index, operation] of outcome.applied.entries()) {
     model.replaying = operation.id;
-    const index = outcome.applied.findIndex(({ id }) => id === operation.id);
     const range = operation["range"];
     const targetBlockId =
       typeof range === "object" && range !== null && "blockId" in range
@@ -6432,9 +6446,8 @@ export const assertRequestedOutcome = async (
     const continuesMergeChain =
       operation.type === "mergeBlockWithNext" &&
       removedBy?.type === "mergeBlockWithNext";
-    // The shared order runs a property edit of a paragraph before a deletion
-    // that takes the paragraph out (`orderAddressingBeforeRemoval`). One
-    // replayed after the deletion formats the paragraph that deletion keeps:
+    // A property edit listed after a deletion that takes its paragraph out is
+    // refused. One applied after it formats the paragraph the deletion keeps:
     // the last of its story or table cell before the batch, which it only
     // empties. The result must still hold that block, emptied and last, with
     // the requested properties (`deletionKeptBlock`, checked once it is read).

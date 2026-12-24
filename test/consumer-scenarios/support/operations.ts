@@ -777,7 +777,7 @@ export const mergedFindCollision: Collision = (blocks) => {
 };
 
 /**
- * Batches aimed where batch claims, offsets and payloads meet: two
+ * Batches aimed where one block's edits, offsets and payloads meet: two
  * operations on one block, an edit inside a block another operation deletes,
  * ranges next to surrogate pairs and inside a ZWJ sequence, and table
  * payloads that must all land. Deterministic: each takes the first block

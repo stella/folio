@@ -7,8 +7,8 @@ import {
   type FolioDocumentOperation,
 } from "@stll/folio-core/server";
 
-import { sequentialGroups } from "../support/batch-replay-order.ts";
 import { openReviewer, packDocument } from "../support/documents.ts";
+import { compareWithReplay } from "../support/listed-replay.ts";
 import { type Row, rowsOf } from "../support/oracle.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
@@ -165,12 +165,9 @@ test("deleting a split's second half retracts the break whatever pending propert
         );
 
         const batch = await splitFinal(fixture, "tracked-changes");
+        const operations = batchOf({ reviewer: batch, edit, deletionFirst });
         assert.equal(
-          apply(
-            batch,
-            "tracked-changes",
-            batchOf({ reviewer: batch, edit, deletionFirst }),
-          ).applied.length,
+          apply(batch, "tracked-changes", operations).applied.length,
           2,
           context,
         );
@@ -185,36 +182,14 @@ test("deleting a split's second half retracts the break whatever pending propert
           context,
         );
 
-        const sequential = await splitFinal(fixture, "tracked-changes");
-        const operations = batchOf({
-          reviewer: sequential,
-          edit,
-          deletionFirst,
-        });
-        for (const group of sequentialGroups({
-          applied: operations,
-          preRows: rowsOf(await resolved(sequential, "accept")),
-          liveRows: rowsOf(sequential),
-          mode: "tracked-changes",
-        })) {
-          const result = apply(
-            sequential,
-            "tracked-changes",
-            group.map(({ id }) => {
-              const operation = operations.find(
-                (candidate) => candidate.id === id,
-              );
-              assert.ok(operation, `${context}: ${id} is the batch's`);
-              return operation;
-            }),
-          );
-          assert.deepEqual(result.skipped, [], context);
-        }
-        assert.deepEqual(
-          await resolvedView(sequential, "accept"),
-          expected,
-          context,
+        const { accepted } = await compareWithReplay(
+          new Uint8Array(
+            await (await splitFinal(fixture, "tracked-changes")).toBuffer(),
+          ),
+          "tracked-changes",
+          operations,
         );
+        assert.equal(accepted.length, expected.length, context);
       }
     }
   }

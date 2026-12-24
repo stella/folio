@@ -7,8 +7,8 @@ import {
   type FolioDocumentOperation,
 } from "@stll/folio-core/server";
 
-import { sequentialGroups } from "../support/batch-replay-order.ts";
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
+import { compareWithReplay } from "../support/listed-replay.ts";
 import {
   coreBatch,
   GENERATORS,
@@ -478,72 +478,65 @@ describe("table operation source coordinates", () => {
     );
   });
 
-  test("replays row payloads before columns in source-grid execution order", () => {
+  test("row and column edits of two tables equal the listed replay in either order", async () => {
+    const tableOf = (name: string, width: number) =>
+      [0, 1, 2]
+        .map((line) =>
+          line === 1
+            ? "| --- ".repeat(width)
+            : Array.from(
+                { length: width },
+                (_, column) => `| ${name}${line}${column} `,
+              ).join(""),
+        )
+        .map((line) => `${line}|`)
+        .join("\n");
     for (let width = 3; width <= 5; width += 1) {
-      const rows = Array.from({ length: 2 }, (_, rowIndex) => {
-        const cells: Row[] = [];
-        for (let column = 0; column < width;) {
-          const columnSpan = rowIndex === 0 && column === 0 ? 2 : 1;
-          cells.push(
-            row(`t0r${rowIndex}c${column}`, "cell", {
-              rowIndex,
-              column,
-              columnSpan,
-            }),
-          );
-          column += columnSpan;
-        }
-        return cells;
-      }).flat();
-      rows.push(
-        ...Array.from({ length: width }, (_, column) =>
-          row(`t1c${column}`, "cell", { rowIndex: 0, column, tableIndex: 1 }),
+      const fixture = await packDocument(
+        fromMarkdown(
+          ["Alpha.", tableOf("a", width), "Between.", tableOf("b", width)].join(
+            "\n\n",
+          ),
         ),
       );
-      const operations = [
-        { id: "delete-col-0", type: "deleteTableColumn", blockId: "t0r0c0" },
+      const blocks = (await openReviewer(fixture)).getContent();
+      const cell = (text: string) => {
+        const found = blocks.find((block) => block.text === text);
+        assert.ok(found, text);
+        return found.id;
+      };
+      const operations: FolioDocumentOperation[] = [
+        { id: "delete-first", type: "deleteTableColumn", blockId: cell("a00") },
         {
-          id: "insert-col-last",
+          id: "insert-last",
           type: "insertTableColumn",
-          blockId: `t0r0c${width - 1}`,
+          blockId: cell(`a0${width - 1}`),
         },
         {
           id: "row",
           type: "insertTableRow",
-          blockId: "t0r1c0",
+          blockId: cell("a21"),
           cellTexts: Array.from(
             { length: width },
             (_, index) => `cell ${index}`,
           ),
         },
-        { id: "delete-col-2", type: "deleteTableColumn", blockId: "t0r0c2" },
-        { id: "insert-col-tie", type: "insertTableColumn", blockId: "t0r0c0" },
+        { id: "delete-third", type: "deleteTableColumn", blockId: cell("a02") },
         {
-          id: "insert-other-table",
+          id: "insert-second",
           type: "insertTableColumn",
-          blockId: "t1c0",
+          blockId: cell("a01"),
+        },
+        {
+          id: "insert-other",
+          type: "insertTableColumn",
+          blockId: cell("b00"),
           position: "after",
         },
       ];
-      for (const mode of MODES) {
-        const ordered = sequentialGroups({
-          applied: operations,
-          preRows: rows,
-          mode,
-        }).flatMap((group) => group);
-        assert.deepEqual(
-          ordered.map(({ id }) => id),
-          [
-            "row",
-            "insert-other-table",
-            "insert-col-last",
-            "insert-col-tie",
-            "delete-col-2",
-            "delete-col-0",
-          ],
-          `${mode} / table width ${width}`,
-        );
-      }
+      for (const mode of MODES)
+        for (const ordered of [operations, operations.toReversed()])
+          await compareWithReplay(fixture, mode, ordered);
     }
   });
 

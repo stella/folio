@@ -4,9 +4,7 @@
  * tables put before or after its paragraphs, over a small numbered document,
  * in every mode and after up to two earlier calls that left changes pending,
  * leaves what its operations leave one at a time, each its own call, in the
- * order the batch runs them: from the last paragraph back, with tables in a
- * gap ahead of the paragraph removal that would join the tables around that
- * gap. Tables in one gap go in one call, in batch order. Every operation the batch
+ * order the batch lists them. Every operation the batch
  * applies applies alone too, every one it refuses for the document's state
  * is refused alone for the same reason, and the two save the same package,
  * up to revision and added paragraph ids and dates; with tables and changes

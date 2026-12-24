@@ -2551,8 +2551,43 @@ const applySingleCall = (
 };
 
 /**
+ * `operations` in the order they take effect: listed order, with the earlier
+ * half of a move, exactly one deletion and one insertion of the same
+ * `moveId`, right before the later one.
+ */
+const inRunningOrder = (
+  operations: readonly FolioDocumentOperation[],
+): FolioDocumentOperation[] => {
+  const halves = new Map<string, FolioDocumentOperation[]>();
+  for (const operation of operations)
+    if ("moveId" in operation && operation.moveId !== undefined)
+      halves.set(operation.moveId, [
+        ...(halves.get(operation.moveId) ?? []),
+        operation,
+      ]);
+  const earlierOf = new Map(
+    [...halves.values()].flatMap((half) => {
+      const [earlier, later] = half;
+      const isMove =
+        half.length === 2 &&
+        half.filter(({ type }) => type === "deleteBlock").length === 1;
+      return isMove && earlier !== undefined && later !== undefined
+        ? [[later, earlier] as const]
+        : [];
+    }),
+  );
+  const waiting = new Set(earlierOf.values());
+  return operations.flatMap((operation) => {
+    if (waiting.has(operation)) return [];
+    const earlier = earlierOf.get(operation);
+    return earlier === undefined ? [operation] : [earlier, operation];
+  });
+};
+
+/**
  * `operations`, read at `target`'s document, sent to it one at a time in
- * listed order, each restated against what the ones before it left.
+ * listed order, each restated against what the ones before it left. A move
+ * runs whole at its later half. The outcomes are in listed order.
  */
 export const replayInListedOrder = <Reading>({
   target,
@@ -2586,7 +2621,7 @@ export const replayInListedOrder = <Reading>({
       ? undefined
       : collectTextBoxContainers(target.toDocument().package);
   const model = new ReplayModel(initialBlocks, textBoxByParaId);
-  const boundOperations = operations.map((operation) => {
+  const boundOperations = inRunningOrder(operations).map((operation) => {
     if (!isModeled(operation)) {
       return panic("The replay does not model this operation", {
         type: operation.type,
@@ -2658,5 +2693,11 @@ export const replayInListedOrder = <Reading>({
     }
     readings.push(read(target));
   }
-  return { outcomes, readings };
+  const listed = new Map(operations.map(({ id }, index) => [id, index]));
+  return {
+    outcomes: outcomes.toSorted(
+      (left, right) => (listed.get(left.id) ?? 0) - (listed.get(right.id) ?? 0),
+    ),
+    readings,
+  };
 };

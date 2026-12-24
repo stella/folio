@@ -505,7 +505,6 @@
   "packages/docx-core/src/ops/__tests__/trackedPlanAllocation.property.test.ts": 1149,
   "packages/docx-core/src/ops/__tests__/trackedTables.property.test.ts": 306649,
   "packages/docx-core/src/ops/__tests__/wirePresence.test.ts": 1072,
-  "packages/docx-core/src/ops/batchOrder.property.test.ts": 25,
   "packages/docx-core/src/ops/sequencing/__tests__/blockInsertionPairs.test.ts": 57,
   "packages/docx-core/src/ops/sequencing/__tests__/canonicalConvergence.property.test.ts": 23616,
   "packages/docx-core/src/ops/sequencing/__tests__/decisionOverEdit.property.test.ts": 736,

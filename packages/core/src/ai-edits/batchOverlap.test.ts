@@ -1,23 +1,15 @@
 /**
- * Operations of one batch all address the document as it was read. The
- * applier runs them from the end of the document backwards, which keeps
- * disjoint targets valid; two operations on the same target are not disjoint.
- * The batch refuses the later of two operations whose targets conflict
- * (`removedContent`) and applies the rest exactly as they would apply
- * one at a time — so no operation ever edits a block it did not name.
- *
- * The oracle applies the operations the batch applied, each in a batch of its
- * own and re-resolved against the document as it then stands, in the same
- * canonical order the batch uses. Equal-gap insertions retain input order.
+ * Operations of one batch name targets that overlap, nest or repeat. The
+ * batch gives what the same operations give one at a time in the order
+ * listed: the same answer for each and the same document, live, accepted and
+ * rejected; no operation ever edits a block it did not name.
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
 
-import { sequentialGroups } from "../../../../test/consumer-scenarios/support/batch-replay-order.ts";
-import type { Row } from "../../../../test/consumer-scenarios/support/oracle.ts";
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay.ts";
 import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
@@ -26,15 +18,12 @@ import {
 import {
   blockTexts,
   openReviewer,
-  OperationSession,
   paragraphsDocx,
   reopened,
   reopenedAccepted,
-  reviewerSessionState,
+  reviewerPresentation,
   textRun,
 } from "../__tests__/operationBatchDocuments";
-import { resolveAllChangesInHeadlessState } from "../__tests__/reference-editor/comments";
-import { resolveStateStory } from "../__tests__/reference-editor/markupViewProjection";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -46,7 +35,6 @@ import { fromMarkdown } from "../markdown";
 import { paragraphPropertiesSnapshot } from "../prosemirror/commands/propertyChangeScope";
 import type { ParagraphFormatting } from "../types/document";
 import type { FolioDocxReviewer } from "./headless";
-import { paragraphRetirementOf } from "./paragraphIdentity";
 import { createFolioAITextRangeHandle } from "./snapshot";
 import type {
   FolioAIBlockParagraphProperties,
@@ -436,256 +424,135 @@ const materialize = (
   }
 };
 
-/** Reasons a generated batch may skip an operation for, besides a conflict. */
-const INCIDENTAL_SKIPS: ReadonlySet<string> = new Set([
-  "noopOperation",
-  "pendingParagraphPropertyChange",
-  "pendingRunPropertyChange",
-  "unsupportedBlock",
-]);
-
-let tokenDocument: Promise<EditorState> | undefined;
-/** The token paragraphs, parsed once; every batch starts from the same state. */
-const freshSession = async (): Promise<OperationSession> => {
+let tokenDocument: Promise<FolioDocxReviewer> | undefined;
+/** The token paragraphs, opened once; every batch starts from its own fork. */
+const freshReviewer = async (): Promise<FolioDocxReviewer> => {
   tokenDocument ??= paragraphsDocx(
     Array.from({ length: BLOCK_COUNT }, (_, block) => [
       textRun(blockText(block)),
     ]),
-  ).then(reviewerSessionState);
-  return new OperationSession(await tokenDocument);
+  ).then(openReviewer);
+  return (await tokenDocument).fork();
+};
+
+/** What `reviewer` shows once every change is resolved one way. */
+const resolvedPresentation = (
+  reviewer: FolioDocxReviewer,
+  resolution: "accept" | "reject",
+) => {
+  const copy = reviewer.fork();
+  if (resolution === "accept") copy.acceptAll();
+  else copy.rejectAll();
+  return reviewerPresentation(copy);
+};
+
+type AgainstReplayOptions = {
+  /** The document both start from; it is left as it is. */
+  from: FolioDocxReviewer;
+  mode: Mode;
+  operations: readonly FolioDocumentOperation[];
 };
 
 /**
- * Apply `generated` as one batch, then the applied ones one at a time; both
- * must leave the same document, and a block no operation names must keep its
- * text. Returns what went wrong, if anything, naming the batch.
+ * `operations` as one batch and one at a time in the order listed, on forks
+ * of one document: what differs, the batch's reviewer and its answers.
  */
+const againstReplay = ({ from, mode, operations }: AgainstReplayOptions) => {
+  const problems: string[] = [];
+  const batch = from.fork();
+  const result = apply(batch, mode, [...operations]);
+  const inTurn = from.fork();
+  const { outcomes } = replayInListedOrder({
+    target: inTurn,
+    operations,
+    mode,
+    read: () => undefined,
+  });
+  const skipped = new Map(
+    result.skipped.map(({ id, reason }) => [id, reason] as const),
+  );
+  const compare = (what: string, batched: unknown, alone: unknown) => {
+    const [left, right] = [JSON.stringify(batched), JSON.stringify(alone)];
+    if (left !== right)
+      problems.push(
+        `${what}: the batch gives ${left}, one at a time gives ${right}`,
+      );
+  };
+  compare(
+    "answers",
+    operations.map(({ id }) => [id, skipped.get(id) ?? "applied"]),
+    outcomes.map((outcome) => [
+      outcome.id,
+      outcome.status === "applied" ? "applied" : outcome.reason,
+    ]),
+  );
+  compare(
+    "as applied",
+    reviewerPresentation(batch),
+    reviewerPresentation(inTurn),
+  );
+  compare(
+    "accepted",
+    resolvedPresentation(batch, "accept"),
+    resolvedPresentation(inTurn, "accept"),
+  );
+  if (mode !== "direct")
+    compare(
+      "rejected",
+      resolvedPresentation(batch, "reject"),
+      resolvedPresentation(from, "reject"),
+    );
+  return { problems, batch, result };
+};
+
 type BatchAgainstOneAtATimeOptions = {
   generated: readonly GeneratedOperation[];
   mode: Mode;
   alignments?: readonly ParagraphFormatting["alignment"][];
 };
 
+/**
+ * `generated` as one batch and one at a time; a block no operation names must
+ * keep its text. What went wrong, if anything, naming the batch.
+ */
 const batchAgainstOneAtATime = async ({
   generated,
   mode,
-  alignments,
+  alignments = [],
 }: BatchAgainstOneAtATimeOptions): Promise<string[]> => {
-  const problems: string[] = [];
-  const report = (problem: string) => {
-    problems.push(`${mode} ${JSON.stringify(generated)}: ${problem}`);
-  };
-  const initializedSession = async () => {
-    const session = await freshSession();
-    if (!alignments) return session;
-    const blocks = session.snapshot().blocks;
-    const operations = alignments.flatMap((alignment, index) => {
-      const block = blocks.at(index);
-      if (!block || alignment === undefined) return [];
-      return [
-        {
-          id: `initial-${index}`,
-          type: "setBlockParagraphProperties" as const,
-          blockId: block.id,
-          properties: { alignment },
-        },
-      ];
-    });
-    session.apply("direct", operations);
-    return session;
-  };
-  const batch = await initializedSession();
-  const originalParagraphs = paragraphProjection(batch.state.doc);
-  const blockIds = batch.snapshot().blocks.map((block) => block.id);
+  const from = await freshReviewer();
+  const blockIds = from.snapshot().blocks.map((block) => block.id);
+  const initial = alignments.flatMap((alignment, index) =>
+    alignment === undefined
+      ? []
+      : [
+          {
+            id: `initial-${String(index)}`,
+            type: "setBlockParagraphProperties" as const,
+            blockId: blockIds[index] ?? "",
+            properties: { alignment },
+          },
+        ],
+  );
+  if (initial.length > 0)
+    expect(apply(from, "direct", initial).skipped).toEqual([]);
+  const label = `${mode} ${JSON.stringify(generated)}`;
   const operations = generated.flatMap((operation, index) => {
-    const materialized = materialize(batch, blockIds, operation, index);
+    const materialized = materialize(from, blockIds, operation, index);
     return materialized === null ? [] : [materialized];
   });
-  if (operations.length !== generated.length) {
-    report(
-      "a generated operation did not resolve against the document it was made for",
-    );
-    return problems;
-  }
-  const result = batch.apply(mode, operations);
-  if (mode === "tracked-changes") {
-    expect(
-      paragraphProjection(resolveStateStory(batch.state, "reject").resolved),
-    ).toEqual(originalParagraphs);
-  }
-  for (const skipped of result.skipped) {
-    const { id, reason } = skipped;
-    if (reason === "pendingParagraphMarkDeletion") {
-      const operation = operations.find((candidate) => candidate.id === id);
-      expect(operation?.type).toBe("setBlockParagraphProperties");
-      if (operation?.type !== "setBlockParagraphProperties") continue;
-      const anchor = batch.snapshot().anchors[operation.blockId];
-      expect(anchor).toBeDefined();
-      const mark: unknown =
-        anchor && batch.state.doc.nodeAt(anchor.from)?.attrs["pPrMark"];
-      expect(mark).toMatchObject({ kind: "del" });
-      expect(skipped.canonicalRefusal).toBeUndefined();
-      expect(
-        result.issues.find((issue) => issue.operationId === id),
-      ).toMatchObject({
-        code: reason,
-        retryable: false,
-        recovery: "resolveTrackedChange",
-      });
-      continue;
-    }
-    if (reason !== "removedContent" && !INCIDENTAL_SKIPS.has(reason)) {
-      report(`${id} skipped as ${reason}`);
-    }
-  }
+  if (operations.length !== generated.length)
+    return [`${label}: an operation did not resolve against its document`];
+  const { problems, batch, result } = againstReplay({ from, mode, operations });
   const appliedIds = new Set(result.applied.map(({ id }) => id));
-  const applied = generated.flatMap((operation, index) =>
-    appliedIds.has(`op${String(index)}`) ? [{ operation, index }] : [],
+  const applied = generated.filter((_, index) =>
+    appliedIds.has(`op${String(index)}`),
   );
-
-  // Tracked, a batch deleting every paragraph gives the emptied last one the
-  // first one's properties, so that accepting reads as the direct edit does.
-  // Deleted one at a time, no batch sees the whole run: a property write on
-  // either end is compared with the direct edit instead.
-  const deletesEveryBlock = Array.from(
-    { length: BLOCK_COUNT },
-    (_, block) => block,
-  ).every((block) =>
+  const deletes = (block: number) =>
     applied.some(
-      ({ operation }) =>
+      (operation) =>
         operation.kind === "deleteBlock" && operation.block === block,
-    ),
-  );
-  const writesProperties = applied.some(
-    ({ operation }) => operation.kind === "setBlockParagraphProperties",
-  );
-  if (mode === "tracked-changes" && deletesEveryBlock && writesProperties) {
-    const direct = await initializedSession();
-    const directOperations = applied.flatMap(({ operation, index }) => {
-      const materialized = materialize(direct, blockIds, operation, index);
-      return materialized === null ? [] : [materialized];
-    });
-    // Applied directly the last paragraph goes into the one before, so its
-    // write can be refused there; the edits are then not the same edit.
-    if (direct.apply("direct", directOperations).skipped.length > 0) {
-      return problems;
-    }
-    batch.acceptAll();
-    const accepted = JSON.stringify(batch.presentation({ withAnchors: false }));
-    const edited = JSON.stringify(direct.presentation({ withAnchors: false }));
-    if (accepted !== edited) {
-      report(`accepting left ${accepted}, the direct edit left ${edited}`);
-    }
-    return problems;
-  }
-
-  const oracle = await initializedSession();
-  // One at a time, a caller names a paragraph an earlier direct join retired
-  // by the id of the paragraph it joined into, as that join reported it.
-  const joinedInto = new Map<string, string>();
-  const standingId = (id: string): string => {
-    let current = id;
-    for (let step = 0; step < joinedInto.size; step++) {
-      const next = joinedInto.get(current);
-      if (next === undefined) break;
-      current = next;
-    }
-    return current;
-  };
-  const materializeAll = (
-    entries: readonly { operation: GeneratedOperation; index: number }[],
-  ) =>
-    entries.flatMap(({ operation, index }) => {
-      const materialized = materialize(
-        oracle,
-        blockIds.map(standingId),
-        operation,
-        index,
-      );
-      if (materialized === null) {
-        report(`op${String(index)} no longer resolves one at a time`);
-        return [];
-      }
-      return [materialized];
-    });
-  const applyAlone = (operationsToApply: FolioDocumentOperation[]) => {
-    if (operationsToApply.length === 0) {
-      return;
-    }
-    // An operation the ones before it already carried out has nothing left
-    // to do; the documents are compared below either way.
-    const alone = oracle.apply(mode, operationsToApply);
-    for (const { paragraphIdentity } of alone.applied) {
-      const retirement =
-        paragraphIdentity && paragraphRetirementOf(paragraphIdentity);
-      if (retirement)
-        joinedInto.set(retirement.retiredBlockId, retirement.blockId);
-    }
-    for (const { id, reason } of alone.skipped) {
-      if (reason !== "noopOperation") {
-        report(`${id} skipped one at a time as ${reason}`);
-      }
-    }
-  };
-  const initialOperations = materializeAll(applied);
-  const entriesById = new Map(
-    applied.map((entry) => [`op${String(entry.index)}`, entry]),
-  );
-  const replayRows: Row[] = blockIds.map((id, index) => ({
-    id,
-    text: blockText(index),
-    kind: "paragraph",
-  }));
-  for (const group of sequentialGroups({
-    applied: initialOperations,
-    preRows: replayRows,
-    mode,
-  })) {
-    const entries = group.flatMap((operation) => {
-      const entry = entriesById.get(operation.id);
-      if (!entry) throw new Error(`No generated operation for ${operation.id}`);
-      return [entry];
-    });
-    applyAlone(materializeAll(entries));
-  }
-
-  // A comment's reference anchor is placed after its range, where a second
-  // comment on the same text may or may not cover it depending on which came
-  // first; anchors are left out, the comments' ranges are compared.
-  const compareDocuments = (stage: string) => {
-    const batchDocument = JSON.stringify(
-      batch.presentation({ withAnchors: false }),
     );
-    const oracleDocument = JSON.stringify(
-      oracle.presentation({ withAnchors: false }),
-    );
-    if (batchDocument !== oracleDocument) {
-      report(
-        `${stage}, the batch left ${batchDocument}, one at a time left ${oracleDocument}`,
-      );
-    }
-  };
-  // A tracked batch that adds a paragraph after the story's last one gives it
-  // the story's last paragraph mark; one at a time, the insertion has
-  // already moved that mark before the deletion of the old last paragraph
-  // could claim it. The redlines differ by design; what they accept to does
-  // not.
-  const lastBlock = BLOCK_COUNT - 1;
-  const rotatesFinalBreak =
-    mode !== "direct" &&
-    applied.some(
-      ({ operation }) =>
-        operation.kind === "insertAfterBlock" && operation.block === lastBlock,
-    ) &&
-    applied.some(
-      ({ operation }) =>
-        operation.kind === "deleteBlock" && operation.block === lastBlock,
-    );
-  // The redline itself first: the same revisions on the same text.
-  if (!rotatesFinalBreak) {
-    compareDocuments("as applied");
-  }
-
   const named = new Set(
     generated.flatMap((operation) =>
       operation.kind === "mergeBlockWithNext"
@@ -694,80 +561,33 @@ const batchAgainstOneAtATime = async ({
     ),
   );
   // A merge into a block the batch deletes joins across it, into the block
-  // after it — and across every deleted block that follows, to the first one
-  // the batch keeps — in either mode, as one at a time.
-  const deletes = (block: number) =>
-    applied.some(
-      ({ operation }) =>
-        operation.kind === "deleteBlock" && operation.block === block,
-    );
-  for (const { operation } of applied) {
-    if (operation.kind !== "mergeBlockWithNext") {
-      continue;
-    }
-    for (let joined = operation.block + 1; deletes(joined); joined++) {
+  // after it, and across every deleted block that follows.
+  for (const operation of applied) {
+    if (operation.kind !== "mergeBlockWithNext") continue;
+    for (let joined = operation.block + 1; deletes(joined); joined++)
       named.add(joined + 1);
-    }
   }
-  // Tracked, deleting the story's last paragraph removes the break before it
-  // instead (that paragraph ends nothing), so once accepted the words of the
-  // last paragraph the batch keeps end in the deleted one's paragraph, whose
-  // mark is the one that stays: that paragraph goes by the deleted one's id.
-  // Applied directly, the deleted last paragraph joins the paragraph before
-  // it, the one whose mark stays being the deleted one's: the nearest
-  // paragraph the batch keeps goes by its id, unless a paragraph the batch
-  // inserts after that one ends the story instead.
-  const lastIndex = BLOCK_COUNT - 1;
-  if (deletes(lastIndex) && !rotatesFinalBreak) {
-    let kept = lastIndex - 1;
-    while (kept >= 0 && deletes(kept)) kept--;
-    const insertedAfterKept = applied.some(
-      ({ operation }) =>
-        (operation.kind === "insertAfterBlock" &&
-          operation.block >= kept &&
-          operation.block <= lastIndex) ||
-        (operation.kind === "insertBeforeBlock" &&
-          operation.block > kept &&
-          operation.block <= lastIndex),
-    );
-    if (kept >= 0 && (mode !== "direct" || !insertedAfterKept)) named.add(kept);
-  }
-  if (mode !== "direct") {
-    const acceptedPreview = paragraphProjection(
-      resolveStateStory(batch.state, "accept").resolved,
-    );
-    // Both redlines accept, and to the same document.
-    const accepts = (session: OperationSession, whose: string): boolean => {
-      try {
-        session.acceptAll();
-        return true;
-      } catch (error) {
-        report(
-          `${whose} redline cannot be accepted: ${String(error).slice(0, 120)}`,
-        );
-        return false;
-      }
-    };
-    if (accepts(oracle, "the one-at-a-time") && accepts(batch, "the batch's")) {
-      expect(paragraphProjection(batch.state.doc)).toEqual(acceptedPreview);
-      compareDocuments("accepted");
-    }
-  }
+  if (mode !== "direct") batch.acceptAll();
   const finalBlocks = batch.snapshot().blocks;
-  // Asserts that the blocks no operation names keep their ids through
-  // accepting; `named` covers the ones a join leaves under another id.
+  // Deleting the story's last paragraph leaves the words before it under the
+  // deleted paragraph's id.
+  const deletedIds = new Set(
+    // oxlint-disable-next-line folio-held-block-ids/reread-after-resolution -- the held ids are the claim under test
+    blockIds.filter((_, block) => deletes(block)),
+  );
   // oxlint-disable-next-line folio-held-block-ids/reread-after-resolution -- the held ids are the claim under test
   for (const [block, blockId] of blockIds.entries()) {
-    const text = finalBlocks.find(
-      (candidate) => candidate.id === blockId,
-    )?.text;
-    if (!named.has(block) && text !== blockText(block)) {
-      report(
-        `block ${String(block)}, which no operation names, now reads ${String(text)}`,
+    if (named.has(block)) continue;
+    const holds = finalBlocks.some(
+      ({ id, text }) =>
+        text === blockText(block) && (id === blockId || deletedIds.has(id)),
+    );
+    if (!holds)
+      problems.push(
+        `block ${String(block)}, which no operation names, changed`,
       );
-    }
   }
-  return problems;
+  return problems.map((problem) => `${label}: ${problem}`);
 };
 
 /** One of every kind on block 1, covering its tokens 1 and 2. */
@@ -948,9 +768,9 @@ describe("a batch that deletes the story's last paragraph and inserts after it",
   }
 
   test("refuses the paragraph properties once the insertion follows the deletion", async () => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     const blockId = session.snapshot().blocks[last]?.id ?? "";
-    const result = session.apply("tracked-changes", [
+    const result = apply(session, "tracked-changes", [
       { id: "delete", type: "deleteBlock", blockId },
       { id: "insert", type: "insertAfterBlock", blockId, text: "Added." },
       {
@@ -1001,9 +821,9 @@ describe("a merge into blocks the batch deletes", () => {
   }
 
   test("applied directly, a merge with nothing left to join is refused", async () => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     const blocks = session.snapshot().blocks;
-    const result = session.apply("direct", [
+    const result = apply(session, "direct", [
       { id: "delete", type: "deleteBlock", blockId: blocks[last]?.id ?? "" },
       {
         id: "merge",
@@ -1018,9 +838,9 @@ describe("a merge into blocks the batch deletes", () => {
   });
 
   test("tracked, a merge into deletions that run to the end writes no separator", async () => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     const blocks = session.snapshot().blocks;
-    const result = session.apply("tracked-changes", [
+    const result = apply(session, "tracked-changes", [
       { id: "delete", type: "deleteBlock", blockId: blocks[last]?.id ?? "" },
       {
         id: "merge",
@@ -1118,8 +938,8 @@ describe("deleting the last paragraph right after a paragraph added before it", 
     "before the edits",
     "tracked, in an earlier batch",
   ];
-  const centre = (session: OperationSession, mode: Mode, blockId: string) =>
-    session.apply(mode, [
+  const centre = (session: FolioDocxReviewer, mode: Mode, blockId: string) =>
+    apply(session, mode, [
       {
         id: "center",
         type: "setBlockParagraphProperties",
@@ -1128,7 +948,7 @@ describe("deleting the last paragraph right after a paragraph added before it", 
       },
     ]);
   const start = async (centred: Centred) => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     if (centred === "before the edits") {
       centre(session, "direct", session.snapshot().blocks[last]?.id ?? "");
     }
@@ -1137,7 +957,7 @@ describe("deleting the last paragraph right after a paragraph added before it", 
   const run = async (mode: Mode, centred: Centred) => {
     const session = await start(centred);
     const lastId = session.snapshot().blocks[last]?.id ?? "";
-    session.apply(mode, [
+    apply(session, mode, [
       {
         id: "insert",
         type: "insertBeforeBlock",
@@ -1148,7 +968,7 @@ describe("deleting the last paragraph right after a paragraph added before it", 
     if (centred === "tracked, in an earlier batch") {
       centre(session, mode, lastId);
     }
-    const result = session.apply(mode, [
+    const result = apply(session, mode, [
       { id: "delete", type: "deleteBlock", blockId: lastId },
     ]);
     expect(result.skipped).toEqual([]);
@@ -1161,8 +981,8 @@ describe("deleting the last paragraph right after a paragraph added before it", 
       const direct = await run("direct", centred);
       const tracked = await run("tracked-changes", centred);
       tracked.acceptAll();
-      expect(tracked.presentation({ withAnchors: false })).toEqual(
-        direct.presentation({ withAnchors: false }),
+      expect(reviewerPresentation(tracked)).toEqual(
+        reviewerPresentation(direct),
       );
     },
   );
@@ -1172,9 +992,9 @@ describe("deleting the last paragraph right after a paragraph added before it", 
     async (centred) => {
       const original = await start(centred);
       const tracked = await run("tracked-changes", centred);
-      tracked.state = resolveAllChangesInHeadlessState(tracked.state, "reject");
-      expect(tracked.presentation({ withAnchors: false })).toEqual(
-        original.presentation({ withAnchors: false }),
+      tracked.rejectAll();
+      expect(reviewerPresentation(tracked)).toEqual(
+        reviewerPresentation(original),
       );
     },
   );
@@ -1249,48 +1069,45 @@ const operationArbitrary: fc.Arbitrary<GeneratedOperation> = fc.oneof(
 );
 
 describe("insertions on either side of a block the batch deletes", () => {
-  test.each(MODES)(
-    "land in the order the batch names them (%s)",
-    async (mode) => {
-      const session = await freshSession();
-      const ids = session.snapshot().blocks.map(({ id }) => id);
-      const [before, deleted] = ids;
-      if (before === undefined || deleted === undefined)
-        throw new TypeError("The fixture needs two blocks");
-      const result = session.apply(mode, [
-        { id: "delete", type: "deleteBlock", blockId: deleted },
-        {
-          id: "before-deleted",
-          type: "insertBeforeBlock",
-          blockId: deleted,
-          text: "first",
-        },
-        {
-          id: "after-previous",
-          type: "insertAfterBlock",
-          blockId: before,
-          text: "second",
-        },
-      ]);
-      expect(result.skipped).toEqual([]);
-      const texts = paragraphProjection(
-        resolveStateStory(session.state, "accept").resolved,
-      ).map(({ text }) => text);
-      expect(texts.slice(1, 3)).toEqual(["first", "second"]);
-    },
-  );
+  test.each(MODES)("land each beside its own anchor (%s)", async (mode) => {
+    const session = await freshReviewer();
+    const ids = session.snapshot().blocks.map(({ id }) => id);
+    const [before, deleted] = ids;
+    if (before === undefined || deleted === undefined)
+      throw new TypeError("The fixture needs two blocks");
+    const result = apply(session, mode, [
+      { id: "delete", type: "deleteBlock", blockId: deleted },
+      {
+        id: "before-deleted",
+        type: "insertBeforeBlock",
+        blockId: deleted,
+        text: "first",
+      },
+      {
+        id: "after-previous",
+        type: "insertAfterBlock",
+        blockId: before,
+        text: "second",
+      },
+    ]);
+    expect(result.skipped).toEqual([]);
+    // One goes right after its anchor, as a single call puts it; the other
+    // stands where the deleted block stood.
+    session.acceptAll();
+    expect(blockTexts(session).slice(1, 3)).toEqual(["second", "first"]);
+  });
 });
 
 describe("a block added after the last paragraph, which a merge joins and the batch deletes", () => {
   test("rejects to the document and accepts with the merge's properties", async () => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     const original = paragraphProjection(session.state.doc);
     const ids = session.snapshot().blocks.map(({ id }) => id);
     const merged = ids.at(-2);
     const last = ids.at(-1);
     if (merged === undefined || last === undefined)
       throw new TypeError("The fixture needs two blocks");
-    const result = session.apply("tracked-changes", [
+    const result = apply(session, "tracked-changes", [
       { id: "add", type: "insertAfterBlock", blockId: last, text: "added" },
       {
         id: "merge",
@@ -1302,48 +1119,41 @@ describe("a block added after the last paragraph, which a merge joins and the ba
       { id: "delete", type: "deleteBlock", blockId: last },
     ]);
     expect(result.skipped).toEqual([]);
-    expect(
-      paragraphProjection(resolveStateStory(session.state, "reject").resolved),
-    ).toEqual(original);
-    const accepted = paragraphProjection(
-      resolveStateStory(session.state, "accept").resolved,
-    ).at(-1);
+    const rejected = session.fork();
+    rejected.rejectAll();
+    expect(paragraphProjection(rejected.state.doc)).toEqual(original);
+    session.acceptAll();
+    const accepted = paragraphProjection(session.state.doc).at(-1);
     expect(accepted?.text.endsWith(" added")).toBe(true);
     expect(accepted?.properties.alignment).toBe("center");
   });
 });
 
 describe("two paragraph-property operations on one block", () => {
-  test.each(MODES)(
-    "refuse the later one and keep the earlier one's values (%s)",
-    async (mode) => {
-      const session = await freshSession();
-      const blockId = session.snapshot().blocks[1]?.id ?? "";
-      const align = (
-        id: string,
-        alignment: "center" | "right",
-      ): FolioDocumentOperation => ({
-        id,
-        type: "setBlockParagraphProperties",
-        blockId,
-        properties: { alignment },
-      });
-      const result = session.apply(mode, [
-        align("center", "center"),
-        align("right", "right"),
-      ]);
-      expect(result.applied.map(({ id }) => id)).toEqual(["center"]);
-      expect(result.skipped).toEqual([
-        {
-          id: "right",
-          reason: "removedContent",
-          message:
-            'operation "center", earlier in this batch, already claims its target.',
-        },
-      ]);
-      expect(session.state.doc.child(1).attrs["alignment"]).toBe("center");
-    },
-  );
+  test.each(MODES)("both apply in the order listed (%s)", async (mode) => {
+    const session = await freshReviewer();
+    const blockId = session.snapshot().blocks[1]?.id ?? "";
+    const align = (
+      id: string,
+      alignment: "center" | "right",
+    ): FolioDocumentOperation => ({
+      id,
+      type: "setBlockParagraphProperties",
+      blockId,
+      properties: { alignment },
+    });
+    const result = apply(session, mode, [
+      align("center", "center"),
+      align("right", "right"),
+    ]);
+    expect(result.applied.map(({ id }) => id)).toEqual(["center", "right"]);
+    expect(result.skipped).toEqual([]);
+    expect(session.state.doc.child(1).attrs["alignment"]).toBe("right");
+    session.rejectAll();
+    expect(session.state.doc.child(1).attrs["alignment"] ?? null).toBe(
+      mode === "direct" ? "right" : null,
+    );
+  });
 });
 
 describe("a random batch with overlapping, nested and duplicate targets", () => {
@@ -1455,8 +1265,6 @@ describe("deletions beside a property write, an insertion or a merge", () => {
 });
 
 describe("a property edit beside blocks put in the gap before its paragraph", () => {
-  // The edit runs ahead of the blocks put before its paragraph when the batch
-  // lists it after them, wherever it lists a block put after the one above.
   const operations: readonly GeneratedOperation[] = [
     { kind: "insertBeforeBlock", block: 1 },
     { kind: "insertAfterBlock", block: 0 },
@@ -1478,7 +1286,7 @@ describe("a property edit beside blocks put in the gap before its paragraph", ()
           ),
         );
 
-  test.each(MODES)("replays as the batch in every order (%s)", async (mode) => {
+  test.each(MODES)("equals one at a time in every order (%s)", async (mode) => {
     const problems: string[] = [];
     for (const set of [
       operations,
@@ -1488,54 +1296,11 @@ describe("a property edit beside blocks put in the gap before its paragraph", ()
         problems.push(...(await batchAgainstOneAtATime({ generated, mode })));
     expect(problems).toEqual([]);
   });
-
-  test.each(MODES)(
-    "matches the canonical session in every order (%s)",
-    async (mode) => {
-      const bytes = await paragraphsDocx(
-        Array.from({ length: BLOCK_COUNT }, (_, block) => [
-          textRun(blockText(block)),
-        ]),
-      );
-      // Under listed-order execution (batch contract §1), each permutation
-      // matches applying the same operations one at a time in listed order.
-      for (const generated of ordersOf(operations)) {
-        const batched = await openReviewer(bytes);
-        const sequential = await openReviewer(bytes);
-        const ids = batched.snapshot().blocks.map(({ id }) => id);
-        const batchOps = generated.flatMap((operation, index) => {
-          const resolved = materialize(
-            { snapshot: () => batched.snapshot() },
-            ids,
-            operation,
-            index,
-          );
-          return resolved === null ? [] : [resolved];
-        });
-        expect(apply(batched, mode, batchOps).skipped).toEqual([]);
-        for (const op of batchOps) {
-          expect(apply(sequential, mode, [op]).skipped).toEqual([]);
-        }
-        const alignmentsOf = (reviewer: FolioDocxReviewer) =>
-          reviewer
-            .toDocument()
-            .package.document.content.flatMap((block) =>
-              block.type === "paragraph"
-                ? [block.formatting?.alignment ?? null]
-                : [],
-            );
-        expect(alignmentsOf(batched)).toEqual(alignmentsOf(sequential));
-        expect(batched.snapshot().blocks.map(({ text }) => text)).toEqual(
-          sequential.snapshot().blocks.map(({ text }) => text),
-        );
-      }
-    },
-  );
 });
 
 describe("a random batch with distinct paragraph-property patches", () => {
   test(
-    "applies accepted patches in planner order against an independent replay",
+    "applies each patch as one at a time would",
     async () => {
       await assertProperty(
         fc.asyncProperty(
@@ -1569,41 +1334,28 @@ describe("a random batch with distinct paragraph-property patches", () => {
             expect(
               await batchAgainstOneAtATime({ generated: ties, mode }),
             ).toEqual([]);
-            const batch = await freshSession();
-            const blocks = batch.snapshot().blocks.map(({ id }) => id);
+            // Applied directly, each patch lands and the later one wins.
+            const reviewer = await freshReviewer();
+            const blocks = reviewer.snapshot().blocks.map(({ id }) => id);
             const operations = ties.flatMap((operation, index) => {
-              const resolved = materialize(batch, blocks, operation, index);
+              const resolved = materialize(reviewer, blocks, operation, index);
               return resolved === null ? [] : [resolved];
             });
             expect(operations).toHaveLength(2);
-            const result = batch.apply(mode, operations);
-            expect(result.applied.map(({ id }) => id)).toEqual(["op0"]);
-            expect(
-              result.skipped.map(({ id, reason }) => ({ id, reason })),
-            ).toEqual([{ id: "op1", reason: "removedContent" }]);
-            const expected = await freshSession();
-            const first = ties.at(0);
-            if (first === undefined)
-              throw new TypeError("Generated tie requires its first patch");
-            const expectedOperation = materialize(
-              expected,
-              expected.snapshot().blocks.map(({ id }) => id),
-              first,
-              0,
-            );
-            if (expectedOperation === null)
-              throw new TypeError("Generated first patch must resolve");
-            expected.apply("direct", [expectedOperation]);
-            expect(
-              paragraphProjection(
-                resolveStateStory(batch.state, "accept").resolved,
-              ),
-            ).toEqual(paragraphProjection(expected.state.doc));
+            const result = apply(reviewer, "direct", operations);
+            for (const { reason } of result.skipped)
+              expect(reason).toBe("noopOperation");
+            const written = Object.assign({}, ...sameBlock.properties);
+            const { alignment } = written;
+            if (alignment !== undefined)
+              expect(
+                reviewer.state.doc.child(sameBlock.block).attrs["alignment"],
+              ).toBe(alignment);
           },
         ),
         {
           numRuns: 150,
-          id: "applies accepted patches in planner order against an independent replay",
+          id: "applies each patch as one at a time would",
         },
       );
     },
@@ -1614,9 +1366,7 @@ describe("a random batch with distinct paragraph-property patches", () => {
 describe("a merge retracting an inserted break before the last paragraph the batch deletes", () => {
   // A's break is a pending insertion, so merging A into B joins them at once,
   // and the joined paragraph precedes C, the last one, which the batch
-  // deletes. One at a time the deletion runs first, so C is the paragraph the
-  // merge leaves: it takes the merge's properties, and retiring the break
-  // before it must not replay the paragraph's earlier ones over them.
+  // deletes.
   const lastIndex = BLOCK_COUNT - 1;
   type Origin = "split" | "inserted";
   type Extra = "none" | "mergedProperties" | "propertiesOnB";
@@ -1635,7 +1385,7 @@ describe("a merge retracting an inserted break before the last paragraph the bat
     ["both", "left", "right", "center"],
   ];
 
-  type Setup = { session: OperationSession; a: string; b: string; c: string };
+  type Setup = { session: FolioDocxReviewer; a: string; b: string; c: string };
 
   /**
    * Initial alignments applied directly, then A's break added in `mode`, and
@@ -1647,9 +1397,10 @@ describe("a merge retracting an inserted break before the last paragraph the bat
     alignedA: AlignedA,
     alignments: readonly Alignment[],
   ): Promise<Setup> => {
-    const session = await freshSession();
+    const session = await freshReviewer();
     const initial = session.snapshot().blocks;
-    session.apply(
+    apply(
+      session,
       "direct",
       alignments.map((alignment, index) => ({
         id: `initial-${String(index)}`,
@@ -1661,7 +1412,7 @@ describe("a merge retracting an inserted break before the last paragraph the bat
     const blockId = initial[lastIndex - 1]?.id ?? "";
     const offset = `${token(lastIndex - 1, 0)} ${token(lastIndex - 1, 1)}`
       .length;
-    const prior = session.apply(mode, [
+    const prior = apply(session, mode, [
       origin === "split"
         ? { id: "split", type: "splitBlock", blockId, offset, separator: " " }
         : {
@@ -1674,7 +1425,7 @@ describe("a merge retracting an inserted break before the last paragraph the bat
     expect(prior.skipped).toEqual([]);
     const blocks = session.snapshot().blocks;
     const a = blocks[lastIndex - 1]?.id ?? "";
-    const aligned = session.apply(alignedA === "tracked" ? mode : "direct", [
+    const aligned = apply(session, alignedA === "tracked" ? mode : "direct", [
       {
         id: "a",
         type: "setBlockParagraphProperties",
@@ -1717,172 +1468,30 @@ describe("a merge retracting an inserted break before the last paragraph the bat
       : []),
   ];
 
-  const view = (session: OperationSession) =>
-    session
-      .presentation({ withAnchors: false })
-      .map(({ text, alignment, mark, spans }) =>
-        JSON.stringify({ text, alignment, mark, spans: spans.length }),
-      )
-      .join(" / ");
-  const rejectedView = (session: OperationSession) =>
-    view(
-      new OperationSession(
-        resolveAllChangesInHeadlessState(session.state, "reject"),
-      ),
-    );
-
-  for (const origin of ORIGINS) {
-    for (const alignedA of ALIGNED_A) {
-      for (const extra of EXTRAS) {
-        test(`as one at a time, accepted as direct, rejected as before (${origin}, A aligned ${alignedA}, ${extra})`, async () => {
-          const problems: string[] = [];
-          for (const alignments of ALIGNMENTS) {
-            const label = `${JSON.stringify(alignments)}`;
-            const batch = await prepare(
-              "tracked-changes",
-              origin,
-              alignedA,
-              alignments,
-            );
-            const before = rejectedView(batch.session);
-            const originalParagraphs = paragraphProjection(
-              resolveStateStory(batch.session.state, "reject").resolved,
-            );
-            const result = batch.session.apply(
-              "tracked-changes",
-              batchOf(extra, batch),
-            );
-            const appliedIds = new Set(result.applied.map(({ id }) => id));
-            // One at a time, from the end of the document backwards, tracked and direct.
-            const oracle = await prepare(
-              "tracked-changes",
-              origin,
-              alignedA,
-              alignments,
-            );
-            const direct = await prepare(
-              "direct",
-              origin,
-              alignedA,
-              alignments,
-            );
-            for (const [mode, setup] of [
-              ["tracked-changes", oracle],
-              ["direct", direct],
-            ] as const) {
-              const operations = batchOf(extra, setup);
-              // The tracked merge preserves B's identity; replay only the
-              // operations the batch accepted.
-              for (const id of ["b", "delete", "merge"]) {
-                const operation = operations.find(
-                  (candidate) => candidate.id === id,
-                );
-                if (!operation || !appliedIds.has(id)) continue;
-                const alone = setup.session.apply(mode, [operation]);
-                if (alone.skipped.length > 0) {
-                  problems.push(
-                    `${label}: ${mode}, ${id} alone skipped as ${alone.skipped[0]?.reason ?? ""}`,
-                  );
-                }
-              }
-            }
-            // The final deletion precedes this merge, even when its property
-            // carry is deferred until batch finalization. Different B/C
-            // alignments occupy C's slot; the old standalone merge appended a
-            // second receipt there. Equal B/C alignments allocate no receipt.
-            const deletionOccupiesSurvivor =
-              alignments.at(-2) !== alignments.at(-1);
-            const refused =
-              extra === "mergedProperties" &&
-              (alignedA === "tracked" || deletionOccupiesSurvivor)
-                ? ["merge"]
-                : [];
-            if (
-              extra === "mergedProperties" &&
-              alignedA === "direct" &&
-              deletionOccupiesSurvivor
-            ) {
-              const sequential = await prepare(
-                "tracked-changes",
-                origin,
-                alignedA,
-                alignments,
-              );
-              const operations = batchOf(extra, sequential);
-              const deletion = operations.find(({ id }) => id === "delete");
-              const merge = operations.find(({ id }) => id === "merge");
-              if (!deletion || !merge)
-                throw new TypeError(
-                  "The merge-capacity fixture lost its operations.",
-                );
-              expect(
-                sequential.session.apply("tracked-changes", [deletion]).skipped,
-              ).toEqual([]);
-              let survivorReceipts = 0;
-              sequential.session.state.doc.descendants((node) => {
-                if (node.attrs["paraId"] !== sequential.c) return;
-                const changes: unknown = node.attrs["_propertyChanges"];
-                survivorReceipts = Array.isArray(changes) ? changes.length : 0;
+  for (const origin of ORIGINS)
+    for (const alignedA of ALIGNED_A)
+      for (const extra of EXTRAS)
+        test(`as one at a time, and rejected as before (${origin}, A aligned ${alignedA}, ${extra})`, async () => {
+          const found: string[] = [];
+          for (const alignments of ALIGNMENTS)
+            for (const mode of MODES) {
+              const setup = await prepare(mode, origin, alignedA, alignments);
+              const { problems, result } = againstReplay({
+                from: setup.session,
+                mode,
+                operations: batchOf(extra, setup),
               });
-              // Positive control: this is the occupied writer, not just a
-              // differing alignment that the retirement never actually carries.
-              expect(survivorReceipts).toBe(1);
-              const beforeMerge = sequential.session.state.doc.toJSON();
-              expect(
-                sequential.session.apply("tracked-changes", [merge]).skipped,
-              ).toEqual([
-                { id: "merge", reason: "pendingParagraphPropertyChange" },
-              ]);
-              expect(sequential.session.state.doc.toJSON()).toEqual(
-                beforeMerge,
+              found.push(
+                ...problems.map(
+                  (problem) => `${mode} ${alignments.join()}: ${problem}`,
+                ),
               );
+              expect(result.applied.length).toBeGreaterThan(0);
             }
-            expect(result.skipped.map(({ id }) => id).toSorted()).toEqual(
-              refused,
-            );
-            if (view(batch.session) !== view(oracle.session)) {
-              problems.push(
-                `${label}: as applied ${view(batch.session)} vs ${view(oracle.session)}`,
-              );
-            }
-            if (rejectedView(batch.session) !== before) {
-              problems.push(
-                `${label}: rejected ${rejectedView(batch.session)} vs ${before}`,
-              );
-            }
-            expect(
-              paragraphProjection(
-                resolveStateStory(batch.session.state, "reject").resolved,
-              ),
-            ).toEqual(originalParagraphs);
-            const acceptedPreview = paragraphProjection(
-              resolveStateStory(batch.session.state, "accept").resolved,
-            );
-            batch.session.acceptAll();
-            expect(paragraphProjection(batch.session.state.doc)).toEqual(
-              acceptedPreview,
-            );
-            oracle.session.acceptAll();
-            if (view(batch.session) !== view(oracle.session)) {
-              problems.push(
-                `${label}: accepted ${view(batch.session)} vs ${view(oracle.session)}`,
-              );
-            }
-            if (view(batch.session) !== view(direct.session)) {
-              problems.push(
-                `${label}: accepted ${view(batch.session)} vs direct ${view(direct.session)}`,
-              );
-            }
-          }
-          expect(problems).toEqual([]);
+          expect(found).toEqual([]);
         });
-      }
-    }
-  }
 });
 
-// The batch contract: a batch equals its operations applied one at a time
-// with every operation that addresses a block before the one that removes it.
 describe("properties, a removal and an insertion on one block", () => {
   const PERMUTATIONS = [
     [0, 1, 2],
@@ -1922,7 +1531,7 @@ describe("properties, a removal and an insertion on one block", () => {
     );
 
   test.each(MODES)(
-    "leaves what its operations one at a time leave, addressing first (%s)",
+    "equals its operations one at a time in the order listed (%s)",
     async (mode) => {
       const problems: string[] = [];
       for (const generated of cases) {
@@ -1979,22 +1588,20 @@ describe("properties, a removal and an insertion on one block", () => {
       mode: Mode,
       generated: readonly GeneratedOperation[],
     ) => {
-      const session = await freshSession();
+      const session = await freshReviewer();
       const blockIds = session.snapshot().blocks.map((block) => block.id);
       const operations = generated.flatMap((operation, index) => {
         const materialized = materialize(session, blockIds, operation, index);
         return materialized === null ? [] : [materialized];
       });
-      const { applied } = session.apply(mode, operations);
+      const { applied } = apply(session, mode, operations);
       if (mode !== "direct") session.acceptAll();
       const appliedIds = new Set(applied.map(({ id }) => id));
       return {
         refused: generated.flatMap((operation, index) =>
           appliedIds.has(`op${String(index)}`) ? [] : [operation.kind],
         ),
-        presentation: JSON.stringify(
-          session.presentation({ withAnchors: false }),
-        ),
+        presentation: JSON.stringify(reviewerPresentation(session)),
       };
     };
     const problems: string[] = [];

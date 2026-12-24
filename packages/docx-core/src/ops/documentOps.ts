@@ -274,21 +274,6 @@ export {
   type LeasedIdCensus,
 } from "./idLease";
 export {
-  BATCH_ANNOTATION_KINDS,
-  type BatchAnnotationKind,
-  type BatchBlockAccess,
-  compareBatchOrder,
-  contentRank,
-  deletionRemovesBlock,
-  type FinalBreakCandidate,
-  type FinalBreakCarrier,
-  finalBreakCarrier,
-  groupInsertionRuns,
-  orderAddressingBeforeRemoval,
-  orderBatchOperations,
-  type BatchOrderAddress,
-} from "./batchOrder";
-export {
   allocateCommentAnchorIds,
   planTrackedDeletion,
   type PlanTrackedDeletionOptions,

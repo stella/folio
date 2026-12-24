@@ -1,8 +1,8 @@
 /**
  * The blocks one batch puts beside shared anchors land in the gaps the same
- * insertions land in made one at a time, and the blocks a batch puts in one
- * gap keep the batch's order: a later insertion after a block lands after
- * what the batch already put there. That holds tracked and directly alike,
+ * insertions land in made one at a time, and the blocks a batch puts beside
+ * one anchor keep the batch's order: a later insertion after a block lands
+ * after what the batch already put there. That holds tracked and directly alike,
  * and accepting the tracked batch gives what the direct one gives.
  *
  * Small documents of three or four paragraphs, some with a table, start

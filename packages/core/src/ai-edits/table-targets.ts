@@ -1,7 +1,21 @@
 import type { Node as PMNode } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 
-import type { TableRectangle } from "./table-mutation-plan";
+export type TableRectangle = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+export const tableRectanglesEqual = (
+  left: TableRectangle,
+  right: TableRectangle,
+): boolean =>
+  left.left === right.left &&
+  left.top === right.top &&
+  left.right === right.right &&
+  left.bottom === right.bottom;
 
 export type TableBoundary = {
   before: number;

@@ -1,10 +1,11 @@
 /**
  * Table edits batched on the canonical session, where one removes the
- * paragraph another is addressed by: each still finds its table, tracked as
- * directly, and whether one is refused does not depend on the mode.
+ * paragraph another is addressed by: each still finds its table, and every
+ * batch gives what its operations give one at a time in the order listed.
  */
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -53,8 +54,12 @@ type BatchOptions = {
   operations: FolioDocumentOperation[];
 };
 
-/** What a batch applied, and the words once everything is accepted. */
+/**
+ * What a batch applied, and the words once everything is accepted, the batch
+ * being checked against its operations one at a time.
+ */
 const accepted = async ({ bytes, mode, operations }: BatchOptions) => {
+  await expectBatchEqualsReplay({ bytes, mode, operations, author: "Editor" });
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
     author: "Editor",
     session: "canonical",
@@ -247,7 +252,7 @@ test.each(MODES)(
 );
 
 test.each(MODES)(
-  "an edit of a wide cell the batch deletes every column of is refused (%s)",
+  "an edit of a wide cell the batch deletes every column of goes with the cell (%s)",
   async (mode) => {
     const table = tableOf(2, 3);
     const [first] = table.rows;
@@ -268,23 +273,28 @@ test.each(MODES)(
       type: "deleteTableColumn",
       blockId: cellId(1, column),
     }));
-    // Either deletion alone narrows the cell; together they remove it, so
-    // whichever of the edit and the second deletion comes later is refused.
-    for (const [operations, refused, claimedBy] of [
-      [[...deletions, edit], "edit", "delete1"],
-      [[edit, ...deletions], "delete1", "edit"],
-    ] as const) {
-      const { applied, skipped, texts } = await accepted({
-        bytes,
-        mode,
-        operations: [...operations],
-      });
-      expect(skipped).toContainEqual({
-        id: refused,
-        message: `operation "${claimedBy}", earlier in this batch, already claims its target.`,
-      });
-      expect(texts.includes("kept")).toBe(applied.includes("edit"));
+    // Either deletion alone narrows the cell; together they remove it.
+    // Tracked, the second is refused while the first is pending, so the
+    // cell stays and the edit applies wherever it is listed.
+    const editLast = await accepted({
+      bytes,
+      mode,
+      operations: [...deletions, edit],
+    });
+    const editFirst = await accepted({
+      bytes,
+      mode,
+      operations: [edit, ...deletions],
+    });
+    if (mode === "direct") {
+      expect(editLast.applied).toEqual(["delete0", "delete1"]);
+      expect(editFirst.applied).toEqual(["edit", "delete0", "delete1"]);
+    } else {
+      expect(editLast.applied).toEqual(["delete0", "edit"]);
+      expect(editFirst.applied).toEqual(["edit", "delete0"]);
     }
+    for (const { texts } of [editLast, editFirst])
+      expect(texts.includes("kept")).toBe(mode !== "direct");
   },
 );
 

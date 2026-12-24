@@ -30,20 +30,11 @@ import { panic } from "better-result";
  * - `undo`: each batch applied to a copy of the document before it and
  *   undone through its receipt's undo handle leaves the copy as it was
  *   (blocks, comments and changes, ids and dates included).
- * - `batchSequential`: a batch leaves what its applied operations leave one
- *   at a time, in the order listed, except that an insertion after an anchor
- *   goes after what earlier operations of the batch inserted after it, where
- *   the anchor is the place it resolves to. A block id names the block as the
- *   operations before it left it; an offset read before the batch follows its
- *   text through them; an operation that cannot be mapped refuses the whole
- *   batch, naming its index and the reason, and nothing applies.
- *   Known gaps: the families in listed-order-families.ts, and operations it
- *   does not cover yet (rows, columns, cells, moves). A batch holding one must
- *   still equal its operations in the order `sequentialGroups` gives, and is
- *   recorded as tolerated under the family's name. Each batch is classified
- *   first (`classifyBatch`): disjoint targets, or dependent ones with the
- *   overlap named. A batch whose operations do not re-resolve one at a time
- *   is skipped with its class and the unmet precondition named.
+ * - `batchSequential`: a batch gives exactly what its operations give one at a
+ *   time in the order listed (`replayInListedOrder`): the same answers and the
+ *   same document, live, accepted and rejected. Each comparison is recorded
+ *   with the batch's class (`classifyBatch`): disjoint targets, or dependent
+ *   ones with the overlap named.
  * - `readerStability`: after every save, the live reviewer and the reopened
  *   one give the same `getContent()`, bridge snapshot, `toMarkdown`,
  *   `getChanges()` and `getComments()`.
@@ -72,7 +63,6 @@ import { inflateRawSync } from "node:zlib";
 import { createReviewerBridge } from "@stll/folio-agents";
 import { toMarkdown } from "@stll/folio-core/markdown";
 import {
-  createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioApplyDocumentOperationsOptions,
   type FolioApplyDocumentOperationsToStoryOptions,
@@ -81,11 +71,7 @@ import {
   type FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
-import {
-  blanksGoingWhole,
-  pendingJoinTargets,
-  sequentialGroups,
-} from "./batch-replay-order.ts";
+import { replayInListedOrder } from "./contract-replay.ts";
 import { openReviewer } from "./documents.ts";
 import {
   projectCommentIdentities,
@@ -95,26 +81,9 @@ import {
 } from "./identity.ts";
 import { holdsPendingSuggestions } from "./invariants.ts";
 import type { Finding } from "./known-issues.ts";
-import {
-  BESIDE_PENDING_FAMILY,
-  editsBesidePending,
-  knownRefusals,
-  type ListedOrderDifference,
-  listedOrderGap,
-  listedOrderKindOf,
-  sentInListedOrder,
-} from "./listed-order-families.ts";
 import { comparableMarkdown } from "./markdown-comparison.ts";
 import type { Mode } from "./operations.ts";
-import {
-  intentResolutionScope,
-  liveTextBoxParagraphIds,
-  markDeletedIds,
-  markInsertedIds,
-  resolvedState,
-  type Row,
-  wordsDeletedIds,
-} from "./oracle.ts";
+import { intentResolutionScope, resolvedState, type Row } from "./oracle.ts";
 import { createParagraphIdentityRemapping } from "./paragraph-identity.ts";
 import { createRandom, type Random } from "./random.ts";
 import {
@@ -284,123 +253,6 @@ export const settledView = (state: {
   blocks: state.rows.map(blockView),
   comments: commentView(state.comments),
 });
-
-/**
- * What a settled view holds and which changes are pending, whatever the order.
- * A label says only where its block stands; a table and a started list are
- * named by the blocks they hold, so which blocks share one still counts. A
- * comment and a pending change name their story and paragraph.
- */
-const contentsView = (
-  { blocks, comments }: ReturnType<typeof settledView>,
-  reviewer: Reviewer,
-): string[] => {
-  const own = (block: (typeof blocks)[number]) =>
-    JSON.stringify(block, (key, value: unknown) => {
-      if (key === "displayLabel" || key === "tableIndex") return undefined;
-      return key === "numId" && typeof value === "number" && value < 0
-        ? "started"
-        : value;
-    });
-  const tables = new Map<number, string[]>();
-  const startedLists = new Map<number, string[]>();
-  for (const block of blocks) {
-    if (block.table !== undefined)
-      tables.set(block.table.tableIndex, [
-        ...(tables.get(block.table.tableIndex) ?? []),
-        own(block),
-      ]);
-    const started = new Set<number>();
-    JSON.stringify(block, (key, value: unknown) => {
-      if (key === "numId" && typeof value === "number" && value < 0)
-        started.add(value);
-      return value;
-    });
-    for (const numId of started)
-      startedLists.set(numId, [...(startedLists.get(numId) ?? []), own(block)]);
-  }
-  const namedBy = (members: readonly string[] = []) =>
-    JSON.stringify(members.toSorted());
-  const placeless = (key: string, value: unknown): unknown => {
-    if (key === "displayLabel") return undefined;
-    if (key === "tableIndex" && typeof value === "number")
-      return `table ${namedBy(tables.get(value))}`;
-    return key === "numId" && typeof value === "number" && value < 0
-      ? `started ${namedBy(startedLists.get(value))}`
-      : value;
-  };
-  // Numbering is left out: a list's number is the allocator's choice.
-  const paragraphsIn = (story: Story) => {
-    const rows = rowsOf(reviewer, story);
-    const bare = (row: Row) =>
-      JSON.stringify([
-        row.kind,
-        row.styleId,
-        row.headingLevel,
-        row.text,
-        row.table && [row.table.rowIndex, row.table.cellIndex],
-      ]);
-    const tableRows = new Map<number, string[]>();
-    for (const row of rows)
-      if (row.table !== undefined)
-        tableRows.set(row.table.tableIndex, [
-          ...(tableRows.get(row.table.tableIndex) ?? []),
-          bare(row),
-        ]);
-    return new Map(
-      rows.map((row) => [
-        row.id,
-        JSON.stringify([
-          bare(row),
-          row.table && namedBy(tableRows.get(row.table.tableIndex)),
-        ]),
-      ]),
-    );
-  };
-  const paragraphs = new Map<string, Map<string, string>>();
-  const paragraphOf = (story: Story, blockId: string | null) => {
-    if (blockId === null) return null;
-    const key = JSON.stringify(story);
-    const rows = paragraphs.get(key) ?? paragraphsIn(story);
-    paragraphs.set(key, rows);
-    return rows.get(blockId) ?? `unread ${blockId}`;
-  };
-  return [
-    ...blocks.map((block) => `block ${JSON.stringify(block, placeless)}`),
-    ...comments.map((comment) => `comment ${comment}`),
-    ...reviewer
-      .getComments()
-      .map(
-        ({ author, text, anchoredText, blockId, story, replies, done }) =>
-          `comment in ${JSON.stringify([author, text, anchoredText, story, story === null ? null : paragraphOf(story, blockId), done, replies.map((reply) => [reply.author, reply.text])])}`,
-      ),
-    ...reviewer
-      .getChanges()
-      .map(
-        ({ type, author, text, blockId }) =>
-          `pending ${JSON.stringify([type, author, text, paragraphOf(MAIN, blockId)])}`,
-      ),
-  ].sort();
-};
-
-/** What only one of two contents holds, each as often as it is missing. */
-const contentDifferences = (
-  batch: readonly string[],
-  inTurn: readonly string[],
-): string[] => {
-  const without = (held: readonly string[], other: readonly string[]) => {
-    const left = [...other];
-    return held.filter((item) => {
-      const at = left.indexOf(item);
-      if (at >= 0) left.splice(at, 1);
-      return at < 0;
-    });
-  };
-  return [
-    ...without(batch, inTurn).map((item) => `only in the batch: ${item}`),
-    ...without(inTurn, batch).map((item) => `only one at a time: ${item}`),
-  ];
-};
 
 /** `bytes` with every change resolved one way, saved and reopened. */
 const resolvedView = async (
@@ -652,233 +504,12 @@ const handleOf = (operation: AnyOperation): Handle | null =>
 const blockIdOf = (operation: AnyOperation): string =>
   handleOf(operation)?.blockId ?? String(operation["blockId"]);
 
-/**
- * Where an offset of `before` stands in `after`, when the edit between them
- * lies wholly on one side of `[start, end)`; null when it touches the span.
- */
-const rebase = (
-  before: string,
-  after: string,
-  start: number,
-  end: number,
-): number | null => {
-  if (before === after) return 0;
-  // Text a join put in front can start with the same words as the block's own.
-  if (after.endsWith(before) && !after.startsWith(before))
-    return after.length - before.length;
-  let prefix = 0;
-  const limit = Math.min(before.length, after.length);
-  while (prefix < limit && before[prefix] === after[prefix]) prefix += 1;
-  let suffix = 0;
-  while (
-    suffix < limit - prefix &&
-    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
-  if (end <= prefix) return 0;
-  if (start >= before.length - suffix) return after.length - before.length;
-  return null;
-};
-
-/**
- * `operation`, made against `preRows`, restated against `rows`: the same
- * block, the same words. Null when what it names is no longer there.
- */
-type RestateOptions = {
-  operation: AnyOperation;
-  preRows: readonly Row[];
-  rows: readonly Row[];
-  contentHashOf: (blockId: string) => string | undefined;
-  paragraphIdentities?: ReturnType<typeof createParagraphIdentityRemapping>;
-};
-export const restate = ({
-  operation,
-  preRows,
-  rows,
-  contentHashOf,
-  paragraphIdentities,
-}: RestateOptions): AnyOperation | null => {
-  const originalBlockId = blockIdOf(operation);
-  const liveIds = new Set(rows.map(({ id }) => id));
-  const blockId =
-    paragraphIdentities?.resolve(originalBlockId, liveIds) ?? originalBlockId;
-  const pre = preRows.find((row) => row.id === originalBlockId);
-  const now = rows.find((row) => row.id === blockId);
-  if (!pre || !now) return null;
-  // Equal paragraphs leave the same prefix and suffix when joined.
-  // The join receipt disambiguates which copy the offset belongs to.
-  const shiftFor = (start: number, end: number) => {
-    if (
-      paragraphIdentities !== undefined &&
-      pre.text !== "" &&
-      now.text.length > pre.text.length &&
-      now.text.startsWith(pre.text) &&
-      now.text.endsWith(pre.text)
-    ) {
-      const previous = preRows[preRows.indexOf(pre) - 1];
-      if (
-        previous !== undefined &&
-        paragraphIdentities.resolve(previous.id, liveIds) === blockId
-      )
-        return now.text.length - pre.text.length;
-    }
-    return rebase(pre.text, now.text, start, end);
-  };
-  const restated: AnyOperation = { ...operation };
-  if (operation["blockId"] !== undefined) restated["blockId"] = blockId;
-  const precondition = operation["precondition"] as
-    { blockContentHash?: string } | undefined;
-  // A table after a paragraph follows any blocks already put into
-  // that gap from the other side. The original table still bounds it.
-  if (
-    operation.type === "insertTable" &&
-    operation["position"] !== "before" &&
-    pre.table === undefined &&
-    precondition === undefined
-  ) {
-    const next = preRows[preRows.indexOf(pre) + 1];
-    if (next?.table !== undefined) {
-      const after = rows.indexOf(now) + 1;
-      const end = rows.findIndex(({ id }) => id === next.id);
-      if (
-        end > after &&
-        rows
-          .slice(after, end)
-          .every((row) => !preRows.some(({ id }) => id === row.id))
-      ) {
-        restated["position"] = "before";
-        restated["blockId"] = next.id;
-      }
-    }
-  }
-  if (precondition?.blockContentHash !== undefined) {
-    // What a caller re-reading the document would send: the block's hash now.
-    restated["precondition"] = {
-      ...precondition,
-      blockContentHash: contentHashOf(blockId),
-    };
-  }
-  // A batch resolves find against the document as read, before any edit.
-  // A merge may append another occurrence; re-searching then changes the
-  // operation's meaning (or refuses it as ambiguous). Replay its original span.
-  let handle = handleOf(operation);
-  if (operation.type === "replaceInBlock") {
-    const find = String(operation["find"]);
-    const startOffset = pre.text.indexOf(find);
-    if (
-      !find ||
-      startOffset < 0 ||
-      pre.text.indexOf(find, startOffset + 1) >= 0
-    )
-      return null;
-    handle = { blockId, startOffset, endOffset: startOffset + find.length };
-  }
-  if (operation.type === "replaceBlock" && now.text !== pre.text) {
-    if (
-      operation["styleId"] !== undefined ||
-      operation["preserveFormatting"] === false
-    ) {
-      return null;
-    }
-    const shift = shiftFor(0, pre.text.length);
-    if (shift === null) return null;
-    const range = createFolioAITextRangeHandle({
-      blockId,
-      text: now.text,
-      startOffset: shift,
-      endOffset: pre.text.length + shift,
-    });
-    if (
-      !range ||
-      now.text.slice(range.startOffset, range.endOffset) !== pre.text
-    )
-      return null;
-    const {
-      type: _type,
-      blockId: _blockId,
-      text: replace,
-      ...metadata
-    } = restated;
-    return {
-      ...metadata,
-      id: operation.id,
-      type: "replaceRange",
-      range,
-      replace,
-    };
-  }
-  if (handle) {
-    const shift = shiftFor(handle.startOffset, handle.endOffset);
-    if (shift === null) return null;
-    const range = createFolioAITextRangeHandle({
-      blockId,
-      text: now.text,
-      startOffset: handle.startOffset + shift,
-      endOffset: handle.endOffset + shift,
-    });
-    if (
-      !range ||
-      now.text.slice(range.startOffset, range.endOffset) !==
-        pre.text.slice(handle.startOffset, handle.endOffset)
-    ) {
-      return null;
-    }
-    if (operation.type === "replaceInBlock") {
-      const {
-        type: _type,
-        blockId: _blockId,
-        find: _find,
-        ...metadata
-      } = restated;
-      return { ...metadata, id: operation.id, type: "replaceRange", range };
-    }
-    restated["range"] = range;
-  }
-  if (operation.type === "splitBlock") {
-    const offset = Number(operation["offset"]);
-    const shift = shiftFor(offset, offset);
-    if (shift === null) return null;
-    restated["offset"] = offset + shift;
-  }
-  for (const key of ["find", "quote"]) {
-    const value = operation[key];
-    if (
-      typeof value === "string" &&
-      value.length > 0 &&
-      !now.text.includes(value)
-    )
-      return null;
-  }
-  return restated;
-};
-
-const batchOf = (
-  batch: Batch,
-  mode: Mode,
-  operations: readonly AnyOperation[],
-): Batch => ({ ...batch, mode, operations }) as unknown as Batch;
 const operationsOf = (batch: Batch): AnyOperation[] =>
   batch.operations as unknown as AnyOperation[];
 const appliedIds = (result: Result): Set<string> =>
   new Set(result.applied.map(({ id }) => id));
 const types = (operations: readonly AnyOperation[]): string =>
   operations.map((operation) => operation.type).join(", ");
-
-/** The tables whose every paragraph with words has words pending deletion. */
-const struckTableIndices = (
-  rows: readonly Row[],
-  wordsDeleted: ReadonlySet<string>,
-): Set<number> => {
-  const struck = new Set<number>();
-  const standing = new Set<number>();
-  for (const { id, text, table } of rows) {
-    if (table === undefined) continue;
-    if (wordsDeleted.has(id)) struck.add(table.tableIndex);
-    else if (text !== "") standing.add(table.tableIndex);
-  }
-  return new Set([...struck].filter((index) => !standing.has(index)));
-};
 
 /** The list instances (`w:numId`) a row states or resolves to. */
 const listIdsOf = (row: Row): number[] => [
@@ -998,37 +629,6 @@ const outcomeView = async ({
     comments: commentsOf(reopened),
   });
 };
-
-/** The list instances `reviewer`'s document defines, those only its paragraphs define included. */
-const definedListIds = (reviewer: Reviewer): ReadonlySet<number> =>
-  new Set(reviewer.readNumberingDefinitions().map(({ numId }) => numId));
-
-/** The list instance a numbering request names, if it names one. */
-const referencedListIds = (numbering: unknown): number[] =>
-  typeof numbering === "object" &&
-  numbering !== null &&
-  "kind" in numbering &&
-  numbering.kind === "reference" &&
-  "numId" in numbering &&
-  typeof numbering.numId === "number"
-    ? [numbering.numId]
-    : [];
-
-const propertiesListIds = (properties: unknown): number[] =>
-  typeof properties === "object" &&
-  properties !== null &&
-  "numbering" in properties
-    ? referencedListIds(properties.numbering)
-    : [];
-
-/** Every list instance an operation names by id. */
-const statedListIds = (operation: AnyOperation): number[] => [
-  ...referencedListIds(operation["numbering"]),
-  ...propertiesListIds(operation["properties"]),
-  ...propertiesListIds(operation["firstParagraphProperties"]),
-  ...propertiesListIds(operation["secondParagraphProperties"]),
-  ...propertiesListIds(operation["mergedParagraphProperties"]),
-];
 
 /** Operations laid over a whole table: every cell of it is their target. */
 const TABLE_OPERATIONS: ReadonlySet<string> = new Set([
@@ -1981,7 +1581,6 @@ export const startRelations = async ({
             batch: operations,
           });
     const again = applyToCopy(copy, structuredClone(batch));
-    const stillInserted = markInsertedIds(copy, story);
     const batchParagraphIdentities = createParagraphIdentityRemapping();
     batchParagraphIdentities.record({
       applied: again.applied,
@@ -2005,9 +1604,6 @@ export const startRelations = async ({
             paragraphIdentities: batchParagraphIdentities,
           })
         : null;
-
-    const batchContents =
-      batchOutcome === null ? null : contentsView(batchOutcome, copy);
 
     if (on("undo")) {
       await guarded("undo", "undo", () => {
@@ -2036,267 +1632,50 @@ export const startRelations = async ({
       skipped("batchSequential", "fewer than two operations applied");
       return;
     }
-    // What the contract promises this batch: one at a time, with pre-batch
-    // anchors mapped through earlier operations. A skip names the class and
-    // the precondition that did not hold.
-    const batchClass = classifyBatch(applied, preRows);
-    // Taking back an inserted break can remove its paragraph in listed
-    // order even when the batch puts a table there first and keeps it.
-    const inserted = markInsertedIds(pre, story);
-    const retracted = new Set(
-      [...inserted].filter((id) => !stillInserted.has(id)),
-    );
-    /** The applied operations sent one group at a time, against the batch. */
-    const replayed = async (
-      groups: readonly AnyOperation[][],
-      order: "listed" | "planned",
-    ): Promise<
-      | { type: "skipped"; reason: string; unmapped: boolean }
-      | {
-          type: "compared";
-          problems: string[];
-          refusals: string[];
-          contents: string[];
-        }
-    > => {
-      const oneByOne = cloneReviewer(pre);
+    await guarded("batchSequential", "batchSequential", async () => {
+      const inTurn = cloneReviewer(pre);
+      const { outcomes } = replayInListedOrder({
+        target: inTurn,
+        operations: batch.operations,
+        mode: batchMode,
+        ...(story.type === "main" ? {} : { story }),
+        atomic: batch.atomic === true,
+        read: () => undefined,
+      });
       const paragraphIdentities = createParagraphIdentityRemapping();
-      const listsBefore = definedListIds(pre);
-      const problems: string[] = [];
-      const refusals: string[] = [];
-      for (const group of groups) {
-        const snapshot =
-          story.type === "main"
-            ? oneByOne.snapshot()
-            : oneByOne.snapshotStory(story);
-        if (!snapshot)
-          throw new Error(
-            `${context}: the story disappeared before sequential replay`,
-          );
-        const rows = snapshot.blocks as unknown as Row[];
-        const contentHashOf = (blockId: string) =>
-          snapshot.anchors[blockId]?.contentHash;
-        // In listed order a block id names the block as the operations before
-        // left it: one they removed is gone, whichever block took its place.
-        // A place in its text still follows that text.
-        if (
-          order === "listed" &&
-          group.some(
-            ({ type, blockId }) =>
-              type !== "splitBlock" &&
-              typeof blockId === "string" &&
-              preRows.some(({ id }) => id === blockId) &&
-              !rows.some(({ id }) => id === blockId),
-          )
-        ) {
-          for (const { blockId } of group)
-            if (
-              typeof blockId === "string" &&
-              inserted.has(blockId) &&
-              !rows.some((row) => row.id === blockId)
-            )
-              retracted.add(blockId);
-          return {
-            type: "skipped",
-            unmapped: true,
-            reason: `${batchClass}: an operation names a block an earlier one removed`,
-          };
-        }
-        const restated = group.map((operation) =>
-          restate({
-            operation,
+      paragraphIdentities.record({
+        applied: outcomes.filter(({ status }) => status === "applied"),
+        mode: batchMode,
+      });
+      const answersInTurn = outcomes.map((outcome) =>
+        outcome.status === "applied"
+          ? `${outcome.id} applied`
+          : `${outcome.id} ${outcome.reason}`,
+      );
+      const answers = new Set([
+        ...again.applied.map(({ id }) => `${id} applied`),
+        ...again.skipped.map(({ id, reason }) => `${id} ${reason}`),
+      ]);
+      const problems = [
+        ...answersInTurn
+          .filter((answer) => !answers.has(answer))
+          .map((answer) => `one at a time only: ${answer}`),
+        ...differences(
+          batchOutcome,
+          await outcomeView({
+            reviewer: inTurn,
+            mode: batchMode,
+            story,
             preRows,
-            rows,
-            contentHashOf,
             paragraphIdentities,
           }),
+        ).map((difference) => `batch → one at a time ${difference}`),
+      ];
+      if (problems.length > 0)
+        throw new Error(
+          `${context}: [batchSequential] the batch (${batchMode}: ${types(operationsOf(batch))}) leaves otherwise than its operations one at a time in the order listed:\n  ${problems.join("\n  ")}`,
         );
-        if (restated.some((operation) => operation === null)) {
-          const ids = new Set(rows.map(({ id }) => id));
-          return {
-            type: "skipped",
-            unmapped: group.some((operation) => {
-              const id = blockIdOf(operation);
-              return !ids.has(paragraphIdentities.resolve(id, ids));
-            }),
-            reason: `${batchClass}: an operation does not re-resolve one at a time`,
-          };
-        }
-        // A list only paragraphs define goes with its last paragraph. The batch
-        // still names it after an earlier operation removed that paragraph (it
-        // resolves against the document as read), but no single operation can:
-        // the instance is gone by the time it is sent.
-        const listsNow = definedListIds(oneByOne);
-        if (
-          group.some((operation) =>
-            statedListIds(operation).some(
-              (numId) => listsBefore.has(numId) && !listsNow.has(numId),
-            ),
-          )
-        ) {
-          return {
-            type: "skipped",
-            unmapped: false,
-            reason: `${batchClass}: an operation names a list an earlier operation left without paragraphs`,
-          };
-        }
-        const alone = applyToCopy(
-          oneByOne,
-          batchOf(batch, batchMode, restated as AnyOperation[]),
-        );
-        paragraphIdentities.record({ applied: alone.applied, mode: batchMode });
-        for (const { id, reason } of alone.skipped) {
-          if (reason === "noopOperation") continue;
-          refusals.push(id);
-          problems.push(`${id} refused one at a time: ${reason}`);
-        }
-      }
-      const sequentialOutcome = await outcomeView({
-        reviewer: oneByOne,
-        mode: batchMode,
-        story,
-        preRows,
-        paragraphIdentities,
-      });
-      if (refusals.length === 0) {
-        problems.push(
-          ...differences(batchOutcome, sequentialOutcome).map(
-            (d) => `batch → one at a time ${d}`,
-          ),
-        );
-      }
-      return {
-        type: "compared",
-        problems,
-        refusals,
-        contents: contentsView(sequentialOutcome, oneByOne),
-      };
-    };
-    await guarded("batchSequential", "batchSequential", async () => {
-      const differing = (order: string, problems: readonly string[]) =>
-        new Error(
-          `${context}: [batchSequential] the batch (${batchMode}: ${types(applied)}) leaves otherwise than its operations ${order}:\n  ${problems.join("\n  ")}`,
-        );
-      const joinSources = markDeletedIds(pre);
-      const joinsInto = pendingJoinTargets({
-        rows: preRows,
-        markDeleted: joinSources,
-        wordsDeleted: wordsDeletedIds(pre),
-      });
-      // An empty join source and the receiver of its words can name one
-      // insertion gap. Repeated insertions there keep their listed order.
-      const afterAnchor = new Map<string, string>();
-      for (const row of preRows) {
-        const join = joinsInto.get(row.id);
-        if (
-          join !== undefined &&
-          join.source !== "goesWhole" &&
-          (row.text !== "") !== join.keepsWords
-        )
-          afterAnchor.set(row.id, join.survivor);
-      }
-      const sent = sentInListedOrder(applied, preRows, afterAnchor);
-      const listed =
-        sent === null
-          ? ({
-              type: "skipped",
-              unmapped: false,
-              reason: "an anchor edited between two insertions after it",
-            } as const)
-          : await replayed(
-              sent.map((operation) => [operation]),
-              "listed",
-            );
-      if (listed.type === "compared" && listed.problems.length === 0) {
-        checked("batchSequential", batchClass);
-        return;
-      }
-      // A paragraph whose mark is pending deletion joins the next one once
-      // accepted; the batch places a block put after it after that one. A blank
-      // one goes whole, and its two sides are one gap.
-      const planned = await replayed(
-        sequentialGroups({
-          applied,
-          preRows,
-          mode: batchMode,
-          inTextBox: liveTextBoxParagraphIds(pre, story),
-          joinsInto,
-          goWhole: blanksGoingWhole(preRows, joinSources),
-          ...(batchMode !== "direct" && {
-            markInserted: markInsertedIds(pre, story),
-          }),
-        }),
-        "planned",
-      );
-      let difference: ListedOrderDifference = "document";
-      if (listed.type === "skipped") difference = "keepsUnmapped";
-      else if (listed.refusals.length > 0) difference = "applies";
-      const batchContext = {
-        operations: applied,
-        rows: preRows,
-        mode: batchMode,
-        inBody: story.type === "main",
-        retracted,
-      };
-      const gap = listedOrderGap({ ...batchContext, difference });
-      if (planned.type === "compared" && planned.problems.length > 0)
-        throw differing("one at a time", planned.problems);
-      const known = knownRefusals(batchContext);
-      const hasNewRefusal =
-        listed.type === "compared" &&
-        listed.refusals.some((id) => !known.has(id));
-      const isCovered = applied.every(
-        (operation) => listedOrderKindOf(operation, preRows) !== null,
-      );
-      const isKnownPair = gap !== null && !(isCovered && hasNewRefusal);
-      const notOrder =
-        listed.type === "compared" &&
-        listed.refusals.length === 0 &&
-        batchContents !== null
-          ? contentDifferences(batchContents, listed.contents)
-          : null;
-      const isBesidePending =
-        !isKnownPair &&
-        notOrder?.length === 0 &&
-        editsBesidePending({
-          operations: applied,
-          rows: preRows,
-          unsettled: new Set([
-            ...markDeletedIds(pre),
-            ...markInsertedIds(pre, story),
-            ...preRows.flatMap(({ id, text }) => (text === "" ? [id] : [])),
-          ]),
-          struckTables: struckTableIndices(preRows, wordsDeletedIds(pre)),
-        });
-      if (!isKnownPair && !isBesidePending) {
-        if (listed.type === "compared")
-          throw differing("in the order listed", [
-            ...listed.problems,
-            ...(notOrder?.length === 0
-              ? ["only the order differs, with nothing pending beside it"]
-              : (notOrder ?? [])),
-          ]);
-        if (listed.unmapped)
-          throw differing("in the order listed", [listed.reason]);
-      }
-      if (planned.type === "skipped") {
-        skipped("batchSequential", planned.reason);
-        return;
-      }
-      if (isBesidePending) {
-        record("batchSequential", "tolerated", BESIDE_PENDING_FAMILY);
-        return;
-      }
-      if (gap !== null) {
-        record("batchSequential", "tolerated", gap);
-        return;
-      }
-      if (listed.type === "compared") return;
-      record(
-        "batchSequential",
-        "tolerated",
-        `not restated in the order listed: ${listed.reason}`,
-      );
+      checked("batchSequential", classifyBatch(applied, preRows));
     });
   };
 

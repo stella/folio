@@ -117,37 +117,13 @@ describe("final-paragraph deletion identities in a direct batch", () => {
     blockId: C,
   };
 
-  // Step 6 removes the pre-batch planner from the reference editor; until then,
-  // reference reorders `[deleteFinal, insert]` as `[insert, deleteFinal]` and
-  // reports `retained` when `B` survives.
-  const expectedFinalIdentity = (
-    engine: "reference" | "canonical",
-    order: "insert-first" | "delete-first",
-  ) => {
-    if (engine === "reference") {
-      return { type: "retained" as const, blockId: C };
-    }
-    if (order === "delete-first") {
-      return {
-        type: "deletedFinalHoldsPrevious" as const,
-        blockId: C,
-        retiredBlockId: B,
-      };
-    }
-    return {
-      type: "deletedFinalHoldsPrevious" as const,
-      blockId: C,
-      retiredBlockId: expect.any(String),
-    };
-  };
-
   for (const order of ["insert-first", "delete-first"] as const) {
     test.each([
       ["reference", viaReference],
       ["canonical", viaCanonical],
     ] as const)(
       `final-paragraph deletion with insertBefore reports its identity (${order}, %s)`,
-      async (engine, apply) => {
+      async (_engine, apply) => {
         const insertBefore: FolioDocumentOperation = {
           id: "insert",
           type: "insertBeforeBlock",
@@ -159,32 +135,37 @@ describe("final-paragraph deletion identities in a direct batch", () => {
             ? [insertBefore, deleteFinal]
             : [deleteFinal, insertBefore];
         const applied = await apply("direct", operations);
-        expect(identityOf(applied, "final")).toEqual(
-          expectedFinalIdentity(engine, order),
-        );
-        if (order === "insert-first" || engine === "reference") {
-          expect(applied.ids).toContain(B);
-        } else {
-          expect(applied.ids).not.toContain(B);
-        }
+        // C takes the break of the paragraph before it at its own turn: the
+        // inserted one where that is listed first, otherwise B.
+        const inserted = order === "insert-first";
+        expect(identityOf(applied, "final")).toEqual({
+          type: "deletedFinalHoldsPrevious",
+          blockId: C,
+          retiredBlockId: inserted ? expect.any(String) : B,
+        });
+        expect(applied.ids.includes(B)).toBe(inserted);
       },
     );
   }
 
-  // The canonical engine runs the two deletions in another order today; the
-  // batch contract replay lists that case.
-  test("a second final deletion reports its own (reference)", () => {
-    const applied = viaReference("direct", [
-      deleteFinal,
-      { id: "next", type: "deleteBlock", blockId: B },
-    ]);
-    expect(applied.ids).toEqual([C]);
-    expect(identityOf(applied, "next")).toEqual({
-      type: "deletedFinalHoldsPrevious",
-      blockId: C,
-      retiredBlockId: A,
-    });
-  });
+  test.each([
+    ["reference", viaReference],
+    ["canonical", viaCanonical],
+  ] as const)(
+    "a second final deletion reports its own (%s)",
+    async (_engine, apply) => {
+      const applied = await apply("direct", [
+        deleteFinal,
+        { id: "next", type: "deleteBlock", blockId: B },
+      ]);
+      expect(applied.ids).toEqual([C]);
+      expect(identityOf(applied, "next")).toEqual({
+        type: "deletedFinalHoldsPrevious",
+        blockId: C,
+        retiredBlockId: A,
+      });
+    },
+  );
 });
 
 describe("a tracked batch beside a pending inserted paragraph", () => {

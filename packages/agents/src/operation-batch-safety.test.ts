@@ -1,7 +1,7 @@
 /**
  * `suggest_changes` refuses what the document-operation applier refuses, and
- * says why in words a model can act on: an operation whose target an earlier
- * operation of the same call already claims, and an offset inside a character.
+ * says why in words a model can act on: an operation whose text an earlier
+ * operation of the same call rewrote, and an offset inside a character.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -90,7 +90,7 @@ const SESSIONS = ["canonical"] as const;
 
 for (const session of SESSIONS)
   describe(`suggest_changes with two operations on one block (${session})`, () => {
-    test("refuses the deletion that would have rewritten the next paragraph", async () => {
+    const openThree = async () => {
       const reviewer = await FolioDocxReviewer.fromBuffer(
         await buildDocx([
           "Alpha beta gamma.",
@@ -100,7 +100,11 @@ for (const session of SESSIONS)
         { session, author: "QA" },
       );
       const read = reviewer.snapshot();
-      const blockId = read.blocks[0]?.id ?? "";
+      return { reviewer, read, blockId: read.blocks[0]?.id ?? "" };
+    };
+
+    test("deletes the block it rewrote, checked as it was read", async () => {
+      const { reviewer, read, blockId } = await openThree();
       const summary = suggest(reviewer, [
         {
           id: "replace",
@@ -119,18 +123,42 @@ for (const session of SESSIONS)
         },
       ]);
 
-      expect(summary.applied.map(({ id }) => id)).toEqual(["replace"]);
+      expect(summary.skipped).toEqual([]);
+      expect(summary.applied.map(({ id }) => id)).toEqual([
+        "replace",
+        "delete",
+      ]);
+      expect(await acceptedTexts(reviewer)).toEqual([
+        "Second clause.",
+        "Third clause.",
+      ]);
+    });
+
+    test("refuses an edit of words an earlier one split across paragraphs", async () => {
+      const { reviewer, blockId } = await openThree();
+      const summary = suggest(reviewer, [
+        { id: "split", type: "splitBlock", blockId, offset: 8 },
+        {
+          id: "replace",
+          type: "replaceInBlock",
+          blockId,
+          find: "beta",
+          replace: "delta",
+        },
+      ]);
+
+      expect(summary.applied.map(({ id }) => id)).toEqual(["split"]);
       expect(summary.skipped).toHaveLength(1);
-      expect(summary.skipped[0]?.id).toBe("delete");
+      expect(summary.skipped[0]?.id).toBe("replace");
       expect(summary.skipped[0]?.reason).toContain(
         "earlier operation in this batch",
       );
-      expect(summary.skipped[0]?.reason).toContain('"replace"');
       expect(summary.issues.map(({ code }) => code)).toEqual([
         "removedContent",
       ]);
       expect(await acceptedTexts(reviewer)).toEqual([
-        "First beta gamma.",
+        "Alpha be",
+        "ta gamma.",
         "Second clause.",
         "Third clause.",
       ]);

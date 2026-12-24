@@ -99,7 +99,7 @@
       "date": "2026-11-05"
     }
   ],
-  "applies accepted patches in planner order against an independent replay": [
+  "applies each patch as one at a time would": [
     {
       "seed": -1648233649,
       "path": "52:1:0:3:6:6:6:8:8:8",

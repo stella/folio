@@ -16,7 +16,6 @@ import {
   hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
-import { sequentialGroups } from "../support/batch-replay-order.ts";
 import {
   COLLISION_FIXTURES,
   FIXTURES,
@@ -253,20 +252,14 @@ describe("the requested-outcome oracle", () => {
     };
     const check = (operations: AppliedOperation[], actual: Row[]) => {
       const model = modelOf(beforeRows);
-      for (const group of sequentialGroups({
-        applied: operations,
-        preRows: beforeRows,
-        mode: "direct",
-      })) {
-        for (const operation of group) expectOperation(model, operation);
-      }
+      for (const operation of operations) expectOperation(model, operation);
       return compareWithModel(model, actual);
     };
     const numbered = { numId: 100, level: 0 };
 
     assert.deepEqual(
       check(
-        [properties, insertion],
+        [insertion, properties],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -283,7 +276,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.deepEqual(
       check(
-        [insertion, properties],
+        [properties, insertion],
         [
           row("inserted", "Inserted.", {
             kind: "listItem",
@@ -462,19 +455,11 @@ describe("the requested-outcome oracle", () => {
       };
       return model;
     };
-    // Operations at one position run in reverse input order, so the batch is
-    // stated back to front to name the order they execute in.
     const applyOrdered = (
       model: ReturnType<typeof modelOf>,
-      inExecutionOrder: AppliedOperation[],
+      operations: AppliedOperation[],
     ) => {
-      for (const group of sequentialGroups({
-        applied: inExecutionOrder.toReversed(),
-        preRows: [row("anchor", "Anchor.")],
-        mode: "direct",
-      })) {
-        for (const operation of group) expectOperation(model, operation);
-      }
+      for (const operation of operations) expectOperation(model, operation);
       return model;
     };
     const newList = {

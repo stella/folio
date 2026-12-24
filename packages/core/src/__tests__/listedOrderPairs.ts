@@ -11,13 +11,6 @@ import { panic } from "better-result";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
-import {
-  coversMode,
-  distanceOf,
-  type ListedOrderDifference,
-  type ListedOrderFamily,
-  type ListedOrderKind,
-} from "../../../../test/consumer-scenarios/support/listed-order-families";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createFolioAITextRangeHandle } from "../ai-edits/snapshot";
 import {
@@ -49,6 +42,30 @@ const ENDING =
   aligned("1000000C", "Charlie three", "center");
 const OPENING = `<w:p w14:paraId="10000003"><w:r><w:t>Opening</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:ins w:id="9" ${STAMP}><w:r><w:t> added</w:t></w:r></w:ins></w:p>`;
 const PLAIN = paragraph("10000004", "Plain");
+
+type ListedOrderKind =
+  | "delete"
+  | "merge"
+  | "mergeSpaced"
+  | "mergeAligned"
+  | "properties"
+  | "insertBefore"
+  | "insertAfter"
+  | "tableBefore"
+  | "tableAfter"
+  | "replace"
+  | "empty"
+  | "find"
+  | "findRepeated"
+  | "comment"
+  | "split"
+  | "replaceRange"
+  | "formatRange"
+  | "commentRange";
+
+/** How a batch differs from its operations in turn. */
+export type ListedOrderDifference =
+  "keepsUnmapped" | "refuses" | "applies" | "reason" | "document";
 
 export const PAIR_CONTAINERS = ["body", "cell", "footnote"] as const;
 export type PairContainer = (typeof PAIR_CONTAINERS)[number];
@@ -469,22 +486,6 @@ const sameDocuments = (left: PairOutcome, right: PairOutcome): boolean =>
   left.accepted === right.accepted &&
   left.rejected === right.rejected;
 
-/**
- * Whether the batch refused its second edit as stale and left what its first
- * edit leaves alone.
- */
-export const refusesSecondAsStale = async (run: PairRun): Promise<boolean> => {
-  const batch = await pairAsBatch(run);
-  if (batch.answers[1] !== "staleRange") return false;
-  const reviewer = await open(run.bytes);
-  const alone = await outcomeOf(
-    reviewer,
-    run,
-    send(reviewer, run, [operationBefore(run.edits[0])], 0),
-  );
-  return batch.answers[0] === alone.answers[0] && sameDocuments(batch, alone);
-};
-
 export const pairDifference = async (
   run: PairRun,
 ): Promise<ListedOrderDifference | null> => {
@@ -570,30 +571,6 @@ export type Pair = [
   readonly [PairEdit, PairEdit],
 ];
 
-const BLOCK_ORDER = [PAIR_BLOCKS.A.id, PAIR_BLOCKS.B.id, PAIR_BLOCKS.C.id];
-
-/**
- * Whether `family` lists this pair, its blocks standing as in `blockIds`:
- * a document with a paragraph between two of them puts them further apart.
- */
-export const holdsPair = (
-  family: ListedOrderFamily,
-  [container, pairMode, [first, second]]: Pair,
-  blockIds: readonly string[] = BLOCK_ORDER,
-): boolean => {
-  const positionOf = ({ at }: PairEdit) => {
-    const position = blockIds.indexOf(PAIR_BLOCKS[at].id);
-    if (position < 0) throw new TypeError(`Block ${at} is not in the document`);
-    return position;
-  };
-  const distance = distanceOf(positionOf(first), positionOf(second));
-  return (
-    coversMode(family, pairMode) &&
-    (family.containers?.includes(container) ?? true) &&
-    (family.pairs[`${first.kind} ${distance}`]?.includes(second.kind) ?? false)
-  );
-};
-
 type PendingStep = {
   mode: FolioDocumentOperationMode;
   operation: FolioDocumentOperation;
@@ -654,14 +631,7 @@ export const PENDING_DOCUMENTS = {
 } as const satisfies Record<string, readonly PendingStep[]>;
 export type PendingDocument = keyof typeof PENDING_DOCUMENTS;
 
-const PAIR_IDS: ReadonlySet<string> = new Set(
-  Object.values(PAIR_BLOCKS).map(({ id }) => id),
-);
-
-/**
- * A pending document, its body's paragraphs, and those blank or with a mark
- * pending: a struck mark, or a paragraph the pending edits put in.
- */
+/** A pending document, packed. */
 export const createPendingPairDocument = async (name: PendingDocument) => {
   const reviewer = await open(await createPairDocument("body"));
   for (const { mode, operation } of PENDING_DOCUMENTS[name]) {
@@ -676,22 +646,5 @@ export const createPendingPairDocument = async (name: PendingDocument) => {
     if (skipped.length > 0)
       throw new TypeError(`The document ${name} refuses its own edit`);
   }
-  const rows = reviewer.snapshot().blocks;
-  const markDeleted = new Set(
-    reviewer
-      .getChanges()
-      .flatMap(({ type, blockId }) =>
-        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
-      ),
-  );
-  const unsettled = new Set(
-    rows.flatMap(({ id, text }) =>
-      text === "" ||
-      markDeleted.has(id) ||
-      (id !== "10000003" && !PAIR_IDS.has(id))
-        ? [id]
-        : [],
-    ),
-  );
-  return { bytes: await reviewer.toBuffer(), rows, unsettled };
+  return { bytes: await reviewer.toBuffer() };
 };
