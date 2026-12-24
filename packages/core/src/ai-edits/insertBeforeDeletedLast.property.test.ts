@@ -614,6 +614,61 @@ test.each(["Second", "Editor"])(
   },
 );
 
+// The block put first gives the deleted paragraph's mark its own properties;
+// one that asks for none still copies the kept words, as the first would.
+test.each([
+  ["tracked-changes", "one each"],
+  ["tracked-changes", "together"],
+  ["direct", "together"],
+] as const)(
+  "a second block takes no properties from the first (%s, %s)",
+  async (mode, calls) => {
+    for (const kinds of [
+      ["plain", "plain"],
+      ["centered", "plain"],
+      ["plain", "heading"],
+    ] as const) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await documentOf({ container: "body", kinds, blank: false }),
+        { author: "Editor" },
+      );
+      const words = read(reviewer, "body").at(-2);
+      send(reviewer, "body", [
+        { id: "deletion", type: "deleteBlock", blockId: ids(1) },
+      ]);
+      const insertions: FolioDocumentOperation[] = [
+        {
+          id: "first",
+          type: "insertBeforeBlock",
+          blockId: ids(1),
+          text: "First new.",
+          styleId: "Heading1",
+        },
+        {
+          id: "second",
+          type: "insertBeforeBlock",
+          blockId: ids(1),
+          text: "Second new.",
+        },
+      ];
+      for (const batch of calls === "together"
+        ? [insertions]
+        : insertions.map((insertion) => [insertion]))
+        expect(send(reviewer, "body", batch, mode).refused).toEqual(new Map());
+      reviewer.acceptAll();
+      const result = read(reviewer, "body");
+      expect(result.map(({ text }) => text)).toEqual([
+        "Opening.[^1]",
+        "Clause 0.",
+        "First new.",
+        "Second new.",
+      ]);
+      expect(result.at(2)?.styleId).toBe("Heading1");
+      expect({ ...result.at(3), text: "" }).toEqual({ ...words, text: "" });
+    }
+  },
+);
+
 test.each(CONTAINERS)(
   "deleting the deleted last paragraph again changes nothing (%s)",
   async (container) => {

@@ -4170,6 +4170,39 @@ type InsertionIntentsAsItRunsOptions = {
 };
 
 /**
+ * The kept words before a deleted last paragraph the batch already put blocks
+ * before: the last of those blocks took over the deleted break and gave that
+ * paragraph its own properties, so a later block copies the words' instead.
+ */
+const wordsBeforeBatchInsertions = (
+  {
+    blocks,
+    index,
+    paragraph,
+  }: { blocks: readonly BlockContent[]; index: number; paragraph: Paragraph },
+  insertedBy: ReadonlyMap<string, InsertedParagraphOrigin>,
+): Paragraph | undefined => {
+  if (insertedBy.size === 0 || paragraphHoldsContentOnceAccepted(paragraph))
+    return undefined;
+  let passed = false;
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const block = blocks[at];
+    if (block !== undefined && isBlockBoundary(block)) continue;
+    if (block?.type !== "paragraph") return undefined;
+    const inserted =
+      block.paraId !== undefined && insertedBy.has(idKey(block.paraId));
+    if (passed) {
+      if (!inserted) return block;
+      continue;
+    }
+    if (!markGoesWhenAccepted(block.pPrMark)) return undefined;
+    if (inserted) passed = true;
+    else if (paragraphHoldsContentOnceAccepted(block)) return undefined;
+  }
+  return undefined;
+};
+
+/**
  * A block insertion's intents with the properties it copies read from
  * `document`, the batch as it stands when the insertion runs: an edit of
  * the copied paragraph the batch order runs first is in the copy, as the
@@ -4206,14 +4239,16 @@ const insertionIntentsAsItRuns = ({
   const at =
     locate(sourceId) ?? (survivor === undefined ? undefined : locate(survivor));
   if (at === undefined) return intents;
-  let source = at.paragraph;
+  const keptWords = wordsBeforeBatchInsertions(at, insertedBy);
+  let source = keptWords ?? at.paragraph;
   // A pending deletion takes its formatting from the surviving paragraph in
   // this block list, past range boundaries standing between them, as the
   // join that accepting makes crosses them, and past paragraphs a later
   // operation put in. A table or wrapper ends the chain.
   if (
-    !inheritsFrom.followsAnchor ||
-    (inheritsFrom.markDeleted && insertedBy.size > 0)
+    keptWords === undefined &&
+    (!inheritsFrom.followsAnchor ||
+      (inheritsFrom.markDeleted && insertedBy.size > 0))
   ) {
     const producer = (block: BlockContent) =>
       block.type === "paragraph" && block.paraId !== undefined
