@@ -27,7 +27,6 @@ import {
   compileEditorIntent,
   createEditorIntentIdAllocator,
   defaultInsertionGap,
-  DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   DocumentOpRefusal,
@@ -3244,22 +3243,26 @@ const primaryRevisionId = ({
     : revisionIds.at(0);
 };
 
-const compilePublicIntents = ({
-  document,
-  intents,
-  mode,
-  author,
-  date,
-  suggestionId,
-  nextRevisionId,
-  allocate,
-  reservedBlockIds,
-  idLease,
-  paragraphAllocationLease,
-  allocations: admittedAllocations,
-  verifyBatch,
-  story,
-}: CompilePublicIntentsOptions) => {
+/** A moment other than `date`: what a call of its own would be stamped with. */
+const anotherMoment = (date: string): string =>
+  new Date(Date.parse(date) + 1000).toISOString();
+
+const compilePublicIntents = (options: CompilePublicIntentsOptions) => {
+  const {
+    intents,
+    mode,
+    author,
+    date,
+    suggestionId,
+    allocate,
+    reservedBlockIds,
+    idLease,
+    paragraphAllocationLease,
+    allocations: admittedAllocations,
+    verifyBatch,
+    story,
+  } = options;
+  let { document, nextRevisionId } = options;
   // Each application below settles at its own end: each is its own batch.
   const batches: (readonly DocumentOp[])[] = [];
   const recorded: RecordedRevisionIds[] = [];
@@ -3269,8 +3272,9 @@ const compilePublicIntents = ({
   // The changes pending joins of earlier operations of the batch own, under
   // this operation's stamp. The compiler refuses a fold into a join's change
   // from another stamp, as one at a time; stamped alike, it would take these
-  // over, so an intent that changes or drops one is refused here. Only
-  // intents that set, join, split or delete paragraphs reach those changes.
+  // over. An intent that changes or drops one is therefore compiled again
+  // under another stamp, and refused where that is refused. Only intents
+  // that set, join, split or delete paragraphs reach those changes.
   const standing =
     mode === "direct" ||
     !intents.some((intent) => PROPERTY_FOLDING_INTENTS.has(intent.type))
@@ -3426,15 +3430,14 @@ const compilePublicIntents = ({
     if (
       now !== undefined &&
       standing.some(([id, change]) => JSON.stringify(now.get(id)) !== change)
-    )
-      return Result.err(
-        new DocumentOpRefusal({
-          reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
-          message:
-            "Resolve the pending join before changing paragraph properties.",
-          opType: undefined,
-        }),
-      );
+    ) {
+      const alone = refusalUnderAnotherStamp({
+        ...options,
+        intents: intents.slice(0, intentIndex + 1),
+        allocations,
+      });
+      if (alone !== undefined) return Result.err(alone);
+    }
     batches.push(compiled.value.ops);
     if (notes !== undefined && notes.ops.length > 0) batches.push(notes.ops);
     recorded.push({ revisions: appliedRevisions, folded: applied.folded });
@@ -3483,6 +3486,21 @@ const compilePublicIntents = ({
     verifiedBatches,
     absorbed,
   });
+};
+
+/**
+ * Why these intents are refused as a call of their own, whose stamp no
+ * earlier change carries; undefined when they are not.
+ */
+const refusalUnderAnotherStamp = ({
+  verifyBatch: _verifyBatch,
+  ...options
+}: CompilePublicIntentsOptions): DocumentOpRefusal | undefined => {
+  const alone = compilePublicIntents({
+    ...options,
+    date: anotherMoment(options.date),
+  });
+  return alone.isErr() ? alone.error : undefined;
 };
 
 const CanonicalPublicOperationResolutionErrorBase: TaggedErrorClass<"CanonicalPublicOperationResolutionError"> =
@@ -3659,6 +3677,27 @@ const emptyControlOfFiller = (
   )
     return undefined;
   return { before: $filler.before(), after: $filler.after() };
+};
+
+/**
+ * The empty control that starts the list holding `blockId`, past what an
+ * earlier operation of a batch put before it.
+ */
+const emptyControlStartingList = (
+  projection: CanonicalProjection,
+  blockId: string,
+): EmptyControlSpan | undefined => {
+  const paragraph = projection.paragraph(blockId);
+  if (paragraph === undefined) return undefined;
+  const $paragraph = projection.doc.resolve(paragraph.start - 1);
+  let control: EmptyControlSpan | undefined;
+  $paragraph.parent.forEach((child, offset) => {
+    if (control !== undefined || child.attrs["_originallyEmpty"] !== true)
+      return;
+    const before = $paragraph.start() + offset;
+    control = { before, after: before + child.nodeSize };
+  });
+  return control;
 };
 
 type BesideEmptyControlOptions = {
@@ -3888,6 +3927,44 @@ const batchStatus = (
   return "committed" as const;
 };
 
+const emptyControlRefusal: ResolutionRefusal = (reason, message, ground) =>
+  Result.err(
+    new CanonicalPublicOperationResolutionError({
+      reason,
+      message: message ?? `The operation was refused: ${reason}.`,
+      detail: message,
+      ...(ground === undefined ? {} : { ground }),
+    }),
+  );
+
+const restatedBeside = (
+  options: BesideEmptyControlOptions,
+): Result<
+  Pick<ResolveCanonicalPublicOperationOptions, "operation" | "listStart">,
+  CanonicalPublicOperationResolutionError
+> => {
+  const beside = besideEmptyControl(options);
+  switch (beside.type) {
+    case "refused":
+      return emptyControlRefusal(
+        "unsupportedBlock",
+        beside.message,
+        INVALID_REQUEST,
+      );
+    case "beside":
+      return Result.ok({ operation: beside.operation });
+    case "listStart":
+      return Result.ok({
+        operation: beside.operation,
+        listStart: beside.listStart,
+      });
+    default: {
+      const unreachable: never = beside;
+      return unreachable;
+    }
+  }
+};
+
 /** Handles address isolated journal groups; no second document or PM history is retained. */
 export class CanonicalPublicOperations {
   private readonly options: CanonicalPublicOperationsOptions;
@@ -4115,6 +4192,12 @@ export class CanonicalPublicOperations {
             snapshot: options.snapshot,
             projection: snapshotProjection,
           }),
+        restateAtListStart: ({ operation, listBlockId, projection }) => {
+          const control = emptyControlStartingList(projection, listBlockId);
+          return control === undefined
+            ? emptyControlRefusal("missingBlock")
+            : restatedBeside({ operation, control, projection });
+        },
         holdsParagraph,
         initialNextRevisionId: nextRevisionId,
         applyOne: ({
@@ -5209,15 +5292,6 @@ export class CanonicalPublicOperations {
     const { doc } = projection;
     const control = emptyControlOfFiller(doc, blockId);
     if (control === undefined) return Result.ok({ operation });
-    const refusal: ResolutionRefusal = (reason, message, ground) =>
-      Result.err(
-        new CanonicalPublicOperationResolutionError({
-          reason,
-          message: message ?? `The operation was refused: ${reason}.`,
-          detail: message,
-          ...(ground === undefined ? {} : { ground }),
-        }),
-      );
     const filler = doc.nodeAt(control.before + 1);
     const fillerHash =
       filler === null
@@ -5227,28 +5301,10 @@ export class CanonicalPublicOperations {
       operation.precondition &&
       fillerHash !== operation.precondition.blockContentHash
     )
-      return refusal("preconditionFailed");
-    if (fillerHash !== anchor.contentHash) return refusal("changedBlock");
-    const beside = besideEmptyControl({
-      operation,
-      control,
-      projection,
-    });
-    switch (beside.type) {
-      case "refused":
-        return refusal("unsupportedBlock", beside.message, INVALID_REQUEST);
-      case "beside":
-        return Result.ok({ operation: beside.operation });
-      case "listStart":
-        return Result.ok({
-          operation: beside.operation,
-          listStart: beside.listStart,
-        });
-      default: {
-        const unreachable: never = beside;
-        return unreachable;
-      }
-    }
+      return emptyControlRefusal("preconditionFailed");
+    if (fillerHash !== anchor.contentHash)
+      return emptyControlRefusal("changedBlock");
+    return restatedBeside({ operation, control, projection });
   }
 
   private resolveOperation({

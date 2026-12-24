@@ -107,6 +107,90 @@ describe("listed-order table operations (the batch rule for tables)", () => {
         }
   });
 
+  test("words a vertical merge's continuation cells hold are edited in listed order", async () => {
+    const document = fromMarkdown(
+      ["| A1 | B1 |", "| --- | --- |", "| A2 | B2 |", "| A3 | B3 |"].join("\n"),
+    );
+    const table = document.package.document.content.find(
+      (block): block is Table => block.type === "table",
+    );
+    if (table === undefined) throw new Error("Missing the table");
+    for (const [index, { cells }] of table.rows.entries()) {
+      const cell = cells.at(0);
+      if (cell === undefined) throw new Error("Missing the merged cell");
+      cell.formatting = {
+        ...cell.formatting,
+        vMerge: index === 0 ? "restart" : "continue",
+      };
+    }
+    const bytes = await createDocx(document);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const { blocks } = reviewer.snapshot();
+    expect(blocks.map(({ text }) => text)).toContain("A2");
+    const operations = blocks
+      .filter(({ text }) => text.length > 0)
+      .map(({ id, text }): FolioDocumentOperation => ({
+        id: `edit-${text}`,
+        type: "replaceBlock",
+        blockId: id,
+        text: `${text} edited`,
+      }));
+    for (const mode of ["direct", "tracked-changes"] as const) {
+      await expectBatchEqualsReplay({ bytes, mode, operations });
+    }
+  });
+
+  test("rows and columns of the author's own added table are removed in listed order", async () => {
+    const added = await FolioDocxReviewer.fromBuffer(
+      await createDocx(fromMarkdown("Opening.\n\nClosing.")),
+      { author: "Reviewer", session: "canonical" },
+    );
+    const opening = added.snapshot().blocks.at(0);
+    if (opening === undefined) throw new Error("Missing the opening paragraph");
+    expect(
+      added.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [
+            {
+              id: "table",
+              type: "insertTable",
+              blockId: opening.id,
+              rows: ["1", "2", "3"].map((row) =>
+                ["A", "B", "C"].map((column) => `${column}${row}`),
+              ),
+            },
+          ],
+        },
+        { snapshot: added.snapshot(), undefinedReferences: "refuse" },
+      ).skipped,
+    ).toEqual([]);
+    const bytes = await added.toBuffer();
+    const cells = added
+      .snapshot()
+      .blocks.filter(({ text }) => ["A1", "C3"].includes(text));
+    expect(cells).toHaveLength(2);
+    const removals = cells.flatMap(({ id, text }): FolioDocumentOperation[] => [
+      { id: `row-${text}`, type: "deleteTableRow", blockId: id },
+      { id: `column-${text}`, type: "deleteTableColumn", blockId: id },
+    ]);
+    for (const mode of ["direct", "tracked-changes"] as const)
+      for (const first of removals)
+        for (const second of removals)
+          if (first !== second)
+            // oxlint-disable-next-line no-await-in-loop -- one case at a time
+            await expectBatchEqualsReplay({
+              bytes,
+              mode,
+              author: "Reviewer",
+              operations: [first, second],
+            });
+  });
+
   test("row insertion gaps stay in listed order and land in deletion holes", async () => {
     const bytes = await buildTableDoc();
     const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {

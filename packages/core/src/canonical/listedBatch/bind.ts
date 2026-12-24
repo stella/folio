@@ -57,6 +57,19 @@ export type BoundListedOperation = {
   endTableBinding?: TableStructureBinding;
 };
 
+/** An operation on an empty content control, restated beside it. */
+export type RestatedOperation = Result<
+  {
+    operation: FolioDocumentOperation;
+    listStart?: ListedListStartPlace | undefined;
+  },
+  {
+    reason: FolioAIEditSkipReason;
+    detail?: string | undefined;
+    ground?: CanonicalRefusalGround | undefined;
+  }
+>;
+
 export type BindResult =
   | { status: "bound"; entry: BoundListedOperation }
   | {
@@ -114,17 +127,9 @@ export type BindListedOperationOptions = {
   checkUndefinedReference: (
     operation: FolioDocumentOperation,
   ) => { reason: FolioAIEditSkipReason; message?: string } | undefined;
-  restateBesideEmptyControl: (operation: FolioDocumentOperation) => Result<
-    {
-      operation: FolioDocumentOperation;
-      listStart?: ListedListStartPlace | undefined;
-    },
-    {
-      reason: FolioAIEditSkipReason;
-      detail?: string | undefined;
-      ground?: CanonicalRefusalGround | undefined;
-    }
-  >;
+  restateBesideEmptyControl: (
+    operation: FolioDocumentOperation,
+  ) => RestatedOperation;
   holdsParagraph: (doc: PMNode, blockId: string) => boolean;
 };
 

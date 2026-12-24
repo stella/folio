@@ -1104,40 +1104,41 @@ describe("insertions on either side of a block the batch deletes", () => {
 });
 
 describe("a block added after the last paragraph, which a merge joins and the batch deletes", () => {
-  test("keeps the block while the merge's properties are pending, and rejects to the document", async () => {
-    const session = await freshReviewer();
-    const original = paragraphProjection(session.state.doc);
-    const ids = session.snapshot().blocks.map(({ id }) => id);
+  test("strikes the block's words and keeps the merge's properties, as separate calls do", async () => {
+    const from = await freshReviewer();
+    const ids = from.snapshot().blocks.map(({ id }) => id);
     const merged = ids.at(-2);
     const last = ids.at(-1);
     if (merged === undefined || last === undefined)
       throw new TypeError("The fixture needs two blocks");
-    const result = apply(session, "tracked-changes", [
-      { id: "add", type: "insertAfterBlock", blockId: last, text: "added" },
-      {
-        id: "merge",
-        type: "mergeBlockWithNext",
-        blockId: merged,
-        separator: " ",
-        mergedParagraphProperties: { alignment: "center" },
-      },
-      { id: "delete", type: "deleteBlock", blockId: last },
-    ]);
-    // The merge left a pending property change on the paragraph the deletion
-    // names, which refuses the deletion as it does in a call of its own.
-    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-      { id: "delete", reason: "pendingParagraphPropertyChange" },
-    ]);
-    const rejected = session.fork();
+    const { problems, batch, result } = againstReplay({
+      from,
+      mode: "tracked-changes",
+      operations: [
+        { id: "add", type: "insertAfterBlock", blockId: last, text: "added" },
+        {
+          id: "merge",
+          type: "mergeBlockWithNext",
+          blockId: merged,
+          separator: " ",
+          mergedParagraphProperties: { alignment: "center" },
+        },
+        { id: "delete", type: "deleteBlock", blockId: last },
+      ],
+    });
+    expect(problems).toEqual([]);
+    expect(result.skipped).toEqual([]);
+    const rejected = batch.fork();
     rejected.rejectAll();
-    expect(paragraphProjection(rejected.state.doc)).toEqual(original);
-    session.acceptAll();
-    const accepted = paragraphProjection(session.state.doc);
-    expect(accepted.map(({ text }) => text).slice(-2)).toEqual([
-      `${blockText(BLOCK_COUNT - 2)} ${blockText(BLOCK_COUNT - 1)}`,
-      "added",
-    ]);
-    expect(accepted.at(-2)?.properties.alignment).toBe("center");
+    expect(paragraphProjection(rejected.state.doc)).toEqual(
+      paragraphProjection(from.state.doc),
+    );
+    batch.acceptAll();
+    // The merged words and the added block end up in one paragraph: the
+    // deletion takes the break the merge left between them.
+    expect(blockTexts(batch).at(-1)).toBe(
+      `${blockText(BLOCK_COUNT - 2)} added`,
+    );
   });
 });
 
@@ -1306,6 +1307,29 @@ describe("a property edit beside blocks put in the gap before its paragraph", ()
     ])
       for (const generated of ordersOf(set))
         problems.push(...(await batchAgainstOneAtATime({ generated, mode })));
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("words after a split whose first half the batch deletes", () => {
+  test.each(MODES)("are found where they stand (%s)", async (mode) => {
+    const problems: string[] = [];
+    for (const last of [
+      { kind: "replaceInBlock", block: 0, first: 1, last: 1 },
+      { kind: "replaceInBlock", block: 0, first: 2, last: 3 },
+      { kind: "replaceInBlock", block: 0, first: 0, last: 0 },
+      { kind: "splitBlock", block: 0, before: 2 },
+    ] as const)
+      problems.push(
+        ...(await batchAgainstOneAtATime({
+          generated: [
+            { kind: "splitBlock", block: 0, before: 1 },
+            { kind: "deleteBlock", block: 0 },
+            last,
+          ],
+          mode,
+        })),
+      );
     expect(problems).toEqual([]);
   });
 });

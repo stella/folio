@@ -208,6 +208,8 @@ type RecordedOp = {
   emptiedLiveId?: string;
   /** When end-of-list DELETE_BLOCKS moves `fromKey`'s words onto `toId`. */
   renamedLiveBlock?: { fromKey: string; toId: string };
+  /** A paragraph that took a deleted one's struck words before its own. */
+  prefixedLiveBlock?: { key: string; length: number };
 };
 
 /** A cell with the grid columns it takes; a cell the grid does not show takes none. */
@@ -620,7 +622,12 @@ export class BatchAddressTranslator {
       table.cellContainerKeys.push(cellContainerKey);
       this.cellByKey.set(cellKey, trackedCell);
       this.cellByContainerKey.set(cellContainerKey, trackedCell);
-      if (cell.formatting?.vMerge !== "continue") {
+      // A continuation cell can hold words of its own. Where the projection
+      // shows them they are addressed like any others.
+      if (
+        cell.formatting?.vMerge !== "continue" ||
+        isAddressableParagraph !== undefined
+      ) {
         this.registerContainer(
           cellContainerKey,
           cell.content,
@@ -886,6 +893,7 @@ export class BatchAddressTranslator {
         this.indexStepForBlock(key, stepIdx);
       }
       this.applyIdentityEffect(op, effect, recorded, stepIdx, {
+        ...(before === undefined ? {} : { before }),
         ...(after === undefined ? {} : { after }),
         ...(hasLiveParagraph === undefined ? {} : { hasLiveParagraph }),
         ...(candidateRemovedIds === undefined ? {} : { candidateRemovedIds }),
@@ -918,6 +926,7 @@ export class BatchAddressTranslator {
     stepIdx: number,
     meta: Pick<
       BatchAppliedStep,
+      | "before"
       | "after"
       | "hasLiveParagraph"
       | "candidateRemovedIds"
@@ -1192,7 +1201,7 @@ export class BatchAddressTranslator {
           const liveTable =
             meta.after === undefined
               ? undefined
-              : findLiveTableInDocument(meta.after, this.story, op.blockId);
+              : this.liveTableOf(table, meta.after, op.blockId);
           if (
             liveTable !== undefined &&
             liveTable.rows.length === table.rows.length
@@ -1294,7 +1303,7 @@ export class BatchAddressTranslator {
           const liveTable =
             meta.after === undefined
               ? undefined
-              : findLiveTableInDocument(meta.after, this.story, op.blockId);
+              : this.liveTableOf(table, meta.after, op.blockId);
           if (
             liveTable !== undefined &&
             placedTable(liveTable).columnCount === table.columns.length
@@ -1376,7 +1385,11 @@ export class BatchAddressTranslator {
     effect: SequencedOpEffect | undefined,
     meta: Pick<
       BatchAppliedStep,
-      "after" | "hasLiveParagraph" | "candidateRemovedIds" | "paragraphIdentity"
+      | "before"
+      | "after"
+      | "hasLiveParagraph"
+      | "candidateRemovedIds"
+      | "paragraphIdentity"
     >,
     recorded: RecordedOp,
     stepIdx: number,
@@ -1429,6 +1442,31 @@ export class BatchAddressTranslator {
       if (para !== undefined && !isLive(para.id)) removed.push(para);
     }
     if (removed.length === 0) return;
+    if (
+      op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS &&
+      identity?.type === "joined" &&
+      meta.before !== undefined &&
+      meta.after !== undefined
+    ) {
+      // The deletion withdrew the author's own pending break, so the struck
+      // words now stand before those of the paragraph after it.
+      const lengthIn = (document: Document) => {
+        const located = locateParagraphThroughTextBoxes(
+          document,
+          this.story,
+          identity.blockId,
+        );
+        return located === undefined
+          ? undefined
+          : paragraphLength(located.paragraph);
+      };
+      const [own, joined] = [lengthIn(meta.before), lengthIn(meta.after)];
+      if (own !== undefined && joined !== undefined) {
+        const key = idKey(identity.blockId);
+        recorded.prefixedLiveBlock = { key, length: joined - own };
+        this.indexStepForBlock(key, stepIdx);
+      }
+    }
     const deletedLive = new Set<string>();
     const retired =
       identity?.type === "deletedFinalHoldsPrevious"
@@ -1533,6 +1571,26 @@ export class BatchAddressTranslator {
     return deletedLive;
   }
 
+  /**
+   * The table in `after`, found by the paragraph the operation named or, once
+   * that left with its row or column, by any other the table holds.
+   */
+  private liveTableOf(
+    table: TrackedTable,
+    after: Document,
+    hintBlockId: string,
+  ): Table | undefined {
+    const named = findLiveTableInDocument(after, this.story, hintBlockId);
+    if (named !== undefined) return named;
+    for (const cell of table.rows.flatMap(({ cells }) => cells)) {
+      const para = this.ownParagraphIn(cell.containerKey);
+      if (para === undefined) continue;
+      const found = findLiveTableInDocument(after, this.story, para.id);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
   private syncTableCellsFromAfter(
     table: TrackedTable,
     hintBlockId: string,
@@ -1542,15 +1600,7 @@ export class BatchAddressTranslator {
     extraOldCells: readonly TrackedCell[] = [],
   ): void {
     if (after === undefined) return;
-    let liveTable = findLiveTableInDocument(after, this.story, hintBlockId);
-    if (liveTable === undefined) {
-      for (const cell of table.rows.flatMap(({ cells }) => cells)) {
-        const para = this.ownParagraphIn(cell.containerKey);
-        if (para === undefined) continue;
-        liveTable = findLiveTableInDocument(after, this.story, para.id);
-        if (liveTable !== undefined) break;
-      }
-    }
+    const liveTable = this.liveTableOf(table, after, hintBlockId);
     if (liveTable === undefined) return;
 
     const oldCells = new Set<TrackedCell>([
@@ -2051,6 +2101,16 @@ export class BatchAddressTranslator {
         cursor = nextIdx;
         continue;
       }
+      if (entry.prefixedLiveBlock?.key === currentKey) {
+        const { length } = entry.prefixedLiveBlock;
+        current = {
+          ...current,
+          from: current.from + length,
+          to: current.to + length,
+        };
+        cursor = nextIdx;
+        continue;
+      }
       const mapped = mapRangeOverOp(current, entry.op, entry.effect);
       if (mapped.status !== "ok") return mapped;
       current = mapped.range;
@@ -2109,6 +2169,14 @@ export class BatchAddressTranslator {
           ...(point.zeroWidthBefore === undefined
             ? {}
             : { zeroWidthBefore: point.zeroWidthBefore }),
+        };
+        cursor = nextIdx;
+        continue;
+      }
+      if (entry.prefixedLiveBlock?.key === currentKey) {
+        point = {
+          ...point,
+          offset: point.offset + entry.prefixedLiveBlock.length,
         };
         cursor = nextIdx;
         continue;

@@ -38,6 +38,7 @@ import {
   blockIdOfOperation,
   type BoundListedOperation,
   createLazyNoteReferenceReader,
+  type RestatedOperation,
 } from "./bind";
 import {
   type ResolvedLiveCleanRange,
@@ -90,6 +91,16 @@ export type RunListedBatchOptions = {
   checkUndefinedReference: BindListedOperationOptions["checkUndefinedReference"];
   checkAuthorIssue?: (operation: FolioDocumentOperation) => string | undefined;
   restateBesideEmptyControl: BindListedOperationOptions["restateBesideEmptyControl"];
+  /**
+   * An insertion before the empty control that starts a list, restated beside
+   * what stands there now: the operations before it may have put blocks at
+   * the start of the list. `listBlockId` names a paragraph the list holds.
+   */
+  restateAtListStart: (options: {
+    operation: FolioDocumentOperation;
+    listBlockId: string;
+    projection: CanonicalProjection;
+  }) => RestatedOperation;
   holdsParagraph: BindListedOperationOptions["holdsParagraph"];
   initialNextRevisionId: number;
   applyOne: ApplyOneListedOperation;
@@ -146,6 +157,7 @@ export const runListedBatch = ({
   checkUndefinedReference,
   checkAuthorIssue,
   restateBesideEmptyControl,
+  restateAtListStart,
   holdsParagraph,
   initialNextRevisionId,
   applyOne,
@@ -239,7 +251,8 @@ export const runListedBatch = ({
 
   for (const [entryIndex, entry] of boundEntries.entries()) {
     if (entry === null) continue;
-    const { operation, snapshotBlockId, listStart } = entry;
+    const { operation, snapshotBlockId } = entry;
+    let { listStart } = entry;
     const translated = translateBoundOperation({
       entry,
       translator,
@@ -258,9 +271,32 @@ export const runListedBatch = ({
       continue;
     }
 
+    let translatedOperation = translated.operation;
+    if (listStart !== undefined) {
+      const restated = restateAtListStart({
+        operation:
+          batch.operations[entryIndex] ??
+          panic("A bound operation is not in its batch", { id: operation.id }),
+        listBlockId: blockIdOfOperation(translated.operation),
+        projection: liveProjection,
+      });
+      if (restated.isErr()) {
+        const { reason, detail, ground } = restated.error;
+        skipped.push({
+          id: operation.id,
+          reason,
+          ...(detail === undefined ? {} : { message: detail }),
+        });
+        if (ground !== undefined) refusals.set(operation.id, ground);
+        if (batch.atomic) break;
+        continue;
+      }
+      ({ operation: translatedOperation, listStart } = restated.value);
+    }
+
     const outcome = applyOne({
       originalOperation: operation,
-      translatedOperation: translated.operation,
+      translatedOperation,
       ...(translated.resolvedRange === undefined
         ? {}
         : { resolvedRange: translated.resolvedRange }),
@@ -379,7 +415,7 @@ export const runListedBatch = ({
         before: prevDocument,
         after: document,
         hasLiveParagraph: (id) => projectionAfter.paragraph(id) !== undefined,
-        candidateRemovedIds: [blockIdOfOperation(translated.operation)],
+        candidateRemovedIds: [blockIdOfOperation(translatedOperation)],
         ...(operation.type === "insertAfterBlock" ||
         ((operation.type === "insertTable" ||
           operation.type === "insertSignatureTable") &&
