@@ -72,7 +72,7 @@ function paragraphText(
       text += bookmarkFieldText(run, inputs);
     }
   }
-  return `${visibleListMarker(block)}${text}`.trim();
+  return text.trim();
 }
 
 function bookmarkFieldText(
@@ -111,18 +111,4 @@ function bookmarkFieldText(
     instanceId: run.pmStart,
     ...(run.fldLock ? { locked: true } : {}),
   });
-}
-
-function visibleListMarker(block: ParagraphBlock): string {
-  const marker = block.attrs?.listMarker;
-  if (!marker || block.attrs?.listMarkerHidden) {
-    return "";
-  }
-  const normalized = marker.replace(/\t+/gu, " ").trim();
-  if (!normalized) {
-    return "";
-  }
-  return block.attrs?.listMarkerSuffix === "nothing"
-    ? normalized
-    : `${normalized} `;
 }

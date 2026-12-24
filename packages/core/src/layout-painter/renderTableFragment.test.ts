@@ -1865,3 +1865,131 @@ describe("renderTableFragment vertical cell text", () => {
     expect(contentTransform("tbV")).toBeUndefined();
   });
 });
+
+describe("clipped split table fragment overflow", () => {
+  const floatingImageRun = {
+    kind: "image" as const,
+    src: "data:image/png;base64,iVBORw0KGgo=",
+    width: 40,
+    height: 40,
+    wrapType: "square" as const,
+    position: {
+      horizontal: { relativeTo: "column" as const, posOffset: 0 },
+      vertical: { relativeTo: "paragraph" as const, posOffset: 0 },
+    },
+  };
+
+  const makeSplitTableWithFloatingImage = (floatingRowIndex: 0 | 1) => {
+    const plainCell = (id: string): TableCell => ({
+      id,
+      blocks: [
+        {
+          kind: "paragraph",
+          id: `${id}-p`,
+          runs: [{ kind: "text", text: "body" }],
+        },
+      ],
+    });
+    const floatingCell = (id: string): TableCell => ({
+      id,
+      blocks: [
+        {
+          kind: "paragraph",
+          id: `${id}-p`,
+          runs: [floatingImageRun],
+        },
+      ],
+    });
+    const block: TableBlock = {
+      kind: "table",
+      id: "tbl-split-float",
+      columnWidths: [100],
+      rows: [
+        {
+          id: "r0",
+          cells: [
+            floatingRowIndex === 0 ? floatingCell("c0") : plainCell("c0"),
+          ],
+        },
+        {
+          id: "r1",
+          cells: [
+            floatingRowIndex === 1 ? floatingCell("c1") : plainCell("c1"),
+          ],
+        },
+      ],
+    };
+    const measure: TableMeasure = {
+      kind: "table",
+      columnWidths: [100],
+      totalWidth: 100,
+      totalHeight: 200,
+      rows: [
+        {
+          height: 120,
+          cells: [
+            {
+              width: 100,
+              height: 120,
+              blocks: [{ kind: "paragraph", lines: [], totalHeight: 120 }],
+            },
+          ],
+        },
+        {
+          height: 80,
+          cells: [
+            {
+              width: 100,
+              height: 80,
+              blocks: [{ kind: "paragraph", lines: [], totalHeight: 80 }],
+            },
+          ],
+        },
+      ],
+    };
+    const fragment: TableFragment = {
+      kind: "table",
+      blockId: "tbl-split-float",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      fromRow: 0,
+      toRow: 1,
+      bottomClip: 60,
+    };
+    return { block, measure, fragment };
+  };
+
+  test("clips a split fragment when floating content is only in a row on another page", () => {
+    let overflow: string | undefined;
+    withFakeTextMeasure(() => {
+      const { block, measure, fragment } = makeSplitTableWithFloatingImage(1);
+      const table = renderTableFragment(
+        fragment,
+        block,
+        measure,
+        renderContext,
+        { document: fakeDocument, pageGeometry },
+      ) as unknown as FakeElement;
+      overflow = table.style["overflow"];
+    });
+    expect(overflow).toBe("hidden");
+  });
+
+  test("keeps overflow visible when the split row itself contains a floating image", () => {
+    let overflow: string | undefined;
+    withFakeTextMeasure(() => {
+      const { block, measure, fragment } = makeSplitTableWithFloatingImage(0);
+      const table = renderTableFragment(
+        fragment,
+        block,
+        measure,
+        renderContext,
+        { document: fakeDocument, pageGeometry },
+      ) as unknown as FakeElement;
+      overflow = table.style["overflow"];
+    });
+    expect(overflow).toBe("visible");
+  });
+});

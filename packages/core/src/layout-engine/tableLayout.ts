@@ -343,10 +343,15 @@ export function layoutTable({
   const getCurrentRowCapacity = (state = paginator.getCurrentState()): number =>
     state.rawContentBottom - state.topMargin;
 
+  // Compare repeated header height against the page's body room after footnotes
+  // (`state.contentBottom - state.topMargin`), matching the available height
+  // used by the slice and row-packing loops. When repeating the header would
+  // leave no room for body content on that page, suppress the repeat so the
+  // body row can make progress.
   const canRepeatHeaders = (rowIndex: number, state: PageState): boolean =>
     headerRowCount > 0 &&
     rowIndex >= headerRowCount &&
-    headerRowsHeight < getCurrentRowCapacity(state);
+    headerRowsHeight < Math.max(0, state.contentBottom - state.topMargin);
 
   // A row that cannot split (`w:cantSplit`, or an exact `w:trHeight`) and
   // that a fresh flow region holds alone, but not below the repeated header
@@ -558,10 +563,7 @@ export function layoutTable({
     if (!multiRow && row.heightSource === "minimum" && !oversized) {
       return false;
     }
-    if (
-      !oversized &&
-      (state.footnoteHeight > 0 || bandFootnoteIds(rowIndex).length > 0)
-    ) {
+    if (!oversized && bandFootnoteIds(rowIndex).length > 0) {
       return false;
     }
 
@@ -874,14 +876,22 @@ export function layoutTable({
             // clips it and the band resumes below it. Otherwise no boundary
             // every cell shares fits on a page, so each cell breaks at its own
             // lines instead of the row overflowing and clipping.
-            const fixedRow = innerRowAt(
-              consumed + sliceAvail,
-              (row) => row.heightRule === "exact",
-            );
-            if (slice > sliceAvail && fixedRow) {
+            const fixedRow =
+              sliceAvail > 0
+                ? innerRowAt(
+                    consumed + sliceAvail,
+                    (row) => row.heightRule === "exact",
+                  )
+                : undefined;
+            if (
+              slice > sliceAvail &&
+              sliceAvail > 0 &&
+              fixedRow &&
+              fixedRow.bottom > consumed + BREAK_OFFSET_EPSILON
+            ) {
               slice = sliceAvail;
               clippedThrough = fixedRow.bottom;
-            } else if (slice > sliceAvail) {
+            } else if (slice > sliceAvail && sliceAvail > 0) {
               const cutPlan = perCellRowCut({
                 ...cellCutFrom,
                 maxSlice: sliceAvail,
@@ -1090,12 +1100,11 @@ export function layoutTable({
           const exactRowClip =
             bandRowCount === 1 &&
             block.rows[j]?.heightRule === "exact" &&
-            rowHeight + normalHeaderOverhead + footnoteGrowth > availableHeight;
+            rowHeight + normalHeaderOverhead + footnoteGrowth >
+              availableHeight &&
+            availableHeight - normalHeaderOverhead - footnoteGrowth > 0;
           const rowBand = exactRowClip
-            ? Math.max(
-                0,
-                availableHeight - normalHeaderOverhead - footnoteGrowth,
-              )
+            ? availableHeight - normalHeaderOverhead - footnoteGrowth
             : rowHeight;
           rowsHeight += rowBand;
           if (exactRowClip) {

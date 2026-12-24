@@ -147,13 +147,16 @@ describe("evaluateField references", () => {
     expect(evalInstr("REF _Ref1", ctx)).toBe("Schedule A");
   });
 
-  test("REF numbering switches preserve the cached result", () => {
+  test("REF numbering and position switches preserve the cached result", () => {
     const ctx = baseContext({
-      bookmarkText: new Map([["_Ref1", "1.2 Definitions"]]),
+      bookmarkText: new Map([["_Ref1", "Definitions"]]),
     });
     expect(evalInstr("REF _Ref1 \\r", ctx)).toBe("FB");
     expect(evalInstr("REF _Ref1 \\n", ctx)).toBe("FB");
     expect(evalInstr("REF _Ref1 \\w", ctx)).toBe("FB");
+    expect(evalInstr("REF _Ref1 \\t", ctx)).toBe("FB");
+    expect(evalInstr("REF _Ref1 \\p", ctx)).toBe("FB");
+    expect(evalInstr("REF _Ref1 \\h", ctx)).toBe("Definitions");
   });
 
   test("unresolved references fall back", () => {

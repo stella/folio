@@ -380,6 +380,8 @@ export type ImageRun = {
  */
 export type LineBreakRun = {
   kind: "lineBreak";
+  /** Text-wrapping break clearance (`w:br/@w:clear`, ECMA-376 §17.3.3.1). */
+  clear?: "none" | "left" | "right" | "all";
   pmStart?: number;
   pmEnd?: number;
 };
