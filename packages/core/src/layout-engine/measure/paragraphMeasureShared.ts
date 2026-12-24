@@ -285,12 +285,11 @@ type RunFont = {
   alternateFontFamily?: string | undefined;
 };
 
-const runInFont = (
+/** A run's font properties, with what the block says about its fonts. */
+const fontIn = (
   attrs: ParagraphAttrs | undefined,
   { alternateFontFamily, ...font }: RunFont,
-): TextRun => ({
-  kind: "text",
-  text: "",
+): Omit<TextRun, "kind" | "text"> => ({
   ...font,
   ...(alternateFontFamily === undefined ? {} : { alternateFontFamily }),
   ...(attrs?.embeddedFontFamilyMap === undefined
@@ -301,13 +300,34 @@ const runInFont = (
     : { documentFontFacts: attrs.documentFontFacts }),
 });
 
+const runInFont = (
+  attrs: ParagraphAttrs | undefined,
+  font: RunFont,
+): TextRun => ({ kind: "text", text: "", ...fontIn(attrs, font) });
+
+const defaultFont = (attrs: ParagraphAttrs | undefined): RunFont => ({
+  fontSize: attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,
+  fontFamily: attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY,
+  alternateFontFamily: attrs?.defaultAlternateFontFamily,
+});
+
 /** An empty run in the default font of the paragraph's runs. */
 export const defaultFontRun = (attrs: ParagraphAttrs | undefined): TextRun =>
-  runInFont(attrs, {
-    fontSize: attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,
-    fontFamily: attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY,
-    alternateFontFamily: attrs?.defaultAlternateFontFamily,
-  });
+  runInFont(attrs, defaultFont(attrs));
+
+/** A break in its own font, with the paragraph's default for what it leaves out. */
+const breakInFont = (
+  attrs: ParagraphAttrs | undefined,
+  run: LineBreakRun,
+): LineBreakRun => {
+  const base = defaultFont(attrs);
+  // The default face's alternate belongs to that face alone.
+  const font =
+    run.fontFamily === undefined
+      ? base
+      : { fontSize: base.fontSize, fontFamily: run.fontFamily };
+  return { ...fontIn(attrs, font), ...run };
+};
 
 type BlankLineFont = {
   /** What sizes the line. */
@@ -331,10 +351,7 @@ export const blankLineFont = (
 ): BlankLineFont => {
   const ending = runs[toRun];
   if (ending !== undefined && isLineBreakRun(ending)) {
-    return {
-      source: "break",
-      run: ending.fontSize === undefined ? defaultFontRun(attrs) : ending,
-    };
+    return { source: "break", run: breakInFont(attrs, ending) };
   }
   // The one line of a paragraph without visible text spans no characters.
   const isOnlyLine = fromRun === toRun && fromChar === toChar;

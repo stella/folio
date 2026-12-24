@@ -45,10 +45,13 @@ export const resolveTableWidthBasis = (
   ) {
     return frameWidth;
   }
-  const { left, right } = resolveTableCellPadding(
-    table.rows.at(0)?.cells.at(0),
+  const cells = table.rows.at(0)?.cells;
+  const trailing = resolveTableCellPadding(cells?.at(-1));
+  return (
+    frameWidth +
+    resolveLegacyTableLeadingCellInset(table) +
+    (table.bidi === true ? trailing.left : trailing.right)
   );
-  return frameWidth + left + right;
 };
 
 /** Resolve an inline table's horizontal anchor without losing RTL leading-edge semantics. */

@@ -1870,17 +1870,18 @@ function measureParagraphLines(
   }
 
   const listParagraphMarkFontSize = attrs?.listParagraphMarkFontSize;
-  if (
-    listParagraphMarkFontSize !== undefined &&
-    listParagraphMarkFontSize > currentLine.maxFontSize
-  ) {
-    const markFont = resolveParagraphMarkFont(attrs);
-    updateMaxFont({
-      fontSize: listParagraphMarkFontSize,
-      ...(currentLine.maxFontMetrics === null
-        ? markFont
-        : { fontFamily: currentLine.maxFontMetrics.fontFamily }),
-    });
+  if (listParagraphMarkFontSize !== undefined) {
+    // A line without visible text has no size of its own yet: the mark's.
+    const lineFont =
+      currentLine.maxFontMetrics === null
+        ? resolveParagraphMarkFont(attrs)
+        : {
+            fontFamily: currentLine.maxFontMetrics.fontFamily,
+            fontSize: currentLine.maxFontSize,
+          };
+    if (listParagraphMarkFontSize > lineFont.fontSize) {
+      updateMaxFont({ ...lineFont, fontSize: listParagraphMarkFontSize });
+    }
   }
 
   // Finalize the last line
