@@ -285,13 +285,16 @@ describe("calculateTabWidth", () => {
     expect(result.width).toBe(66);
   });
 
-  it("returns zero width for bar tabs", () => {
+  it("takes a tab past a bar stop to the next stop", () => {
     const result = calculateTabWidth(0, {
-      explicitStops: [{ val: "bar", pos: 720 }],
+      explicitStops: [
+        { val: "bar", pos: 480 },
+        { val: "end", pos: 1440 },
+      ],
     });
 
-    expect(result.width).toBe(0);
-    expect(result.alignment).toBe("bar");
+    expect(result.width).toBe(96);
+    expect(result.alignment).toBe("end");
   });
 
   it("does not let a bar stop suppress the default grid to its left", () => {

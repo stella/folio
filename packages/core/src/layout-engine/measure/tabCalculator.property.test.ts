@@ -33,7 +33,7 @@ describe("computeTabStops (properties)", () => {
 
   test("tabs of a hanging first line stop at each own stop, then the indent", () => {
     const stopArbitrary = fc.record({
-      val: fc.constantFrom("start", "clear"),
+      val: fc.constantFrom("start", "clear", "bar"),
       // Steps of 60 keep a stop clear of the matching tolerance of another.
       pos: fc.integer({ min: 1, max: 60 }).map((step) => step * 60),
     });
@@ -44,14 +44,15 @@ describe("computeTabStops (properties)", () => {
           selector: ({ pos }) => pos,
         }),
         fc.integer({ min: 1, max: 60 }).map((step) => step * 60),
-        fc.boolean(),
-        (ownStops, leftIndent, barAtIndent) => {
-          const explicitStops: TabStop[] = barAtIndent
-            ? [
-                ...ownStops.filter(({ pos }) => pos !== leftIndent),
-                { val: "bar", pos: leftIndent },
-              ]
-            : ownStops;
+        fc.constantFrom(undefined, "clear", "bar"),
+        (ownStops, leftIndent, atIndent) => {
+          const explicitStops: TabStop[] =
+            atIndent === undefined
+              ? ownStops
+              : [
+                  ...ownStops.filter(({ pos }) => pos !== leftIndent),
+                  { val: atIndent, pos: leftIndent },
+                ];
           const visited: number[] = [];
           let cursor = 0;
           while (cursor < leftIndent) {
