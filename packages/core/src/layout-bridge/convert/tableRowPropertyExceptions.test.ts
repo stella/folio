@@ -285,6 +285,33 @@ const gridRow: fc.Arbitrary<GridRow> = fc.record({
   ),
 });
 
+const gridCell = (
+  span: number,
+  merge: GridCell["merge"] = "none",
+  keepNext = false,
+): GridCell => ({ span, merge, keepNext });
+// A merge whose second row spans another width than its first, then a row
+// that starts one column in, where a second merge goes on.
+const MERGE_WIDENED_BELOW: GridRow[] = [
+  { before: 0, cells: [gridCell(1, "start"), gridCell(1), gridCell(2)] },
+  {
+    before: 0,
+    cells: [gridCell(2, "join"), gridCell(1, "start"), gridCell(1)],
+  },
+  {
+    before: 1,
+    cells: [gridCell(1, "none", true), gridCell(1, "join"), gridCell(1)],
+  },
+];
+const MERGE_NARROWED_BELOW: GridRow[] = [
+  { before: 0, cells: [gridCell(2, "start"), gridCell(2)] },
+  {
+    before: 0,
+    cells: [gridCell(1, "join"), gridCell(1, "start"), gridCell(2)],
+  },
+  { before: 1, cells: [gridCell(1, "join", true), gridCell(2)] },
+];
+
 test(
   "a row is tied by the first cell its markup holds, wherever merges stand",
   async () => {
@@ -292,25 +319,24 @@ test(
       fc.asyncProperty(
         fc.array(gridRow, { minLength: 2, maxLength: 5 }),
         async (gridRows) => {
-          let above = new Map<number, number>();
+          let above = new Set<number>();
           const expected: boolean[] = [];
           const markup = gridRows.map(({ before, cells }) => {
-            const merged = new Map<number, number>();
+            const merged = new Set<number>();
             let column = before;
             const content = cells.map(({ span, keepNext, merge }) => {
-              const joined = merge === "join" ? above.get(column) : undefined;
-              const width = joined ?? span;
-              const continued = joined !== undefined;
-              if (merge !== "none") merged.set(column, width);
-              column += width;
+              // The rows of one merge may state different spans.
+              const continued = merge === "join" && above.has(column);
+              if (merge !== "none") merged.add(column);
+              column += span;
               const vMerge = {
                 none: "",
                 start: '<w:vMerge w:val="restart"/>',
                 join: `<w:vMerge w:val="${continued ? "continue" : "restart"}"/>`,
               }[merge];
               return (
-                `<w:tc><w:tcPr><w:tcW w:w="${width * 1000}" w:type="dxa"/>` +
-                `<w:gridSpan w:val="${width}"/>${vMerge}</w:tcPr><w:p>` +
+                `<w:tc><w:tcPr><w:tcW w:w="${span * 1000}" w:type="dxa"/>` +
+                `<w:gridSpan w:val="${span}"/>${vMerge}</w:tcPr><w:p>` +
                 `${keepNext ? "<w:pPr><w:keepNext/></w:pPr>" : ""}${continued ? "" : "<w:r><w:t>x</w:t></w:r>"}</w:p></w:tc>`
               );
             });
@@ -335,7 +361,11 @@ test(
           ).toEqual(expected);
         },
       ),
-      { id: "tables.first-cell-tie-by-grid-column", numRuns: 150 },
+      {
+        id: "tables.first-cell-tie-by-grid-column",
+        numRuns: 150,
+        examples: [[MERGE_WIDENED_BELOW], [MERGE_NARROWED_BELOW]],
+      },
     );
   },
   propertyTestTimeout(30_000),

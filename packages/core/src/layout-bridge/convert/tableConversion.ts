@@ -6,6 +6,8 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
+
 import { decodeTableCellParagraphSourcePayload } from "../../docx/paragraphPropertySource";
 import { statesNoShading } from "../../docx/shadingParser";
 import {
@@ -384,7 +386,12 @@ function convertTableRow(
         for (let index = 0; index < mergedRows - 1; index += 1) {
           const target = context.rowIndex + index + 1;
           const merges = context.continuedMerges.get(target) ?? [];
-          merges.push({ column, colspan: attrs.colspan, cell: members[index] });
+          const cell = members[index];
+          // Each row of a merge states its own span.
+          const colspan = cell
+            ? gridSpanInColumns(cell.formatting?.gridSpan)
+            : attrs.colspan;
+          merges.push({ column, colspan, cell });
           context.continuedMerges.set(target, merges);
         }
         if (members.length > 0) {
