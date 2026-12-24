@@ -383,9 +383,10 @@ export type ImageRun = {
 };
 
 /**
- * A line break run.
+ * A line break run. Its formatting sizes the line it ends when nothing else
+ * on that line has a height.
  */
-export type LineBreakRun = {
+export type LineBreakRun = RunFormatting & {
   kind: "lineBreak";
   /** Text-wrapping break clearance (`w:br/@w:clear`, ECMA-376 §17.3.3.1). */
   clear?: "none" | "left" | "right" | "all";

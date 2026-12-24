@@ -1093,7 +1093,7 @@ const attachFontResolutionContext = (
   switch (block.kind) {
     case "paragraph":
       for (const run of block.runs) {
-        if (run.kind !== "image" && run.kind !== "lineBreak") {
+        if (run.kind !== "image") {
           if (options.embeddedFontFamilyMap !== undefined) {
             run.embeddedFontFamilyMap = options.embeddedFontFamilyMap;
           }

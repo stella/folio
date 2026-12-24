@@ -429,7 +429,8 @@ const runMeasureCacheInput = (
     case "tab":
     case "renderedPageBreak":
     case "field":
-    case "math": {
+    case "math":
+    case "lineBreak": {
       const {
         embeddedFontFamilyMap,
         documentFontFacts,
@@ -442,10 +443,6 @@ const runMeasureCacheInput = (
         embeddedFontFamilies: fontContextRef(embeddedFontFamilyMap),
         documentFontFacts: documentFontContextRef(documentFontFacts),
       });
-    }
-    case "lineBreak": {
-      const { pmStart: _pmStart, pmEnd: _pmEnd, ...lineBreak } = run;
-      return positionFree(lineBreak);
     }
     case "image":
       return positionFree(imageMeasureCacheInput(run));

@@ -318,6 +318,12 @@ function pushValueSpan(
     if (index > 0) {
       out.push({
         kind: "lineBreak",
+        ...(valueRun.fontFamily === undefined
+          ? {}
+          : { fontFamily: valueRun.fontFamily }),
+        ...(valueRun.fontSize === undefined
+          ? {}
+          : { fontSize: valueRun.fontSize }),
         pmStart: valueRun.pmStart,
         pmEnd: valueRun.pmEnd,
       });

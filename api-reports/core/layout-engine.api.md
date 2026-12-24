@@ -542,7 +542,7 @@ export type LayoutOptions = {
 };
 
 // @public
-export type LineBreakRun = {
+export type LineBreakRun = RunFormatting & {
     kind: "lineBreak";
     clear?: "none" | "left" | "right" | "all";
     pmStart?: number;

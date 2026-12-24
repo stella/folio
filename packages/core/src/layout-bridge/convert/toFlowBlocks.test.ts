@@ -2606,6 +2606,24 @@ describe("toFlowBlocks math run formatting", () => {
   });
 });
 
+describe("toFlowBlocks line breaks", () => {
+  test("a line break keeps the size and family of its run", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [
+        schema.node("hardBreak", null, undefined, [
+          schema.mark("fontSize", { size: 40 }),
+          schema.mark("fontFamily", { ascii: "Arial", hAnsi: "Arial" }),
+        ]),
+      ]),
+    ]);
+
+    const paragraph = toFlowBlocks(doc).at(0);
+    expect(paragraph?.kind === "paragraph" && paragraph.runs).toMatchObject([
+      { kind: "lineBreak", fontSize: 20, fontFamily: "Arial" },
+    ]);
+  });
+});
+
 describe("toFlowBlocks field handling", () => {
   test("projects hard breaks inside structured field results into layout", () => {
     const field = schema.node(

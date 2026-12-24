@@ -1250,9 +1250,6 @@
   "packages/core/src/layout-engine/renderedBreakReconciliation.test.ts": {
     "TS2741": 1
   },
-  "packages/core/src/layout-engine/tableRowBreak.test.ts": {
-    "TS2339": 1
-  },
   "packages/core/src/layout-painter/__tests__/fakeDom.ts": {
     "TS2345": 1
   },

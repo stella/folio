@@ -21,6 +21,7 @@ import {
   resolveComplexScriptFormatting,
 } from "../layout-engine/measure/complexScriptFormatting";
 import { getHyperlinkInstanceIndex } from "../layout-engine/measure/hyperlinkInstance";
+import { givesLineHeight } from "../layout-engine/measure/lineFitting";
 import {
   getListMarkerInlineWidth,
   getListMarkerVisualOffset,
@@ -39,6 +40,7 @@ import {
 } from "../layout-engine/measure/measureHelpers";
 import type { AutomaticTextSpacingPolicy } from "../layout-engine/measure/measureTypes";
 import {
+  blankLineFontRun,
   checkboxSide,
   measureFieldWidth,
   runToFontStyle,
@@ -75,6 +77,7 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
   Run,
+  RunFormatting,
   TabRun,
   TabStop,
   TextRun,
@@ -1612,6 +1615,84 @@ function applyImageRevisionStyle(el: HTMLElement, run: ImageRun): void {
   }
 }
 
+type LineHeightFont = Pick<RunFormatting, "fontFamily" | "fontSize">;
+
+/**
+ * The font that gives a line its height, by the measurer's rule: its largest
+ * content or, in a line of only tabs and breaking spaces, `blankLineFontRun`.
+ */
+const lineHeightFont = (
+  runs: readonly Run[],
+  { attrs, runs: paragraphRuns }: ParagraphBlock,
+  line: MeasuredLine,
+): LineHeightFont => {
+  let largest: LineHeightFont | undefined;
+  for (const run of runs) {
+    if (
+      (isTextRun(run) && givesLineHeight(run.text, 0, run.text.length)) ||
+      isFieldRun(run) ||
+      isMathRun(run)
+    ) {
+      if (
+        largest === undefined ||
+        (run.fontSize ?? DEFAULT_FONT_SIZE) >
+          (largest.fontSize ?? DEFAULT_FONT_SIZE)
+      ) {
+        largest = run;
+      }
+    }
+  }
+  if (largest !== undefined) {
+    return largest;
+  }
+  const blankRun = blankLineFontRun(paragraphRuns, line);
+  if (blankRun !== undefined) {
+    return blankRun;
+  }
+  return {
+    ...(attrs?.defaultFontFamily === undefined
+      ? {}
+      : { fontFamily: attrs.defaultFontFamily }),
+    ...(attrs?.defaultFontSize === undefined
+      ? {}
+      : { fontSize: attrs.defaultFontSize }),
+  };
+};
+
+/** Whether a tab or a run of breaking spaces would move its line's baseline. */
+const blankMovesBaseline = (
+  run: TextRun | TabRun,
+  lineFont: LineHeightFont,
+): boolean =>
+  (isTabRun(run) || !givesLineHeight(run.text, 0, run.text.length)) &&
+  ((run.fontSize ?? DEFAULT_FONT_SIZE) >
+    (lineFont.fontSize ?? DEFAULT_FONT_SIZE) ||
+    (run.fontFamily ?? DEFAULT_FONT_FAMILY) !==
+      (lineFont.fontFamily ?? DEFAULT_FONT_FAMILY) ||
+    (run.positionPx ?? 0) !== 0);
+
+type OffBaselineBlank = { element: HTMLElement; raisedPx: number };
+
+/**
+ * Take a blank element out of its line's baseline and leave it where it is.
+ * CSS seats a line on its largest inline box, whatever that box holds. Moved
+ * down by its own font size the box no longer reaches above the text; the
+ * offset paints it back at its place, with its width, decoration and
+ * selection box. In a flex line the baseline counts margins instead.
+ */
+const keepOffBaseline = (
+  { element: { style }, raisedPx }: OffBaselineBlank,
+  lineLayout: "inline" | "flex",
+): void => {
+  if (lineLayout === "flex") {
+    style.marginTop = "-1em";
+    return;
+  }
+  style.position = "relative";
+  style.top = `calc(-1em - ${raisedPx}px + ${style.top || "0px"})`;
+  style.verticalAlign = "-1em";
+};
+
 /**
  * Render a line break run
  */
@@ -2935,6 +3016,8 @@ export function renderLine(
   // stretches), and the share of it the run being painted takes: only runs
   // `takesJustifiedSlack` admits, so on a tab line only the text after the
   // last tab.
+  const lineFont = lineHeightFont(runsForLine, block, line);
+  const blanksOffBaseline: OffBaselineBlank[] = [];
   let lineSpaceContractionPx: number | undefined;
   let lastTabStop: TabWidthResult["alignment"] | undefined;
   let visualSpaceContractionPx: number | undefined;
@@ -2946,6 +3029,21 @@ export function renderLine(
     )
       ? lineSpaceContractionPx
       : undefined;
+  };
+  const renderLineTab = (
+    options: Omit<RenderTabRunOptions, "doc">,
+  ): HTMLElement => {
+    const { run } = options;
+    const tabEl = renderTabRun({ ...options, doc });
+    if (blankMovesBaseline(run, lineFont)) {
+      // In the line's height a larger face's box would end above the text.
+      tabEl.style.lineHeight = "normal";
+      blanksOffBaseline.push({
+        element: tabEl,
+        raisedPx: run.positionPx ?? 0,
+      });
+    }
+    return tabEl;
   };
   const renderLineTextRun = (run: TextRun): HTMLElement => {
     const isCollapsedEdge = isCollapsedLineEdgeSpaceRun(run);
@@ -2983,6 +3081,11 @@ export function renderLine(
       runEl.style.fontSize = "0";
       runEl.style.letterSpacing = "0";
       runEl.style.wordSpacing = "0";
+    } else if (blankMovesBaseline(run, lineFont)) {
+      blanksOffBaseline.push({
+        element: runEl,
+        raisedPx: run.positionPx ?? 0,
+      });
     }
     return runEl;
   };
@@ -3425,9 +3528,8 @@ export function renderLine(
 
         // The tab flex-grows to fill the remaining line space; the leader
         // inside is absolutely positioned and clips to the tab's box.
-        const tabEl = renderTabRun({
+        const tabEl = renderLineTab({
           run,
-          doc,
           width: "flex",
           leaderText: tabLeaderText({
             leader: tabResult.leader,
@@ -3566,9 +3668,8 @@ export function renderLine(
         );
       }
 
-      const tabEl = renderTabRun({
+      const tabEl = renderLineTab({
         run,
-        doc,
         width: tabWidth,
         leaderText: tabLeaderText({
           leader: tabResult.leader,
@@ -3715,6 +3816,11 @@ export function renderLine(
       });
       lineEl.append(runEl);
     }
+  }
+
+  const lineLayout = lineEl.style.display === "flex" ? "flex" : "inline";
+  for (const blank of blanksOffBaseline) {
+    keepOffBaseline(blank, lineLayout);
   }
 
   if (line.discretionaryHyphen) {

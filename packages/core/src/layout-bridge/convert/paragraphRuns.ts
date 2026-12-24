@@ -384,6 +384,10 @@ export function paragraphToRuns(
       }
       runs.push({
         kind: "lineBreak",
+        ...mergeRunFormatting(
+          paraDefaults,
+          extractRunFormatting(effectiveMarks, theme, fontAlternates),
+        ),
         ...(breakAttrs.clear !== undefined ? { clear: breakAttrs.clear } : {}),
         pmStart: childPos,
         pmEnd: childPos + child.nodeSize,
@@ -616,6 +620,7 @@ export function paragraphToRuns(
         case "renderedPageBreak":
         case "field":
         case "math":
+        case "lineBreak":
           if (defaultFont !== undefined) {
             run.fontFamily ??= defaultFont;
           }
@@ -624,7 +629,6 @@ export function paragraphToRuns(
           }
           break;
         case "image":
-        case "lineBreak":
           break;
         default:
           run satisfies never;

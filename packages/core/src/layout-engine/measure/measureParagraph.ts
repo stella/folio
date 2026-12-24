@@ -92,6 +92,7 @@ import {
   paragraphNoBreakSpaceJoins,
 } from "./noBreakSpaceJoins";
 import {
+  blankLineFontRun,
   canonicalLineWidth,
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
@@ -543,8 +544,6 @@ function measureParagraphLines(
     regularSpaceWidth: 0,
     maxFontSize: DEFAULT_FONT_SIZE,
     maxFontMetrics: null,
-    maxTabFontSize: DEFAULT_FONT_SIZE,
-    maxTabFontMetrics: null,
     maxImageHeightPx: 0,
     maxExactImageHeightPx: 0,
     maxMathHeightPx: 0,
@@ -568,8 +567,13 @@ function measureParagraphLines(
     let lineFontMetrics = line.maxFontMetrics;
     let fontSize = line.maxFontSize;
     if (!lineFontMetrics) {
-      lineFontMetrics = line.maxTabFontMetrics;
-      fontSize = lineFontMetrics ? line.maxTabFontSize : paragraphFontSize;
+      const blankRun =
+        line.maxImageHeightPx === 0 && line.maxMathHeightPx === 0
+          ? blankLineFontRun(runs, line)
+          : undefined;
+      const blankStyle = blankRun ? runToFontStyle(blankRun) : undefined;
+      lineFontMetrics = blankStyle ? getFontMetrics(blankStyle) : null;
+      fontSize = blankStyle?.fontSize ?? paragraphFontSize;
     }
     let consumedText: { fontSize: number; metrics: FontMetrics } | undefined;
     let shifted: { above: number; below: number } | undefined;
@@ -982,8 +986,6 @@ function measureParagraphLines(
       regularSpaceWidth: 0,
       maxFontSize: DEFAULT_FONT_SIZE,
       maxFontMetrics: null,
-      maxTabFontSize: DEFAULT_FONT_SIZE,
-      maxTabFontMetrics: null,
       maxImageHeightPx: 0,
       maxExactImageHeightPx: 0,
       maxMathHeightPx: 0,
@@ -1026,24 +1028,6 @@ function measureParagraphLines(
     const metrics = getFontMetrics(style);
     if (metrics.singleLineRatio > currentLine.maxFontMetrics.singleLineRatio) {
       currentLine.maxFontMetrics = metrics;
-    }
-  };
-
-  /**
-   * Track the tallest tab on the line separately from content runs: a tab's
-   * font does not raise a line that carries other content, so a tab run
-   * formatted larger than its neighbouring text (a TOC entry whose tab keeps
-   * the paragraph-mark size) leaves the line at the text's height.
-   */
-  const updateMaxTabFont = (style: FontStyle): void => {
-    if (skipsHeights) return;
-    const fontSize = style.fontSize ?? DEFAULT_FONT_SIZE;
-    if (
-      !currentLine.maxTabFontMetrics ||
-      fontSize > currentLine.maxTabFontSize
-    ) {
-      currentLine.maxTabFontSize = fontSize;
-      currentLine.maxTabFontMetrics = getFontMetrics(style);
     }
   };
 
@@ -1101,8 +1085,6 @@ function measureParagraphLines(
     }
 
     if (isTabRun(run)) {
-      const style = runToFontStyle(run);
-
       const followingWidth = measureInlineWidthAfterTab(
         runs,
         runIndex,
@@ -1190,7 +1172,6 @@ function measureParagraphLines(
             bodyContentWidth + WIDTH_TOLERANCE &&
           leadingSpaceWidthAfterTab(runs, runIndex) >= continuation.width
         ) {
-          updateMaxTabFont(style);
           currentLine.trailingWhitespaceWidth = 0;
           currentLine.hangingPunctuationWidth = 0;
           currentLine.regularSpaceWidth = 0;
@@ -1246,7 +1227,6 @@ function measureParagraphLines(
         }
       }
 
-      updateMaxTabFont(style);
       currentLine.width += tabWidth;
       currentLine.trailingWhitespaceWidth = 0;
       currentLine.hangingPunctuationWidth = 0;

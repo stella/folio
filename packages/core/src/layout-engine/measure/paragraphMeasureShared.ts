@@ -135,12 +135,6 @@ export type LineState = {
   justificationPaint?: NonNullable<MeasuredLine["justificationPaint"]>;
   maxFontSize: number;
   maxFontMetrics: FontMetrics | null;
-  /**
-   * Largest tab font on the line. Tabs are whitespace: their font sizes the
-   * line only when no other run on it does (a line of nothing but tabs).
-   */
-  maxTabFontSize: number;
-  maxTabFontMetrics: FontMetrics | null;
   /** Maximum inline image height in pixels (already in px, not points) */
   maxImageHeightPx: number;
   /** Baseline bounds for inline pictures when one has an authored offset. */
@@ -171,7 +165,7 @@ export type LineState = {
  * (FieldRun page numbers, etc.) consistent with TextRun handling.
  */
 export function runToFontStyle(
-  run: TextRun | TabRun | FieldRun | MathRun,
+  run: TextRun | TabRun | FieldRun | MathRun | LineBreakRun,
 ): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 }
@@ -282,3 +276,44 @@ export function isBlockLayoutImageRun(run: ImageRun): boolean {
 export function isSpaceOrTab(char: string | undefined): boolean {
   return char === " " || char === "\t";
 }
+
+/**
+ * The run whose font sizes a line that holds only tabs and breaking spaces:
+ * the break that ends it or, where the paragraph goes on, its largest tab or
+ * space. Undefined on the paragraph's last line, which its mark sizes.
+ */
+export const blankLineFontRun = (
+  runs: readonly Run[],
+  {
+    fromRun,
+    fromChar,
+    toRun,
+    toChar,
+  }: Pick<LineState, "fromRun" | "fromChar" | "toRun" | "toChar">,
+): TextRun | TabRun | LineBreakRun | undefined => {
+  const ending = runs[toRun];
+  if (ending === undefined || isLineBreakRun(ending)) {
+    return ending?.fontSize === undefined ? undefined : ending;
+  }
+  // The one line of a paragraph without visible text spans no characters.
+  const isOnlyLine = fromRun === toRun && fromChar === toChar;
+  const isLastLine =
+    toRun === runs.length - 1 &&
+    (!isTextRun(ending) || toChar >= ending.text.length);
+  if (isOnlyLine || isLastLine) {
+    return undefined;
+  }
+  let largest: TextRun | TabRun | undefined;
+  for (let index = fromRun; index <= toRun; index += 1) {
+    const run = runs[index];
+    if (
+      run !== undefined &&
+      (isTabRun(run) || isTextRun(run)) &&
+      run.fontSize !== undefined &&
+      run.fontSize > (largest?.fontSize ?? 0)
+    ) {
+      largest = run;
+    }
+  }
+  return largest;
+};

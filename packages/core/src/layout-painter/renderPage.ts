@@ -2903,7 +2903,7 @@ function collectContentFingerprint(block: FlowBlock, parts: string[]): void {
 
 function runContentKey(run: Run): string {
   if (run.kind === "lineBreak") {
-    return "lb";
+    return `lb:${run.fontFamily}:${run.fontSize}`;
   }
   if (run.kind === "renderedPageBreak") {
     return "rpb";
