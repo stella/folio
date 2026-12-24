@@ -64,7 +64,7 @@ import {
   type ReviewRange,
 } from "@stll/folio-core/controller/canonicalReview";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
-import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
   type FolioGetDocxOptions,
@@ -1681,7 +1681,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // A built change still in progress (a margin drag) tells the host once it
     // settles; a later notification, or a load, drops it.
     const [builtChangeNotifier] = useState(() =>
-      createDocumentChangeNotifier(browserClock),
+      createDocumentChangeNotifiers({
+        clock: browserClock,
+        // The built document is at hand: nothing is read from the session.
+        afterComposition: () => null,
+      }).create(),
     );
     const onChangeRef = useRef(onChange);
     useLayoutEffect(() => {

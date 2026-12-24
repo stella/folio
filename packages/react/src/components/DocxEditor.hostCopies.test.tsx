@@ -264,6 +264,36 @@ test("typing without a pause reaches the host once per longest wait", async () =
   }
 });
 
+test("an edit still unreported when another document opens is not reported", async () => {
+  const mounted = await mountEditor(
+    createEmptyDocument({ initialText: "First" }),
+  );
+  jest.useFakeTimers();
+  try {
+    const paged = () =>
+      mounted.ref().getEditorRef() ?? panic("Expected paged ref");
+    const view = paged().getView() ?? panic("Expected a view");
+    act(() => {
+      typeInto(view, "N");
+      jest.advanceTimersByTime(KEY_INTERVAL_MS);
+    });
+    await act(async () =>
+      mounted
+        .ref()
+        .loadDocument(createEmptyDocument({ initialText: "Second" })),
+    );
+    expect(paged().getView()?.state.doc.textContent).toBe("Second");
+    expect(mounted.changes).toHaveLength(0);
+    await act(async () => {
+      jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    });
+    expect(mounted.changes).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+    await mounted.unmount();
+  }
+});
+
 test("typing in a note copies the document once, when the edit settles", async () => {
   const mounted = await mountEditor(documentWithFootnote());
   const counter = { stop: () => {} };

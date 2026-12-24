@@ -39,11 +39,12 @@ import {
   NO_ANONYMIZATION_TERMS,
 } from "@stll/folio-core/controller/anonymizationHighlights";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
+import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
-import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   createFolioEditor,
   FOLIO_DOCX_SERIALIZATION_MODE,
@@ -1003,10 +1004,30 @@ export function useDocxEditor(
 
   // ---- Debounced PM → Document writeback ----------------------------------
 
-  const documentChangeNotifier = createDocumentChangeNotifier(browserClock);
+  /** The view a composition is drawn into, or any mounted one once it ended. */
+  function composingView(): EditorView | null {
+    const selection = headerFooterSelection.value;
+    const views = [
+      getActiveNoteView(),
+      selection && headerFooterManager.getView(selection.rId),
+      editorView.value,
+    ].filter((view) => view !== null);
+    return views.find((view) => view.composing) ?? views.at(0) ?? null;
+  }
+  const changeNotifiers = createDocumentChangeNotifiers({
+    clock: browserClock,
+    afterComposition: (resume) =>
+      manager.isCanonicalComposing()
+        ? afterCanonicalCompositionSettles(
+            composingView() ??
+              panic("Canonical composition requires an editor view."),
+            resume,
+          )
+        : null,
+  });
+  const documentChangeNotifier = changeNotifiers.create();
 
-  function flushDocumentChangeNotification(): void {
-    documentChangeNotifier.cancel();
+  function notifyDocumentChange(): void {
     if (!editorView.value || !docModel.value) {
       return;
     }
@@ -1025,7 +1046,7 @@ export function useDocxEditor(
   // A note edit changes the model in place of a body build, so its settled
   // notification only copies the model; a body notification due by then
   // carries it instead.
-  const noteChangeNotifier = createDocumentChangeNotifier(browserClock);
+  const noteChangeNotifier = changeNotifiers.create();
 
   function scheduleNoteChangeNotification(): void {
     noteChangeNotifier.schedule(() => {
@@ -1131,7 +1152,7 @@ export function useDocxEditor(
           ? () => paintCommittedLine(pagesContainer.value, update)
           : undefined,
       );
-      documentChangeNotifier.schedule(flushDocumentChangeNotification);
+      documentChangeNotifier.schedule(notifyDocumentChange);
     }
     syncCoordinator.requestRender();
   }
@@ -1295,8 +1316,6 @@ export function useDocxEditor(
 
   function remountForNewDocument(): void {
     cancelPreview?.();
-    // A note edit's pending notice belongs to the document it was made in.
-    noteChangeNotifier.cancel();
     // A new document is a truly external swap: tear the view down and rebuild it
     // so the seed state + initial layout run fresh, and advance the load
     // identity the hidden-editor manager compares on its next sync. The freshly
@@ -1315,6 +1334,10 @@ export function useDocxEditor(
     noteEditorManager.activate(null);
     scheduler.dispose();
     manager.destroyView();
+    // An edit still unreported is dropped: the host has already chosen the
+    // next document, and its `v-model` would take this one back in. A host that
+    // wants it reads the document before it opens another.
+    changeNotifiers.cancelAll();
     const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
     if (eager) {
       manager.ensureView();
@@ -1656,9 +1679,8 @@ export function useDocxEditor(
     initialFontWaitId += 1;
     initialFontWaitPending = false;
     scheduler.dispose();
-    documentChangeNotifier.cancel();
-    noteChangeNotifier.cancel();
     manager.destroyView();
+    changeNotifiers.cancelAll();
     remoteSelections.value = [];
     headerFooterManager.destroy();
     noteEditorManager.destroy();

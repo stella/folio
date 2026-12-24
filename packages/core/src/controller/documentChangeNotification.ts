@@ -6,61 +6,97 @@ import type { SchedulerClock } from "./layoutScheduler";
  */
 export const DOCUMENT_CHANGE_NOTIFY_DELAY_MS = 250;
 
-/**
- * The longest a notification waits while edits keep coming closer together
- * than that, counted from the first of them. Each one copies the document for
- * the host, so it stays well above the delay; and hosts save some seconds after
- * the last notification, so it stays below that and a typist who never pauses
- * does not make them save after every one.
- */
+// Each notification copies the document for the host, so this stays well above
+// the delay; and hosts save some seconds after the last one, so it stays below
+// that and a typist who never pauses does not make them save after every one.
+/** The longest wait while edits keep coming, counted from the first of them. */
 export const DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS = 1_000;
 
 export type DocumentChangeNotifier = {
-  /**
-   * Notify once the edits settle, or when the longest wait of the first one
-   * still waiting is over. A repeated call replaces `notify`.
-   */
+  /** Notify once edits settle or the longest wait ends. The last `notify` counts. */
   schedule: (notify: () => void) => void;
-  /** Drop the pending notification, for one sent now or no longer wanted. */
+  /** Send the pending notification now. */
+  flush: () => void;
   cancel: () => void;
   isPending: () => boolean;
 };
 
-/** Owns when the host hears of edits to one story of the document. */
-export const createDocumentChangeNotifier = (
-  clock: Pick<SchedulerClock, "setTimer" | "clearTimer">,
-): DocumentChangeNotifier => {
-  let pending: {
-    notify: () => void;
-    settleTimer: number;
-    longestTimer: number;
-  } | null = null;
+type DocumentChangeNotifiersOptions = {
+  clock: Pick<SchedulerClock, "setTimer" | "clearTimer">;
+  /** Call `resume` after an open composition; null when none is open. */
+  afterComposition: (resume: () => void) => (() => void) | null;
+};
 
-  const cancel = () => {
-    if (!pending) return;
-    clock.clearTimer(pending.settleTimer);
-    clock.clearTimer(pending.longestTimer);
-    pending = null;
-  };
+// One owner for every notifier of a document, one per story or kind of change.
+// `cancelAll` is for the moment the document leaves the editor: a notification
+// does not say which document it is about, so later it would pass for one of
+// the next. The document cannot be read during a composition, so each of them
+// waits for its end.
+/** Owns when the host hears of edits to the document an editor shows. */
+export const createDocumentChangeNotifiers = ({
+  clock,
+  afterComposition,
+}: DocumentChangeNotifiersOptions): {
+  create: () => DocumentChangeNotifier;
+  cancelAll: () => void;
+} => {
+  const notifiers: DocumentChangeNotifier[] = [];
 
-  const run = () => {
-    const notify = pending?.notify;
-    cancel();
-    notify?.();
+  const create = (): DocumentChangeNotifier => {
+    let pending: (() => void) | null = null;
+    let timers: { settle: number; longest: number } | null = null;
+    let stopWaiting: (() => void) | null = null;
+
+    const clearTimers = () => {
+      if (!timers) return;
+      clock.clearTimer(timers.settle);
+      clock.clearTimer(timers.longest);
+      timers = null;
+    };
+    const cancel = () => {
+      clearTimers();
+      stopWaiting?.();
+      stopWaiting = null;
+      pending = null;
+    };
+    const flush = () => {
+      if (!pending) return;
+      clearTimers();
+      // Asked anew each time: not every composition announces its end.
+      stopWaiting?.();
+      stopWaiting = afterComposition(() => {
+        stopWaiting = null;
+        flush();
+      });
+      if (stopWaiting) return;
+      const notify = pending;
+      cancel();
+      notify();
+    };
+
+    const notifier: DocumentChangeNotifier = {
+      schedule: (notify) => {
+        pending = notify;
+        if (timers) clock.clearTimer(timers.settle);
+        timers = {
+          settle: clock.setTimer(flush, DOCUMENT_CHANGE_NOTIFY_DELAY_MS),
+          longest:
+            timers?.longest ??
+            clock.setTimer(flush, DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS),
+        };
+      },
+      flush,
+      cancel,
+      isPending: () => pending !== null,
+    };
+    notifiers.push(notifier);
+    return notifier;
   };
 
   return {
-    schedule: (notify) => {
-      if (pending) clock.clearTimer(pending.settleTimer);
-      pending = {
-        notify,
-        settleTimer: clock.setTimer(run, DOCUMENT_CHANGE_NOTIFY_DELAY_MS),
-        longestTimer:
-          pending?.longestTimer ??
-          clock.setTimer(run, DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS),
-      };
+    create,
+    cancelAll: () => {
+      for (const notifier of notifiers) notifier.cancel();
     },
-    cancel,
-    isPending: () => pending !== null,
   };
 };

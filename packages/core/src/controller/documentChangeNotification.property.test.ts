@@ -6,7 +6,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import {
-  createDocumentChangeNotifier,
+  createDocumentChangeNotifiers,
   DOCUMENT_CHANGE_NOTIFY_DELAY_MS,
   DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS,
 } from "./documentChangeNotification";
@@ -30,23 +30,23 @@ const gapMs = fc.oneof(
 
 type Report = { at: number; edits: readonly number[] };
 
-/** Makes edits `gaps` apart, lets them settle, and tells when each was reported. */
-const typeWithGaps = (gaps: readonly number[]) => {
+/** A clock the test moves, with the timers armed on it. */
+const createTestClock = () => {
   let now = 0;
   let nextId = 1;
   let timersArmed = 0;
   const timers = new Map<number, { due: number; callback: () => void }>();
-  const notifier = createDocumentChangeNotifier({
-    setTimer: (callback, delayMs) => {
+  const clock = {
+    setTimer: (callback: () => void, delayMs: number) => {
       const id = nextId++;
       timersArmed += 1;
       timers.set(id, { due: now + delayMs, callback });
       return id;
     },
-    clearTimer: (id) => {
+    clearTimer: (id: number) => {
       timers.delete(id);
     },
-  });
+  };
   const advanceTo = (end: number) => {
     for (;;) {
       const [id, timer] =
@@ -61,23 +61,69 @@ const typeWithGaps = (gaps: readonly number[]) => {
     }
     now = end;
   };
+  return {
+    clock,
+    advanceTo,
+    now: () => now,
+    timersArmed: () => timersArmed,
+    timersLeft: () => timers.size,
+  };
+};
+
+/** Makes edits `gaps` apart, lets them settle, and tells when each was reported. */
+const typeWithGaps = (gaps: readonly number[]) => {
+  const { clock, advanceTo, now, timersArmed, timersLeft } = createTestClock();
+  const notifier = createDocumentChangeNotifiers({
+    clock,
+    afterComposition: () => null,
+  }).create();
 
   const edits: number[] = [];
   const reports: Report[] = [];
   let unreported: number[] = [];
   const report = () => {
-    reports.push({ at: now, edits: unreported });
+    reports.push({ at: now(), edits: unreported });
     unreported = [];
   };
   for (const gap of gaps) {
-    advanceTo(now + gap);
-    edits.push(now);
-    unreported.push(now);
+    advanceTo(now() + gap);
+    edits.push(now());
+    unreported.push(now());
     notifier.schedule(report);
   }
-  advanceTo(now + DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
-  return { edits, reports, timersArmed, timersLeft: timers.size };
+  advanceTo(now() + DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+  return {
+    edits,
+    reports,
+    timersArmed: timersArmed(),
+    timersLeft: timersLeft(),
+  };
 };
+
+type Step =
+  | { type: "edit"; story: 0 | 1 }
+  | { type: "wait"; ms: number }
+  | { type: "startComposition" }
+  /** Not every browser says when a composition ends. */
+  | { type: "endComposition"; isAnnounced: boolean }
+  | { type: "openNextDocument" };
+
+const step: fc.Arbitrary<Step> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      type: fc.constant("edit" as const),
+      story: fc.constantFrom(0 as const, 1 as const),
+    }),
+  },
+  { weight: 4, arbitrary: gapMs.map((ms) => ({ type: "wait" as const, ms })) },
+  fc.constant({ type: "startComposition" as const }),
+  fc.boolean().map((isAnnounced) => ({
+    type: "endComposition" as const,
+    isAnnounced,
+  })),
+  fc.constant({ type: "openNextDocument" as const }),
+);
 
 describe("document change notifier", () => {
   test("typing every 100 ms is reported every longest wait, and once more when it stops", () => {
@@ -110,6 +156,75 @@ describe("document change notifier", () => {
               waited === DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS,
           ).toBe(true);
         }
+      }),
+      propertyConfig(),
+    );
+  });
+
+  test("a report never comes during a composition, nor for a document that has left", () => {
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
+        const { clock, advanceTo, now, timersLeft } = createTestClock();
+        const waiting = new Set<() => void>();
+        let isComposing = false;
+        let shown = 0;
+        const unreported = [new Set<number>(), new Set<number>()] as const;
+        const notifiers = createDocumentChangeNotifiers({
+          clock,
+          afterComposition: (resume) => {
+            if (!isComposing) return null;
+            waiting.add(resume);
+            return () => waiting.delete(resume);
+          },
+        });
+        const stories = [notifiers.create(), notifiers.create()] as const;
+        const endComposition = (isAnnounced: boolean) => {
+          isComposing = false;
+          const resumes = [...waiting];
+          if (isAnnounced) for (const resume of resumes) resume();
+        };
+        const edit = (story: 0 | 1) => {
+          const editedDocument = shown;
+          unreported[story].add(now());
+          stories[story].schedule(() => {
+            expect(isComposing).toBe(false);
+            expect(editedDocument).toBe(shown);
+            unreported[story].clear();
+          });
+        };
+
+        for (const taken of steps) {
+          switch (taken.type) {
+            case "edit":
+              edit(taken.story);
+              break;
+            case "wait":
+              advanceTo(now() + taken.ms);
+              break;
+            case "startComposition":
+              isComposing = true;
+              break;
+            case "endComposition":
+              endComposition(taken.isAnnounced);
+              break;
+            case "openNextDocument":
+              notifiers.cancelAll();
+              shown += 1;
+              for (const edits of unreported) edits.clear();
+              expect(stories.some(({ isPending }) => isPending())).toBe(false);
+              expect(waiting.size + timersLeft()).toBe(0);
+              break;
+            default:
+              taken satisfies never;
+          }
+        }
+        // The next edit reports whatever an unannounced end left waiting.
+        endComposition(false);
+        edit(0);
+        edit(1);
+        advanceTo(now() + DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+        expect(unreported.map(({ size }) => size)).toEqual([0, 0]);
+        expect(waiting.size + timersLeft()).toBe(0);
       }),
       propertyConfig(),
     );

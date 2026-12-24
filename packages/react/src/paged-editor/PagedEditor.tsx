@@ -59,7 +59,7 @@ import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/can
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
-import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   createFolioEditor,
   readInternalFolioEditor,
@@ -876,6 +876,8 @@ type PagedRuntimeInputs = {
   };
   hyphenation: Parameters<typeof createHyphenationReadiness>[0];
   readState: () => EditorState | null;
+  /** The view a composition is drawn into; null when none is open. */
+  getComposingView: () => EditorView | null;
 };
 
 // Construct the persistent runtime without reading refs. The commit phase
@@ -918,6 +920,13 @@ const createPagedRuntime = (
         readInputs().controller.runLayout(state, options),
       ...TRANSACTION_LAYOUT_TIMING,
       clock: browserClock,
+    }),
+    changeNotifiers: createDocumentChangeNotifiers({
+      clock: browserClock,
+      afterComposition: (resume) => {
+        const view = readInputs().getComposingView();
+        return view && afterCanonicalCompositionSettles(view, resume);
+      },
     }),
   };
 };
@@ -1615,7 +1624,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const [folioEmitter] = useState(createFolioEditorEmitter);
     const folioEmitterRef = useRef(folioEmitter);
     const [runtime] = useState(() => createPagedRuntime(folioEmitter));
-    const { folioEditor, hyphenationReadiness, layoutScheduler } = runtime;
+    const {
+      folioEditor,
+      hyphenationReadiness,
+      layoutScheduler,
+      changeNotifiers,
+    } = runtime;
     const hiddenPMRef = useRef<HiddenProseMirrorRef>(null);
     const hfPMsRef = useRef<HiddenHeaderFooterPMsRef>(null);
     const noteEditorRef = useRef<NoteStoryEditorRef>(null);
@@ -2527,6 +2541,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     useLayoutEffect(() => {
       documentIORef.current = documentIO;
     }, [documentIO]);
+    const getActiveEditorStory = useCallback(
+      () =>
+        resolveActiveEditorStory({
+          bodyView: hiddenPMRef.current?.getView() ?? null,
+          headerFooterView:
+            hfEditMode && activeHeaderFooterRId
+              ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
+              : null,
+          noteView: noteEditorRef.current?.getActiveView() ?? null,
+        }),
+      [activeHeaderFooterRId, hfEditMode],
+    );
+
     useLayoutEffect(() => {
       runtime.commit({
         controller: {
@@ -2549,20 +2576,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         readState: () =>
           hiddenPMRef.current?.readCurrentState() ??
           readPrecomputedInitialStateRef.current(),
+        getComposingView: () =>
+          hiddenPMRef.current?.isCanonicalComposing()
+            ? (getActiveEditorStory().view ??
+              panic("Canonical composition requires an editor view."))
+            : null,
       });
-    }, [runtime, readLayoutState]);
-    const getActiveEditorStory = useCallback(
-      () =>
-        resolveActiveEditorStory({
-          bodyView: hiddenPMRef.current?.getView() ?? null,
-          headerFooterView:
-            hfEditMode && activeHeaderFooterRId
-              ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
-              : null,
-          noteView: noteEditorRef.current?.getActiveView() ?? null,
-        }),
-      [activeHeaderFooterRId, hfEditMode],
-    );
+    }, [runtime, readLayoutState, getActiveEditorStory]);
 
     const getCanonicalActiveStory = useCallback((): OpStory => {
       const note = activeNoteStoryRef.current;
@@ -2594,26 +2614,23 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // The "when to lay out" policy (coalesce a typing burst into one pass, with a
     // latency cap) lives in the framework-agnostic layout scheduler; this adapter
     // just feeds it transactions and points it at runLayoutPipeline.
-    const [documentChangeNotifier] = useState(() =>
-      createDocumentChangeNotifier(browserClock),
-    );
+    const [documentChangeNotifier] = useState(changeNotifiers.create);
     // A note edit moves the model as it is typed and tells the host once it
     // settles; a body notification due by then carries it instead.
-    const [noteChangeNotifier] = useState(() =>
-      createDocumentChangeNotifier(browserClock),
-    );
+    const [noteChangeNotifier] = useState(changeNotifiers.create);
+    const notifiedDocumentRef = useRef(documentIdentity);
+    useLayoutEffect(() => {
+      if (notifiedDocumentRef.current === documentIdentity) return;
+      notifiedDocumentRef.current = documentIdentity;
+      // An edit still unreported is dropped: by now the host's handlers are
+      // about the next document. A host that wants it reads the document
+      // before it opens another.
+      changeNotifiers.cancelAll();
+    }, [documentIdentity, changeNotifiers]);
     const documentModelRef = useRef(document);
     useLayoutEffect(() => {
       documentModelRef.current = document;
     }, [document]);
-    const compositionNotificationRetryRef = useRef<(() => void) | null>(null);
-    const noteNotificationDocumentRef = useRef(documentIdentity);
-    useEffect(() => {
-      if (noteNotificationDocumentRef.current === documentIdentity) return;
-      noteNotificationDocumentRef.current = documentIdentity;
-      // A note edit's pending notice belongs to the document it was made in.
-      noteChangeNotifier.cancel();
-    }, [documentIdentity, noteChangeNotifier]);
 
     /** Read the settled model held by the canonical session. */
     const settledDocumentChange =
@@ -2622,45 +2639,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return model === null ? null : { model, forHost: hostCopyOf(model) };
       }, []);
 
-    const flushDocumentChangeNotification = useCallback(() => {
-      const flush = () => {
-        documentChangeNotifier.cancel();
-
-        if (hiddenPMRef.current?.isCanonicalComposing()) {
-          const activeView =
-            getActiveEditorStory().view ??
-            panic("Canonical composition requires an editor view.");
-          if (compositionNotificationRetryRef.current === null) {
-            compositionNotificationRetryRef.current =
-              afterCanonicalCompositionSettles(activeView, () => {
-                compositionNotificationRetryRef.current = null;
-                flush();
-              });
-          }
-          return;
-        }
-        compositionNotificationRetryRef.current?.();
-        compositionNotificationRetryRef.current = null;
-
-        const change = settledDocumentChange();
-        if (change) {
-          noteChangeNotifier.cancel();
-          // Open note, header and footer editors follow every commit, a
-          // peer's included, from the session's projections; the document
-          // prop changes only when the host's history records a change.
-          noteEditorRef.current?.sync();
-          hfPMsRef.current?.sync();
-          onDocumentChangeRef.current?.(change);
-          folioEmitterRef.current.emitLazy("docChange", change.forHost);
-        }
-      };
-      flush();
-    }, [
-      getActiveEditorStory,
-      settledDocumentChange,
-      documentChangeNotifier,
-      noteChangeNotifier,
-    ]);
+    const notifyDocumentChange = useCallback(() => {
+      const change = settledDocumentChange();
+      if (!change) return;
+      noteChangeNotifier.cancel();
+      // Open note, header and footer editors follow every commit, a
+      // peer's included, from the session's projections; the document
+      // prop changes only when the host's history records a change.
+      noteEditorRef.current?.sync();
+      hfPMsRef.current?.sync();
+      onDocumentChangeRef.current?.(change);
+      folioEmitterRef.current.emitLazy("docChange", change.forHost);
+    }, [settledDocumentChange, noteChangeNotifier]);
 
     const readCanonicalDocument = useCallback(
       () => hiddenPMRef.current?.readCanonicalDocument() ?? null,
@@ -2668,8 +2658,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const scheduleDocumentChangeNotification = useCallback(() => {
-      documentChangeNotifier.schedule(flushDocumentChangeNotification);
-    }, [documentChangeNotifier, flushDocumentChangeNotification]);
+      documentChangeNotifier.schedule(notifyDocumentChange);
+    }, [documentChangeNotifier, notifyDocumentChange]);
 
     // Thin adapter over the framework-agnostic scheduler. Repeated calls in the
     // coalescing window paint once for the burst.
@@ -2677,16 +2667,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layoutScheduler.schedule();
     }, [layoutScheduler]);
 
-    // Clean up the pending layout pass and the doc-change timer on unmount.
+    // Clean up the pending layout pass and the change notifications on unmount.
     useEffect(
       () => () => {
         layoutScheduler.dispose();
-        compositionNotificationRetryRef.current?.();
-        compositionNotificationRetryRef.current = null;
-        documentChangeNotifier.cancel();
-        noteChangeNotifier.cancel();
+        changeNotifiers.cancelAll();
       },
-      [layoutScheduler, documentChangeNotifier, noteChangeNotifier],
+      [layoutScheduler, changeNotifiers],
     );
 
     /**
@@ -6669,9 +6656,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               // A write-back still pending may owe the notes a restore or a
               // deletion: write it back now, and read the notes it wrote even
               // before the host hands the document back.
-              if (documentChangeNotifier.isPending()) {
-                flushDocumentChangeNotification();
-              }
+              documentChangeNotifier.flush();
               return folioEditor.getDocument();
             },
             getState() {
@@ -6807,7 +6792,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [
         ensureHiddenEditorView,
         documentChangeNotifier,
-        flushDocumentChangeNotification,
         folioEditor,
         getActiveEditorStory,
         getCanonicalActiveStory,

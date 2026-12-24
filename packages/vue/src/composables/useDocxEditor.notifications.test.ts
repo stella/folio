@@ -382,6 +382,54 @@ test("typing in the legacy session's body hands the host one copy per settled ch
   }
 });
 
+test("an edit still unreported when another document opens is not reported", async () => {
+  const { adapter, changes, unmount } = await mountDefaultEditor("First");
+  const second = await createDocx(
+    createEmptyDocument({ initialText: "Second" }),
+  );
+  jest.useFakeTimers();
+  try {
+    const view = adapter.editorView.value ?? panic("Expected the body view");
+    typeInto(view.dom, "N");
+    jest.advanceTimersByTime(KEY_INTERVAL_MS);
+    await adapter.loadBuffer(second);
+    expect(adapter.editorView.value?.state.doc.textContent).toBe("Second");
+    expect(changes).toHaveLength(0);
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    expect(changes).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+    unmount();
+  }
+});
+
+test("an edit is reported after a composition that began before its report was due", async () => {
+  const { adapter, changes, unmount } = await mountDefaultEditor("Body");
+  jest.useFakeTimers();
+  try {
+    const view = adapter.editorView.value ?? panic("Expected the body view");
+    typeInto(view.dom, "N");
+    view.dom.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    view.dispatch(view.state.tr.insertText("x", 1).setMeta("composition", 1));
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    expect(changes).toHaveLength(0);
+    view.dom.dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true }),
+    );
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    const reported = JSON.stringify(
+      changes.at(-1)?.package.document.content ?? panic("Expected a report"),
+    );
+    expect(reported).toContain("N");
+    expect(reported).toContain("x");
+  } finally {
+    jest.useRealTimers();
+    unmount();
+  }
+});
+
 test("the editor's readers read the document without a copy; the host's getDocument makes one", async () => {
   const mounted = await mountDefaultEditor("Body");
   const counter = { stop: () => {} };
