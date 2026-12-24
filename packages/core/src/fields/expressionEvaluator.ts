@@ -875,10 +875,6 @@ function formatFormulaNumber(
   return String(cleanZero);
 }
 
-/**
- * Evaluate a full `=` formula instruction (without the leading `=`).
- * Returns `undefined` if the expression is malformed or overflows.
- */
 /** The names a formula may read as bookmarks. */
 export const bookmarksInFormula = (
   formulaBodyWithSwitches: string,
@@ -890,6 +886,10 @@ export const bookmarksInFormula = (
   );
 };
 
+/**
+ * Evaluate a full `=` formula instruction (without the leading `=`).
+ * Returns `undefined` if the expression is malformed or overflows.
+ */
 export function evaluateFormulaExpression(
   formulaBodyWithSwitches: string,
   ctx: ExpressionEvalContext,
