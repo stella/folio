@@ -2008,7 +2008,7 @@ describe("runLayoutPipeline", () => {
     });
     expect(firstParagraph?.attrs?.lineBreakRules).toEqual({
       useLegacyEthiopicAmharicRules: true,
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spaces",
     });
     expect(firstParagraph?.attrs?.automaticHyphenation).toEqual({
       enabled: true,
@@ -2027,7 +2027,7 @@ describe("runLayoutPipeline", () => {
     });
     expect(capturedHfOptions?.lineBreakRules).toEqual({
       useLegacyEthiopicAmharicRules: true,
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spaces",
     });
     expect(capturedHfOptions?.automaticHyphenation).toEqual({
       enabled: true,

@@ -767,7 +767,7 @@ export type ParagraphAttrs = {
             characters: string;
         };
         useLegacyEthiopicAmharicRules?: boolean;
-        noBreakSpaceJoinsSpaces?: boolean;
+        noBreakSpaceJoins?: "spaces" | "spacesAndDashes";
     };
     outlineLevel?: OutlineLevel;
     spacing?: ParagraphSpacing;

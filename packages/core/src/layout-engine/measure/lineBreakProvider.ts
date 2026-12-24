@@ -87,21 +87,39 @@ const EAST_ASIAN_LINE_BREAK_SCRIPTS = new Set([
 ]);
 const SIMPLE_BREAK_TEXT =
   /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Number}\p{Punctuation}\p{White_Space}]*$/u;
-const BREAK_AFTER_CHARACTER = new Set([
+/**
+ * Hyphens and dashes a line may end with, whatever follows: a letter, a digit,
+ * punctuation or another dash. The horizontal bar (U+2015) and the minus sign
+ * (U+2212) are not among them.
+ */
+const BREAK_AFTER_DASH: ReadonlySet<string> = new Set([
   "-",
   "\u058A", // Armenian hyphen
   "\u05BE", // Hebrew maqaf
   "\u1400", // Canadian syllabics hyphen
   "\u1806", // Mongolian todo soft hyphen
   "\u2010", // hyphen
+  "\u2012", // figure dash
+  "\u2013", // en dash
+  "\u2014", // em dash
   "\u2E17", // double oblique hyphen
   "\u2E40", // double hyphen
   "\u30A0", // katakana-hiragana double hyphen
   "\uFE63", // small hyphen-minus
   "\uFF0D", // fullwidth hyphen-minus
+]);
+const BREAK_AFTER_CHARACTER: ReadonlySet<string> = new Set([
+  ...BREAK_AFTER_DASH,
   ZERO_WIDTH_SPACE,
   "\u00AD", // soft hyphen
 ]);
+
+export const isBreakAfterDash = (character: string): boolean =>
+  BREAK_AFTER_DASH.has(character);
+
+/** Whether a line may end after `character`, white space aside. */
+export const isBreakAfterCharacter = (character: string): boolean =>
+  BREAK_AFTER_CHARACTER.has(character);
 // UAX #14 classes GL (no-break spaces, non-breaking hyphen) and WJ (word
 // joiner, zero-width no-break space) glue their neighbours together: a line
 // never breaks after them, and never before them, except that a GL character

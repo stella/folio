@@ -393,6 +393,53 @@ describe("isBreakChar", () => {
   });
 });
 
+describe("line breaks beside hyphens and dashes", () => {
+  test.each([
+    ["dddd\u2014eeee", 5],
+    ["2020\u20132024", 5],
+    ["10\u201312", 3],
+    ["2020\u20122024", 5],
+    ["dddd\u2014, eeee", 5],
+    ["dddd\u2013) eeee", 5],
+    ["\u201Cdddd\u2014\u201D eeee", 6],
+    ["dddd\u2014\u201Ceeee\u201D", 5],
+  ])("a line may end after the dash in %j", (text, offset) => {
+    for (const locale of ["en-US", "cs-CZ", "de-DE"]) {
+      expect(findWordBreaks(text, { locale })).toContain(offset);
+    }
+  });
+
+  test("a line may end between two dashes", () => {
+    expect(findWordBreaks("dddd\u2014\u2014eeee")).toEqual([5, 6]);
+  });
+
+  test("a horizontal bar, a minus sign and a slash keep the word whole", () => {
+    for (const sign of ["\u2015", "\u2212", "/"]) {
+      expect(findWordBreaks(`dddd${sign}eeee`)).toEqual([]);
+    }
+  });
+
+  test("a run boundary breaks exactly where the same text would", () => {
+    const characters = [
+      ..."aЖΩ5-/\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u058A\u05BE\u1400",
+      ..."\u1806\u2E17\u2E40\uFE63\u00AD\u200B\u00A0\u202F\u2060 .,;)(\u201C\u201D",
+    ];
+    for (const previous of characters) {
+      for (const next of characters) {
+        expect({
+          previous,
+          next,
+          breaks: isBreakBetween(previous, next),
+        }).toEqual({
+          previous,
+          next,
+          breaks: findWordBreaks(previous + next).includes(1),
+        });
+      }
+    }
+  });
+});
+
 describe("isBreakBetween", () => {
   test("keeps a run boundary next to glue characters unbreakable", () => {
     expect(isBreakBetween("\u00A0", "a")).toBe(false);

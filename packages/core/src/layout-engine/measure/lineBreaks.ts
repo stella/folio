@@ -3,6 +3,7 @@ import {
   defaultLineBreakProvider,
   getLineBreakProvider,
   gluePermitsBreakBefore,
+  isBreakAfterCharacter,
   isNonBreakingGlue,
   unicodeLineBoundaryPermitsBreak,
 } from "./lineBreakProvider";
@@ -10,7 +11,7 @@ import type { LineBreakPolicy } from "./lineBreakProvider";
 
 /**
  * Indices in `text` where a line may end. Latin text breaks after
- * whitespace or hyphen; CJK text can break after every ideograph so a
+ * whitespace, a hyphen or a dash; CJK text can break after every ideograph so a
  * partial line is filled instead of pushing the whole run to the next line.
  */
 export const findWordBreaks = (
@@ -44,12 +45,7 @@ export function isBreakChar(char: string | undefined): boolean {
   if (char === undefined || isNonBreakingGlue(char)) {
     return false;
   }
-  if (
-    /\s/u.test(char) ||
-    char === "-" ||
-    char === "\u00AD" ||
-    char === "\u200B"
-  ) {
+  if (/\s/u.test(char) || isBreakAfterCharacter(char)) {
     return true;
   }
   if (char >= "\uDC00" && char <= "\uDFFF") {

@@ -1,4 +1,5 @@
-import type { FieldTextValues, ParagraphBlock } from "../types";
+import type { FieldTextValues, ParagraphAttrs, ParagraphBlock } from "../types";
+import { isBreakAfterDash } from "./lineBreakProvider";
 import {
   fieldMeasureText,
   isFieldRun,
@@ -19,7 +20,14 @@ import {
  * whether a field result shows it. Only U+00A0 joins. A tab, a line break and
  * an inline object keep the break beside them, and spaces that end the
  * paragraph or stand before a line break still hang at the line end.
+ *
+ * From mode 15 on a hyphen or dash directly before a no-break space offers no
+ * line break either. Mode 14 still breaks after the dash.
  */
+
+export type NoBreakSpaceJoinKind = NonNullable<
+  NonNullable<ParagraphAttrs["lineBreakRules"]>["noBreakSpaceJoins"]
+>;
 
 const NO_BREAK_SPACE = " ";
 /** Stands for an inline object (picture, equation) in the paragraph text. */
@@ -32,8 +40,20 @@ const keepsItsBreak = (character: string | undefined): boolean =>
  * The seams of `text` a no-break space closes; seam `p` lies between
  * `text[p - 1]` and `text[p]`. The two text edges never close.
  */
-export function noBreakSpaceJoinSeams(text: string): Set<number> {
+export function noBreakSpaceJoinSeams(
+  text: string,
+  joins: NoBreakSpaceJoinKind,
+): Set<number> {
   const seams = new Set<number>();
+  if (joins === "spacesAndDashes") {
+    let space = text.indexOf(NO_BREAK_SPACE, 1);
+    while (space !== -1) {
+      if (isBreakAfterDash(text[space - 1] ?? "")) {
+        seams.add(space);
+      }
+      space = text.indexOf(NO_BREAK_SPACE, space + 1);
+    }
+  }
   for (let index = 0; index < text.length; index += 1) {
     if (text[index] !== " ") {
       continue;
@@ -99,7 +119,8 @@ export function paragraphNoBreakSpaceJoins(
   block: ParagraphBlock,
   fieldValues: FieldTextValues,
 ): NoBreakSpaceJoins | undefined {
-  if (block.attrs?.lineBreakRules?.noBreakSpaceJoinsSpaces !== true) {
+  const joins = block.attrs?.lineBreakRules?.noBreakSpaceJoins;
+  if (joins === undefined) {
     return undefined;
   }
   const starts: number[] = [];
@@ -111,7 +132,7 @@ export function paragraphNoBreakSpaceJoins(
   if (!text.includes(NO_BREAK_SPACE)) {
     return undefined;
   }
-  const seams = noBreakSpaceJoinSeams(text);
+  const seams = noBreakSpaceJoinSeams(text, joins);
   if (seams.size === 0) {
     return undefined;
   }
