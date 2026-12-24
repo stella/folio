@@ -138,6 +138,7 @@ import {
   firstParagraphJoiningTable,
   inDeletedTablePart,
   insertionAfterPendingBreak,
+  insertionBeforeWordlessJoin,
   joinedFromBefore,
   joinRunsParagraphsInto,
   joinStopsAtTableAfter,
@@ -2779,6 +2780,29 @@ const besidePendingJoin = ({
   return { place, formattingSource };
 };
 
+/**
+ * The paragraph a block put before `paragraph` goes after, where words run
+ * into it and it has none of its own (`insertionBeforeWordlessJoin`).
+ */
+const pastWordlessJoin = ({
+  paragraph,
+  projection,
+  noteReferences,
+  wordsWritten,
+}: PlaceAfterOptions): ProjectedParagraph | undefined => {
+  const position = insertionBeforeWordlessJoin({
+    doc: projection.doc,
+    paragraphPos: paragraph.start - 1,
+    noteReferences,
+    wordsWritten,
+  });
+  if (position === null) return undefined;
+  return position === paragraph.start - 1
+    ? paragraph
+    : (projection.paragraphStartingAt(position) ??
+        panic("A pending join lost its paragraph."));
+};
+
 /** Where a block lands: beside a paragraph, on a side, or beside none. */
 type Landing = { blockId: string; side: "before" | "after" } | null;
 
@@ -2863,6 +2887,8 @@ const landingBeside = ({
       ? { blockId: after, side: "before" }
       : null;
   }
+  const past = side === "before" ? pastWordlessJoin(options) : undefined;
+  if (past !== undefined) return { blockId: past.blockId, side: "after" };
   const { place } =
     operation.type === "insertAfterBlock"
       ? placeAfter(options)
@@ -10823,6 +10849,23 @@ export class CanonicalPublicOperations {
         insertion = { ...operation, blockId: movedPast.blockId };
       else if (besideDeletion && besideDeleted?.type === "placedAfter")
         insertion = { ...operation, type: "insertAfterBlock" };
+      const pastJoin =
+        insertion.type === "insertBeforeBlock" &&
+        (staysInCell ||
+          findOutermostTableBoundary(
+            projection.value.doc,
+            paragraph.start - 1,
+          ) === null)
+          ? pastWordlessJoin({
+              paragraph,
+              projection: projection.value,
+              noteReferences,
+              landedEarlier,
+              wordsWritten,
+            })
+          : undefined;
+      if (pastJoin !== undefined)
+        insertion = { ...operation, type: "insertAfterBlock" };
       // A paragraph put after one whose break a pending join removes goes
       // where `insertionAfterPendingBreak` puts it, and one put before a
       // paragraph goes before the join it is part of, in every mode: a
@@ -10840,6 +10883,8 @@ export class CanonicalPublicOperations {
       // copies the one it was put after, as it would there.
       if (movedPast !== undefined && after !== undefined)
         placed = { place: movedPast, formattingSource: after.formattingSource };
+      else if (pastJoin !== undefined)
+        placed = { place: pastJoin, formattingSource: paragraph };
       else if (insertion.type === "insertAfterBlock")
         placed = after ?? placeAfter(placing);
       else placed = besidePendingJoin({ ...placing, side: "before" });

@@ -352,6 +352,14 @@ export const paragraphGoes = (
   return remains.length === 0;
 };
 
+/** Whether `paragraph` holds content and rejecting every change takes it all. */
+export const holdsOnlyInsertedContent = (paragraph: PMNode): boolean => {
+  if (paragraph.type.name !== "paragraph" || paragraph.content.size === 0)
+    return false;
+  const left = paragraphAfterContentRemoval(paragraph, "reject");
+  return !paragraphContentOf(left) && paragraphRemainsOf(left).length === 0;
+};
+
 /**
  * Whether what stands right after a paragraph whose mark goes is itself removed
  * by this resolution, so the paragraph runs on into what stands after that, as
