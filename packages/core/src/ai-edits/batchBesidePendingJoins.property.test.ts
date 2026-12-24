@@ -155,17 +155,47 @@ const labelsOf = (blocks: readonly Block[]): string[] =>
 
 /**
  * Each block's properties, a document's own block named by its id and an
- * inserted one by its text, in a stable order.
+ * inserted one by its text, in a stable order. The mark of a deleted last
+ * paragraph holds the properties of the inserted block whose break its
+ * deletion takes, the last one there: it must equal that block's, and reads
+ * as such, since a batch can order the blocks of one gap otherwise than one
+ * at a time.
  */
 const propertiesOf = (
-  blocks: readonly Block[],
+  {
+    live,
+    markDeleted,
+  }: { live: readonly Block[]; markDeleted: ReadonlySet<string> },
   original: ReadonlySet<string>,
 ) =>
-  blocks
-    .map(({ id, text, styleId }) => ({
-      block: original.has(id) ? id : text,
-      styleId,
-    }))
+  live
+    .map(({ id, text, styleId }, index) => {
+      // Past the deleted paragraphs without words that stand between.
+      const taker =
+        text === "" && original.has(id) && !markDeleted.has(id)
+          ? live
+              .slice(0, index)
+              .findLast(
+                (block) =>
+                  !(
+                    block.text === "" &&
+                    original.has(block.id) &&
+                    markDeleted.has(block.id)
+                  ),
+              )
+          : undefined;
+      const takes =
+        taker !== undefined &&
+        !original.has(taker.id) &&
+        markDeleted.has(taker.id);
+      return {
+        block: original.has(id) ? id : text,
+        styleId:
+          takes && styleId === taker.styleId
+            ? "the last inserted block's"
+            : styleId,
+      };
+    })
     .toSorted((left, right) => left.block.localeCompare(right.block));
 
 /**
@@ -218,7 +248,7 @@ const expectedOf = async (setup: Case) => {
   return {
     inOrder,
     labels,
-    properties: propertiesOf(inOrder.live, original),
+    properties: propertiesOf(inOrder, original),
     original,
   };
 };
@@ -363,7 +393,7 @@ test(
             inOrder.accepted.map(blockLabels),
           );
         assert.deepStrictEqual(
-          propertiesOf(batch.live, original),
+          propertiesOf(batch, original),
           properties,
           "a block's properties differ from one at a time",
         );

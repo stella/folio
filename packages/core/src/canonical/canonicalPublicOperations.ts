@@ -2446,7 +2446,9 @@ type PlaceAfterOptions = Omit<BesidePendingJoinOptions, "side">;
  * paragraph the batch already put between the two ends the join there, as one
  * at a time (`endOfJoinAsTheBatchRuns`): it goes right after a `paragraph` with
  * words, which run into the earlier one, and after the earlier one where
- * `paragraph` has none and reads as one with it.
+ * `paragraph` has none and reads as one with it. Where the join leaves no words
+ * (`wordsJoinedIntoNone`), an earlier block stands before `paragraph`, not
+ * between the two, and the join after it is as it was.
  */
 const placeAfter = ({
   paragraph,
@@ -2455,16 +2457,16 @@ const placeAfter = ({
   landedEarlier,
   wordsWritten,
 }: PlaceAfterOptions): BesidePendingJoin => {
-  const rule = insertionAfterPendingBreak({
+  const read = {
     doc: projection.doc,
     paragraphPos: paragraph.start - 1,
     noteReferences,
     wordsWritten,
-    ...joinBoundsAsTheBatchRuns(
-      landedEarlier,
-      paragraph.start - 1,
-      projection.doc,
-    ),
+  };
+  const landed = wordsJoinedIntoNone(read) === null ? landedEarlier : undefined;
+  const rule = insertionAfterPendingBreak({
+    ...read,
+    ...joinBoundsAsTheBatchRuns(landed, paragraph.start - 1, projection.doc),
   });
   switch (rule.type) {
     case "afterParagraph":
@@ -2472,7 +2474,7 @@ const placeAfter = ({
     case "afterJoin": {
       const last = endOfJoinAsTheBatchRuns({
         join: { first: paragraph.start - 1, last: rule.survivor },
-        landed: landedEarlier,
+        landed,
         paragraphPos: paragraph.start - 1,
         doc: projection.doc,
       });
@@ -4258,7 +4260,18 @@ const insertionIntentsAsItRuns = ({
       (producer(block)?.inputIndex ?? inputIndex) > inputIndex;
     let index = at.index;
     let reached = source;
-    while (markGoesWhenAccepted(reached.pPrMark)) {
+    // A later block that ran first can have taken over the break the join
+    // runs through: for this one it still runs on, past that block.
+    const brokenLater = () => {
+      let taker: BlockContent | undefined;
+      for (const block of at.blocks.slice(index + 1)) {
+        if (isBlockBoundary(block)) continue;
+        if (!insertedLater(block)) break;
+        taker = block;
+      }
+      return taker?.type === "paragraph" && markGoesWhenAccepted(taker.pPrMark);
+    };
+    while (markGoesWhenAccepted(reached.pPrMark) || brokenLater()) {
       let next = at.blocks[++index];
       while (
         next !== undefined &&
