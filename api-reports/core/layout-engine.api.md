@@ -133,6 +133,8 @@ export function createPaginator(options: PaginatorOptions): {
     isAtFreshColumnRegion: () => boolean;
     isAtFlowRegionTop: () => boolean;
     getNextFlowRegion: () => FlowRegion;
+    getNextPageRegion: () => FlowRegion | undefined;
+    advanceToNextPage: () => PageState;
     addFragment: (fragment: Fragment, height: number, leading?: number | Pick<ParagraphSpacing, "before" | "adjacent">, spaceAfter?: number) => {
         state: PageState;
         x: number;
