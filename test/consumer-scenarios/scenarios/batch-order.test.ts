@@ -19,12 +19,13 @@ import {
   pendingJoinTargets,
   sequentialGroups,
 } from "../support/batch-replay-order.ts";
-import { openReviewer, packDocument } from "../support/documents.ts";
+import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
 import { restate } from "../support/metamorphic.ts";
 import {
   applyChecked,
   markDeletedIds,
   type Row,
+  rowsOf,
   wordsDeletedIds,
 } from "../support/oracle.ts";
 import { createParagraphIdentityRemapping } from "../support/paragraph-identity.ts";
@@ -40,11 +41,15 @@ const ORDERS = [
 ] as const;
 
 const view = (reviewer: Awaited<ReturnType<typeof openReviewer>>) =>
-  reviewer.getContent().map(({ text, styleId, headingLevel }) => ({
-    text,
-    styleId,
-    headingLevel,
-  }));
+  rowsOf(reviewer).map(
+    ({ text, kind, styleId, headingLevel, listReference }) => ({
+      text,
+      kind,
+      styleId,
+      headingLevel,
+      listReference,
+    }),
+  );
 
 type MixOptions = {
   mode: (typeof MODES)[number];
@@ -587,6 +592,103 @@ const compareWithReplay = async (
   assert.deepEqual(view(sequential), view(batched), mode);
   return view(batched).map(({ text }) => text);
 };
+
+/** What a merge can ask of the joined paragraph, by the numbering it leaves. */
+const MERGED_PROPERTIES = {
+  kept: undefined,
+  styled: { styleId: "Heading2" },
+  unstyled: { styleId: null },
+  unnumbered: { numbering: { kind: "none" } },
+  deeper: { numbering: { kind: "levelOnly", ilvl: 1 } },
+  styledAndUnnumbered: { styleId: "Heading2", numbering: { kind: "none" } },
+  styledAndDeeper: {
+    styleId: "Heading2",
+    numbering: { kind: "levelOnly", ilvl: 1 },
+  },
+  styledAndListed: {
+    styleId: "Heading2",
+    numbering: { kind: "newList", format: "numbered" },
+  },
+} as const;
+
+/** The edits that leave the paragraph before a merge as it stands. */
+const PARAGRAPH_BEFORE = {
+  kept: [],
+  goesWhole: [{ mode: "tracked-changes", type: "deleteBlock" }],
+  joinsEmpty: [
+    { mode: "direct", type: "replaceBlock", text: "" },
+    { mode: "tracked-changes", type: "mergeBlockWithNext" },
+  ],
+  joinsWords: [{ mode: "tracked-changes", type: "mergeBlockWithNext" }],
+} as const;
+
+for (const name of ["styleNumbered", "directNumbered"] as const)
+  for (const [before, edits] of Object.entries(PARAGRAPH_BEFORE))
+    test(`generated merges with stated properties and a block before them match replay and the requested outcome: ${name}, the paragraph before ${before}`, async () => {
+      const source = await openReviewer(await FIXTURES[name]());
+      const rows = rowsOf(source);
+      const ids = rows.map(({ id }) => id);
+      const met = new Set<string>();
+      for (const [at, blockId] of ids.entries()) {
+        const previous = ids[at - 1];
+        if (previous === undefined || at + 1 >= ids.length) continue;
+        // One paragraph of each style and numbering says it for the others.
+        const target = JSON.stringify([
+          rows[at]?.styleId,
+          rows[at]?.listReference?.level,
+        ]);
+        if (met.has(target)) continue;
+        met.add(target);
+        const prepared = await openReviewer(await FIXTURES[name]());
+        const stands = edits.every(
+          ({ mode, ...edit }) =>
+            prepared.applyDocumentOperations(
+              {
+                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                mode,
+                operations: [{ id: "before", blockId: previous, ...edit }],
+              },
+              { snapshot: prepared.snapshot(), undefinedReferences: "refuse" },
+            ).skipped.length === 0,
+        );
+        assert.ok(stands, `${name} ${blockId}: ${before}`);
+        const fixture = new Uint8Array(await prepared.toBuffer());
+        prepared.rejectAll();
+        const rejected = view(prepared);
+        for (const [asked, properties] of Object.entries(MERGED_PROPERTIES)) {
+          const merge: FolioDocumentOperation = {
+            id: "merge",
+            type: "mergeBlockWithNext",
+            blockId,
+            ...(properties && { mergedParagraphProperties: properties }),
+          };
+          const insert: FolioDocumentOperation = {
+            id: "insert",
+            type: "insertBeforeBlock",
+            blockId,
+            text: "Inserted.",
+          };
+          for (const operations of [
+            [insert, merge],
+            [merge, insert],
+          ]) {
+            const context = `${name} ${before} ${blockId} ${asked}`;
+            const reviewer = await openReviewer(fixture);
+            const { applied } = await applyChecked(
+              reviewer,
+              operations,
+              "tracked-changes",
+              context,
+            );
+            assert.equal(applied.length, operations.length, context);
+            reviewer.rejectAll();
+            assert.deepEqual(view(reviewer), rejected, context);
+            await compareWithReplay(fixture, "tracked-changes", operations);
+          }
+        }
+      }
+      assert.ok(met.size > 1, "too few paragraphs to merge");
+    });
 
 for (const namedFrom of ["left", "right"] as const) {
   test(`a table divider is deleted after both tables land from the ${namedFrom} anchors`, async () => {
