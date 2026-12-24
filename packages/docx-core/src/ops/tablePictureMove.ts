@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { DrawingContent } from "../model/document";
+import type { DrawingContent, ShapeContent } from "../model/document";
 import { MAX_TABLE_PICTURE_ID } from "../model/formatting";
 import {
   rewriteStreamingXmlAttributes,
@@ -199,15 +199,18 @@ const takeDrawingName = (name: string, used: DrawingIdentities): string => {
   return next;
 };
 
+type DrawingIdentity = { id?: string | undefined; xml?: string | undefined };
+
 /**
- * `drawing` under identities `used` does not hold, which are added to it. Only
- * the identities change: every other byte of its markup stays, and a reference
- * between its own pieces follows the piece it names.
+ * A drawing's modelled number and its captured markup under identities `used`
+ * does not hold, which are added to it. Only the identities change: every
+ * other byte of the markup stays, and a reference between its own pieces
+ * follows the piece it names.
  */
-export const withFreshDrawingIdentity = (
-  drawing: DrawingContent,
+const freshIdentity = (
+  { id: modelled, xml }: DrawingIdentity,
   used: DrawingIdentities,
-): DrawingContent => {
+): DrawingIdentity => {
   const numbers = new Map<string, string>();
   const freshNumber = (id: string): string => {
     const held = numbers.get(id);
@@ -222,18 +225,13 @@ export const withFreshDrawingIdentity = (
     numbers.set(id, String(fresh));
     return String(fresh);
   };
-  const withImageId = (id: string | undefined): DrawingContent => ({
-    ...drawing,
-    image: {
-      ...drawing.image,
-      ...(id === undefined ? {} : { id: freshNumber(id) }),
-    },
-  });
-  if (drawing.rawXml === undefined) return withImageId(drawing.image.id);
+  const freshModelled = () =>
+    modelled === undefined ? undefined : freshNumber(modelled);
+  if (xml === undefined) return { id: freshModelled() };
 
   // The identities are read ahead of the rewrite: a reference may precede the
   // piece it names.
-  const source = drawingFragment(drawing.rawXml);
+  const source = drawingFragment(xml);
   const names = new Map<string, string>();
   scanStreamingXmlElements(source, ({ element }) => {
     if (isDocPr(element)) {
@@ -267,12 +265,43 @@ export const withFreshDrawingIdentity = (
   if (rewrite.status !== "rewritten")
     return panic("Captured drawing markup is not readable.");
   return {
-    ...withImageId(drawing.image.id),
-    rawXml: rewrite.value.slice(
+    id: freshModelled(),
+    xml: rewrite.value.slice(
       DRAWING_FRAGMENT_START.length,
       -DRAWING_FRAGMENT_END.length,
     ),
   };
+};
+
+/** `drawing` under identities `used` does not hold, which are added to it. */
+export const withFreshDrawingIdentity = (
+  drawing: DrawingContent,
+  used: DrawingIdentities,
+): DrawingContent => {
+  const { id, xml } = freshIdentity(
+    { id: drawing.image.id, xml: drawing.rawXml },
+    used,
+  );
+  return {
+    ...drawing,
+    image: { ...drawing.image, ...(id === undefined ? {} : { id }) },
+    ...(xml === undefined ? {} : { rawXml: xml }),
+  };
+};
+
+/**
+ * The number of a shape or text box and its captured markup, under identities
+ * `used` does not hold, which are added to it.
+ */
+export const freshShapeIdentity = (
+  { shape, alternateContent }: ShapeContent,
+  used: DrawingIdentities,
+): { id?: string | undefined; verbatimXml?: string | undefined } => {
+  const { id, xml } = freshIdentity(
+    { id: shape.id, xml: alternateContent?.verbatimXml },
+    used,
+  );
+  return { id, verbatimXml: xml };
 };
 
 /** The move halves can share a picture relationship in the same part. Each

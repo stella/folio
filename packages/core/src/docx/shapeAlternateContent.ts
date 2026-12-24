@@ -98,6 +98,31 @@ export const refingerprintShapeAlternateContent = (
   verbatimStructureFingerprint: shapeStructureFingerprint(shape),
 });
 
+/**
+ * Run `rewrite` over `content` in place, for a change of what its shape names
+ * rather than of what it draws: a capture that described the shape before
+ * describes it after.
+ */
+export const withShapeCaptureKept = <Outcome>(
+  content: ShapeContent,
+  rewrite: () => Outcome,
+): Outcome => {
+  const before = content.alternateContent;
+  const whole = before?.verbatimFingerprint === shapeFingerprint(content.shape);
+  const structure =
+    before?.verbatimStructureFingerprint ===
+    shapeStructureFingerprint(content.shape);
+  const outcome = rewrite();
+  const captured = content.alternateContent;
+  if (captured === undefined) return outcome;
+  if (whole) captured.verbatimFingerprint = shapeFingerprint(content.shape);
+  if (structure)
+    captured.verbatimStructureFingerprint = shapeStructureFingerprint(
+      content.shape,
+    );
+  return outcome;
+};
+
 type DescendantsNamedOptions = {
   readonly root: XmlElement;
   readonly namespaceUris: ReadonlySet<string>;

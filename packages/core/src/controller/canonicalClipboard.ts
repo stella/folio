@@ -18,6 +18,7 @@ import {
   type DocumentOp,
   type DrawingIdentities,
   type EditorIntent,
+  freshShapeIdentity,
   OP_STORIES,
   type OpStory,
   packageDrawingIdentities,
@@ -36,6 +37,7 @@ import {
 } from "../canonical/canonicalSession";
 import {
   isHeaderFooterRelationshipsKey,
+  KEPT_MARKUP_KEYS,
   partRelationshipsOf,
   sameRelationship,
   storyPartPath,
@@ -55,6 +57,8 @@ import {
   visitParagraphRuns,
   withInlineContentRewritten,
 } from "../docx/paragraphTraversal";
+import { withShapeCaptureKept } from "../docx/shapeAlternateContent";
+import { referencedIds } from "../docx/storyRelationshipRehoming";
 import { captureVerbatimXml } from "../docx/verbatimCapture";
 import {
   findAttributeByNamespaceUri,
@@ -95,6 +99,7 @@ import type {
   ParagraphContent,
   Relationship,
   Run,
+  ShapeContent,
   Table,
 } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -895,7 +900,12 @@ const relationshipIdsIn = (
         OFFICE_RELATIONSHIP_NAMESPACE_URIS,
         getLocalName(name),
       );
-      if (attribute !== null && attribute.name === name)
+      // An empty id names nothing, as an action without a target states it.
+      if (
+        attribute !== null &&
+        attribute.name === name &&
+        attribute.value !== ""
+      )
         ids.push(attribute.value);
     }
     for (const child of element.elements ?? []) visit(child);
@@ -1695,6 +1705,11 @@ export const prepareCanonicalPaste = ({
         );
       const dropped: number[] = [];
       for (const [index, original] of item.content.entries()) {
+        if (original.type === "shape") {
+          const placed = placeShape(original);
+          if (placed.isErr()) return placed;
+          continue;
+        }
         if (original.type !== "drawing") continue;
         let child: Extract<DrawingContent, { rawXmlMode?: never }>;
         if (original.rawXmlMode !== undefined || keepsMarkup(original)) {
@@ -1956,6 +1971,7 @@ export const prepareCanonicalPaste = ({
       parts,
       sourceRelationships: origin,
       sourcePart,
+      samePackage,
       destination,
       relationships: into,
       destinationPart,
@@ -2236,6 +2252,70 @@ export const prepareCanonicalPaste = ({
     drawingIdentities ??= packageDrawingIdentities(destination.package);
     return Result.ok(withFreshDrawingIdentity(kept, drawingIdentities));
   };
+  /**
+   * The markup captured in a shape's paint, or around the shape, with the
+   * parts it names; without them the shape pastes from its model.
+   */
+  const placeCaptures = (owner: object): void => {
+    for (const key of Object.keys(owner)) {
+      const item: unknown = Reflect.get(owner, key);
+      // The shape's text names its parts as any other text does.
+      if (key === "textBody") continue;
+      if (typeof item === "object" && item !== null) {
+        placeCaptures(item);
+        continue;
+      }
+      if (!KEPT_MARKUP_KEYS.has(key) || typeof item !== "string") continue;
+      const placed = keptMarkupPlaced(item).unwrapOr(undefined);
+      if (placed === undefined) {
+        warn(CANONICAL_PASTE_WARNING_CODES.keptMarkupDropped, item);
+        Reflect.deleteProperty(owner, key);
+      } else Reflect.set(owner, key, placed.xml);
+    }
+  };
+  /**
+   * A shape or text box with the parts its captures and its text name, under
+   * an identity of its own beside the one it was copied from.
+   */
+  const placeShape = (
+    content: ShapeContent,
+  ): Result<void, CanonicalSessionError> =>
+    withShapeCaptureKept(content, () => {
+      if (moveTarget === undefined) {
+        placeCaptures(content);
+        // A capture is whole or none: the shape's own markup is gone with it.
+        if (content.alternateContent?.verbatimXml === undefined)
+          delete content.alternateContent;
+        const text = content.shape.textBody?.content;
+        // The group's own markup holds the text of a box read out of it, and
+        // stands for it while the text names what it named.
+        const textIds = [...referencedIds(text)];
+        const body =
+          content.shape.groupChild === undefined ||
+          (textIds.length > 0 && !resolvesInPlace(textIds))
+            ? text
+            : undefined;
+        for (const paragraph of nestedParagraphs(body ?? [])) {
+          const imported = importResources(paragraph);
+          if (imported.isErr()) return imported;
+        }
+        if (body !== undefined) {
+          const placed = placeKeptBlocks(body);
+          if (placed.isErr()) return placed;
+        }
+      }
+      if (moveTarget !== undefined && session.editingMode === "editing")
+        return Result.ok(undefined);
+      drawingIdentities ??= packageDrawingIdentities(destination.package);
+      const { id, verbatimXml } = freshShapeIdentity(
+        content,
+        drawingIdentities,
+      );
+      if (id !== undefined) content.shape.id = id;
+      if (content.alternateContent !== undefined && verbatimXml !== undefined)
+        content.alternateContent.verbatimXml = verbatimXml;
+      return Result.ok(undefined);
+    });
   /**
    * Kept block markup with the parts it names, or, where they cannot come
    * with it, the paragraphs of text it holds; none when it holds no text.

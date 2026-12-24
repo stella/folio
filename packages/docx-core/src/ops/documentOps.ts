@@ -398,6 +398,7 @@ export {
 
 export {
   type DrawingIdentities,
+  freshShapeIdentity,
   withFreshDrawingIdentity,
 } from "./tablePictureMove";
 
