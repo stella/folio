@@ -6,12 +6,13 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, jest, test } from "bun:test";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import { sharedObjects } from "@stll/folio-core/__tests__/sharedObjects";
+import { DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
@@ -69,6 +70,9 @@ const recordChanges = (changes: Document[]) => (changed: Document) => {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+/** Between two keys of somebody who types without a pause. */
+const KEY_INTERVAL_MS = 100;
 
 const typeInto = (view: EditorView, data: string) =>
   view.dom.dispatchEvent(
@@ -225,6 +229,67 @@ test("typing in the body copies the document once, when the edit settles", async
     );
   } finally {
     counter.stop();
+    await mounted.unmount();
+  }
+});
+
+test("typing without a pause reaches the host once per longest wait", async () => {
+  const mounted = await mountEditor(
+    createEmptyDocument({ initialText: "Start" }),
+  );
+  const counter = countDocumentCopies();
+  jest.useFakeTimers();
+  try {
+    const view =
+      mounted.ref().getEditorRef()?.getView() ?? panic("Expected a view");
+    const typeFor = (ms: number) => {
+      for (let typed = 0; typed < ms; typed += KEY_INTERVAL_MS) {
+        act(() => {
+          typeInto(view, "N");
+          jest.advanceTimersByTime(KEY_INTERVAL_MS);
+        });
+      }
+    };
+    typeFor(DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS - KEY_INTERVAL_MS);
+    expect(mounted.changes).toHaveLength(0);
+    typeFor(KEY_INTERVAL_MS);
+    expect(mounted.changes).toHaveLength(1);
+    typeFor(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    expect(mounted.changes).toHaveLength(3);
+    expect(counter.copies()).toBe(3);
+  } finally {
+    jest.useRealTimers();
+    counter.stop();
+    await mounted.unmount();
+  }
+});
+
+test("an edit still unreported when another document opens is not reported", async () => {
+  const mounted = await mountEditor(
+    createEmptyDocument({ initialText: "First" }),
+  );
+  jest.useFakeTimers();
+  try {
+    const paged = () =>
+      mounted.ref().getEditorRef() ?? panic("Expected paged ref");
+    const view = paged().getView() ?? panic("Expected a view");
+    act(() => {
+      typeInto(view, "N");
+      jest.advanceTimersByTime(KEY_INTERVAL_MS);
+    });
+    await act(async () =>
+      mounted
+        .ref()
+        .loadDocument(createEmptyDocument({ initialText: "Second" })),
+    );
+    expect(paged().getView()?.state.doc.textContent).toBe("Second");
+    expect(mounted.changes).toHaveLength(0);
+    await act(async () => {
+      jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    });
+    expect(mounted.changes).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
     await mounted.unmount();
   }
 });

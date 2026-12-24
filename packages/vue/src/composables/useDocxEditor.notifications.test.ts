@@ -10,7 +10,7 @@ Object.defineProperty(navigator, "platform", {
 });
 
 import { panic } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, jest, test } from "bun:test";
 
 const {
   createApp,
@@ -27,6 +27,7 @@ import {
   DOCUMENT_OP_TYPES,
   withCanonicalParagraphIds,
 } from "@stll/folio-core/canonical/canonicalOperations";
+import { DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import type { Document } from "@stll/folio-core/types/document";
@@ -65,6 +66,9 @@ const countDocumentCopies = () => {
     },
   };
 };
+
+/** Between two keys of somebody who types without a pause. */
+const KEY_INTERVAL_MS = 100;
 
 const typeInto = (dom: HTMLElement, data: string) =>
   dom.dispatchEvent(
@@ -167,12 +171,31 @@ test.each(["note", "body"] as const)(
       expect(notified).toEqual(
         adapter.getDocument() ?? panic("Expected canonical document"),
       );
+
+      // Without a pause it reaches the host once per longest wait.
+      changes.length = 0;
+      jest.useFakeTimers();
+      const typeFor = (ms: number) => {
+        for (let typed = 0; typed < ms; typed += KEY_INTERVAL_MS) {
+          typeInto(view.dom, "Q");
+          jest.advanceTimersByTime(KEY_INTERVAL_MS);
+        }
+      };
+      typeFor(DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS - KEY_INTERVAL_MS);
+      expect(changes).toHaveLength(0);
+      typeFor(KEY_INTERVAL_MS);
+      expect(changes).toHaveLength(1);
+      typeFor(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+      expect(changes).toHaveLength(3);
+      jest.useRealTimers();
+
       // And the host owns it: emptying it leaves the editor's document alone.
       notified.package.document.content.length = 0;
       expect(
         adapter.getDocument()?.package.document.content.length,
       ).toBeGreaterThan(0);
     } finally {
+      jest.useRealTimers();
       counter.stop();
       app.unmount();
       container.remove();
@@ -356,6 +379,54 @@ test("typing in the legacy session's body hands the host one copy per settled ch
   } finally {
     counter.stop();
     mounted.unmount();
+  }
+});
+
+test("an edit still unreported when another document opens is not reported", async () => {
+  const { adapter, changes, unmount } = await mountDefaultEditor("First");
+  const second = await createDocx(
+    createEmptyDocument({ initialText: "Second" }),
+  );
+  jest.useFakeTimers();
+  try {
+    const view = adapter.editorView.value ?? panic("Expected the body view");
+    typeInto(view.dom, "N");
+    jest.advanceTimersByTime(KEY_INTERVAL_MS);
+    await adapter.loadBuffer(second);
+    expect(adapter.editorView.value?.state.doc.textContent).toBe("Second");
+    expect(changes).toHaveLength(0);
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    expect(changes).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+    unmount();
+  }
+});
+
+test("an edit is reported after a composition that began before its report was due", async () => {
+  const { adapter, changes, unmount } = await mountDefaultEditor("Body");
+  jest.useFakeTimers();
+  try {
+    const view = adapter.editorView.value ?? panic("Expected the body view");
+    typeInto(view.dom, "N");
+    view.dom.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    view.dispatch(view.state.tr.insertText("x", 1).setMeta("composition", 1));
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    expect(changes).toHaveLength(0);
+    view.dom.dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true }),
+    );
+    jest.advanceTimersByTime(2 * DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+    const reported = JSON.stringify(
+      changes.at(-1)?.package.document.content ?? panic("Expected a report"),
+    );
+    expect(reported).toContain("N");
+    expect(reported).toContain("x");
+  } finally {
+    jest.useRealTimers();
+    unmount();
   }
 });
 

@@ -2374,7 +2374,6 @@
     "typescript(no-unnecessary-type-assertion) d6f38a28c87bd3db": 1,
     "typescript(prefer-nullish-coalescing) 0f92ada581d954e3": 1,
     "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
-    "typescript(prefer-nullish-coalescing) d46596a4ae21a7f6": 1,
     "typescript(strict-boolean-expressions) 236a4c8b96fc9989": 1,
     "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1,
     "typescript(strict-boolean-expressions) e68ca9ceeb9f05e8": 1

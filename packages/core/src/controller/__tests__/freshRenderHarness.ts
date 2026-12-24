@@ -46,7 +46,10 @@ import { LayoutSelectionGate } from "../../paged-layout/LayoutSelectionGate";
 import { schema } from "../../prosemirror/schema";
 import type { ReadonlyDocument } from "../../types/documentModel";
 import { createEmptyDocument } from "../../utils/createDocument";
-import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "../documentChangeNotification";
+import {
+  createDocumentChangeNotifiers,
+  DOCUMENT_CHANGE_NOTIFY_DELAY_MS,
+} from "../documentChangeNotification";
 import {
   type LayoutOutcome,
   type LayoutPipelineDeps,
@@ -62,7 +65,7 @@ import { createLayoutSession, type LayoutSession } from "../layoutSession";
 
 /** One browser frame. */
 export const FRAME_MS = 16;
-/** Longer than any timer the adapters arm. */
+/** Longer than the adapters' timers take to settle after an edit. */
 const SETTLE_TIMERS_MS = 1000;
 const TRANSACTION_LAYOUT_DEBOUNCE_MS = 32;
 const TRANSACTION_LAYOUT_MAX_DELAY_MS = 96;
@@ -532,7 +535,11 @@ export const createFreshRenderRig = <TExt>(
     clock: time.clock,
   });
 
-  let notifyTimer: number | null = null;
+  const changeNotifiers = createDocumentChangeNotifiers({
+    clock: time.clock,
+    composingViews: () => null,
+  });
+  const changeNotifier = changeNotifiers.create();
 
   const signature = (): string =>
     `${inputs.contentWidth}|${documentRevision}|${options.extraSignature?.(rig) ?? ""}`;
@@ -570,15 +577,10 @@ export const createFreshRenderRig = <TExt>(
       scheduledState = state;
       scheduler.schedule();
       // The debounced document-change notification re-renders the adapter.
-      if (notifyTimer !== null) {
-        time.clock.clearTimer(notifyTimer);
-      }
-      notifyTimer = time.clock.setTimer(() => {
-        notifyTimer = null;
-        rerender();
-      }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
+      changeNotifier.schedule(rerender);
     },
     loadDocument: (doc, { layout, document }) => {
+      changeNotifiers.cancelAll();
       state = createState(doc);
       inputs = { ...inputs, document: document ?? createEmptyDocument() };
       documentRevision += 1;

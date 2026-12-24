@@ -536,8 +536,9 @@ export const createCanonicalComposition = (
     state = { type: "committed" };
     if (!view.isDestroyed) {
       // Recovery may finish without a native end event (for example a refused
-      // final beforeinput). Let PM end its own lifecycle before restoring DOM.
-      if (view.composing)
+      // final beforeinput). Let PM end its own lifecycle before restoring DOM,
+      // and tell whoever waits for the end, also when PM has ended it unseen.
+      if (view.composing || pending.phase.type === "active")
         view.dom.dispatchEvent(new Event("compositionend", { bubbles: true }));
       view.updateState(pending.baseline);
     }

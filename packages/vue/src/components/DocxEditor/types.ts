@@ -158,7 +158,10 @@ export type DocxEditorProps = {
    * host, collaboration, and built-in plugins.
    */
   plugins?: readonly Plugin[] | undefined;
-  /** Callback when document changes */
+  /**
+   * Callback when document changes. A change not yet reported when another
+   * document opens is not reported: read the document first if it matters.
+   */
   onChange?: (document: Document) => void;
   /** Callback when selection changes */
   onSelectionChange?: (state: SelectionState | null) => void;
