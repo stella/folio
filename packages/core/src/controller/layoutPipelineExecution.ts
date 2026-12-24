@@ -10,6 +10,7 @@ import {
 } from "../display-list/editor/pageRenderer";
 import { resolveDocumentGridLinePitch } from "../docx/documentGrid";
 import { buildBookmarkPageMap } from "../fields/bookmarkPages";
+import { bookmarkRanges } from "../fields/bookmarkRanges";
 import { buildBookmarkText } from "../fields/bookmarkText";
 import { environmentFieldClock } from "../fields/fieldClock";
 import {
@@ -1203,7 +1204,11 @@ function runLayoutPipelineMeasured<THfPMs>(
           shared: {
             totalPages: newLayout.pages.length,
             bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
-            bookmarkText: buildBookmarkText(bodyBlocks, bookmarkTextInputs),
+            bookmarkText: buildBookmarkText(
+              bodyBlocks,
+              bookmarkRanges(state.doc),
+              bookmarkTextInputs,
+            ),
             seqValues,
             sectionPageCounts: buildSectionPageCounts(newLayout.pages),
             clock: fieldClock,
@@ -1294,10 +1299,14 @@ function runLayoutPipelineMeasured<THfPMs>(
         shared: {
           totalPages: newLayout.pages.length,
           bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
-          bookmarkText: buildBookmarkText(bodyBlocks, {
-            fieldValues: stabilizedFieldValues,
-            seqValues,
-          }),
+          bookmarkText: buildBookmarkText(
+            bodyBlocks,
+            bookmarkRanges(state.doc),
+            {
+              fieldValues: stabilizedFieldValues,
+              seqValues,
+            },
+          ),
           seqValues,
           sectionPageCounts: buildSectionPageCounts(newLayout.pages),
           clock: fieldClock,
@@ -1370,7 +1379,11 @@ function runLayoutPipelineMeasured<THfPMs>(
       };
       const finalHfFieldInputs: StoryFieldInputs = {
         bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
-        bookmarkText: buildBookmarkText(bodyBlocks, bookmarkTextInputs),
+        bookmarkText: buildBookmarkText(
+          bodyBlocks,
+          bookmarkRanges(state.doc),
+          bookmarkTextInputs,
+        ),
         seqValues,
         sectionPageCounts: buildSectionPageCounts(newLayout.pages),
         getRunningStyleReferences,

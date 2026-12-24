@@ -12,7 +12,8 @@ import type {
   TextBoxBlock,
   TextRun,
 } from "../layout-engine/types";
-import { buildBookmarkText } from "./bookmarkText";
+import type { BookmarkRange } from "./bookmarkRanges";
+import { buildBookmarkText as textInRanges } from "./bookmarkText";
 
 const text = (value: string): TextRun => ({ kind: "text", text: value });
 
@@ -26,6 +27,56 @@ const para = (
   runs,
   ...(bookmarks ? { bookmarks } : {}),
 });
+
+/** Give every run and paragraph the positions a document gives them. */
+const placed = (blocks: readonly FlowBlock[]) => {
+  const ranges: BookmarkRange[] = [];
+  let position = 1;
+  const place = (block: FlowBlock): FlowBlock => {
+    if (block.kind === "textBox") {
+      return {
+        ...block,
+        content: block.content.map((child) => {
+          const next = place(child);
+          return next.kind === "paragraph" || next.kind === "table"
+            ? next
+            : child;
+        }),
+      };
+    }
+    if (block.kind !== "paragraph") return block;
+    const pmStart = position;
+    position += 1;
+    const from = position;
+    const runs = block.runs.map((run) => {
+      const start = run.pmStart ?? position;
+      position =
+        start + (run.kind === "text" ? Math.max(run.text.length, 1) : 1);
+      return { ...run, pmStart: start, pmEnd: position };
+    });
+    for (const name of block.bookmarks ?? []) {
+      ranges.push({
+        name,
+        from,
+        to: position,
+        paragraphs: [pmStart],
+        partlyHidden: new Map(),
+      });
+    }
+    position += 1;
+    return { ...block, runs, pmStart, pmEnd: position };
+  };
+  return { blocks: blocks.map(place), ranges };
+};
+
+/** The text of bookmarks around their whole paragraphs. */
+const buildBookmarkText = (
+  authored: readonly FlowBlock[],
+  inputs?: Parameters<typeof textInRanges>[2],
+) => {
+  const { blocks, ranges } = placed(authored);
+  return textInRanges(blocks, ranges, inputs);
+};
 
 describe("buildBookmarkText", () => {
   test("maps each bookmark to its paragraph's trimmed text", () => {

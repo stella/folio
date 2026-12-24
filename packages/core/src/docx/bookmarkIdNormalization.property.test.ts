@@ -9,6 +9,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { bookmarkRanges } from "../fields/bookmarkRanges";
 import { buildBookmarkText } from "../fields/bookmarkText";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
@@ -217,9 +218,9 @@ describe("imported bookmark collisions", () => {
         boundaries.push(node.attrs["id"]);
     });
     expect(new Set(boundaries).size).toBe(2);
-    expect(buildBookmarkText(toFlowBlocks(pm)).get("target")).toBe(
-      "First target",
-    );
+    expect(
+      buildBookmarkText(toFlowBlocks(pm), bookmarkRanges(pm)).get("target"),
+    ).toBe("First target");
     const save = async (input: typeof document) =>
       repackDocx(
         fromProseDoc(toProseDoc(input), input, {

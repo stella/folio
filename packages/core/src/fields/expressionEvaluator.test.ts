@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  applyTextFormatSwitch,
   evaluateCompareField,
   evaluateFormulaExpression,
   evaluateIfField,
@@ -12,6 +11,7 @@ import {
   formatRelativePosition,
   primaryLanguageSubtag,
 } from "./relativePositionLabels";
+import { applyTextFormatSwitch } from "./textFormatSwitch";
 
 const emptyCtx: ExpressionEvalContext = {
   bookmarkText: new Map(),
