@@ -1,5 +1,17 @@
 # @stll/docx-core
 
+## 0.63.0
+
+### Minor Changes
+
+- [#4978](https://github.com/stella/folio/pull/4978) [`8e78c6d`](https://github.com/stella/folio/commit/8e78c6dcb1cfaf15672cfa4fa98175241ded4a73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text boxes with rounded corners keep their shape on save, are painted with rounded corners in the editor, and hold their text inside the corners. A box that grows with its text is measured and painted with the same corner radius and insets. PDF export insets the text, still draws the corners square, and reports it.
+
+### Patch Changes
+
+- [#4975](https://github.com/stella/folio/pull/4975) [`0f709da`](https://github.com/stella/folio/commit/0f709dab2dca29086085bad8eec16485e0bf6e95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up whole-document formatting on large selections by keeping id pools at the batch level and coalescing paragraph formatting intents.
+
+- [#4979](https://github.com/stella/folio/pull/4979) [`2709ccd`](https://github.com/stella/folio/commit/2709ccdb4aab01f383e2394fa63a015b8a45f428) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Opening a document reads each of its parts once before the parse, where every check used to read them again. `readXml` takes an optional start-tag visitor, and an element scan can limit which source spans it keeps.
+
 ## 0.62.0
 
 ### Minor Changes

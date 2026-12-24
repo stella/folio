@@ -1,5 +1,29 @@
 # @stll/folio-core
 
+## 0.106.0
+
+### Minor Changes
+
+- [#4970](https://github.com/stella/folio/pull/4970) [`fb98c28`](https://github.com/stella/folio/commit/fb98c28e2aaeb654e53f410a654eadcf964ebbb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The comments of a loaded document stay in it until the host has read them. The `comments` value a host holds when a document loads is no longer written into that document: the editor reports the document's own list through `onCommentsChange`, and a value the host sets after that changes the comments as before.
+
+### Patch Changes
+
+- [#4975](https://github.com/stella/folio/pull/4975) [`0f709da`](https://github.com/stella/folio/commit/0f709dab2dca29086085bad8eec16485e0bf6e95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up whole-document formatting on large selections by keeping id pools at the batch level and coalescing paragraph formatting intents.
+
+- [#4973](https://github.com/stella/folio/pull/4973) [`2266e72`](https://github.com/stella/folio/commit/2266e72ffa06ba60178eae2be07516fa393f7600) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Map arrowhead and standard symbol-font bullet codes to their matching Unicode characters instead of falling back to a round bullet.
+
+- [#4976](https://github.com/stella/folio/pull/4976) [`b9867da`](https://github.com/stella/folio/commit/b9867dac28a10d51324803a6d6d1afec1531c196) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Advance text past matching left, right, or all floats (including floating tables) on text-wrapping line breaks with a `w:clear` attribute.
+
+- [#4971](https://github.com/stella/folio/pull/4971) [`7717457`](https://github.com/stella/folio/commit/7717457c6423f68162ff78ad865292d728a26036) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Stop prepending automatic paragraph numbers to plain REF cross-references while preserving paragraph numbers and relative positions for REF fields with numbering or position switches.
+
+- [#4978](https://github.com/stella/folio/pull/4978) [`8e78c6d`](https://github.com/stella/folio/commit/8e78c6dcb1cfaf15672cfa4fa98175241ded4a73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text boxes with rounded corners keep their shape on save, are painted with rounded corners in the editor, and hold their text inside the corners. A box that grows with its text is measured and painted with the same corner radius and insets. PDF export insets the text, still draws the corners square, and reports it.
+
+- [#4974](https://github.com/stella/folio/pull/4974) [`61d15e2`](https://github.com/stella/folio/commit/61d15e2d4dcd0888f13cd657ffb450e3e0339a0a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow break-permitted table rows to split onto the remaining space above footnotes already placed on the page.
+
+- [#4979](https://github.com/stella/folio/pull/4979) [`2709ccd`](https://github.com/stella/folio/commit/2709ccdb4aab01f383e2394fa63a015b8a45f428) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Opening a document reads each of its parts once before the parse, where every check used to read them again. `readXml` takes an optional start-tag visitor, and an element scan can limit which source spans it keeps.
+- Updated dependencies [[`0f709da`](https://github.com/stella/folio/commit/0f709dab2dca29086085bad8eec16485e0bf6e95), [`8e78c6d`](https://github.com/stella/folio/commit/8e78c6dcb1cfaf15672cfa4fa98175241ded4a73), [`2709ccd`](https://github.com/stella/folio/commit/2709ccdb4aab01f383e2394fa63a015b8a45f428)]:
+  - @stll/docx-core@0.63.0
+
 ## 0.105.0
 
 ### Minor Changes

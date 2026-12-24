@@ -1,5 +1,12 @@
 # @stll/folio-nuxt
 
+## 0.5.19
+
+### Patch Changes
+
+- Updated dependencies [[`fb98c28`](https://github.com/stella/folio/commit/fb98c28e2aaeb654e53f410a654eadcf964ebbb7), [`fb98c28`](https://github.com/stella/folio/commit/fb98c28e2aaeb654e53f410a654eadcf964ebbb7)]:
+  - @stll/folio-vue@0.48.0
+
 ## 0.5.18
 
 ### Patch Changes
