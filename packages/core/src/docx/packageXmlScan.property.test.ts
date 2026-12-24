@@ -435,6 +435,10 @@ const holdsUnnamedParagraph = (xml: string): boolean => {
   return false;
 };
 
+/**
+ * The gate is the old one. The assignment behind it is today's, reading the
+ * parts for itself: without `readings` it takes the path it took before.
+ */
 const oldUnnamedIds = (
   allXml: ReadonlyMap<string, string>,
   documentRels: string | null,
@@ -486,10 +490,11 @@ const plainIds = (ids: ReturnType<typeof assignPackageParaIds>) =>
     ids: [...byOrdinal],
   }));
 
-const documentTree = (
-  parts: ReadonlyMap<string, string>,
-  read: XmlElement | undefined,
-): XmlElement => read ?? parseXml(parts.get(MAIN_DOCUMENT_PART) ?? "");
+/** The main part's text under any casing of its name; the last one counts. */
+const documentText = (parts: ReadonlyMap<string, string>): string =>
+  [...parts].findLast(
+    ([name]) => name.toLowerCase() === MAIN_DOCUMENT_PART,
+  )?.[1] ?? "";
 
 const openAsBefore = (
   allXml: ReadonlyMap<string, string>,
@@ -528,7 +533,7 @@ const openAsBefore = (
     customXml: [...customXml],
     unnamed: plainIds(unnamed),
     paraIds: [...paraIds].toSorted(),
-    tree: documentTree(normalized, repaired),
+    tree: repaired ?? parseXml(documentText(normalized)),
   };
 };
 
@@ -543,6 +548,7 @@ const openInOneReading = (
   diagnoseImportedIdCollisions(scan, collector.context);
   diagnoseReviewProvenance(scan, collector.context);
   let normalized = normalizeBookmarkIds(parts, scan);
+  scan.documentTree.keepOnlyIn(normalized);
   let repaired: XmlElement | undefined;
   if (scan.mayNeedNumericIdRepair)
     normalized = normalizeImportedNumericIds(normalized, {
@@ -550,10 +556,9 @@ const openInOneReading = (
         repaired = tree;
       },
     });
-  if (scan.document?.xml === normalized.get(MAIN_DOCUMENT_PART))
-    repaired ??= scan.document?.tree;
+  repaired ??= scan.documentTree.take(documentText(normalized));
   const paraIds = new Set<string>();
-  for (const ids of scan.heldParaIds().values())
+  for (const ids of scan.heldParaIds(normalized).values())
     for (const id of ids) paraIds.add(id);
   return {
     warnings: collector.warnings(),
@@ -561,7 +566,7 @@ const openInOneReading = (
     customXml: [...scan.customXml],
     unnamed: plainIds(scan.unnamedIds),
     paraIds: [...paraIds].toSorted(),
-    tree: documentTree(normalized, repaired),
+    tree: repaired ?? parseXml(documentText(normalized)),
   };
 };
 
@@ -747,6 +752,22 @@ const alternatives = (...branches: (readonly [string, string])[]): string =>
     .map(([name, content]) => `<mc:${name}>${content}</mc:${name}>`)
     .join("")}</mc:AlternateContent>`;
 
+const WIDE_CHILDREN = [
+  '<w:p w14:paraId="0000000A"/>',
+  '<w:bookmarkStart w:id="1" w:name="b"/>',
+  '<mc:Other><w:p w14:paraId="0000000B"/></mc:Other>',
+  '<mc:Fallback><w:bookmarkStart w:id="2" w:name="b"/></mc:Fallback>',
+  '<mc:Choice><w:p w14:paraId="0000000A"/><w:bookmarkEnd w:id="1"/></mc:Choice>',
+  '<mc:Choice><mc:AlternateContent><mc:Fallback><w:bookmarkStart w:id="1" w:name="b"/></mc:Fallback></mc:AlternateContent></mc:Choice>',
+] as const;
+/** An alternative with far more children than the schema's few, most of them no branch. */
+const wideAlternative = fc
+  .array(fc.constantFrom(...WIDE_CHILDREN), { minLength: 10, maxLength: 60 })
+  .map(
+    (children) =>
+      `<mc:AlternateContent>${children.join("")}</mc:AlternateContent>`,
+  );
+
 /** What a slightly broken file holds, put between two tags of a part. */
 const INSIDE_BREAKS = [
   "&",
@@ -844,7 +865,21 @@ const packageOf = (broken: fc.Arbitrary<Break | undefined>) =>
           ...["word/document.xml" as const, ...names].map((name) =>
             fc.record({
               name: fc.constant(name),
-              blocks: fc.array(markup.block, { maxLength: 5 }),
+              cased: fc.constantFrom(
+                (part: string) => part,
+                (part: string) => part,
+                (part: string) => part.replace(/^./u, (c) => c.toUpperCase()),
+                (part: string) => part.toUpperCase(),
+              ),
+              mark: fc.constantFrom("", "", "\uFEFF"),
+              newline: fc.constantFrom("", "\r\n", "\r", "\n"),
+              blocks: fc.array(
+                fc.oneof(
+                  { weight: 12, arbitrary: markup.block },
+                  { weight: 1, arbitrary: wideAlternative },
+                ),
+                { maxLength: 5 },
+              ),
               broken,
             }),
           ),
@@ -863,10 +898,20 @@ const packageOf = (broken: fc.Arbitrary<Break | undefined>) =>
     })
     .map(({ parts, packageRels, relsAt, documentRels, order }) => {
       const entries = parts.map(
-        ({ name, blocks, broken: edit }): [string, string] => {
+        ({
+          name,
+          cased,
+          mark,
+          newline,
+          blocks,
+          broken: edit,
+        }): [string, string] => {
           const root = PART_ROOTS[name];
-          const xml = `<?xml version="1.0"?><${root}${DECLARATIONS}>${blocks.join("")}</${root}>`;
-          return [name, edit === undefined ? xml : applyBreak(xml, edit)];
+          const xml = `${mark}<?xml version="1.0"?>${newline}<${root}${DECLARATIONS}>${blocks.join(newline)}${newline}</${root}>${newline}`;
+          return [
+            cased(name),
+            edit === undefined ? xml : applyBreak(xml, edit),
+          ];
         },
       );
       if (order) entries.reverse();

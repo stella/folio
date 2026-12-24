@@ -30,6 +30,7 @@ import {
   isImportedIdAttribute,
   mayDefineImportedIds,
 } from "./importedIdCollisions";
+import { type MainDocumentTree, mainDocumentTree } from "./mainDocumentTree";
 import { mayNeedNumericIdRepair } from "./numericIdNormalization";
 import {
   PACKAGE_RELATIONSHIPS_PART,
@@ -64,6 +65,10 @@ export type PartFacts = {
   readonly droppedProvenance: readonly DroppedReviewProvenance[];
 };
 
+export type HeldParaIds = (
+  parts: ReadonlyMap<string, string>,
+) => ReadonlyMap<string, ReadonlySet<string>>;
+
 export type PackageXmlScan = {
   /** The parts that may hold any fact, in package order. */
   readonly parts: ReadonlyMap<string, PartFacts>;
@@ -71,13 +76,16 @@ export type PackageXmlScan = {
   readonly customXml: Map<string, string>;
   /** The store parts as the package names them. */
   readonly customXmlParts: readonly string[];
-  /** The main part's tree, and the text it is the tree of. */
-  readonly document: { xml: string; tree: XmlElement } | undefined;
+  /** Holds the main part's tree, if the part was read to its end. */
+  readonly documentTree: MainDocumentTree;
   readonly mayNeedNumericIdRepair: boolean;
   /** Read from the parts as the package holds them, as `ensureParaIds` reads them. */
   readonly unnamedIds: PackageUnnamedParagraphIds;
-  /** Every paragraph id each part holds, collected at the first call. */
-  readonly heldParaIds: () => ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Every paragraph id each part holds, collected at the first call from
+   * `parts`: the package's own, repaired or not, for no repair changes one.
+   */
+  readonly heldParaIds: HeldParaIds;
 };
 
 type ReadPartOptions = {
@@ -227,7 +235,7 @@ export const scanPackageXml = (
   const story = unnamedStoryOf(texts, documentRels);
   const parts = new Map<string, PartFacts>();
   const readings = new Map<string, StoryPartReading>();
-  let document: PackageXmlScan["document"];
+  const documentTree = mainDocumentTree();
   for (const [part, xml] of allXml) {
     if (!texts.has(part)) {
       refuseMalformedReference(part, xml);
@@ -255,9 +263,11 @@ export const scanPackageXml = (
       if (facts.status === "stopped") refuseMalformedReference(part, xml);
       parts.set(part, facts);
       if (tree && spelling) readings.set(part, { spelling, tree });
-      if (isDocument)
-        document =
-          tree && !mayReadDifferentlyTolerant(xml) ? { xml, tree } : undefined;
+      if (isDocument) {
+        if (tree && !mayReadDifferentlyTolerant(xml))
+          documentTree.hold(xml, tree);
+        else documentTree.drop();
+      }
     } else refuseMalformedReference(part, xml);
     if (path === PACKAGE_RELATIONSHIPS_PART) {
       const relationships = packageRelationshipsRoot(part, xml);
@@ -266,12 +276,12 @@ export const scanPackageXml = (
   }
 
   let held: ReadonlyMap<string, ReadonlySet<string>> | undefined;
-  const heldParaIds = () => (held ??= heldParaIdsByPart(texts));
+  const heldParaIds: HeldParaIds = (from) => (held ??= heldParaIdsByPart(from));
   return {
     parts,
     customXml,
     customXmlParts,
-    document,
+    documentTree,
     mayNeedNumericIdRepair: mayNeedNumericIdRepair(texts),
     unnamedIds:
       story === undefined
@@ -280,7 +290,7 @@ export const scanPackageXml = (
             parts: texts,
             story,
             readings,
-            heldParaIds: heldParaIds(),
+            heldParaIds: heldParaIds(texts),
           }),
     heldParaIds,
   };

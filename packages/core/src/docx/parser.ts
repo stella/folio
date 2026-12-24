@@ -468,6 +468,25 @@ export function parseDocx(
 }
 
 /**
+ * Read a package's parts, report what they hold and repair their ids. The
+ * facts of the reading end here: only what the parse needs is handed on.
+ */
+const readPackageXml = async (raw: RawDocxContent, context: ParseContext) => {
+  const scan = scanPackageXml(raw.allXml, raw.documentRels);
+  const { customXml, unnamedIds, heldParaIds, documentTree } = scan;
+  // Store contents are binding inputs, outside the document repair domain.
+  for (const part of scan.customXmlParts) raw.allXml.delete(part);
+  diagnoseImportedIdCollisions(scan, context);
+  diagnoseReviewProvenance(scan, context);
+  const parts = normalizeBookmarkIds(raw.allXml, scan);
+  documentTree.keepOnlyIn(parts);
+  await replaceRawDocxXmlParts(raw, parts);
+  if (scan.mayNeedNumericIdRepair)
+    await normalizeRawDocxNumericIds(raw, documentTree);
+  return { customXml, unnamedIds, heldParaIds, documentTree };
+};
+
+/**
  * {@link parseDocx}, charging the package's previews against `previewBudget`
  * in place of the default per-kind allowances.
  */
@@ -527,19 +546,8 @@ export async function parseDocxWithPreviewBudget(
       }),
     );
     const beforeAttributes = foreignAttributeReadMarker();
-    const scan = scanPackageXml(raw.allXml, raw.documentRels);
-    // Store contents are binding inputs, outside the document repair domain.
-    const { customXml, unnamedIds } = scan;
-    for (const part of scan.customXmlParts) raw.allXml.delete(part);
-    diagnoseImportedIdCollisions(scan, parseContext);
-    diagnoseReviewProvenance(scan, parseContext);
-    await replaceRawDocxXmlParts(raw, normalizeBookmarkIds(raw.allXml, scan));
-    const repairedDocumentTree = scan.mayNeedNumericIdRepair
-      ? await normalizeRawDocxNumericIds(raw)
-      : undefined;
-    const documentTree =
-      repairedDocumentTree ??
-      (scan.document?.xml === raw.documentXml ? scan.document.tree : undefined);
+    const { customXml, unnamedIds, heldParaIds, documentTree } =
+      await readPackageXml(raw, parseContext);
     const paragraphPropertySourceDigest = sha256Hex(raw.originalBuffer);
     if (raw.wasEncrypted) {
       parseContext.warn({ code: PARSE_WARNING_CODES.packageDecrypted });
@@ -633,7 +641,8 @@ export async function parseDocxWithPreviewBudget(
 
     timeStage("documentBody", () => {
       if (raw.documentXml) {
-        const doc = documentTree ?? parseXml(raw.documentXml);
+        const doc =
+          documentTree.take(raw.documentXml) ?? parseXml(raw.documentXml);
         refreshBoundControls?.(doc, customXml, rels);
         markUnnamedParagraphIds(
           doc,
@@ -764,7 +773,7 @@ export async function parseDocxWithPreviewBudget(
     }
     if (raw.commentsXml !== null && comments.length > 0) {
       const taken = new Set<string>();
-      for (const ids of scan.heldParaIds().values())
+      for (const ids of heldParaIds(raw.allXml).values())
         for (const id of ids) taken.add(id);
       for (const part of unnamedIds.values())
         for (const id of part.byOrdinal.values()) taken.add(id);

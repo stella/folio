@@ -18,6 +18,7 @@ import {
 } from "@stll/docx-core/xml";
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
+import type { MainDocumentTree } from "./mainDocumentTree";
 import { REVISION_ELEMENT_NAMES } from "./revisionIdNormalization";
 import { type RawDocxContent, replaceRawDocxXmlParts } from "./unzip";
 import {
@@ -289,17 +290,24 @@ export const normalizeImportedNumericIds = (
   return normalized;
 };
 
-/** Parser boundary: all captures and selective-save bytes see the same identities. */
+/**
+ * Parser boundary: all captures and selective-save bytes see the same
+ * identities. The repair reads a main part that holds numeric ids into a tree
+ * of its own, so the one held is dropped first and the repaired one held after.
+ */
 export const normalizeRawDocxNumericIds = async (
   raw: RawDocxContent,
-): Promise<XmlElement | undefined> => {
-  let documentTree: XmlElement | undefined;
+  documentTree: MainDocumentTree,
+): Promise<void> => {
+  if (raw.documentXml !== null && mayContainOoxmlNumericIds(raw.documentXml))
+    documentTree.drop();
+  let repaired: XmlElement | undefined;
   const normalized = normalizeImportedNumericIds(raw.allXml, {
     onParsedDocument: (tree) => {
-      documentTree = tree;
+      repaired = tree;
     },
   });
-  if (normalized === raw.allXml) return documentTree;
   await replaceRawDocxXmlParts(raw, normalized);
-  return documentTree;
+  if (repaired !== undefined && raw.documentXml !== null)
+    documentTree.hold(raw.documentXml, repaired);
 };

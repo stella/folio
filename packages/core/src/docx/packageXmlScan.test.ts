@@ -1,9 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
 
 import * as xmlReader from "@stll/docx-core/xml";
+import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { scanPackageXml } from "./packageXmlScan";
 import { parseDocx } from "./parser";
+import * as xmlParser from "./xmlParser";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -116,4 +119,46 @@ test.each([
 ])("opening reads the main part once: %s", async (_name, body) => {
   // The rest is the package's small parts.
   expect(await readsPerCharacter(body)).toBeLessThan(1.1);
+});
+
+/** Direct children the branch rule is shown while `body` is read. */
+const childrenShownToTheRule = (body: string): number => {
+  const rule = spyOn(xmlParser, "selectAlternateContentBranch");
+  try {
+    scanPackageXml(
+      new Map([
+        [
+          "word/document.xml",
+          `<w:document xmlns:w="${W}" xmlns:w14="${W14}" xmlns:mc="${MC}">${body}</w:document>`,
+        ],
+      ]),
+      null,
+    );
+    return rule.mock.calls.reduce(
+      (total, [alternative]) => total + (alternative.elements?.length ?? 0),
+      0,
+    );
+  } finally {
+    rule.mockRestore();
+  }
+};
+
+test("the branch of an alternative is chosen once, however many children hold ids", () => {
+  const children = repeat(
+    (id, hex) =>
+      `<w:p w14:paraId="${hex}"/><w:bookmarkStart w:id="${id}" w:name="b${id}"/>`,
+  );
+  expect(
+    childrenShownToTheRule(
+      `<mc:AlternateContent>${children}</mc:AlternateContent>`,
+    ),
+  ).toBe(1000);
+});
+
+test("nested alternatives are each chosen once", () => {
+  // Two elements each, inside the root and around the innermost bookmark.
+  const depth = Math.floor((FOLIO_XML_RESOURCE_LIMITS.maxDepth - 2) / 2);
+  expect(depth).toBeGreaterThan(10);
+  const nested = `${`<mc:AlternateContent><mc:Choice Requires="w14"><w:bookmarkStart w:id="1" w:name="b"/>`.repeat(depth)}${"</mc:Choice></mc:AlternateContent>".repeat(depth)}`;
+  expect(childrenShownToTheRule(nested)).toBe(depth);
 });

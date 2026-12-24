@@ -10,6 +10,18 @@ type Alternative = {
   element: XmlElement;
   /** Its child elements so far; complete once the part is read. */
   children: XmlElement[];
+  /** The child a reader takes, chosen once, at the first question. */
+  choice: { child: XmlElement | undefined } | undefined;
+};
+
+const chosenChild = (alternative: Alternative): XmlElement | undefined => {
+  alternative.choice ??= {
+    child: selectAlternateContentBranch({
+      ...alternative.element,
+      elements: alternative.children,
+    }),
+  };
+  return alternative.choice.child;
 };
 
 /** The innermost `mc:AlternateContent` branch an element stands in. */
@@ -51,23 +63,24 @@ export const alternateBranches = () => {
       getNamespaceUri(element) === NAMESPACES.mc
     ) {
       found = true;
-      alternatives.set(element, { element, children: [] });
+      alternatives.set(element, { element, children: [], choice: undefined });
     }
     return branch;
   };
 
   /** Whether the parser reads what stands in `branch`, under its own choice of branches. */
   const isRead = (branch: AlternateBranch): boolean => {
-    let answer = read.get(branch);
-    if (answer === undefined) {
-      const { alternative, child, outer } = branch;
-      answer =
-        selectAlternateContentBranch({
-          ...alternative.element,
-          elements: alternative.children,
-        }) === child &&
-        (outer === undefined || isRead(outer));
-      read.set(branch, answer);
+    // Outwards to the first branch already answered, then back in.
+    const unanswered: AlternateBranch[] = [];
+    let known: AlternateBranch | undefined = branch;
+    while (known !== undefined && !read.has(known)) {
+      unanswered.push(known);
+      known = known.outer;
+    }
+    let answer = known === undefined || read.get(known) === true;
+    for (const inner of unanswered.toReversed()) {
+      answer &&= chosenChild(inner.alternative) === inner.child;
+      read.set(inner, answer);
     }
     return answer;
   };
