@@ -55,6 +55,7 @@ import {
 import {
   createWordChunker,
   exceedsHyphenationZone,
+  givesLineHeight,
   isFinalTextCandidate,
   isIgnorableFinalTailRun,
   measureWordWithTrailingWhitespace,
@@ -572,6 +573,7 @@ function measureParagraphLines(
     }
     let consumedText: { fontSize: number; metrics: FontMetrics } | undefined;
     let shifted: { above: number; below: number } | undefined;
+    let consumesText = false;
     for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
       const run = runs[runIndex];
       if (!run || !isTextRun(run)) {
@@ -580,6 +582,10 @@ function measureParagraphLines(
       const start = runIndex === line.fromRun ? line.fromChar : 0;
       const end = runIndex === line.toRun ? line.toChar : run.text.length;
       if (end <= start) {
+        continue;
+      }
+      consumesText = true;
+      if (!givesLineHeight(run.text, start, end)) {
         continue;
       }
       const style = runToFontStyle(run);
@@ -753,7 +759,7 @@ function measureParagraphLines(
     const gridActive =
       (attrs?.documentGridLinePitch ?? 0) > 0 && attrs?.snapToGrid !== false;
     const textLine =
-      (consumedText !== undefined || line.hasFieldText) &&
+      (consumesText || line.hasFieldText) &&
       !shiftedImages &&
       inlineObjectHeight === 0;
     if (spacing?.lineRule === "exact") {

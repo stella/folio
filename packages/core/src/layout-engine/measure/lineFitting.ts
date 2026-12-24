@@ -162,6 +162,33 @@ function admitFinalCandidate(
   };
 }
 
+const SPACE = 0x20;
+const EN_QUAD = 0x2000;
+const HAIR_SPACE = 0x200a;
+const FIGURE_SPACE = 0x2007;
+
+/**
+ * Whether `text` between `start` and `end` holds a character that gives its
+ * line a height. A breaking space gives none, whatever its size, its font or
+ * its shading; a no-break space counts as a character.
+ */
+export function givesLineHeight(
+  text: string,
+  start: number,
+  end: number,
+): boolean {
+  for (let index = start; index < end; index += 1) {
+    const code = text.charCodeAt(index);
+    if (
+      code !== SPACE &&
+      (code < EN_QUAD || code > HAIR_SPACE || code === FIGURE_SPACE)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function trimLineEndWhitespace(text: string): string {
   let end = text.length;
   while (end > 0) {
