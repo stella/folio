@@ -151,7 +151,10 @@ export type DocxEditorProps = {
   onSave?: (buffer: ArrayBuffer) => void;
   /** Author name used for comments and track changes */
   author?: string;
-  /** Callback when document changes */
+  /**
+   * Callback when document changes. A change not yet reported when another
+   * document opens is not reported: read the document first if it matters.
+   */
   onChange?: (document: Document) => void;
   /** Callback when selection changes */
   onSelectionChange?: (state: SelectionState | null) => void;

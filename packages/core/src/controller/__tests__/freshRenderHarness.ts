@@ -47,7 +47,7 @@ import { schema } from "../../prosemirror/schema";
 import type { ReadonlyDocument } from "../../types/documentModel";
 import { createEmptyDocument } from "../../utils/createDocument";
 import {
-  createDocumentChangeNotifier,
+  createDocumentChangeNotifiers,
   DOCUMENT_CHANGE_NOTIFY_DELAY_MS,
 } from "../documentChangeNotification";
 import {
@@ -535,7 +535,11 @@ export const createFreshRenderRig = <TExt>(
     clock: time.clock,
   });
 
-  const changeNotifier = createDocumentChangeNotifier(time.clock);
+  const changeNotifiers = createDocumentChangeNotifiers({
+    clock: time.clock,
+    composingViews: () => null,
+  });
+  const changeNotifier = changeNotifiers.create();
 
   const signature = (): string =>
     `${inputs.contentWidth}|${documentRevision}|${options.extraSignature?.(rig) ?? ""}`;
@@ -576,6 +580,7 @@ export const createFreshRenderRig = <TExt>(
       changeNotifier.schedule(rerender);
     },
     loadDocument: (doc, { layout, document }) => {
+      changeNotifiers.cancelAll();
       state = createState(doc);
       inputs = { ...inputs, document: document ?? createEmptyDocument() };
       documentRevision += 1;

@@ -26,7 +26,7 @@ export const setCanonicalInputTimer = (
  * armed at or after that point runs after it. Returns a disposer.
  */
 export const afterCanonicalCompositionSettles = (
-  view: EditorView,
+  view: Pick<EditorView, "composing" | "dom">,
   retry: () => void,
 ): (() => void) => {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -1684,7 +1684,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       createDocumentChangeNotifiers({
         clock: browserClock,
         // The built document is at hand: nothing is read from the session.
-        afterComposition: () => null,
+        composingViews: () => null,
       }).create(),
     );
     const onChangeRef = useRef(onChange);

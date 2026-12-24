@@ -42,6 +42,10 @@ import {
   createCanonicalInputBoundary,
   WORD_AND_LINE_DELETIONS,
 } from "./canonicalInput";
+import {
+  afterCanonicalCompositionSettles,
+  CANONICAL_COMPOSITION_FLUSH_DELAY_MS,
+} from "./canonicalInputTimer";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 beforeAll(() => GlobalRegistrator.register());
@@ -420,6 +424,32 @@ test("ordinary deletion after native compositionend commits and undoes as a new 
       },
     );
   } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("whoever waits for a composition hears of an end the browser did not announce", () => {
+  jest.useFakeTimers();
+  const rig = createLateFinalRig("alpha");
+  try {
+    rig.begin();
+    rig.view.dispatch(
+      rig.view.state.tr.insertText("beta", 1, 6).setMeta("composition", 1),
+    );
+    let settled = 0;
+    const composing = jest.spyOn(rig.view, "composing", "get");
+    composing.mockReturnValue(true);
+    afterCanonicalCompositionSettles(rig.view, () => {
+      settled += 1;
+    });
+    // ProseMirror has ended its composition itself; the blur finds it so.
+    composing.mockReturnValue(false);
+    rig.view.dom.dispatchEvent(new FocusEvent("blur"));
+    expect(rig.boundary.isComposing).toBe(false);
+    jest.advanceTimersByTime(CANONICAL_COMPOSITION_FLUSH_DELAY_MS);
+    expect(settled).toBe(1);
+  } finally {
+    rig.destroy();
     jest.useRealTimers();
   }
 });

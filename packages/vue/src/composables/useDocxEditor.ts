@@ -39,7 +39,6 @@ import {
   NO_ANONYMIZATION_TERMS,
 } from "@stll/folio-core/controller/anonymizationHighlights";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
-import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
@@ -438,7 +437,11 @@ export type UseDocxEditorOptions = {
   onSlashMenuKeyAction?: (action: TemplateSlashMenuKeyAction) => boolean;
   /** Called after each change of the inline suggestion, including view teardown. */
   onAutocompleteChange?: (state: FolioAutocompleteState) => void;
-  /** Callback on document change (debounced PM → Document model conversion). */
+  /**
+   * Callback on document change (debounced PM → Document model conversion).
+   * A change not yet reported when another document opens is not reported:
+   * read the document first if it matters.
+   */
   onChange?: (doc: Document) => void;
   /** Callback on parse / layout / lifecycle error. */
   onError?: (error: Error) => void;
@@ -1004,26 +1007,17 @@ export function useDocxEditor(
 
   // ---- Debounced PM → Document writeback ----------------------------------
 
-  /** The view a composition is drawn into, or any mounted one once it ended. */
-  function composingView(): EditorView | null {
-    const selection = headerFooterSelection.value;
-    const views = [
-      getActiveNoteView(),
-      selection && headerFooterManager.getView(selection.rId),
-      editorView.value,
-    ].filter((view) => view !== null);
-    return views.find((view) => view.composing) ?? views.at(0) ?? null;
-  }
   const changeNotifiers = createDocumentChangeNotifiers({
     clock: browserClock,
-    afterComposition: (resume) =>
-      manager.isCanonicalComposing()
-        ? afterCanonicalCompositionSettles(
-            composingView() ??
-              panic("Canonical composition requires an editor view."),
-            resume,
-          )
-        : null,
+    composingViews: () => {
+      if (!manager.isCanonicalComposing()) return null;
+      const headerFooter = headerFooterSelection.value;
+      return [
+        getActiveNoteView(),
+        headerFooter && headerFooterManager.getView(headerFooter.rId),
+        editorView.value,
+      ];
+    },
   });
   const documentChangeNotifier = changeNotifiers.create();
 

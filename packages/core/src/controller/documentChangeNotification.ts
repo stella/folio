@@ -1,3 +1,7 @@
+import { panic } from "better-result";
+import type { EditorView } from "prosemirror-view";
+
+import { afterCanonicalCompositionSettles } from "./canonicalInputTimer";
 import type { SchedulerClock } from "./layoutScheduler";
 
 /**
@@ -6,16 +10,16 @@ import type { SchedulerClock } from "./layoutScheduler";
  */
 export const DOCUMENT_CHANGE_NOTIFY_DELAY_MS = 250;
 
-// Each notification copies the document for the host, so this stays well above
-// the delay; and hosts save some seconds after the last one, so it stays below
-// that and a typist who never pauses does not make them save after every one.
-/** The longest wait while edits keep coming, counted from the first of them. */
+// Counted from the first edit still waiting. Each notification copies the
+// document for the host, so this stays well above the delay; and hosts save
+// some seconds after the last one, so it stays below that and a typist who
+// never pauses does not make them save after every one.
+/** The longest wait while edits keep coming. */
 export const DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS = 1_000;
 
 export type DocumentChangeNotifier = {
-  /** Notify once edits settle or the longest wait ends. The last `notify` counts. */
+  /** Calls the last `notify` once edits settle or the longest wait ends. */
   schedule: (notify: () => void) => void;
-  /** Send the pending notification now. */
   flush: () => void;
   cancel: () => void;
   isPending: () => boolean;
@@ -23,8 +27,9 @@ export type DocumentChangeNotifier = {
 
 type DocumentChangeNotifiersOptions = {
   clock: Pick<SchedulerClock, "setTimer" | "clearTimer">;
-  /** Call `resume` after an open composition; null when none is open. */
-  afterComposition: (resume: () => void) => (() => void) | null;
+  /** The mounted views while one composes, else null. */
+  composingViews: () =>
+    readonly (Pick<EditorView, "composing" | "dom"> | null)[] | null;
 };
 
 // One owner for every notifier of a document, one per story or kind of change.
@@ -32,15 +37,28 @@ type DocumentChangeNotifiersOptions = {
 // does not say which document it is about, so later it would pass for one of
 // the next. The document cannot be read during a composition, so each of them
 // waits for its end.
-/** Owns when the host hears of edits to the document an editor shows. */
+/** Owns when the host hears of edits. */
 export const createDocumentChangeNotifiers = ({
   clock,
-  afterComposition,
+  composingViews,
 }: DocumentChangeNotifiersOptions): {
   create: () => DocumentChangeNotifier;
   cancelAll: () => void;
 } => {
   const notifiers: DocumentChangeNotifier[] = [];
+
+  /** Calls `resume` after the open composition; null when none is open. */
+  const afterComposition = (resume: () => void) => {
+    const views = composingViews();
+    if (!views) return null;
+    // Only the composing view says when it ends. Between that and the settled
+    // document no view composes, and any of them will do.
+    const view =
+      views.find((mounted) => mounted?.composing) ??
+      views.find((mounted) => mounted !== null) ??
+      panic("A composition requires an editor view.");
+    return afterCanonicalCompositionSettles(view, resume);
+  };
 
   const create = (): DocumentChangeNotifier => {
     let pending: (() => void) | null = null;

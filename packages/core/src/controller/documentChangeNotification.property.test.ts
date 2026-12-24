@@ -1,17 +1,38 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  jest,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import fc from "fast-check";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { CANONICAL_COMPOSITION_FLUSH_DELAY_MS } from "./canonicalInputTimer";
 import {
   createDocumentChangeNotifiers,
   DOCUMENT_CHANGE_NOTIFY_DELAY_MS,
   DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS,
 } from "./documentChangeNotification";
 
+let releaseDom: () => void = () => undefined;
+beforeAll(() => {
+  releaseDom = acquireHarnessDom();
+});
+afterAll(() => releaseDom());
 setDefaultTimeout(propertyTestTimeout(30_000));
+
+/** A mounted view, as far as a composition shows on it. */
+const createView = () => ({
+  composing: false,
+  dom: document.createElement("div"),
+});
 
 /** Mostly typing on, sometimes a pause long enough to settle. */
 const gapMs = fc.oneof(
@@ -75,7 +96,7 @@ const typeWithGaps = (gaps: readonly number[]) => {
   const { clock, advanceTo, now, timersArmed, timersLeft } = createTestClock();
   const notifier = createDocumentChangeNotifiers({
     clock,
-    afterComposition: () => null,
+    composingViews: () => null,
   }).create();
 
   const edits: number[] = [];
@@ -161,72 +182,112 @@ describe("document change notifier", () => {
     );
   });
 
-  test("a report never comes during a composition, nor for a document that has left", () => {
-    fc.assert(
-      fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
-        const { clock, advanceTo, now, timersLeft } = createTestClock();
-        const waiting = new Set<() => void>();
-        let isComposing = false;
-        let shown = 0;
-        const unreported = [new Set<number>(), new Set<number>()] as const;
-        const notifiers = createDocumentChangeNotifiers({
-          clock,
-          afterComposition: (resume) => {
-            if (!isComposing) return null;
-            waiting.add(resume);
-            return () => waiting.delete(resume);
-          },
-        });
-        const stories = [notifiers.create(), notifiers.create()] as const;
-        const endComposition = (isAnnounced: boolean) => {
-          isComposing = false;
-          const resumes = [...waiting];
-          if (isAnnounced) for (const resume of resumes) resume();
-        };
-        const edit = (story: 0 | 1) => {
-          const editedDocument = shown;
-          unreported[story].add(now());
-          stories[story].schedule(() => {
-            expect(isComposing).toBe(false);
-            expect(editedDocument).toBe(shown);
-            unreported[story].clear();
-          });
-        };
+  test("the view that composes says when it ends, whichever views are mounted", () => {
+    jest.useFakeTimers();
+    try {
+      const { clock, advanceTo } = createTestClock();
+      const body = createView();
+      let isComposing = true;
+      let asked = 0;
+      const reports: string[] = [];
+      const notifier = createDocumentChangeNotifiers({
+        clock,
+        composingViews: () => {
+          if (!isComposing) return null;
+          asked += 1;
+          return [createView(), null, body];
+        },
+      }).create();
+      body.composing = true;
+      notifier.schedule(() => reports.push("edit"));
+      advanceTo(DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
+      jest.advanceTimersByTime(DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+      expect(asked).toBe(1);
+      expect(reports).toEqual([]);
 
-        for (const taken of steps) {
-          switch (taken.type) {
-            case "edit":
-              edit(taken.story);
-              break;
-            case "wait":
-              advanceTo(now() + taken.ms);
-              break;
-            case "startComposition":
-              isComposing = true;
-              break;
-            case "endComposition":
-              endComposition(taken.isAnnounced);
-              break;
-            case "openNextDocument":
-              notifiers.cancelAll();
-              shown += 1;
-              for (const edits of unreported) edits.clear();
-              expect(stories.some(({ isPending }) => isPending())).toBe(false);
-              expect(waiting.size + timersLeft()).toBe(0);
-              break;
-            default:
-              taken satisfies never;
+      body.composing = false;
+      isComposing = false;
+      body.dom.dispatchEvent(new Event("compositionend"));
+      jest.advanceTimersByTime(CANONICAL_COMPOSITION_FLUSH_DELAY_MS);
+      expect(reports).toEqual(["edit"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a report never comes during a composition, nor for a document that has left", () => {
+    jest.useFakeTimers();
+    try {
+      fc.assert(
+        fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
+          const { clock, advanceTo, now, timersLeft } = createTestClock();
+          const view = createView();
+          let isComposing = false;
+          let shown = 0;
+          const unreported = [new Set<number>(), new Set<number>()] as const;
+          const notifiers = createDocumentChangeNotifiers({
+            clock,
+            composingViews: () => (isComposing ? [view] : null),
+          });
+          const stories = [notifiers.create(), notifiers.create()] as const;
+          const endComposition = (isAnnounced: boolean) => {
+            isComposing = false;
+            view.composing = false;
+            if (isAnnounced) {
+              view.dom.dispatchEvent(new Event("compositionend"));
+              jest.advanceTimersByTime(CANONICAL_COMPOSITION_FLUSH_DELAY_MS);
+            }
+          };
+          const edit = (story: 0 | 1) => {
+            const editedDocument = shown;
+            unreported[story].add(now());
+            stories[story].schedule(() => {
+              expect(isComposing).toBe(false);
+              expect(editedDocument).toBe(shown);
+              unreported[story].clear();
+            });
+          };
+
+          for (const taken of steps) {
+            switch (taken.type) {
+              case "edit":
+                edit(taken.story);
+                break;
+              case "wait":
+                advanceTo(now() + taken.ms);
+                break;
+              case "startComposition":
+                isComposing = true;
+                view.composing = true;
+                break;
+              case "endComposition":
+                endComposition(taken.isAnnounced);
+                break;
+              case "openNextDocument":
+                notifiers.cancelAll();
+                shown += 1;
+                for (const edits of unreported) edits.clear();
+                expect(stories.some(({ isPending }) => isPending())).toBe(
+                  false,
+                );
+                expect(timersLeft()).toBe(0);
+                break;
+              default:
+                taken satisfies never;
+            }
           }
-        }
-        // The next edit reports whatever an unannounced end left waiting.
-        endComposition(false);
-        edit(0);
-        edit(1);
-        advanceTo(now() + DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
-        expect(unreported.map(({ size }) => size)).toEqual([0, 0]);
-        expect(waiting.size + timersLeft()).toBe(0);
-      }),
-      propertyConfig(),
-    );
+          // The next edit reports whatever an unannounced end left waiting.
+          endComposition(false);
+          edit(0);
+          edit(1);
+          advanceTo(now() + DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS);
+          expect(unreported.map(({ size }) => size)).toEqual([0, 0]);
+          expect(timersLeft()).toBe(0);
+        }),
+        propertyConfig(),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

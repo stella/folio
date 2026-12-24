@@ -54,7 +54,6 @@ import {
   IDLE_AUTOCOMPLETE,
 } from "@stll/folio-core/controller/autocompleteSuggestion";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
-import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
@@ -876,8 +875,9 @@ type PagedRuntimeInputs = {
   };
   hyphenation: Parameters<typeof createHyphenationReadiness>[0];
   readState: () => EditorState | null;
-  /** The view a composition is drawn into; null when none is open. */
-  getComposingView: () => EditorView | null;
+  composingViews: Parameters<
+    typeof createDocumentChangeNotifiers
+  >[0]["composingViews"];
 };
 
 // Construct the persistent runtime without reading refs. The commit phase
@@ -923,10 +923,7 @@ const createPagedRuntime = (
     }),
     changeNotifiers: createDocumentChangeNotifiers({
       clock: browserClock,
-      afterComposition: (resume) => {
-        const view = readInputs().getComposingView();
-        return view && afterCanonicalCompositionSettles(view, resume);
-      },
+      composingViews: () => readInputs().composingViews(),
     }),
   };
 };
@@ -2541,19 +2538,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     useLayoutEffect(() => {
       documentIORef.current = documentIO;
     }, [documentIO]);
-    const getActiveEditorStory = useCallback(
-      () =>
-        resolveActiveEditorStory({
-          bodyView: hiddenPMRef.current?.getView() ?? null,
-          headerFooterView:
-            hfEditMode && activeHeaderFooterRId
-              ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
-              : null,
-          noteView: noteEditorRef.current?.getActiveView() ?? null,
-        }),
-      [activeHeaderFooterRId, hfEditMode],
-    );
-
     useLayoutEffect(() => {
       runtime.commit({
         controller: {
@@ -2576,13 +2560,30 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         readState: () =>
           hiddenPMRef.current?.readCurrentState() ??
           readPrecomputedInitialStateRef.current(),
-        getComposingView: () =>
+        composingViews: () =>
           hiddenPMRef.current?.isCanonicalComposing()
-            ? (getActiveEditorStory().view ??
-              panic("Canonical composition requires an editor view."))
+            ? [
+                noteEditorRef.current?.getActiveView() ?? null,
+                activeHeaderFooterRId
+                  ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
+                  : null,
+                hiddenPMRef.current.getView(),
+              ]
             : null,
       });
-    }, [runtime, readLayoutState, getActiveEditorStory]);
+    }, [runtime, readLayoutState, activeHeaderFooterRId]);
+    const getActiveEditorStory = useCallback(
+      () =>
+        resolveActiveEditorStory({
+          bodyView: hiddenPMRef.current?.getView() ?? null,
+          headerFooterView:
+            hfEditMode && activeHeaderFooterRId
+              ? (hfPMsRef.current?.getView(activeHeaderFooterRId) ?? null)
+              : null,
+          noteView: noteEditorRef.current?.getActiveView() ?? null,
+        }),
+      [activeHeaderFooterRId, hfEditMode],
+    );
 
     const getCanonicalActiveStory = useCallback((): OpStory => {
       const note = activeNoteStoryRef.current;
