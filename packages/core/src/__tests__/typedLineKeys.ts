@@ -268,8 +268,11 @@ export const checkLineKeysAfterLoad = async ({
   expect(await first.step(() => after.press("ArrowDown"))).toEqual([3, 2]);
 };
 
-const documentOfLines = (lines: readonly string[]): Document => {
-  const document = createEmptyDocument();
+const documentOfLines = (
+  lines: readonly string[],
+  options?: Parameters<typeof createEmptyDocument>[0],
+): Document => {
+  const document = createEmptyDocument(options);
   document.package.document.content = lines.flatMap(
     (line) =>
       createEmptyDocument({ initialText: line }).package.document.content,
@@ -299,19 +302,28 @@ const OPENING_SETTLED_MS = 150;
 export const checkPagesWhileOpening = async ({
   open,
   holdFonts,
+  relayout,
   pages,
   step,
 }: Pick<LineKeyEditor, "pages" | "step"> & {
   /** Make the next openings wait for `fonts` before their first layout. */
   holdFonts: (fonts: Promise<boolean>) => void;
+  /** The host asks for a layout. */
+  relayout: () => void;
   /** Load the document and resolve to the body view an API call makes. */
   open: (document: Document) => Promise<EditorView>;
 }): Promise<void> => {
   const pause = (ms: number) =>
     step(() => new Promise((resolve) => setTimeout(resolve, ms)));
   const firstLine = () => pages.querySelector(LINE_SELECTOR);
+  const layouts = { completed: 0 };
+  globalThis.__folioLayoutInstrumentation = {
+    onLayoutComplete: () => {
+      layouts.completed += 1;
+    },
+  };
   for (const point of OPENING_POINTS) {
-    for (const input of [...OPENING_KEYS, "press"] as const) {
+    for (const input of [...OPENING_KEYS, "press", "relayout"] as const) {
       const fonts = Promise.withResolvers<boolean>();
       holdFonts(fonts.promise);
       const view = await open(
@@ -324,11 +336,13 @@ export const checkPagesWhileOpening = async ({
       });
       if (point !== "fonts loading") fonts.resolve(true);
       if (point === "painted") await redrawn();
-      await step(() => {
+      const read = await step(() => {
         if (input === "press") {
           (firstLine() ?? pages.firstElementChild ?? pages).dispatchEvent(
             new MouseEvent("pointerdown", { bubbles: true }),
           );
+        } else if (input === "relayout") {
+          relayout();
         } else {
           placeCaret(input.caret);
           expect({ point, key: input.key, place: press(input.key) }).toEqual({
@@ -341,14 +355,19 @@ export const checkPagesWhileOpening = async ({
           point,
           painted: current(),
         });
+        return layouts.completed;
       });
-      const read = firstLine();
       fonts.resolve(true);
       await pause(OPENING_SETTLED_MS);
-      expect(firstLine() === read).toBe(true);
-      // The next document replaces pages of another length.
-      await open(documentOfLines(["MM"]));
+      expect({ point, input, later: layouts.completed - read }).toEqual({
+        point,
+        input,
+        later: 0,
+      });
+      // The next document replaces pages of another length and page setup.
+      await open(documentOfLines(["MM"], { marginTop: 2880 }));
       await pause(OPENING_SETTLED_MS);
     }
   }
+  delete globalThis.__folioLayoutInstrumentation;
 };

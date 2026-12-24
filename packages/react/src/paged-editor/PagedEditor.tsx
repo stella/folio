@@ -2523,10 +2523,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ],
     );
     const runLayoutPipelineRef = useRef(runLayoutPipeline);
+    const layoutInputSignatureRef = useRef(layoutInputSignature);
     useLayoutEffect(() => {
       runLayoutPipelineRef.current = runLayoutPipeline;
+      layoutInputSignatureRef.current = layoutInputSignature;
       pageRendererRef.current = pageRenderer;
-    }, [runLayoutPipeline, pageRenderer]);
+    }, [runLayoutPipeline, layoutInputSignature, pageRenderer]);
     /**
      * Lays out a layout-input change the initial font wait held back, once an
      * initial pass has painted and no wait is pending.
@@ -2539,7 +2541,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       layoutInputDeferredByFontWaitRef.current = false;
       const state = readLayoutState();
-      if (state)
+      // The pass that ended the wait has usually read the change already.
+      if (
+        state &&
+        (laidOutLayoutInputSignatureRef.current !==
+          layoutInputSignatureRef.current ||
+          state.doc !== layoutSessionRef.current.lastPmDoc)
+      )
         runLayoutPipelineRef.current(state, { reason: "layout-input" });
     }, [openingLayout, readLayoutState]);
 

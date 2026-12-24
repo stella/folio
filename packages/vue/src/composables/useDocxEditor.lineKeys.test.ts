@@ -91,6 +91,7 @@ test(
     withEditor(({ loaded, pages, step }) =>
       checkPagesWhileOpening({
         holdFonts,
+        relayout: () => loaded.editor.relayout(),
         pages,
         step,
         open: async (document) => {
