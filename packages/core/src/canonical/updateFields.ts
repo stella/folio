@@ -32,14 +32,15 @@ import {
   type TableCellContext,
 } from "../fields/expressionEvaluator";
 import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
+import { bookmarksReadBy, expandFieldCode } from "../fields/fieldReads";
 import {
   type BookmarkedText,
   type BookmarkedTextBuilder,
   bookmarkKey,
+  bookmarksReadingThemselves,
   createBookmarkedText,
   parseReference,
   referenceText,
-  referenceTextsOf,
 } from "../fields/referenceText";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
 import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
@@ -69,7 +70,6 @@ import type {
 type Field = SimpleField | ComplexField;
 
 const MAX_UPDATE_PASSES = 3;
-const MAX_NESTED_FIELD_DEPTH = 8;
 
 const isField = (item: ParagraphContent): item is Field =>
   item.type === "simpleField" || item.type === "complexField";
@@ -122,32 +122,52 @@ const runText = (run: Run): string =>
     })
     .join("");
 
-const contentVisibleText = (content: readonly ParagraphContent[]): string => {
-  let out = "";
-  for (const item of content) {
-    out += itemVisibleText(item);
-  }
-  return out;
-};
+type RunReader = (run: Run) => string;
 
-const itemVisibleText = (item: ParagraphContent): string => {
-  if (item.type === "run") return runText(item);
+const contentText = (
+  content: readonly ParagraphContent[],
+  read: RunReader,
+): string => content.map((item) => itemText(item, read)).join("");
+
+const itemText = (item: ParagraphContent, read: RunReader): string => {
+  if (item.type === "run") return read(item);
   if (isRemoval(item)) return "";
-  if (item.type === "complexField") {
-    return item.fieldResult.map(runText).join("");
-  }
+  if (item.type === "complexField") return item.fieldResult.map(read).join("");
   const parts: string[] = [];
   withInlineContentRewritten(item, (children) => {
-    parts.push(contentVisibleText(children));
+    parts.push(contentText(children, read));
     return children;
   });
   return parts.join("");
 };
 
-const displayTextOf = (field: Field): string =>
+/** The text of a run in a range a reference repeats, hyphens included. */
+const repeatedRunText = (run: Run): string =>
+  run.content
+    .map((child) => {
+      switch (child.type) {
+        case "text":
+          return child.text;
+        case "tab":
+          return "\t";
+        case "softHyphen":
+        case "noBreakHyphen":
+          return HYPHEN_TEXT_CARRIERS[child.type];
+        default:
+          return "";
+      }
+    })
+    .join("");
+
+const contentVisibleText = (content: readonly ParagraphContent[]): string =>
+  contentText(content, runText);
+
+const fieldText = (field: Field, read: RunReader): string =>
   field.type === "simpleField"
-    ? contentVisibleText(field.content)
-    : field.fieldResult.map(runText).join("");
+    ? contentText(field.content, read)
+    : field.fieldResult.map(read).join("");
+
+const displayTextOf = (field: Field): string => fieldText(field, runText);
 
 const firstRunOf = (items: readonly ParagraphContent[]): Run | undefined => {
   for (const item of items) {
@@ -249,8 +269,11 @@ type ParagraphLocation = {
 
 type BookmarkInfo = {
   name: string;
-  /** All the text it covers, for a formula that reads it as a number. */
-  text: string;
+  /**
+   * All the text it covers, for a formula that reads it as a number; none
+   * when that text reads the bookmark itself.
+   */
+  text: string | undefined;
   startOrder: number;
   inTextBox: boolean;
   page: number;
@@ -535,7 +558,7 @@ function collectBookmarks(
         id,
         info: {
           name,
-          text: "",
+          text: undefined,
           startOrder: loc.order,
           inTextBox: outer !== undefined,
           page: loc.page,
@@ -564,20 +587,17 @@ function collectBookmarks(
       whole.addText(text);
       for (const entry of active.values()) entry.text.addText(text);
     };
-    const addField = (field: Field): void => {
-      const reference = {
-        instruction:
-          field.type === "complexField"
-            ? (expandComplexFieldInstruction(field, () => undefined) ??
-              field.instruction)
-            : field.instruction,
+    const addField = (field: Field, { paragraph }: ParagraphLocation): void => {
+      const reads = bookmarksReadBy({
+        instruction: field.instruction,
+        code: field.type === "complexField" ? field.fieldCode : [],
         locked: field.fldLock === true,
-      };
-      const result = displayTextOf(field);
-      whole.addField(reference, result);
-      for (const entry of active.values()) {
-        entry.text.addField(reference, result);
-      }
+      });
+      const result = fieldText(field, (run) =>
+        isHiddenRun(run, paragraph, styleEngine) ? "" : repeatedRunText(run),
+      );
+      whole.addField(reads, result);
+      for (const entry of active.values()) entry.text.addField(reads, result);
     };
     const addUnrepeatable = (): void => {
       whole.addUnrepeatable();
@@ -630,10 +650,10 @@ function collectBookmarks(
             for (const child of item.content) {
               if (child.type === "bookmarkEnd") strayEnds.add(child.id);
             }
-            if (!removed) addField(item);
+            if (!removed) addField(item, loc);
             break;
           case "complexField":
-            if (!removed) addField(item);
+            if (!removed) addField(item, loc);
             break;
           case "run":
             if (!removed) visitRun(item, loc);
@@ -708,7 +728,8 @@ function collectBookmarks(
   visitStory(document.content, undefined);
 
   const bookmarks = new Map<string, BookmarkInfo>();
-  const repeatable: [name: string, text: BookmarkedText][] = [];
+  const texts: [name: string, text: BookmarkedText][] = [];
+  const repeatable = new Set<string>();
   for (const entry of starts) {
     const { id, info, text, paragraph, closed } = entry;
     const key = bookmarkKey(info.name);
@@ -719,11 +740,22 @@ function collectBookmarks(
     if (!covered) continue;
     const finished = covered.finish();
     info.text = finished.joined;
-    if (closed || covered === paragraph) {
-      repeatable.push([info.name, finished]);
-    }
+    texts.push([info.name, finished]);
+    if (closed || covered === paragraph) repeatable.add(key);
   }
-  return { bookmarks, referenceTexts: referenceTextsOf(repeatable) };
+  const readingThemselves = bookmarksReadingThemselves(texts);
+  for (const key of readingThemselves) {
+    const info = bookmarks.get(key);
+    if (info) info.text = undefined;
+  }
+  const referenceTexts = new Map<string, string>();
+  for (const [name, { reference }] of texts) {
+    const key = bookmarkKey(name);
+    if (reference === undefined) continue;
+    if (!repeatable.has(key) || readingThemselves.has(key)) continue;
+    referenceTexts.set(name, reference);
+  }
+  return { bookmarks, referenceTexts };
 }
 
 // ============================================================================
@@ -901,67 +933,6 @@ function hasSwitch(parsed: ParsedFieldInstruction, name: string): boolean {
     return true;
   }
   return new RegExp(`\\\\${normalized}\\b`, "iu").test(parsed.raw);
-}
-
-/**
- * Expand nested fields inside a `ComplexField`'s `fieldCode` runs by
- * recursively evaluating each nested instruction and substituting its result.
- */
-function expandComplexFieldInstruction(
-  field: ComplexField,
-  evaluate: (instruction: string) => string | undefined,
-): string | undefined {
-  const stack: {
-    instruction: string;
-    cached: string | undefined;
-    locked: boolean;
-  }[] = [];
-  let out = "";
-  let nested = false;
-  const append = (text: string) => {
-    const current = stack.at(-1);
-    if (!current) out += text;
-    else if (current.cached !== undefined) current.cached += text;
-    else current.instruction += text;
-  };
-
-  for (const run of field.fieldCode) {
-    for (const part of run.content) {
-      if (part.type === "instrText" || part.type === "text") {
-        append(part.text);
-        continue;
-      }
-      if (part.type !== "fieldChar") continue;
-      if (part.charType === "begin") {
-        if (stack.length === MAX_NESTED_FIELD_DEPTH) return undefined;
-        nested = true;
-        stack.push({
-          instruction: "",
-          cached: undefined,
-          locked: part.fldLock === true,
-        });
-      } else if (part.charType === "separate") {
-        const current = stack.at(-1);
-        if (!current || current.cached !== undefined) return undefined;
-        current.cached = "";
-      } else {
-        const current = stack.pop();
-        if (!current) return undefined;
-        // A locked parent's cached result is authoritative. Evaluating a
-        // nested sequence in it would advance the document counter.
-        const useCache =
-          current.locked ||
-          stack.some((parent) => parent.locked || parent.cached !== undefined);
-        const result = useCache
-          ? current.cached
-          : (evaluate(current.instruction) ?? current.cached);
-        if (result === undefined) return undefined;
-        append(result);
-      }
-    }
-  }
-  if (stack.length > 0) return undefined;
-  return nested ? out : field.instruction;
 }
 
 // ============================================================================
@@ -1271,7 +1242,7 @@ export function updateFieldOps({
     );
     const bookmarkTextMap = new Map<string, string>();
     for (const { name, text } of bookmarks.values()) {
-      bookmarkTextMap.set(name, text);
+      if (text !== undefined) bookmarkTextMap.set(name, text);
     }
     const styleIndex = buildStyleIndex(locations, styles);
     const seqCounters = new Map<string, number>();
@@ -1303,8 +1274,8 @@ export function updateFieldOps({
           const language = resolveFieldLanguage(item, loc.paragraph, styles);
           const expandedInstruction =
             item.type === "complexField"
-              ? expandComplexFieldInstruction(item, (nestedInstr) =>
-                  evaluateInstructionForUpdate(nestedInstr, loc, language, env),
+              ? expandFieldCode(item.instruction, item.fieldCode, (nested) =>
+                  evaluateInstructionForUpdate(nested, loc, language, env),
                 )
               : item.instruction;
           if (expandedInstruction === undefined) return item;

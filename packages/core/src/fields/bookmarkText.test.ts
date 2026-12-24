@@ -55,7 +55,13 @@ const placed = (blocks: readonly FlowBlock[]) => {
       return { ...run, pmStart: start, pmEnd: position };
     });
     for (const name of block.bookmarks ?? []) {
-      ranges.push({ name, from, to: position, paragraphs: [pmStart] });
+      ranges.push({
+        name,
+        from,
+        to: position,
+        paragraphs: [pmStart],
+        partlyHidden: new Map(),
+      });
     }
     position += 1;
     return { ...block, runs, pmStart, pmEnd: position };

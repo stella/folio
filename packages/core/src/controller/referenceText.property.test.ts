@@ -64,6 +64,45 @@ const NOTE: Piece = {
   repeats: "",
 };
 
+const hidden = (value: string): Run => ({
+  ...run(value),
+  formatting: { hidden: true },
+});
+const revision = { id: 900, author: "A", date: "2026-01-01T00:00:00Z" };
+
+/** A field no update computes, over saved result runs of its own. */
+const savedField = (...content: Run[]): ParagraphContent => ({
+  type: "simpleField",
+  instruction: "QUOTE x",
+  fieldType: "UNKNOWN",
+  content,
+});
+
+const BOX: Run = {
+  type: "run",
+  content: [
+    {
+      type: "shape",
+      shape: {
+        type: "shape",
+        shapeType: "rect",
+        size: { width: 914_400, height: 914_400 },
+        wrap: { type: "square" },
+        textBody: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "30000010",
+              content: [run("in the box")],
+            },
+          ],
+        },
+      },
+    },
+  ],
+};
+const isBox = ({ content }: Piece) => content.includes(BOX);
+
 const text = (value: string): Piece => ({
   content: [run(value)],
   repeats: value,
@@ -128,16 +167,22 @@ const pieceArb: fc.Arbitrary<Piece> = fc.oneof(
     repeats: value,
   })),
   words.map<Piece>((value) => ({
-    content: [
-      {
-        type: "simpleField",
-        instruction: "QUOTE x",
-        fieldType: "UNKNOWN",
-        content: [run(value)],
-      },
-    ],
+    content: [savedField(run(value))],
     repeats: value,
   })),
+  words.map<Piece>((value) => ({
+    content: [savedField(hidden(value))],
+    repeats: "",
+  })),
+  fc.tuple(words, words, fc.boolean()).map<Piece>(([shown, veiled, first]) => ({
+    content: [
+      first
+        ? savedField(run(shown), hidden(veiled))
+        : savedField(hidden(veiled), run(shown)),
+    ],
+    repeats: shown,
+  })),
+  fc.constant<Piece>({ content: [BOX], repeats: undefined }),
 );
 
 /**
@@ -261,9 +306,38 @@ const caseArb: fc.Arbitrary<Case> = fc
   })
   .map(withBodyEdges);
 
+const isPlainRun = (item: ParagraphContent): boolean =>
+  item.type === "run" &&
+  item.formatting === undefined &&
+  item.content.some((child) => child.type === "text" && child.text !== "");
+
 const paraId = (index: number) => `3000000${String(index)}`;
 const START: BlockContent = { type: "bookmarkStart", id: 7, name: TARGET };
 const END: BlockContent = { type: "bookmarkEnd", id: 7 };
+
+/**
+ * The pieces a case draws of each paragraph. Updating leaves the fields in a
+ * text box alone while the page resolves them, so a box gets none. A box is
+ * drawn once, beside text: its paragraph then stands beside it on the page.
+ */
+const drawnPieces = ({ paragraphs, home }: Case): Piece[][] => {
+  const boxedParagraph =
+    home === "textBox"
+      ? -1
+      : paragraphs.findIndex(
+          ({ pieces }) =>
+            pieces.some(isBox) &&
+            pieces.some(({ content }) => content.some(isPlainRun)),
+        );
+  return paragraphs.map(({ pieces }, index) => {
+    const box = index === boxedParagraph ? pieces.findIndex(isBox) : -1;
+    return pieces.filter(
+      (piece, at) =>
+        (!isBox(piece) || at === box) &&
+        (home !== "textBox" || typeof piece.repeats !== "object"),
+    );
+  });
+};
 
 const buildCase = (input: Case) => {
   const count = input.paragraphs.length;
@@ -278,14 +352,11 @@ const buildCase = (input: Case) => {
     item.type === "insertion" || item.type === "deletion"
       ? { ...item, info: { ...item.info, id: revisionId++ } }
       : item;
+  const drawn = drawnPieces(input);
   const covered: Piece[][] = [];
   const target: BlockContent[] = [];
-  for (const [index, { pieces: drawn, level }] of input.paragraphs.entries()) {
-    // Updating leaves the fields in a text box alone; the page resolves them.
-    const pieces =
-      input.home === "textBox"
-        ? drawn.filter(({ repeats }) => typeof repeats !== "object")
-        : drawn;
+  for (const [index, { level }] of input.paragraphs.entries()) {
+    const pieces = drawn[index] ?? [];
     const from =
       index === first && input.startEdge === "paragraph"
         ? Math.min(input.cut[0], pieces.length)
@@ -704,6 +775,125 @@ describe("REF fields", () => {
         first: savedReferences(once),
         second: savedReferences(updated(once)),
       }).toEqual({ page: results, first: results, second: results });
+    });
+  });
+
+  const bookmarkOver = (...content: ParagraphContent[]): ParagraphContent[] => [
+    { type: "bookmarkStart", id: 7, name: TARGET },
+    ...content,
+    { type: "bookmarkEnd", id: 7 },
+  ];
+  const complexField = (
+    fieldType: "IF" | "UNKNOWN",
+    instruction: string,
+    fieldCode: Run[],
+    result: string,
+  ): ParagraphContent => ({
+    type: "complexField",
+    fieldType,
+    instruction,
+    fieldCode,
+    fieldResult: [run(result)],
+  });
+  const code = (...content: Run["content"]): Run => ({ type: "run", content });
+  const nestedReference = complexField(
+    "IF",
+    `IF 1 = 1 "c"`,
+    [
+      code({ type: "instrText", text: 'IF 1 = 1 "' }),
+      code({ type: "fieldChar", charType: "begin" }),
+      code({ type: "instrText", text: `REF ${TARGET}` }),
+      code({ type: "fieldChar", charType: "separate" }),
+      code({ type: "text", text: "c" }),
+      code({ type: "fieldChar", charType: "end" }),
+      code({ type: "instrText", text: '"' }),
+    ],
+    "c",
+  );
+  const formula = complexField(
+    "UNKNOWN",
+    `= ${TARGET} + 1`,
+    [code({ type: "instrText", text: `= ${TARGET} + 1` })],
+    "5",
+  );
+  const removed = (item: Run): ParagraphContent => ({
+    type: "deletion",
+    info: revision,
+    content: [item],
+  });
+
+  test.each<[name: string, content: ParagraphContent[][], shown: string]>([
+    [
+      "a text box before the start in the same paragraph",
+      [
+        [BOX, { type: "bookmarkStart", id: 7, name: TARGET }, run("Alpha")],
+        [{ type: "bookmarkEnd", id: 7 }, run("next")],
+      ],
+      "Alpha",
+    ],
+    ["a text box in the range", [bookmarkOver(run("Alpha"), BOX)], CACHED],
+    [
+      "a removed text box in the range",
+      [bookmarkOver(run("Alpha"), removed(BOX))],
+      "Alpha",
+    ],
+    [
+      "a hidden text box in the range",
+      [bookmarkOver(run("Alpha"), { ...BOX, formatting: { hidden: true } })],
+      "Alpha",
+    ],
+    [
+      "a field with a hidden result",
+      [bookmarkOver(run("Clause "), savedField(hidden("5")))],
+      "Clause",
+    ],
+    [
+      "a field with a result hidden in part",
+      [bookmarkOver(run("Clause "), savedField(hidden("5"), run("6")))],
+      "Clause 6",
+    ],
+    [
+      "a reference to the bookmark nested in another field",
+      [bookmarkOver(run("x "), nestedReference)],
+      CACHED,
+    ],
+    ["a formula that reads the bookmark", [bookmarkOver(formula)], CACHED],
+  ])("%s: the page and two updates agree", (_name, paragraphs, shown) => {
+    withFakeTextMeasure(() => {
+      const document: Document = {
+        package: {
+          document: {
+            content: [
+              ...paragraphs.map<Paragraph>((content, index) => ({
+                type: "paragraph",
+                paraId: paraId(index),
+                content,
+              })),
+              {
+                type: "paragraph",
+                paraId: paraId(9),
+                content: [referenceTo(`REF ${TARGET}`)],
+              },
+            ],
+          },
+        },
+      };
+      const once = updated(document);
+      const twice = updated(once);
+      expect({
+        page: paintedReferences(document),
+        first: savedReferences(once),
+        second: savedReferences(twice),
+      }).toEqual({ page: [shown], first: [shown], second: [shown] });
+      const savedFields = ({ package: { document: body } }: Document) =>
+        body.content.flatMap((block) =>
+          block.type === "paragraph"
+            ? block.content.flatMap((item) =>
+                item.type === "complexField" ? item.fieldResult : [],
+              )
+            : [],
+        );
+      expect(savedFields(twice)).toEqual(savedFields(document));
     });
   });
 });

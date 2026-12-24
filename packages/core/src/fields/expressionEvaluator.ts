@@ -879,6 +879,17 @@ function formatFormulaNumber(
  * Evaluate a full `=` formula instruction (without the leading `=`).
  * Returns `undefined` if the expression is malformed or overflows.
  */
+/** The names a formula may read as bookmarks. */
+export const bookmarksInFormula = (
+  formulaBodyWithSwitches: string,
+): string[] => {
+  const split = splitFormulaAndSwitches(formulaBodyWithSwitches);
+  const tokens = split && tokenizeFormula(split.body);
+  return (tokens ?? []).flatMap((token) =>
+    token.type === "ident" ? [token.raw] : [],
+  );
+};
+
 export function evaluateFormulaExpression(
   formulaBodyWithSwitches: string,
   ctx: ExpressionEvalContext,

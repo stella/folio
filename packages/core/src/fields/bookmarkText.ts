@@ -9,10 +9,8 @@ import { evaluateField } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import {
-  type BookmarkedText,
   type BookmarkedTextBuilder,
   createBookmarkedText,
-  referenceTextsOf,
 } from "./referenceText";
 
 type BookmarkTextInputs = {
@@ -36,7 +34,7 @@ export function buildBookmarkText(
   inputs: BookmarkTextInputs = {},
 ): Map<string, string> {
   if (ranges.length === 0) return new Map();
-  const bookmarks: [name: string, text: BookmarkedText][] = [];
+  const texts = new Map<string, string>();
   const paragraphs = new Map<number, ParagraphBlock>();
   collectParagraphs(blocks, paragraphs);
   for (const range of ranges) {
@@ -49,9 +47,10 @@ export function buildBookmarkText(
       text.endParagraph();
       if (!text.isRepeatable()) break;
     }
-    bookmarks.push([range.name, text.finish()]);
+    const { reference } = text.finish();
+    if (reference !== undefined) texts.set(range.name, reference);
   }
-  return referenceTextsOf(bookmarks);
+  return texts;
 }
 
 function collectParagraphs(
@@ -77,7 +76,7 @@ function collectParagraphs(
 
 function addParagraphText(
   block: ParagraphBlock,
-  { from, to }: BookmarkRange,
+  { from, to, partlyHidden }: BookmarkRange,
   text: BookmarkedTextBuilder,
   inputs: BookmarkTextInputs,
 ): void {
@@ -92,12 +91,11 @@ function addParagraphText(
     if (run.kind === "tab") {
       if (!run.isDeletion && !run.hidden) text.addText("\t");
     } else if (run.kind === "field") {
-      if (!run.isDeletion && !run.hidden) {
-        text.addField(
-          { instruction: run.instruction ?? "", locked: run.fldLock === true },
-          bookmarkFieldText(run, inputs),
-        );
-      }
+      if (run.isDeletion) continue;
+      const shown = bookmarkFieldText(run, inputs);
+      const saved = partlyHidden.get(run.pmStart);
+      if (shown === saved?.result) text.addText(saved.visible);
+      else if (!run.hidden) text.addText(shown);
     } else if (
       run.kind === "text" &&
       !run.isDeletion &&
