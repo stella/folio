@@ -33,7 +33,6 @@ import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   addedFootnoteHeight,
   type TableKeepNextChain,
-  tableKeepNextChainHeight,
   tableKeepNextChains,
 } from "./tableKeepNext";
 import {
@@ -620,9 +619,8 @@ export function layoutTable({
   const openedChainHeight = (
     chain: TableKeepNextChain,
     placed: TableFragmentOpening | undefined,
-    bodyHeight: number,
   ): number =>
-    tableKeepNextChainHeight(chain, bodyHeight) +
+    chain.height +
     openingGrowth(chain.fromRow, bandEnd(chain.lastBandRow), placed);
   const nextRegionHolds = (chain: TableKeepNextChain): boolean => {
     const region = paginator.getNextFlowRegion();
@@ -634,7 +632,6 @@ export function layoutTable({
           chain.fromRow,
           repeatsHeaders ? "opensUnderHeaders" : "opens",
         ),
-        region.bodyHeight,
       ) +
         (repeatsHeaders ? headerRowsHeight : 0) +
         projectedFootnoteReserveGrowth(
@@ -672,7 +669,6 @@ export function layoutTable({
             repeatsHeaders: headerOverhead > 0,
           }),
         ),
-        getCurrentRowCapacity(state),
       ) +
         headerOverhead +
         projectedFootnoteReserveGrowth(
@@ -1216,7 +1212,7 @@ export function layoutTable({
       if (
         chain &&
         rowsHeight +
-          openedChainHeight(chain, openingRow, getCurrentRowCapacity(state)) +
+          openedChainHeight(chain, openingRow) +
           normalHeaderOverhead +
           projectedFootnoteReserveGrowth(
             state,

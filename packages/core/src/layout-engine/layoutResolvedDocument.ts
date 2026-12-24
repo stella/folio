@@ -57,11 +57,7 @@ import {
 } from "./sectionLayout";
 import type { SectionLayoutConfig } from "./sectionLayout";
 import { applySectionVerticalAlignment } from "./sectionVerticalAlignment";
-import {
-  addedFootnoteHeight,
-  tableKeepNextChainHeight,
-  tableKeepNextExtents,
-} from "./tableKeepNext";
+import { addedFootnoteHeight, tableKeepNextExtents } from "./tableKeepNext";
 import type { TableKeepNextExtents } from "./tableKeepNext";
 import { layoutFloatingTable, layoutTable } from "./tableLayout";
 import { layoutTextBox } from "./textBoxLayout";
@@ -370,21 +366,14 @@ function layoutDocumentPass(
       if (role === "end" && endChain === undefined) {
         return openingHeight;
       }
-      const { footnoteIds } = endChain ?? whole;
-      const heightWithin = (bodyHeight: number): number =>
-        endChain
-          ? tableKeepNextChainHeight(endChain, bodyHeight)
-          : whole.height;
+      const { height: rowsHeight, footnoteIds } = endChain ?? whole;
       const growthAbove = notesHere.growth();
-      const height =
-        heightWithin(state.rawContentBottom - state.topMargin) +
-        notesHere.growth(footnoteIds) -
-        growthAbove;
+      const height = rowsHeight + notesHere.growth(footnoteIds) - growthAbove;
       if (
         role === "end" &&
         above + height > room &&
         !nextRegionHolds(
-          above - lead - growthAbove + heightWithin(nextRegion.bodyHeight),
+          above - lead - growthAbove + rowsHeight,
           notesNext.growth(footnoteIds),
         )
       ) {
