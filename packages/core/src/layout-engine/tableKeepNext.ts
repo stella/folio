@@ -37,19 +37,30 @@ export type TableKeepNextChain = {
 };
 
 /**
- * Whether any shown paragraph of the row's cells carries `w:keepNext`. A
- * collapsed hidden mark also has the flag set: it follows the next paragraph
- * of its cell, and says nothing about the row.
+ * Whether the row keeps with the next one: the first shown paragraph of its
+ * first cell carries `w:keepNext`. Where that cell opens with a table, the
+ * paragraph is the first of that table; where it continues a vertical merge,
+ * its own, though the merge hides it. A collapsed hidden mark also has the
+ * flag set, but it follows the next paragraph of its cell.
  */
-const rowKeepsWithNext = (row: TableRow): boolean =>
-  row.cells.some((cell) =>
-    cell.blocks.some(
-      (block) =>
-        block.kind === "paragraph" &&
-        block.attrs?.keepNext === true &&
-        block.attrs.collapsedHiddenMark !== true,
-    ),
-  );
+const rowKeepsWithNext = (row: TableRow): boolean => {
+  if (row.continuedFirstCell) {
+    return row.continuedFirstCell.keepNext;
+  }
+  for (const block of row.cells.at(0)?.blocks ?? []) {
+    if (block.kind === "table") {
+      const firstRow = block.rows.find(({ hidden }) => !hidden);
+      return firstRow !== undefined && rowKeepsWithNext(firstRow);
+    }
+    if (
+      block.kind === "paragraph" &&
+      block.attrs?.collapsedHiddenMark !== true
+    ) {
+      return block.attrs?.keepNext === true;
+    }
+  }
+  return false;
+};
 
 /**
  * Whether the block is a table in the flow whose every shown row carries

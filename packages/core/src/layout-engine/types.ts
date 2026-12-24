@@ -860,6 +860,11 @@ export const resolveTableCellPadding = (
 export type TableRow = {
   id: BlockId;
   cells: TableCell[];
+  /**
+   * Set when the row's first cell continues a vertical merge (`w:vMerge`), so
+   * it is not in `cells`: whether its first paragraph carries `w:keepNext`.
+   */
+  continuedFirstCell?: { keepNext: boolean };
   gridBefore?: number;
   gridAfter?: number;
   height?: number;

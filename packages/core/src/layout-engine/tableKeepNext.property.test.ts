@@ -92,7 +92,11 @@ type RowSpec = {
   header?: boolean;
   hidden?: boolean;
   note?: number | undefined;
+  /** Whether a second cell carries `w:keepNext`, which ties nothing. */
+  decoys?: boolean;
 };
+
+const decoy = (id: string) => paragraph(id, 1, { keepNext: true });
 
 const table = (
   id: string,
@@ -121,6 +125,15 @@ const table = (
             blocks: [contents[row]!.block],
             padding: { top: 0, right: 0, bottom: 0, left: 0 },
           },
+          ...(spec.decoys
+            ? [
+                {
+                  id: `${id}-r${row}-c1`,
+                  blocks: [decoy(`${id}-${row}-d`).block],
+                  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                },
+              ]
+            : []),
         ],
       })),
     },
@@ -129,7 +142,7 @@ const table = (
       columnWidths: [160],
       totalWidth: 160,
       totalHeight: heights.reduce((sum, height) => sum + height, 0),
-      rows: specs.map((_, row) => ({
+      rows: specs.map((spec, row) => ({
         height: heights[row]!,
         cells: [
           {
@@ -137,6 +150,15 @@ const table = (
             height: heights[row]!,
             blocks: [contents[row]!.measure],
           },
+          ...(spec.decoys
+            ? [
+                {
+                  width: 160,
+                  height: heights[row]!,
+                  blocks: [decoy(`${id}-${row}-d`).measure],
+                },
+              ]
+            : []),
         ],
       })),
     },
@@ -300,6 +322,46 @@ describe("w:keepNext between table rows", () => {
     expect(rowRanges(layout)[1]).toBe("2:1-2");
   });
 
+  test("ties a row by the first shown paragraph of its first cell", () => {
+    const firstRowAfter = (
+      firstCell: readonly FlowBlock[],
+      row: { continuedFirstCell?: { keepNext: boolean } } = {},
+    ) => {
+      const placed = table("t", rows(2, 2, false));
+      const first = placed.block.rows[0]!;
+      const cell = first.cells[0]!;
+      placed.block.rows[0] = {
+        ...first,
+        ...row,
+        cells: [{ ...cell, blocks: [...firstCell] }],
+      };
+      return rowRanges(layoutOf([paragraph("above", 10), placed]))[0];
+    };
+    const plain = paragraph("plain", 1).block;
+    const kept = paragraph("kept", 1, { keepNext: true }).block;
+    const mark: ParagraphBlock = {
+      ...kept,
+      attrs: { keepNext: true, collapsedHiddenMark: true },
+    };
+    const nested = (keepNext: boolean) =>
+      table("nested", rows(1, 1, keepNext)).block;
+    const tied = "2:0-2";
+    const untied = "1:0-1";
+
+    expect(firstRowAfter([kept, plain])).toBe(tied);
+    expect(firstRowAfter([plain, kept])).toBe(untied);
+    expect(firstRowAfter([mark, plain])).toBe(untied);
+    expect(firstRowAfter([mark, kept])).toBe(tied);
+    expect(firstRowAfter([nested(true), plain])).toBe(tied);
+    expect(firstRowAfter([nested(false), kept])).toBe(untied);
+    expect(
+      firstRowAfter([plain], { continuedFirstCell: { keepNext: true } }),
+    ).toBe(tied);
+    expect(
+      firstRowAfter([kept], { continuedFirstCell: { keepNext: false } }),
+    ).toBe(untied);
+  });
+
   test("moves the header rows with the chain below them", () => {
     const layout = layoutOf([
       paragraph("above", 8),
@@ -405,6 +467,7 @@ const chainsOf = (specs: readonly RowSpec[], headerCount: number): Band[] => {
 };
 
 const rowFields = {
+  decoys: fc.boolean(),
   lines: fc.integer({ min: 1, max: 5 }),
   keepNext: fc.boolean(),
   cantSplit: fc.boolean(),

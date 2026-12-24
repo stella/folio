@@ -1178,6 +1178,9 @@ export type TableMeasure = {
 export type TableRow = {
     id: BlockId;
     cells: TableCell[];
+    continuedFirstCell?: {
+        keepNext: boolean;
+    };
     gridBefore?: number;
     gridAfter?: number;
     height?: number;

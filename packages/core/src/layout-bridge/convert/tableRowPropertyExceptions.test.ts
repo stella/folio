@@ -210,3 +210,23 @@ test("vertical margins resolve across physical rows before merged cells collapse
   expect(padding(block, 3, 0)).toMatchObject({ top: 8, bottom: 0, left: 4 });
   expect(padding(block, 4, 0)).toMatchObject({ top: 0, bottom: 0, left: 4 });
 });
+
+test("a row states whether the merged first cell it continues keeps with next", async () => {
+  const kept = "<w:pPr><w:keepNext/></w:pPr>";
+  const member = (merge: string, properties: string) =>
+    `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${merge}</w:tcPr><w:p>${properties}</w:p></w:tc>`;
+  const restart = '<w:vMerge w:val="restart"/>';
+  const xml =
+    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>' +
+    row(undefined, member(restart, kept), cell("A")) +
+    row(undefined, member("<w:vMerge/>", ""), member("", kept)) +
+    row(undefined, member("<w:vMerge/>", kept), cell("B")) +
+    row(undefined, cell("C"), member(restart, kept)) +
+    row(undefined, cell("D"), member("<w:vMerge/>", kept)) +
+    "</w:tbl>";
+  expect(
+    tableBlock(await parsedFixture(xml)).rows.map(
+      ({ continuedFirstCell }) => continuedFirstCell?.keepNext,
+    ),
+  ).toEqual([undefined, false, true, undefined, undefined]);
+});

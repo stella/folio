@@ -46,7 +46,7 @@ import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
 import type { TableAttrs } from "../../prosemirror/schema/nodes";
 import { parseShapeGeometryAdjustments } from "../../prosemirror/shapeGeometryAdjustments";
 import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
-import type { Theme } from "../../types/document";
+import type { TableCell as ModelTableCell, Theme } from "../../types/document";
 import { normalizeShapeTextAnchor } from "../../types/documentEnumValues";
 import type { DeepReadonly } from "../../types/documentModel";
 import { resolveDrawingColor } from "../../utils/colorResolver";
@@ -301,6 +301,25 @@ const resolveTablePlacement = (
 type PhysicalRowContext = TableRowConversionContext & {
   rowIndex: number;
   continuations: Map<number, (TableCellMarginsAttrs | undefined)[]>;
+  /** Rows whose first cell continues a vertical merge, by row index. */
+  continuedFirstCells: Map<number, NonNullable<TableRow["continuedFirstCell"]>>;
+};
+
+/** Whether the cell's first paragraph carries `w:keepNext` (§17.3.1.15). */
+const cellOpensWithKeepNext = (
+  cell: DeepReadonly<ModelTableCell> | undefined,
+  { styleResolver }: FlowConversionOptions,
+): boolean => {
+  const first = cell?.content.at(0);
+  if (first?.type !== "paragraph") {
+    return false;
+  }
+  const { keepNext, styleId } = first.formatting ?? {};
+  return (
+    (keepNext ??
+      styleResolver.resolveParagraphStyle(styleId).paragraphFormatting
+        ?.keepNext) === true
+  );
 };
 
 /**
@@ -324,8 +343,21 @@ function convertTableRow(
         // A vertical merge has one ProseMirror node but each physical row
         // owns a separate tcMar. Resolve omissions in the receiving row.
         const payload = attrs._docxVMergeContinuationCells;
-        if (attrs.rowspan > 1 && payload !== undefined && payload !== null) {
-          const members = decodeTableCellParagraphSourcePayload(payload).cells;
+        const members =
+          attrs.rowspan > 1 && payload !== undefined && payload !== null
+            ? decodeTableCellParagraphSourcePayload(payload).cells
+            : [];
+        if (
+          cells.length === 1 &&
+          !context.continuedFirstCells.has(context.rowIndex)
+        ) {
+          for (let index = 0; index < attrs.rowspan - 1; index += 1) {
+            context.continuedFirstCells.set(context.rowIndex + index + 1, {
+              keepNext: cellOpensWithKeepNext(members[index], options),
+            });
+          }
+        }
+        if (members.length > 0) {
           for (const [index, member] of members.entries()) {
             if (index >= attrs.rowspan - 1) break;
             const target = context.rowIndex + index + 1;
@@ -371,6 +403,10 @@ function convertTableRow(
     id: nextBlockId(),
     cells,
   };
+  const continuedFirstCell = context.continuedFirstCells.get(context.rowIndex);
+  if (continuedFirstCell) {
+    row.continuedFirstCell = continuedFirstCell;
+  }
   const { gridBefore, gridAfter } = rowGridOmissions(
     node,
     attrs._originalFormatting?.gridAfter ?? 0,
@@ -455,6 +491,8 @@ export function convertTable({
 }: ConvertTableOptions): TableBlock {
   const rows: TableRow[] = [];
   const continuations: PhysicalRowContext["continuations"] = new Map();
+  const continuedFirstCells: PhysicalRowContext["continuedFirstCells"] =
+    new Map();
   let offset = startPos + 1; // +1 for opening tag
   const attrs = expectTableAttrs(node);
   const rightToLeft =
@@ -497,6 +535,7 @@ export function convertTable({
           ...context,
           rowIndex: rows.length,
           continuations,
+          continuedFirstCells,
         }),
       );
     }
