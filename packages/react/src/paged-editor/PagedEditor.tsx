@@ -5612,6 +5612,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         ) {
           return;
         }
+        // The body host holds the focus between two documents' views: the
+        // next view takes it over when it mounts.
+        if (e.target === hiddenPMRef.current?.getHostElement()) return;
         // Portaled descendants (Dialog, Combobox) are filtered upstream
         // by `containedHandler(containerRef, …)` at the JSX site.
         focusHiddenEditor();
@@ -6242,6 +6245,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       cancelViewPreview.current?.();
       cancelViewPreview.current = undefined;
       viewLayoutIdentityRef.current = null;
+      // Focus, selection and input asked of this view are not the next one's.
+      shouldFocusHiddenEditorOnReadyRef.current = false;
+      pendingHiddenEditorSelectionRef.current = null;
+      queuedInputBeforeHiddenEditorRef.current = [];
       onEditorViewReadyRef.current?.(null);
     }, []);
 

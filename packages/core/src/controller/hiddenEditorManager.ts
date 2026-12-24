@@ -552,6 +552,12 @@ export type HiddenEditorManager = {
   isViewRequested: () => boolean;
   readCurrentState: () => EditorState | null;
   destroyView: () => void;
+  /**
+   * Drop the view once a new document replaced the one it shows, so that no
+   * input or call reaches the old document. `syncExternalDocument()` includes
+   * it; an adapter that syncs after its commit calls it with the commit.
+   */
+  retireReplacedView: () => void;
   syncExternalDocument: () => void;
   syncEditable: () => void;
   getView: () => EditorView | null;
@@ -1867,6 +1873,8 @@ export const createHiddenEditorManager = (
     listener: (event: Event) => void;
   } | null = null;
   const mountEvents = new WeakSet<Event>();
+  // The next view stands in for one a new document retired.
+  let replacesView = false;
 
   const readPreparedSessionInputs = (): PreparedSessionInputs => ({
     document: deps.getDocument(),
@@ -2452,9 +2460,15 @@ export const createHiddenEditorManager = (
 
     // Notify that view is ready.
     deps.onEditorViewReady(view);
+    if (!replacesView || view !== mounted) return;
+    replacesView = false;
+    if (host.ownerDocument.activeElement === host) mounted.focus();
+    host.removeAttribute("tabindex");
+    deps.onSelectionChange(mounted.state);
   };
 
   const ensureView = (): void => {
+    retireReplacedView();
     requested = true;
     tryCreate();
   };
@@ -2499,6 +2513,37 @@ export const createHiddenEditorManager = (
     }
   };
 
+  /**
+   * Drops the view of a document another one replaced, so the new document
+   * opens as a first one does: laid out from its prepared session, its view
+   * mounted after the first paint or by the first input or call that needs
+   * it. Runs as soon as the replacement is committed; until the session is
+   * prepared, the armed listeners already hold input for the new document.
+   */
+  const retireReplacedView = (): void => {
+    if (
+      view === null ||
+      isDestroying ||
+      deps.getDocument() === null ||
+      deps.getDocumentIdentity() === lastDocumentId ||
+      (deps.getCanonicalRoom?.() ?? null) !== null ||
+      !(deps.deferView?.() ?? false)
+    ) {
+      return;
+    }
+    // Keys go to the focused element: while no view exists the host holds the
+    // focus, inside the container whose listeners mount the next view.
+    const host = deps.getHost();
+    if (host !== null && view.hasFocus()) {
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+    }
+    destroyView();
+    resetSession();
+    replacesView = true;
+    armDeferredMount();
+  };
+
   // Update state when document changes externally (e.g., loading a new file).
   // This should NOT run when the document prop changes due to internal edits
   // being passed back through the parent component's state.
@@ -2506,6 +2551,7 @@ export const createHiddenEditorManager = (
     if (isDestroying) {
       return;
     }
+    retireReplacedView();
     if (!view) {
       const currentInputs = readPreparedSessionInputs();
       if (currentInputs.document === null) {
@@ -2525,7 +2571,10 @@ export const createHiddenEditorManager = (
       }
       // Mode/author changes do not invalidate `pendingInitialState`; any other
       // input change re-prepares in place and keeps the deferred mount armed.
-      prepareSession();
+      const previous = pendingInitialState?.state;
+      const state = prepareSession();
+      if (replacesView && state !== null && state !== previous)
+        deps.onSelectionChange(state);
       return;
     }
 
@@ -3312,6 +3361,7 @@ export const createHiddenEditorManager = (
     isViewRequested,
     readCurrentState,
     destroyView,
+    retireReplacedView,
     syncExternalDocument,
     syncEditable,
     getView: () => view,
