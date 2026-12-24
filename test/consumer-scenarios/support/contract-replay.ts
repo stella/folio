@@ -336,8 +336,9 @@ const bindOperation = (
     return { operation, snapshotBlockId };
   }
   if (
-    operation.precondition?.blockContentHash !== undefined &&
-    hashFolioAIBlockText(block.text) !== operation.precondition.blockContentHash
+    operation.precondition !== undefined &&
+    snapshot.anchors[block.id]?.contentHash !==
+      operation.precondition.blockContentHash
   ) {
     return { operation, snapshotBlockId, preSkip: "preconditionFailed" };
   }
