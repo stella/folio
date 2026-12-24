@@ -1001,6 +1001,183 @@ const REGIONS = {
 const reserveOf = (noteCount: number): number =>
   noteCount === 0 ? 0 : noteCount * NOTE + SEPARATOR;
 
+const columnsShareNotes = ({ columns }: LayoutOptions): boolean =>
+  (columns?.count ?? 1) > 1;
+
+type Region = { page: number; column: number; height: number };
+
+type HoldsAllNotesOptions = {
+  start: Region;
+  here: Region & { used: number };
+  height: number;
+  noteCount: number;
+};
+
+/**
+ * Whether the column a group of `height` starts in holds it beside every note
+ * its page may show. The columns of a page share its notes, so rows that go on
+ * in the next one take room from this one as well.
+ */
+const holdsAllNotes = ({
+  start,
+  here,
+  height,
+  noteCount,
+}: HoldsAllNotesOptions): boolean => {
+  const above = start.page === here.page ? here.used : 0;
+  const content = start === here ? above + height : Math.max(above, height);
+  return content + reserveOf(noteCount) <= start.height;
+};
+
+describe("chains whose last row has notes", () => {
+  test(
+    "start where their rows, the last one's opening and the notes in both fit",
+    () => {
+      assertProperty(
+        fc.property(
+          fc.record({
+            regions: fc.constantFrom("nextColumn", "tallerPage", "shorterPage"),
+            aboveLines: fc.integer({ min: 1, max: 11 }),
+            tied: fc.array(
+              fc.record({
+                lines: fc.integer({ min: 1, max: 2 }),
+                hasNote: fc.boolean(),
+              }),
+              { minLength: 1, maxLength: 3 },
+            ),
+            lastLines: fc.integer({ min: 1, max: 9 }),
+            lastNoteLines: fc.uniqueArray(fc.nat(8), { maxLength: 4 }),
+            cantSplit: fc.boolean(),
+          }),
+          (input) => {
+            const { placedAbove, options, here, next } = REGIONS[input.regions](
+              { aboveLines: input.aboveLines },
+            );
+            const lastNotes = input.lastNoteLines
+              .filter((line) => line < input.lastLines)
+              .map((line) => ({ line, id: 10 + line }));
+            const specs: RowSpec[] = [
+              ...input.tied.map(({ lines, hasNote }, row) => ({
+                lines,
+                keepNext: true,
+                notes: hasNote ? [{ line: 0, id: row + 1 }] : [],
+              })),
+              {
+                lines: input.lastLines,
+                keepNext: false,
+                cantSplit: input.cantSplit,
+                notes: lastNotes,
+              },
+            ];
+            const layout = layoutOf([...placedAbove, table("t", specs)], {
+              ...options,
+              footnoteHeightById: new Map(
+                [
+                  90,
+                  ...specs.flatMap(({ notes = [] }) =>
+                    notes.map(({ id }) => id),
+                  ),
+                ].map((id) => [id, NOTE] as const),
+              ),
+            });
+
+            const openingLines = input.cantSplit ? input.lastLines : 1;
+            const chainHeight =
+              (input.tied.reduce((sum, { lines }) => sum + lines, 0) +
+                openingLines) *
+              LINE;
+            const chainNotes =
+              input.tied.filter(({ hasNote }) => hasNote).length +
+              lastNotes.filter(({ line }) => line < openingLines).length;
+            const notesAbove = input.regions === "tallerPage" ? 0 : 1;
+            const holds = (
+              { page, height }: { page: number; height: number },
+              used: number,
+              tableNotes: number,
+            ) =>
+              used +
+                chainHeight +
+                reserveOf((page === 1 ? notesAbove : 0) + tableNotes) <=
+              height;
+
+            const fragments = tableFragments(layout).map(
+              ({ page, fragment }) => ({
+                page,
+                column: fragment.x < 200 ? 0 : 1,
+                fragment,
+              }),
+            );
+            /** The lines of the table each page shows, with their notes. */
+            const notesShown = (page: number) =>
+              fragments
+                .filter((placed) => placed.page === page)
+                .flatMap(({ fragment }) =>
+                  specs.flatMap(({ lines, notes = [] }, row) => {
+                    if (row < fragment.fromRow || row >= fragment.toRow) {
+                      return [];
+                    }
+                    const from =
+                      row === fragment.fromRow ? (fragment.topClip ?? 0) : 0;
+                    const to =
+                      row === fragment.toRow - 1
+                        ? (fragment.bottomClip ?? lines * LINE)
+                        : lines * LINE;
+                    return notes
+                      .filter(
+                        ({ line }) =>
+                          line * LINE >= from && (line + 1) * LINE <= to,
+                      )
+                      .map(({ id }) => id);
+                  }),
+                );
+            for (const { number, footnoteIds = [] } of layout.pages) {
+              expect(
+                footnoteIds.filter((id) => id !== 90).toSorted((a, b) => a - b),
+              ).toEqual(notesShown(number).toSorted((a, b) => a - b));
+            }
+
+            const fitsHere = holds(here, here.used, chainNotes);
+            // Regions that both refuse the chain take its rows one by one.
+            if (!fitsHere && !holds(next, 0, chainNotes)) return;
+            // A note cited in the next column takes room from this one as well,
+            // so the start is certain only where all of them leave room.
+            const start = fitsHere ? here : next;
+            if (
+              columnsShareNotes(options) &&
+              !holdsAllNotes({
+                start,
+                here,
+                height: chainHeight,
+                noteCount:
+                  (start.page === 1 ? notesAbove : 0) +
+                  specs.flatMap(({ notes = [] }) => notes).length,
+              })
+            ) {
+              return;
+            }
+            const { page, column } = start;
+            for (const row of specs.keys()) {
+              const first = fragments.find(
+                ({ fragment }) =>
+                  fragment.fromRow <= row && row < fragment.toRow,
+              );
+              expect({ row, page: first?.page, column: first?.column }).toEqual(
+                {
+                  row,
+                  page,
+                  column,
+                },
+              );
+            }
+          },
+        ),
+        { id: "core.layout.table-keep-next-last-row-notes", numRuns: 1000 },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+});
+
 /** The last band of a table: a row, or two that a merged cell ties. */
 const lastBandArb = fc.record({
   lines: fc.integer({ min: 1, max: 9 }),
@@ -1208,15 +1385,17 @@ describe("tables tied to what is above them", () => {
             // A note cited in the next column takes room from this one as well,
             // so the start is certain only where all of them leave room.
             const start = fitsHere ? here : next;
-            if (input.regions !== "shorterPage") {
-              const above = start.page === here.page ? here.used : 0;
-              const notes =
-                (start.page === 1 ? notesAbove : 0) + tableNotes.length;
-              const content = Math.max(
-                above,
-                (fitsHere ? above : 0) + groupHeight,
-              );
-              if (content + reserveOf(notes) > start.height) return;
+            if (
+              columnsShareNotes(options) &&
+              !holdsAllNotes({
+                start,
+                here,
+                height: groupHeight,
+                noteCount:
+                  (start.page === 1 ? notesAbove : 0) + tableNotes.length,
+              })
+            ) {
+              return;
             }
             const { page, column } = start;
             const region = { page, column };
@@ -1244,7 +1423,7 @@ describe("tables tied to what is above them", () => {
             }
           },
         ),
-        { id: "core.layout.table-keep-next-last-row-notes", numRuns: 1000 },
+        { id: "core.layout.table-start-below-heading", numRuns: 1000 },
       );
     },
     propertyTestTimeout(30_000),
