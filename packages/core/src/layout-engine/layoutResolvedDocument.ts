@@ -54,7 +54,11 @@ import {
 } from "./sectionLayout";
 import type { SectionLayoutConfig } from "./sectionLayout";
 import { applySectionVerticalAlignment } from "./sectionVerticalAlignment";
-import { addedFootnoteHeight, tableKeepNextExtents } from "./tableKeepNext";
+import {
+  addedFootnoteHeight,
+  tableKeepNextChainHeight,
+  tableKeepNextExtents,
+} from "./tableKeepNext";
 import type { TableKeepNextExtents } from "./tableKeepNext";
 import { layoutFloatingTable, layoutTable } from "./tableLayout";
 import { layoutTextBox } from "./textBoxLayout";
@@ -210,6 +214,12 @@ function layoutDocumentPass(
   const joinedKeepNextChains = joinKeepNextChains(blocks, keepNextChains);
   // The joined chain being laid out, once a region was found to hold it.
   let heldJoinedChain: KeepNextChain | undefined;
+  const joinedChainByMember = new Map<number, KeepNextChain>();
+  for (const chain of joinedKeepNextChains.values()) {
+    for (const member of chain.memberIndices) {
+      joinedChainByMember.set(member, chain);
+    }
+  }
   const keepNextChainByMember = new Map<number, KeepNextChain>();
   const keepNextAnchors = new Set<number>();
   for (const chain of keepNextChains.values()) {
@@ -310,6 +320,7 @@ function layoutDocumentPass(
     }
     // The notes of the group's tables, and what they add to either region.
     const groupNotes: number[] = [];
+    const notesByTable: { above: number; ids: readonly number[] }[] = [];
     const noteGrowth = (
       region: FootnoteReserve,
       placed: readonly number[] | undefined,
@@ -326,11 +337,9 @@ function layoutDocumentPass(
       );
     const growthHere = (ids: readonly number[]) =>
       noteGrowth(state, state.page.footnoteIds, ids);
-    const heightInNextRegion = (
-      height: number,
-      ids: readonly number[],
-    ): number =>
-      height - lead + noteGrowth(nextRegion, nextRegion.footnoteIds, ids);
+    const nextRegionHolds = (height: number, ids: readonly number[]): boolean =>
+      height + noteGrowth(nextRegion, nextRegion.footnoteIds, ids) <=
+      nextRegion.height - nextRegion.trailingSpacing;
     // A table at the end of the group gives it the chain its first rows
     // form, when this region or the next holds that; otherwise the chain
     // breaks, and only the table's opening counts.
@@ -340,23 +349,37 @@ function layoutDocumentPass(
       role,
       above,
     }: KeptTableOptions): number => {
-      const extents = extentsOf(table, tableMeasure);
-      const extent = role === "member" ? extents.whole : extents.openingChain;
-      if (extent === undefined) {
-        return extents.openingHeight;
+      const { whole, openingChain, openingHeight } = extentsOf(
+        table,
+        tableMeasure,
+      );
+      const endChain = role === "end" ? openingChain : undefined;
+      if (role === "end" && endChain === undefined) {
+        return openingHeight;
       }
-      const ids = [...groupNotes, ...extent.footnoteIds];
+      const { footnoteIds } = endChain ?? whole;
+      const heightWithin = (bodyHeight: number): number =>
+        endChain
+          ? tableKeepNextChainHeight(endChain, bodyHeight)
+          : whole.height;
+      const ids = [...groupNotes, ...footnoteIds];
       const growthAbove = growthHere(groupNotes);
-      const height = extent.height + growthHere(ids) - growthAbove;
+      const height =
+        heightWithin(state.rawContentBottom - state.topMargin) +
+        growthHere(ids) -
+        growthAbove;
       if (
         role === "end" &&
         above + height > room &&
-        heightInNextRegion(above - growthAbove + extent.height, ids) >
-          nextRegion.height
+        !nextRegionHolds(
+          above - lead - growthAbove + heightWithin(nextRegion.bodyHeight),
+          ids,
+        )
       ) {
-        return extents.openingHeight;
+        return openingHeight;
       }
-      groupNotes.push(...extent.footnoteIds);
+      groupNotes.push(...footnoteIds);
+      notesByTable.push({ above, ids: footnoteIds });
       return height;
     };
     const plan = planKeepNextGroup({
@@ -369,12 +392,29 @@ function layoutDocumentPass(
       limit: limit ?? Math.max(room, state.contentBottom - state.topMargin),
       tableHeight,
     });
+    const heightAboveTail = plan.height - plan.heightFromTail;
+    const notesAboveTail = notesByTable
+      .filter(({ above }) => above < heightAboveTail)
+      .flatMap(({ ids }) => ids);
+    const notesFromTail = notesByTable
+      .filter(({ above }) => above >= heightAboveTail)
+      .flatMap(({ ids }) => ids);
+    const groupGrowth = growthHere(groupNotes);
     return {
       plan,
       room,
-      nextRegionHolds:
-        heightInNextRegion(plan.height - growthHere(groupNotes), groupNotes) <=
-        nextRegion.height,
+      nextRegionHolds: nextRegionHolds(
+        plan.height - lead - groupGrowth,
+        groupNotes,
+      ),
+      // Whether it holds the last lines of `lastSplittableMember` and the
+      // group after them.
+      nextRegionHoldsTail:
+        plan.lastSplittableMember >= 0 &&
+        nextRegionHolds(
+          plan.heightFromTail - groupGrowth + growthHere(notesAboveTail),
+          notesFromTail,
+        ),
     };
   };
   for (let i = 0; i < blocks.length; i++) {
@@ -533,12 +573,22 @@ function layoutDocumentPass(
         group = priceGroup(pricing);
       }
       if (splitNearestKeptMember) {
-        keepNextTailLines = keepNextTailLineCount(
-          block,
-          i,
-          group.plan,
-          group.room,
-        );
+        // Tied tables join this chain to more of the document. The last lines
+        // go to the next page with all of that when the page holds it, and
+        // with what this chain alone ties to them otherwise.
+        const joined = joinedChainByMember.get(i);
+        const joinedGroup = joined
+          ? priceGroup({
+              chain: joined,
+              fromIndex: i,
+              suppressSpaceBefore: breakDecision.suppressSpaceBefore,
+              limit: group.room + paginator.getNextFlowRegion().height,
+            })
+          : undefined;
+        const { plan, room } = joinedGroup?.nextRegionHoldsTail
+          ? joinedGroup
+          : group;
+        keepNextTailLines = keepNextTailLineCount(block, i, plan, room);
       }
     }
 

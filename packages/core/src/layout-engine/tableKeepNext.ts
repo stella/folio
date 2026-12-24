@@ -22,8 +22,16 @@ export type TableKeepNextChain = {
   fromRow: number;
   /** First row of the band the chain ends at. */
   lastBandRow: number;
-  /** Height from the top of `fromRow` to the end of the last band's opening. */
-  height: number;
+  /** Height from the top of `fromRow` to the top of the last band. */
+  heightAboveLastBand: number;
+  /** Height of the last band, and of what must start beside the rest. */
+  lastBand: {
+    whole: number;
+    opening: number;
+    hasFootnotes: boolean;
+    /** Header rows (§17.4.49) a page repeats above the band. */
+    repeatedHeaderHeight: number;
+  };
   /** Notes the chain's rows refer to, each once. */
   footnoteIds: number[];
 };
@@ -127,24 +135,42 @@ export function tableKeepNextChains({
             collectTableRowFootnoteIds(row, footnoteHeightById),
           );
       const lastBandNotes = notesOf(lastBandRow, toRow);
-      // A band with notes moves whole while a region can hold it.
-      const lastBandHeight =
-        lastBandNotes.length > 0
-          ? tableBandHeight(info, lastBandRow)
-          : tableBandOpeningHeight(block, measure, info, lastBandRow);
       return {
         fromRow,
         lastBandRow,
-        height:
-          (info.rowTops[lastBandRow] ?? 0) -
-          (info.rowTops[fromRow] ?? 0) +
-          lastBandHeight,
+        heightAboveLastBand:
+          (info.rowTops[lastBandRow] ?? 0) - (info.rowTops[fromRow] ?? 0),
+        lastBand: {
+          whole: tableBandHeight(info, lastBandRow),
+          opening: tableBandOpeningHeight(block, measure, info, lastBandRow),
+          hasFootnotes: lastBandNotes.length > 0,
+          repeatedHeaderHeight:
+            lastBandRow >= headerRowCount
+              ? (info.rowTops[headerRowCount] ?? 0)
+              : 0,
+        },
         footnoteIds: [
           ...new Set([...notesOf(fromRow, lastBandRow), ...lastBandNotes]),
         ],
       };
     });
 }
+
+/**
+ * Height of the chain through its last band's opening. A band with notes does
+ * not break while a page whose body is `bodyHeight` tall holds it below the
+ * repeated header rows.
+ */
+export const tableKeepNextChainHeight = (
+  { heightAboveLastBand, lastBand }: TableKeepNextChain,
+  bodyHeight: number,
+): number => {
+  const { whole, opening, hasFootnotes, repeatedHeaderHeight } = lastBand;
+  const headerHeight =
+    repeatedHeaderHeight < bodyHeight ? repeatedHeaderHeight : 0;
+  const staysWhole = hasFootnotes && headerHeight + whole <= bodyHeight;
+  return heightAboveLastBand + (staysWhole ? whole : opening);
+};
 
 type FootnoteHeightOptions = {
   ids: readonly number[];
@@ -177,7 +203,7 @@ export type TableKeepNextExtents = {
   /** The header rows and the opening of the first body band. */
   openingHeight: number;
   /** The chain the table opens with, when its first rows form one. */
-  openingChain: TableKeepNextExtent | undefined;
+  openingChain: TableKeepNextChain | undefined;
 };
 
 export const tableKeepNextExtents = (

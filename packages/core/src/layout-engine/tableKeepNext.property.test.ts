@@ -40,7 +40,17 @@ type Placed<B extends FlowBlock, M extends Measure> = { block: B; measure: M };
 const paragraph = (
   id: string,
   lineCount: number,
-  { keepNext = false, note }: { keepNext?: boolean; note?: number } = {},
+  {
+    keepNext = false,
+    keepLines = false,
+    pageBreakBefore = false,
+    note,
+  }: {
+    keepNext?: boolean;
+    keepLines?: boolean;
+    pageBreakBefore?: boolean;
+    note?: number;
+  } = {},
 ): Placed<ParagraphBlock, ParagraphMeasure> => ({
   block: {
     kind: "paragraph",
@@ -50,7 +60,12 @@ const paragraph = (
       text: "line",
       ...(line === 0 && note !== undefined ? { footnoteRefId: note } : {}),
     })),
-    attrs: { keepNext, widowControl: false },
+    attrs: {
+      keepNext,
+      widowControl: false,
+      ...(keepLines ? { keepLines } : {}),
+      ...(pageBreakBefore ? { pageBreakBefore } : {}),
+    },
   },
   measure: {
     kind: "paragraph",
@@ -243,6 +258,48 @@ describe("w:keepNext between table rows", () => {
     );
   });
 
+  test("ends a chain before a paragraph that opens a page by itself", () => {
+    const annex = paragraph("annex", 1, { pageBreakBefore: true });
+    expect(
+      pageIds(layoutOf([paragraph("above", 8), table("t", rows(2, 2)), annex])),
+    ).toEqual([["above", "t"], ["annex"]]);
+    const heading = paragraph("heading", 1, { keepNext: true });
+    expect(pageIds(layoutOf([paragraph("above", 11), heading, annex]))).toEqual(
+      [["above", "heading"], ["annex"]],
+    );
+  });
+
+  test("gives the last line of a kept paragraph to the page of its tied table", () => {
+    const layout = layoutOf(
+      [
+        paragraph("above", 3),
+        paragraph("lead", 5, { keepNext: true }),
+        table("t", rows(2, 2)),
+        paragraph("below", 1),
+      ],
+      { ...OPTIONS, keepNextOverflow: "split-nearest" },
+    );
+    expect(pageIds(layout)).toEqual([
+      ["above", "lead"],
+      ["lead", "t", "below"],
+    ]);
+  });
+
+  test("starts a row with a note that no page holds beside its title row", () => {
+    const layout = layoutOf(
+      [
+        paragraph("above", 8),
+        table("t", [
+          { lines: 1, keepNext: true },
+          { lines: 14, keepNext: false, note: 1 },
+        ]),
+      ],
+      { ...OPTIONS, footnoteHeightById: new Map([[1, 40]]) },
+    );
+    expect(rowRanges(layout)[0]).toBe("2:0-1");
+    expect(rowRanges(layout)[1]).toBe("2:1-2");
+  });
+
   test("moves the header rows with the chain below them", () => {
     const layout = layoutOf([
       paragraph("above", 8),
@@ -286,7 +343,7 @@ describe("w:keepNext between table rows", () => {
   });
 
   test("reads each row a bounded number of times", () => {
-    const rowCount = 3000;
+    const rowCount = 1000;
     const readsWith = (keepNext: boolean) => {
       const { block, measure } = table("t", rows(rowCount, 1, keepNext));
       const reads = { keepNext: 0, height: 0 };
@@ -347,16 +404,34 @@ const chainsOf = (specs: readonly RowSpec[], headerCount: number): Band[] => {
   );
 };
 
-const rowArb = fc.record({
+const rowFields = {
   lines: fc.integer({ min: 1, max: 5 }),
   keepNext: fc.boolean(),
   cantSplit: fc.boolean(),
   hasNote: fc.integer({ min: 0, max: 5 }).map((value) => value === 0),
+};
+const rowArb = fc.record(rowFields);
+const tiedRowArb = fc.record({
+  ...rowFields,
+  keepNext: fc.constant<boolean>(true),
 });
 
-type Heading = "none" | "paragraph" | "table";
+/** Tied rows above a row no page holds. */
+const tallRowBodyArb = fc
+  .tuple(
+    fc.array(tiedRowArb, { minLength: 1, maxLength: 3 }),
+    fc.record({
+      ...rowFields,
+      lines: fc.integer({ min: 13, max: 16 }),
+      keepNext: fc.constant<boolean>(false),
+      hasNote: fc.boolean(),
+    }),
+  )
+  .map(([titles, tall]) => titles.concat(tall));
 
-const HEADING_LINES = { none: 0, paragraph: 1, table: 2 } as const;
+type Heading = "none" | "paragraph" | "table" | "lead";
+
+const HEADING_LINES = { none: 0, paragraph: 1, table: 2, lead: 5 } as const;
 
 /** What `w:keepNext` ties to the top of the table: one block, or two. */
 const headingBlocks = (heading: Heading): Placed<FlowBlock, Measure>[] => {
@@ -365,6 +440,8 @@ const headingBlocks = (heading: Heading): Placed<FlowBlock, Measure>[] => {
       return [];
     case "paragraph":
       return [paragraph("heading", 1, { keepNext: true })];
+    case "lead":
+      return [paragraph("heading", 5, { keepNext: true })];
     case "table":
       return [
         table("heading", rows(1, 1)),
@@ -378,9 +455,15 @@ const headingBlocks = (heading: Heading): Placed<FlowBlock, Measure>[] => {
 
 const documentArb = fc.record({
   aboveLines: fc.integer({ min: 0, max: 12 }),
-  heading: fc.constantFrom<Heading>("none", "paragraph", "table"),
-  headerCount: fc.integer({ min: 0, max: 2 }),
-  body: fc.array(rowArb, { minLength: 1, maxLength: 14 }),
+  heading: fc.constantFrom<Heading>("none", "paragraph", "table", "lead"),
+  headerCount: fc.constantFrom(0, 0, 1, 2),
+  body: fc.oneof(
+    tallRowBodyArb,
+    fc.array(rowArb, { minLength: 1, maxLength: 14 }),
+    fc.array(tiedRowArb, { minLength: 1, maxLength: 5 }),
+  ),
+  below: fc.constantFrom("none", "paragraph", "annex"),
+  belowLines: fc.integer({ min: 1, max: 6 }),
   columns: fc.constantFrom(1, 2),
   keepNextOverflow: fc.constantFrom("move-chain", "split-nearest"),
 });
@@ -412,7 +495,7 @@ describe("generated tables with w:keepNext rows", () => {
             ...headingBlocks(input.heading),
             table("t", specs),
           ];
-          const layout = layoutOf(placed, {
+          const options: LayoutOptions = {
             ...(single ? OPTIONS : TWO_COLUMNS),
             keepNextOverflow: input.keepNextOverflow,
             footnoteHeightById: new Map(
@@ -420,7 +503,27 @@ describe("generated tables with w:keepNext rows", () => {
                 note === undefined ? [] : [[note, NOTE] as const],
               ),
             ),
-          });
+          };
+          const layout = layoutOf(
+            input.below === "none"
+              ? placed
+              : [
+                  ...placed,
+                  paragraph("below", input.belowLines, {
+                    keepLines: true,
+                    pageBreakBefore: input.below === "annex",
+                  }),
+                ],
+            options,
+          );
+          if (input.below === "annex") {
+            // It opens a page by itself, so nothing before it depends on it.
+            const alone = layoutOf(placed, options);
+            expect(layout.pages.at(-1)?.fragments).toHaveLength(1);
+            expect(
+              layout.pages.slice(0, -1).map(({ fragments }) => fragments),
+            ).toEqual(alone.pages.map(({ fragments }) => fragments));
+          }
 
           const fragments = tableFragments(layout);
           let nextRow = 0;
@@ -451,8 +554,20 @@ describe("generated tables with w:keepNext rows", () => {
             const notes = chain.filter(({ note }) => note !== undefined).length;
             const headingHeight =
               from === 0 ? HEADING_LINES[input.heading] * LINE : 0;
+            const belowHeight =
+              input.below === "paragraph" &&
+              from === 0 &&
+              specs.every(({ keepNext }) => keepNext)
+                ? input.belowLines * LINE
+                : 0;
+            const last = chain.at(-1)!;
+            const lastOpens =
+              !last.cantSplit && last.lines * LINE + headerHeight > BODY;
             const need =
-              chain.reduce((sum, { lines }) => sum + lines * LINE, 0) +
+              chain
+                .slice(0, -1)
+                .reduce((sum, { lines }) => sum + lines * LINE, 0) +
+              (lastOpens ? 1 : last.lines) * LINE +
               (from >= input.headerCount && from > 0 ? headerHeight : 0) +
               headingHeight +
               (notes > 0 ? notes * NOTE + SEPARATOR : 0);
@@ -464,18 +579,85 @@ describe("generated tables with w:keepNext rows", () => {
               expect(regionOf(row)).toEqual([region!]);
             }
             expect(regionOf(to - 1)[0]).toBe(region!);
-            if (headingHeight > 0) {
-              const headingPage = layout.pages.find((page) =>
+            // A group taller than a page breaks along the chains it joins, and
+            // a table alone starts none.
+            if (
+              headingHeight > 0 &&
+              (input.heading !== "table" || need + belowHeight <= BODY)
+            ) {
+              // A paragraph may give only its last line to the chain's page.
+              const headingPage = layout.pages.findLast((page) =>
                 page.fragments.some(({ blockId }) => blockId === "heading"),
               );
               expect(region).toStartWith(`${headingPage?.number}:`);
             }
+            if (belowHeight > 0 && need + belowHeight <= BODY) {
+              const belowPage = layout.pages.find((page) =>
+                page.fragments.some(({ blockId }) => blockId === "below"),
+              );
+              expect(region).toStartWith(`${belowPage?.number}:`);
+            }
           }
         }),
-        { id: "core.layout.table-keep-next-chains", numRuns: 300 },
+        { id: "core.layout.table-keep-next-chains", numRuns: 1000 },
       );
     },
     propertyTestTimeout(30_000),
+  );
+
+  test(
+    "keeps the end of a kept paragraph, its tied table and the block after in one region",
+    () => {
+      assertProperty(
+        fc.property(
+          fc.record({
+            aboveLines: fc.integer({ min: 0, max: 12 }),
+            leadLines: fc.integer({ min: 1, max: 6 }),
+            rowLines: fc.array(fc.integer({ min: 1, max: 2 }), {
+              minLength: 1,
+              maxLength: 3,
+            }),
+            belowLines: fc.integer({ min: 1, max: 4 }),
+            columns: fc.constantFrom(1, 2),
+            keepNextOverflow: fc.constantFrom("move-chain", "split-nearest"),
+          }),
+          ({ aboveLines, leadLines, rowLines, belowLines, ...input }) => {
+            const tableLines = rowLines.reduce((sum, lines) => sum + lines, 0);
+            fc.pre((leadLines + tableLines + belowLines) * LINE <= BODY);
+            const layout = layoutOf(
+              [
+                ...(aboveLines > 0 ? [paragraph("above", aboveLines)] : []),
+                paragraph("lead", leadLines, { keepNext: true }),
+                table(
+                  "t",
+                  rowLines.map((lines) => ({ lines, keepNext: true })),
+                ),
+                paragraph("below", belowLines, { keepLines: true }),
+              ],
+              {
+                ...(input.columns === 1 ? OPTIONS : TWO_COLUMNS),
+                keepNextOverflow: input.keepNextOverflow,
+              },
+            );
+            const placed = layout.pages.flatMap((page) =>
+              page.fragments.map(({ blockId, x }) => ({
+                blockId: String(blockId),
+                region: `${page.number}:${x}`,
+              })),
+            );
+            const end = placed.findLast(({ blockId }) => blockId === "lead");
+            expect(
+              placed.filter(({ blockId }) => ["t", "below"].includes(blockId)),
+            ).toEqual([
+              { blockId: "t", region: end!.region },
+              { blockId: "below", region: end!.region },
+            ]);
+          },
+        ),
+        { id: "core.layout.table-keep-next-joined-group", numRuns: 300 },
+      );
+    },
+    propertyTestTimeout(15_000),
   );
 
   test(

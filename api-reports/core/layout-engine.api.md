@@ -478,6 +478,7 @@ export type KeepNextGroupInput = {
 export type KeepNextGroupPlan = {
     height: number;
     lastSplittableMember: number;
+    heightFromTail: number;
 };
 
 // @public

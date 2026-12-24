@@ -76,8 +76,12 @@ export type FootnoteReserve = Pick<
 
 /** A column of a page as the flow finds it, before it places anything there. */
 export type FlowRegion = FootnoteReserve & {
-  /** Body height above the notes the page already holds. */
+  /** Height the flow has there, above the notes the page already holds. */
   height: number;
+  /** Height of the page's body, notes included. */
+  bodyHeight: number;
+  /** Space below what the page opens with (see {@link PageTopContinuation}). */
+  trailingSpacing: number;
   /** Notes the page already holds. */
   footnoteIds: readonly number[];
 };
@@ -139,15 +143,16 @@ type ForcePageBreakOptions = {
 
 /**
  * Content that opens every page created while a flow continues from an
- * earlier page (a note area's continuation separator). Called with the new
- * page's state and the first column's box; returns the height it placed,
- * which the page's flow then starts below.
+ * earlier page (a note area's continuation separator). The page's flow starts
+ * below it. Its size is stated apart from its placement, so that the next page
+ * can be priced before it exists.
  */
-export type PageTopContinuation = (
-  state: PageState,
-  x: number,
-  width: number,
-) => number;
+export type PageTopContinuation = {
+  height: number;
+  spaceAfter: number;
+  /** Place it at the state's cursor, in the first column's box. */
+  place: (state: PageState, x: number, width: number) => void;
+};
 
 export const SECTION_START_PLACEMENT = {
   CONTINUOUS: "continuous",
@@ -548,32 +553,66 @@ export function createPaginator(options: PaginatorOptions): {
   }
 
   /**
-   * Create a new page and add it to the list.
+   * The page {@link createNewPage} would add, which it builds from here, so a
+   * region priced before its page exists is the region the flow then finds.
    */
-  function createNewPage(): PageState {
-    materializeCarrierGeometry(states.at(-1));
-    if (pendingPageSize || pendingMargins) {
-      applyPendingLayout();
-    }
-
+  function nextPageOpening() {
     const pageNumber = pages.length + 1;
     const logicalNumber = nextLogicalPageNumber;
-    nextLogicalPageNumber += 1;
-    sectionStart = { type: "placed" };
-    currentSectionPageNumber += 1;
     // Page 1 of the document may use first-page margins (extended top to
     // clear an overflowing first-page header on a titlePg section) while
     // pages 2+ use the regular section margins. Without this distinction
     // every page in the section would inherit page 1's title-page top
     // margin, leaving large empty space at the top of pages 2+ on
     // first-page-header docs (NVCA-style templates).
-    const pageMargins = getPageMargins(pageNumber, logicalNumber);
-    const topMargin = pageMargins.top;
-    const contentBottom = bodyColumnBottom(pageSize.h, pageMargins);
+    const pageMargins = getPageMargins(pageNumber, logicalNumber, {
+      pageNumber: currentSectionPageNumber + 1,
+      margins: pendingMargins ?? margins,
+    });
+    const rawContentBottom = bodyColumnBottom(
+      (pendingPageSize ?? pageSize).h,
+      pageMargins,
+    );
+    const reserve = startingFootnoteReserve(pageNumber);
+    const continuation = pageTopContinuation;
+    return {
+      pageNumber,
+      logicalNumber,
+      pageMargins,
+      rawContentBottom,
+      contentBottom: rawContentBottom - reserve.footnoteHeight,
+      reserve,
+      continuation,
+      /** Where the flow starts: below what opens the page. */
+      flowTop: pageMargins.top + (continuation?.height ?? 0),
+      trailingSpacing: continuation?.spaceAfter ?? 0,
+    };
+  }
 
-    const startingReserve = startingFootnoteReserve(pageNumber);
-    const startingFootnoteHeight = startingReserve.footnoteHeight;
-    const pageContentBottom = contentBottom - startingFootnoteHeight;
+  /**
+   * Create a new page and add it to the list.
+   */
+  function createNewPage(): PageState {
+    materializeCarrierGeometry(states.at(-1));
+    const {
+      pageNumber,
+      logicalNumber,
+      pageMargins,
+      rawContentBottom,
+      contentBottom,
+      reserve,
+      continuation,
+      flowTop,
+      trailingSpacing,
+    } = nextPageOpening();
+    if (pendingPageSize || pendingMargins) {
+      applyPendingLayout();
+    }
+
+    nextLogicalPageNumber += 1;
+    sectionStart = { type: "placed" };
+    currentSectionPageNumber += 1;
+    const startingFootnoteHeight = reserve.footnoteHeight;
 
     const page: Page = {
       number: pageNumber,
@@ -597,12 +636,12 @@ export function createPaginator(options: PaginatorOptions): {
 
     const state: PageState = {
       page,
-      cursorY: topMargin,
+      cursorY: pageMargins.top,
       columnIndex: 0,
-      topMargin,
-      contentBottom: pageContentBottom,
-      rawContentBottom: contentBottom,
-      ...startingReserve,
+      topMargin: pageMargins.top,
+      contentBottom,
+      rawContentBottom,
+      ...reserve,
       trailingSpacing: 0,
     };
     paginationStateByPage.set(page, {
@@ -614,24 +653,18 @@ export function createPaginator(options: PaginatorOptions): {
     pages.push(page);
     states.push(state);
 
-    // Reset column region to page top on new page
-    columnRegionTop = topMargin;
-    columnRegionMaxBottom = topMargin;
-
     // A continued flow opens the page with its continuation content, and the
     // page's own flow (and every "at the top of the page" test) starts below.
-    const continuationHeight =
-      pageTopContinuation?.(
-        state,
-        getColumnX(0),
-        columnWidths[0] ?? getContentWidth(),
-      ) ?? 0;
-    if (continuationHeight > 0) {
-      state.cursorY += continuationHeight;
-      state.topMargin += continuationHeight;
-      columnRegionTop = state.topMargin;
-      columnRegionMaxBottom = state.topMargin;
-    }
+    continuation?.place(
+      state,
+      getColumnX(0),
+      columnWidths[0] ?? getContentWidth(),
+    );
+    state.cursorY = flowTop;
+    state.topMargin = flowTop;
+    state.trailingSpacing = trailingSpacing;
+    columnRegionTop = flowTop;
+    columnRegionMaxBottom = flowTop;
 
     if (options.onNewPage) {
       options.onNewPage(state);
@@ -711,24 +744,20 @@ export function createPaginator(options: PaginatorOptions): {
     if (state.columnIndex < columns.count - 1) {
       return {
         height: state.contentBottom - columnRegionTop,
+        bodyHeight: state.rawContentBottom - state.topMargin,
+        trailingSpacing: 0,
         footnoteHeight: state.footnoteHeight,
         footnoteHeightFloor: state.footnoteHeightFloor,
         footnoteDemandHeight: state.footnoteDemandHeight,
         footnoteIds: state.page.footnoteIds ?? [],
       };
     }
-    const pageNumber = pages.length + 1;
-    const pageMargins = getPageMargins(pageNumber, nextLogicalPageNumber, {
-      pageNumber: currentSectionPageNumber + 1,
-      margins: pendingMargins ?? margins,
-    });
-    const reserve = startingFootnoteReserve(pageNumber);
+    const opening = nextPageOpening();
     return {
-      ...reserve,
-      height:
-        bodyColumnBottom((pendingPageSize ?? pageSize).h, pageMargins) -
-        pageMargins.top -
-        reserve.footnoteHeight,
+      ...opening.reserve,
+      height: opening.contentBottom - opening.flowTop,
+      bodyHeight: opening.rawContentBottom - opening.flowTop,
+      trailingSpacing: opening.trailingSpacing,
       footnoteIds: [],
     };
   };

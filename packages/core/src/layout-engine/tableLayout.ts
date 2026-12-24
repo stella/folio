@@ -33,6 +33,7 @@ import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   addedFootnoteHeight,
   type TableKeepNextChain,
+  tableKeepNextChainHeight,
   tableKeepNextChains,
 } from "./tableKeepNext";
 import {
@@ -596,9 +597,12 @@ export function layoutTable({
     }).map((chain) => [chain.fromRow, chain]),
   );
   const openedChainHeight = (
-    { fromRow, lastBandRow, height }: TableKeepNextChain,
+    chain: TableKeepNextChain,
     placed: TableFragmentOpening | undefined,
-  ): number => height + openingGrowth(fromRow, bandEnd(lastBandRow), placed);
+    bodyHeight: number,
+  ): number =>
+    tableKeepNextChainHeight(chain, bodyHeight) +
+    openingGrowth(chain.fromRow, bandEnd(chain.lastBandRow), placed);
   const nextRegionHolds = (chain: TableKeepNextChain): boolean => {
     const region = paginator.getNextFlowRegion();
     const repeatsHeaders = headersRepeatWithin(chain.fromRow, region.height);
@@ -609,6 +613,7 @@ export function layoutTable({
           chain.fromRow,
           repeatsHeaders ? "opensUnderHeaders" : "opens",
         ),
+        region.bodyHeight,
       ) +
         (repeatsHeaders ? headerRowsHeight : 0) +
         projectedFootnoteReserveGrowth(
@@ -620,7 +625,7 @@ export function layoutTable({
           }),
           paginator.footnoteSeparatorHeight,
         ) <=
-      region.height
+      region.height - region.trailingSpacing
     );
   };
   const chainFitsAtCursor = (
@@ -646,6 +651,7 @@ export function layoutTable({
             repeatsHeaders: headerOverhead > 0,
           }),
         ),
+        getCurrentRowCapacity(state),
       ) +
         headerOverhead +
         projectedFootnoteReserveGrowth(
@@ -1167,7 +1173,7 @@ export function layoutTable({
       if (
         chain &&
         rowsHeight +
-          openedChainHeight(chain, openingRow) +
+          openedChainHeight(chain, openingRow, getCurrentRowCapacity(state)) +
           normalHeaderOverhead +
           projectedFootnoteReserveGrowth(
             state,
