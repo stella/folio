@@ -355,6 +355,14 @@
       "counterexample": "[{\"rows\":2,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"}]},[{\"anchor\":0,\"other\":18718517,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1060880526,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
       "note": "A column boundary every row merges across is skipped, not placed at the merged cell's edge.",
       "date": "2026-12-24"
+    },
+    {
+      "seed": 912480725,
+      "path": "21:1:1:1:1:1:1:1:1:1:1:3:2:14:2:2:4:2:2:2:6:7:7:7:7:7:7:7:7:7:7:7:7",
+      "digest": "1ac4aecf",
+      "counterexample": "[{\"rows\":2,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":2,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]},[{\"anchor\":31553986,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A continuation cell whose records share an object survives the editor's cell transport.",
+      "date": "2026-12-24"
     }
   ]
 }
