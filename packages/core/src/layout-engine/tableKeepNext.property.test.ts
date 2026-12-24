@@ -442,6 +442,27 @@ describe("w:keepNext between table rows", () => {
     expect(kept.keepNext).toBeLessThanOrEqual(8 * rowCount);
     expect(kept.height).toBeLessThanOrEqual(plain.height + 8 * rowCount);
   });
+
+  test("prices each table's notes a bounded number of times", () => {
+    const tableCount = 400;
+    const notes = new Map(
+      Array.from({ length: tableCount }, (_, note) => [note, 1]),
+    );
+    let reads = 0;
+    const counted = new Map(notes);
+    counted.get = (id) => {
+      reads += 1;
+      return notes.get(id);
+    };
+    layoutOf(
+      Array.from({ length: tableCount }, (_, note) =>
+        table(`t${String(note)}`, [{ lines: 1, keepNext: true, note }]),
+      ),
+      { ...OPTIONS, footnoteHeightById: counted },
+    );
+    expect(reads).toBeGreaterThan(tableCount);
+    expect(reads).toBeLessThanOrEqual(40 * tableCount);
+  });
 });
 
 type Band = { from: number; to: number };

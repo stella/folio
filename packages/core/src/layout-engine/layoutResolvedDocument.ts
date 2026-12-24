@@ -318,28 +318,38 @@ function layoutDocumentPass(
             })
           : state.trailingSpacing;
     }
-    // The notes of the group's tables, and what they add to either region.
-    const groupNotes: number[] = [];
-    const notesByTable: { above: number; ids: readonly number[] }[] = [];
-    const noteGrowth = (
+    /** Counts notes onto a region, each once, and prices what they add. */
+    const tallyNotes = (
       region: FootnoteReserve,
       placed: readonly number[] | undefined,
-      ids: readonly number[],
-    ): number =>
-      projectedFootnoteReserveGrowth(
-        region,
-        addedFootnoteHeight({
-          ids: [...new Set(ids)],
-          placed: placed ?? [],
-          footnoteHeightById,
-        }),
-        paginator.footnoteSeparatorHeight,
-      );
-    const growthHere = (ids: readonly number[]) =>
-      noteGrowth(state, state.page.footnoteIds, ids);
-    const nextRegionHolds = (height: number, ids: readonly number[]): boolean =>
-      height + noteGrowth(nextRegion, nextRegion.footnoteIds, ids) <=
-      nextRegion.height - nextRegion.trailingSpacing;
+    ) => {
+      const counted = new Set(placed);
+      let height = 0;
+      const heightWith = (ids: readonly number[]): number =>
+        height +
+        addedFootnoteHeight({ ids, placed: counted, footnoteHeightById });
+      return {
+        /** Growth with the notes counted so far and `ids`, each named once. */
+        growth: (ids: readonly number[] = []): number =>
+          projectedFootnoteReserveGrowth(
+            region,
+            heightWith(ids),
+            paginator.footnoteSeparatorHeight,
+          ),
+        count: (ids: readonly number[]): void => {
+          height = heightWith(ids);
+          for (const id of ids) counted.add(id);
+        },
+      };
+    };
+    const tallyHere = () => tallyNotes(state, state.page.footnoteIds);
+    const tallyNext = () => tallyNotes(nextRegion, nextRegion.footnoteIds);
+    // The notes of the group's tables, and what they add to either region.
+    const notesHere = tallyHere();
+    const notesNext = tallyNext();
+    const notesByTable: { above: number; ids: readonly number[] }[] = [];
+    const nextRegionHolds = (height: number, noteGrowth: number): boolean =>
+      height + noteGrowth <= nextRegion.height - nextRegion.trailingSpacing;
     // A table at the end of the group gives it the chain its first rows
     // form, when this region or the next holds that; otherwise the chain
     // breaks, and only the table's opening counts.
@@ -362,23 +372,23 @@ function layoutDocumentPass(
         endChain
           ? tableKeepNextChainHeight(endChain, bodyHeight)
           : whole.height;
-      const ids = [...groupNotes, ...footnoteIds];
-      const growthAbove = growthHere(groupNotes);
+      const growthAbove = notesHere.growth();
       const height =
         heightWithin(state.rawContentBottom - state.topMargin) +
-        growthHere(ids) -
+        notesHere.growth(footnoteIds) -
         growthAbove;
       if (
         role === "end" &&
         above + height > room &&
         !nextRegionHolds(
           above - lead - growthAbove + heightWithin(nextRegion.bodyHeight),
-          ids,
+          notesNext.growth(footnoteIds),
         )
       ) {
         return openingHeight;
       }
-      groupNotes.push(...footnoteIds);
+      notesHere.count(footnoteIds);
+      notesNext.count(footnoteIds);
       notesByTable.push({ above, ids: footnoteIds });
       return height;
     };
@@ -393,27 +403,26 @@ function layoutDocumentPass(
       tableHeight,
     });
     const heightAboveTail = plan.height - plan.heightFromTail;
-    const notesAboveTail = notesByTable
-      .filter(({ above }) => above < heightAboveTail)
-      .flatMap(({ ids }) => ids);
-    const notesFromTail = notesByTable
-      .filter(({ above }) => above >= heightAboveTail)
-      .flatMap(({ ids }) => ids);
-    const groupGrowth = growthHere(groupNotes);
+    const notesAboveTail = tallyHere();
+    const notesFromTail = tallyNext();
+    for (const { above, ids } of notesByTable) {
+      (above < heightAboveTail ? notesAboveTail : notesFromTail).count(ids);
+    }
+    const groupGrowth = notesHere.growth();
     return {
       plan,
       room,
       nextRegionHolds: nextRegionHolds(
         plan.height - lead - groupGrowth,
-        groupNotes,
+        notesNext.growth(),
       ),
       // Whether it holds the last lines of `lastSplittableMember` and the
       // group after them.
       nextRegionHoldsTail:
         plan.lastSplittableMember >= 0 &&
         nextRegionHolds(
-          plan.heightFromTail - groupGrowth + growthHere(notesAboveTail),
-          notesFromTail,
+          plan.heightFromTail - groupGrowth + notesAboveTail.growth(),
+          notesFromTail.growth(),
         ),
     };
   };

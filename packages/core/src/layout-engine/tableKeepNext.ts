@@ -42,6 +42,9 @@ export type TableKeepNextChain = {
  * paragraph is the first of that table; where it continues a vertical merge,
  * its own, though the merge hides it. A collapsed hidden mark also has the
  * flag set, but it follows the next paragraph of its cell.
+ *
+ * Known limit: a `w:keepNext` that only the table's style gives the hidden
+ * paragraph of a continued merge is not seen (see `continuedFirstCell`).
  */
 const rowKeepsWithNext = (row: TableRow): boolean => {
   if (row.continuedFirstCell) {
@@ -186,7 +189,7 @@ export const tableKeepNextChainHeight = (
 type FootnoteHeightOptions = {
   ids: readonly number[];
   /** Notes the page already reserves room for. */
-  placed: readonly number[];
+  placed: Iterable<number>;
   footnoteHeightById: Map<number, number> | undefined;
 };
 
@@ -196,7 +199,7 @@ export const addedFootnoteHeight = ({
   placed,
   footnoteHeightById,
 }: FootnoteHeightOptions): number => {
-  const onPage = new Set(placed);
+  const onPage = placed instanceof Set ? placed : new Set(placed);
   return ids
     .filter((id) => !onPage.has(id))
     .reduce((height, id) => height + (footnoteHeightById?.get(id) ?? 0), 0);

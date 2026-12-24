@@ -301,11 +301,24 @@ const resolveTablePlacement = (
 type PhysicalRowContext = TableRowConversionContext & {
   rowIndex: number;
   continuations: Map<number, (TableCellMarginsAttrs | undefined)[]>;
-  /** Rows whose first cell continues a vertical merge, by row index. */
-  continuedFirstCells: Map<number, NonNullable<TableRow["continuedFirstCell"]>>;
+  rowCount: number;
+  /** The merges each row continues, by row index. */
+  continuedMerges: Map<number, ContinuedMerge[]>;
 };
 
-/** Whether the cell's first paragraph carries `w:keepNext` (§17.3.1.15). */
+/** A row's `w:tc` that continues a vertical merge, by its grid columns. */
+type ContinuedMerge = {
+  column: number;
+  colspan: number;
+  /** The source cell; a merge made in the editor has none. */
+  cell: DeepReadonly<ModelTableCell> | undefined;
+};
+
+/**
+ * Whether the cell's first paragraph carries `w:keepNext` (§17.3.1.15),
+ * directly or through its paragraph style. Known limit: one that only the
+ * table's style sets is not seen.
+ */
 const cellOpensWithKeepNext = (
   cell: DeepReadonly<ModelTableCell> | undefined,
   { styleResolver }: FlowConversionOptions,
@@ -333,12 +346,29 @@ function convertTableRow(
 ): TableRow {
   const cells: TableCell[] = [];
   let offset = startPos + 1; // +1 for opening tag
+  const continuedMerges = (
+    context.continuedMerges.get(context.rowIndex) ?? []
+  ).toSorted((left, right) => left.column - right.column);
+  let mergeIndex = 0;
+  let column = 0;
+  /** Grid column of the first cell the row holds itself. */
+  let ownFirstColumn = Number.POSITIVE_INFINITY;
 
   // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
   node.forEach((child) => {
     if (child.type.name === "tableCell" || child.type.name === "tableHeader") {
       const attrs = expectTableCellAttrs(child);
+      // Merges from the rows above take their columns before the next cell.
+      for (
+        let merge = continuedMerges[mergeIndex];
+        merge !== undefined && merge.column <= column;
+        merge = continuedMerges[mergeIndex]
+      ) {
+        column = Math.max(column, merge.column + merge.colspan);
+        mergeIndex += 1;
+      }
       if (!attrs._omittedGridSlot) {
+        ownFirstColumn = Math.min(ownFirstColumn, column);
         cells.push(convertTableCell(child, offset, options, context));
         // A vertical merge has one ProseMirror node but each physical row
         // owns a separate tcMar. Resolve omissions in the receiving row.
@@ -347,15 +377,15 @@ function convertTableRow(
           attrs.rowspan > 1 && payload !== undefined && payload !== null
             ? decodeTableCellParagraphSourcePayload(payload).cells
             : [];
-        if (
-          cells.length === 1 &&
-          !context.continuedFirstCells.has(context.rowIndex)
-        ) {
-          for (let index = 0; index < attrs.rowspan - 1; index += 1) {
-            context.continuedFirstCells.set(context.rowIndex + index + 1, {
-              keepNext: cellOpensWithKeepNext(members[index], options),
-            });
-          }
+        const mergedRows = Math.min(
+          attrs.rowspan,
+          context.rowCount - context.rowIndex,
+        );
+        for (let index = 0; index < mergedRows - 1; index += 1) {
+          const target = context.rowIndex + index + 1;
+          const merges = context.continuedMerges.get(target) ?? [];
+          merges.push({ column, colspan: attrs.colspan, cell: members[index] });
+          context.continuedMerges.set(target, merges);
         }
         if (members.length > 0) {
           for (const [index, member] of members.entries()) {
@@ -368,6 +398,7 @@ function convertTableRow(
           }
         }
       }
+      column += attrs.colspan;
     }
     offset += child.nodeSize;
   });
@@ -403,9 +434,11 @@ function convertTableRow(
     id: nextBlockId(),
     cells,
   };
-  const continuedFirstCell = context.continuedFirstCells.get(context.rowIndex);
-  if (continuedFirstCell) {
-    row.continuedFirstCell = continuedFirstCell;
+  const firstMerge = continuedMerges.at(0);
+  if (firstMerge && firstMerge.column < ownFirstColumn) {
+    row.continuedFirstCell = {
+      keepNext: cellOpensWithKeepNext(firstMerge.cell, options),
+    };
   }
   const { gridBefore, gridAfter } = rowGridOmissions(
     node,
@@ -491,8 +524,7 @@ export function convertTable({
 }: ConvertTableOptions): TableBlock {
   const rows: TableRow[] = [];
   const continuations: PhysicalRowContext["continuations"] = new Map();
-  const continuedFirstCells: PhysicalRowContext["continuedFirstCells"] =
-    new Map();
+  const continuedMerges: PhysicalRowContext["continuedMerges"] = new Map();
   let offset = startPos + 1; // +1 for opening tag
   const attrs = expectTableAttrs(node);
   const rightToLeft =
@@ -535,7 +567,8 @@ export function convertTable({
           ...context,
           rowIndex: rows.length,
           continuations,
-          continuedFirstCells,
+          rowCount: node.childCount,
+          continuedMerges,
         }),
       );
     }
