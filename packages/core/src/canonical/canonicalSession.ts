@@ -4997,12 +4997,13 @@ class CanonicalSession {
           const normalizedStep = normalizeCanonicalListRendering(
             stepDoc,
             this.caches.lists,
-          ).document;
-          if (normalizedStep !== stepDoc) {
-            stepDoc = normalizedStep;
+          );
+          if (normalizedStep.document !== stepDoc) {
+            stepDoc = normalizedStep.document;
+            // Undo takes the step's numbering back before the step itself.
             stepInverse = mutationOps.inverseMeetingDocument(
               stepDoc,
-              stepInverse,
+              normalizedStep.inverse.concat(stepInverse),
             );
           }
         }

@@ -532,6 +532,26 @@ export const expectBatchEqualsReplay = async ({
     revisionStamp: { date: batchDate, idSeed: 100_000 },
   });
 
+  // One undo of the batch gives the document it read back, exactly.
+  if (batchResult.undoHandle !== null) {
+    const undone = await openReviewer();
+    const { undoHandle } = applyTo(undone, {
+      mode,
+      operations,
+      ...(atomic === undefined ? {} : { atomic }),
+      ...(story === undefined ? {} : { story }),
+      revisionStamp: { date: batchDate, idSeed: 100_000 },
+    });
+    if (undoHandle === null) panic("An applied batch can be undone.");
+    expect(undone.undoDocumentOperations(undoHandle)).toEqual({
+      status: "undone",
+      undoHandle,
+    });
+    expect(
+      normalizeDocumentForComparison(undone.toDocument(), baseline),
+    ).toEqual(normalizeDocumentForComparison(initialDocument, baseline));
+  }
+
   // 2. Run as restated single calls in listed order.
   const isAtomic = atomic === true;
   const { outcomes } = replayInListedOrder({
