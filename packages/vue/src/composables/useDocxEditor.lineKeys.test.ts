@@ -3,14 +3,16 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register();
 
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import {
   checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
+  checkPagesWhileOpening,
   installEqualLetters,
   type LineKeyEditor,
 } from "@stll/folio-core/__tests__/typedLineKeys";
+import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
@@ -76,6 +78,29 @@ test("Down in a second document starts from its own caret", () =>
       },
     }),
   ));
+
+const fontWait = spyOn(fontReadiness, "waitForInitialLayoutFonts");
+afterAll(() => fontWait.mockRestore());
+const holdFonts = (fonts: Promise<boolean>): void => {
+  fontWait.mockImplementation(async () => await fonts);
+};
+
+test(
+  "keys and presses while a document opens act on its own pages",
+  () =>
+    withEditor(({ loaded, pages, step }) =>
+      checkPagesWhileOpening({
+        holdFonts,
+        pages,
+        step,
+        open: async (document) => {
+          await loaded.loadBuffer(await createDocx(document));
+          return loaded.editorView.value ?? panic("Expected body editor view");
+        },
+      }),
+    ),
+  30_000,
+);
 
 test("a key of an input method stays with it", () =>
   withEditor(({ view }) => {

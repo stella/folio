@@ -1235,6 +1235,11 @@ const tableResize = useTableResize({
   },
 });
 
+/** Lay an opened document out now instead of waiting for its fonts. */
+const finishOpening = (): void => {
+  if (layout.value === null) editor.relayout();
+};
+
 const { scrollPageInfo, handleViewportScroll } = useViewportPages({
   scrollRootRef: editorScrollRef,
   zoom,
@@ -1269,6 +1274,7 @@ const {
   applyCanonicalOperations: (operations) =>
     editor.applyCanonicalOperations(operations),
   layout,
+  finishOpening,
   tableResize: {
     tryStartResize: tableResize.tryStartResize,
     isResizing: computed(() => tableResize.isResizing()),
@@ -2149,6 +2155,7 @@ const { exposed } = useDocxEditorRefApi({
   clearCommentsDirty: commentManagement.clearCommentsDirty,
   saveDocument,
   layout,
+  finishOpening,
   pagesRef,
   scrollRootRef: editorScrollRef,
   zoom,

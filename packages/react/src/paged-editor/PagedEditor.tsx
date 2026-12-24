@@ -87,6 +87,10 @@ import {
 } from "@stll/folio-core/controller/layoutScheduler";
 import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import {
+  createOpeningLayout,
+  finishBeforePageInput,
+} from "@stll/folio-core/controller/openingLayout";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import {
   bindRefWithViewPolicy,
@@ -1627,6 +1631,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layoutScheduler,
       changeNotifiers,
     } = runtime;
+    /** The opened document's first layout, until its pages are painted. */
+    const [openingLayout] = useState(createOpeningLayout);
+    const finishOpeningRef = useRef<() => void>(() => undefined);
+    /** Leave the page container showing the document the editor holds. */
+    const finishOpening = useCallback(() => finishOpeningRef.current(), []);
+    const finishLayout = useCallback(() => {
+      finishOpening();
+      layoutScheduler.flush();
+    }, [finishOpening, layoutScheduler]);
     const hiddenPMRef = useRef<HiddenProseMirrorRef>(null);
     const hfPMsRef = useRef<HiddenHeaderFooterPMsRef>(null);
     const noteEditorRef = useRef<NoteStoryEditorRef>(null);
@@ -1661,7 +1674,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Visual line navigation (ArrowUp/ArrowDown with sticky X)
     const { handlePMKeyDown } = useVisualLineNavigation({
       pagesContainerRef,
-      finishLayout: layoutScheduler.flush,
+      finishLayout,
     });
 
     // While the template slash menu is open it captures the navigation keys
@@ -1678,7 +1691,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // when parent passes unstable callback references
     const onSelectionChangeRef = useRef(onSelectionChange);
     const onSelectionTextChangeRef = useRef(onSelectionTextChange);
-    const cancelViewPreview = useRef<(() => void) | undefined>(undefined);
+    const cancelViewOpening = useRef<(() => void) | undefined>(undefined);
     const openingRef = useRef(onOpeningPreview);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
@@ -1762,13 +1775,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       useRef<PendingHiddenEditorSelection | null>(null);
     const queuedInputBeforeHiddenEditorRef = useRef<QueuedHiddenEditorInput[]>(
       [],
-    );
-    /**
-     * The initial font waits in flight, one token each: the pre-view wait and
-     * the body view's wait can overlap, and ending one must not end the other.
-     */
-    const pendingInitialFontWaitsRef = useRef(
-      new Set<{ doc: EditorState["doc"] }>(),
     );
     const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
@@ -2341,7 +2347,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           if (
             pageRendererRef.current !== PAGE_RENDERER.displayList ||
             !pagesContainerRef.current ||
-            pendingInitialFontWaitsRef.current.size > 0
+            openingLayout.isPending()
           )
             return;
           const state = readLayoutState();
@@ -2447,6 +2453,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             layoutRef.current = outcome.layout;
             layoutDocumentRef.current = documentIdentity;
             laidOutLayoutInputSignatureRef.current = layoutInputSignature;
+            if (documentIdentity === documentIdentityRef.current)
+              openingLayout.settle();
             setPageExtent({
               pageCount: outcome.layout.pages.length,
               widestPageWidth,
@@ -2472,6 +2480,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
+        openingLayout,
         reportLayoutOutcome,
         contentWidth,
         columns,
@@ -2525,14 +2534,39 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const runLayoutInputDeferredByFontWait = useCallback(() => {
       if (
         !layoutInputDeferredByFontWaitRef.current ||
-        pendingInitialFontWaitsRef.current.size > 0
+        openingLayout.isPending()
       )
         return;
       layoutInputDeferredByFontWaitRef.current = false;
       const state = readLayoutState();
       if (state)
         runLayoutPipelineRef.current(state, { reason: "layout-input" });
-    }, [readLayoutState]);
+    }, [openingLayout, readLayoutState]);
+
+    useLayoutEffect(() => {
+      finishOpeningRef.current = () => {
+        openingLayout.finish();
+        if (layoutDocumentRef.current === documentIdentityRef.current) return;
+        // The pages still show a replaced document whose successor has not
+        // begun its wait.
+        const state = readLayoutState();
+        if (state) runLayoutPipelineRef.current(state, { reason: "initial" });
+      };
+    }, [openingLayout, readLayoutState]);
+    useEffect(() => {
+      const container = containerRef.current;
+      return container
+        ? finishBeforePageInput(container, finishOpening)
+        : undefined;
+    }, [finishOpening]);
+    /** The page container, or `null` while it shows another document. */
+    const readCurrentPages = useCallback(
+      () =>
+        layoutDocumentRef.current === documentIdentityRef.current
+          ? pagesContainerRef.current
+          : null,
+      [],
+    );
 
     const documentIORef = useRef(documentIO);
     useLayoutEffect(() => {
@@ -2549,6 +2583,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         },
         hyphenation: {
           relayout: () => {
+            // The initial layout still to come reads the loaded dictionary.
+            if (openingLayout.isPending()) return;
             const state = readLayoutState();
             if (!state) return;
             runLayoutPipelineRef.current(state, {
@@ -2571,7 +2607,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               ]
             : null,
       });
-    }, [runtime, readLayoutState, activeHeaderFooterRId]);
+    }, [runtime, openingLayout, readLayoutState, activeHeaderFooterRId]);
     const getActiveEditorStory = useCallback(
       () =>
         resolveActiveEditorStory({
@@ -2627,7 +2663,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       // about the next document. A host that wants it reads the document
       // before it opens another.
       changeNotifiers.cancelAll();
-    }, [documentIdentity, changeNotifiers]);
+      // Controls placed on the replaced pages hold positions in them.
+      setTableInsertButton(null);
+      setSelectedImageInfo(null);
+    }, [
+      documentIdentity,
+      changeNotifiers,
+      setTableInsertButton,
+      setSelectedImageInfo,
+    ]);
     const documentModelRef = useRef(document);
     useLayoutEffect(() => {
       documentModelRef.current = document;
@@ -3862,13 +3906,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      */
     const getPositionFromMouse = useCallback(
       (clientX: number, clientY: number): number | null => {
-        if (!pagesContainerRef.current || !layoutRef.current) {
+        finishOpening();
+        const pagesContainer = readCurrentPages();
+        if (!pagesContainer || !layoutRef.current) {
           return null;
         }
 
         // Try DOM-based click mapping first (most accurate)
         const domPos = clickToPositionDom(
-          pagesContainerRef.current,
+          pagesContainer,
           clientX,
           clientY,
           zoom,
@@ -3878,8 +3924,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         // Fallback to geometry-based mapping
-        const pageElements =
-          pagesContainerRef.current.querySelectorAll(".layout-page");
+        const pageElements = pagesContainer.querySelectorAll(".layout-page");
         let clickedPageIndex = -1;
         let pageRect: DOMRect | null = null;
 
@@ -3898,7 +3943,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }
         }
 
-        const scale = paintedScale(pagesContainerRef.current);
+        const scale = paintedScale(pagesContainer);
         if (clickedPageIndex < 0 || !pageRect || scale === undefined) {
           return null;
         }
@@ -3950,7 +3995,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         return clickToPosition(fragmentHit);
       },
-      [zoom],
+      [finishOpening, readCurrentPages, zoom],
     );
 
     /**
@@ -3990,17 +4035,25 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     /** Scroll visible pages to a ProseMirror position. */
-    const scrollToPositionImpl = useCallback((pmPos: number) => {
-      const pageContainer = pagesContainerRef.current;
-      if (!pageContainer) {
-        return;
-      }
-      scrollPagesToPmPosition(pageContainer, pmPos);
-    }, []);
+    const scrollToPositionImpl = useCallback(
+      (pmPos: number) => {
+        finishOpening();
+        const pageContainer = readCurrentPages();
+        if (!pageContainer) {
+          return;
+        }
+        scrollPagesToPmPosition(pageContainer, pmPos);
+      },
+      [finishOpening, readCurrentPages],
+    );
 
     const scrollToPageImpl = useCallback(
       (pageNumber: number) => {
-        const target = getPageScrollTarget(layoutRef.current, pageNumber);
+        finishOpening();
+        const target = getPageScrollTarget(
+          readCurrentPages() && layoutRef.current,
+          pageNumber,
+        );
         if (!target) {
           return;
         }
@@ -4015,7 +4068,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         );
         scrollEditorElementIntoView(shell ?? null);
       },
-      [scrollToPositionImpl],
+      [finishOpening, readCurrentPages, scrollToPositionImpl],
     );
 
     const scrollToParaIdImpl = useCallback(
@@ -5981,10 +6034,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         view &&
         (viewLayoutIdentityRef.current === documentIdentity ||
           layoutSessionRef.current.lastPmDoc === view.state.doc ||
-          [...pendingInitialFontWaitsRef.current].some((wait) =>
-            wait.doc.eq(view.state.doc),
-          ))
+          openingLayout.waitsFor(view.state.doc))
       ) {
+        // Its pages stay, and are this document's from now on.
+        if (!openingLayout.waitsFor(view.state.doc))
+          layoutDocumentRef.current = documentIdentity;
         viewLayoutIdentityRef.current = documentIdentity;
         return undefined;
       }
@@ -6000,71 +6054,62 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       directivesRef.current =
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
-      let cancelled = false;
-      const fontWait = { doc: initialState.doc };
-      pendingInitialFontWaitsRef.current.add(fontWait);
-      const fontWaitStartedAt = performance.now();
-      const runAfterFontWait = (stage: FirstPaintStage) => {
-        if (cancelled) {
-          return;
-        }
-
-        pendingInitialFontWaitsRef.current.delete(fontWait);
-        if (!view && hiddenPMRef.current?.getView()) {
-          return;
-        }
+      const markLaidOut = () => {
         if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
-        recordLayoutPhase(
-          "initial",
-          "initial-fonts",
-          performance.now() - fontWaitStartedAt,
-        );
-        resetCanvasContext();
-        clearAllCaches();
-        runLayoutPipeline(initialState, {
-          reason: "initial",
-          firstPaintStage: stage,
-        });
-        if (!hiddenPMRef.current?.getState()) {
-          updateSelectionOverlay(initialState);
-        }
-        runLayoutInputDeferredByFontWait();
       };
-
-      let cancelPreview: (() => void) | undefined;
-      const cancel = () => {
-        cancelled = true;
-        cancelPreview?.();
-      };
+      // A view mounted meanwhile has its own wait.
+      const viewTookOver = () =>
+        !view && Boolean(hiddenPMRef.current?.getView());
+      const fontWaitStartedAt = performance.now();
+      const cancel = openingLayout.open({
+        doc: initialState.doc,
+        fonts: waitForInitialLayoutFonts(document, initialState.doc),
+        preview: (finish) => {
+          const show = openingRef.current;
+          if (
+            !show ||
+            view ||
+            viewTookOver() ||
+            initialState.doc.childCount < 2
+          )
+            return null;
+          return stageOpening({
+            show,
+            run: (compute) => runLayoutPipeline(initialState, {}, compute),
+            finish,
+            error: (error) => onErrorRef.current?.(error),
+          });
+        },
+        layout: (stage) => {
+          if (viewTookOver()) return;
+          markLaidOut();
+          recordLayoutPhase(
+            "initial",
+            "initial-fonts",
+            performance.now() - fontWaitStartedAt,
+          );
+          resetCanvasContext();
+          clearAllCaches();
+          runLayoutPipeline(initialState, {
+            reason: "initial",
+            firstPaintStage: stage,
+          });
+          if (!hiddenPMRef.current?.getState()) {
+            updateSelectionOverlay(initialState);
+          }
+          runLayoutInputDeferredByFontWait();
+        },
+        onSettled: () => {
+          markLaidOut();
+          queueMicrotask(runLayoutInputDeferredByFontWait);
+        },
+      });
       pendingOpening.current = { identity: documentIdentity, cancel };
-      const start = () => {
-        if (cancelled) return;
-        if (!view && hiddenPMRef.current?.getView()) {
-          pendingInitialFontWaitsRef.current.delete(fontWait);
-          return;
-        }
-        const show = openingRef.current;
-        if (!show || view || initialState.doc.childCount < 2) {
-          runAfterFontWait("firstPaint");
-          return;
-        }
-        cancelPreview = stageOpening({
-          show,
-          run: (compute) => runLayoutPipeline(initialState, {}, compute),
-          finish: runAfterFontWait,
-          error: (error) => onErrorRef.current?.(error),
-        });
-      };
-      void waitForInitialLayoutFonts(document, initialState.doc).then(
-        start,
-        start,
-      );
 
       return () => {
         cancel();
         pendingOpening.current = undefined;
-        pendingInitialFontWaitsRef.current.delete(fontWait);
         // A wait started again (or the body view's) takes the held change
         // over; with none in flight it runs now.
         queueMicrotask(runLayoutInputDeferredByFontWait);
@@ -6072,6 +6117,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     }, [
       document,
       documentIdentity,
+      openingLayout,
       readPrecomputedInitialState,
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
@@ -6135,6 +6181,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               markupView !== "no-markup" &&
               markupView !== "original")
         ) {
+          layoutDocumentRef.current = documentIdentityRef.current;
           // The doc is already laid out, but the painted pages may carry a
           // fill preview the fresh view's plugin no longer holds (or vice
           // versa) — the substituted values live in the flow blocks, so a
@@ -6158,66 +6205,44 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           return;
         }
 
-        const runInitialLayout = (currentView: EditorView) => {
-          // Read the latest committed inputs after the font wait. This pass
-          // includes any change the layout-input effect deferred meanwhile.
-          layoutInputDeferredByFontWaitRef.current = false;
-          runLayoutPipelineRef.current(currentView.state, {
-            reason: "initial",
-          });
-        };
-
-        const fontWait = { doc: view.state.doc };
-        pendingInitialFontWaitsRef.current.add(fontWait);
         const fontWaitStartedAt = performance.now();
-        const runAfterFontWait = () => {
-          pendingInitialFontWaitsRef.current.delete(fontWait);
-          const currentView = hiddenPMRef.current?.getView();
-          if (currentView !== view) {
+        const isCurrent = () => hiddenPMRef.current?.getView() === view;
+        cancelViewOpening.current?.();
+        cancelViewOpening.current = openingLayout.open({
+          doc: view.state.doc,
+          fonts: waitForInitialLayoutFonts(document, view.state.doc),
+          preview: (finish) => {
+            const show = openingRef.current;
+            if (!show || !isCurrent() || view.state.doc.childCount < 2)
+              return null;
+            return stageOpening({
+              show,
+              run: (compute) =>
+                runLayoutPipelineRef.current(view.state, {}, compute),
+              finish,
+              error: (error) => onErrorRef.current?.(error),
+            });
+          },
+          layout: () => {
+            if (!isCurrent()) {
+              runLayoutInputDeferredByFontWait();
+              return;
+            }
+            recordLayoutPhase(
+              "initial",
+              "initial-fonts",
+              performance.now() - fontWaitStartedAt,
+            );
+            resetCanvasContext();
+            clearAllCaches();
+            // Read the latest committed inputs after the font wait. This pass
+            // includes any change the layout-input effect deferred meanwhile.
+            layoutInputDeferredByFontWaitRef.current = false;
+            runLayoutPipelineRef.current(view.state, { reason: "initial" });
             runLayoutInputDeferredByFontWait();
-            return;
-          }
-          recordLayoutPhase(
-            "initial",
-            "initial-fonts",
-            performance.now() - fontWaitStartedAt,
-          );
-          resetCanvasContext();
-          clearAllCaches();
-          runInitialLayout(currentView);
-          runLayoutInputDeferredByFontWait();
-        };
-        const start = () => {
-          const show = openingRef.current;
-          if (
-            !show ||
-            hiddenPMRef.current?.getView() !== view ||
-            view.state.doc.childCount < 2
-          ) {
-            runAfterFontWait();
-            return;
-          }
-          cancelViewPreview.current?.();
-          const cancel = stageOpening({
-            show,
-            run: (compute) =>
-              runLayoutPipelineRef.current(view.state, {}, compute),
-            finish: () => {
-              cancelViewPreview.current = undefined;
-              runAfterFontWait();
-            },
-            error: (error) => onErrorRef.current?.(error),
-          });
-          cancelViewPreview.current = () => {
-            cancel();
-            pendingInitialFontWaitsRef.current.delete(fontWait);
-            queueMicrotask(runLayoutInputDeferredByFontWait);
-          };
-        };
-        void waitForInitialLayoutFonts(document, view.state.doc).then(
-          start,
-          start,
-        );
+          },
+          onSettled: () => queueMicrotask(runLayoutInputDeferredByFontWait),
+        });
 
         // Auto-focus the editor so the user can start typing immediately
         focusReadyView();
@@ -6232,6 +6257,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         updateAISuggestionsOverlay,
         document,
         folioEditor,
+        openingLayout,
         updateAutocompleteOverlay,
         notifyAutocompleteChange,
         readOnly,
@@ -6242,15 +6268,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
-      cancelViewPreview.current?.();
-      cancelViewPreview.current = undefined;
+      cancelViewOpening.current?.();
+      cancelViewOpening.current = undefined;
+      queueMicrotask(runLayoutInputDeferredByFontWait);
       viewLayoutIdentityRef.current = null;
       // Focus, selection and input asked of this view are not the next one's.
       shouldFocusHiddenEditorOnReadyRef.current = false;
       pendingHiddenEditorSelectionRef.current = null;
       queuedInputBeforeHiddenEditorRef.current = [];
       onEditorViewReadyRef.current?.(null);
-    }, []);
+    }, [runLayoutInputDeferredByFontWait]);
 
     // Re-paint anonymization overlay whenever a fresh layout lands;
     // selectionToRects needs the latest layout/blocks/measures to
@@ -6421,7 +6448,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             layoutSessionRef.current.lastMeasureInputs?.fontSet ?? null,
           relayout: () => {
             // The initial layout still to come measures in the current set.
-            if (pendingInitialFontWaitsRef.current.size > 0) {
+            if (openingLayout.isPending()) {
               return;
             }
             // Before the hidden view exists the pages come from a pre-view
@@ -6436,7 +6463,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             }
           },
         }),
-      [runtime, readLayoutState],
+      [runtime, openingLayout, readLayoutState],
     );
 
     // Register the document's embedded fonts (obfuscated `word/fonts/*.odttf`) as
@@ -6471,7 +6498,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           layoutSessionRef.current.embeddedFontFamilyMap = new Map(familyMap);
           hiddenPMRef.current?.refreshFonts();
           // The initial layout still to come measures in the current set.
-          if (pendingInitialFontWaitsRef.current.size > 0) {
+          if (openingLayout.isPending()) {
             return undefined;
           }
           const state = readLayoutState();
@@ -6490,7 +6517,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         removeFontFaces(registered);
         delete layoutSessionRef.current.embeddedFontFamilyMap;
       };
-    }, [embeddedFontBuffer, runtime, readLayoutState]);
+    }, [embeddedFontBuffer, runtime, openingLayout, readLayoutState]);
 
     const hostFontLifecycleRef = useRef<FontFaceLifecycle<FontFace> | null>(
       null,
@@ -6500,7 +6527,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       hostFontLifecycleRef.current = lifecycle;
       const remeasureForFontChange = () => {
         // The initial layout still to come measures in the current set.
-        if (pendingInitialFontWaitsRef.current.size > 0) {
+        if (openingLayout.isPending()) {
           return;
         }
         const state = readLayoutState();
@@ -6519,7 +6546,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         lifecycle.destroy();
         hostFontLifecycleRef.current = null;
       };
-    }, [runtime, readLayoutState]);
+    }, [runtime, openingLayout, readLayoutState]);
 
     useEffect(() => {
       const lifecycle = hostFontLifecycleRef.current;
@@ -6572,13 +6599,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           return;
         }
         // The initial font wait lays out the inputs current when it ends.
-        if (pendingInitialFontWaitsRef.current.size > 0) {
+        if (openingLayout.isPending()) {
           layoutInputDeferredByFontWaitRef.current = true;
           return;
         }
         runLayoutPipelineRef.current(state, { reason: "layout-input" });
       }
-    }, [document, layoutInputSignature]);
+    }, [document, layoutInputSignature, openingLayout]);
 
     // Re-compute selection overlay when the container resizes.
     // Page elements shift during window resize (centering, scrollbar changes),
@@ -6758,7 +6785,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             setPassageHighlight: setPassageHighlightImpl,
             getBlockRect(blockId) {
               const state = folioEditor.getState();
-              const pagesContainer = pagesContainerRef.current;
+              const pagesContainer = readCurrentPages();
               const scrollRoot = getScrollContainer();
               if (!state || !pagesContainer || !scrollRoot) {
                 return null;
@@ -6774,7 +6801,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             },
             getBlockRects(blockIds) {
               const state = folioEditor.getState();
-              const pagesContainer = pagesContainerRef.current;
+              const pagesContainer = readCurrentPages();
               const scrollRoot = getScrollContainer();
               if (!state || !pagesContainer || !scrollRoot) {
                 return new Map();
@@ -6804,6 +6831,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         getActiveEditorStory,
         getCanonicalActiveStory,
         getScrollContainer,
+        readCurrentPages,
         refreshBodyImeCaretAnchor,
         scrollToPageImpl,
         scrollToParaIdImpl,

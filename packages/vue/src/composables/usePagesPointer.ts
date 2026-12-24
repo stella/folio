@@ -108,7 +108,10 @@ export type UsePagesPointerOptions = {
   readOnly: Ref<boolean>;
   showHeaderFooterEditing: Ref<boolean>;
   applyCanonicalOperations?: (operations: readonly DocumentOp[]) => boolean;
+  /** The layout the pages show; `null` while they show a replaced document. */
   layout: Ref<Layout | null>;
+  /** Lay an opened document out now instead of waiting for its fonts. */
+  finishOpening: () => void;
   tableResize: TableResizeApi;
   getCommands: () => Commands;
   getDocument: () => Document | null;
@@ -152,6 +155,12 @@ export function usePagesPointer(
 ): UsePagesPointerReturn {
   // ─── Table quick-action "+" button ──────────────────────────────────────
   const tableInsertButton = ref<TableInsertButton | null>(null);
+  // Controls placed on a replaced document's pages hold positions in them.
+  watch(opts.layout, (layout) => {
+    if (layout !== null) return;
+    tableInsertButton.value = null;
+    opts.selectedImage.value = null;
+  });
   let tableInsertHideTimer: ReturnType<typeof setTimeout> | null = null;
   function clearTableInsertTimer() {
     if (tableInsertHideTimer !== null) {
@@ -183,9 +192,15 @@ export function usePagesPointer(
     },
   });
 
+  /** The page container, laid out for the open document, or `null`. */
+  function readCurrentPages(): HTMLElement | null {
+    opts.finishOpening();
+    return opts.layout.value === null ? null : opts.pagesRef.value;
+  }
+
   function resolvePos(clientX: number, clientY: number): number | null {
     return resolvePosImpl(
-      opts.pagesRef.value,
+      readCurrentPages(),
       opts.editorView.value,
       clientX,
       clientY,
@@ -240,7 +255,7 @@ export function usePagesPointer(
   }
 
   function scrollVisiblePositionIntoView(pmPos: number) {
-    scrollVisiblePositionIntoViewImpl(opts.pagesRef.value, pmPos);
+    scrollVisiblePositionIntoViewImpl(readCurrentPages(), pmPos);
   }
 
   function selectWord(pos: number) {

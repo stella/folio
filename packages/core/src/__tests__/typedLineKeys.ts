@@ -1,6 +1,7 @@
 /**
- * The line keys (Up, Down, Home, End) pressed right after a typed letter, for
- * both editors: each mounts itself and runs the same list here.
+ * The line keys (Up, Down, Home, End) pressed right after a typed letter or
+ * while a document opens, for both editors: each mounts itself and runs the
+ * same list here.
  */
 
 import { panic } from "better-result";
@@ -10,6 +11,8 @@ import type { EditorView } from "prosemirror-view";
 
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
+import type { Document } from "../types/document";
+import { createEmptyDocument } from "../utils/createDocument";
 import {
   PAINTED_START_SELECTOR,
   readPaintedStart,
@@ -263,4 +266,89 @@ export const checkLineKeysAfterLoad = async ({
   // The position the first document's last step left, one column in.
   await first.step(() => after.placeCaret([2, 2]));
   expect(await first.step(() => after.press("ArrowDown"))).toEqual([3, 2]);
+};
+
+const documentOfLines = (lines: readonly string[]): Document => {
+  const document = createEmptyDocument();
+  document.package.document.content = lines.flatMap(
+    (line) =>
+      createEmptyDocument({ initialText: line }).package.document.content,
+  );
+  return document;
+};
+
+/** Where a document's opening stands when the key or the press arrives. */
+const OPENING_POINTS = ["fonts loading", "fonts loaded", "painted"] as const;
+
+const OPENING_KEYS = [
+  { key: "End", caret: [0, 2], lands: [0, 8] },
+  { key: "Home", caret: [2, 2], lands: [2, 0] },
+  { key: "ArrowDown", caret: [0, 3], lands: [1, 3] },
+  { key: "ArrowUp", caret: [2, 3], lands: [1, 3] },
+] as const satisfies { key: string; caret: Place; lands: Place }[];
+
+/** The preview of page 1 gives way to the pages within this time. */
+const OPENING_SETTLED_MS = 150;
+
+/**
+ * An API call can make a document's view before its pages are painted: the
+ * page container then shows the document it replaced. A key by line and a press
+ * act on the opened document's pages at every point of the opening, and no
+ * later pass replaces the pages they were read from.
+ */
+export const checkPagesWhileOpening = async ({
+  open,
+  holdFonts,
+  pages,
+  step,
+}: Pick<LineKeyEditor, "pages" | "step"> & {
+  /** Make the next openings wait for `fonts` before their first layout. */
+  holdFonts: (fonts: Promise<boolean>) => void;
+  /** Load the document and resolve to the body view an API call makes. */
+  open: (document: Document) => Promise<EditorView>;
+}): Promise<void> => {
+  const pause = (ms: number) =>
+    step(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  const firstLine = () => pages.querySelector(LINE_SELECTOR);
+  for (const point of OPENING_POINTS) {
+    for (const input of [...OPENING_KEYS, "press"] as const) {
+      const fonts = Promise.withResolvers<boolean>();
+      holdFonts(fonts.promise);
+      const view = await open(
+        documentOfLines(["MMMMMMMM", "MMMM", "MMMMMMMM"]),
+      );
+      const { press, placeCaret, painted, current, redrawn } = lineKeyDriver({
+        view,
+        pages,
+        step,
+      });
+      if (point !== "fonts loading") fonts.resolve(true);
+      if (point === "painted") await redrawn();
+      await step(() => {
+        if (input === "press") {
+          (firstLine() ?? pages.firstElementChild ?? pages).dispatchEvent(
+            new MouseEvent("pointerdown", { bubbles: true }),
+          );
+        } else {
+          placeCaret(input.caret);
+          expect({ point, key: input.key, place: press(input.key) }).toEqual({
+            point,
+            key: input.key,
+            place: input.lands,
+          });
+        }
+        expect({ point, painted: painted() }).toEqual({
+          point,
+          painted: current(),
+        });
+      });
+      const read = firstLine();
+      fonts.resolve(true);
+      await pause(OPENING_SETTLED_MS);
+      expect(firstLine() === read).toBe(true);
+      // The next document replaces pages of another length.
+      await open(documentOfLines(["MM"]));
+      await pause(OPENING_SETTLED_MS);
+    }
+  }
 };

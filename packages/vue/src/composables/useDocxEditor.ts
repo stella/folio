@@ -90,6 +90,10 @@ import {
   type NoteEditorManager,
   type NoteStoryKey,
 } from "@stll/folio-core/controller/noteEditorManager";
+import {
+  createOpeningLayout,
+  finishBeforePageInput,
+} from "@stll/folio-core/controller/openingLayout";
 import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
@@ -644,9 +648,9 @@ export function useDocxEditor(
   // swap, unchanged across internal edits (not reactive; read at sync time).
   let loadSequence = 0;
   let destroyed = false;
-  let initialFontWaitId = 0;
-  let initialFontWaitPending = false;
-  let cancelPreview: (() => void) | undefined;
+  /** The opened document's first layout, until its pages are painted. */
+  const openingLayout = createOpeningLayout();
+  let cancelOpening: (() => void) | undefined;
   const editorView = shallowRef<EditorView | null>(null);
   const editorState = shallowRef<EditorState | null>(null);
   const canonicalRoom = (): CanonicalRoomCollaboration | undefined =>
@@ -747,7 +751,7 @@ export function useDocxEditor(
     watchLayoutFontLoads({
       measuredFontSet: () => session.lastMeasureInputs?.fontSet ?? null,
       relayout: () => {
-        if (initialFontWaitPending) {
+        if (openingLayout.isPending()) {
           return;
         }
         const state = readLayoutState();
@@ -886,7 +890,7 @@ export function useDocxEditor(
     runOptions: LayoutRunOptions = {},
     preview?: typeof runLayoutPipelineCompute,
   ): void {
-    if (initialFontWaitPending && !preview) {
+    if (openingLayout.isPending() && !preview) {
       reportLayoutOutcome("waiting");
       return;
     }
@@ -1000,9 +1004,17 @@ export function useDocxEditor(
     ...TRANSACTION_LAYOUT_TIMING,
     clock: browserClock,
   });
-  const { handlePMKeyDown } = useVisualLineNavigation(
+  const { handlePMKeyDown } = useVisualLineNavigation(pagesContainer, () => {
+    openingLayout.finish();
+    scheduler.flush();
+  });
+  watch(
     pagesContainer,
-    scheduler.flush,
+    (container, _previous, onCleanup) => {
+      if (container)
+        onCleanup(finishBeforePageInput(container, openingLayout.finish));
+    },
+    { immediate: true },
   );
 
   // ---- Debounced PM → Document writeback ----------------------------------
@@ -1164,23 +1176,31 @@ export function useDocxEditor(
     syncCoordinator.requestRender();
   }
 
-  function beginOpening(
-    state: EditorState,
-    finish: (stage: FirstPaintStage) => void,
-  ) {
-    const show = openingPreview?.();
-    if (!show || state.doc.childCount < 2) {
-      finish("firstPaint");
-      return;
-    }
-    cancelPreview = stageOpening({
-      show,
-      run: (compute) => runLayoutPipeline(state, {}, compute),
-      finish: (stage) => {
-        cancelPreview = undefined;
-        finish(stage);
+  type BeginOpeningOptions = {
+    state: EditorState;
+    /** Whether the load and view the wait began for are still in place. */
+    isCurrent: () => boolean;
+    layOut: (stage: FirstPaintStage) => void;
+  };
+
+  function beginOpening({ state, isCurrent, layOut }: BeginOpeningOptions) {
+    cancelOpening?.();
+    cancelOpening = openingLayout.open({
+      doc: state.doc,
+      fonts: waitForInitialLayoutFonts(docModel.value, state.doc),
+      preview: (finish) => {
+        const show = openingPreview?.();
+        if (!show || !isCurrent() || state.doc.childCount < 2) return null;
+        return stageOpening({
+          show,
+          run: (compute) => runLayoutPipeline(state, {}, compute),
+          finish,
+          error: (error) => onError?.(error),
+        });
       },
-      error: (error) => onError?.(error),
+      layout: (stage) => {
+        if (isCurrent()) layOut(stage);
+      },
     });
   }
 
@@ -1216,37 +1236,16 @@ export function useDocxEditor(
       return;
     }
 
-    const model = docModel.value;
     const sequence = loadSequence;
-    cancelPreview?.();
-    const waitId = ++initialFontWaitId;
-    initialFontWaitPending = true;
-    const runInitialLayout = () => {
-      if (initialFontWaitId !== waitId) {
-        return;
-      }
-      initialFontWaitPending = false;
-      if (
-        destroyed ||
-        loadSequence !== sequence ||
-        manager.getView() !== view
-      ) {
-        return;
-      }
-      runLayoutPipeline(view.state, { reason: "initial" });
-      syncCoordinator.requestRender();
-    };
-    const start = () => {
-      if (
-        initialFontWaitId !== waitId ||
-        destroyed ||
-        loadSequence !== sequence ||
-        manager.getView() !== view
-      )
-        return;
-      beginOpening(view.state, runInitialLayout);
-    };
-    void waitForInitialLayoutFonts(model, view.state.doc).then(start, start);
+    beginOpening({
+      state: view.state,
+      isCurrent: () =>
+        !destroyed && loadSequence === sequence && manager.getView() === view,
+      layOut: () => {
+        runLayoutPipeline(view.state, { reason: "initial" });
+        syncCoordinator.requestRender();
+      },
+    });
 
     onEditorViewReady?.(view);
     focusReadyView();
@@ -1267,7 +1266,11 @@ export function useDocxEditor(
   const editor: FolioEditor = createFolioEditor({
     getEditorApi: () => manager.api,
     getLayout: () => layout.value,
-    runLayout: (state, runOptions) => runLayoutPipeline(state, runOptions),
+    runLayout: (state, runOptions) => {
+      // The layout still to come is the one asked for.
+      if (openingLayout.isPending()) openingLayout.finish();
+      else runLayoutPipeline(state, runOptions);
+    },
     getDocumentIO: () => documentIO,
     emitter,
   });
@@ -1309,7 +1312,7 @@ export function useDocxEditor(
   }
 
   function remountForNewDocument(): void {
-    cancelPreview?.();
+    cancelOpening?.();
     // A new document is a truly external swap: tear the view down and rebuild it
     // so the seed state + initial layout run fresh, and advance the load
     // identity the hidden-editor manager compares on its next sync. The freshly
@@ -1372,41 +1375,20 @@ export function useDocxEditor(
         });
       editorState.value = initialState;
       const sequence = loadSequence;
-      const waitId = ++initialFontWaitId;
-      initialFontWaitPending = true;
-      const runInitialLayout = (stage: FirstPaintStage) => {
-        if (initialFontWaitId !== waitId) {
-          return;
-        }
-        initialFontWaitPending = false;
-        if (
-          destroyed ||
-          loadSequence !== sequence ||
-          docModel.value !== model ||
-          manager.getView()
-        ) {
-          return;
-        }
-        runLayoutPipeline(initialState, {
-          reason: "initial",
-          firstPaintStage: stage,
-        });
-      };
-      const start = () => {
-        if (
-          initialFontWaitId !== waitId ||
-          destroyed ||
-          loadSequence !== sequence ||
-          docModel.value !== model ||
-          manager.getView()
-        )
-          return;
-        beginOpening(initialState, runInitialLayout);
-      };
-      void waitForInitialLayoutFonts(model, initialState.doc).then(
-        start,
-        start,
-      );
+      beginOpening({
+        state: initialState,
+        isCurrent: () =>
+          !destroyed &&
+          loadSequence === sequence &&
+          docModel.value === model &&
+          !manager.getView(),
+        layOut: (stage) => {
+          runLayoutPipeline(initialState, {
+            reason: "initial",
+            firstPaintStage: stage,
+          });
+        },
+      });
     } catch (err) {
       onError?.(err instanceof Error ? err : new Error(String(err)));
     }
@@ -1669,9 +1651,7 @@ export function useDocxEditor(
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
-    cancelPreview?.();
-    initialFontWaitId += 1;
-    initialFontWaitPending = false;
+    cancelOpening?.();
     scheduler.dispose();
     manager.destroyView();
     changeNotifiers.cancelAll();

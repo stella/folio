@@ -6,16 +6,18 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, beforeAll, test } from "bun:test";
+import { afterAll, beforeAll, spyOn, test } from "bun:test";
 import type { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import {
   checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
+  checkPagesWhileOpening,
   installEqualLetters,
   type LineKeyEditor,
 } from "@stll/folio-core/__tests__/typedLineKeys";
+import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
@@ -100,3 +102,27 @@ test("Down in a second document starts from its own caret", () =>
       },
     }),
   ));
+
+const fontWait = spyOn(fontReadiness, "waitForInitialLayoutFonts");
+afterAll(() => fontWait.mockRestore());
+const holdFonts = (fonts: Promise<boolean>): void => {
+  fontWait.mockImplementation(async () => await fonts);
+};
+
+test(
+  "keys and presses while a document opens act on its own pages",
+  () =>
+    withEditor(({ pages, editor }) =>
+      checkPagesWhileOpening({
+        holdFonts,
+        pages,
+        step: inOneTask,
+        open: async (document) => {
+          await act(async () => editor.loadDocument(document));
+          await act(async () => editor.ensureEditorView({ focus: false }));
+          return editor.getEditor()?.getView() ?? panic("Expected a body view");
+        },
+      }),
+    ),
+  30_000,
+);
