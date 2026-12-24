@@ -245,7 +245,7 @@ describe("resolving inserted paragraphs after an inserted table", () => {
         // Under listed-order execution (batch contract §3.3), `insertTable`
         // after the final paragraph leaves a trailing empty paragraph after
         // the table, and the following list items land right after the table.
-        expect(pending.map(({ kind }) => kind)).toEqual([
+        expect(pending.map(({ kind }): string => kind)).toEqual([
           "paragraph",
           "paragraph",
           ...Array.from({ length: followingParagraphs }, () => "listItem"),

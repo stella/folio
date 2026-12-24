@@ -28,9 +28,10 @@ import { applyBatch } from "./sequencing/applyBatch";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
+  INHERIT_RUN_PROPS,
   OP_STORIES,
+  type RevisionStamp,
   SPLIT_HALVES,
-  type TrackedChangeInfo,
 } from "./types";
 
 const para = (paraId: string, text: string): Paragraph => ({
@@ -49,7 +50,9 @@ const makeTable = (
   type: "table",
   rows: [
     {
+      type: "tableRow",
       cells: cellIds.map((id, i) => ({
+        type: "tableCell",
         content: [para(id, cellTexts[i] ?? "")],
       })),
     },
@@ -62,7 +65,7 @@ const makeDoc = (content: BlockContent[]): Document => ({
   },
 });
 
-const REVISION: TrackedChangeInfo = {
+const REVISION: RevisionStamp = {
   id: 1,
   author: "Tester",
   date: "2026-12-23T00:00:00Z",
@@ -335,6 +338,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
                         offset,
                       },
                       text: freshText(step.len),
+                      runProps: INHERIT_RUN_PROPS,
                       ...(step.tracked
                         ? { revision: { ...REVISION, id: nextRev++ } }
                         : {}),
@@ -481,16 +485,21 @@ describe("BatchAddressTranslator two-sided properties", () => {
                   const target =
                     topParagraphs[step.targetIdx % topParagraphs.length]!;
                   const anchorId = target.paragraph.paraId!;
-                  const block: BlockContent = step.table
-                    ? makeTable([freshId()], [freshText(3)])
-                    : para(freshId(), freshText(3));
+                  const at = { type: step.side, blockId: anchorId };
                   ops = [
-                    {
-                      type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-                      story: OP_STORIES.MAIN,
-                      at: { type: step.side, blockId: anchorId },
-                      blocks: [block],
-                    },
+                    step.table
+                      ? {
+                          type: DOCUMENT_OP_TYPES.INSERT_TABLE,
+                          story: OP_STORIES.MAIN,
+                          at,
+                          table: makeTable([freshId()], [freshText(3)]),
+                        }
+                      : {
+                          type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+                          story: OP_STORIES.MAIN,
+                          at,
+                          blocks: [para(freshId(), freshText(3))],
+                        },
                   ];
                   if (step.side === "after") {
                     const snapKey = keyOfLiveId.get(idKey(anchorId));
@@ -558,8 +567,12 @@ describe("BatchAddressTranslator two-sided properties", () => {
                       {
                         type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
                         story: OP_STORIES.MAIN,
-                        blockId: cellPara.paraId,
-                        patch: { shading: "FFFF00" },
+                        cells: [
+                          {
+                            blockId: cellPara.paraId,
+                            patch: { shading: { fill: { rgb: "FFFF00" } } },
+                          },
+                        ],
                       },
                     ];
                   } else if (step.tablePropKind === "row") {
@@ -577,7 +590,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
                         type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
                         story: OP_STORIES.MAIN,
                         blockId: cellPara.paraId,
-                        patch: { alignment: "center" },
+                        patch: { justification: "center" },
                       },
                     ];
                   }
@@ -948,7 +961,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
               para("0000000A", "Alpha one"),
               {
                 type: "blockSdt",
-                properties: { id: 1 },
+                properties: { sdtType: "richText", id: 1 },
                 content: [
                   para("000000F1", "Inside one"),
                   para("000000F2", "Inside two"),

@@ -19,7 +19,12 @@ const para = (paraId: string, text: string): Paragraph => ({
 
 const table = (paraId: string): Table => ({
   type: "table",
-  rows: [{ cells: [{ content: [para(paraId, "Cell")] }] }],
+  rows: [
+    {
+      type: "tableRow",
+      cells: [{ type: "tableCell", content: [para(paraId, "Cell")] }],
+    },
+  ],
 });
 
 describe("listed-order projection freshness across long pending-deletion runs", () => {

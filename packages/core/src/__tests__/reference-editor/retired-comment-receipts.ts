@@ -34,8 +34,8 @@ const acceptedComments = (
 export const addReferenceRetiredCommentReceipts = (
   options: Omit<
     Parameters<typeof addRetiredCommentReceipts>[0],
-    "acceptedCommentIds"
-  >,
+    "acceptedCommentIds" | "before"
+  > & { before: EditorState },
 ): void => {
   const { before, after } = options;
   addRetiredCommentReceipts({

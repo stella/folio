@@ -19,6 +19,7 @@ import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
+  INHERIT_RUN_PROPS,
   OP_STORIES,
   paragraphLength,
   SPLIT_HALVES,
@@ -88,7 +89,7 @@ const assertDraftMatchesFresh = (
   draft: CanonicalProjection,
   doc: Document,
 ): void => {
-  const salt = markupViewSources.get(draft.doc)?.options.textBoxGroupSalt;
+  const salt = markupViewSources.get(draft.doc)?.options?.textBoxGroupSalt;
   const freshDoc = toProseDoc(doc, {
     tableReviewGeometry: "physical",
     ...(salt === undefined ? {} : { textBoxGroupSalt: salt }),
@@ -451,8 +452,8 @@ const withUpdatedTheme = (doc: Document, alt: boolean): Document => ({
         folHlink: "800080",
       },
       fontScheme: {
-        majorLatin: "Calibri",
-        minorLatin: "Calibri",
+        majorFont: { latin: "Calibri" },
+        minorFont: { latin: "Calibri" },
       },
     },
   },
@@ -463,19 +464,13 @@ const withToggledSuggestedComment = (
   suggested: boolean,
 ): Document => {
   const existing = doc.package.document.comments ?? [];
-  const nextComments = [];
-  for (const comment of existing) {
-    if (comment.id === 1) {
-      nextComments.push({
-        ...comment,
-        ...(suggested
-          ? { suggestionId: "sug-1" }
-          : { suggestionId: undefined }),
-      });
-    } else {
-      nextComments.push(comment);
-    }
-  }
+  const nextComments = existing.map((comment) => {
+    if (comment.id !== 1) return comment;
+    const { suggestionId: _suggestionId, ...plain } = comment;
+    return suggested
+      ? Object.assign({}, plain, { suggestionId: "sug-1" })
+      : plain;
+  });
   return {
     ...doc,
     package: {
@@ -599,13 +594,19 @@ describe("incremental projection oracle", () => {
                 type: "table",
                 rows: [
                   {
-                    cells: [{ content: [para("000001E0", "Cell text")] }],
+                    type: "tableRow",
+                    cells: [
+                      {
+                        type: "tableCell",
+                        content: [para("000001E0", "Cell text")],
+                      },
+                    ],
                   },
                 ],
               },
               {
                 type: "blockSdt",
-                properties: { id: 42 },
+                properties: { sdtType: "richText", id: 42 },
                 content: [para("000001F0", "Control paragraph")],
               },
               {
@@ -884,6 +885,7 @@ describe("incremental projection oracle", () => {
                           offset: Math.min(len, 1),
                         },
                         text: "XYZ",
+                        runProps: INHERIT_RUN_PROPS,
                       },
                     ];
                     break;
@@ -970,13 +972,11 @@ describe("incremental projection oracle", () => {
                   indentLeft: 720,
                   indentFirstLine: 360,
                   numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
-                  preserved: [
-                    {
-                      tagName: "w:customProp",
-                      rawXml: '<w:customProp w:val="alpha"/>',
-                      position: 0,
-                    },
-                  ],
+                  preserved: {
+                    children: [
+                      { index: 0, xml: '<w:customProp w:val="alpha"/>' },
+                    ],
+                  },
                 },
               }),
               {
@@ -985,13 +985,11 @@ describe("incremental projection oracle", () => {
                 formatting: {
                   alignment: "center",
                   indentLeft: 360,
-                  preserved: [
-                    {
-                      tagName: "w:customProp",
-                      rawXml: '<w:customProp w:val="bravo"/>',
-                      position: 0,
-                    },
-                  ],
+                  preserved: {
+                    children: [
+                      { index: 0, xml: '<w:customProp w:val="bravo"/>' },
+                    ],
+                  },
                 },
                 content: [
                   {
@@ -1146,6 +1144,7 @@ describe("incremental projection oracle", () => {
                           offset: Math.min(len, 2),
                         },
                         text: "XY",
+                        runProps: INHERIT_RUN_PROPS,
                       },
                     ];
                     break;
@@ -1362,7 +1361,7 @@ describe("incremental projection oracle", () => {
         propertyConfig({ numRuns: 50 }),
       );
 
-      expect([...seenSteps].sort()).toEqual(
+      expect<string[]>([...seenSteps].sort()).toEqual(
         [
           "commentPoint",
           "commentRange",

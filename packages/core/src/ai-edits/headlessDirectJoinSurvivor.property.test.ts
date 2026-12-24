@@ -340,12 +340,11 @@ describe("a join applied directly", () => {
             // the same batch.
             const retiredLater = new Set(
               result.receipts.flatMap(({ affected }) =>
-                affected
-                  .filter(
-                    (target) =>
-                      target.type === "block" && target.effect === "deleted",
-                  )
-                  .map((target) => target.blockId),
+                affected.flatMap((target) =>
+                  target.type === "block" && target.effect === "deleted"
+                    ? [target.blockId]
+                    : [],
+                ),
               ),
             );
             for (const target of result.receipts.flatMap(

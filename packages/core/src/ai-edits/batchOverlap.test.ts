@@ -9,7 +9,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
-import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay.ts";
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
@@ -33,6 +33,7 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { paragraphPropertiesSnapshot } from "../prosemirror/commands/propertyChangeScope";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { ParagraphFormatting } from "../types/document";
 import type { FolioDocxReviewer } from "./headless";
 import { createFolioAITextRangeHandle } from "./snapshot";
@@ -45,6 +46,9 @@ setDefaultTimeout(propertyTestTimeout(60_000));
 
 type Mode = "direct" | "tracked-changes";
 const MODES: readonly Mode[] = ["direct", "tracked-changes"];
+
+const shownDoc = (reviewer: FolioDocxReviewer) =>
+  toProseDoc(reviewer.toDocument());
 
 const paragraphProjection = (doc: PMNode) => {
   const rows: {
@@ -1130,8 +1134,8 @@ describe("a block added after the last paragraph, which a merge joins and the ba
     expect(result.skipped).toEqual([]);
     const rejected = batch.fork();
     rejected.rejectAll();
-    expect(paragraphProjection(rejected.state.doc)).toEqual(
-      paragraphProjection(from.state.doc),
+    expect(paragraphProjection(shownDoc(rejected))).toEqual(
+      paragraphProjection(shownDoc(from)),
     );
     batch.acceptAll();
     // The merged words and the added block end up in one paragraph: the
@@ -1161,9 +1165,9 @@ describe("two paragraph-property operations on one block", () => {
     ]);
     expect(result.applied.map(({ id }) => id)).toEqual(["center", "right"]);
     expect(result.skipped).toEqual([]);
-    expect(session.state.doc.child(1).attrs["alignment"]).toBe("right");
+    expect(shownDoc(session).child(1).attrs["alignment"]).toBe("right");
     session.rejectAll();
-    expect(session.state.doc.child(1).attrs["alignment"] ?? null).toBe(
+    expect(shownDoc(session).child(1).attrs["alignment"] ?? null).toBe(
       mode === "direct" ? "right" : null,
     );
   });
@@ -1385,7 +1389,7 @@ describe("a random batch with distinct paragraph-property patches", () => {
             const { alignment } = written;
             if (alignment !== undefined)
               expect(
-                reviewer.state.doc.child(sameBlock.block).attrs["alignment"],
+                shownDoc(reviewer).child(sameBlock.block).attrs["alignment"],
               ).toBe(alignment);
           },
         ),

@@ -10,14 +10,16 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import {
   replayInListedOrder,
   type ReplayTarget,
-} from "../../../../../test/consumer-scenarios/support/contract-replay.ts";
+} from "../../../../../test/consumer-scenarios/support/contract-replay";
 import type {
-  FolioAIEditApplyMode,
   FolioAIEditApplyOutcome,
   FolioAIEditView,
 } from "../../ai-edits/applyTypes";
 import { createFolioAIEditSnapshot } from "../../ai-edits/snapshot";
-import type { FolioAIEditSnapshot } from "../../ai-edits/types";
+import type {
+  FolioAIEditApplyMode,
+  FolioAIEditSnapshot,
+} from "../../ai-edits/types";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -108,6 +110,8 @@ const runInTurn = ({
       const operation = batch.operations.at(0);
       if (operation === undefined)
         return panic("A single call lost its operation");
+      if ("textFormat" in operation && operation.type === "insertTable")
+        return panic("The editor takes a table's rows, not its markdown");
       const before = state.doc;
       const outcome = applyOne({
         view: {

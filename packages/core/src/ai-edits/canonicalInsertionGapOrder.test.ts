@@ -327,12 +327,8 @@ test("a table cell keeps its admitted identity when the group no longer needs it
   const left =
     normal.getContent().find(({ text }) => text === "Left.") ??
     panic("The source anchor is missing.");
-  const table = insertion({
-    kind: "table",
-    label: "First",
-    blockId: left.id,
-    side: "after",
-  });
+  const table = (blockId: string) =>
+    insertion({ kind: "table", label: "First", blockId, side: "after" });
   const paragraph = insertion({
     kind: "paragraph",
     label: "Second",
@@ -359,8 +355,8 @@ test("a table cell keeps its admitted identity when the group no longer needs it
   const content = normal.getContent();
   const insertedPara = content.at(-1);
   if (insertedPara === undefined) panic("The inserted paragraph is missing.");
-  apply(normal, [{ ...table, blockId: insertedPara.id }]);
-  apply(planned, [paragraph, table]);
+  apply(normal, [table(insertedPara.id)]);
+  apply(planned, [paragraph, table(left.id)]);
   const owned = (reviewer: FolioDocxReviewer) =>
     reviewer
       .getContent()

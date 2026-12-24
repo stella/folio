@@ -30,6 +30,7 @@ import {
 } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
+import type { Paragraph } from "../types/document";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
 
@@ -312,19 +313,24 @@ test("a batch checked one operation at a time cuts its redlines as finely", asyn
       index % 2 === 0 ? first : second,
     ).join(" ");
   const [LONG, KEPT, LAST] = ["1000000A", "1000000B", "1000000C"];
+  const paragraph = (
+    paraId: string,
+    text: string,
+    alignment: "left" | "right" | "center",
+  ): Paragraph => ({
+    type: "paragraph",
+    paraId,
+    formatting: { alignment },
+    content: [{ type: "run", content: [{ type: "text", text }] }],
+  });
   const bytes = await createDocx({
     package: {
       document: {
         content: [
-          { paraId: LONG, text: alternating("a", "b"), alignment: "left" },
-          { paraId: KEPT, text: "Kept", alignment: "right" },
-          { paraId: LAST, text: "Last", alignment: "center" },
-        ].map(({ paraId, text, alignment }) => ({
-          type: "paragraph",
-          paraId,
-          formatting: { alignment },
-          content: [{ type: "run", content: [{ type: "text", text }] }],
-        })),
+          paragraph(LONG, alternating("a", "b"), "left"),
+          paragraph(KEPT, "Kept", "right"),
+          paragraph(LAST, "Last", "center"),
+        ],
       },
     },
   });
