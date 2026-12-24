@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
+import type { ParagraphBlock } from "../types";
+import { computeFollowingTextLeads } from "./crossRunWords";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import {
   dictionaryWordBreaks,
@@ -11,10 +13,29 @@ import {
   findGraphemeBreaks,
   findHyphenationBreaks,
   findWordBreaks,
-  isBreakBetween,
   isBreakChar,
   isHangingPunctuation,
 } from "./lineBreaks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
+import { computeRunWordBreaks } from "./runWordBreaks";
+
+/** Whether a line may end between two runs of one paragraph. */
+const isBreakBetween = (previous: string, next: string): boolean => {
+  const block: ParagraphBlock = {
+    kind: "paragraph",
+    id: "boundary",
+    runs: [
+      { kind: "text", text: previous },
+      { kind: "text", text: next },
+    ],
+  };
+  const breaks = computeRunWordBreaks({
+    block,
+    fieldValues: NO_FIELD_VALUES,
+    followingTextLeads: computeFollowingTextLeads(block, NO_FIELD_VALUES),
+  });
+  return breaks[0]?.includes(previous.length) === true;
+};
 
 describe("findWordBreaks", () => {
   test("breaks after spaces and hyphens in Latin text", () => {
@@ -440,7 +461,7 @@ describe("line breaks beside hyphens and dashes", () => {
   });
 });
 
-describe("isBreakBetween", () => {
+describe("a break between two runs", () => {
   test("keeps a run boundary next to glue characters unbreakable", () => {
     expect(isBreakBetween("\u00A0", "a")).toBe(false);
     expect(isBreakBetween("a", "\u00A0")).toBe(false);

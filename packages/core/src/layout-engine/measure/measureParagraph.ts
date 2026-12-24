@@ -46,12 +46,7 @@ import {
   uppercaseLetterRatio,
 } from "./justification";
 import type { JustificationProfile } from "./justification";
-import {
-  findHyphenationBreaks,
-  findWordBreaks,
-  isBreakBetween,
-  isBreakChar,
-} from "./lineBreaks";
+import { findHyphenationBreaks, isBreakChar } from "./lineBreaks";
 import {
   createWordChunker,
   exceedsHyphenationZone,
@@ -87,10 +82,7 @@ import {
   measureTextWidth,
 } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
-import {
-  openWordBreaks,
-  paragraphNoBreakSpaceJoins,
-} from "./noBreakSpaceJoins";
+import { paragraphNoBreakSpaceJoins } from "./noBreakSpaceJoins";
 import {
   blankLineFontRun,
   canonicalLineWidth,
@@ -121,6 +113,7 @@ import {
   measureDecimalPrefixWidthAfterTab,
   measureInlineWidthAfterTab,
 } from "./paragraphTabs";
+import { computeRunWordBreaks } from "./runWordBreaks";
 import { calculateTabWidth, pixelsToTwips } from "./tabCalculator";
 import type { TabContext } from "./tabCalculator";
 
@@ -521,16 +514,18 @@ function measureParagraphLines(
     block,
     options.fieldValues,
   );
+  const runWordBreaks = computeRunWordBreaks({
+    block,
+    fieldValues: options.fieldValues,
+    followingTextLeads: computeFollowingTextLeads(block, options.fieldValues),
+    joins: noBreakSpaceJoins,
+  });
   const trailingGlueWidths = computeTrailingGlueWidths(
     block,
     options.fieldValues,
-    noBreakSpaceJoins,
+    runWordBreaks,
   );
   const protectedCrossRunGlueWidths = computeProtectedCrossRunGlueWidths(block);
-  const followingTextLeads = computeFollowingTextLeads(
-    block,
-    options.fieldValues,
-  );
 
   // Initialize line state
   let currentLine: LineState = {
@@ -1380,11 +1375,9 @@ function measureParagraphLines(
       const fieldSpaceWidth = compressibleSpaceWidth(fallback, style);
       // Text glued to the field's end (a closing parenthesis, a no-break
       // space) wraps with it, as a text run's last word carries its glue.
-      const fieldTail = fallback.at(-1);
       const rawFieldGlueWidth =
-        fieldTail !== undefined &&
-        (!isBreakBetween(fieldTail, followingTextLeads[runIndex]) ||
-          noBreakSpaceJoins?.closed(runIndex, fallback.length) === true)
+        fallback.length > 0 &&
+        runWordBreaks[runIndex]?.includes(fallback.length) !== true
           ? (trailingGlueWidths[runIndex] ?? 0)
           : 0;
       const fieldGlueWidth =
@@ -1494,11 +1487,8 @@ function measureParagraphLines(
       }
 
       // Find word break points for wrapping
-      const wordBreaks = openWordBreaks(
-        findWordBreaks(text, breakPolicy),
-        noBreakSpaceJoins,
-        runIndex,
-      );
+      const wordBreaks = runWordBreaks[runIndex] ?? [];
+      const mayEndAfterRun = wordBreaks.at(-1) === text.length;
 
       // Process text word by word
       let charIndex =
@@ -1792,22 +1782,17 @@ function measureParagraphLines(
         // run and the next run starts without whitespace, include that glued
         // width in the wrap decision so a note marker or format-only word
         // split is not stranded on the next line (eigenpal/docx-editor#991).
-        const wordTail = word.at(-1);
         const protectedGlueWidth = protectedCrossRunGlueWidths[runIndex] ?? 0;
-        // Spaces that join a no-break space in the next run are inside the
-        // cluster, not trailing whitespace that may hang past the line end.
-        const tailJoinsNext =
-          isRunTail &&
-          noBreakSpaceJoins?.closed(runIndex, text.length) === true;
-        const rawGlueWidth =
-          isRunTail &&
-          wordTail !== undefined &&
-          (!isBreakBetween(wordTail, followingTextLeads[runIndex]) ||
-            tailJoinsNext ||
-            protectedGlueWidth > 0)
-            ? Math.max(trailingGlueWidths[runIndex] ?? 0, protectedGlueWidth) +
-              (tailJoinsNext ? fullWordWidth - wordWidth : 0)
+        const trailingGlueWidth = trailingGlueWidths[runIndex] ?? 0;
+        // Spaces no line may end after are inside the cluster, not trailing
+        // whitespace that may hang past the line end.
+        const closedGlueWidth =
+          !mayEndAfterRun && trailingGlueWidth > 0
+            ? fullWordWidth - wordWidth + trailingGlueWidth
             : 0;
+        const rawGlueWidth = isRunTail
+          ? Math.max(closedGlueWidth, protectedGlueWidth)
+          : 0;
         const glueWidth =
           rawGlueWidth > 0 &&
           (minimumContent ||
@@ -1862,7 +1847,7 @@ function measureParagraphLines(
         // overflowed space creates whitespace-only soft-wrap lines.
         if (
           !fittedWithPrevious &&
-          wordWidth > 0 &&
+          wordWidth + glueWidth > 0 &&
           currentLine.width > 0 &&
           currentLine.width + leadingLetterSpacing + wordWidth + glueWidth >
             currentLine.availableWidth + finalWrapTolerance + hangingAllowance

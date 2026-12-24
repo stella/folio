@@ -146,7 +146,7 @@ export const isNonBreakingGlue = (character: string | undefined): boolean =>
  * Only the character after the break matters here: glue characters are never
  * break opportunities themselves, so a break after one is never proposed.
  */
-export const gluePermitsBreakBefore = (
+const gluePermitsBreakBefore = (
   previous: string | undefined,
   next: string | undefined,
 ): boolean => {
@@ -167,7 +167,7 @@ type LineBoundaryOptions = {
   next: string | undefined;
 };
 
-export const unicodeLineBoundaryPermitsBreak = ({
+const unicodeLineBoundaryPermitsBreak = ({
   previous,
   next,
 }: LineBoundaryOptions): boolean => {
@@ -314,7 +314,10 @@ const firstCodePoint = (text: string, index: number): string | undefined => {
   return String.fromCodePoint(text.codePointAt(index) ?? 0);
 };
 
-const previousCodePoint = (text: string, index: number): string | undefined => {
+export const previousCodePoint = (
+  text: string,
+  index: number,
+): string | undefined => {
   if (index <= 0) {
     return undefined;
   }

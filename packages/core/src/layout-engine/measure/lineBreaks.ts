@@ -2,10 +2,8 @@ import { isCjkCodePoint } from "../../utils/scriptSegments";
 import {
   defaultLineBreakProvider,
   getLineBreakProvider,
-  gluePermitsBreakBefore,
   isBreakAfterCharacter,
   isNonBreakingGlue,
-  unicodeLineBoundaryPermitsBreak,
 } from "./lineBreakProvider";
 import type { LineBreakPolicy } from "./lineBreakProvider";
 
@@ -53,19 +51,4 @@ export function isBreakChar(char: string | undefined): boolean {
   }
   const codePoint = char.codePointAt(0);
   return codePoint !== undefined && isCjkCodePoint(codePoint);
-}
-
-/**
- * Whether a line may break at a run boundary, between the last character of
- * one run and the first character of the text that follows it.
- */
-export function isBreakBetween(
-  previous: string | undefined,
-  next: string | undefined,
-): boolean {
-  return (
-    isBreakChar(previous) &&
-    gluePermitsBreakBefore(previous, next) &&
-    unicodeLineBoundaryPermitsBreak({ previous, next })
-  );
 }

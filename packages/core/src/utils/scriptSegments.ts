@@ -60,6 +60,8 @@ export function hasDistinctHAnsiFont({
   );
 }
 
+const FIRST_CJK_CODE_POINT = 0x11_00;
+
 /**
  * True when a code point belongs to an East-Asian script that Word renders with
  * the `w:eastAsia` font slot: CJK ideographs, kana, Hangul, CJK symbols and
@@ -86,9 +88,12 @@ export function isCjkCodePoint(cp: number): boolean {
  * this to skip segmentation entirely on the common all-Latin path.
  */
 export function hasCjk(text: string): boolean {
-  for (const ch of text) {
-    // SAFETY: for...of over a string yields whole code points.
-    if (isCjkCodePoint(ch.codePointAt(0)!)) {
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) < FIRST_CJK_CODE_POINT) {
+      continue;
+    }
+    // SAFETY: the loop condition bounds the index.
+    if (isCjkCodePoint(text.codePointAt(index)!)) {
       return true;
     }
   }
