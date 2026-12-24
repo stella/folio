@@ -1,15 +1,19 @@
-import type { FieldRun, FlowBlock, Run } from "./types";
+import type { FieldRun, FlowBlock, ParagraphBlock, Run } from "./types";
+
+/** A run of the flow, or a paragraph itself. */
+export type RunOrParagraph = Run | ParagraphBlock;
 
 /**
- * Visits every run in a block, through tables and text boxes, in source
- * order. `inHiddenRow` tells a run whose table row is not shown.
+ * Visits every paragraph in a block and its runs, through tables and text
+ * boxes, in source order. `inHiddenRow` tells one whose table row is not shown.
  */
-export function forEachBlockRun(
+export function forEachBlockContent(
   block: FlowBlock,
-  visit: (run: Run, inHiddenRow: boolean) => void,
+  visit: (content: RunOrParagraph, inHiddenRow: boolean) => void,
   inHiddenRow = false,
 ): void {
   if (block.kind === "paragraph") {
+    visit(block, inHiddenRow);
     for (const run of block.runs) {
       visit(run, inHiddenRow);
     }
@@ -17,22 +21,26 @@ export function forEachBlockRun(
     for (const row of block.rows) {
       for (const cell of row.cells) {
         for (const cellBlock of cell.blocks) {
-          forEachBlockRun(cellBlock, visit, inHiddenRow || row.hidden === true);
+          forEachBlockContent(
+            cellBlock,
+            visit,
+            inHiddenRow || row.hidden === true,
+          );
         }
       }
     }
   } else if (block.kind === "textBox") {
     for (const child of block.content) {
-      forEachBlockRun(child, visit, inHiddenRow);
+      forEachBlockContent(child, visit, inHiddenRow);
     }
   }
 }
 
 /** Every field run in a block, through tables and text boxes, in source order. */
 export function collectFieldRuns(block: FlowBlock, out: FieldRun[]): void {
-  forEachBlockRun(block, (run) => {
-    if (run.kind === "field") {
-      out.push(run);
+  forEachBlockContent(block, (content) => {
+    if (content.kind === "field") {
+      out.push(content);
     }
   });
 }

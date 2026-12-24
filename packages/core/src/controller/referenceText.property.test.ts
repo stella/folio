@@ -16,7 +16,7 @@ import { collectFieldRuns } from "../layout-engine/fieldRuns";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import type { FieldRun } from "../layout-engine/types";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
-import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
+import { fieldsByParagraph } from "../prosemirror/numberedRefFields";
 import type {
   BlockContent,
   Document,
@@ -547,7 +547,7 @@ const updated = (document: Document): Document => {
     updateFieldOps({
       document,
       lease: undefined,
-      numberedReferences: numberedReferencesByParagraph(toProseDoc(document)),
+      fieldsByParagraph: fieldsByParagraph(toProseDoc(document)),
       clock: DEFAULT_FIELD_CLOCK,
     }) ?? [];
   const applied = applyDocumentOps(document, ops);

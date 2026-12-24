@@ -26,7 +26,7 @@ export type FieldContext = {
   /** Pages in the field's current section (SECTIONPAGES); omit until the
    *  per-section page counts are available, in which case the field falls back. */
   sectionPages?: number;
-  /** Bookmark name -> page it lands on (PAGEREF). */
+  /** Bookmark by `bookmarkKey` -> page it lands on (PAGEREF). */
   bookmarkPages: ReadonlyMap<string, BookmarkPage>;
   /** Bookmark name -> resolved display text (REF). */
   bookmarkText: ReadonlyMap<string, string>;
