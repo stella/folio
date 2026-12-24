@@ -2898,11 +2898,18 @@ const resolveTableStructure = ({
       if (table === null || table.type.name !== "table")
         return refusal("unsupportedBlock", undefined, INTERNAL);
       const index = side === "before" ? row.rowIndex : row.rowIndex + 1;
-      const inserted = standaloneTableRowsFromProseMirror(table, styles())[
-        index
-      ];
+      const rows = standaloneTableRowsFromProseMirror(table, styles());
+      const inserted = rows[index];
       if (inserted === undefined)
         return refusal("unsupportedBlock", undefined, INTERNAL);
+      // A row above one that goes and only continues merges stands inside all
+      // of them: accepted, it would hold no cell of its own and hide its text.
+      const below = rows[index + 1];
+      if (
+        below?.structuralChange?.type === "tableRowDeletion" &&
+        below.cells.every(({ formatting }) => formatting?.vMerge === "continue")
+      )
+        return refusal("pendingTableChange");
       const {
         structuralChange: _structuralChange,
         propertyChanges: _propertyChanges,

@@ -363,6 +363,14 @@
       "counterexample": "[{\"rows\":2,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":2,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]},[{\"anchor\":31553986,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
       "note": "A continuation cell whose records share an object survives the editor's cell transport.",
       "date": "2026-12-24"
+    },
+    {
+      "seed": -1378972141,
+      "path": "62:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:7:8:1:1:8:17:6:8:6:6:8:14:8:8:8:8:1:2:2",
+      "digest": "24bd1404",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"}]},[{\"anchor\":655830469,\"other\":1902074369,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"after\",\"valueCount\":undefined}]]",
+      "note": "A row put after a cell a pending merge spans down keeps cells of its own, or is refused.",
+      "date": "2026-12-24"
     }
   ]
 }
