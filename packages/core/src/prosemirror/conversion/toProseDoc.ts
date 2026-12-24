@@ -26,7 +26,6 @@ import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 import { rangedCommentIds } from "../../docx/commentAnchorIndex";
 import { capturesDeclaredChild } from "../../docx/containerChildren";
 import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
-import { resolveColorValueToHex } from "../../docx/drawingUtils";
 import { withFieldWrapperCaptures } from "../../docx/fieldWrapperCaptures";
 import { canReplayEditableImageRawXml } from "../../docx/imageRawXml";
 import {
@@ -87,6 +86,7 @@ import type {
   Deletion,
   Document,
   DrawingAnchor,
+  DrawingColorValue,
   DrawingContent,
   EffectExtentSlots,
   Hyperlink,
@@ -5564,16 +5564,14 @@ const authoredEmuAttrs = <Values extends Record<string, number | undefined>>(
     : undefined;
 
 /**
- * A text box's gradient fill, copied for the reason {@link copiedDrawingAnchor}
- * is: ProseMirror keeps object-valued attrs by reference. Any other fill is
- * stated by `fillColor`, or not at all.
+ * A drawing's fill or outline color, copied for the reason
+ * {@link copiedDrawingAnchor} is: ProseMirror keeps object-valued attrs by
+ * reference.
  */
-const copiedGradientFill = (
-  fill: ShapeFill | undefined,
-): ShapeFill | undefined =>
-  fill?.type === "gradient" && fill.gradient !== undefined
-    ? structuredClone(fill)
-    : undefined;
+const copiedDrawingPaint = <Paint extends DrawingColorValue | ShapeFill>(
+  paint: Paint | undefined,
+): Paint | undefined =>
+  paint === undefined ? undefined : structuredClone(paint);
 
 /**
  * A copy of the anchor record: ProseMirror keeps object-valued attrs by
@@ -6097,36 +6095,7 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   const heightPx = shapeSize?.height ? emuToPixels(shapeSize.height) : 80;
   const shapeAttrs: { shapeType?: Shape["shapeType"] } = shape;
 
-  let fillColor: string | undefined;
-  let fillColorValue: NonNullable<Shape["fill"]>["color"] | undefined;
-  let fillType: string = "solid";
-  let gradientType: string | undefined;
-  let gradientAngle: number | undefined;
-  let gradientStops: string | undefined;
-  if (shape.fill) {
-    fillType = shape.fill.type;
-    if (shape.fill.color) {
-      fillColorValue = shape.fill.color;
-      fillColor = resolveColorValueToHex(shape.fill.color);
-    }
-    // Extract gradient data
-    if (shape.fill.type === "gradient" && shape.fill.gradient) {
-      const g = shape.fill.gradient;
-      gradientType = g.type;
-      gradientAngle = g.angle;
-      // Convert stops to serializable format with CSS colors
-      gradientStops = JSON.stringify(
-        g.stops.map((s) => ({
-          position: s.position,
-          color: s.color.rgb ? `#${s.color.rgb}` : "#000000",
-        })),
-      );
-    }
-  }
-
   let outlineWidth: number | undefined;
-  let outlineColor: string | undefined;
-  let outlineColorValue: NonNullable<Shape["outline"]>["color"] | undefined;
   let outlineStyle: string | undefined = "none";
   let outlineCap: NonNullable<Shape["outline"]>["cap"] | undefined;
   let outlineJoin: NonNullable<Shape["outline"]>["join"] | undefined;
@@ -6135,10 +6104,6 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   if (shape.outline) {
     if (shape.outline.width) {
       outlineWidth = emuToStrokePixels(shape.outline.width);
-    }
-    if (shape.outline.color) {
-      outlineColorValue = shape.outline.color;
-      outlineColor = resolveColorValueToHex(shape.outline.color);
     }
     outlineStyle = outlineAttrForDash(shape.outline.dash);
     outlineCap = shape.outline.cap;
@@ -6211,15 +6176,9 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
       outlineWidth: shape.outline?.width,
       ...wrapDistanceEmu(shape.wrap),
     }),
-    fillColor,
-    fillColorValue,
-    fillType,
-    gradientType,
-    gradientAngle,
-    gradientStops,
+    fill: copiedDrawingPaint(shape.fill),
     outlineWidth,
-    outlineColor,
-    outlineColorValue,
+    outlineColor: copiedDrawingPaint(shape.outline?.color),
     outlineStyle,
     outlineCap,
     outlineJoin,
@@ -6652,24 +6611,11 @@ function convertTextBox(
     ? emuToPixels(textBoxSize.height)
     : undefined;
 
-  // Convert fill color
-  let fillColor: string | undefined;
-  if (textBox.fill?.color?.rgb) {
-    fillColor = `#${textBox.fill.color.rgb}`;
-  }
-  const gradientFill = copiedGradientFill(textBox.fill);
-
   // Convert outline
-  let outlineWidth: number | undefined;
-  let outlineColor: string | undefined;
-  let outlineStyle: string | undefined;
-  if (textBox.outline && textBox.outline.width) {
-    outlineWidth = emuToStrokePixels(textBox.outline.width);
-    if (textBox.outline.color?.rgb) {
-      outlineColor = `#${textBox.outline.color.rgb}`;
-    }
-    outlineStyle = outlineAttrForDash(textBox.outline.dash) ?? "solid";
-  }
+  const outlineEmu = textBox.outline?.width ?? 0;
+  const outlineWidth =
+    outlineEmu === 0 ? undefined : emuToStrokePixels(outlineEmu);
+  const outlineStyle = outlineAttrForDash(textBox.outline?.dash);
 
   const transformAttrs = authoredTransformAttrs(textBox.transform);
 
@@ -6881,10 +6827,9 @@ function convertTextBox(
       textBoxName: textBox.name,
       alt: textBox.alt,
       title: textBox.title,
-      fillColor,
-      gradientFill,
+      fill: copiedDrawingPaint(textBox.fill),
       outlineWidth,
-      outlineColor,
+      outlineColor: copiedDrawingPaint(textBox.outline?.color),
       outlineStyle,
       shapeType: textBox.shapeType,
       geometryAdjustments:

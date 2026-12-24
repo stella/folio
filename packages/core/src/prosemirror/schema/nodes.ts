@@ -13,6 +13,7 @@ import type {
   CustomXmlMarkupRevision,
   DisplacedByCustomXml,
   DrawingAnchor,
+  DrawingColorValue,
   DrawingGroupChild,
   DrawingRawXmlMode,
   EffectExtentSlots,
@@ -906,24 +907,12 @@ export type ShapeAttrs = {
   width?: number;
   /** Height in pixels */
   height?: number;
-  /** Fill color as CSS color */
-  fillColor?: string;
-  /** Authored OOXML fill color, retained when it references a theme slot. */
-  fillColorValue?: ShapeFill["color"];
-  /** Fill type: none, solid, gradient, pattern, picture */
-  fillType?: ShapeFill["type"];
-  /** Gradient type: linear, radial, rectangular, path */
-  gradientType?: NonNullable<ShapeFill["gradient"]>["type"];
-  /** Gradient angle in degrees (for linear) */
-  gradientAngle?: number;
-  /** Gradient stops as JSON string: [{position, color}] */
-  gradientStops?: string;
+  /** The authored fill, whole: it paints and saves from this one value. */
+  fill?: ShapeFill;
   /** Outline width in pixels */
   outlineWidth?: number;
-  /** Outline color as CSS color */
-  outlineColor?: string;
-  /** Authored OOXML outline color, retained when it references a theme slot. */
-  outlineColorValue?: ShapeOutline["color"];
+  /** The authored outline color: it paints and saves from this one value. */
+  outlineColor?: DrawingColorValue;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
   /** Line cap */
@@ -1039,17 +1028,12 @@ export type TextBoxAttrs = {
   alt?: string;
   /** Authored non-visual drawing title (`wp:docPr@title`) */
   title?: string;
-  /** Fill color as CSS color */
-  fillColor?: string;
-  /**
-   * The authored gradient fill, carried whole: `fillColor` cannot state a
-   * gradient, so the box paints and saves from this instead.
-   */
-  gradientFill?: ShapeFill;
+  /** The authored fill, whole: the box paints and saves from this one value. */
+  fill?: ShapeFill;
   /** Outline width in pixels */
   outlineWidth?: number;
-  /** Outline color as CSS color */
-  outlineColor?: string;
+  /** The authored outline color: the box paints and saves from this one value. */
+  outlineColor?: DrawingColorValue;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
   /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */

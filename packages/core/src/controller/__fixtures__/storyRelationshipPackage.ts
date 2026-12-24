@@ -106,13 +106,21 @@ const media = (name: StoryPartName) => ({
   body: pictureBytes(name),
 });
 
+type StoryRelationshipPackageOptions = {
+  /** What a part holds besides, after its picture and link. */
+  extra?: (name: StoryPartName) => string;
+};
+
 /** The package's bytes, every paragraph identified. */
-export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
+export const storyRelationshipPackage = async ({
+  extra = () => "",
+}: StoryRelationshipPackageOptions = {}): Promise<ArrayBuffer> => {
   const bytes = await buildRawPackage({
     styles: null,
     body:
       textParagraph("Intro") +
       sourceParagraph("body", 1) +
+      extra("body") +
       '<w:p><w:commentRangeStart w:id="0"/><w:r><w:t xml:space="preserve">Noted</w:t></w:r>' +
       '<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>' +
       '<w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>' +
@@ -130,7 +138,7 @@ export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
         contentType: `${WML_CT}.header+xml`,
         relationshipType: "header",
         relationshipId: "rIdHeader1",
-        body: `${XML_DECL}<w:hdr ${NAMESPACES}>${textParagraph("Header text")}${sourceParagraph("header", 2)}</w:hdr>`,
+        body: `${XML_DECL}<w:hdr ${NAMESPACES}>${textParagraph("Header text")}${sourceParagraph("header", 2)}${extra("header")}</w:hdr>`,
       },
       { path: "word/_rels/header1.xml.rels", body: ownRelationships("header") },
       {
@@ -138,7 +146,7 @@ export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
         contentType: `${WML_CT}.footer+xml`,
         relationshipType: "footer",
         relationshipId: "rIdFooter1",
-        body: `${XML_DECL}<w:ftr ${NAMESPACES}>${textParagraph("Footer text")}${sourceParagraph("footer", 3)}</w:ftr>`,
+        body: `${XML_DECL}<w:ftr ${NAMESPACES}>${textParagraph("Footer text")}${sourceParagraph("footer", 3)}${extra("footer")}</w:ftr>`,
       },
       { path: "word/_rels/footer1.xml.rels", body: ownRelationships("footer") },
       {
@@ -150,7 +158,7 @@ export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
           `${XML_DECL}<w:footnotes ${NAMESPACES}>` +
           '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
           '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>' +
-          `<w:footnote w:id="1">${sourceParagraph("footnote", 4, "<w:r><w:footnoteRef/></w:r>")}</w:footnote>` +
+          `<w:footnote w:id="1">${sourceParagraph("footnote", 4, "<w:r><w:footnoteRef/></w:r>")}${extra("footnote")}</w:footnote>` +
           "</w:footnotes>",
       },
       {
@@ -166,7 +174,7 @@ export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
           `${XML_DECL}<w:endnotes ${NAMESPACES}>` +
           '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
           '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>' +
-          `<w:endnote w:id="1">${sourceParagraph("endnote", 5, "<w:r><w:endnoteRef/></w:r>")}</w:endnote>` +
+          `<w:endnote w:id="1">${sourceParagraph("endnote", 5, "<w:r><w:endnoteRef/></w:r>")}${extra("endnote")}</w:endnote>` +
           "</w:endnotes>",
       },
       {
@@ -180,7 +188,7 @@ export const storyRelationshipPackage = async (): Promise<ArrayBuffer> => {
         relationshipId: "rIdComments",
         body:
           `${XML_DECL}<w:comments ${NAMESPACES}>` +
-          `<w:comment w:id="0" w:author="Reviewer" w:date="2026-01-01T00:00:00Z" w:initials="R">${sourceParagraph("comment", 6)}</w:comment>` +
+          `<w:comment w:id="0" w:author="Reviewer" w:date="2026-01-01T00:00:00Z" w:initials="R">${sourceParagraph("comment", 6)}${extra("comment")}</w:comment>` +
           "</w:comments>",
       },
       {

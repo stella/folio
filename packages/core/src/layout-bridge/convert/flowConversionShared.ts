@@ -6,6 +6,8 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import type { ClrSchemeMapping } from "@stll/docx-core/model";
+
 import type { DocumentFontFacts } from "../../fonts/documentFontFacts";
 import type { FontAlternates } from "../../fonts/fontAlternates";
 import type {
@@ -54,6 +56,8 @@ export type ToFlowBlocksOptions = {
   defaultSize?: number;
   /** Theme for resolving theme colors. */
   theme?: DeepReadonly<Theme> | null;
+  /** Document-wide `w:clrSchemeMapping`: the theme slot a mapped drawing color names. */
+  clrSchemeMapping?: DeepReadonly<ClrSchemeMapping>;
   /** Document styles used to resolve character-style toggles without per-run copies. */
   styles?: DeepReadonly<StyleDefinitions>;
   /** Document-scoped OOXML primary-font to `w:altName` lookup. */
@@ -234,6 +238,7 @@ export type StoryFlowOptions = {
   overrideTableStyleFontSizeAndJustification?: boolean;
   styles?: DeepReadonly<StyleDefinitions> | null;
   theme?: DeepReadonly<Theme> | null;
+  clrSchemeMapping?: ToFlowBlocksOptions["clrSchemeMapping"];
   defaultSize?: number;
   fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
@@ -267,6 +272,9 @@ export function applyStoryFlowOptions(
   }
   if (options.theme !== undefined) {
     flowOptions.theme = options.theme;
+  }
+  if (options.clrSchemeMapping !== undefined) {
+    flowOptions.clrSchemeMapping = options.clrSchemeMapping;
   }
   if (options.embeddedFontFamilyMap !== undefined) {
     flowOptions.embeddedFontFamilyMap = options.embeddedFontFamilyMap;

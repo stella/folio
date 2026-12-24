@@ -5,7 +5,17 @@
  * Supports fill color, outline, transforms, and selection.
  */
 
-import type { ShapeGeometryAdjustment } from "../../../types/document";
+import { statesNoFill } from "../../../docx/shapeParser";
+import type {
+  ShapeFill,
+  ShapeGeometryAdjustment,
+} from "../../../types/document";
+import { SHAPE_GRADIENT_TYPE_VALUES } from "../../../types/documentEnumValues";
+import {
+  drawingColorFromCss,
+  resolveDrawingColor,
+  statedDrawingColor,
+} from "../../../utils/colorResolver";
 import { expectShapeAttrs } from "../../attrs";
 import type {
   ImagePositionAttrs,
@@ -24,11 +34,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  *
  * Why: shape colors round-trip through ProseMirror data-* attributes, so the
  * value is a CSS color string by the time it reaches the renderer. Accept the
- * shapes the parser produces (`#RRGGBB`, `var(--token, #RRGGBB)`) and a small
+ * shapes the parser produces (`#RRGGBB[AA]`, `var(--token, #RRGGBB)`) and a small
  * set of well-known keywords. Reject anything else so a crafted DOCX cannot
  * smuggle attribute-injection payloads or `url(...)` references.
  */
-const HEX_COLOR_ATTR_RE = /^#[0-9A-Fa-f]{6}$/u;
+const HEX_COLOR_ATTR_RE = /^#(?:[0-9A-Fa-f]{2}){3,4}$/u;
 const VAR_COLOR_RE = /^var\(--[a-z0-9-]+(?:,\s*#[0-9A-Fa-f]{6})?\)$/iu;
 const NAMED_COLORS = new Set([
   "none",
@@ -472,19 +482,66 @@ export function parseGradientStops(raw: string | undefined): GradientStop[] {
   }
 }
 
+type ShapeGradient = NonNullable<ShapeFill["gradient"]>;
+
+/** A shape's fill, line and stops paint without the document's theme here. */
+const gradientStopsOf = (gradient: ShapeGradient): GradientStop[] =>
+  gradient.stops.map(({ position, color }) => ({
+    position,
+    color: resolveDrawingColor(color, null) ?? "#000000",
+  }));
+
+/** The stops as data attributes carry them, or none when a theme resolves one. */
+const statedGradientStops = (
+  gradient: ShapeGradient,
+): GradientStop[] | undefined => {
+  const stops = gradient.stops.flatMap(({ position, color }) => {
+    const stated = statedDrawingColor(color);
+    return stated === undefined ? [] : [{ position, color: stated }];
+  });
+  return stops.length === gradient.stops.length ? stops : undefined;
+};
+
+/** The fill a pasted shape's data attributes state. */
+const shapeFillFromDataset = (d: DOMStringMap): ShapeFill | undefined => {
+  if (d["fillType"] === "none") {
+    return { type: "none" };
+  }
+  if (d["fillType"] === "gradient") {
+    const stops = parseGradientStops(d["gradientStops"]).flatMap((stop) => {
+      const color = drawingColorFromCss(stop.color);
+      return color === undefined ? [] : [{ position: stop.position, color }];
+    });
+    const angle = Number(d["gradientAngle"] ?? Number.NaN);
+    return {
+      type: "gradient",
+      gradient: {
+        type:
+          SHAPE_GRADIENT_TYPE_VALUES.find(
+            (type) => type === d["gradientType"],
+          ) ?? "linear",
+        ...(Number.isFinite(angle) ? { angle } : {}),
+        stops,
+      },
+    };
+  }
+  const color = drawingColorFromCss(d["fillColor"]);
+  return color === undefined ? undefined : { type: "solid", color };
+};
+
 /**
- * Create a gradient <defs> element. Returns null when stops are empty/invalid.
+ * Create a gradient <defs> element. Returns null when it has no stops.
  */
 function createGradientElement(
   gradId: string,
-  attrs: ShapeAttrs,
+  gradient: ShapeGradient,
 ): SVGElement | null {
-  const stops = parseGradientStops(attrs.gradientStops);
+  const stops = gradientStopsOf(gradient);
   if (stops.length === 0) {
     return null;
   }
 
-  const gType = attrs.gradientType ?? "linear";
+  const gType = gradient.type;
   const isRadial =
     gType === "radial" || gType === "rectangular" || gType === "path";
 
@@ -499,7 +556,7 @@ function createGradientElement(
     grad.setAttribute("cy", "50%");
     grad.setAttribute("r", "50%");
   } else {
-    const angle = attrs.gradientAngle ?? 0;
+    const angle = gradient.angle ?? 0;
     const rad = ((angle - 90) * Math.PI) / 180;
     const x1 = Math.round(50 + 50 * Math.cos(rad + Math.PI));
     const y1 = Math.round(50 + 50 * Math.sin(rad + Math.PI));
@@ -547,18 +604,12 @@ export const ShapeExtension: (
       width: { default: 100 },
       height: { default: 80 },
       _docxAuthoredEmu: { default: null },
-      fillColor: { default: null },
-      fillColorValue: { default: null },
-      fillType: { default: "solid" },
-      gradientType: { default: null },
-      gradientAngle: { default: null },
-      gradientStops: { default: null },
+      fill: { default: null },
       // No default width: a shape whose `a:ln` states none has none, and `1`
       // here became an authored 9525 EMU on the next save. The node view draws
       // a hairline for the absent case instead.
       outlineWidth: { default: null },
-      outlineColor: { default: "var(--doc-shape-outline, #000000)" },
-      outlineColorValue: { default: null },
+      outlineColor: { default: null },
       // An outline with no `a:prstDash` states no style; `"solid"` here would
       // become the shape's own dash pattern on the next save.
       outlineStyle: { default: null },
@@ -599,6 +650,8 @@ export const ShapeExtension: (
           const el = dom;
           const d = el.dataset;
           const position = parseShapePosition(d["position"]);
+          const fill = shapeFillFromDataset(d);
+          const outlineColor = drawingColorFromCss(d["outlineColor"]);
           const outlineHeadEnd = parseShapeLineEnd(d["outlineHeadEnd"]);
           const outlineTailEnd = parseShapeLineEnd(d["outlineTailEnd"]);
           const outlineJoin =
@@ -615,27 +668,11 @@ export const ShapeExtension: (
             ...(d["shapeId"] ? { shapeId: d["shapeId"] } : {}),
             ...(d["width"] ? { width: Number(d["width"]) } : {}),
             ...(d["height"] ? { height: Number(d["height"]) } : {}),
-            ...(d["fillColor"] ? { fillColor: d["fillColor"] } : {}),
-            fillType: (d["fillType"] || "solid") as NonNullable<
-              ShapeAttrs["fillType"]
-            >,
-            ...(d["gradientType"]
-              ? {
-                  gradientType: d["gradientType"] as NonNullable<
-                    ShapeAttrs["gradientType"]
-                  >,
-                }
-              : {}),
-            ...(d["gradientAngle"]
-              ? { gradientAngle: Number(d["gradientAngle"]) }
-              : {}),
-            ...(d["gradientStops"]
-              ? { gradientStops: d["gradientStops"] }
-              : {}),
+            ...(fill ? { fill } : {}),
             ...(d["outlineWidth"]
               ? { outlineWidth: Number(d["outlineWidth"]) }
               : {}),
-            ...(d["outlineColor"] ? { outlineColor: d["outlineColor"] } : {}),
+            ...(outlineColor ? { outlineColor } : {}),
             ...(d["outlineStyle"]
               ? {
                   outlineStyle: d["outlineStyle"] as NonNullable<
@@ -720,26 +757,33 @@ export const ShapeExtension: (
       }
       domAttrs["data-width"] = String(w);
       domAttrs["data-height"] = String(h);
-      if (attrs.fillColor) {
-        domAttrs["data-fill-color"] = attrs.fillColor;
+      const { fill } = attrs;
+      const fillColor = resolveDrawingColor(fill?.color, null);
+      const outlineColor = resolveDrawingColor(attrs.outlineColor, null);
+      const statedFillColor = statedDrawingColor(fill?.color);
+      const statedOutlineColor = statedDrawingColor(attrs.outlineColor);
+      const statedStops =
+        fill?.gradient === undefined
+          ? undefined
+          : statedGradientStops(fill.gradient);
+      if (statedFillColor) {
+        domAttrs["data-fill-color"] = statedFillColor;
       }
-      if (attrs.fillType) {
-        domAttrs["data-fill-type"] = attrs.fillType;
+      if (fill && (fill.gradient === undefined || statedStops !== undefined)) {
+        domAttrs["data-fill-type"] = fill.type;
       }
-      if (attrs.gradientType) {
-        domAttrs["data-gradient-type"] = attrs.gradientType;
-      }
-      if (typeof attrs.gradientAngle === "number") {
-        domAttrs["data-gradient-angle"] = String(attrs.gradientAngle);
-      }
-      if (attrs.gradientStops) {
-        domAttrs["data-gradient-stops"] = attrs.gradientStops;
+      if (fill?.gradient && statedStops !== undefined) {
+        domAttrs["data-gradient-type"] = fill.gradient.type;
+        if (fill.gradient.angle !== undefined) {
+          domAttrs["data-gradient-angle"] = String(fill.gradient.angle);
+        }
+        domAttrs["data-gradient-stops"] = JSON.stringify(statedStops);
       }
       if (attrs.outlineWidth) {
         domAttrs["data-outline-width"] = String(attrs.outlineWidth);
       }
-      if (attrs.outlineColor) {
-        domAttrs["data-outline-color"] = attrs.outlineColor;
+      if (statedOutlineColor) {
+        domAttrs["data-outline-color"] = statedOutlineColor;
       }
       if (attrs.outlineStyle) {
         domAttrs["data-outline-style"] = attrs.outlineStyle;
@@ -861,12 +905,10 @@ export const ShapeExtension: (
 
       domAttrs["style"] = styles.join("; ");
 
-      // Resolve fill / stroke colors. `none` is allowed; reject anything that
-      // isn't a known color shape so it can't break out of the SVG attribute.
-      const safeFillColor = sanitizeColor(attrs.fillColor) ?? "#ffffff";
-      const safeStrokeColor =
-        sanitizeColor(attrs.outlineColor) ??
-        "var(--doc-shape-outline, #000000)";
+      // Resolved drawing colors are hex by construction, so neither can break
+      // out of the SVG attribute.
+      const paintedFillColor = fillColor ?? "#ffffff";
+      const strokeColor = outlineColor ?? "var(--doc-shape-outline, #000000)";
       const strokeWidth = finiteNumber(attrs.outlineWidth) ?? 1;
 
       // Build SVG via DOM APIs so attribute values are escaped by the browser.
@@ -882,21 +924,20 @@ export const ShapeExtension: (
 
       let gradient: SVGElement | null = null;
       let fillAttr: string;
-      if (attrs.fillType === "gradient" && attrs.gradientStops) {
+      if (fill?.gradient) {
         const safeShapeId =
           sanitizeSvgId(attrs.shapeId) ??
           Math.random().toString(36).slice(2, 8);
         const gradId = `grad-${safeShapeId}`;
-        gradient = createGradientElement(gradId, attrs);
-        fillAttr = gradient ? `url(#${gradId})` : safeFillColor;
+        gradient = createGradientElement(gradId, fill.gradient);
+        fillAttr = gradient ? `url(#${gradId})` : paintedFillColor;
       } else {
-        fillAttr = attrs.fillType === "none" ? "none" : safeFillColor;
+        fillAttr = statesNoFill(fill) ? "none" : paintedFillColor;
       }
 
       // `outlineStyle === "none"` is the explicit no-outline sentinel: draw no
-      // stroke even if a width/colour lingers (mirrors `fillType === "none"`).
-      const strokeAttr =
-        attrs.outlineStyle === "none" ? "none" : safeStrokeColor;
+      // stroke even if a width/colour lingers (mirrors a `none` fill).
+      const strokeAttr = attrs.outlineStyle === "none" ? "none" : strokeColor;
       svg.setAttribute(
         "style",
         `fill:${fillAttr};stroke:${strokeAttr};stroke-width:${strokeWidth};overflow:visible`,

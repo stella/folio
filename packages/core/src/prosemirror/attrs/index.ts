@@ -34,7 +34,12 @@ import {
   type ProseMirrorAttrIssue,
   type ReadProseMirrorAttrsResult,
 } from "../../internal/prosemirrorAttrBoundary";
-import type { ParagraphFormatting, RecordField } from "../../types/document";
+import type {
+  DrawingColorValue,
+  ParagraphFormatting,
+  RecordField,
+  ShapeFill,
+} from "../../types/document";
 import {
   COUNTER_FORMAT_VALUES,
   EMPHASIS_MARK_VALUES,
@@ -58,6 +63,7 @@ import {
   SDT_LOCK_VALUES,
   SDT_TYPE_VALUES,
   SHADING_PATTERN_VALUES,
+  SHAPE_GRADIENT_TYPE_VALUES,
   TAB_LEADER_VALUES,
   TAB_STOP_ALIGNMENT_VALUES,
   TABLE_CELL_VERTICAL_ALIGNMENT_VALUES,
@@ -185,14 +191,7 @@ const SHAPE_FILL_TYPES = [
   "gradient",
   "pattern",
   "picture",
-] as const satisfies readonly NonNullable<ShapeAttrs["fillType"]>[];
-
-const SHAPE_GRADIENT_TYPES = [
-  "linear",
-  "radial",
-  "rectangular",
-  "path",
-] as const satisfies readonly NonNullable<ShapeAttrs["gradientType"]>[];
+] as const satisfies readonly ShapeFill["type"][];
 
 const SHAPE_OUTLINE_CAPS = [
   "flat",
@@ -1984,40 +1983,12 @@ export const readShapeAttrs = (
     issues,
     SHAPE_AUTHORED_EMU_ATTRS,
   );
-  optionalString(attrs, "fillColor", "shape.attrs.fillColor", issues);
-  optionalColorValue(
-    attrs,
-    "fillColorValue",
-    "shape.attrs.fillColorValue",
-    issues,
-  );
-  optionalOneOf(
-    attrs,
-    "fillType",
-    "shape.attrs.fillType",
-    issues,
-    SHAPE_FILL_TYPES,
-  );
-  optionalOneOf(
-    attrs,
-    "gradientType",
-    "shape.attrs.gradientType",
-    issues,
-    SHAPE_GRADIENT_TYPES,
-  );
-  optionalNumber(attrs, "gradientAngle", "shape.attrs.gradientAngle", issues);
-  optionalGradientStops(
-    attrs,
-    "gradientStops",
-    "shape.attrs.gradientStops",
-    issues,
-  );
+  optionalShapeFill(attrs, "fill", "shape.attrs.fill", issues);
   optionalNumber(attrs, "outlineWidth", "shape.attrs.outlineWidth", issues);
-  optionalString(attrs, "outlineColor", "shape.attrs.outlineColor", issues);
-  optionalColorValue(
+  optionalDrawingColor(
     attrs,
-    "outlineColorValue",
-    "shape.attrs.outlineColorValue",
+    "outlineColor",
+    "shape.attrs.outlineColor",
     issues,
   );
   optionalOneOf(
@@ -2146,13 +2117,7 @@ export const readTextBoxAttrs = (
   optionalString(attrs, "textBoxName", "textBox.attrs.textBoxName", issues);
   optionalString(attrs, "alt", "textBox.attrs.alt", issues);
   optionalString(attrs, "title", "textBox.attrs.title", issues);
-  optionalString(attrs, "fillColor", "textBox.attrs.fillColor", issues);
-  optionalGradientFill(
-    attrs,
-    "gradientFill",
-    "textBox.attrs.gradientFill",
-    issues,
-  );
+  optionalShapeFill(attrs, "fill", "textBox.attrs.fill", issues);
   optionalNumber(attrs, "outlineWidth", "textBox.attrs.outlineWidth", issues);
   optionalAuthoredEmu(
     attrs,
@@ -2161,7 +2126,12 @@ export const readTextBoxAttrs = (
     issues,
     TEXT_BOX_AUTHORED_EMU_ATTRS,
   );
-  optionalString(attrs, "outlineColor", "textBox.attrs.outlineColor", issues);
+  optionalDrawingColor(
+    attrs,
+    "outlineColor",
+    "textBox.attrs.outlineColor",
+    issues,
+  );
   optionalOneOf(
     attrs,
     "shapeType",
@@ -3682,55 +3652,6 @@ const optionalSdtListItems = (
   }
 };
 
-const optionalGradientStops = (
-  attrs: Record<string, unknown>,
-  key: string,
-  path: string,
-  issues: ProseMirrorAttrIssue[],
-): void => {
-  const value = attrs[key];
-  if (value === undefined || value === null) {
-    return;
-  }
-
-  if (typeof value !== "string") {
-    issues.push({ path, message: "Expected a JSON string." });
-    return;
-  }
-
-  const parsed = parseJson(value, path, issues);
-  if (!parsed.ok) {
-    return;
-  }
-
-  if (!Array.isArray(parsed.value)) {
-    issues.push({ path, message: "Expected a JSON array." });
-    return;
-  }
-
-  for (const [index, item] of parsed.value.entries()) {
-    if (!isRecord(item)) {
-      issues.push({
-        path: `${path}[${index}]`,
-        message: "Expected a gradient stop object.",
-      });
-      continue;
-    }
-    if (typeof item["position"] !== "number") {
-      issues.push({
-        path: `${path}[${index}].position`,
-        message: "Expected a number.",
-      });
-    }
-    if (typeof item["color"] !== "string") {
-      issues.push({
-        path: `${path}[${index}].color`,
-        message: "Expected a string.",
-      });
-    }
-  }
-};
-
 const parseJson = (
   value: string,
   path: string,
@@ -4742,6 +4663,28 @@ const optionalColorValue = (
   );
   optionalString(value, "themeTint", `${path}.themeTint`, issues);
   optionalString(value, "themeShade", `${path}.themeShade`, issues);
+};
+
+/** A DrawingML color: the shared fields, its transforms and the authored element. */
+const optionalDrawingColor = (
+  attrs: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ProseMirrorAttrIssue[],
+): void => {
+  optionalColorValue(attrs, key, path, issues);
+  const value = attrs[key];
+  if (!isRecord(value)) {
+    return;
+  }
+  optionalString(value, "rawXml", `${path}.rawXml`, issues);
+  for (const transform of [
+    "luminanceModulation",
+    "luminanceOffset",
+    "alpha",
+  ] as const satisfies readonly (keyof DrawingColorValue)[]) {
+    optionalNumber(value, transform, `${path}.${transform}`, issues);
+  }
 };
 
 const optionalShading = (
@@ -5765,8 +5708,8 @@ const optionalWrapPolygon = (
   });
 };
 
-/** A text box's gradient fill: the model's `ShapeFill`, and only its gradient arm. */
-const optionalGradientFill = (
+/** A shape's or a text box's fill: the model's `ShapeFill`. */
+const optionalShapeFill = (
   attrs: Record<string, unknown>,
   key: string,
   path: string,
@@ -5780,11 +5723,13 @@ const optionalGradientFill = (
     issues.push({ path, message: "Expected an object." });
     return;
   }
-  if (value["type"] !== "gradient") {
-    issues.push({ path: `${path}.type`, message: 'Expected "gradient".' });
-  }
+  requiredOneOf(value, "type", `${path}.type`, issues, SHAPE_FILL_TYPES);
   optionalString(value, "rawXml", `${path}.rawXml`, issues);
+  optionalDrawingColor(value, "color", `${path}.color`, issues);
   const gradient = value["gradient"];
+  if (gradient === undefined) {
+    return;
+  }
   if (!isRecord(gradient)) {
     issues.push({ path: `${path}.gradient`, message: "Expected an object." });
     return;
@@ -5794,7 +5739,7 @@ const optionalGradientFill = (
     "type",
     `${path}.gradient.type`,
     issues,
-    SHAPE_GRADIENT_TYPES,
+    SHAPE_GRADIENT_TYPE_VALUES,
   );
   optionalNumber(gradient, "angle", `${path}.gradient.angle`, issues);
   optionalBoolean(gradient, "scaled", `${path}.gradient.scaled`, issues);
@@ -5821,7 +5766,7 @@ const optionalGradientFill = (
         message: "Expected a number.",
       });
     }
-    optionalColorValue(stop, "color", `${stopPath}.color`, issues);
+    optionalDrawingColor(stop, "color", `${stopPath}.color`, issues);
   });
 };
 

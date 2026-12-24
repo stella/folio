@@ -959,8 +959,11 @@ describe("ProseMirror attr readers", () => {
 
   test("rejects malformed shape and text box attrs", () => {
     const shape = requireNodeType(schema, "shape").create({
-      fillType: "custom",
-      gradientStops: JSON.stringify([{ position: "0", color: 7 }]),
+      fill: {
+        type: "custom",
+        gradient: { type: "linear", stops: [{ position: "0", color: 7 }] },
+      },
+      outlineColor: { rgb: 7, alpha: "opaque" },
       displayMode: "sideways",
       outlineHeadEnd: { type: "hook", width: "wide" },
     });
@@ -982,10 +985,13 @@ describe("ProseMirror attr readers", () => {
     expect(shapeResult.ok).toBe(false);
     if (!shapeResult.ok) {
       expect(shapeResult.issues.map((issue) => issue.path)).toContain(
-        "shape.attrs.fillType",
+        "shape.attrs.fill.type",
       );
       expect(shapeResult.issues.map((issue) => issue.path)).toContain(
-        "shape.attrs.gradientStops[0].position",
+        "shape.attrs.fill.gradient.stops[0].position",
+      );
+      expect(shapeResult.issues.map((issue) => issue.path)).toContain(
+        "shape.attrs.outlineColor.alpha",
       );
       expect(shapeResult.issues.map((issue) => issue.path)).toContain(
         "shape.attrs.displayMode",

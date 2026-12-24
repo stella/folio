@@ -94,6 +94,7 @@ import type {
   StyleDefinitions,
   Theme,
 } from "./styles";
+import type { ClrSchemeMapping } from "./themeColor";
 
 export {
   MAX_RETAINED_PARSE_WARNINGS_PER_CODE,
@@ -178,20 +179,30 @@ export {
 } from "./relationshipId";
 
 // Color & Styling Primitives
-export type { ColorValue, BorderSpec, ShadingProperties } from "./colors";
+export type {
+  BorderSpec,
+  ColorValue,
+  DrawingColorValue,
+  ShadingProperties,
+} from "./colors";
 
 // Theme colour vocabularies, generated from the schema, and the one mapping
 // between them.
 export {
+  CLR_SCHEME_MAPPING_KEYS,
+  type ClrSchemeMappingKey,
+  SCHEME_COLOR_SLOTS,
   type SchemeColorSlot,
   type SchemeColorValue,
   THEME_COLORS,
   type ThemeColor,
 } from "./themeColor.gen";
 export {
+  type ClrSchemeMapping,
   isSchemeColorValue,
   isThemeColor,
   knownThemeColor,
+  readClrSchemeMappingSlot,
   readThemeColor,
   SCHEME_COLOR_VALUE_BY_THEME_COLOR,
   THEME_COLOR_BY_SCHEME_COLOR_VALUE,
@@ -512,6 +523,11 @@ export type DocumentSettings = WritableRecord & {
   overrideTableStyleFontSizeAndJustification?: boolean;
   /** `w:compat/w:noColumnBalance` requests natural fill-first columns in legacy modes. */
   noColumnBalance?: boolean;
+  /**
+   * `w:clrSchemeMapping` (§17.15.1.20) — document-level mapping from logical
+   * theme colour names (`bg1`, `t1`, `bg2`, `t2`, …) to DrawingML theme slots.
+   */
+  clrSchemeMapping?: ClrSchemeMapping;
   /**
    * `w:defaultTabStop` (§17.6.13) — interval in twips between default
    * tab stops applied when a paragraph has no custom `w:tabs`. Word

@@ -120,7 +120,6 @@ import type {
   PositionedBookmarkMarker,
   PreservedAttribute,
   SectionProperties,
-  ShapeFill,
   ShapeOutline,
   WrapDistanceSlots,
 } from "../../types/content";
@@ -6302,39 +6301,8 @@ function createShapeRun(node: PMNode): Run {
     shape.anchor = shapeAnchor;
   }
 
-  // Fill
-  if (attrs.fillType === "gradient" && attrs.gradientStops) {
-    // Round-trip gradient fill
-    try {
-      const parsed = JSON.parse(attrs.gradientStops) as {
-        position: number;
-        color: string;
-      }[];
-      const gradient: NonNullable<ShapeFill["gradient"]> = {
-        type: (attrs.gradientType || "linear") as
-          "linear" | "radial" | "rectangular" | "path",
-        stops: parsed.map((s) => ({
-          position: s.position,
-          color: { rgb: s.color.replace("#", "") },
-        })),
-      };
-      if (attrs.gradientAngle) {
-        gradient.angle = attrs.gradientAngle;
-      }
-      shape.fill = { type: "gradient", gradient };
-    } catch {
-      shape.fill = {
-        type: "solid",
-        color: { rgb: (attrs.fillColor || "000000").replace("#", "") },
-      };
-    }
-  } else if (attrs.fillColor) {
-    shape.fill = {
-      type: attrs.fillType ?? "solid",
-      color: attrs.fillColorValue ?? { rgb: attrs.fillColor.replace("#", "") },
-    };
-  } else if (attrs.fillType === "none") {
-    shape.fill = { type: "none" };
+  if (attrs.fill !== undefined) {
+    shape.fill = structuredClone(attrs.fill);
   }
 
   // Outline. `outlineStyle === "none"` is the explicit "no outline" sentinel
@@ -6379,9 +6347,7 @@ function createShapeRun(node: PMNode): Run {
       shapeOutline.tailEnd = attrs.outlineTailEnd;
     }
     if (attrs.outlineColor) {
-      shapeOutline.color = attrs.outlineColorValue ?? {
-        rgb: attrs.outlineColor.replace("#", ""),
-      };
+      shapeOutline.color = structuredClone(attrs.outlineColor);
     }
     shape.outline = shapeOutline;
   }
@@ -7463,36 +7429,36 @@ function convertPMTextBox(
     shape.transform = transform;
   }
 
-  // Convert fill color back. A color set over a gradient replaces it.
-  if (attrs.fillColor) {
-    shape.fill = {
-      type: "solid",
-      color: { rgb: attrs.fillColor.replace("#", "") },
-    };
-  } else if (attrs.gradientFill?.gradient) {
-    shape.fill = structuredClone(attrs.gradientFill);
+  if (attrs.fill !== undefined) {
+    shape.fill = structuredClone(attrs.fill);
   }
 
   // Convert outline back. `outlineStyle === "none"` is the explicit no-outline
   // sentinel: drop the `<a:ln>` even if a width lingers, matching the shape path.
+  const outlineWidth = attrs.outlineWidth ?? 0;
+  const outlineDash = normalizeShapeOutlineDash(attrs.outlineStyle);
   if (
     attrs.outlineStyle !== "none" &&
-    attrs.outlineWidth &&
-    attrs.outlineWidth > 0
+    (outlineWidth > 0 ||
+      outlineDash !== undefined ||
+      attrs.outlineColor !== undefined)
   ) {
-    const tbOutline: ShapeOutline = {
-      width: emuFromPixels(
-        attrs.outlineWidth,
-        "outlineWidth",
-        authoredEmu,
-        emuToStrokePixels,
-      ),
-      dash: normalizeShapeOutlineDash(attrs.outlineStyle) ?? "solid",
+    shape.outline = {
+      ...(outlineWidth > 0
+        ? {
+            width: emuFromPixels(
+              outlineWidth,
+              "outlineWidth",
+              authoredEmu,
+              emuToStrokePixels,
+            ),
+          }
+        : {}),
+      ...(outlineDash === undefined ? {} : { dash: outlineDash }),
+      ...(attrs.outlineColor === undefined
+        ? {}
+        : { color: structuredClone(attrs.outlineColor) }),
     };
-    if (attrs.outlineColor) {
-      tbOutline.color = { rgb: attrs.outlineColor.replace("#", "") };
-    }
-    shape.outline = tbOutline;
   }
 
   const wrap = textBoxWrapFromAttrs(attrs);

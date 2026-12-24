@@ -1,0 +1,5 @@
+{
+  "reason": "A drawing's authored colors are read and resolved while a document opens and written back when it is saved. A paste takes a drawing's colors and the parts it names along at once, and the clipboard belongs to the editing session that opens with the document.",
+  "react": { "minified": 5400, "gzip": 2400 },
+  "vue": { "minified": 5400, "gzip": 2300 }
+}

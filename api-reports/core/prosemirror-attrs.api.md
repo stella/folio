@@ -9,6 +9,7 @@ import { CounterFormat } from '@stll/docx-core/model';
 import { CustomXmlMarkupRevision } from '@stll/docx-core/model';
 import type { DeepReadonly } from '@stll/docx-core/model';
 import { DrawingAnchor } from '@stll/docx-core/model';
+import { DrawingColorValue } from '@stll/docx-core/model';
 import { DrawingGroupChild } from '@stll/docx-core/model';
 import { DrawingRawXmlMode } from '@stll/docx-core/model';
 import { EffectExtentSlots } from '@stll/docx-core/model';

@@ -23,6 +23,7 @@ import type {
   SdtProperties,
   SdtType,
   ShadingProperties,
+  ShapeFill,
   ShapeTextBody,
   ShapeType,
   Style,
@@ -794,6 +795,19 @@ export const IMAGE_WRAP_TEXT_VALUES: readonly [
   "right",
   "largest",
 ] as const satisfies readonly NonNullable<ImageWrap["wrapText"]>[];
+
+/** How a shape's gradient fill runs. */
+export const SHAPE_GRADIENT_TYPE_VALUES: readonly [
+  "linear",
+  "radial",
+  "rectangular",
+  "path",
+] = [
+  "linear",
+  "radial",
+  "rectangular",
+  "path",
+] as const satisfies readonly NonNullable<ShapeFill["gradient"]>["type"][];
 
 /**
  * All `<a:prstGeom prst="...">` values recognised by OOXML

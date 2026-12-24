@@ -22,6 +22,7 @@ export const DOCUMENT_SETTINGS_RESERVED = {
   overrideTableStyleFontSizeAndJustification: NO_RESERVED_VALUE,
   defaultTabStop: NO_RESERVED_VALUE,
   noColumnBalance: NO_RESERVED_VALUE,
+  clrSchemeMapping: NO_RESERVED_VALUE,
   evenAndOddHeaders: toggle("w:evenAndOddHeaders@val"),
   mirrorMargins: toggle("w:mirrorMargins@val"),
   gutterAtTop: toggle("w:gutterAtTop@val"),
@@ -48,6 +49,30 @@ export const DOCUMENT_SETTINGS_RESERVED = {
 export type ExhaustiveDocumentSettingsReserved = ExhaustiveFields<
   DocumentSettings,
   keyof typeof DOCUMENT_SETTINGS_RESERVED
+>;
+
+/** `ST_ColorSchemeIndex` names a theme slot in every member. */
+export const CLR_SCHEME_MAPPING_RESERVED = {
+  bg1: NO_RESERVED_VALUE,
+  t1: NO_RESERVED_VALUE,
+  bg2: NO_RESERVED_VALUE,
+  t2: NO_RESERVED_VALUE,
+  accent1: NO_RESERVED_VALUE,
+  accent2: NO_RESERVED_VALUE,
+  accent3: NO_RESERVED_VALUE,
+  accent4: NO_RESERVED_VALUE,
+  accent5: NO_RESERVED_VALUE,
+  accent6: NO_RESERVED_VALUE,
+  hyperlink: NO_RESERVED_VALUE,
+  followedHyperlink: NO_RESERVED_VALUE,
+} satisfies Record<
+  RecordField<NonNullable<DocumentSettings["clrSchemeMapping"]>>,
+  ReservedValueDisposition
+>;
+
+export type ExhaustiveClrSchemeMappingReserved = ExhaustiveFields<
+  NonNullable<DocumentSettings["clrSchemeMapping"]>,
+  keyof typeof CLR_SCHEME_MAPPING_RESERVED
 >;
 
 export const DOCUMENT_PROTECTION_RESERVED = {

@@ -220,6 +220,7 @@ import {
   prepareCanonicalCommands,
   prepareCanonicalStructure,
 } from "./canonicalStructure";
+import { withStatedDrawingPaint } from "./clipboardDrawings";
 import { forwardMountPaste } from "./forwardMountKeyDown";
 import {
   createHiddenEditorApi,
@@ -1464,9 +1465,12 @@ export const createHiddenEditorManager = (
   const writeClipboard = (
     pmView: EditorView,
     data: DataTransfer,
+    source: Document,
   ): WrittenCopy => {
     const content = canonicalCopy(pmView.state);
-    const serialized = pmView.serializeForClipboard(content.slice);
+    const serialized = pmView.serializeForClipboard(
+      withStatedDrawingPaint(content.slice, source),
+    );
     const html = serialized.dom.innerHTML;
     const token = crypto.randomUUID();
     data.setData("text/html", html);
@@ -1516,7 +1520,7 @@ export const createHiddenEditorManager = (
     }
     const data = event.clipboardData;
     const copied = Result.try({
-      try: () => writeClipboard(pmView, data),
+      try: () => writeClipboard(pmView, data, source),
       catch: () =>
         new CanonicalSessionRefusalError({
           ground: { condition: CANONICAL_CONDITION.invalidRequest },
@@ -2342,7 +2346,9 @@ export const createHiddenEditorManager = (
           // The editor writes the copy itself, as it does a cut, and keeps
           // the markup it wrote with the document it came from.
           const source = readModel(editorSession.session.document);
-          const written = Result.try(() => writeClipboard(pmView, data));
+          const written = Result.try(() =>
+            writeClipboard(pmView, data, source),
+          );
           if (written.isErr()) {
             clipboardCopy = { type: "none" };
             return createHiddenEditorClipboardHandlers(deps).copy();

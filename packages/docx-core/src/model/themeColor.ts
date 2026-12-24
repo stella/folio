@@ -18,13 +18,22 @@
 
 import type { DeepReadonly, WritableRecord } from "./deepReadonly";
 import {
+  CLR_SCHEME_MAPPING_KEYS,
   type ClrSchemeMappingKey,
+  SCHEME_COLOR_SLOTS,
   SCHEME_COLOR_VALUES,
   type SchemeColorSlot,
   type SchemeColorValue,
   THEME_COLORS,
   type ThemeColor,
 } from "./themeColor.gen";
+
+/** Document-level `w:clrSchemeMapping` overrides (`settings.xml`, §17.15.1.20). */
+export type ClrSchemeMapping = WritableRecord &
+  Partial<Record<ClrSchemeMappingKey, SchemeColorSlot>>;
+
+export { CLR_SCHEME_MAPPING_KEYS };
+export type { ClrSchemeMappingKey };
 
 /** What a theme reference resolves against, before a theme is consulted. */
 export type ThemeColorTarget =
@@ -252,6 +261,23 @@ export const knownThemeColor = (
 ): ThemeColor | undefined => (typeof value === "string" ? value : undefined);
 
 /**
+ * Parse a `w:clrSchemeMapping` attribute value (`ST_ColorSchemeIndex`,
+ * §17.18.6, e.g. `light1`, `dark2`, `accent1`) into its DrawingML theme slot.
+ */
+export const readClrSchemeMappingSlot = (
+  raw: string | null | undefined,
+): SchemeColorSlot | undefined => {
+  if (raw === null || raw === undefined) {
+    return undefined;
+  }
+  if (isThemeColor(raw)) {
+    const target = THEME_COLOR_TARGETS[raw];
+    return target.kind === "slot" ? target.slot : undefined;
+  }
+  return SCHEME_COLOR_SLOTS.find((candidate) => candidate === raw);
+};
+
+/**
  * The theme slot a reference paints with, or `undefined` when it names none.
  *
  * `undefined` covers both `none`, which cancels an inherited theme colour, and
@@ -259,6 +285,7 @@ export const knownThemeColor = (
  */
 export const themeColorSlot = (
   value: DeepReadonly<ThemeColorValue>,
+  clrSchemeMapping?: DeepReadonly<ClrSchemeMapping>,
 ): SchemeColorSlot | undefined => {
   const known = knownThemeColor(value);
   if (known === undefined) {
@@ -269,7 +296,10 @@ export const themeColorSlot = (
     case "slot":
       return target.slot;
     case "mapped":
-      return DEFAULT_CLR_SCHEME_MAPPING[target.mapping];
+      return (
+        clrSchemeMapping?.[target.mapping] ??
+        DEFAULT_CLR_SCHEME_MAPPING[target.mapping]
+      );
     case "cancel":
       return undefined;
     default: {

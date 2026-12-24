@@ -878,6 +878,12 @@ export const freshCommentId: (document: Document_2, lease?: IdLease) => Result<n
 export const freshLeasedIds: (input: FreshLeasedIdsOptions) => number[];
 
 // @public
+export const freshShapeIdentity: (input: ShapeContent, used: DrawingIdentities) => {
+    id?: string | undefined;
+    verbatimXml?: string | undefined;
+};
+
+// @public
 export const gapOutsideExhaustedComments: (input: {
     document: Document_2;
     story: OpStory;

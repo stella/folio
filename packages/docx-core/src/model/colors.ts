@@ -29,6 +29,27 @@ export type ColorValue = WritableRecord & {
 };
 
 /**
+ * A DrawingML color (`EG_ColorChoice`), as a fill, a line or a gradient stop
+ * states it. Not every color element is an RGB value or a theme reference with
+ * a tint, so the element itself is kept beside what folio reads from it.
+ */
+export type DrawingColorValue = WritableRecord &
+  ColorValue & {
+    /**
+     * The authored color element, kept when the fields of this record cannot
+     * write it back as authored. Serializers prefer it: replace the whole value
+     * to change the color.
+     */
+    rawXml?: string;
+    /** `a:lumMod/@val`, in 100,000ths. */
+    luminanceModulation?: number;
+    /** `a:lumOff/@val`, in 100,000ths. */
+    luminanceOffset?: number;
+    /** `a:alpha/@val`, in 100,000ths; absent is opaque. */
+    alpha?: number;
+  };
+
+/**
  * Border specification for any border (paragraph, table, page)
  */
 export type BorderSpec = WritableRecord & {

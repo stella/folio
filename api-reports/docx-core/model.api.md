@@ -132,6 +132,15 @@ export type CellMargins = WritableRecord & {
 export const claimForeignNamespaces: (input: ClaimForeignNamespacesOptions) => ForeignNamespaces | undefined;
 
 // @public
+export const CLR_SCHEME_MAPPING_KEYS: readonly ["bg1", "t1", "bg2", "t2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hyperlink", "followedHyperlink"];
+
+// @public
+export type ClrSchemeMapping = WritableRecord & Partial<Record<ClrSchemeMappingKey, SchemeColorSlot>>;
+
+// @public (undocumented)
+export type ClrSchemeMappingKey = "bg1" | "t1" | "bg2" | "t2" | "accent1" | "accent2" | "accent3" | "accent4" | "accent5" | "accent6" | "hyperlink" | "followedHyperlink";
+
+// @public
 export type ColorValue = WritableRecord & {
     rgb?: string;
     themeColor?: ThemeColorValue;
@@ -392,6 +401,7 @@ export type DocumentSettings = WritableRecord & {
     compatibilityMode?: number;
     overrideTableStyleFontSizeAndJustification?: boolean;
     noColumnBalance?: boolean;
+    clrSchemeMapping?: ClrSchemeMapping;
     defaultTabStop: number;
     evenAndOddHeaders?: boolean;
     mirrorMargins?: boolean;
@@ -494,6 +504,14 @@ export type DrawingAnchor = WritableRecord & {
     layoutInCell?: boolean;
     allowOverlap?: boolean;
     hidden?: boolean;
+};
+
+// @public
+export type DrawingColorValue = WritableRecord & ColorValue & {
+    rawXml?: string;
+    luminanceModulation?: number;
+    luminanceOffset?: number;
+    alpha?: number;
 };
 
 // @public
@@ -1774,6 +1792,9 @@ export type PropertyChangeInfo = WritableRecord & {
 export type PropertyRevisionKind = PropertyChange["type"];
 
 // @public
+export const readClrSchemeMappingSlot: (raw: string | null | undefined) => SchemeColorSlot | undefined;
+
+// @public
 export type ReaderCaptures = {
     readonly [part: string]: {
         readonly [Kind in CapturedMarkupKind]: readonly string[];
@@ -1855,6 +1876,9 @@ export const sameEffectiveParagraphNumbering: (left: ParagraphNumberingOverride 
 
 // @public
 export const sameStatedParagraphNumbering: (left: ParagraphNumberingOverride | undefined, right: ParagraphNumberingOverride | undefined) => boolean;
+
+// @public
+export const SCHEME_COLOR_SLOTS: readonly ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
 
 // @public
 export const SCHEME_COLOR_VALUE_BY_THEME_COLOR: {
@@ -2061,14 +2085,14 @@ export type ShapeContent = WritableRecord & {
 export type ShapeFill = WritableRecord & {
     type: "none" | "solid" | "gradient" | "pattern" | "picture";
     rawXml?: string;
-    color?: ColorValue;
+    color?: DrawingColorValue;
     gradient?: WritableRecord & {
         type: "linear" | "radial" | "rectangular" | "path";
         angle?: number;
         scaled?: boolean;
         stops: (WritableRecord & {
             position: number;
-            color: ColorValue;
+            color: DrawingColorValue;
         })[];
     };
 };
@@ -2083,7 +2107,7 @@ export type ShapeGeometryAdjustment = WritableRecord & {
 export type ShapeOutline = WritableRecord & {
     rawXml?: string;
     width?: number;
-    color?: ColorValue;
+    color?: DrawingColorValue;
     dash?: PresetLineDashValue;
     cap?: "flat" | "round" | "square";
     join?: "bevel" | "miter" | "round";
@@ -2690,7 +2714,7 @@ export type ThemeColorScheme = WritableRecord & {
 };
 
 // @public
-export const themeColorSlot: (value: DeepReadonly<ThemeColorValue>) => SchemeColorSlot | undefined;
+export const themeColorSlot: (value: DeepReadonly<ThemeColorValue>, clrSchemeMapping?: DeepReadonly<ClrSchemeMapping>) => SchemeColorSlot | undefined;
 
 // @public
 export const themeColorToken: (value: ThemeColorValue) => string;

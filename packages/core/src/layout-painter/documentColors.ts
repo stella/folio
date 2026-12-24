@@ -1,4 +1,6 @@
-const HEX_COLOR_RE = /^#?[0-9a-f]{6}$/iu;
+const HEX_COLOR_RE = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/iu;
+/** Each channel of the page a translucent fill shows. */
+const PAGE_CHANNEL = 255;
 const BLACK_TEXT_COLOR = "#000000";
 const WHITE_TEXT_COLOR = "#FFFFFF";
 const BLACK_LUMINANCE = 0;
@@ -29,27 +31,26 @@ export const setAuthoredBackgroundColor = (
   style.setProperty(AUTHORED_BACKGROUND_COLOR_VAR, color);
 };
 
-function normalizeHexColor(color: string): string | null {
-  const trimmed = color.trim();
-  if (!HEX_COLOR_RE.test(trimmed)) {
-    return null;
+/** The RGB channels a hex color shows over the page, or undefined for another color. */
+function channelsOverPage(color: string): number[] | undefined {
+  const [, hex, alphaHex] = HEX_COLOR_RE.exec(color.trim()) ?? [];
+  if (hex === undefined) {
+    return undefined;
   }
-  return `#${trimmed.replace(/^#/u, "").toUpperCase()}`;
+  const alpha =
+    alphaHex === undefined ? 1 : Number.parseInt(alphaHex, 16) / 255;
+  return [0, 2, 4].map(
+    (offset) =>
+      alpha * Number.parseInt(hex.slice(offset, offset + 2), 16) +
+      (1 - alpha) * PAGE_CHANNEL,
+  );
 }
 
-function relativeLuminance(hexColor: string): number | null {
-  const normalized = normalizeHexColor(hexColor);
-  if (!normalized) {
-    return null;
-  }
-
-  const hex = normalized.slice(1);
-  const channels = [0, 2, 4].map((offset) => {
-    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+function relativeLuminance(channels: readonly number[]): number | null {
+  const [red, green, blue] = channels.map((channel) => {
+    const value = channel / 255;
     return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
-
-  const [red, green, blue] = channels;
   if (red === undefined || green === undefined || blue === undefined) {
     return null;
   }
@@ -63,14 +64,30 @@ function contrastRatio(luminanceA: number, luminanceB: number): number {
   return (lighter + CONTRAST_OFFSET) / (darker + CONTRAST_OFFSET);
 }
 
+/**
+ * The color automatic text takes on a background: one color, or the stops of
+ * a gradient, which count as their mean. Undefined without a background, or
+ * when one of its colors is not plain hex, so the text keeps its own color.
+ */
 export function getAutomaticTextColorForBackground(
-  backgroundColor: string | undefined,
+  background: string | readonly string[] | undefined,
 ): string | undefined {
-  if (!backgroundColor) {
+  const colors = typeof background === "string" ? [background] : background;
+  if (colors === undefined || colors.length === 0) {
     return undefined;
   }
 
-  const luminance = relativeLuminance(backgroundColor);
+  const mean = [0, 0, 0];
+  for (const color of colors) {
+    const channels = channelsOverPage(color);
+    if (channels === undefined) {
+      return undefined;
+    }
+    for (const [index, channel] of channels.entries()) {
+      mean[index] = (mean[index] ?? 0) + channel / colors.length;
+    }
+  }
+  const luminance = relativeLuminance(mean);
   if (luminance === null) {
     return undefined;
   }

@@ -9,7 +9,12 @@
  * See ECMA-376 §17.15 for the full settings part.
  */
 
-import { DEFAULT_TAB_STOP_TWIPS } from "@stll/docx-core/model";
+import {
+  CLR_SCHEME_MAPPING_KEYS,
+  type ClrSchemeMapping,
+  DEFAULT_TAB_STOP_TWIPS,
+  readClrSchemeMappingSlot,
+} from "@stll/docx-core/model";
 
 import type { DocumentSettings } from "../types/document";
 import { parseEndnoteProperties } from "./notePropertiesParser";
@@ -110,6 +115,32 @@ export function parseSettings(xml: string | null): DocumentSettings {
       name,
     );
     if (element) settings[name] = parseBooleanElement(element);
+  }
+
+  const clrSchemeMappingEl = findChildByNamespaceUri(
+    root,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "clrSchemeMapping",
+  );
+  if (clrSchemeMappingEl) {
+    const clrSchemeMapping: ClrSchemeMapping = {};
+    let hasMapping = false;
+    for (const key of CLR_SCHEME_MAPPING_KEYS) {
+      const slot = readClrSchemeMappingSlot(
+        getAttributeByNamespaceUri(
+          clrSchemeMappingEl,
+          WORDPROCESSINGML_NAMESPACE_URIS,
+          key,
+        ),
+      );
+      if (slot !== undefined) {
+        clrSchemeMapping[key] = slot;
+        hasMapping = true;
+      }
+    }
+    if (hasMapping) {
+      settings.clrSchemeMapping = clrSchemeMapping;
+    }
   }
 
   // `w:themeFontLang` selects the concrete typeface for the empty `<a:ea>` /

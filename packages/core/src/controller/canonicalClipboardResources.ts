@@ -4,8 +4,11 @@ import {
   BODY_TEXT_OUTLINE_LEVEL,
   headingLevelOf,
   headingOutlineLevel,
+  isSchemeColorValue,
   isThemeColor,
   NO_PARAGRAPH_NUMBERING,
+  THEME_COLOR_BY_SCHEME_COLOR_VALUE,
+  type ThemeColor,
   themeColorSlot,
 } from "@stll/docx-core/model";
 import {
@@ -21,6 +24,7 @@ import {
   normalizeStyleName,
   paragraphStyleFromHtmlClass,
 } from "../docx/builtInStyles";
+import { withSchemeColorsResolved } from "../docx/copiedPackageParts";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { resolveStyleInheritance } from "../docx/styleParser";
 import { resolveParagraphBodyRunFormatting } from "../prosemirror/runStyleFormatting";
@@ -36,7 +40,11 @@ import type {
 } from "../types/document";
 import { FONT_THEME_VALUES } from "../types/documentEnumValues";
 import { writableCopy } from "../types/documentModel";
-import { isValidHexColor, resolveColorToHex } from "../utils/colorResolver";
+import {
+  isValidHexColor,
+  resolveColorToHex,
+  resolveDrawingColor,
+} from "../utils/colorResolver";
 import { resolveThemeFont } from "../utils/fontResolver";
 import { mergeParagraphFormatting } from "../utils/paragraphFormattingMerge";
 
@@ -213,6 +221,56 @@ const THEME_FONT_SLOTS = new Map(
 
 const THEME_FONT_REFERENCES: ReadonlySet<string> = new Set(FONT_THEME_VALUES);
 
+const PAINTED_DRAWING_TYPES: ReadonlySet<unknown> = new Set([
+  "image",
+  "shape",
+  "textBox",
+]);
+const DRAWING_PAINT_KEYS: ReadonlySet<string> = new Set(["fill", "outline"]);
+
+/** What a theme color paints in `source`, as RGB. */
+const sourceHexOf = (
+  source: Document,
+  themeColor: ThemeColor,
+): string | undefined =>
+  resolveDrawingColor(
+    { themeColor },
+    source.package.theme,
+    source.package.settings?.clrSchemeMapping,
+  )?.slice(1);
+
+/** Captured drawing markup with only its theme colors restated as RGB. */
+const loweredDrawingMarkup = (
+  xml: string,
+  source: Document,
+): string | undefined =>
+  withSchemeColorsResolved(xml, (value) => {
+    const themeColor = isSchemeColorValue(value)
+      ? THEME_COLOR_BY_SCHEME_COLOR_VALUE[value]
+      : null;
+    return themeColor === null ? undefined : sourceHexOf(source, themeColor);
+  });
+
+/** State a drawing's fill or line without the source's theme. */
+const lowerDrawingPaint = (paint: unknown, source: Document): void => {
+  visitReferences(paint, (key, item, owner) => {
+    if (typeof item !== "string") return;
+    if (key === "rawXml") {
+      const lowered = loweredDrawingMarkup(item, source);
+      // Unreadable markup gives way to the fields read from it.
+      if (lowered === undefined) Reflect.deleteProperty(owner, key);
+      else Reflect.set(owner, key, lowered);
+      return;
+    }
+    if (key !== "themeColor" || !isThemeColor(item)) return;
+    const hex = sourceHexOf(source, item);
+    if (hex === undefined) return;
+    // The color's own transforms apply to the RGB value as they did.
+    Reflect.set(owner, "rgb", hex);
+    Reflect.deleteProperty(owner, key);
+  });
+};
+
 type LowerSourceThemeOptions = { value: unknown; source: Document };
 
 const lowerSourceTheme = ({
@@ -220,6 +278,20 @@ const lowerSourceTheme = ({
   source,
 }: LowerSourceThemeOptions): Result<void, DocumentOpRefusal> => {
   let unavailable: string | undefined;
+  visitReferences(value, (key, item, owner) => {
+    if (
+      DRAWING_PAINT_KEYS.has(key) &&
+      PAINTED_DRAWING_TYPES.has(Reflect.get(owner, "type"))
+    )
+      lowerDrawingPaint(item, source);
+    // A drawing folio keeps whole is painted by its markup.
+    if (
+      key === "rawXml" &&
+      typeof item === "string" &&
+      Reflect.get(owner, "type") === "drawing"
+    )
+      Reflect.set(owner, key, loweredDrawingMarkup(item, source) ?? item);
+  });
   visitReferences(value, (key, item, owner) => {
     if (unavailable !== undefined) return;
     const fontSlot = THEME_FONT_SLOTS.get(key);
@@ -260,17 +332,24 @@ const lowerSourceTheme = ({
       Reflect.deleteProperty(owner, "themeShade");
       return;
     }
-    const slot = themeColorSlot(item);
+    const slot = themeColorSlot(
+      item,
+      source.package.settings?.clrSchemeMapping,
+    );
     const schemeColour =
       slot === undefined
         ? undefined
         : source.package.theme?.colorScheme?.[slot];
-    if (schemeColour === undefined || !isValidHexColor(schemeColour)) {
+    if (
+      slot === undefined ||
+      schemeColour === undefined ||
+      !isValidHexColor(schemeColour)
+    ) {
       unavailable = `The source package does not resolve theme colour ${item}.`;
       return;
     }
     const color = {
-      themeColor: item,
+      themeColor: THEME_COLOR_BY_SCHEME_COLOR_VALUE[slot],
       ...(typeof rgb === "string" ? { rgb } : {}),
       ...(typeof tint === "string" ? { themeTint: tint } : {}),
       ...(typeof shade === "string" ? { themeShade: shade } : {}),
@@ -290,9 +369,26 @@ const lowerSourceTheme = ({
     : refused(unavailable);
 };
 
+/** State a pasted value without the source's theme, in place. */
+type LowerTheme = (value: unknown) => Result<void, DocumentOpRefusal>;
+
+/** Whether a paste stays in the package it was copied from, theme included. */
+export const CLIPBOARD_PACKAGES: {
+  readonly same: "same";
+  readonly other: "other";
+} = {
+  same: "same",
+  other: "other",
+} as const;
+
+export type ClipboardPackage =
+  (typeof CLIPBOARD_PACKAGES)[keyof typeof CLIPBOARD_PACKAGES];
+
 type ImportClipboardStylesOptions = {
   destination: Document;
   source: Document;
+  /** Within one package theme references stay; by default they are resolved. */
+  sourcePackage?: ClipboardPackage;
   paragraphs: readonly Paragraph[];
   /** Styles pasted tables name, imported with their dependencies. */
   tableStyleIds?: readonly string[];
@@ -315,6 +411,7 @@ type MaterializeClipboardDefaultsOptions = {
   source: Document;
   destination: Document;
   paragraphs: Paragraph[];
+  lowerTheme: LowerTheme;
 };
 
 // ECMA default spacing, also used by the existing compare style importer.
@@ -358,6 +455,7 @@ const materializeClipboardDefaults = ({
   source,
   destination,
   paragraphs,
+  lowerTheme,
 }: MaterializeClipboardDefaultsOptions): Result<void, DocumentOpRefusal> => {
   const sourceDefinitions = structuredClone(source.package.styles);
   if (sourceDefinitions !== undefined) {
@@ -477,7 +575,7 @@ const materializeClipboardDefaults = ({
         ]).formatting ?? {},
       );
       neutralizeBooleanDefaults(cascade, destinationDefaults.runFormatting);
-      const themeLowered = lowerSourceTheme({ value: cascade, source });
+      const themeLowered = lowerTheme(cascade);
       if (themeLowered.isErr()) recordRefusal(themeLowered.error.message);
       for (const [slot, value] of Object.entries(
         destinationDefaults.runFormatting?.fontFamily ?? {},
@@ -485,6 +583,7 @@ const materializeClipboardDefaults = ({
         const concreteSlot = THEME_FONT_SLOTS.get(slot) ?? slot;
         if (
           value === undefined ||
+          Reflect.get(cascade.fontFamily ?? {}, slot) !== undefined ||
           Reflect.get(cascade.fontFamily ?? {}, concreteSlot) !== undefined
         )
           continue;
@@ -568,6 +667,7 @@ const materializeClipboardDefaults = ({
 export const importClipboardStyles = ({
   destination,
   source,
+  sourcePackage = CLIPBOARD_PACKAGES.other,
   paragraphs,
   tableStyleIds = [],
   annotationParagraphs = [],
@@ -575,6 +675,10 @@ export const importClipboardStyles = ({
   ImportedClipboardStyles,
   DocumentOpRefusal
 > => {
+  const lowerTheme: LowerTheme = (value) =>
+    sourcePackage === CLIPBOARD_PACKAGES.same
+      ? Result.ok(undefined)
+      : lowerSourceTheme({ value, source });
   const clonedParagraphs = structuredClone([...paragraphs]);
   const clonedAnnotations = structuredClone([...annotationParagraphs]);
   // Copied note and comment bodies keep the source's defaults as the blocks do.
@@ -582,6 +686,7 @@ export const importClipboardStyles = ({
     source,
     destination,
     paragraphs: [...clonedParagraphs, ...clonedAnnotations],
+    lowerTheme,
   });
   if (materialized.isErr()) return materialized;
   const sourceStyles = new Map<string, Style>();
@@ -719,7 +824,7 @@ export const importClipboardStyles = ({
       return refused("A selected clipboard style has no source definition.");
     const imported = structuredClone(style);
     visitReferences(imported, remap);
-    const lowered = lowerSourceTheme({ value: imported, source });
+    const lowered = lowerTheme(imported);
     if (lowered.isErr()) return lowered;
     // A source default applies to its source story; importing it must not replace destination defaults.
     if (imported.default === true) delete imported.default;
@@ -727,7 +832,7 @@ export const importClipboardStyles = ({
   }
   for (const paragraph of clonedParagraphs) {
     visitReferences(paragraph, remap);
-    const lowered = lowerSourceTheme({ value: paragraph, source });
+    const lowered = lowerTheme(paragraph);
     if (lowered.isErr()) return lowered;
   }
   const remapDefined: ReferenceVisitor = (key, value, owner) => {
@@ -741,7 +846,7 @@ export const importClipboardStyles = ({
   };
   for (const paragraph of clonedAnnotations) {
     visitReferences(paragraph, remapDefined);
-    const lowered = lowerSourceTheme({ value: paragraph, source });
+    const lowered = lowerTheme(paragraph);
     if (lowered.isErr()) return lowered;
   }
   const prior = destination.package.styles;

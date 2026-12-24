@@ -70,6 +70,8 @@ export const sliceKeptMarkup = (slice: Slice): string[] => {
     for (const value of Object.values(node.attrs))
       if (typeof value === "string" && value.startsWith("<"))
         markup.push(value);
+    // A shape's and a text box's paint and capture are records of their own.
+    markup.push(...keptMarkupIn(Object.values(node.attrs)));
     return true;
   });
   return markup;
@@ -296,6 +298,11 @@ type PartCopierOptions = {
   sourceRelationships: ReadonlyMap<string, Relationship>;
   /** The part `sourceRelationships` belong to; the main document when absent. */
   sourcePart?: string;
+  /**
+   * Whether the source is the destination's own package: a picture it holds
+   * is named there again rather than copied.
+   */
+  samePackage?: boolean;
   /** The paste's destination, whose package the copies must not collide with. */
   destination: Document;
   /**
@@ -344,6 +351,7 @@ export const createPartCopier = ({
   parts,
   sourceRelationships,
   sourcePart = MAIN_DOCUMENT_PART,
+  samePackage = false,
   destination,
   relationships,
   destinationPart = MAIN_DOCUMENT_PART,
@@ -353,6 +361,8 @@ export const createPartCopier = ({
   copiedPaths = new Map(),
 }: PartCopierOptions) => {
   const copiedIds = new Map<string, string>();
+  const isHeldPicture = ({ type }: Relationship): boolean =>
+    samePackage && type.endsWith("/image");
   let taken: Set<string> | undefined;
   /** Every part name the destination holds or has been given, lower-cased. */
   const takenNames = (): Result<Set<string>, PartCopyFailure> => {
@@ -489,7 +499,12 @@ export const createPartCopier = ({
         ? source.target
         : relativeTarget(
             destinationPart,
-            copyPart(relationshipTargetPath(sourcePart, source.target), names),
+            isHeldPicture(source)
+              ? relationshipTargetPath(sourcePart, source.target)
+              : copyPart(
+                  relationshipTargetPath(sourcePart, source.target),
+                  names,
+                ),
           );
     const next = freshRelationshipId();
     relationships.set(next, {
@@ -517,6 +532,7 @@ export const createPartCopier = ({
         if (
           source.targetMode !== "External" &&
           !copiedIds.has(id) &&
+          !isHeldPicture(source) &&
           !reachable(relationshipTargetPath(sourcePart, source.target), seen)
         )
           return Result.err({ type: "unreadable" });

@@ -29,6 +29,7 @@ type SharedStoryFlowOptionKey = keyof ConvertHeaderFooterOptions &
   keyof ToFlowBlocksOptions;
 
 type StoryFlowOptionKey =
+  | "clrSchemeMapping"
   | "defaultTabStopTwips"
   | "lineBreakRules"
   | "doNotUseHTMLParagraphAutoSpacing"
@@ -132,6 +133,9 @@ export const resolveDocumentLayoutSettings = (
   const storyFlowOptions: DocumentStoryFlowSettings = {};
   if (defaultTabStopTwips !== undefined) {
     storyFlowOptions.defaultTabStopTwips = defaultTabStopTwips;
+  }
+  if (normalizedSettings?.clrSchemeMapping !== undefined) {
+    storyFlowOptions.clrSchemeMapping = normalizedSettings.clrSchemeMapping;
   }
   if (lineBreakRules !== undefined) {
     storyFlowOptions.lineBreakRules = lineBreakRules;

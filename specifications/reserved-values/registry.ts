@@ -11,6 +11,7 @@
 import {
   BORDER_SPEC_RESERVED,
   COLOR_VALUE_RESERVED,
+  DRAWING_COLOR_VALUE_RESERVED,
   SHADING_PROPERTIES_RESERVED,
 } from "./colors.ts";
 import {
@@ -129,6 +130,7 @@ import type {
   ReservedValueMap,
 } from "./disposition.ts";
 import {
+  CLR_SCHEME_MAPPING_RESERVED,
   DOCUMENT_PROTECTION_RESERVED,
   DOCUMENT_RESERVED,
   DOCUMENT_SETTINGS_RESERVED,
@@ -213,6 +215,7 @@ export const RESERVED_VALUE_REGISTRY: Readonly<
   DocumentBackgroundDrawing: DOCUMENT_BACKGROUND_DRAWING_RESERVED,
   DocumentBody: DOCUMENT_BODY_RESERVED,
   DocumentSettings: DOCUMENT_SETTINGS_RESERVED,
+  "DocumentSettings.clrSchemeMapping": CLR_SCHEME_MAPPING_RESERVED,
   "DocumentSettings.documentProtection": DOCUMENT_PROTECTION_RESERVED,
   "DocumentSettings.lineBreakRules": LINE_BREAK_RULES_RESERVED,
   "DocumentSettings.lineBreakRules.noLineBreaksBefore":
@@ -220,6 +223,7 @@ export const RESERVED_VALUE_REGISTRY: Readonly<
   "DocumentSettings.themeFontLang": THEME_FONT_LANG_RESERVED,
   DocxPackage: DOCX_PACKAGE_RESERVED,
   "DocxPackage.properties": DOCX_PACKAGE_PROPERTIES_RESERVED,
+  DrawingColorValue: DRAWING_COLOR_VALUE_RESERVED,
   DrawingContent: DRAWING_CONTENT_RESERVED,
   Endnote: ENDNOTE_RESERVED,
   EndnoteProperties: ENDNOTE_PROPERTIES_RESERVED,
