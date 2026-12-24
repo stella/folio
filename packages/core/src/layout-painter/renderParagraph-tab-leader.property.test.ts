@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -69,7 +70,7 @@ const tabCase = fc.record({
   ),
 });
 
-test("a tab leader reaches its end and at most one character past it", () => {
+test("a tab leader starts where its tab starts and reaches at most one character past its end", () => {
   assertProperty(
     fc.property(
       tabCase,
@@ -130,24 +131,29 @@ test("a tab leader reaches its end and at most one character past it", () => {
           lineEl.children.find((child) =>
             child.className.includes("layout-run-tab"),
           ) ?? panic("Expected a tab");
-        const painted = tabEl.children.at(0)?.textContent ?? "";
+        const leaderEl = itemAt(tabEl.children, 0);
+        const painted = leaderEl.textContent;
         const advancePx =
           fontPx(tabEl.style["fontSize"] ?? "") * share +
           (run.letterSpacing ?? 0);
         // A tab that fills the line may grow to the line's end, whatever the
-        // text after it measures, and its row clears the indent. A tab with a
-        // width of its own ends there, and its leader inherits the indent.
+        // text after it measures. A tab with a width of its own ends there.
         const spanPx =
           tabEl.style["width"] === "auto"
             ? LINE_WIDTH_PX - 24 - firstLineIndentPx - 4 * 10 * PX_PER_PT * 0.5
-            : fontPx(tabEl.style["width"] ?? "") - firstLineIndentPx;
+            : fontPx(tabEl.style["width"] ?? "");
 
+        // The line's own indent is inherited unless the leader states one.
+        expect(leaderEl.style["left"]).toBe("0");
+        expect(leaderEl.style["textIndent"]).toBe("0");
         expect(new Set(painted)).toEqual(new Set(character));
         const pastEndPx = painted.length * advancePx - spanPx;
         expect(pastEndPx).toBeGreaterThan(advancePx - 0.01);
         expect(pastEndPx).toBeLessThan(2 * advancePx + 0.01);
       },
     ),
-    { id: "a tab leader reaches its end and at most one character past it" },
+    {
+      id: "a tab leader starts where its tab starts and reaches at most one character past its end",
+    },
   );
 });

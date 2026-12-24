@@ -1078,7 +1078,7 @@ const LEADER_SAMPLE_LENGTH = 16;
 type TabLeaderTextOptions = {
   leader: TabWidthResult["leader"];
   run: TabRun;
-  /** From where the leader starts to the tab's end. */
+  /** The width of the tab the leader fills. */
   spanPx: number;
   measureText: ReturnType<typeof createTextMeasurer>;
 };
@@ -1200,6 +1200,9 @@ function renderTabRun({
     inner.style.bottom = "0";
     inner.style.overflow = "hidden";
     inner.style.whiteSpace = "nowrap";
+    // The line's first-line indent is inherited, and would shift the leader
+    // against its tab.
+    inner.style.textIndent = "0";
     inner.textContent = leaderText;
     span.append(inner);
   } else {
@@ -3091,11 +3094,6 @@ export function renderLine(
 
   const hasTabRuns = runsForLine.some(isTabRun);
 
-  const hasVisibleListMarker =
-    options?.isFirstLine === true &&
-    block.attrs?.listMarker != null &&
-    !block.attrs.listMarkerHidden;
-
   // Calculate justify spacing if needed
   const isJustify = alignment === "justify";
 
@@ -3105,6 +3103,10 @@ export function renderLine(
       : 0;
     const firstLinePositiveIndentPx = Math.max(0, firstLineIndentPx);
     const firstLineHangingPx = Math.max(0, -firstLineIndentPx);
+    const hasVisibleListMarker =
+      options.isFirstLine &&
+      block.attrs?.listMarker != null &&
+      !block.attrs.listMarkerHidden;
     // A list marker consumes the hanging slot inline. When the marker starts
     // before the content edge, its negative margin cancels the part of that
     // slot outside the paragraph; only the portion between the content edge
@@ -3564,12 +3566,6 @@ export function renderLine(
         );
       }
 
-      // The first line's text-indent reaches the leader too, which then
-      // starts that far inside the tab, or before it on a hanging line.
-      const leaderIndentPx =
-        options?.isFirstLine && !hasVisibleListMarker
-          ? (options.firstLineIndentPx ?? 0)
-          : 0;
       const tabEl = renderTabRun({
         run,
         doc,
@@ -3577,7 +3573,7 @@ export function renderLine(
         leaderText: tabLeaderText({
           leader: tabResult.leader,
           run,
-          spanPx: tabWidth - leaderIndentPx,
+          spanPx: tabWidth,
           measureText,
         }),
       });
