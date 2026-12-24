@@ -23,10 +23,22 @@ const JUSTIFY_LITERAL_TAB_CONTINUATION_SHRINK_TOLERANCE_RATIO = 0.017;
 const JUSTIFY_HANGING_TAB_SHRINK_TOLERANCE_RATIO = 0.021;
 const ALL_CAPS_RATIO_THRESHOLD = 0.8;
 
+/** The share of `text`'s cased letters that are uppercase, 0 without any. */
 export function uppercaseLetterRatio(text: string): number {
   let letters = 0;
   let uppercase = 0;
   for (const char of text) {
+    // An ASCII letter has a different counterpart in every locale and no other
+    // ASCII character has one, so neither needs its case mappings built.
+    if (char <= "\u007F") {
+      if (char >= "A" && char <= "Z") {
+        letters++;
+        uppercase++;
+      } else if (char >= "a" && char <= "z") {
+        letters++;
+      }
+      continue;
+    }
     const lower = char.toLocaleLowerCase();
     const upper = char.toLocaleUpperCase();
     if (lower === upper) {

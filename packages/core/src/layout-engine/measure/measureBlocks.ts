@@ -58,6 +58,7 @@ import { getHyphenationDictionaryMisses } from "./hyphenationDictionaries";
 import { getListMarkerInlineWidth } from "./listMarkerWidth";
 import {
   findClearLineY,
+  measureMinimumContentLineWidths,
   measureParagraph,
   MIN_WRAP_SEGMENT_WIDTH,
   NO_WRAP_MEASURE_WIDTH,
@@ -216,6 +217,16 @@ function wrapTableCellParagraphsAroundFloats(
   }
 }
 
+const unwrappedLineWidths = (
+  block: ParagraphBlock,
+  fieldValues: FieldTextValues,
+): number[] => {
+  const measure = measureBlock(block, NO_WRAP_MEASURE_WIDTH, fieldValues);
+  return measure.kind === "paragraph"
+    ? measure.lines.map((line) => line.width)
+    : [];
+};
+
 type MeasureTableCellContentWidthOptions = MeasureCellContentWidthOptions & {
   fieldValues: FieldTextValues;
 };
@@ -228,41 +239,37 @@ const measureTableCellContentWidth = ({
 }: MeasureTableCellContentWidthOptions): number => {
   let contentWidth = 0;
   for (const block of cell.blocks) {
-    // Keep room for fixed grids. Other nested tables and artwork are laid
-    // out with the cell's final width.
-    if (
-      mode === "minimum-content" &&
-      block.kind !== "paragraph" &&
-      (block.kind !== "table" || block.layout !== "fixed")
-    ) {
-      continue;
-    }
-    const measure =
-      mode === "minimum-content" && block.kind === "paragraph"
-        ? measureParagraph(block, 1, { widthMode: mode, fieldValues })
-        : measureBlock(
-            block,
-            block.kind === "paragraph"
-              ? NO_WRAP_MEASURE_WIDTH
-              : currentContentWidth,
-            fieldValues,
-          );
-    if (block.kind === "paragraph" && measure.kind === "paragraph") {
+    if (block.kind === "paragraph") {
+      const lineWidths =
+        mode === "minimum-content"
+          ? measureMinimumContentLineWidths(block, fieldValues)
+          : unwrappedLineWidths(block, fieldValues);
       const indent = block.attrs?.indent;
       const markerWidth = getListMarkerInlineWidth(block);
-      for (const [index, line] of measure.lines.entries()) {
+      for (const [index, lineWidth] of lineWidths.entries()) {
         const firstLineOffset =
           index === 0
             ? (indent?.firstLine ?? 0) - (indent?.hanging ?? 0) + markerWidth
             : 0;
         const start = (indent?.left ?? 0) + firstLineOffset;
-        const end = start + line.width + (indent?.right ?? 0);
+        const end = start + lineWidth + (indent?.right ?? 0);
         contentWidth = Math.max(
           contentWidth,
           Math.max(0, end) - Math.min(0, start),
         );
       }
-    } else if (measure.kind === "table") {
+      continue;
+    }
+    // Keep room for fixed grids. Other nested tables and artwork are laid
+    // out with the cell's final width.
+    if (
+      mode === "minimum-content" &&
+      (block.kind !== "table" || block.layout !== "fixed")
+    ) {
+      continue;
+    }
+    const measure = measureBlock(block, currentContentWidth, fieldValues);
+    if (measure.kind === "table") {
       contentWidth = Math.max(contentWidth, measure.totalWidth);
     } else if (measure.kind === "image" || measure.kind === "textBox") {
       contentWidth = Math.max(contentWidth, measure.width);
