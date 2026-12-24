@@ -6,10 +6,13 @@
 import type { FlowBlock } from "../../layout-engine/types";
 
 /** Where a note's reference mark comes from (`w:customMarkFollows`). */
-export const NOTE_MARK_SOURCE = {
+export const NOTE_MARK_SOURCE: {
+  readonly automatic: "automatic";
+  readonly custom: "custom";
+} = {
   automatic: "automatic",
   custom: "custom",
-} as const;
+};
 
 export type NoteMarkSource =
   (typeof NOTE_MARK_SOURCE)[keyof typeof NOTE_MARK_SOURCE];
