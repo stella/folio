@@ -172,7 +172,7 @@ test.each(["insertBeforeBlock", "insertAfterBlock"] as const)(
         type,
         blockId: DELETED,
         text: "Restyled",
-        properties: { alignment: "right" },
+        alignment: "right",
       },
       { id: "last", type: "insertAfterBlock", blockId: DELETED, text: "Last" },
     ] satisfies FolioDocumentOperation[];

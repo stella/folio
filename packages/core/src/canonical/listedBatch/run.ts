@@ -5,12 +5,7 @@
  */
 import { panic } from "better-result";
 
-import {
-  BatchAddressTranslator,
-  type BatchAppliedIdentity,
-  type DocumentOp,
-  type OpStory,
-} from "@stll/docx-core/ops";
+import type { DocumentOp, OpStory } from "@stll/docx-core/ops";
 
 import { editingBookmarksOf } from "../../ai-edits/blockContentHash";
 import type { NoteReferenceLabels } from "../../ai-edits/note-references";
@@ -32,6 +27,7 @@ import type {
   CanonicalSession,
   CanonicalStagedBatch,
 } from "../canonicalSession";
+import { BatchAddressTranslator, type BatchAppliedIdentity } from "./address";
 import {
   bindListedOperation,
   type BindListedOperationOptions,

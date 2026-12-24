@@ -5,7 +5,7 @@
 import type { Result } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 
-import type { TableStructureBinding, TextPosition } from "@stll/docx-core/ops";
+import type { TextPosition } from "@stll/docx-core/ops";
 
 import {
   blockContentHash,
@@ -38,6 +38,7 @@ import {
   type CanonicalRefusalGround,
 } from "../../types/canonicalCapabilities";
 import type { CanonicalProjection } from "../canonicalSession";
+import type { TableStructureBinding } from "./address";
 
 const INVALID_REQUEST: CanonicalRefusalGround = {
   condition: CANONICAL_CONDITION.invalidRequest,

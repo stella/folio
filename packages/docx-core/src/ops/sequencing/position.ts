@@ -2,7 +2,6 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   OP_STORIES,
-  type OpStory,
   type TextPosition,
 } from "../types";
 import { restoreDocumentOp } from "../wire";
@@ -45,18 +44,6 @@ const apartFromEdges = (
     ? { plain, zeroWidthBefore, covered: op.from }
     : { plain, zeroWidthBefore };
 };
-
-/** A contiguous half-open character range `[from, to)` inside one paragraph. */
-export type TextRange = {
-  story: OpStory;
-  blockId: string;
-  from: number;
-  to: number;
-};
-
-/** The result of moving a bound range across an applied operation. */
-export type RangeMapResult =
-  { status: "ok"; range: TextRange } | { status: "removedContent" };
 
 /**
  * Move one position across one applied operation, using the sequencing layer's
@@ -170,51 +157,6 @@ export const mapPositionOverOp = (
       return exhaustive;
     }
   }
-};
-
-/**
- * Move a non-empty bound range `[from, to)` across one applied operation using
- * `mapPositionOverOp` on its two edges: `from` with `"after"` and `to` with
- * `"before"`. One operation cannot both insert and delete inside `[from, to)`,
- * so the range survives iff both edges map into the same paragraph and the
- * length is unchanged; otherwise it returns `{ status: "removedContent" }` and
- * never narrows. A comment's reference takes an offset and is no content: a
- * range it lands in still holds, and covers it.
- */
-export const mapRangeOverOp = (
-  range: TextRange,
-  op: DocumentOp,
-  effect: SequencedOpEffect | undefined,
-): RangeMapResult => {
-  const from = mapPositionOverOp(
-    { story: range.story, blockId: range.blockId, offset: range.from },
-    op,
-    effect,
-    "after",
-  );
-  const to = mapPositionOverOp(
-    { story: range.story, blockId: range.blockId, offset: range.to },
-    op,
-    effect,
-    "before",
-  );
-  if (
-    from === undefined ||
-    to === undefined ||
-    from.blockId !== to.blockId ||
-    (to.offset - from.offset !== range.to - range.from &&
-      !isAnchoredComment(op))
-  )
-    return { status: "removedContent" };
-  return {
-    status: "ok",
-    range: {
-      story: from.story,
-      blockId: from.blockId,
-      from: from.offset,
-      to: to.offset,
-    },
-  };
 };
 
 /**

@@ -12,6 +12,4 @@ The rules are in `docs/document-operation-batches.md`.
 
 A move is one `deleteBlock` and one insertion with the same `moveId`, and takes effect where the later of the two is listed.
 
-`@stll/docx-core/ops` exports `BatchAddressTranslator`, which carries an address of the document as it was read through the operations applied since.
-
 Breaking: `@stll/docx-core/ops` no longer exports the helpers that ordered a batch: `BATCH_ANNOTATION_KINDS`, `compareBatchOrder`, `contentRank`, `deletionRemovesBlock`, `finalBreakCarrier`, `groupInsertionRuns`, `orderAddressingBeforeRemoval`, `orderBatchOperations` and their types.

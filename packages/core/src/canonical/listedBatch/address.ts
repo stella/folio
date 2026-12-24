@@ -4,12 +4,37 @@
  * rules, named here by heading, are in `docs/document-operation-batches.md`).
  *
  * All point and range movement delegates directly to the sequencing layer's
- * position algebra (`mapPositionOverOp`, `mapRangeOverOp` in
- * `sequencing/position.ts`). Paragraph identity, container block lists
+ * position algebra (`mapPositionOverOp` in
+ * `@stll/docx-core/ops`). Paragraph identity, container block lists
  * (paragraphs, tables, wrappers), deletion holes, and gap ordering live here
  * so one owner answers "where is this address now" with a typed result.
  */
 import { panic } from "better-result";
+
+import {
+  gridSpanInColumns,
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
+  tableReviewGeometry,
+} from "@stll/docx-core/model";
+import {
+  DOCUMENT_OP_TYPES,
+  type DocumentOp,
+  idKey,
+  inlineInsertionWidth,
+  locateParagraphThroughTextBoxes,
+  mapPositionOverOp,
+  operationTargets,
+  type OpStory,
+  paragraphLength,
+  sameStory,
+  type SequencedOpEffect,
+  SPLIT_HALVES,
+  storyBody,
+  type TableInsertionPoint,
+  textBoxContentsIn,
+  type TextPosition,
+} from "@stll/docx-core/ops";
 
 import type {
   BlockContent,
@@ -17,41 +42,65 @@ import type {
   Table,
   TableCell,
   TableRow,
-} from "../model/document";
-import { maxOf } from "../model/extremes";
-import {
-  TABLE_CELL_VERTICAL_MERGES,
-  tableCellVerticalMerge,
-} from "../model/tableCellVerticalMerge";
-import { gridSpanInColumns } from "../model/tableGridLimits";
-import { tableReviewGeometry } from "../model/tableReviewGeometry";
-import { storyBody } from "./blocks";
-import { idKey } from "./ids";
-import { contentWidth, paragraphLength } from "./offsets";
-import { isAnchoredComment } from "./sequencing/commentTransform";
-import type { SequencedOpEffect } from "./sequencing/envelope";
-import { isInlineInsertion } from "./sequencing/points";
-import {
-  mapPositionOverOp,
-  mapRangeOverOp,
-  type TextRange,
-} from "./sequencing/position";
-import { operationTargets } from "./sequencing/rebase";
-import {
-  findStoryBody,
-  packageStoryOf,
-  sameStory,
-  textBoxStoriesIn,
-} from "./stories";
-import { locateParagraphThroughTextBoxes } from "./textBoxRouting";
-import {
-  DOCUMENT_OP_TYPES,
-  type DocumentOp,
-  type OpStory,
-  SPLIT_HALVES,
-  type TableInsertionPoint,
-  type TextPosition,
-} from "./types";
+} from "../../types/document";
+import { maxOf } from "../../utils/extremes";
+
+/** A contiguous half-open character range `[from, to)` inside one paragraph. */
+type TextRange = {
+  story: OpStory;
+  blockId: string;
+  from: number;
+  to: number;
+};
+
+/** The result of moving a bound range across an applied operation. */
+type RangeMapResult =
+  { status: "ok"; range: TextRange } | { status: "removedContent" };
+
+/**
+ * Move a non-empty bound range `[from, to)` across one applied operation using
+ * `mapPositionOverOp` on its two edges: `from` with `"after"` and `to` with
+ * `"before"`. One operation cannot both insert and delete inside `[from, to)`,
+ * so the range survives iff both edges map into the same paragraph and the
+ * length is unchanged; otherwise it returns `{ status: "removedContent" }` and
+ * never narrows. A comment's reference takes an offset and is no content: a
+ * range it lands in still holds, and covers it.
+ */
+const mapRangeOverOp = (
+  range: TextRange,
+  op: DocumentOp,
+  effect: SequencedOpEffect | undefined,
+): RangeMapResult => {
+  const from = mapPositionOverOp(
+    { story: range.story, blockId: range.blockId, offset: range.from },
+    op,
+    effect,
+    "after",
+  );
+  const to = mapPositionOverOp(
+    { story: range.story, blockId: range.blockId, offset: range.to },
+    op,
+    effect,
+    "before",
+  );
+  if (
+    from === undefined ||
+    to === undefined ||
+    from.blockId !== to.blockId ||
+    (to.offset - from.offset !== range.to - range.from &&
+      op.type !== DOCUMENT_OP_TYPES.CREATE_COMMENT)
+  )
+    return { status: "removedContent" };
+  return {
+    status: "ok",
+    range: {
+      story: from.story,
+      blockId: from.blockId,
+      from: from.offset,
+      to: to.offset,
+    },
+  };
+};
 
 /** Typed outcome of translating a snapshot-bound address to the live document. */
 export type TranslationResult<T> =
@@ -339,12 +388,9 @@ const findLiveTableInDocument = (
     targetKey,
   );
   if (inBody !== undefined) return inBody;
-  for (const box of textBoxStoriesIn(document, story)) {
-    const boxBody = findStoryBody(document, box);
-    if (boxBody !== undefined) {
-      const found = locateTableContainingParagraph(boxBody.content, targetKey);
-      if (found !== undefined) return found;
-    }
+  for (const content of textBoxContentsIn(document, story)) {
+    const found = locateTableContainingParagraph(content, targetKey);
+    if (found !== undefined) return found;
   }
   return undefined;
 };
@@ -371,13 +417,12 @@ const opBlockKeys = (
   if (effect?.type === "touchedBlocks")
     for (const id of effect.blockIds) add(id);
   if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK) add(op.newBlockId);
-  if (isAnchoredComment(op)) {
+  if (op.type === DOCUMENT_OP_TYPES.CREATE_COMMENT) {
     if (op.anchor.kind === "range") {
       add(op.anchor.from.blockId);
       add(op.anchor.to.blockId);
-    } else {
-      add(op.anchor.at.blockId);
     }
+    if (op.anchor.kind === "point") add(op.anchor.at.blockId);
   }
   return [...keys];
 };
@@ -412,12 +457,10 @@ const measureStepEffects = (
       lengthDelta.set(key, (lengthDelta.get(key) ?? 0) + op.text.length);
       return undefined;
     }
-    if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT && isInlineInsertion(op)) {
+    const width = inlineInsertionWidth(op);
+    if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT && width !== undefined) {
       const key = idKey(op.at.blockId);
-      lengthDelta.set(
-        key,
-        (lengthDelta.get(key) ?? 0) + contentWidth(op.slice.content),
-      );
+      lengthDelta.set(key, (lengthDelta.get(key) ?? 0) + width);
       return undefined;
     }
     if (
@@ -499,16 +542,8 @@ export class BatchAddressTranslator {
       storyBody(document, story).content,
       filter,
     );
-    for (const [index, box] of textBoxStoriesIn(document, story).entries()) {
-      const boxBody = findStoryBody(document, box);
-      if (boxBody !== undefined) {
-        translator.registerContainer(
-          `textBox:${String(index)}`,
-          boxBody.content,
-          filter,
-        );
-      }
-    }
+    for (const [index, content] of textBoxContentsIn(document, story).entries())
+      translator.registerContainer(`textBox:${String(index)}`, content, filter);
     return translator;
   }
 
@@ -878,10 +913,7 @@ export class BatchAddressTranslator {
     const startIdx = this.opsLog.length;
     for (const [index, op] of ops.entries()) {
       const targetStory = opTargetStory(op);
-      if (
-        targetStory !== undefined &&
-        !sameStory(packageStoryOf(targetStory), this.story)
-      )
+      if (targetStory !== undefined && !sameStory(targetStory, this.story))
         continue;
       const effect = effects?.at(index);
       const stepIdx = this.opsLog.length;
@@ -1097,11 +1129,12 @@ export class BatchAddressTranslator {
         if (meta.insertedAfterSnapshotId !== undefined) {
           const anchorKey = idKey(meta.insertedAfterSnapshotId);
           const anchorPara = this.paragraphByKey.get(anchorKey);
-          const isFinalRotationBeforeSelf =
-            op.at.type === "before" &&
+          // At a deleted last paragraph the block can go before its anchor:
+          // then it is no block put right after it.
+          const standsBeforeAnchor =
             anchorPara !== undefined &&
-            idKey(op.at.blockId) === idKey(anchorPara.id);
-          if (!isFinalRotationBeforeSelf) {
+            slot.list.indexOf(anchorPara) > slot.insertAt;
+          if (!standsBeforeAnchor) {
             this.recordPutAfter(
               anchorKey,
               added.map(({ key }) => key),

@@ -21,7 +21,6 @@ import {
 } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
-  type BatchAppliedIdentity,
   blockCommentRetirement,
   combineRecordedRevisions,
   compileEditorIntent,
@@ -258,6 +257,7 @@ import type {
 import { verifyTrackedOperations } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
 import { controlEdgesAt } from "./controlEdges";
+import type { BatchAppliedIdentity } from "./listedBatch/address";
 import {
   commitListedBatch,
   type CommitListedBatchOptions,

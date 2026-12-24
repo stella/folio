@@ -1,10 +1,13 @@
-import type { Document, DocumentBody } from "../model/document";
+import type { Document, DocumentBody, Paragraph } from "../model/document";
+import { receiverTakesBlock as receiverTakesBlockIn } from "./deletedBreakReceiver";
+import { insertionWidth, isInlineInsertion } from "./sequencing/points";
+import { operationTargets as operationTargetsOf } from "./sequencing/rebase";
 import {
   findStoryBody as findStoryBodyAt,
   sameStory as sameStoryAt,
   storyBody as storyBodyAt,
 } from "./stories";
-import type { OpStory } from "./types";
+import type { DocumentOp, OpStory } from "./types";
 
 export { reconcileDocumentPartRelationships } from "./comments";
 export {
@@ -57,6 +60,19 @@ export const findStoryBody: (
 ) => DocumentBody | undefined = findStoryBodyAt;
 export const sameStory: (left: OpStory, right: OpStory) => boolean =
   sameStoryAt;
+
+/** Whether a block can take over the break `words` lose into `final`. */
+export const receiverTakesBlock: (
+  final: Paragraph,
+  words: Paragraph,
+) => boolean = receiverTakesBlockIn;
+/** The paragraphs an operation names, or `undefined` where it names none. */
+export const operationTargets: (
+  op: DocumentOp,
+) => readonly string[] | undefined = operationTargetsOf;
+/** The units content inserted at one point adds, where it only adds units. */
+export const inlineInsertionWidth = (op: DocumentOp): number | undefined =>
+  isInlineInsertion(op) ? insertionWidth(op) : undefined;
 /**
  * `@stll/docx-core/ops`: document operations over the typed model.
  *
@@ -108,7 +124,6 @@ export { mapTocBookmarkPosition } from "./tocIntent";
 export { packageResourcesOpOf, referencedStyleIdsOf } from "./packageResources";
 export { combineEditEffects, combineEdits } from "./edits";
 export { reviewFieldsOf } from "./review";
-export { receiverTakesBlock } from "./deletedBreakReceiver";
 export { paragraphVisibleTextRuns } from "./pendingJoins";
 export { revisionInfosIn } from "./revisionInfo";
 export {
@@ -208,22 +223,10 @@ export {
   type DocumentBatch,
   type ExclusivePart,
   type SequencedBatch,
+  type SequencedOpEffect,
 } from "./sequencing/envelope";
 export { transformBatch } from "./sequencing/transform";
-export { transformPosition } from "./sequencing/position";
-export {
-  BatchAddressTranslator,
-  type BatchAppliedIdentity,
-  type BatchAppliedStep,
-  type LiveBlockAddress,
-  type LiveGapAddress,
-  type LivePointAddress,
-  type LiveRangeAddress,
-  type LiveTableColumnAddress,
-  type LiveTableRowGapAddress,
-  type TableStructureBinding,
-  type TranslationResult,
-} from "./batchAddress";
+export { mapPositionOverOp, transformPosition } from "./sequencing/position";
 export { applyBatch, applyClientBatch } from "./sequencing/applyBatch";
 export {
   CLIENT_BATCH_KINDS,

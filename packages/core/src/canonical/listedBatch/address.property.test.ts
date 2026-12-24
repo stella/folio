@@ -11,28 +11,32 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
+  applyBatch,
+  DOCUMENT_OP_TYPES,
+  type DocumentOp,
+  idKey,
+  INHERIT_RUN_PROPS,
+  OBJECT_REPLACEMENT_CHARACTER,
+  OP_STORIES,
+  paragraphLength,
+  paragraphLogicalText,
+  type RevisionStamp,
+  SPLIT_HALVES,
+  storyBody,
+  storyParagraphs,
+} from "@stll/docx-core/ops";
+
+import {
   propertyConfig,
   propertyTestTimeout,
-} from "../../../../test/property-testing";
+} from "../../../../../test/property-testing";
 import type {
   BlockContent,
   Document,
   Paragraph,
   Table,
-} from "../model/document";
-import { BatchAddressTranslator } from "./batchAddress";
-import { storyBody, storyParagraphs } from "./blocks";
-import { idKey } from "./ids";
-import { paragraphLength, paragraphLogicalText } from "./offsets";
-import { applyBatch } from "./sequencing/applyBatch";
-import {
-  DOCUMENT_OP_TYPES,
-  type DocumentOp,
-  INHERIT_RUN_PROPS,
-  OP_STORIES,
-  type RevisionStamp,
-  SPLIT_HALVES,
-} from "./types";
+} from "../../types/document";
+import { BatchAddressTranslator } from "./address";
 
 const para = (paraId: string, text: string): Paragraph => ({
   type: "paragraph",
@@ -95,6 +99,27 @@ const findUniqueInLive = (
   for (const p of liveParagraphs) {
     const at = p.text.indexOf(needle);
     if (at >= 0) return { blockId: p.id, offset: at };
+  }
+  return undefined;
+};
+
+/**
+ * Where the words of `slice` stand: a comment set inside them puts its
+ * reference between them, and the range holds and covers it.
+ */
+const findRangeInLive = (
+  liveParagraphs: readonly { id: string; text: string }[],
+  slice: string,
+): { blockId: string; start: number; end: number } | undefined => {
+  for (const { id, text } of liveParagraphs) {
+    const start = text.indexOf(slice.slice(0, 1));
+    const end = text.indexOf(slice.slice(-1)) + 1;
+    if (
+      start >= 0 &&
+      text.slice(start, end).replaceAll(OBJECT_REPLACEMENT_CHARACTER, "") ===
+        slice
+    )
+      return { blockId: id, start, end };
   }
   return undefined;
 };
@@ -723,19 +748,12 @@ describe("BatchAddressTranslator two-sided properties", () => {
                 start,
                 end,
               );
-              const foundRange = findUniqueInLive(
-                liveParagraphs,
-                expectedSlice,
-              );
+              const foundRange = findRangeInLive(liveParagraphs, expectedSlice);
               if (foundRange !== undefined) {
                 rangeCounts.ok += 1;
                 expect(actualRange).toEqual({
                   status: "ok",
-                  address: {
-                    blockId: foundRange.blockId,
-                    start: foundRange.offset,
-                    end: foundRange.offset + expectedSlice.length,
-                  },
+                  address: foundRange,
                 });
               } else {
                 rangeCounts.removedContent += 1;
@@ -787,7 +805,25 @@ describe("BatchAddressTranslator two-sided properties", () => {
             }
           },
         ),
-        propertyConfig({ numRuns: 200 }),
+        propertyConfig({
+          numRuns: 200,
+          examples: [
+            // A comment on the first character of the range.
+            [
+              [
+                {
+                  kind: "comment",
+                  targetIdx: 5,
+                  fromRatio: 0,
+                  toRatio: 0.2,
+                },
+              ],
+              5,
+              0,
+              2,
+            ],
+          ],
+        }),
       );
 
       // Every status must be meaningfully exercised (>= 10%).

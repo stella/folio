@@ -92,54 +92,6 @@ export type BatchAck = {
     rev: number;
 };
 
-// @public
-export class BatchAddressTranslator {
-    bindTableStructure(snapshotBlockId: string): TableStructureBinding | undefined;
-    // (undocumented)
-    static fromDocument(document: Document_2, story: OpStory, options?: {
-        isAddressableParagraph?: (id: string) => boolean;
-    }): BatchAddressTranslator;
-    record(step: BatchAppliedStep): void;
-    translateBlock(snapshotBlockId: string): TranslationResult<LiveBlockAddress>;
-    translateGap(snapshotBlockId: string, side: "before" | "after", besideTableKey?: string): TranslationResult<LiveGapAddress>;
-    translatePoint(snapshotBlockId: string, offset: number, zeroWidthBefore?: number): TranslationResult<LivePointAddress>;
-    translateRange(snapshotBlockId: string, start: number, end: number): TranslationResult<LiveRangeAddress>;
-    translateTable(tableKey: string): TranslationResult<LiveBlockAddress>;
-    translateTableCell(tableKey: string, cellKey: string): TranslationResult<LiveBlockAddress>;
-    translateTableColumn(tableKey: string, colKey: string): TranslationResult<LiveTableColumnAddress>;
-    translateTableColumnGap(tableKey: string, colKey: string, side: "before" | "after"): TranslationResult<LiveTableColumnAddress>;
-    translateTableRow(tableKey: string, rowKey: string): TranslationResult<LiveBlockAddress>;
-    translateTableRowGap(tableKey: string, rowKey: string, side: "before" | "after"): TranslationResult<LiveTableRowGapAddress>;
-}
-
-// @public (undocumented)
-export type BatchAppliedIdentity = {
-    type: "joined";
-    blockId: string;
-    retiredBlockId: string;
-} | {
-    type: "deletedFinalHoldsPrevious";
-    blockId: string;
-    retiredBlockId: string;
-} | {
-    type: "retained";
-    blockId: string;
-};
-
-// @public (undocumented)
-export type BatchAppliedStep = {
-    ops: readonly DocumentOp[];
-    before?: Document_2;
-    after?: Document_2;
-    hasLiveParagraph?: (id: string) => boolean;
-    candidateRemovedIds?: readonly string[];
-    effects?: readonly (SequencedOpEffect | undefined)[];
-    insertedAfterSnapshotId?: string;
-    insertedAfterRowKey?: string;
-    insertedAfterColKey?: string;
-    paragraphIdentity?: BatchAppliedIdentity;
-};
-
 // @public (undocumented)
 export type BatchReject = {
     type: "reject";
@@ -965,6 +917,9 @@ export type IndependentMarkupParagraph = {
 export const INHERIT_RUN_PROPS = "inherit";
 
 // @public
+export const inlineInsertionWidth: (op: DocumentOp) => number | undefined;
+
+// @public
 export const inlineLeafSpans: (items: readonly InlineNode[]) => {
     node: InlineNode;
     before: Gap;
@@ -1135,44 +1090,6 @@ export type LeasedIdCensus = Readonly<Record<IdLeaseKind, ReadonlySet<number>>>;
 // @public
 export const leasedIdCensus: (document: Document_2) => LeasedIdCensus;
 
-// @public (undocumented)
-export type LiveBlockAddress = {
-    blockId: string;
-};
-
-// @public (undocumented)
-export type LiveGapAddress = {
-    side: "before" | "after";
-    blockId: string;
-    target: "paragraph" | "table";
-};
-
-// @public (undocumented)
-export type LivePointAddress = {
-    blockId: string;
-    offset: number;
-    zeroWidthBefore?: number;
-};
-
-// @public (undocumented)
-export type LiveRangeAddress = {
-    blockId: string;
-    start: number;
-    end: number;
-};
-
-// @public (undocumented)
-export type LiveTableColumnAddress = {
-    blockId: string;
-    columnIndex: number;
-};
-
-// @public (undocumented)
-export type LiveTableRowGapAddress = {
-    side: "before" | "after";
-    blockId: string;
-};
-
 // @public
 export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) => {
     paragraph: Paragraph;
@@ -1183,6 +1100,9 @@ export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) =
 
 // @public
 export const locateParagraphThroughTextBoxes: (document: Document_2, story: OpStory, blockId: string) => ReturnType<typeof locateParagraphInBlockList>;
+
+// @public
+export const mapPositionOverOp: (point: TextPosition, op: DocumentOp, effect: SequencedOpEffect | undefined, affinity?: "before" | "after") => TextPosition | undefined;
 
 // @public
 export const mapTocBookmarkPosition: (position: TextPosition, ops: readonly DocumentOp[]) => TextPosition;
@@ -1247,6 +1167,9 @@ export const OBJECT_REPLACEMENT_CHARACTER = "\uFFFC";
 export const OP_STORIES: Readonly<{
     readonly MAIN: "main";
 }>;
+
+// @public
+export const operationTargets: (op: DocumentOp) => readonly string[] | undefined;
 
 // @public (undocumented)
 export type OpStory = typeof OP_STORIES.MAIN | HeaderFooterStory | NoteStory;
@@ -1504,6 +1427,9 @@ export const readerCapturesIn: (document: {
 export const readerCapturesOf: (read: ReadStories) => ReaderCaptures;
 
 // @public
+export const receiverTakesBlock: (final: Paragraph, words: Paragraph) => boolean;
+
+// @public
 export const reconcileDocumentPartRelationships: (document: Document_2) => Document_2;
 
 // @public
@@ -1729,6 +1655,42 @@ export type SectionViewState = {
 export type SequencedBatch = DocumentBatch & {
     revision: number;
     effects?: readonly SequencedOpEffect[];
+};
+
+// @public
+export type SequencedOpEffect = {
+    type: "splitBlock";
+    newHalf: SplitHalf;
+} | {
+    type: "joinBlocks";
+    firstLength: number;
+} | {
+    type: "insertContent";
+    cutIdentified: boolean;
+    paragraphLength?: number;
+} | {
+    type: "deleteRange";
+    keptMark?: Gap;
+} | {
+    type: "setRunProps";
+    cutRecords?: readonly {
+        from: Gap;
+        to: Gap;
+        keptMark?: Gap;
+    }[];
+} | {
+    type: "insertBlocks";
+    borderingRevisionIds: readonly number[];
+} | {
+    type: "touchedBlocks";
+    blockIds: readonly string[];
+    tableBlockIds?: readonly string[];
+    comments?: {
+        ids: readonly number[];
+        relationshipRemoved: boolean;
+    };
+} | {
+    type: typeof NO_SEQUENCED_EFFECT;
 };
 
 // @public (undocumented)
@@ -2055,16 +2017,6 @@ export type TableIntentOperation = {
 // @public
 export type TableRowIntentOperation = Omit<InsertRowOp, "revision" | "newIds"> | Omit<DeleteRowOp, "revision" | "newIds">;
 
-// @public (undocumented)
-export type TableStructureBinding = {
-    tableKey: string;
-    outermostTableKey: string;
-    rowKey: string;
-    colStartKey: string;
-    colEndKey: string;
-    cellKey: string;
-};
-
 // @public
 export const textBoxContentsIn: (document: Document_2, story: OpStory) => readonly (readonly BlockContent[])[];
 
@@ -2096,16 +2048,6 @@ export const transformBatch: (batch: DocumentBatch, over: readonly SequencedBatc
 
 // @public
 export const transformPosition: (position: TextPosition, over: readonly SequencedBatch[], affinity?: "before" | "after") => TextPosition | undefined;
-
-// @public
-export type TranslationResult<T> = {
-    status: "ok";
-    address: T;
-} | {
-    status: "missingBlock";
-} | {
-    status: "removedContent";
-};
 
 // @public
 export const trimIdLease: (lease: IdLease, ids: readonly LeasedId[]) => IdLease;

@@ -1507,6 +1507,7 @@ export type ParagraphMarkDeletion = WritableRecord & {
     info: TrackedChangeInfo;
     kind?: "moveFrom" | undefined;
     alsoRecorded?: ParagraphMarkRecord[];
+    takenFrom?: TakenBreakSource | undefined;
 };
 
 // @public
@@ -2528,6 +2529,11 @@ export type TabStop = WritableRecord & {
 
 // @public (undocumented)
 export type TabStopAlignment = "clear" | "start" | "center" | "end" | "decimal" | "bar" | "num" | "left" | "right";
+
+// @public
+export type TakenBreakSource = WritableRecord & Pick<ParagraphMarkChange, "resolutionJoin" | "splitDate"> & {
+    blockId: string;
+};
 
 // @public
 export const TEXT_DIRECTION_FLOW_BY_TOKEN: {

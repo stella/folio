@@ -5,13 +5,12 @@
  */
 import { panic } from "better-result";
 
-import type { BatchAddressTranslator } from "@stll/docx-core/ops";
-
 import { buildCleanBlockText } from "../../ai-edits/clean-text";
 import type { NoteReferenceLabels } from "../../ai-edits/note-references";
 import type { FolioAIEditSkipReason } from "../../ai-edits/types";
 import type { FolioDocumentOperation } from "../../document-operations";
 import type { CanonicalProjection } from "../canonicalSession";
+import type { BatchAddressTranslator } from "./address";
 import type { BoundListedOperation } from "./bind";
 
 export type ResolvedLiveCleanRange = {
