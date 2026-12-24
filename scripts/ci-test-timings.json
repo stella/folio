@@ -397,7 +397,6 @@
   "packages/core/src/canonical/canonicalInsertionCopiesAsItRuns.test.ts": 251,
   "packages/core/src/canonical/canonicalInsertionCopiesJoinAsItRuns.test.ts": 129,
   "packages/core/src/canonical/canonicalInsertionCopyPastBoundary.test.ts": 48,
-  "packages/core/src/canonical/canonicalInsertionReplayIds.test.ts": 659,
   "packages/core/src/canonical/canonicalInsertionStaging.test.ts": 3,
   "packages/core/src/canonical/canonicalJoinedReceipts.test.ts": 1,
   "packages/core/src/canonical/canonicalMergeSeparator.test.ts": 38,

@@ -1,13 +1,14 @@
 /**
  * A tracked deletion of the paragraph a pending join runs into, right before
  * a table the same author inserted after it, removes only that paragraph, as
- * the batch that deletes it and puts the table after it does, and as deleting
- * it directly does: where the table took over the paragraph's break, the
+ * the batch that puts the table after it and then deletes it does, and as
+ * deleting it directly does: where the table took over the paragraph's break, the
  * deletion records itself beside that insertion. Accepted, the joined words
  * run into the table's first cell.
  */
 import { describe, expect, test } from "bun:test";
 
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -84,7 +85,7 @@ describe("a tracked deletion of a joined paragraph before its author's table", (
     test(`keeps the joined words once accepted, as the batch does (${where})`, async () => {
       const together = await open(markdown);
       expect(apply(together, [MERGE])).toEqual([]);
-      expect(apply(together, [DELETE, TABLE])).toEqual([]);
+      expect(apply(together, [TABLE, DELETE])).toEqual([]);
 
       const apart = await open(markdown);
       expect(apply(apart, [MERGE])).toEqual([]);
@@ -99,5 +100,25 @@ describe("a tracked deletion of a joined paragraph before its author's table", (
         "[Period]",
         "[12 months]",
       ]);
+    });
+
+  for (const [where, markdown] of Object.entries(DOCUMENTS))
+    test(`leaves what separate calls leave when the batch deletes it first (${where})`, async () => {
+      const together = await open(markdown);
+      const apart = await open(markdown);
+      for (const reviewer of [together, apart])
+        expect(apply(reviewer, [MERGE])).toEqual([]);
+      expect(apply(together, [DELETE, TABLE])).toEqual([]);
+      const { outcomes } = replayInListedOrder({
+        target: apart,
+        operations: [DELETE, TABLE],
+        mode: "tracked-changes",
+        read: () => undefined,
+      });
+      expect(outcomes.map(({ status }) => status)).toEqual([
+        "applied",
+        "applied",
+      ]);
+      expect(accepted(together)).toEqual(accepted(apart));
     });
 });

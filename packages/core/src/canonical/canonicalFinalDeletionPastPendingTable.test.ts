@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -68,10 +69,15 @@ const deleteTable = (reviewer: FolioDocxReviewer) => [
 const DELETE_LAST: FolioDocumentOperation[] = [
   { id: "last", type: "deleteBlock", blockId: "0000000D" },
 ];
-/** The last paragraph and the one before the table, in one batch. */
+const DELETE_BEFORE_TABLE: FolioDocumentOperation = {
+  id: "taxes",
+  type: "deleteBlock",
+  blockId: "0000000B",
+};
+/** The last paragraph, then the one before the table, in one batch. */
 const DELETE_BOTH: FolioDocumentOperation[] = [
-  { id: "taxes", type: "deleteBlock", blockId: "0000000B" },
   ...DELETE_LAST,
+  DELETE_BEFORE_TABLE,
 ];
 
 /** Each paragraph's id, words and style. */
@@ -181,4 +187,18 @@ describe("a tracked deletion of the last paragraph behind a table pending deleti
           if (table === "accept" || last === "reject")
             expect(tableFirst).toEqual(await direct({ table, last }, deletion));
         });
+
+  test("deleting both in either listed order leaves what separate calls leave", async () => {
+    const earlier = await reviewerOf(await original(), "Earlier");
+    expect(apply(earlier, deleteTable(earlier), "tracked-changes")).toEqual([]);
+    const bytes = await earlier.toBuffer();
+    for (const operations of [DELETE_BOTH, DELETE_BOTH.toReversed()])
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      await expectBatchEqualsReplay({
+        bytes,
+        mode: "tracked-changes",
+        author: "Editor",
+        operations,
+      });
+  });
 });

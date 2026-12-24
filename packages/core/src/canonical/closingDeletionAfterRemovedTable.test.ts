@@ -7,6 +7,7 @@
  */
 import { expect, test } from "bun:test";
 
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import type { FolioAIEditOperation } from "../ai-edits/types";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
@@ -273,7 +274,7 @@ for (const paragraph of ORIGINS)
           // An added break before a table that still stands is not retired.
           const breakStays = paragraph === "added" && table === "document";
           const recordsNothing = breakStays && closing === "";
-          const edited = async (
+          const run = async (
             mode: Mode,
             groups: readonly (readonly FolioAIEditOperation[])[],
           ) => {
@@ -286,6 +287,11 @@ for (const paragraph of ORIGINS)
                   undefinedReferences: "refuse",
                 }).skipped,
             );
+            return { reviewer, skipped };
+          };
+          const edited = async (...args: Parameters<typeof run>) => {
+            const [mode] = args;
+            const { reviewer, skipped } = await run(...args);
             expect(skipped.map(({ id, reason }) => [id, reason])).toEqual(
               mode === "tracked-changes" && recordsNothing
                 ? [["delete-closing", "noopOperation"]]
@@ -294,24 +300,46 @@ for (const paragraph of ORIGINS)
             return reviewer;
           };
           const single = operations.map((operation) => [operation]);
+          // Listed the other way round, the closing paragraph goes while the
+          // table before it stands: what that leaves is what separate calls
+          // in that order leave.
+          const backwards = operations.toReversed();
+          const expectBackwardsAlike = async (mode: Mode) => {
+            const { reviewer: batched, skipped } = await run(mode, [backwards]);
+            const replayed = await open(bytes, AUTHOR);
+            const { outcomes } = replayInListedOrder({
+              target: replayed,
+              operations: backwards,
+              mode,
+              read: () => undefined,
+            });
+            expect(skipped.map(({ id, reason }) => [id, reason])).toEqual(
+              outcomes.flatMap((outcome) =>
+                outcome.status === "skipped"
+                  ? [[outcome.id, outcome.reason]]
+                  : [],
+              ),
+            );
+            expect(texts(batched)).toEqual(texts(replayed));
+            batched.acceptAll();
+            replayed.acceptAll();
+            expect(texts(batched)).toEqual(texts(replayed));
+          };
+          await expectBackwardsAlike("tracked-changes");
           const remains = breakStays
             ? ["Opening.", "Before.", ""]
             : ["Opening.", "Before."];
-          for (const groups of [
-            [operations],
-            [operations.toReversed()],
-            single,
-          ]) {
+          for (const groups of [[operations], single]) {
             const reviewer = await edited("tracked-changes", groups);
             reviewer.acceptAll();
             expect(texts(reviewer)).toEqual(remains);
           }
           // Each record accepted once, in either order: the closing
           // paragraph's waits for the table's.
-          for (const backwards of [false, true]) {
+          for (const lastFirst of [false, true]) {
             const reviewer = await edited("tracked-changes", [operations]);
             const changes = reviewer.getChanges();
-            for (const change of backwards ? changes.toReversed() : changes)
+            for (const change of lastFirst ? changes.toReversed() : changes)
               expect(reviewer.acceptChange(change)).toBe(true);
             expect(reviewer.getChanges()).toEqual([]);
             expect(texts(reviewer)).toEqual(remains);
@@ -323,11 +351,8 @@ for (const paragraph of ORIGINS)
           expect(texts(rejected)).toEqual(texts(untouched));
           // Applied directly, what an earlier tracked deletion holds stands.
           if (goes !== "in the batch") return;
-          for (const groups of [
-            [operations],
-            [operations.toReversed()],
-            single,
-          ])
+          await expectBackwardsAlike("direct");
+          for (const groups of [[operations], single])
             expect(texts(await edited("direct", groups))).toEqual([
               "Opening.",
               "Before.",

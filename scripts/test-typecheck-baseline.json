@@ -436,9 +436,6 @@
   "packages/core/src/canonical/canonicalInsertionCopiesAsItRuns.test.ts": {
     "TS2339": 11
   },
-  "packages/core/src/canonical/canonicalInsertionReplayIds.test.ts": {
-    "TS2339": 6
-  },
   "packages/core/src/canonical/canonicalRevisionLocks.test.ts": {
     "TS2322": 2,
     "TS2769": 1

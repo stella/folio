@@ -174,7 +174,7 @@ test("atomic staging append rejects a broken chain without mutating staging and 
       canonicalOperationStagingAccess,
       CANONICAL_ADMISSION.edit,
     )
-    .prepareBatches(unstagedState, [[op1]], unstagedSelection)
+    .prepareBatches(unstagedState, [{ ops: [op1] }], unstagedSelection)
     .unwrap();
 
   expect(stagedCommit.projection.doc.toJSON()).toEqual(

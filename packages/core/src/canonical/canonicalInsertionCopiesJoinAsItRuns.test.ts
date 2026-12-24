@@ -7,6 +7,7 @@
  */
 import { expect, test } from "bun:test";
 
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -187,35 +188,43 @@ for (const mode of ["direct", "tracked-changes", "suggested"] as const)
               type,
               blockId: last,
             };
-            const result = async (
-              groups: readonly (readonly FolioDocumentOperation[])[],
-            ) => {
-              const { reviewer } = await prepare();
-              for (const operations of groups)
-                expect(
-                  reviewer.applyDocumentOperations(
-                    {
-                      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-                      mode,
-                      operations: [...operations],
-                    },
-                    {
-                      snapshot: reviewer.snapshot(),
-                      undefinedReferences: "refuse",
-                    },
-                  ).skipped,
-                ).toEqual([]);
-              return reviewer
+            const blocks = (reviewer: FolioDocxReviewer) =>
+              reviewer
                 .getContent()
                 .map(({ text, kind, styleId }) => [
                   text,
                   kind,
                   styleId ?? null,
                 ]);
-            };
-            const oneAtATime = await result([[insertion], [taking]]);
-            expect(await result([[insertion, taking]])).toEqual(oneAtATime);
-            expect(await result([[taking, insertion]])).toEqual(oneAtATime);
+            for (const operations of [
+              [insertion, taking],
+              [taking, insertion],
+            ]) {
+              const { reviewer: batched } = await prepare();
+              expect(
+                batched.applyDocumentOperations(
+                  {
+                    version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                    mode,
+                    operations,
+                  },
+                  {
+                    snapshot: batched.snapshot(),
+                    undefinedReferences: "refuse",
+                  },
+                ).skipped,
+              ).toEqual([]);
+              const { reviewer: replayed } = await prepare();
+              expect(
+                replayInListedOrder({
+                  target: replayed,
+                  operations,
+                  mode,
+                  read: () => undefined,
+                }).outcomes.map(({ status }) => status),
+              ).toEqual(["applied", "applied"]);
+              expect(blocks(batched)).toEqual(blocks(replayed));
+            }
           }
         }
       });
@@ -258,7 +267,10 @@ test("an insertion beside a join a later insertion ends as the batch runs copies
     }
     const reviewer = await FolioDocxReviewer.fromBuffer(
       await earlier.toBuffer(),
-      { author: "Reviewer", session: "canonical" },
+      {
+        author: "Reviewer",
+        session: "canonical",
+      },
     );
     return { reviewer, opening, last };
   };

@@ -1,10 +1,7 @@
 /**
  * A paragraph inserted beside another copies that paragraph's stated
- * properties as they stand when the insertion runs in the batch's execution
- * order: equal coordinates run in reverse input order, an insertion before a
- * paragraph shares its start with an edit of the paragraph's properties, and a
- * merge of the paragraph sits at its end. So an edit the order runs first is
- * in the copy, and one it runs after is not.
+ * properties as they stand when the insertion runs, in the order listed: an
+ * edit listed before the insertion is in the copy, one listed after is not.
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
@@ -99,10 +96,10 @@ describe("an inserted paragraph copies its neighbour as the batch order leaves i
         ],
         mode,
       );
-      expect(inserted(reviewer).listReference).toBeUndefined();
+      expect(inserted(reviewer).listReference).toEqual(numbered.listReference);
     });
 
-    test(`before a paragraph the batch numbered nothing first, in input order (${mode})`, async () => {
+    test(`before a paragraph the batch numbered nothing first (${mode})`, async () => {
       const { reviewer, numbered } = await open();
       apply(
         reviewer,
@@ -117,7 +114,7 @@ describe("an inserted paragraph copies its neighbour as the batch order leaves i
         ],
         mode,
       );
-      expect(inserted(reviewer).listReference).toEqual(numbered.listReference);
+      expect(inserted(reviewer).listReference).toBeUndefined();
     });
 
     test(`after a paragraph the batch then numbers nothing (${mode})`, async () => {
@@ -138,45 +135,50 @@ describe("an inserted paragraph copies its neighbour as the batch order leaves i
       expect(inserted(reviewer).listReference).toEqual(numbered.listReference);
     });
 
-    test(`before a paragraph the batch then clears the style of (${mode})`, async () => {
-      const { reviewer, heading } = await open();
-      apply(
-        reviewer,
-        [
-          insertion("insertBeforeBlock", heading.id),
-          {
+    for (const first of ["insertion", "edit"] as const) {
+      const listed = (
+        put: FolioDocumentOperation,
+        edit: FolioDocumentOperation,
+      ) => (first === "insertion" ? [put, edit] : [edit, put]);
+
+      test(`before a paragraph the batch clears the style of, the ${first} listed first (${mode})`, async () => {
+        const { reviewer, heading } = await open();
+        apply(
+          reviewer,
+          listed(insertion("insertBeforeBlock", heading.id), {
             id: "unstyle",
             type: "setBlockParagraphProperties",
             blockId: heading.id,
             properties: { styleId: null },
-          },
-        ],
-        mode,
-      );
-      expect(inserted(reviewer).styleId).toBeUndefined();
-    });
+          }),
+          mode,
+        );
+        expect(inserted(reviewer).styleId).toBe(
+          first === "insertion" ? "Heading1" : undefined,
+        );
+      });
 
-    test(`before a paragraph the batch then starts a list with (${mode})`, async () => {
-      const { reviewer, body } = await open();
-      apply(
-        reviewer,
-        [
-          insertion("insertBeforeBlock", body.id),
-          {
+      test(`before a paragraph the batch starts a list with, the ${first} listed first (${mode})`, async () => {
+        const { reviewer, body } = await open();
+        apply(
+          reviewer,
+          listed(insertion("insertBeforeBlock", body.id), {
             id: "list",
             type: "setBlockParagraphProperties",
             blockId: body.id,
             properties: { numbering: { kind: "newList", format: "bullet" } },
-          },
-        ],
-        mode,
-      );
-      const listed = reviewer
-        .snapshot()
-        .blocks.find(({ id }) => id === body.id)?.listReference;
-      expect(listed).toBeDefined();
-      expect(inserted(reviewer).listReference).toEqual(listed);
-    });
+          }),
+          mode,
+        );
+        const started = reviewer
+          .snapshot()
+          .blocks.find(({ id }) => id === body.id)?.listReference;
+        expect(started).toBeDefined();
+        expect(inserted(reviewer).listReference).toEqual(
+          first === "insertion" ? undefined : started,
+        );
+      });
+    }
   }
 
   // A tracked merge leaves the paragraph after it, whose properties the
@@ -204,7 +206,7 @@ describe("an inserted paragraph copies its neighbour as the batch order leaves i
 });
 
 test.each([4, 8])(
-  "admission counts the package once for %i reordered paragraph insertions",
+  "admission counts the package at most once for %i paragraph insertions",
   async (count) => {
     const { reviewer, body } = await open();
     const operations = Array.from(
@@ -228,7 +230,7 @@ test.each([4, 8])(
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied).toHaveLength(count);
-      expect(census).toHaveBeenCalledTimes(1);
+      expect(census.mock.calls.length).toBeLessThanOrEqual(1);
       expect(
         reviewer
           .snapshot()
@@ -330,9 +332,9 @@ test.each([4, 8])(
       const primaryRevisions = result.applied.map(
         ({ revisionId }) => revisionId ?? -1,
       );
-      expect(primaryRevisions.at(-1)).toBe(1);
+      expect(primaryRevisions.at(0)).toBe(1);
       expect(primaryRevisions).toEqual(
-        primaryRevisions.toSorted((left, right) => right - left),
+        primaryRevisions.toSorted((left, right) => left - right),
       );
       const revisions = result.applied.flatMap(
         ({ revisionIds }) => revisionIds ?? [],

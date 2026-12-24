@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import { buildTableDocx } from "../__tests__/tableOperationDocument";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
@@ -30,14 +31,15 @@ const cellBlockId = (reviewer: FolioDocxReviewer, column: number): string =>
     )?.id ?? "";
 
 describe.each(SESSIONS)("%s session", (session) => {
-  // The merge claims both cells before the following row deletion can edit them.
+  // The row deletion listed after the merge finds the merged cell: directly it
+  // takes the row, tracked it waits for the merge to be resolved.
   test.each(["direct", "tracked-changes"] as const)(
-    "a %s merge claims its cells against a later row deletion",
+    "a %s merge runs before a later row deletion",
     async (mode) => {
-      const reviewer = await FolioDocxReviewer.fromBuffer(
-        await buildTableDocx(ONE_ROW),
-        { session },
-      );
+      const bytes = await buildTableDocx(ONE_ROW);
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        session,
+      });
       const blockId = cellBlockId(reviewer, 0);
       const operations: FolioDocumentOperation[] = [
         {
@@ -57,10 +59,15 @@ describe.each(SESSIONS)("%s session", (session) => {
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
-      expect(result.applied.map(({ id }) => id)).toEqual(["merge"]);
-      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-        { id: "delete-row", reason: "removedContent" },
-      ]);
+      expect(result.applied.map(({ id }) => id)).toEqual(
+        mode === "direct" ? ["merge", "delete-row"] : ["merge"],
+      );
+      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
+        mode === "direct"
+          ? []
+          : [{ id: "delete-row", reason: "pendingTableChange" }],
+      );
+      await expectBatchEqualsReplay({ bytes, mode, operations });
       if (mode === "tracked-changes") {
         const reopened = await FolioDocxReviewer.fromBuffer(
           await reviewer.toBuffer(),
@@ -79,15 +86,15 @@ describe.each(SESSIONS)("%s session", (session) => {
     },
   );
 
-  // The column lands between the cells the merge names as the batch read
-  // the table, so the merge would take the column's new cell with it.
+  // The column lands between the cells the merge names. Directly, the merge
+  // takes the column's new cell with it; tracked, it waits for the column.
   test.each(["direct", "tracked-changes"] as const)(
-    "a %s merge across a column the batch inserts is refused",
+    "a %s merge across a column the batch inserts runs after it",
     async (mode) => {
-      const reviewer = await FolioDocxReviewer.fromBuffer(
-        await buildTableDocx(ONE_ROW),
-        { session },
-      );
+      const bytes = await buildTableDocx(ONE_ROW);
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        session,
+      });
       const blockId = cellBlockId(reviewer, 0);
       const operations: FolioDocumentOperation[] = [
         {
@@ -113,51 +120,62 @@ describe.each(SESSIONS)("%s session", (session) => {
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
-      expect(result.applied.map(({ id }) => id)).toEqual(["insert-column"]);
-      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-        { id: "merge", reason: "unsupportedBlock" },
-      ]);
+      expect(result.applied.map(({ id }) => id)).toEqual(
+        mode === "direct" ? ["insert-column", "merge"] : ["insert-column"],
+      );
+      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
+        mode === "direct"
+          ? []
+          : [{ id: "merge", reason: "pendingTableChange" }],
+      );
+      await expectBatchEqualsReplay({ bytes, mode, operations });
     },
   );
 
-  // A column inserted beside a merge down still moves the grid columns the
-  // merge names, so the merge is refused whichever side the column lands on.
+  // The merge listed first runs first; a tracked one is pending when the
+  // column comes, so the column waits.
   test.each(["direct", "tracked-changes"] as const)(
-    "a %s merge down beside a column the batch inserts is refused",
+    "a %s merge down runs before a column the batch then inserts",
     async (mode) => {
-      const reviewer = await FolioDocxReviewer.fromBuffer(
-        await buildTableDocx({
-          rows: 2,
-          columns: 1,
-          cells: [
-            { row: 0, column: 0, rowSpan: 1, columnSpan: 1, text: "top" },
-            { row: 1, column: 0, rowSpan: 1, columnSpan: 1, text: "" },
-          ],
-        }),
-        { session },
-      );
+      const bytes = await buildTableDocx({
+        rows: 2,
+        columns: 1,
+        cells: [
+          { row: 0, column: 0, rowSpan: 1, columnSpan: 1, text: "top" },
+          { row: 1, column: 0, rowSpan: 1, columnSpan: 1, text: "" },
+        ],
+      });
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        session,
+      });
       const blockId = cellBlockId(reviewer, 0);
+      const operations: FolioDocumentOperation[] = [
+        { id: "merge", type: "mergeTableCells", blockId, rowCount: 2 },
+        {
+          id: "insert-column",
+          type: "insertTableColumn",
+          blockId,
+          position: "before",
+        },
+      ];
       const result = reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode,
-          operations: [
-            { id: "merge", type: "mergeTableCells", blockId, rowCount: 2 },
-            {
-              id: "insert-column",
-              type: "insertTableColumn",
-              blockId,
-              position: "before",
-            },
-          ],
+          operations,
         },
         { undefinedReferences: "refuse" },
       );
 
-      expect(result.applied.map(({ id }) => id)).toEqual(["insert-column"]);
-      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-        { id: "merge", reason: "unsupportedBlock" },
-      ]);
+      expect(result.applied.map(({ id }) => id)).toEqual(
+        mode === "direct" ? ["merge", "insert-column"] : ["merge"],
+      );
+      expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
+        mode === "direct"
+          ? []
+          : [{ id: "insert-column", reason: "pendingTableChange" }],
+      );
+      await expectBatchEqualsReplay({ bytes, mode, operations });
     },
   );
 
