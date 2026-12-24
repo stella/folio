@@ -12,11 +12,15 @@ import { layoutImage } from "./imageLayout";
 import {
   computeKeepNextChains,
   hasPageBreakBefore,
+  joinKeepNextChains,
   keepNextTailLineCount,
   planKeepNextGroup,
 } from "./keep-together";
-import type { KeepNextChain } from "./keep-together";
-import { RENDERED_BREAK_REFLOW_TOLERANCE_LINES } from "./layoutFlowShared";
+import type { KeepNextChain, KeptTableOptions } from "./keep-together";
+import {
+  projectedFootnoteReserveGrowth,
+  RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
+} from "./layoutFlowShared";
 import { measuredLineAdvance } from "./lineFlow";
 import { textBoxClearancePageSources } from "./measure/textBoxClearancePages";
 import {
@@ -26,6 +30,7 @@ import {
   planEndnoteColumns,
 } from "./noteAreaFlow";
 import { createPaginator } from "./paginator";
+import type { FootnoteReserve } from "./paginator";
 import { layoutParagraph } from "./paragraphLayout";
 import {
   getParagraphSpacingBefore,
@@ -49,8 +54,9 @@ import {
 } from "./sectionLayout";
 import type { SectionLayoutConfig } from "./sectionLayout";
 import { applySectionVerticalAlignment } from "./sectionVerticalAlignment";
+import { addedFootnoteHeight, tableKeepNextExtents } from "./tableKeepNext";
+import type { TableKeepNextExtents } from "./tableKeepNext";
 import { layoutFloatingTable, layoutTable } from "./tableLayout";
-import { tableKeepNextOpeningHeight } from "./tableRowBreak";
 import { layoutTextBox } from "./textBoxLayout";
 import type {
   FlowBlock,
@@ -61,6 +67,7 @@ import type {
   PageMargins,
   ParagraphMeasure,
   SectionBreakBlock,
+  TableBlock,
   TableMeasure,
   TextBoxMeasure,
 } from "./types";
@@ -200,8 +207,13 @@ function layoutDocumentPass(
 
   // Pre-compute keepNext chains for pagination decisions
   const keepNextChains = computeKeepNextChains(blocks);
+  const joinedKeepNextChains = joinKeepNextChains(blocks, keepNextChains);
+  // The joined chain being laid out, once a region was found to hold it.
+  let heldJoinedChain: KeepNextChain | undefined;
   const keepNextChainByMember = new Map<number, KeepNextChain>();
+  const keepNextAnchors = new Set<number>();
   for (const chain of keepNextChains.values()) {
+    keepNextAnchors.add(chain.anchorIndex);
     for (const member of chain.memberIndices) {
       keepNextChainByMember.set(member, chain);
     }
@@ -251,6 +263,120 @@ function layoutDocumentPass(
     paginator,
   );
   let noteColumns: ReturnType<typeof planEndnoteColumns> = undefined;
+  const extentsByTable = new Map<TableBlock, TableKeepNextExtents>();
+  const extentsOf = (
+    block: TableBlock,
+    tableMeasure: TableMeasure,
+  ): TableKeepNextExtents => {
+    const known = extentsByTable.get(block);
+    if (known) {
+      return known;
+    }
+    const extents = tableKeepNextExtents(
+      block,
+      tableMeasure,
+      footnoteHeightById,
+    );
+    extentsByTable.set(block, extents);
+    return extents;
+  };
+  type PriceGroupOptions = {
+    chain: KeepNextChain;
+    fromIndex: number;
+    suppressSpaceBefore: boolean;
+    limit?: number;
+  };
+  // Price a group where the block at `fromIndex` would start.
+  const priceGroup = ({
+    chain,
+    fromIndex,
+    suppressSpaceBefore,
+    limit,
+  }: PriceGroupOptions) => {
+    const block = blocks[fromIndex];
+    const state = paginator.getCurrentState();
+    const room = paginator.getAvailableHeight();
+    const nextRegion = paginator.getNextFlowRegion();
+    let lead = 0;
+    if (!paginator.isAtFreshColumnRegion() && !suppressSpaceBefore) {
+      lead =
+        block?.kind === "paragraph"
+          ? resolveParagraphGap({
+              before: getParagraphSpacingBefore(block),
+              adjacent: block.attrs?.spacing?.adjacent,
+              after: state.trailingSpacing,
+            })
+          : state.trailingSpacing;
+    }
+    // The notes of the group's tables, and what they add to either region.
+    const groupNotes: number[] = [];
+    const noteGrowth = (
+      region: FootnoteReserve,
+      placed: readonly number[] | undefined,
+      ids: readonly number[],
+    ): number =>
+      projectedFootnoteReserveGrowth(
+        region,
+        addedFootnoteHeight({
+          ids: [...new Set(ids)],
+          placed: placed ?? [],
+          footnoteHeightById,
+        }),
+        paginator.footnoteSeparatorHeight,
+      );
+    const growthHere = (ids: readonly number[]) =>
+      noteGrowth(state, state.page.footnoteIds, ids);
+    const heightInNextRegion = (
+      height: number,
+      ids: readonly number[],
+    ): number =>
+      height - lead + noteGrowth(nextRegion, nextRegion.footnoteIds, ids);
+    // A table at the end of the group gives it the chain its first rows
+    // form, when this region or the next holds that; otherwise the chain
+    // breaks, and only the table's opening counts.
+    const tableHeight = ({
+      block: table,
+      measure: tableMeasure,
+      role,
+      above,
+    }: KeptTableOptions): number => {
+      const extents = extentsOf(table, tableMeasure);
+      const extent = role === "member" ? extents.whole : extents.openingChain;
+      if (extent === undefined) {
+        return extents.openingHeight;
+      }
+      const ids = [...groupNotes, ...extent.footnoteIds];
+      const growthAbove = growthHere(groupNotes);
+      const height = extent.height + growthHere(ids) - growthAbove;
+      if (
+        role === "end" &&
+        above + height > room &&
+        heightInNextRegion(above - growthAbove + extent.height, ids) >
+          nextRegion.height
+      ) {
+        return extents.openingHeight;
+      }
+      groupNotes.push(...extent.footnoteIds);
+      return height;
+    };
+    const plan = planKeepNextGroup({
+      chain,
+      fromIndex,
+      blocks,
+      measures,
+      lead,
+      room,
+      limit: limit ?? Math.max(room, state.contentBottom - state.topMargin),
+      tableHeight,
+    });
+    return {
+      plan,
+      room,
+      nextRegionHolds:
+        heightInNextRegion(plan.height - growthHere(groupNotes), groupNotes) <=
+        nextRegion.height,
+    };
+  };
   for (let i = 0; i < blocks.length; i++) {
     if (
       options.noteAreas &&
@@ -356,6 +482,29 @@ function layoutDocumentPass(
     // would start. A group that does not fit moves from its first member,
     // unless (compatibility mode 15) a member may give its last lines to the
     // next page instead.
+    const joinedChain = joinedKeepNextChains.get(i);
+    if (joinedChain) {
+      const { plan, room, nextRegionHolds } = priceGroup({
+        chain: joinedChain,
+        fromIndex: i,
+        suppressSpaceBefore: breakDecision.suppressSpaceBefore,
+        limit: Number.POSITIVE_INFINITY,
+      });
+      heldJoinedChain = plan.height <= room ? joinedChain : undefined;
+      if (
+        !heldJoinedChain &&
+        nextRegionHolds &&
+        !(splitNearestKeptMember && plan.lastSplittableMember >= 0) &&
+        !paginator.isAtFlowRegionTop()
+      ) {
+        const pageBeforeChain = paginator.getCurrentState().page.number;
+        paginator.forceColumnBreak();
+        heldJoinedChain = joinedChain;
+        if (paginator.getCurrentState().page.number > pageBeforeChain) {
+          renderedBreakState = recordReflowBoundary(renderedBreakState, true);
+        }
+      }
+    }
     const keptChain = keepNextChainByMember.get(i);
     let keepNextTailLines = 0;
     if (
@@ -363,30 +512,12 @@ function layoutDocumentPass(
       block.kind === "paragraph" &&
       (keptChain.startIndex === i || splitNearestKeptMember)
     ) {
-      const priceGroup = () => {
-        const state = paginator.getCurrentState();
-        const room = paginator.getAvailableHeight();
-        const lead =
-          paginator.isAtFreshColumnRegion() || breakDecision.suppressSpaceBefore
-            ? 0
-            : resolveParagraphGap({
-                before: getParagraphSpacingBefore(block),
-                adjacent: block.attrs?.spacing?.adjacent,
-                after: state.trailingSpacing,
-              });
-        const plan = planKeepNextGroup({
-          chain: keptChain,
-          fromIndex: i,
-          blocks,
-          measures,
-          lead,
-          room,
-          limit: Math.max(room, state.contentBottom - state.topMargin),
-          tableOpeningHeight: tableKeepNextOpeningHeight,
-        });
-        return { plan, room };
+      const pricing = {
+        chain: keptChain,
+        fromIndex: i,
+        suppressSpaceBefore: breakDecision.suppressSpaceBefore,
       };
-      let group = priceGroup();
+      let group = priceGroup(pricing);
       if (
         keptChain.startIndex === i &&
         group.plan.height > group.room &&
@@ -399,7 +530,7 @@ function layoutDocumentPass(
           // marker immediately after it describes the page Folio just opened.
           renderedBreakState = recordReflowBoundary(renderedBreakState, true);
         }
-        group = priceGroup();
+        group = priceGroup(pricing);
       }
       if (splitNearestKeptMember) {
         keepNextTailLines = keepNextTailLineCount(
@@ -448,6 +579,12 @@ function layoutDocumentPass(
             paginator,
             footnoteHeightById,
             headerGroupStart: options.tableHeaderGroupStart,
+            startsWithBlockAbove:
+              keepNextAnchors.has(i) ||
+              (heldJoinedChain !== undefined &&
+                i > heldJoinedChain.startIndex &&
+                (i <= heldJoinedChain.endIndex ||
+                  i === heldJoinedChain.anchorIndex)),
           });
         }
         break;

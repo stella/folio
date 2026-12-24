@@ -131,6 +131,8 @@ export function createPaginator(options: PaginatorOptions): {
         }): PageState;
     };
     isAtFreshColumnRegion: () => boolean;
+    isAtFlowRegionTop: () => boolean;
+    getNextFlowRegion: () => FlowRegion;
     addFragment: (fragment: Fragment, height: number, leading?: number | Pick<ParagraphSpacing, "before" | "adjacent">, spaceAfter?: number) => {
         state: PageState;
         x: number;
@@ -469,7 +471,7 @@ export type KeepNextGroupInput = {
     lead: number;
     room: number;
     limit?: number;
-    tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number;
+    tableHeight?: (options: KeptTableOptions) => number;
 };
 
 // @public

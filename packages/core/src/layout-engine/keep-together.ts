@@ -14,6 +14,7 @@ import {
   isEmptyParagraph,
   resolveParagraphGap,
 } from "./paragraphSpacing";
+import { isKeepNextTable } from "./tableKeepNext";
 import type {
   FlowBlock,
   Measure,
@@ -192,6 +193,59 @@ export function computeKeepNextChains(
 }
 
 /**
+ * Chains joined through tables whose every row carries `w:keepNext`
+ * (§17.3.1.15): such a table keeps with the block after it, so the chain
+ * before it, the table and what follows form one group. Keyed by first member;
+ * a group too tall for a page breaks along the chains it joins.
+ */
+export function joinKeepNextChains(
+  blocks: FlowBlock[],
+  chains: Map<number, KeepNextChain>,
+): Map<number, KeepNextChain> {
+  const joined = new Map<number, KeepNextChain>();
+  let next = 0;
+  for (
+    let start = 0;
+    start < blocks.length;
+    start = Math.max(next, start + 1)
+  ) {
+    const memberIndices: number[] = [];
+    let joinsTable = false;
+    next = start;
+    for (;;) {
+      const chain = chains.get(next);
+      if (chain) {
+        memberIndices.push(...chain.memberIndices);
+        next = chain.endIndex + 1;
+      } else if (isKeepNextTable(blocks[next])) {
+        memberIndices.push(next);
+        joinsTable = true;
+        next += 1;
+      } else {
+        break;
+      }
+    }
+    if (!joinsTable) {
+      continue;
+    }
+    const anchor = blocks[next];
+    joined.set(start, {
+      startIndex: start,
+      endIndex: next - 1,
+      memberIndices,
+      anchorIndex:
+        anchor === undefined ||
+        anchor.kind === "sectionBreak" ||
+        anchor.kind === "pageBreak" ||
+        anchor.kind === "columnBreak"
+          ? -1
+          : next,
+    });
+  }
+  return joined;
+}
+
+/**
  * Lines of a paragraph that must share a page with the paragraph before it for
  * a `w:keepNext` link (§17.3.1.15) to hold.
  *
@@ -246,7 +300,16 @@ export type KeepNextGroupInput = {
   room: number;
   /** Pricing stops once the group is taller than this; defaults to `room`. */
   limit?: number;
-  tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number;
+  /** Height a table takes of the group that `above` has already taken. */
+  tableHeight?: (options: KeptTableOptions) => number;
+};
+
+export type KeptTableOptions = {
+  block: TableBlock;
+  measure: TableMeasure;
+  /** Whether the table is a member, kept whole, or what the group ends at. */
+  role: "member" | "end";
+  above: number;
 };
 
 /**
@@ -264,8 +327,8 @@ export type KeepNextGroupInput = {
  * - A member that may not split is counted whole.
  *
  * The group ends at the opening of the paragraph after the last member, or of
- * a table: `tableOpeningHeight` gives the part of a table that must start
- * beside the paragraph before it.
+ * a table: `tableHeight` gives the part of a table that must start beside the
+ * paragraph before it.
  *
  * A paragraph measure's `totalHeight` already includes its own spacing before
  * and after. The group accounts for spacing separately (collapsing each gap to
@@ -280,7 +343,7 @@ export function planKeepNextGroup({
   lead,
   room,
   limit = room,
-  tableOpeningHeight,
+  tableHeight,
 }: KeepNextGroupInput): KeepNextGroupPlan {
   const from = chain.memberIndices.indexOf(fromIndex);
   let total = lead;
@@ -298,6 +361,16 @@ export function planKeepNextGroup({
   for (const [offset, index] of chain.memberIndices.slice(from).entries()) {
     const block = blocks[index];
     const measure = measures[index];
+    if (block?.kind === "table" && measure?.kind === "table" && tableHeight) {
+      const above = total + trailingSpacing;
+      total = above + tableHeight({ block, measure, role: "member", above });
+      trailingSpacing = 0;
+      fitsSoFar &&= total <= room;
+      if (total > limit) {
+        return plan(total);
+      }
+      continue;
+    }
     if (block?.kind !== "paragraph" || measure?.kind !== "paragraph") {
       return plan(total);
     }
@@ -341,15 +414,22 @@ export function planKeepNextGroup({
   const anchorBlock = blocks[chain.anchorIndex];
   const anchorMeasure = measures[chain.anchorIndex];
   if (
-    tableOpeningHeight !== undefined &&
+    tableHeight !== undefined &&
     anchorBlock?.kind === "table" &&
     anchorMeasure?.kind === "table" &&
     anchorBlock.floating === undefined
   ) {
     // A table has no paragraph spacing of its own: the gap before it is the
     // previous paragraph's space after.
+    const above = total + trailingSpacing;
     return plan(
-      total + trailingSpacing + tableOpeningHeight(anchorBlock, anchorMeasure),
+      above +
+        tableHeight({
+          block: anchorBlock,
+          measure: anchorMeasure,
+          role: "end",
+          above,
+        }),
     );
   }
   if (

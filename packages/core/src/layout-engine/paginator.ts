@@ -68,6 +68,20 @@ export type PageState = {
   trailingSpacing: number;
 };
 
+/** The notes a page reserves room for below its body. */
+export type FootnoteReserve = Pick<
+  PageState,
+  "footnoteHeight" | "footnoteHeightFloor" | "footnoteDemandHeight"
+>;
+
+/** A column of a page as the flow finds it, before it places anything there. */
+export type FlowRegion = FootnoteReserve & {
+  /** Body height above the notes the page already holds. */
+  height: number;
+  /** Notes the page already holds. */
+  footnoteIds: readonly number[];
+};
+
 /**
  * Options for creating a paginator.
  */
@@ -286,6 +300,10 @@ export function createPaginator(options: PaginatorOptions): {
     }): PageState;
   };
   isAtFreshColumnRegion: () => boolean;
+  /** Whether the cursor is at the top of a page or of a following column. */
+  isAtFlowRegionTop: () => boolean;
+  /** The region {@link forceColumnBreak} would continue in. */
+  getNextFlowRegion: () => FlowRegion;
   /** Add a fragment to current page. */
   addFragment: (
     fragment: Fragment,
@@ -407,6 +425,7 @@ export function createPaginator(options: PaginatorOptions): {
   function getPageMargins(
     pageNumber: number,
     logicalPageNumber: number,
+    section = { pageNumber: currentSectionPageNumber, margins },
   ): PageMargins {
     const evenMargins =
       logicalPageNumber % 2 === 0
@@ -415,7 +434,7 @@ export function createPaginator(options: PaginatorOptions): {
     // A title page selects its section's first-page header and footer
     // whatever its parity (§17.10.6), so it clears those parts instead.
     const titlePageMargins =
-      currentSectionPageNumber === 1
+      section.pageNumber === 1
         ? options.sectionFirstPageMargins?.[currentSectionIndex]
         : undefined;
     let pageMargins: PageMargins;
@@ -424,7 +443,7 @@ export function createPaginator(options: PaginatorOptions): {
     } else if (pageNumber === 1 && options.firstPageMargins) {
       pageMargins = { ...options.firstPageMargins };
     } else {
-      pageMargins = { ...(evenMargins ?? margins) };
+      pageMargins = { ...(evenMargins ?? section.margins) };
     }
     if (options.mirrorMargins === true && pageNumber % 2 === 0) {
       return {
@@ -511,6 +530,24 @@ export function createPaginator(options: PaginatorOptions): {
   }
 
   /**
+   * The notes a page reserves before anything is placed on it. A multi-column
+   * retry may supply a static floor so earlier columns begin inside the shared
+   * footnote band. Dynamic demand still starts at zero, or at the rest of a
+   * continued note, and grows as reference-bearing lines are placed.
+   */
+  function startingFootnoteReserve(pageNumber: number): FootnoteReserve {
+    const footnoteHeightFloor =
+      options.footnoteReservedHeights?.get(pageNumber) ?? 0;
+    const footnoteDemandHeight =
+      options.footnoteCarriedHeights?.get(pageNumber) ?? 0;
+    return {
+      footnoteHeight: Math.max(footnoteHeightFloor, footnoteDemandHeight),
+      footnoteHeightFloor,
+      footnoteDemandHeight,
+    };
+  }
+
+  /**
    * Create a new page and add it to the list.
    */
   function createNewPage(): PageState {
@@ -534,14 +571,8 @@ export function createPaginator(options: PaginatorOptions): {
     const topMargin = pageMargins.top;
     const contentBottom = bodyColumnBottom(pageSize.h, pageMargins);
 
-    // Reduce content bottom by footnote reserved height for this page.
-    // A multi-column retry may supply a static floor so earlier columns
-    // begin inside the shared footnote band. Dynamic demand still starts
-    // at zero and grows as reference-bearing lines are placed.
-    const footnoteHeightFloor =
-      options.footnoteReservedHeights?.get(pageNumber) ?? 0;
-    const carriedDemand = options.footnoteCarriedHeights?.get(pageNumber) ?? 0;
-    const startingFootnoteHeight = Math.max(footnoteHeightFloor, carriedDemand);
+    const startingReserve = startingFootnoteReserve(pageNumber);
+    const startingFootnoteHeight = startingReserve.footnoteHeight;
     const pageContentBottom = contentBottom - startingFootnoteHeight;
 
     const page: Page = {
@@ -571,9 +602,7 @@ export function createPaginator(options: PaginatorOptions): {
       topMargin,
       contentBottom: pageContentBottom,
       rawContentBottom: contentBottom,
-      footnoteHeight: startingFootnoteHeight,
-      footnoteHeightFloor,
-      footnoteDemandHeight: carriedDemand,
+      ...startingReserve,
       trailingSpacing: 0,
     };
     paginationStateByPage.set(page, {
@@ -676,6 +705,33 @@ export function createPaginator(options: PaginatorOptions): {
    */
   const isAtFreshColumnRegion = (state: PageState): boolean =>
     isAtFollowingColumnTop(state) || isAtFlowPageTop(state);
+
+  const getNextFlowRegion = (): FlowRegion => {
+    const state = getCurrentState();
+    if (state.columnIndex < columns.count - 1) {
+      return {
+        height: state.contentBottom - columnRegionTop,
+        footnoteHeight: state.footnoteHeight,
+        footnoteHeightFloor: state.footnoteHeightFloor,
+        footnoteDemandHeight: state.footnoteDemandHeight,
+        footnoteIds: state.page.footnoteIds ?? [],
+      };
+    }
+    const pageNumber = pages.length + 1;
+    const pageMargins = getPageMargins(pageNumber, nextLogicalPageNumber, {
+      pageNumber: currentSectionPageNumber + 1,
+      margins: pendingMargins ?? margins,
+    });
+    const reserve = startingFootnoteReserve(pageNumber);
+    return {
+      ...reserve,
+      height:
+        bodyColumnBottom((pendingPageSize ?? pageSize).h, pageMargins) -
+        pageMargins.top -
+        reserve.footnoteHeight,
+      footnoteIds: [],
+    };
+  };
 
   const advanceFlow = (state: PageState): PageState => {
     const next = advanceColumn(state);
@@ -1198,6 +1254,11 @@ export function createPaginator(options: PaginatorOptions): {
       const state = getCurrentState();
       return isAtFreshColumnRegion(state);
     },
+    isAtFlowRegionTop: (): boolean => {
+      const state = getCurrentState();
+      return state.cursorY === state.topMargin || isAtFollowingColumnTop(state);
+    },
+    getNextFlowRegion,
     /** Add a fragment to current page. */
     addFragment,
     /** Add an already-positioned fragment without advancing normal flow. */

@@ -31,6 +31,11 @@ import { createPaginator } from "./paginator";
 import type { PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
+  addedFootnoteHeight,
+  type TableKeepNextChain,
+  tableKeepNextChains,
+} from "./tableKeepNext";
+import {
   bandCellBands,
   bandCellBreaks,
   type BandCellsShown,
@@ -39,6 +44,7 @@ import {
   bandResumesPerCell,
   BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
+  countHeaderRows,
   getRowContinuationSkip,
   openingBandBreakInfo,
   perCellRowCut,
@@ -48,6 +54,7 @@ import {
   tableBandRows,
   tableGeometrySource,
 } from "./tableRowBreak";
+import { collectTableRowFootnoteIds } from "./tableRowFootnotes";
 import { tableSliceOpening } from "./tableSliceOpening";
 import type {
   FlowBlock,
@@ -57,22 +64,6 @@ import type {
   TableFragment,
   TableMeasure,
 } from "./types";
-
-/**
- * Count consecutive header rows at the start of a table.
- * Header rows are marked with isHeader: true in the block data.
- */
-function countHeaderRows(block: TableBlock): number {
-  let count = 0;
-  for (const row of block.rows) {
-    if (row.isHeader) {
-      count++;
-    } else {
-      break;
-    }
-  }
-  return count;
-}
 
 /**
  * Calculate total height of header rows from their measures.
@@ -159,6 +150,12 @@ type LayoutTableOptions = {
   paginator: ReturnType<typeof createPaginator>;
   footnoteHeightById: LayoutOptions["footnoteHeightById"];
   headerGroupStart: LayoutOptions["tableHeaderGroupStart"];
+  /**
+   * Whether a `w:keepNext` group of blocks above the table reaches its first
+   * rows. That group has already chosen where they start, and moving them on
+   * would leave it behind.
+   */
+  startsWithBlockAbove: boolean;
 };
 
 /**
@@ -187,6 +184,7 @@ export function layoutTable({
   paginator,
   footnoteHeightById,
   headerGroupStart,
+  startsWithBlockAbove,
 }: LayoutTableOptions): void {
   const rows = measure.rows;
   if (rows.length === 0) {
@@ -253,20 +251,25 @@ export function layoutTable({
       }),
     };
   };
+  // What the opening `placed` adds to the height of the rows in [fromRow, toRow).
+  const openingGrowth = (
+    fromRow: number,
+    toRow: number,
+    placed: TableFragmentOpening | undefined,
+  ): number =>
+    (placed?.rows ?? [])
+      .filter((row) => row.rowIndex >= fromRow && row.rowIndex < toRow)
+      .reduce(
+        (growth, row) =>
+          growth + row.height - (rows[row.rowIndex]?.height ?? 0),
+        0,
+      );
   // The height of the band at `rowIndex` where `opening` places it.
   const openedBandHeight = (
     rowIndex: number,
     opening: TableFragmentOpening | undefined,
   ): number =>
-    (opening?.rows ?? [])
-      .filter(
-        (row) => row.rowIndex >= rowIndex && row.rowIndex < bandEnd(rowIndex),
-      )
-      .reduce(
-        (height, row) =>
-          height + row.height - (rows[row.rowIndex]?.height ?? 0),
-        bandHeight(rowIndex),
-      );
+    bandHeight(rowIndex) + openingGrowth(rowIndex, bandEnd(rowIndex), opening);
   const bandBreakInfo = (opening: TableFragmentOpening | undefined) =>
     opening === undefined
       ? breakInfo
@@ -348,10 +351,12 @@ export function layoutTable({
   // used by the slice and row-packing loops. When repeating the header would
   // leave no room for body content on that page, suppress the repeat so the
   // body row can make progress.
-  const canRepeatHeaders = (rowIndex: number, state: PageState): boolean =>
+  const headersRepeatWithin = (rowIndex: number, bodyRoom: number): boolean =>
     headerRowCount > 0 &&
     rowIndex >= headerRowCount &&
-    headerRowsHeight < Math.max(0, state.contentBottom - state.topMargin);
+    headerRowsHeight < Math.max(0, bodyRoom);
+  const canRepeatHeaders = (rowIndex: number, state: PageState): boolean =>
+    headersRepeatWithin(rowIndex, state.contentBottom - state.topMargin);
 
   // A row that cannot split (`w:cantSplit`, or an exact `w:trHeight`) and
   // that a fresh flow region holds alone, but not below the repeated header
@@ -577,6 +582,86 @@ export function layoutTable({
     return oversized || height > currentAvailableHeight;
   };
 
+  // Where a `w:keepNext` chain starts, it either stays with the rows above or
+  // opens the next region whole. A chain no region holds breaks like rows
+  // without it, so both tests count the same: the repeated header rows, the
+  // rows as they open there, and the notes the page gains.
+  const keepNextChains = new Map(
+    tableKeepNextChains({
+      block,
+      measure,
+      info: breakInfo,
+      headerRowCount,
+      footnoteHeightById,
+    }).map((chain) => [chain.fromRow, chain]),
+  );
+  const openedChainHeight = (
+    { fromRow, lastBandRow, height }: TableKeepNextChain,
+    placed: TableFragmentOpening | undefined,
+  ): number => height + openingGrowth(fromRow, bandEnd(lastBandRow), placed);
+  const nextRegionHolds = (chain: TableKeepNextChain): boolean => {
+    const region = paginator.getNextFlowRegion();
+    const repeatsHeaders = headersRepeatWithin(chain.fromRow, region.height);
+    return (
+      openedChainHeight(
+        chain,
+        placementOpening(
+          chain.fromRow,
+          repeatsHeaders ? "opensUnderHeaders" : "opens",
+        ),
+      ) +
+        (repeatsHeaders ? headerRowsHeight : 0) +
+        projectedFootnoteReserveGrowth(
+          region,
+          addedFootnoteHeight({
+            ids: chain.footnoteIds,
+            placed: region.footnoteIds,
+            footnoteHeightById,
+          }),
+          paginator.footnoteSeparatorHeight,
+        ) <=
+      region.height
+    );
+  };
+  const chainFitsAtCursor = (
+    chain: TableKeepNextChain,
+    state: PageState,
+    headerOverhead: number,
+  ): boolean => {
+    const spaceAbove =
+      chain.fromRow === 0
+        ? Math.max(
+            bandSkipSpaceBefore(measure, state, opening.page),
+            state.trailingSpacing,
+          )
+        : state.trailingSpacing;
+    return (
+      openedChainHeight(
+        chain,
+        placementOpening(
+          chain.fromRow,
+          placementStartOf({
+            rowIndex: chain.fromRow,
+            state,
+            repeatsHeaders: headerOverhead > 0,
+          }),
+        ),
+      ) +
+        headerOverhead +
+        projectedFootnoteReserveGrowth(
+          state,
+          addedFootnoteHeight({
+            ids: chain.footnoteIds,
+            placed: state.page.footnoteIds ?? [],
+            footnoteHeightById,
+          }),
+          paginator.footnoteSeparatorHeight,
+        ) <=
+      paginator.getAvailableHeight() - spaceAbove
+    );
+  };
+  const firstShownRow = block.rows.findIndex((row) => !row.hidden);
+
   while (currentRowIndex < rows.length) {
     const rowState = paginator.getCurrentState();
     const rowHeaderOverhead = shouldRepeatHeaderRows(
@@ -593,6 +678,18 @@ export function layoutTable({
     const rowStartsFreshPage =
       rowState.cursorY === rowState.topMargin &&
       rowState.page.fragments.length === 0;
+
+    const startingChain = keepNextChains.get(currentRowIndex);
+    if (
+      startingChain &&
+      !(startsWithBlockAbove && currentRowIndex === firstShownRow) &&
+      !paginator.isAtFlowRegionTop() &&
+      !chainFitsAtCursor(startingChain, rowState, rowHeaderOverhead) &&
+      nextRegionHolds(startingChain)
+    ) {
+      paginator.forceColumnBreak();
+      continue;
+    }
 
     // A leading w:lastRenderedPageBreak is Word's cached boundary for this
     // row. Keep the hint advisory while the row fits, but when Folio would
@@ -1066,6 +1163,27 @@ export function layoutTable({
       ) {
         break;
       }
+      const chain = j > currentRowIndex ? keepNextChains.get(j) : undefined;
+      if (
+        chain &&
+        rowsHeight +
+          openedChainHeight(chain, openingRow) +
+          normalHeaderOverhead +
+          projectedFootnoteReserveGrowth(
+            state,
+            fragmentFootnoteHeight +
+              addedFootnoteHeight({
+                ids: chain.footnoteIds,
+                placed: [...pageFootnoteIds, ...fragmentFootnoteIds],
+                footnoteHeightById,
+              }),
+            paginator.footnoteSeparatorHeight,
+          ) >
+          availableHeight &&
+        nextRegionHolds(chain)
+      ) {
+        break;
+      }
       const bandRowCount = bandEnd(j) - j;
       const rowHeight = openedBandHeight(j, openingRow);
       const currentRowFootnoteIds = bandFootnoteIds(j);
@@ -1210,56 +1328,6 @@ export function layoutTable({
       paginator.ensureFits(nextRowHeight);
     }
   }
-}
-
-function collectTableRowFootnoteIds(
-  row: TableBlock["rows"][number] | undefined,
-  footnoteHeightById: Map<number, number> | undefined,
-): number[] {
-  // A footnote referenced only from a hidden row must not reserve or paint
-  // its body — Word never renders a hidden row, so its footnote reference
-  // never becomes visible either.
-  if (!row || !footnoteHeightById || row.hidden) {
-    return [];
-  }
-
-  const ids: number[] = [];
-  const walk = (blocks: FlowBlock[]): void => {
-    for (const block of blocks) {
-      if (block.kind === "paragraph") {
-        for (const run of block.runs) {
-          if (
-            run.kind === "text" &&
-            run.footnoteRefId !== undefined &&
-            footnoteHeightById.has(run.footnoteRefId) &&
-            !ids.includes(run.footnoteRefId)
-          ) {
-            ids.push(run.footnoteRefId);
-          }
-        }
-        continue;
-      }
-      if (block.kind === "table") {
-        for (const nestedRow of block.rows) {
-          if (nestedRow.hidden) {
-            continue;
-          }
-          for (const cell of nestedRow.cells) {
-            walk(cell.blocks);
-          }
-        }
-        continue;
-      }
-      if (block.kind === "textBox") {
-        walk(block.content);
-      }
-    }
-  };
-
-  for (const cell of row.cells) {
-    walk(cell.blocks);
-  }
-  return ids;
 }
 
 /**
