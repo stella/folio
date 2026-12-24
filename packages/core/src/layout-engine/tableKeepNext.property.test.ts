@@ -1017,6 +1017,11 @@ type HoldsAllNotesOptions = {
  * Whether the column a group of `height` starts in holds it beside every note
  * its page may show. The columns of a page share its notes, so rows that go on
  * in the next one take room from this one as well.
+ *
+ * The notes of the settled page cannot stand in for this bound: a group that
+ * broke leaves later rows, and their notes, to the next page, which it would
+ * have drawn onto its own had it stayed whole. Of the generated groups a
+ * region holds, more than nine in ten pass the bound and are checked.
  */
 const holdsAllNotes = ({
   start,
