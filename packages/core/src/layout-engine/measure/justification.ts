@@ -17,8 +17,7 @@ const JUSTIFY_SHRINK_TOLERANCE_RATIO = 0.016;
 const JUSTIFY_SPACE_CONTRACTION_RATIO = 0.25;
 // Shrinking a justified line's spaces is weighed against stretching the
 // shorter line the wrap would leave; see `prefersSpaceShrink`.
-const JUSTIFY_STRETCH_PER_SHRINK = 1.7;
-const JUSTIFY_ALWAYS_SHRINK_STRETCH = 1.5;
+const JUSTIFY_STRETCH_PER_SHRINK = 2;
 const JUSTIFY_LITERAL_TAB_CONTINUATION_SHRINK_TOLERANCE_RATIO = 0.017;
 const JUSTIFY_HANGING_TAB_SHRINK_TOLERANCE_RATIO = 0.021;
 const ALL_CAPS_RATIO_THRESHOLD = 0.8;
@@ -141,11 +140,10 @@ export function justifyFitTolerance(
  * A justified line whose next word overflows the measure has two outcomes:
  * keep the word and shrink the line's spaces, or wrap it and stretch the
  * spaces left on the shorter line. Shrinking wins only when the stretch it
- * avoids is large compared with the shrink it costs: the shrink factor may
- * not exceed `1 + (stretch - 1) / JUSTIFY_STRETCH_PER_SHRINK`, and a stretch
- * beyond `JUSTIFY_ALWAYS_SHRINK_STRETCH` always prefers shrinking. The space
- * before the wrapped word hangs at the line end, so it does not stretch; a
- * line left with nothing to stretch defers to the shrink budget alone.
+ * avoids is at least `JUSTIFY_STRETCH_PER_SHRINK` times the shrink it costs,
+ * both per space and as shares of its natural advance. The space before the
+ * wrapped word hangs at the line end, so it does not stretch; a line left
+ * with nothing to stretch defers to the shrink budget alone.
  */
 function prefersSpaceShrink(
   line: LineState,
@@ -170,10 +168,7 @@ function prefersSpaceShrink(
   }
   const visibleWidth = line.width - line.trailingWhitespaceWidth;
   const stretch =
-    1 + Math.max(0, line.availableWidth - visibleWidth) / stretchableSpaceWidth;
-  if (stretch > JUSTIFY_ALWAYS_SHRINK_STRETCH) {
-    return true;
-  }
-  const shrink = shrinkableSpaceWidth / (shrinkableSpaceWidth - overflow);
-  return 1 + (stretch - 1) / JUSTIFY_STRETCH_PER_SHRINK >= shrink;
+    Math.max(0, line.availableWidth - visibleWidth) / stretchableSpaceWidth;
+  const shrink = overflow / shrinkableSpaceWidth;
+  return stretch >= JUSTIFY_STRETCH_PER_SHRINK * shrink;
 }
