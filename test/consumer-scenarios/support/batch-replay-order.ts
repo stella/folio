@@ -970,6 +970,13 @@ export const sequentialGroups = ({
       keepsWords,
     ]),
   );
+  // A paragraph going whole leaves nothing joined to the one after it, whose
+  // own merge then runs before an insertion copies its properties.
+  const joinReceivers = new Set(
+    [...joinsInto.values()].flatMap(({ survivor, source }) =>
+      source === PENDING_JOIN_SOURCES.GOES_WHOLE ? [] : [survivor],
+    ),
+  );
   const gapDeletion = (operation: AnyOperation): string | undefined => {
     const id = blockIdOf(operation);
     if (operation.type === "insertBeforeBlock") {
@@ -1198,7 +1205,7 @@ export const sequentialGroups = ({
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
     if (join === undefined)
-      return !restored && joinSurvivors.has(id)
+      return !restored && joinReceivers.has(id)
         ? [joinEndWordsAddress(id)]
         : [];
     const { survivor, keepsWords } = join;

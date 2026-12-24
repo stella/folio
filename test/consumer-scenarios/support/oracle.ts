@@ -2516,6 +2516,9 @@ const paragraphRequest = ({
   if ("numbering" in request) {
     const numbering = request["numbering"] as Record<string, unknown>;
     const preKind = pre?.kind ?? inherited?.kind;
+    // A heading keeps its kind whatever numbers it, also one the style asked
+    // for here makes.
+    const isHeading = preKind === "heading" || fields.kind === "heading";
     const requestedStyleId = request["styleId"];
     assert.ok(
       requestedStyleId === undefined ||
@@ -2534,7 +2537,7 @@ const paragraphRequest = ({
       const effective = styleNumbering;
       const reference = shownReference(model, effective);
       fields.listLevel = reference?.level;
-      if ((pre ?? inherited) && preKind !== "heading")
+      if ((pre ?? inherited) && !isHeading)
         fields.kind = numberingKind(model, effective);
       checks.push((row) => {
         if (reference) {
@@ -2553,12 +2556,12 @@ const paragraphRequest = ({
           ? null
           : `still numbered ${JSON.stringify(row.listReference)}`,
       );
-      if (preKind === "listItem") fields.kind = "paragraph";
+      if (preKind === "listItem" && !isHeading) fields.kind = "paragraph";
     } else if (numbering["kind"] === "newList") {
       const kind = numbering["format"];
       fields.listLevel =
         typeof numbering["level"] === "number" ? numbering["level"] : 0;
-      if ((pre ?? inherited) && preKind !== "heading") fields.kind = "listItem";
+      if ((pre ?? inherited) && !isHeading) fields.kind = "listItem";
       const used = new Set(
         model.rows.flatMap((row) =>
           row.pre?.listReference ? [row.pre.listReference.numId] : [],
@@ -2589,7 +2592,7 @@ const paragraphRequest = ({
       });
       const reference = shownReference(model, effective);
       fields.listLevel = reference?.level;
-      if ((pre ?? inherited) && preKind !== "heading")
+      if ((pre ?? inherited) && !isHeading)
         fields.kind = numberingKind(model, effective);
       if (reference)
         checks.push((row) =>
@@ -2605,7 +2608,7 @@ const paragraphRequest = ({
       });
       const reference = shownReference(model, effective);
       fields.listLevel = reference?.level;
-      if ((pre ?? inherited) && preKind !== "heading")
+      if ((pre ?? inherited) && !isHeading)
         fields.kind = numberingKind(model, effective);
       checks.push((row) => {
         if (reference) {

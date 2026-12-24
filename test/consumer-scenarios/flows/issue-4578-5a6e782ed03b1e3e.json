@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "#4578: a paragraph put before one a merge restyles copies the merged style, the paragraph before it going whole [5a6e782ed03b1e3e]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 774176527,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1512505397,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "483CD5EB",
+          "text": "Invoice"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "483CD5EB",
+          "mergedParagraphProperties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "commentOnRange",
+    "insertBeforeBlock",
+    "deleteBlock",
+    "mergeBlockWithNext",
+    "setBlockParagraphProperties",
+    "commentOnBlock",
+    "insertTable",
+    "insertTableRow",
+    "insertTableColumn"
+  ],
+  "origin": "shrunk from unpin+splice of 2179064ca195f917"
+}
