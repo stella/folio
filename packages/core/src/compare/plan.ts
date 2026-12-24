@@ -875,6 +875,40 @@ type TrailingRun = {
   tableInsertIndexes: readonly number[];
 };
 
+const APPLYING_PHASE = { placement: 0, tableDeletion: 1, edit: 2 } as const;
+
+const applyingPhaseOf = (operation: FolioAIEditOperation): number => {
+  switch (operation.type) {
+    case "insertBeforeBlock":
+    case "insertAfterBlock":
+    case "insertTable":
+    case "insertSignatureTable":
+      return APPLYING_PHASE.placement;
+    case "deleteBlock":
+      return operation.moveId === undefined
+        ? APPLYING_PHASE.edit
+        : APPLYING_PHASE.placement;
+    case "deleteTable":
+      return APPLYING_PHASE.tableDeletion;
+    default:
+      return APPLYING_PHASE.edit;
+  }
+};
+
+/**
+ * The plan as the batch applies it, one operation after another. New blocks
+ * and relocations go in while the blocks they name are still as the base has
+ * them: a pending property change or a deleted table there would refuse or
+ * displace them. A table goes before the paragraph that stands between it and
+ * another table, which cannot go while both stand.
+ */
+const inApplyingOrder = (
+  operations: readonly FolioAIEditOperation[],
+): FolioAIEditOperation[] =>
+  operations.toSorted(
+    (left, right) => applyingPhaseOf(left) - applyingPhaseOf(right),
+  );
+
 /**
  * Rewrite the plan so a container's final paragraph mark survives the removal
  * of the paragraphs that end it.
@@ -957,7 +991,7 @@ const withTrailingDeletionRules = ({
     }
   }
   if (deletionIndexByBlockId.size === 0) {
-    return plan;
+    return inApplyingOrder(plan);
   }
 
   const blocks = baseSnapshot.blocks;
@@ -1182,7 +1216,10 @@ const withTrailingDeletionRules = ({
       });
     }
   }
-  return [...plan.filter((_, index) => !dropped.has(index)), ...appended];
+  return [
+    ...inApplyingOrder(plan.filter((_, index) => !dropped.has(index))),
+    ...appended,
+  ];
 };
 
 /**
@@ -1406,8 +1443,8 @@ export const planStoryCompare = ({
    * then escapes to the table's boundary where no paragraph mark can express
    * the break it added.
    *
-   * The applier orders insertions that resolve to one position by their order
-   * in this array, so the tail is emitted where its step sits rather than
+   * Insertions that resolve to one position stand in their order in this
+   * array, so the tail is emitted where its step sits rather than
    * collected and appended — a table and a paragraph both added after the last
    * base block otherwise come out in operation order, which is not target
    * order.
