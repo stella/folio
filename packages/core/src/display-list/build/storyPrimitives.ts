@@ -41,7 +41,7 @@ import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer, storyBlockRegion } from "./regions";
-import { paintTableFragment } from "./tablePrimitives";
+import { tableFragmentPaint } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
@@ -120,15 +120,16 @@ const paintStoryBlock = ({
     composer.region(
       blockRegion({ fragment, kind: HIT_REGION_KINDS.table, context }),
       () => {
-        paintTableFragment({
+        const table = tableFragmentPaint({
           fragment,
           block,
           measure,
           context,
-          composer,
           pageGeometry: undefined,
           paintTextBox: paintTextBoxFragment,
         });
+        table.paintFills(composer);
+        table.paintCells(composer);
       },
     );
     return;
