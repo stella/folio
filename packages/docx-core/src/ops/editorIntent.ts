@@ -5278,7 +5278,7 @@ const compileGeneralIntent = (
               index + 1 === paragraphs.length - 1
                 ? selection.blockId
                 : (paragraphs[index + 1]?.paraId ?? "");
-            const next = paragraphAt(applied.value.document, {
+            const next = paragraphAt(applied.value, {
               story: selection.story,
               blockId: nextId,
               offset: 0,
