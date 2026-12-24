@@ -2791,7 +2791,20 @@ export type ParagraphMarkDeletion = WritableRecord & {
   kind?: "moveFrom" | undefined;
   /** Further records of the same removal, as {@link ParagraphMarkChange.alsoRecorded}. */
   alsoRecorded?: ParagraphMarkRecord[];
+  /**
+   * On the mark of a suggested block: the deletion ended the paragraph
+   * `blockId` before the block was put after it, with the cut its mark
+   * recorded. Rejecting the suggestion gives it back. Never saved, as a
+   * pending suggestion is not; it says nothing once the suggestion is adopted.
+   */
+  takenFrom?: TakenBreakSource | undefined;
 };
+
+/** Where a deleted break stood before a suggested block took it over. */
+export type TakenBreakSource = WritableRecord &
+  Pick<ParagraphMarkChange, "resolutionJoin" | "splitDate"> & {
+    blockId: string;
+  };
 
 /** Run properties belonging to the paragraph mark. */
 export type ParagraphMarkFormatting = WritableRecord &

@@ -7,6 +7,7 @@ import {
   finalizeParagraphFormatting,
   type Paragraph,
   type ParagraphMarkChange,
+  type ParagraphMarkDeletion,
   type ParagraphMarkPropertyChange,
   type ParagraphPropertyChange,
   type TrackedChangeInfo,
@@ -27,6 +28,7 @@ import {
   storyBody,
 } from "./blocks";
 import { validateOpsDocument } from "./contract";
+import { joinReceiver } from "./deletedBreakReceiver";
 import type { DocumentEdit, DocumentEditEffects } from "./edits";
 import { structurallyEqual } from "./equality";
 import { firstSurvivorFields } from "./firstSurvivor";
@@ -47,10 +49,7 @@ import {
   nonemptyBlockReplacementEffects,
   validateBlockReplacement as validateReplacement,
 } from "./paragraphPrimitive";
-import {
-  getParagraphPropertySnapshot,
-  registerStatedParagraphFormatting,
-} from "./paragraphPropertySnapshot";
+import { getParagraphPropertySnapshot } from "./paragraphPropertySnapshot";
 import { blockFollower, isBlockBoundary } from "./rangeBoundaries";
 import {
   DOCUMENT_OP_REFUSAL_REASONS,
@@ -63,12 +62,10 @@ import {
   paragraphMarkPropertyChange,
   paragraphPropertiesOf,
   paragraphPropertyChange,
-  paragraphPropertyChangeReturnsToBaseline,
   paragraphPropertyFoldConflict,
   sameMarkFormatting,
   sameParagraphProperties,
   stampInfo,
-  withMarkFormatting,
   WRAP_KINDS,
   wrapTracked,
 } from "./review";
@@ -281,7 +278,10 @@ type DeletedBreakTakeover = {
 const liftedDeletion = (mark: ParagraphMarkChange | undefined) => {
   if (mark?.deletion !== undefined) {
     const { deletion, ...added } = mark;
-    return deletion.kind === undefined ? { deletion, mark: added } : undefined;
+    const { takenFrom: _takenFrom, ...held } = deletion;
+    return held.kind === undefined
+      ? { deletion: held, mark: added, cut: {} }
+      : undefined;
   }
   if (
     mark?.kind !== "del" ||
@@ -290,7 +290,7 @@ const liftedDeletion = (mark: ParagraphMarkChange | undefined) => {
     mark.handsOverProperties !== undefined
   )
     return undefined;
-  const { info, alsoRecorded } = mark;
+  const { info, alsoRecorded, resolutionJoin, splitDate } = mark;
   // Records of one removal are deletions; any other says more than the
   // deletion a new mark can hold.
   if (alsoRecorded?.some(({ kind }) => kind !== "del") === true)
@@ -298,6 +298,10 @@ const liftedDeletion = (mark: ParagraphMarkChange | undefined) => {
   return {
     deletion: { info, ...(alsoRecorded === undefined ? {} : { alsoRecorded }) },
     mark: undefined,
+    cut: {
+      ...(resolutionJoin === undefined ? {} : { resolutionJoin }),
+      ...(splitDate === undefined ? {} : { splitDate }),
+    },
   };
 };
 
@@ -378,38 +382,23 @@ const deletedBreakTakeover = ({
           "An insertion before a deleted last paragraph needs that paragraph's properties free of another pending change.",
       }),
     );
-  const current = paragraphPropertiesOf(getParagraphPropertySnapshot(last));
-  let receiver = final;
-  if (!sameParagraphProperties(shown, current)) {
-    const {
-      formatting: _formatting,
-      propertyChanges: _changes,
-      ...kept
-    } = final;
-    const formatting = withMarkFormatting(current, final.formatting);
-    receiver = {
-      ...kept,
-      ...(formatting === undefined ? {} : { formatting }),
-      ...(pending !== undefined &&
-      paragraphPropertyChangeReturnsToBaseline(pending, current)
-        ? {}
-        : {
-            propertyChanges: [
-              pending === undefined
-                ? {
-                    ...paragraphPropertyChange(
-                      lifted.deletion.info,
-                      final,
-                      current,
-                    ),
-                    resolvesWith: lifted.deletion.info.id,
-                  }
-                : { ...pending, currentFormatting: current ?? {} },
-            ],
-          }),
-    };
-    registerStatedParagraphFormatting(receiver);
-  }
+  const suggested = revision?.suggestionId !== undefined;
+  const receiver = joinReceiver({
+    final,
+    current: paragraphPropertiesOf(getParagraphPropertySnapshot(last)),
+    deletion: lifted.deletion.info,
+    keepsPending: suggested,
+  });
+  const deletion: ParagraphMarkDeletion =
+    suggested && anchor.paraId !== undefined
+      ? {
+          ...lifted.deletion,
+          takenFrom: anchor.pPrMark?.deletion?.takenFrom ?? {
+            blockId: anchor.paraId,
+            ...lifted.cut,
+          },
+        }
+      : lifted.deletion;
   const added: Paragraph[] = [];
   for (const paragraph of blocks) {
     let content = paragraph.content;
@@ -435,7 +424,7 @@ const deletedBreakTakeover = ({
         pPrMark:
           mark === undefined
             ? { ...lifted.deletion, kind: "del" }
-            : { ...mark, deletion: lifted.deletion },
+            : { ...mark, deletion },
       });
   }
   const { pPrMark: _lifted, ...standing } = anchor;

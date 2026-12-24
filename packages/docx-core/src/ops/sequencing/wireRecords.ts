@@ -111,6 +111,7 @@ import {
   type TableRowStructuralChange,
   type TableWidthType,
   type TabStop,
+  type TakenBreakSource,
   type TextEffect,
   type TextFormatting,
   THEME_COLORS,
@@ -853,6 +854,13 @@ const paragraphMarkChangeShape = object({
       info: trackedChangeInfo,
       kind: optional(literal("moveFrom")),
       alsoRecorded: optional(paragraphMarkRecordList),
+      takenFrom: optional(
+        object({
+          blockId: string,
+          resolutionJoin: optional(natural),
+          splitDate: optional(string),
+        } satisfies RecordFields<TakenBreakSource>),
+      ),
     } satisfies RecordFields<ParagraphMarkDeletion>),
   ),
 } satisfies RecordFields<ParagraphMarkChange>);

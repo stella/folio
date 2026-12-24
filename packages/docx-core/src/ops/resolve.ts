@@ -75,6 +75,7 @@ import {
   rejectCopyOriginAncestorsInNodes,
 } from "./copyOriginAncestors";
 import { customXmlReadThrough, settleCustomXmlMarkup } from "./customXmlMarkup";
+import { returnedBreak } from "./deletedBreakReceiver";
 import { keptDeletionBoundaryPaths } from "./deletionBoundaries";
 import {
   combineEditEffects,
@@ -12561,23 +12562,34 @@ type RevisionResolutionPlanOptions = {
  *   split's cut and when the split was made, so accepting it later rejoins
  *   the same records as accepting both at once;
  * - rejecting the insertion takes the break with its deletion: the mark is
- *   the insertion alone, which the resolution rejects;
+ *   the insertion alone, which the resolution rejects, and a deletion a
+ *   suggested block took over goes back to the break before it
+ *   (`returnedBreak`);
  * - rejecting the deletion alone leaves the insertion pending.
  */
 const settleTwoRecordMarks = (
+  body: DocumentBody,
   paragraphs: readonly ParagraphLocation[],
   op: ResolveRevisionOp,
-): { ops: DocumentOp[]; ids: number[] } => {
+): {
+  ops: DocumentOp[];
+  /** What the resolution leaves to do once it has run. */
+  after: DocumentOp[];
+  ids: number[];
+} => {
   const ids = new Set(op.revisionIds);
   const ops: SetParagraphReviewOp[] = [];
+  const after: SetParagraphReviewOp[] = [];
   const replacementMarks = new Map<number, number>();
-  for (const { paragraph } of paragraphs) {
+  for (const location of paragraphs) {
+    const { paragraph } = location;
     const mark = paragraph.pPrMark;
     if (mark?.deletion === undefined) continue;
     const insertion = mark.info.id;
     const deletion = mark.deletion.info.id;
     if (!ids.has(insertion) && !ids.has(deletion)) continue;
     const review = reviewFieldsOf(paragraph);
+    let returned: ReturnType<typeof returnedBreak>;
     if (op.decision === REVISION_DECISIONS.ACCEPT) {
       // The cut was made when the break was inserted, or when the split a
       // copied removal records was; a split as old as the deletion is the
@@ -12604,6 +12616,19 @@ const settleTwoRecordMarks = (
     } else {
       const { deletion: _deleted, ...added } = mark;
       review.pPrMark = added;
+      if (
+        mark.info.suggestionId !== undefined &&
+        ids.has(insertion) &&
+        !ids.has(deletion)
+      )
+        returned = returnedBreak({
+          story: op.story,
+          list: blockListAt(body.content, location.list),
+          location,
+          mark,
+          goes: (other) =>
+            other?.kind === "ins" && op.revisionIds.includes(other.info.id),
+        });
       ids.delete(deletion);
     }
     ops.push({
@@ -12613,6 +12638,9 @@ const settleTwoRecordMarks = (
       expected: reviewFieldsOf(paragraph),
       review,
     });
+    // The break before it holds the deletion's id once this one does not.
+    if (returned !== undefined) ops.push(returned.holder);
+    if (returned?.receiver !== undefined) after.push(returned.receiver);
   }
   if (replacementMarks.size > 0) {
     const planned = new Map(ops.map((edit) => [edit.blockId, edit]));
@@ -12643,7 +12671,7 @@ const settleTwoRecordMarks = (
       }
     }
   }
-  return { ops, ids: op.revisionIds.filter((id) => ids.has(id)) };
+  return { ops, after, ids: op.revisionIds.filter((id) => ids.has(id)) };
 };
 
 /**
@@ -13081,8 +13109,9 @@ const planMarkResolution = (
   options: RevisionResolutionPlanOptions,
 ): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
   const { document, op, applyOps } = options;
-  const paragraphs = storyParagraphs(storyBody(document, op.story));
-  const settled = settleTwoRecordMarks(paragraphs, op);
+  const body = storyBody(document, op.story);
+  const paragraphs = storyParagraphs(body);
+  const settled = settleTwoRecordMarks(body, paragraphs, op);
   if (settled.ops.length === 0)
     return planSingleRecordResolution(options, paragraphs);
   const marks = applyOps(document, settled.ops);
@@ -13096,8 +13125,14 @@ const planMarkResolution = (
     storyParagraphs(storyBody(marks.value.document, op.story)),
   );
   if (rest.isErr()) return Result.err(rest.error);
+  const edits = [marks.value, rest.value.edit];
+  if (settled.after.length > 0) {
+    const after = applyOps(rest.value.edit.document, settled.after);
+    if (after.isErr()) return Result.err(after.error);
+    edits.push(after.value);
+  }
   return Result.ok({
-    edit: combineEdits(document, [marks.value, rest.value.edit]),
+    edit: combineEdits(document, edits),
     receiverEffects: rest.value.receiverEffects,
   });
 };
