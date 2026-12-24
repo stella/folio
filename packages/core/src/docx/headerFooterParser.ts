@@ -109,6 +109,7 @@ export function parseHeader(
   previews: PreviewLedger = standalonePreviewLedger(),
   unnamedIds?: UnnamedParagraphIds,
   context?: ParseContext,
+  refreshBoundControls?: (story: XmlElement) => void,
 ): HeaderFooter {
   const result: HeaderFooter = {
     type: "header",
@@ -121,6 +122,7 @@ export function parseHeader(
   }
 
   const doc = parseXml(headerXml);
+  refreshBoundControls?.(doc);
   markUnnamedParagraphIds(doc, unnamedIds);
 
   // Find the root header element (w:hdr)
@@ -204,6 +206,7 @@ export function parseFooter(
   previews: PreviewLedger = standalonePreviewLedger(),
   unnamedIds?: UnnamedParagraphIds,
   context?: ParseContext,
+  refreshBoundControls?: (story: XmlElement) => void,
 ): HeaderFooter {
   const result: HeaderFooter = {
     type: "footer",
@@ -216,6 +219,7 @@ export function parseFooter(
   }
 
   const doc = parseXml(footerXml);
+  refreshBoundControls?.(doc);
   markUnnamedParagraphIds(doc, unnamedIds);
 
   // Find the root footer element (w:ftr)

@@ -1,3 +1,4 @@
+import type { BoundControlChanges } from "../docx/boundControls";
 import type { Document } from "./document";
 
 /** Committed model and conservative changes relative to its parsed source package. */
@@ -38,6 +39,8 @@ export type CanonicalSaveSnapshot = {
    * written as that package holds it.
    */
   headerFootersAsRead: CanonicalSaveHeaderFooters;
+  /** What the session changed in controls bound to a store, if anything. */
+  boundControls?: BoundControlChanges;
   /**
    * The package the session last saved, when it is the one this save
    * patches instead of the opened package.

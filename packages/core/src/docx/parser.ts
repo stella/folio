@@ -181,6 +181,7 @@ import {
   getLocalName,
   parseXml,
   parseXmlDocument,
+  type XmlElement,
 } from "./xmlParser";
 
 const COMMENTS_PART = "word/comments.xml";
@@ -636,14 +637,17 @@ export async function parseDocxWithPreviewBudget(
         rel.type === RELATIONSHIP_TYPES.customXml &&
         rel.targetMode !== "External",
     )
-      ? (await import("./boundControlValues")).refreshBoundControls
+      ? (await import("./boundControlValues")).createBoundControlRefresh(
+          customXml,
+          rels,
+        )
       : undefined;
 
     timeStage("documentBody", () => {
       if (raw.documentXml) {
         const doc =
           documentTree.take(raw.documentXml) ?? parseXml(raw.documentXml);
-        refreshBoundControls?.(doc, customXml, rels);
+        refreshBoundControls?.(doc);
         markUnnamedParagraphIds(
           doc,
           unnamedPartParagraphIds(unnamedIds, "word/document.xml"),
@@ -683,6 +687,7 @@ export async function parseDocxWithPreviewBudget(
           previews.ledger,
           unnamedIds,
           parseContext,
+          refreshBoundControls,
         ),
       );
       headers = hf.headers;
@@ -1573,6 +1578,7 @@ function parseHeadersAndFooters(
   previews: PreviewLedger,
   unnamedIds: PackageUnnamedParagraphIds,
   context: ParseContext,
+  refreshBoundControls: ((story: XmlElement) => void) | undefined,
 ): { headers: Map<string, HeaderFooter>; footers: Map<string, HeaderFooter> } {
   const headers = new Map<string, HeaderFooter>();
   const footers = new Map<string, HeaderFooter>();
@@ -1610,6 +1616,7 @@ function parseHeadersAndFooters(
           previews,
           unnamedPartParagraphIds(unnamedIds, partPath),
           context.scoped({ part: partPath }),
+          refreshBoundControls,
         );
         // Anchor a picture watermark to the package-absolute media path so
         // cross-header propagation can rebind it against a stable target (the
@@ -1664,6 +1671,7 @@ function parseHeadersAndFooters(
           previews,
           unnamedPartParagraphIds(unnamedIds, partPath),
           context.scoped({ part: partPath }),
+          refreshBoundControls,
         );
         footers.set(rId, footer);
       }

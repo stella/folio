@@ -71,7 +71,7 @@ import {
   spanningRecords,
 } from "./leaves";
 import { cloneModel } from "./modelClone";
-import { isRangeBoundary, paragraphLength } from "./offsets";
+import { isInlineContainer, isRangeBoundary, paragraphLength } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
 import { applyFormattingPatch } from "./patch";
 import { blockFollower } from "./rangeBoundaries";
@@ -248,6 +248,54 @@ type ThreadGap = {
   side: "after" | "before";
 };
 
+/** `content` inside copies of `records`, outermost first. */
+const contentWithin = (
+  records: readonly InlineNode[],
+  content: ParagraphContent[],
+): ParagraphContent[] => {
+  let nested: InlineNode[] = content;
+  for (const record of records.toReversed())
+    nested = [rebuildNode(record, nested)];
+  return asParagraphContent(nested);
+};
+
+/**
+ * A comment's marker as a slice that lands inside the hyperlinks, content
+ * controls and wrappers running across its position: a control cut in two is
+ * two controls, each showing the whole value it is bound to. A tracked change
+ * is cut, and its second piece named by a new id, unless one of these stands
+ * in it: a review decision made at the same time sees the cut by that id.
+ */
+const sliceWithinContainers = (
+  document: Document,
+  at: TextPosition,
+  content: ParagraphContent[],
+): InlineSlice => {
+  const items = findStoryParagraph(storyBody(document, at.story), at.blockId)
+    ?.paragraph.content;
+  const across =
+    items === undefined
+      ? []
+      : spanningRecords(
+          items,
+          [gapOf(items, at, ZERO_WIDTH_DEFAULTS.INSERTION)],
+          0,
+          1,
+        );
+  const kept = across.findLastIndex(
+    (node) =>
+      isParagraphContent(node) &&
+      isInlineContainer(node) &&
+      !isTrackedWrapper(node),
+  );
+  const containers = across.slice(0, kept + 1);
+  return {
+    content: contentWithin(containers, content),
+    openStart: containers.length,
+    openEnd: containers.length,
+  };
+};
+
 type SliceBesideMarkerOptions = {
   document: Document;
   at: TextPosition;
@@ -281,11 +329,8 @@ const sliceBesideMarker = ({
       ? 0
       : spanningRecords(paragraph.content, [gap], 0, 1).length;
   const holding = leaf.ancestors;
-  let nested: InlineNode[] = content;
-  for (const record of holding.toReversed())
-    nested = [rebuildNode(record, nested)];
   return {
-    content: asParagraphContent(nested),
+    content: contentWithin(holding, content),
     openStart: side === "after" ? holding.length : across,
     openEnd: side === "after" ? across : holding.length,
   };
@@ -3310,7 +3355,7 @@ const create = (
         at,
         slice:
           beside === undefined
-            ? { content, openStart: 0, openEnd: 0 }
+            ? sliceWithinContainers(current, at, content)
             : sliceBesideMarker({ document: current, at, content, ...beside }),
         newIds: remainingIds(current, op.newIds),
       },
