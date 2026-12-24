@@ -1,5 +1,5 @@
 {
   "reason": "The first layout of a document shows what its REF fields refer to. That takes the bookmarked ranges, their text and the rule for bookmarks that reach themselves; the formula evaluator stays with updating fields, outside the eager graph.",
-  "react": { "minified": 8400, "gzip": 3500 },
-  "vue": { "minified": 8400, "gzip": 3500 }
+  "react": { "minified": 7600, "gzip": 4300 },
+  "vue": { "minified": 7600, "gzip": 4300 }
 }
