@@ -451,16 +451,23 @@ export const matchOpenTag = (
 };
 
 /**
- * The length of the close tag at `start` that begins with `literal` (`</w:p`),
- * or -1. White space may stand before its `>`.
+ * The length of the tag at `start` that closes what `closeTag` (`</w:p>`)
+ * does, or -1. White space may stand before its `>`.
  */
 export const closeTagLength = (
   xml: string,
   start: number,
-  literal: string,
+  closeTag: string,
 ): number => {
-  if (!xml.startsWith(literal, start)) return -1;
-  let end = start + literal.length;
+  if (xml.startsWith(closeTag, start)) return closeTag.length;
+  const nameEnd = start + closeTag.length - 1;
+  if (
+    xml[start + 1] !== "/" ||
+    !isWhitespace(xml[nameEnd]) ||
+    !closeTag.startsWith(xml.slice(start, nameEnd))
+  )
+    return -1;
+  let end = nameEnd;
   while (isWhitespace(xml[end])) end += 1;
   return xml[end] === ">" ? end + 1 - start : -1;
 };
@@ -476,7 +483,7 @@ export const matchCloseTag = (
     const length = closeTagLength(
       xml,
       start,
-      closeTagLiteral(prefix, localName).slice(0, -1),
+      closeTagLiteral(prefix, localName),
     );
     if (length !== -1) return length;
   }

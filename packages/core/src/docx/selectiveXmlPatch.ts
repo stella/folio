@@ -285,7 +285,7 @@ const scanParagraphElements = (
       continue;
     }
 
-    const closeParagraph = closeTagLength(xml, tagStart, "</w:p");
+    const closeParagraph = closeTagLength(xml, tagStart, "</w:p>");
     if (closeParagraph !== -1) {
       const slot = open.pop();
       const end = tagStart + closeParagraph;
@@ -1258,7 +1258,6 @@ function scanElementRange(
   closeTag: string,
 ): { start: number; end: number } | null {
   const afterOpenIndex = openLiteral.length;
-  const closeLiteral = closeTag.slice(0, -1);
   let pos = start;
   let depth = 0;
   while (pos < xml.length) {
@@ -1293,7 +1292,7 @@ function scanElementRange(
       pos = tagEnd;
       continue;
     }
-    const closeLength = closeTagLength(xml, tagStart, closeLiteral);
+    const closeLength = closeTagLength(xml, tagStart, closeTag);
     if (closeLength === -1) {
       pos = tagStart + 1;
       continue;
