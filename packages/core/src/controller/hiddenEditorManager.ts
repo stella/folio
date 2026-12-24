@@ -1782,6 +1782,9 @@ export const createHiddenEditorManager = (
     endComposition: () => {
       if (editorSession.type !== "canonical") return;
       editorSession.session.endComposition();
+      // A view on its way out has nothing left to lay out, and takes no
+      // peer's edit: refusing one would stop the session following its room.
+      if (isDestroying) return;
       deps.onCanonicalCompositionLayout();
       room?.flush();
     },
@@ -2514,18 +2517,54 @@ export const createHiddenEditorManager = (
   };
 
   /**
+   * End an open composition without its text: nothing later commits it, and
+   * the session's document can be read again.
+   */
+  const abandonComposition = (): void => {
+    try {
+      if (view !== null && !isDestroying) {
+        isDestroying = true;
+        // Restores the view's state, which a host's plugin sees and may
+        // throw on.
+        try {
+          input.reset();
+        } finally {
+          isDestroying = false;
+        }
+      }
+    } finally {
+      // A header, footer or note composes in its own view.
+      if (
+        editorSession.type === "canonical" &&
+        editorSession.session.isComposing
+      )
+        editorSession.session.endComposition();
+    }
+  };
+
+  /**
    * Drops the view of a document another one replaced, so the new document
    * opens as a first one does: laid out from its prepared session, its view
    * mounted after the first paint or by the first input or call that needs
    * it. Runs as soon as the replacement is committed; until the session is
    * prepared, the armed listeners already hold input for the new document.
+   *
+   * The adapter's callbacks speak for the new document by now, so nothing the
+   * old view still does may reach them.
    */
   const retireReplacedView = (): void => {
     if (
       view === null ||
       isDestroying ||
       deps.getDocument() === null ||
-      deps.getDocumentIdentity() === lastDocumentId ||
+      deps.getDocumentIdentity() === lastDocumentId
+    ) {
+      return;
+    }
+    // An open composition goes with its document; a blur, or the timer that
+    // awaits its final input, would commit it.
+    abandonComposition();
+    if (
       (deps.getCanonicalRoom?.() ?? null) !== null ||
       !(deps.deferView?.() ?? false)
     ) {
@@ -2536,7 +2575,12 @@ export const createHiddenEditorManager = (
     const host = deps.getHost();
     if (host !== null && view.hasFocus()) {
       host.tabIndex = -1;
-      host.focus({ preventScroll: true });
+      isDestroying = true;
+      try {
+        host.focus({ preventScroll: true });
+      } finally {
+        isDestroying = false;
+      }
     }
     destroyView();
     resetSession();
