@@ -1,5 +1,72 @@
 # @stll/docx-core
 
+## 0.62.0
+
+### Minor Changes
+
+- [#4951](https://github.com/stella/folio/pull/4951) [`49d0034`](https://github.com/stella/folio/commit/49d0034324bbe5c8ac79610123ae9d63397d72cb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Format selected cells in one table edit with a separate tracked change for each cell.
+
+  Breaking: In document operation schema 21, SET_CELL_PROPS takes a nonempty cells array of { blockId, patch } entries in place of the top-level blockId and patch.
+
+- [#4908](https://github.com/stella/folio/pull/4908) [`9bc196e`](https://github.com/stella/folio/commit/9bc196ed0ae0914fe495c70cbbc46f9daa441fc6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Strict OOXML attributes retain their canonical namespace when an edit or repack rewrites their element. Attributes in a namespace the canonical table cannot spell are kept with their namespace. A document gives each such namespace one prefix across its parts, in `DocxPackage.foreignNamespaces`. A read and a new document claim it with `claimForeignNamespaces`, and every op admits the namespaces its payload brings before it applies. A save declares each namespace once per part, on the part's root.
+
+  One rule says which attribute records a save can write, `isWritablePreservedAttribute` in `@stll/docx-core/model`: an XML local name (the `NCName` rule, and no name the reader refuses when unprefixed, such as `constructor`), and no namespace, a canonical one, or another a prefix can bind, with a `foreignNamespace` record exactly when it is not canonical. Apply refuses an op carrying any other record (`invalidOperation`), so a save never refuses what an op brought in. The extension namespace URIs a rebuilt part binds now live in `EXTENSION_NS` (`@stll/docx-core/xml/namespaces`), with `CANONICAL_NAMESPACE_PREFIX` derived from both tables.
+
+  A style, numbering definition or numbering root attribute spliced into a kept part binds its prefixes on that part's root, under a fresh prefix where the root binds the record's own to another namespace; a new numbering root attribute takes the prefix the kept root gives its namespace. A save refuses to write an XML part that is not well-formed or uses a prefix nothing binds, including one an `mc:Ignorable` or `mc:MustUnderstand` lists, unless the part already had that same issue when read. `ZipEntry.origin` (`ZIP_ENTRY_ORIGINS` in `@stll/docx-core/zip`) tells an entry still holding the bytes it was read with from one written since. `wellFormedXmlIssue` with `require-bound-prefixes` now checks the prefixes markup-compatibility lists name, reading the list as XML decodes it, and `wellFormedXmlIssues` lists every issue rather than the first. Updating the modified date changes its value only, keeping the element's attributes as written.
+
+- [#4907](https://github.com/stella/folio/pull/4907) [`167860f`](https://github.com/stella/folio/commit/167860f949018b42e5330bb455fcff09e336c8a4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Each applied operation's receipt names the paragraphs it put in, in document order, as `blockIds`: an inserted block's paragraphs, a new table's, row's or column's cell paragraphs, a split's second half. A preview names the ones the batch would put in. `@stll/docx-core/ops` exports `storyBodyParagraphIds`, a story's paragraph ids read through the package id cache.
+
+- [#4906](https://github.com/stella/folio/pull/4906) [`ee09ec2`](https://github.com/stella/folio/commit/ee09ec2e78e05b737887954291a6a3753cb63f14) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve table spans up to 4,096 columns through edits and saves. A table wider than 63 columns can hold up to 4,000,000 grid slots, counted as rows times the widest row, including tracked alternatives. Column insertion and cell splitting keep the 63-column authoring limit.
+
+- [#4909](https://github.com/stella/folio/pull/4909) [`f4b49f3`](https://github.com/stella/folio/commit/f4b49f3d606f978a9e5529e77c8146f8ec46539a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/docx-core/model` exports `gridSpanInColumns`, the number of grid columns a cell's span covers. A span of 0 covers one column, and the editor conversion, serializer, markdown rendering, field updates and table utilities now read it so rather than as no columns.
+
+### Patch Changes
+
+- [#4919](https://github.com/stella/folio/pull/4919) [`c3833a9`](https://github.com/stella/folio/commit/c3833a90de36cbe8a257df5af42194a8ac263976) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce memory use in large edit and review batches by keeping only the final document and the effects of each step.
+
+- [#4953](https://github.com/stella/folio/pull/4953) [`5508195`](https://github.com/stella/folio/commit/5508195b69bd3871698de14ba328be4aa6b34ef8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `clearTableCellBordersAndFills()` to restore inherited cell borders and fills across a table while keeping direct table borders and nested tables intact.
+
+- [#4938](https://github.com/stella/folio/pull/4938) [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save DOCX files faster by checking sections, namespaces and numeric IDs together in the written document.
+
+- [#4924](https://github.com/stella/folio/pull/4924) [`6bb772d`](https://github.com/stella/folio/commit/6bb772d71e2b29639b788f3057071bc7be4faa86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Namespace checks now report attributes on one element that share a namespace URI and local name under different prefixes.
+
+- [#4955](https://github.com/stella/folio/pull/4955) [`8765043`](https://github.com/stella/folio/commit/876504389d05168ee30e75d8cebd0021f6dcb2c3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Merge runs at a review seam when their preserved XML attributes match in a different order, including runs containing tabs or other non-text inline items.
+
+- [#4945](https://github.com/stella/folio/pull/4945) [`ce2f533`](https://github.com/stella/folio/commit/ce2f53314d404d84484f819281242e4c85cbd1a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce document opening overhead by avoiding unfocused selection reads on mount and scanning note references and ops contract checks without intermediate allocations.
+
+- [#4922](https://github.com/stella/folio/pull/4922) [`6bcb32d`](https://github.com/stella/folio/commit/6bcb32d8eea96731c3abd1bd2d444a7bd791dd5a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept either case for hexadecimal paragraph IDs and use uppercase IDs in the document model and decoded operations.
+  Pending suggestions saved against lowercase paragraph IDs now report `documentChanged` without modifying the document.
+
+- [#4938](https://github.com/stella/folio/pull/4938) [`566d064`](https://github.com/stella/folio/commit/566d06419c4ae1c07a1c85f89c31e1d2de17ff04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Speed up DOCX saves by skipping unnecessary part comparisons, paragraph ID rewrites and ZIP entry copies.
+
+- [#4959](https://github.com/stella/folio/pull/4959) [`f7a7711`](https://github.com/stella/folio/commit/f7a771198066b29e28310d6898d4091bbff27f8e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject many insertions, or accept many deletions, of one paragraph in time that grows with their number, not its square
+
+- [#4964](https://github.com/stella/folio/pull/4964) [`b4f9315`](https://github.com/stella/folio/commit/b4f931544c3dbf0f893458b30074e358bd32c615) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejecting insertions one after another gives the same document as rejecting them together when one of them holds only a bookmark or another range marker.
+
+- [#4960](https://github.com/stella/folio/pull/4960) [`b65e037`](https://github.com/stella/folio/commit/b65e037d4a5cd528ce3d4cb1add20cec537cf24e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Cap carried joins across earlier removed insertions and preserve which side of a review seam kept markers came from so batch and sequential resolution place range markers identically beside inline containers.
+
+- [#4920](https://github.com/stella/folio/pull/4920) [`c9e1465`](https://github.com/stella/folio/commit/c9e14650bd276a9340f9f4238ba27e6c71d2d768) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve attributes on table row and cell properties across formatting edits and validate them in shared table records and revision snapshots.
+
+- [#4948](https://github.com/stella/folio/pull/4948) [`7f11b27`](https://github.com/stella/folio/commit/7f11b27078641183fd98f9dacd74c110131dd701) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse unchanged table and container content when preparing a document for editing.
+
+- [#4925](https://github.com/stella/folio/pull/4925) [`26dbb7a`](https://github.com/stella/folio/commit/26dbb7a567c8436cc853867aa040aa97713ac764) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check the 63-column limit after each requested table insertion, including within a batch. Wider imported tables remain editable.
+
+- [#4941](https://github.com/stella/folio/pull/4941) [`2b64279`](https://github.com/stella/folio/commit/2b642793df1ef437b7889088838479d1b8b096c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Applying a gallery style stores it in the document, and new tables inherit their borders from Table Grid. A matching document table style takes precedence over formatting supplied with the preset.
+
+- [#4946](https://github.com/stella/folio/pull/4946) [`f91a827`](https://github.com/stella/folio/commit/f91a8275eb85b61f28167ff668a2cfacbf9d25b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Table paragraphs inherit alignment, indentation, borders and other paragraph formatting from table styles, respecting the document’s compatibility setting for alignment.
+
+- [#4969](https://github.com/stella/folio/pull/4969) [`37d456d`](https://github.com/stella/folio/commit/37d456d0c45ba5f97293d56bcaca4acddddbef1a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Pressing Enter and joining paragraphs no longer slow down with the amount of text and tables after the edit.
+
+- [#4914](https://github.com/stella/folio/pull/4914) [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check numbering definitions on the wire to their leaves: levels, level overrides, their paragraph and run properties, legacy settings and preserved markup each prove their model type, so a malformed nested value is refused before it applies.
+
+- [#4914](https://github.com/stella/folio/pull/4914) [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check paragraph properties on the wire to their leaves: borders, shading, tabs, numbering, outline level, frame, spacing and indent attributes, run properties and preserved markup each prove their model type, so a malformed nested value is refused before it applies.
+
+- [#4914](https://github.com/stella/folio/pull/4914) [`b0cf4fd`](https://github.com/stella/folio/commit/b0cf4fde5370d0813defe76a3a21eb462b25eeb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check run properties on the wire to their leaves: underline, shading, font family, language, effects and preserved markup each prove their model type, so a malformed nested value is refused before it applies.
+
+- [#4916](https://github.com/stella/folio/pull/4916) [`2366a16`](https://github.com/stella/folio/commit/2366a16e847bee3f7f7b8a373e9737a33bde4305) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Validate nested table, row and cell properties and revision snapshots on the wire, and restrict patches to editable fields.
+
+- [#4952](https://github.com/stella/folio/pull/4952) [`c046eb6`](https://github.com/stella/folio/commit/c046eb66e8bf106c2eeea0f09c05614e57136273) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse paragraph attribute positions from the XML validation scan when saving an unchanged main part.
+
 ## 0.61.0
 
 ### Minor Changes
