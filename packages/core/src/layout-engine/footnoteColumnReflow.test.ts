@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { reflowFootnoteColumns } from "./footnoteColumnReflow";
+import {
+  type NotedLayout,
+  reflowFootnoteColumns,
+} from "./footnoteColumnReflow";
 import type { Fragment, Layout } from "./types";
 
 const overlappingLayout = (fragments: Fragment[]): Layout => ({
@@ -27,6 +30,14 @@ const fragmentPosition = {
   height: 10,
 };
 
+/** The layout with what each page reserves as what its notes need. */
+const noted = (layout: Layout): NotedLayout => ({
+  layout,
+  noteDemands: new Map(
+    layout.pages.map((page) => [page.number, page.footnoteReservedHeight ?? 0]),
+  ),
+});
+
 describe("footnote column reflow", () => {
   test("ignores fragments that do not participate in body flow", () => {
     const layout = overlappingLayout([
@@ -43,10 +54,10 @@ describe("footnote column reflow", () => {
     let passes = 0;
 
     const result = reflowFootnoteColumns({
-      initialLayout: layout,
+      initial: noted(layout),
       runLayout: () => {
         passes += 1;
-        return layout;
+        return noted(layout);
       },
     });
 
@@ -74,22 +85,24 @@ describe("footnote column reflow", () => {
 
     for (const fragment of flowFragments) {
       const layout = overlappingLayout([fragment]);
+      layout.pages[0]!.footnoteIds = [7];
       let passes = 0;
 
       const result = reflowFootnoteColumns({
-        initialLayout: layout,
+        initial: noted(layout),
         runLayout: () => {
           passes += 1;
-          return layout;
+          return noted(layout);
         },
       });
 
-      expect(result.pages[0]!.footnoteReservedHeight).toBeUndefined();
-      expect(passes).toBe(1);
+      expect(result).toBe(layout);
+      // The room the notes need, then the whole body.
+      expect(passes).toBe(2);
     }
   });
 
-  test("stops when the reserve-floor state repeats", () => {
+  test("stops when the whole body is reserved", () => {
     const first = overlappingLayout([
       {
         kind: "paragraph",
@@ -112,15 +125,15 @@ describe("footnote column reflow", () => {
     let passes = 0;
 
     const result = reflowFootnoteColumns({
-      initialLayout: first,
+      initial: noted(first),
       runLayout: () => {
         passes += 1;
-        return passes % 2 === 1 ? second : first;
+        return noted(passes % 2 === 1 ? second : first);
       },
     });
 
-    expect(result).toBe(second);
-    expect(passes).toBe(1);
+    expect(result).toBe(first);
+    expect(passes).toBe(2);
   });
 
   test("cleans orphan reservations on a repeated two-page floor state", () => {
@@ -152,8 +165,8 @@ describe("footnote column reflow", () => {
     const returnedPage = returned.pages[1]!;
 
     const result = reflowFootnoteColumns({
-      initialLayout: initial,
-      runLayout: () => returned,
+      initial: noted(initial),
+      runLayout: () => noted(returned),
     });
 
     expect(result).not.toBe(returned);
@@ -162,7 +175,7 @@ describe("footnote column reflow", () => {
     expect(returnedPage.footnoteReservedHeight).toBe(20);
   });
 
-  test("keeps a caller floor when observed reservation is smaller", () => {
+  test("keeps a caller floor when the notes need less", () => {
     const initial = overlappingLayout([
       {
         kind: "paragraph",
@@ -171,30 +184,40 @@ describe("footnote column reflow", () => {
         toLine: 1,
       },
     ]);
-    initial.pages[0]!.footnoteIds = [7];
+    const page = initial.pages[0]!;
+    page.footnoteIds = [7];
+    const kept = {
+      ...page,
+      number: 2,
+      fragments: [],
+      footnoteIds: [8],
+      footnoteReservedHeight: 80,
+    };
     let receivedFloors: Map<number, number> | undefined;
 
     const result = reflowFootnoteColumns({
-      initialLayout: initial,
-      initialReserveFloors: new Map([[1, 80]]),
+      initial: {
+        layout: { ...initial, pages: [page, kept] },
+        noteDemands: new Map([
+          [1, 20],
+          [2, 20],
+        ]),
+      },
+      initialReserveFloors: new Map([[2, 80]]),
       runLayout: (floors) => {
         receivedFloors = floors;
-        const page = initial.pages[0]!;
-        return {
+        return noted({
           ...initial,
           pages: [
-            {
-              ...page,
-              fragments: [{ ...page.fragments[0]!, y: 70 }],
-              footnoteReservedHeight: floors.get(1),
-            },
+            { ...page, fragments: [{ ...page.fragments[0]!, y: 70 }] },
+            kept,
           ],
-        };
+        });
       },
     });
 
-    expect(receivedFloors?.get(1)).toBe(80);
-    expect(result.pages[0]!.footnoteReservedHeight).toBe(80);
+    expect(receivedFloors?.get(2)).toBe(80);
+    expect(result.pages[1]!.footnoteReservedHeight).toBe(80);
   });
 
   test("cleans orphan reservations with copy-on-write", () => {
@@ -208,7 +231,7 @@ describe("footnote column reflow", () => {
     ]);
     const initialPage = initial.pages[0]!;
     const cleanedInitial = reflowFootnoteColumns({
-      initialLayout: {
+      initial: noted({
         ...initial,
         pages: [
           {
@@ -216,8 +239,8 @@ describe("footnote column reflow", () => {
             fragments: [{ ...initialPage.fragments[0]!, y: 70 }],
           },
         ],
-      },
-      runLayout: () => initial,
+      }),
+      runLayout: () => noted(initial),
     });
 
     expect(cleanedInitial).not.toBe(initial);
@@ -236,8 +259,11 @@ describe("footnote column reflow", () => {
     ]);
     const returnedPage = returned.pages[0]!;
     const cleanedReturned = reflowFootnoteColumns({
-      initialLayout: initial,
-      runLayout: () => returned,
+      initial: noted({
+        ...initial,
+        pages: [{ ...initialPage, footnoteIds: [7] }],
+      }),
+      runLayout: () => noted(returned),
     });
 
     expect(cleanedReturned).not.toBe(returned);

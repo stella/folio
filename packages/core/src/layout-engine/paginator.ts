@@ -78,8 +78,6 @@ export type FootnoteReserve = Pick<
 export type FlowRegion = FootnoteReserve & {
   /** Height the flow has there, above the notes the page already holds. */
   height: number;
-  /** Height of the page's body, notes included. */
-  bodyHeight: number;
   /** Space below what the page opens with (see {@link PageTopContinuation}). */
   trailingSpacing: number;
   /** Notes the page already holds. */
@@ -744,7 +742,6 @@ export function createPaginator(options: PaginatorOptions): {
     if (state.columnIndex < columns.count - 1) {
       return {
         height: state.contentBottom - columnRegionTop,
-        bodyHeight: state.rawContentBottom - state.topMargin,
         trailingSpacing: 0,
         footnoteHeight: state.footnoteHeight,
         footnoteHeightFloor: state.footnoteHeightFloor,
@@ -756,7 +753,6 @@ export function createPaginator(options: PaginatorOptions): {
     return {
       ...opening.reserve,
       height: opening.contentBottom - opening.flowTop,
-      bodyHeight: opening.rawContentBottom - opening.flowTop,
       trailingSpacing: opening.trailingSpacing,
       footnoteIds: [],
     };

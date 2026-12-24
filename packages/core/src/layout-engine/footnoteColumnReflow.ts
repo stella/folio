@@ -1,4 +1,4 @@
-import type { Fragment, Layout } from "./types";
+import type { Fragment, Layout, Page } from "./types";
 
 function isFlowFragment(fragment: Fragment): boolean {
   switch (fragment.kind) {
@@ -17,139 +17,239 @@ function isFlowFragment(fragment: Fragment): boolean {
   }
 }
 
-function hasFootnoteColumnOverlap(layout: Layout): boolean {
-  for (const page of layout.pages) {
-    if ((page.columns?.count ?? 1) < 2 || !page.footnoteReservedHeight) {
-      continue;
-    }
-    const bodyBottom =
-      page.size.h - page.margins.bottom - page.footnoteReservedHeight;
-    if (
-      page.fragments.some(
-        (fragment) =>
-          isFlowFragment(fragment) && fragment.y + fragment.height > bodyBottom,
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
+const hasColumns = (page: Page): boolean => (page.columns?.count ?? 1) > 1;
 
-function growFootnoteReserveFloors(
-  layout: Layout,
-  initialReserveFloors: ReadonlyMap<number, number> | undefined,
-): Map<number, number> {
-  const next = new Map<number, number>();
-  for (const page of layout.pages) {
-    // In the dynamic footnote path, a retry floor is owned by the IDs on its
-    // page. A caller floor is authoritative while those IDs remain, and the
-    // current observed reservation can only increase it. Entries without
-    // current IDs are intentionally omitted so a moved note cannot strand a
-    // floor on its former page. Static floors remain supported by
-    // layoutDocument when no dynamic footnote map is supplied.
-    if ((page.footnoteIds?.length ?? 0) === 0) {
-      continue;
-    }
-    const observed = page.footnoteReservedHeight ?? 0;
-    const callerFloor = initialReserveFloors?.get(page.number) ?? 0;
-    const floor = Math.max(callerFloor, observed);
-    if (floor > 0) {
-      next.set(page.number, floor);
-    }
-  }
-  return next;
-}
+/** A layout, and the height the notes on each page need, by page number. */
+export type NotedLayout = {
+  layout: Layout;
+  noteDemands: ReadonlyMap<number, number>;
+};
 
-function reserveFloorFingerprint(floors: ReadonlyMap<number, number>): string {
-  return JSON.stringify(
-    [...floors.entries()].sort(
-      ([leftPage], [rightPage]) => leftPage - rightPage,
-    ),
+type NoteRoom = {
+  noted: NotedLayout;
+  /** The room the caller asks for on a page with notes, by page number. */
+  callerFloors: ReadonlyMap<number, number> | undefined;
+};
+
+/** The room to reserve for a page's own notes; one column makes it itself. */
+const roomNeeded = (page: Page, { noted, callerFloors }: NoteRoom): number =>
+  (page.footnoteIds?.length ?? 0) === 0
+    ? 0
+    : Math.max(
+        callerFloors?.get(page.number) ?? 0,
+        hasColumns(page) ? (noted.noteDemands.get(page.number) ?? 0) : 0,
+      );
+
+/** Whether body text of a page in columns runs into its own notes. */
+const runsIntoNotes = (page: Page, room: NoteRoom): boolean => {
+  const needed = roomNeeded(page, room);
+  if (needed === 0 || !hasColumns(page)) return false;
+  const bodyBottom = page.size.h - page.margins.bottom - needed;
+  return page.fragments.some(
+    (fragment) =>
+      isFlowFragment(fragment) && fragment.y + fragment.height > bodyBottom,
   );
-}
+};
 
-function clearOrphanedFootnoteReservations(layout: Layout): Layout {
-  let pagesChanged = false;
-  const pages = layout.pages.map((page) => {
-    if (
-      (page.footnoteIds?.length ?? 0) > 0 ||
-      page.footnoteReservedHeight === undefined
-    ) {
-      return page;
-    }
-    pagesChanged = true;
-    const cleanedPage = { ...page };
-    delete cleanedPage.footnoteReservedHeight;
-    return cleanedPage;
-  });
+const hasTextInNotes = (room: NoteRoom): boolean =>
+  room.noted.layout.pages.some((page) => runsIntoNotes(page, room));
 
-  if (!pagesChanged) {
-    return layout;
-  }
-  return { ...layout, pages };
-}
-
-function getPassBudget(layout: Layout): number {
-  const fragmentCount = layout.pages.reduce(
-    (count, page) => count + page.fragments.length,
-    0,
-  );
-  const footnoteCount = new Set(
-    layout.pages.flatMap((page) => page.footnoteIds ?? []),
-  ).size;
-
-  // Every retry must change a finite page/fragment assignment or terminate.
-  // The budget scales with the document state rather than imposing a small
-  // constant that rejects long but valid cascades.
-  return layout.pages.length + fragmentCount + footnoteCount + 1;
-}
-
-type ReflowFootnoteColumnsOptions = {
-  initialLayout: Layout;
-  initialReserveFloors?: ReadonlyMap<number, number>;
-  runLayout: (reserveFloors: Map<number, number>) => Layout;
+/**
+ * The reserve to try after `floor` left text in the notes: what the notes need,
+ * or, when they had that, the whole body. What starts a page is placed whether
+ * it fits or not, and only a full page then keeps more notes away from it.
+ */
+const roomAfter = (floor: number, page: Page, room: NoteRoom): number => {
+  const needed = roomNeeded(page, room);
+  return needed > floor
+    ? needed
+    : page.size.h - page.margins.top - page.margins.bottom;
 };
 
 /**
- * Re-run a multi-column layout until its body flow clears the shared footnote band.
- * Reserve floors follow the current page-to-footnote assignment. Repeated floor states
- * and persistent overlap use a stable fallback layout instead of throwing.
+ * The layout with no more room reserved than each page's own notes need: a
+ * page may have been laid out with room for notes that then left it.
+ */
+const withOwnRoom = (room: NoteRoom): Layout => {
+  const { layout } = room.noted;
+  const pages = layout.pages.map((page) => {
+    const { footnoteReservedHeight: reserved, ...rest } = page;
+    if (reserved === undefined) return page;
+    if ((page.footnoteIds?.length ?? 0) === 0) return rest;
+    const needed = roomNeeded(page, room);
+    if (!hasColumns(page) || needed === 0 || needed >= reserved) {
+      return page;
+    }
+    return { ...rest, footnoteReservedHeight: needed };
+  });
+
+  return pages.some((page, index) => page !== layout.pages[index])
+    ? { ...layout, pages }
+    : layout;
+};
+
+/** Names what a page starts with: pages with one name mostly lay out alike. */
+const pageStart = ({ fragments }: Page): string => {
+  const first = fragments.find(isFlowFragment);
+  switch (first?.kind) {
+    case undefined:
+      return "";
+    case "paragraph":
+      return `${first.blockId}:${first.fromLine}`;
+    case "table":
+      return JSON.stringify([
+        first.blockId,
+        first.fromRow,
+        first.topClip,
+        first.opening,
+        first.cellBands,
+      ]);
+    case "image":
+    case "textBox":
+      return String(first.blockId);
+    default: {
+      const exhaustive: never = first;
+      return exhaustive;
+    }
+  }
+};
+
+/** Layouts to settle in: many more than any document seen has taken. */
+const settlingLimit = ({ pages }: Layout): number =>
+  pages.reduce(
+    (count, { fragments, footnoteIds }) =>
+      count + 1 + fragments.length + (footnoteIds?.length ?? 0),
+    1,
+  );
+
+type RunLayout = (reserveFloors: Map<number, number>) => NotedLayout;
+
+type ReserveAlikeOptions = {
+  room: NoteRoom;
+  floors: ReadonlyMap<number, number>;
+  /** The first page that is not settled. */
+  from: number;
+  runLayout: RunLayout;
+};
+
+/**
+ * Reserve on every page in columns the room of the largest notes on any of
+ * them. It wastes room, but text stays out of the notes wherever they come to
+ * stand. The reserves only grow, so this ends.
+ */
+const reserveAlike = ({
+  room: { noted: unsettled, callerFloors },
+  floors,
+  from,
+  runLayout,
+}: ReserveAlikeOptions): NoteRoom => {
+  let room: NoteRoom = { noted: unsettled, callerFloors };
+  let reserved = new Map(
+    [...floors].filter(([pageNumber]) => pageNumber < from),
+  );
+  let largest = 0;
+  while (hasTextInNotes(room)) {
+    const inColumns = room.noted.layout.pages.filter(
+      (page) => page.number >= from && hasColumns(page),
+    );
+    const next = new Map(reserved);
+    let changes = false;
+    for (const page of inColumns) {
+      largest = Math.max(largest, roomNeeded(page, room));
+    }
+    for (const page of inColumns) {
+      const { number } = page;
+      const floor = next.get(number) ?? 0;
+      const following = runsIntoNotes(page, room)
+        ? Math.max(largest, roomAfter(floor, page, room))
+        : Math.max(largest, floor);
+      changes ||= following !== floor;
+      next.set(number, following);
+    }
+    if (!changes) break;
+    reserved = next;
+    room = { noted: runLayout(next), callerFloors };
+  }
+  return room;
+};
+
+type ReflowFootnoteColumnsOptions = {
+  initial: NotedLayout;
+  initialReserveFloors?: ReadonlyMap<number, number>;
+  runLayout: RunLayout;
+};
+
+/**
+ * Re-run a multi-column layout until its body flow clears the shared footnote
+ * band. Columns placed before a note is met do not know its height, so a page
+ * may need its notes' room reserved before it starts.
+ *
+ * Pages settle from the front. A page starts with the same content for as long
+ * as no page before it gets another reserve, so what is learned about it holds
+ * until then: a reserve that was too low is not tried again, and one that is
+ * higher than its notes need is lowered to the need once. The first page that
+ * changes therefore settles after finitely many layouts, and then stays. The
+ * pages after it start anew from what their own notes need, or from the reserve
+ * that content starting a page alike has needed before.
  */
 export function reflowFootnoteColumns({
-  initialLayout,
+  initial,
   initialReserveFloors,
   runLayout,
 }: ReflowFootnoteColumnsOptions): Layout {
-  let layout = initialLayout;
-  if (!hasFootnoteColumnOverlap(layout)) {
-    return clearOrphanedFootnoteReservations(layout);
-  }
+  let room: NoteRoom = { noted: initial, callerFloors: initialReserveFloors };
+  let floors: ReadonlyMap<number, number> = initialReserveFloors ?? new Map();
+  /** The highest reserve that was too low for a page, by page number. */
+  let tooLow = new Map<number, number>();
+  /**
+   * The same by what a page starts with, and the reserve needed instead. Only
+   * a higher one replaces it, so this does not go round either.
+   */
+  const learned = new Map<string, { tooLow: number; needed: number }>();
 
-  const seenReserveStates = new Set<string>();
-  const passBudget = getPassBudget(layout);
-  for (let pass = 0; pass < passBudget; pass += 1) {
-    const reserveFloors = growFootnoteReserveFloors(
-      layout,
-      initialReserveFloors,
-    );
-    const reserveState = reserveFloorFingerprint(reserveFloors);
-    if (seenReserveStates.has(reserveState)) {
-      // A deterministic cycle has no new geometry to discover. Preserve the
-      // latest layout as an explicit stable fallback instead of throwing from
-      // an untrusted document's layout path.
-      return clearOrphanedFootnoteReservations(layout);
+  let layoutsLeft = settlingLimit(initial.layout);
+  while (hasTextInNotes(room)) {
+    const nextFloors = new Map<number, number>();
+    const nextTooLow = new Map<number, number>();
+    let firstChanged: number | undefined;
+    for (const page of room.noted.layout.pages) {
+      const { number } = page;
+      const floor = floors.get(number) ?? 0;
+      const needed = roomNeeded(page, room);
+      const overlaps = runsIntoNotes(page, room);
+      const start = pageStart(page);
+      let known = learned.get(start);
+      if (overlaps && floor > (known?.tooLow ?? -1)) {
+        known = { tooLow: floor, needed: roomAfter(floor, page, room) };
+        learned.set(start, known);
+      }
+      // What the notes need may be too low without them: they leave the page
+      // that keeps their room, and return to the page that does not.
+      const suits =
+        known && needed <= known.tooLow
+          ? Math.max(known.tooLow, known.needed)
+          : needed;
+      let next = suits;
+      if (firstChanged === undefined) {
+        const failed = overlaps ? floor : (tooLow.get(number) ?? -1);
+        if (failed >= 0) nextTooLow.set(number, failed);
+        const improves = overlaps ? suits > floor : suits < floor;
+        next = improves && suits > failed ? suits : floor;
+        if (next !== floor) firstChanged = number;
+      }
+      if (next > 0) nextFloors.set(number, next);
     }
-    seenReserveStates.add(reserveState);
-
-    layout = runLayout(reserveFloors);
-    if (!hasFootnoteColumnOverlap(layout)) {
-      return clearOrphanedFootnoteReservations(layout);
+    // Text still in the notes stands there with the whole body reserved: what
+    // starts the page is too high for its own notes.
+    if (firstChanged === undefined) break;
+    if (layoutsLeft === 0) {
+      room = reserveAlike({ room, floors, from: firstChanged, runLayout });
+      break;
     }
+    layoutsLeft -= 1;
+    floors = nextFloors;
+    tooLow = nextTooLow;
+    room = { ...room, noted: runLayout(nextFloors) };
   }
-
-  // The document-state budget was exhausted without a non-overlapping fixed
-  // point. Keep the last deterministic layout; callers can still render and
-  // inspect the document, including the footnote IDs assigned to each page.
-  return clearOrphanedFootnoteReservations(layout);
+  return withOwnRoom(room);
 }

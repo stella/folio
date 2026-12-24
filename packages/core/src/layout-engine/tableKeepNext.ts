@@ -4,13 +4,16 @@
  */
 
 import {
+  BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
   countHeaderRows,
   tableBandHeight,
+  tableBandNotes,
   tableBandOpeningHeight,
+  tableGeometrySource,
   tableKeepNextOpeningHeight,
 } from "./tableRowBreak";
-import type { TableRowBreakInfo } from "./tableRowBreak";
+import type { TableGeometrySource, TableRowBreakInfo } from "./tableRowBreak";
 import { collectTableRowFootnoteIds } from "./tableRowFootnotes";
 import type { FlowBlock, TableBlock, TableMeasure, TableRow } from "./types";
 
@@ -22,17 +25,9 @@ export type TableKeepNextChain = {
   fromRow: number;
   /** First row of the band the chain ends at. */
   lastBandRow: number;
-  /** Height from the top of `fromRow` to the top of the last band. */
-  heightAboveLastBand: number;
-  /** Height of the last band, and of what must start beside the rest. */
-  lastBand: {
-    whole: number;
-    opening: number;
-    hasFootnotes: boolean;
-    /** Header rows (§17.4.49) a page repeats above the band. */
-    repeatedHeaderHeight: number;
-  };
-  /** Notes the chain's rows refer to, each once. */
+  /** Height from the top of `fromRow` through the opening of the last band. */
+  height: number;
+  /** Notes cited within that height, each once. */
   footnoteIds: number[];
 };
 
@@ -139,52 +134,52 @@ export function tableKeepNextChains({
     bodyGroup.fromRow = groups[0]?.fromRow ?? bodyGroup.fromRow;
     groups.splice(0, bodyIndex);
   }
-  return groups
-    .filter(({ fromRow, lastBandRow }) => lastBandRow > fromRow)
-    .map(({ fromRow, lastBandRow, toRow }) => {
-      const notesOf = (from: number, to: number) =>
-        block.rows
-          .slice(from, to)
-          .flatMap((row) =>
-            collectTableRowFootnoteIds(row, footnoteHeightById),
-          );
-      const lastBandNotes = notesOf(lastBandRow, toRow);
-      return {
-        fromRow,
-        lastBandRow,
-        heightAboveLastBand:
-          (info.rowTops[lastBandRow] ?? 0) - (info.rowTops[fromRow] ?? 0),
-        lastBand: {
-          whole: tableBandHeight(info, lastBandRow),
-          opening: tableBandOpeningHeight(block, measure, info, lastBandRow),
-          hasFootnotes: lastBandNotes.length > 0,
-          repeatedHeaderHeight:
-            lastBandRow >= headerRowCount
-              ? (info.rowTops[headerRowCount] ?? 0)
-              : 0,
-        },
-        footnoteIds: [
-          ...new Set([...notesOf(fromRow, lastBandRow), ...lastBandNotes]),
-        ],
-      };
-    });
+  const chains = groups.filter(
+    ({ fromRow, lastBandRow }) => lastBandRow > fromRow,
+  );
+  if (chains.length === 0) {
+    return [];
+  }
+  const notesOf = (from: number, to: number): number[] =>
+    block.rows
+      .slice(from, to)
+      .flatMap((row) => collectTableRowFootnoteIds(row, footnoteHeightById));
+  let geometry: TableGeometrySource | undefined;
+  /** The last band's notes on the lines its opening shows. */
+  const openingNotes = (
+    { lastBandRow, toRow }: TiedBands,
+    opening: number,
+  ): number[] => {
+    const ids = notesOf(lastBandRow, toRow);
+    if (ids.length === 0 || opening >= tableBandHeight(info, lastBandRow)) {
+      return ids;
+    }
+    geometry ??= tableGeometrySource(block, measure);
+    return tableBandNotes(geometry, lastBandRow, toRow, (id) =>
+      ids.includes(id),
+    )
+      .filter(({ line }) => line.bottom <= opening + BREAK_OFFSET_EPSILON)
+      .map(({ id }) => id);
+  };
+  return chains.map((bands) => {
+    const { fromRow, lastBandRow } = bands;
+    const opening = tableBandOpeningHeight(block, measure, info, lastBandRow);
+    return {
+      fromRow,
+      lastBandRow,
+      height:
+        (info.rowTops[lastBandRow] ?? 0) -
+        (info.rowTops[fromRow] ?? 0) +
+        opening,
+      footnoteIds: [
+        ...new Set([
+          ...notesOf(fromRow, lastBandRow),
+          ...openingNotes(bands, opening),
+        ]),
+      ],
+    };
+  });
 }
-
-/**
- * Height of the chain through its last band's opening. A band with notes does
- * not break while a page whose body is `bodyHeight` tall holds it below the
- * repeated header rows.
- */
-export const tableKeepNextChainHeight = (
-  { heightAboveLastBand, lastBand }: TableKeepNextChain,
-  bodyHeight: number,
-): number => {
-  const { whole, opening, hasFootnotes, repeatedHeaderHeight } = lastBand;
-  const headerHeight =
-    repeatedHeaderHeight < bodyHeight ? repeatedHeaderHeight : 0;
-  const staysWhole = hasFootnotes && headerHeight + whole <= bodyHeight;
-  return heightAboveLastBand + (staysWhole ? whole : opening);
-};
 
 type FootnoteHeightOptions = {
   ids: readonly number[];

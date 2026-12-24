@@ -2357,10 +2357,12 @@ describe("oversized table row splits across pages (#570)", () => {
     const { block, measure } = tableWithVerticalMergeAndTallBody();
     const origin = block.rows[0]!.cells[1]!.blocks[0] as ParagraphBlock;
     origin.runs.push({ kind: "text", text: "1", footnoteRefId: 9 });
+    const cited = paraMeasure(4);
+    cited.lines[0]!.toRun = origin.runs.length - 1;
     measure.rows[0] = {
       cells: [
         { blocks: [paraMeasure(8)], width: 110, height: 8 * LINE },
-        { blocks: [paraMeasure(4)], width: 110, height: 4 * LINE },
+        { blocks: [cited], width: 110, height: 4 * LINE },
       ],
       height: 4 * LINE,
     };

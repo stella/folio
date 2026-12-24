@@ -78,7 +78,6 @@ const fragmentOf = (id: number): ParagraphFragment => ({
 /** The region a page state offers the flow at its cursor. */
 const regionAt = (state: PageState): FlowRegion => ({
   height: state.contentBottom - state.cursorY,
-  bodyHeight: state.rawContentBottom - state.topMargin,
   trailingSpacing: state.trailingSpacing,
   footnoteHeight: state.footnoteHeight,
   footnoteHeightFloor: state.footnoteHeightFloor,

@@ -6,7 +6,10 @@
 import { panic } from "better-result";
 
 import { paragraphBorderAdvances } from "../utils/paragraphGrouping";
-import { reflowFootnoteColumns } from "./footnoteColumnReflow";
+import {
+  type NotedLayout,
+  reflowFootnoteColumns,
+} from "./footnoteColumnReflow";
 import { footnoteReservationHeights } from "./footnoteContinuation";
 import { layoutImage } from "./imageLayout";
 import {
@@ -54,11 +57,7 @@ import {
 } from "./sectionLayout";
 import type { SectionLayoutConfig } from "./sectionLayout";
 import { applySectionVerticalAlignment } from "./sectionVerticalAlignment";
-import {
-  addedFootnoteHeight,
-  tableKeepNextChainHeight,
-  tableKeepNextExtents,
-} from "./tableKeepNext";
+import { addedFootnoteHeight, tableKeepNextExtents } from "./tableKeepNext";
 import type { TableKeepNextExtents } from "./tableKeepNext";
 import { layoutFloatingTable, layoutTable } from "./tableLayout";
 import { layoutTextBox } from "./textBoxLayout";
@@ -88,10 +87,10 @@ export function layoutResolvedDocument(
   measures: Measure[],
   options: LayoutOptions,
 ): Layout {
-  const initialLayout = layoutDocumentPass(blocks, measures, options);
+  const initial = layoutDocumentPass(blocks, measures, options);
   const layout = options.footnoteHeightById
     ? reflowFootnoteColumns({
-        initialLayout,
+        initial,
         ...(options.footnoteReservedHeights
           ? { initialReserveFloors: options.footnoteReservedHeights }
           : {}),
@@ -101,7 +100,7 @@ export function layoutResolvedDocument(
             footnoteReservedHeights: reserveFloors,
           }),
       })
-    : initialLayout;
+    : initial.layout;
 
   return annotateNoteAreas(
     applySectionVerticalAlignment(layout, options.sectionVerticalAlignments),
@@ -115,7 +114,7 @@ function layoutDocumentPass(
   blocks: ResolvedFlowBlock[],
   measures: Measure[],
   options: LayoutOptions,
-): Layout {
+): NotedLayout {
   // Validate input
   if (blocks.length !== measures.length) {
     panic(
@@ -367,21 +366,14 @@ function layoutDocumentPass(
       if (role === "end" && endChain === undefined) {
         return openingHeight;
       }
-      const { footnoteIds } = endChain ?? whole;
-      const heightWithin = (bodyHeight: number): number =>
-        endChain
-          ? tableKeepNextChainHeight(endChain, bodyHeight)
-          : whole.height;
+      const { height: rowsHeight, footnoteIds } = endChain ?? whole;
       const growthAbove = notesHere.growth();
-      const height =
-        heightWithin(state.rawContentBottom - state.topMargin) +
-        notesHere.growth(footnoteIds) -
-        growthAbove;
+      const height = rowsHeight + notesHere.growth(footnoteIds) - growthAbove;
       if (
         role === "end" &&
         above + height > room &&
         !nextRegionHolds(
-          above - lead - growthAbove + heightWithin(nextRegion.bodyHeight),
+          above - lead - growthAbove + rowsHeight,
           notesNext.growth(footnoteIds),
         )
       ) {
@@ -758,9 +750,17 @@ function layoutDocumentPass(
   }
 
   return {
-    pageSize,
-    pages: paginator.pages,
-    ...(options.columns !== undefined ? { columns: options.columns } : {}),
-    ...(options.pageGap !== undefined ? { pageGap: options.pageGap } : {}),
+    layout: {
+      pageSize,
+      pages: paginator.pages,
+      ...(options.columns !== undefined ? { columns: options.columns } : {}),
+      ...(options.pageGap !== undefined ? { pageGap: options.pageGap } : {}),
+    },
+    noteDemands: new Map(
+      paginator.states.map(({ page, footnoteDemandHeight }) => [
+        page.number,
+        footnoteDemandHeight,
+      ]),
+    ),
   };
 }

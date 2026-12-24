@@ -33,7 +33,6 @@ import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   addedFootnoteHeight,
   type TableKeepNextChain,
-  tableKeepNextChainHeight,
   tableKeepNextChains,
 } from "./tableKeepNext";
 import {
@@ -52,8 +51,10 @@ import {
   snapOversizedRowBreak,
   snapRowBreak,
   tableBandHeight,
+  tableBandNotes,
   tableBandRows,
   tableGeometrySource,
+  tableSliceRoom,
 } from "./tableRowBreak";
 import { collectTableRowFootnoteIds } from "./tableRowFootnotes";
 import { tableSliceOpening } from "./tableSliceOpening";
@@ -203,6 +204,7 @@ export function layoutTable({
   const rowFootnoteIds = block.rows.map((row) =>
     collectTableRowFootnoteIds(row, footnoteHeightById),
   );
+  const noteHeightOf = (id: number): number => footnoteHeightById?.get(id) ?? 0;
   const bandFootnoteIds = (rowIndex: number): number[] => [
     ...new Set(rowFootnoteIds.slice(rowIndex, bandEnd(rowIndex)).flat()),
   ];
@@ -495,6 +497,9 @@ export function layoutTable({
       ),
     );
 
+  /** Whether nothing is placed on the page yet. */
+  const regionIsFresh = (state: PageState): boolean =>
+    state.cursorY === state.topMargin && state.page.fragments.length === 0;
   // True when nothing of this column precedes the row except, possibly, this
   // table's own leading header rows placed at the column top. Moving on from
   // there gains no room: the next region would repeat those same headers.
@@ -569,9 +574,6 @@ export function layoutTable({
     if (!multiRow && row.heightSource === "minimum" && !oversized) {
       return false;
     }
-    if (!oversized && bandFootnoteIds(rowIndex).length > 0) {
-      return false;
-    }
 
     const currentHeaderOverhead = shouldRepeatHeaderRows(rowIndex, 0, state)
       ? headerRowsHeight
@@ -580,7 +582,25 @@ export function layoutTable({
       paginator.getAvailableHeight() -
       currentHeaderOverhead -
       state.trailingSpacing;
-    return oversized || height > currentAvailableHeight;
+    if (oversized || height > currentAvailableHeight) {
+      return true;
+    }
+    // A row that fits without its notes breaks above the line whose note does
+    // not.
+    const onPage = new Set(state.page.footnoteIds);
+    let noteHeight = 0;
+    for (const id of bandFootnoteIds(rowIndex)) {
+      noteHeight += onPage.has(id) ? 0 : noteHeightOf(id);
+    }
+    return (
+      height +
+        projectedFootnoteReserveGrowth(
+          state,
+          noteHeight,
+          paginator.footnoteSeparatorHeight,
+        ) >
+      currentAvailableHeight
+    );
   };
 
   // Where a `w:keepNext` chain starts, it either stays with the rows above or
@@ -599,9 +619,8 @@ export function layoutTable({
   const openedChainHeight = (
     chain: TableKeepNextChain,
     placed: TableFragmentOpening | undefined,
-    bodyHeight: number,
   ): number =>
-    tableKeepNextChainHeight(chain, bodyHeight) +
+    chain.height +
     openingGrowth(chain.fromRow, bandEnd(chain.lastBandRow), placed);
   const nextRegionHolds = (chain: TableKeepNextChain): boolean => {
     const region = paginator.getNextFlowRegion();
@@ -613,7 +632,6 @@ export function layoutTable({
           chain.fromRow,
           repeatsHeaders ? "opensUnderHeaders" : "opens",
         ),
-        region.bodyHeight,
       ) +
         (repeatsHeaders ? headerRowsHeight : 0) +
         projectedFootnoteReserveGrowth(
@@ -651,7 +669,6 @@ export function layoutTable({
             repeatsHeaders: headerOverhead > 0,
           }),
         ),
-        getCurrentRowCapacity(state),
       ) +
         headerOverhead +
         projectedFootnoteReserveGrowth(
@@ -681,9 +698,7 @@ export function layoutTable({
       paginator.getAvailableHeight() -
       rowHeaderOverhead -
       rowState.trailingSpacing;
-    const rowStartsFreshPage =
-      rowState.cursorY === rowState.topMargin &&
-      rowState.page.fragments.length === 0;
+    const rowStartsFreshPage = regionIsFresh(rowState);
 
     const startingChain = keepNextChains.get(currentRowIndex);
     if (
@@ -722,6 +737,7 @@ export function layoutTable({
     if (canSplitRow(currentRowIndex)) {
       const bandStart = currentRowIndex;
       const splitEnd = bandEnd(bandStart);
+      const bandNoteIds = bandFootnoteIds(bandStart);
       // The band as the openings so far place it: a continuation sizes and
       // edges its opening rows for that page, and each later slice the cells
       // its cut opens (`tableFragmentOpening`). A slice cuts in the geometry
@@ -750,6 +766,12 @@ export function layoutTable({
             ? []
             : (info.renderedBreakHints[bandStart] ?? []),
           cellBreaks,
+          notes:
+            bandNoteIds.length === 0
+              ? []
+              : tableBandNotes(source, bandStart, splitEnd, (id) =>
+                  bandNoteIds.includes(id),
+                ),
           flatCellBreaks: () => (cachedFlatCellBreaks ??= cellBreaks().flat()),
         };
       };
@@ -783,28 +805,10 @@ export function layoutTable({
       let cellsShown: BandCellsShown = rows
         .slice(bandStart, splitEnd)
         .map(({ cells }) => cells.map(() => 0));
-      // Footnotes of rows starting above this are on an earlier page.
-      let notedThrough = 0;
-      // The not yet placed footnotes of the band rows starting in [from, to).
-      const rowNotesFrom = (from: number, to: number, onPage: Set<number>) => {
-        const ids: number[] = [];
-        let height = 0;
-        band.rows.forEach(({ top }, index) => {
-          if (
-            top < from - BREAK_OFFSET_EPSILON ||
-            top >= to - BREAK_OFFSET_EPSILON
-          ) {
-            return;
-          }
-          for (const id of rowFootnoteIds[bandStart + index] ?? []) {
-            if (!onPage.has(id) && !ids.includes(id)) {
-              ids.push(id);
-              height += footnoteHeightById?.get(id) ?? 0;
-            }
-          }
-        });
-        return { ids, height };
-      };
+      // The band's notes earlier slices showed, by index: reading order stays
+      // the same while an opening moves their lines.
+      const noted = new Set<number>();
+      const placedNoteIds = new Set<number>();
       // Rendered break hints below `consumed` the flow already broke the
       // band at, one per page it moved on to there. Counted from the cut, not
       // by index or offset, since an opening rebuilds the hints below it.
@@ -860,44 +864,11 @@ export function layoutTable({
           }
         }
         const headerOverhead = repeatHeaderRows ? headerRowsHeight : 0;
-        const isFreshPage =
-          sliceState.cursorY === sliceState.topMargin &&
-          sliceState.page.fragments.length === 0;
+        const isFreshPage = regionIsFresh(sliceState);
         const regionAvail =
           paginator.getAvailableHeight() -
           headerOverhead -
           (consumed === 0 ? sliceState.trailingSpacing : 0);
-        // Reserve the notes of every row this region could start, so the
-        // slice leaves room for them. A fresh region too short for both still
-        // takes the slice: nothing else can place it.
-        const pageNotes = new Set(sliceState.page.footnoteIds ?? []);
-        const regionNotes = rowNotesFrom(
-          notedThrough,
-          consumed + regionAvail,
-          pageNotes,
-        );
-        const noteGrowth =
-          regionNotes.height > 0
-            ? projectedFootnoteReserveGrowth(
-                sliceState,
-                regionNotes.height,
-                paginator.footnoteSeparatorHeight,
-              )
-            : 0;
-        const sliceAvail =
-          isFreshPage && regionAvail - noteGrowth <= 0
-            ? regionAvail
-            : regionAvail - noteGrowth;
-        let slice = snapRowBreak(
-          band.info,
-          currentRowIndex,
-          consumed,
-          sliceAvail,
-        );
-        let forceRenderedPageBreak = false;
-        let perCellCut: { cut: number; nextTop: number } | null = null;
-        // Where the band resumes when an exact-height row's box is clipped.
-        let clippedThrough: number | undefined;
         const cellBreaks = band.cellBreaks();
         const cellResume = {
           rows: band.rows,
@@ -910,6 +881,42 @@ export function layoutTable({
           starts: cellStarts.flat(),
           bandTop: consumed,
         };
+        const { info: sliceInfo } = band;
+        const sliceAvail = tableSliceRoom({
+          notes: band.notes.filter(
+            ({ id }, index) =>
+              !noted.has(index) &&
+              sliceState.page.footnoteIds?.includes(id) !== true,
+          ),
+          heightOf: noteHeightOf,
+          growthOf: (height) =>
+            projectedFootnoteReserveGrowth(
+              sliceState,
+              height,
+              paginator.footnoteSeparatorHeight,
+            ),
+          from: consumed,
+          available: regionAvail,
+          breaksWithin: isFreshPage
+            ? (maxSlice) =>
+                snapOversizedRowBreak(
+                  sliceInfo,
+                  bandStart,
+                  cellCutFrom.bandTop,
+                  maxSlice,
+                ) > 0 || perCellRowCut({ ...cellCutFrom, maxSlice }) !== null
+            : undefined,
+        });
+        let slice = snapRowBreak(
+          band.info,
+          currentRowIndex,
+          consumed,
+          sliceAvail,
+        );
+        let forceRenderedPageBreak = false;
+        let perCellCut: { cut: number; nextTop: number } | null = null;
+        // Where the band resumes when an exact-height row's box is clipped.
+        let clippedThrough: number | undefined;
         const sliceEnd = consumed + sliceAvail;
         // A minimum can extend past the last line by more than a page.
         // Consume its empty tail without inventing an additional line break.
@@ -1072,11 +1079,43 @@ export function layoutTable({
           ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
           ...(bandOpening ? { opening: bandOpening } : {}),
         };
-        const sliceNotes = rowNotesFrom(notedThrough, sliceBottom, pageNotes);
-        if (sliceNotes.height > 0) {
-          paginator.addFootnoteHeight(sliceNotes.height, sliceNotes.ids);
+        const sliceNoteIds = new Set<number>();
+        for (const [
+          index,
+          { id, row, cellIndex, line },
+        ] of band.notes.entries()) {
+          const shownThrough = Math.max(
+            nextConsumed,
+            cellBands?.[row]?.[cellIndex]?.bottom ?? 0,
+          );
+          if (
+            !noted.has(index) &&
+            (reachesRowEnd ||
+              line.bottom <= shownThrough + BREAK_OFFSET_EPSILON)
+          ) {
+            noted.add(index);
+            placedNoteIds.add(id);
+            sliceNoteIds.add(id);
+          }
         }
-        notedThrough = sliceBottom;
+        if (reachesRowEnd) {
+          // A reference no measured line holds still shows its note.
+          for (const id of bandNoteIds) {
+            if (!placedNoteIds.has(id)) {
+              sliceNoteIds.add(id);
+            }
+          }
+        }
+        const newNoteIds = [...sliceNoteIds].filter(
+          (id) => sliceState.page.footnoteIds?.includes(id) !== true,
+        );
+        if (newNoteIds.length > 0) {
+          let height = 0;
+          for (const id of newNoteIds) {
+            height += noteHeightOf(id);
+          }
+          paginator.addFootnoteHeight(height, newNoteIds);
+        }
         const sliceResult = paginator.addFragment(
           sliceFragment,
           fragmentHeight,
@@ -1173,7 +1212,7 @@ export function layoutTable({
       if (
         chain &&
         rowsHeight +
-          openedChainHeight(chain, openingRow, getCurrentRowCapacity(state)) +
+          openedChainHeight(chain, openingRow) +
           normalHeaderOverhead +
           projectedFootnoteReserveGrowth(
             state,
