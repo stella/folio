@@ -81,18 +81,31 @@ const plainItem = fc.oneof(
   },
   { weight: 1, arbitrary: fc.constant<Item>({ type: "mark" }) },
 );
-/** The editor holds no text box in a text box. */
-const boxItem: fc.Arbitrary<Item> = fc.record({
-  type: fc.constant("box" as const),
-  paragraphs: fc.array(fc.array(plainItem, { maxLength: 3 }), {
-    minLength: 1,
-    maxLength: 2,
-  }),
-  inTable: fc.boolean(),
-});
+const boxOf = (
+  item: fc.Arbitrary<Item>,
+  inTable: fc.Arbitrary<boolean>,
+): fc.Arbitrary<Item> =>
+  fc.record({
+    type: fc.constant("box" as const),
+    paragraphs: fc.array(fc.array(item, { maxLength: 3 }), {
+      minLength: 1,
+      maxLength: 2,
+    }),
+    inTable,
+  });
+const plainBox = boxOf(plainItem, fc.boolean());
+/** In the editor a box holds another box only in a table cell. */
+const outerBox = boxOf(
+  fc.oneof(
+    { weight: 2, arbitrary: plainItem },
+    { weight: 1, arbitrary: plainBox },
+  ),
+  fc.constant(true),
+);
 const itemArb = fc.oneof(
   { weight: 3, arbitrary: plainItem },
-  { weight: 2, arbitrary: boxItem },
+  { weight: 2, arbitrary: plainBox },
+  { weight: 1, arbitrary: outerBox },
 );
 const caseArb: fc.Arbitrary<Block[]> = fc.array(
   fc.record({

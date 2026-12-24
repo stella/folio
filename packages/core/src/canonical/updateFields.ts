@@ -90,19 +90,17 @@ const withTextBoxesRewritten = <Item extends ParagraphContent>(
   content: Item[],
   rewrite: (blocks: BlockContent[]) => BlockContent[],
 ): Item[] => {
-  let changed = false;
-  const next = content.map((item): Item => {
-    if (isField(item) || isRemoval(item)) return item;
-    const rewritten = withInlineContentRewritten(
-      withDirectRunsRewritten(item, (run) =>
-        withRunTextBoxBlocksRewritten(run, rewrite),
-      ),
-      (children) => withTextBoxesRewritten(children, rewrite),
-    );
-    changed ||= rewritten !== item;
-    return rewritten;
-  });
-  return changed ? next : content;
+  const next = content.map((item): Item =>
+    isField(item) || isRemoval(item)
+      ? item
+      : withInlineContentRewritten(
+          withDirectRunsRewritten(item, (run) =>
+            withRunTextBoxBlocksRewritten(run, rewrite),
+          ),
+          (children) => withTextBoxesRewritten(children, rewrite),
+        ),
+  );
+  return next.some((item, index) => item !== content[index]) ? next : content;
 };
 
 /** The blocks of each text box in a paragraph whose fields are updated. */
