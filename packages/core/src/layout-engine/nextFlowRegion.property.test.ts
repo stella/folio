@@ -48,6 +48,7 @@ const stepArb = fc.oneof(
   }),
   fc.record({ type: fc.constant("advance") }),
   fc.record({ type: fc.constant("page") }),
+  fc.record({ type: fc.constant("nextPage") }),
   fc.record({ type: fc.constant("columns"), columns: columnsArb }),
   fc.record({
     type: fc.constant("continuation"),
@@ -122,6 +123,14 @@ test(
               case "advance":
                 advance();
                 break;
+              case "nextPage": {
+                const predicted = paginator.getNextPageRegion();
+                if (predicted === undefined) break;
+                expect(regionAt(paginator.advanceToNextPage())).toEqual(
+                  predicted,
+                );
+                break;
+              }
               case "page":
                 paginator.forcePageBreak();
                 break;

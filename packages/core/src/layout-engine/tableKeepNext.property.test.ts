@@ -402,6 +402,43 @@ describe("w:keepNext between table rows", () => {
     expect(rowRanges(layout)).toEqual(["1:0-5", "1:5-6"]);
   });
 
+  test("moves a chain that columns starting mid-page are too short for to the next page", () => {
+    const layoutBelow = (rowCount: number) =>
+      layoutOf(
+        [
+          paragraph("section above", 6),
+          CONTINUOUS_SECTION,
+          paragraph("above", 2),
+          table("t", rows(rowCount, 1)),
+        ],
+        TWO_COLUMNS,
+      );
+    // Each column has room for six lines on this page, and for twelve on the
+    // next.
+    expect(rowRanges(layoutBelow(6))).toEqual(["1:0-6"]);
+    expect(rowRanges(layoutBelow(8))).toEqual(["2:0-8"]);
+  });
+
+  test("moves a kept group past a next column that is too short for it", () => {
+    // The first column has no line left, and the second nine for the group's
+    // ten.
+    const layout = layoutOf(
+      [
+        paragraph("section above", 3),
+        CONTINUOUS_SECTION,
+        paragraph("above", 9),
+        paragraph("lead", 5, { keepNext: true }),
+        ...Array.from({ length: 4 }, (_, index) =>
+          paragraph(`kept ${String(index)}`, 1, { keepNext: true }),
+        ),
+        paragraph("below", 1),
+      ],
+      TWO_COLUMNS,
+    );
+    expect(pageIds(layout)[0]).toEqual(["section above", "above"]);
+    expect(layout.pages).toHaveLength(2);
+  });
+
   test("counts the chain's notes against the next page as against this one", () => {
     // 160px of rows and 60px of notes fit no page.
     const layout = layoutOf(
@@ -477,6 +514,17 @@ describe("w:keepNext between table rows", () => {
     expect(reads).toBeLessThanOrEqual(40 * tableCount);
   });
 });
+
+/** Ends a one-column section; the next starts below it on the same page. */
+const CONTINUOUS_SECTION: Placed<SectionBreakBlock, SectionBreakMeasure> = {
+  block: {
+    kind: "sectionBreak",
+    id: "section",
+    type: "continuous",
+    columns: { count: 1, gap: 0 },
+  },
+  measure: { kind: "sectionBreak" },
+};
 
 type Band = { from: number; to: number };
 
@@ -562,6 +610,8 @@ const documentArb = fc.record({
   below: fc.constantFrom("none", "paragraph", "annex"),
   belowLines: fc.integer({ min: 1, max: 6 }),
   columns: fc.constantFrom(1, 2),
+  /** Lines of a one-column section above, on the page the columns start on. */
+  sectionAboveLines: fc.constantFrom(0, 0, 3, 7, 10),
   keepNextOverflow: fc.constantFrom("move-chain", "split-nearest"),
 });
 
@@ -586,6 +636,12 @@ describe("generated tables with w:keepNext rows", () => {
             })),
           ];
           const placed = [
+            ...(input.sectionAboveLines > 0
+              ? [
+                  paragraph("section above", input.sectionAboveLines),
+                  CONTINUOUS_SECTION,
+                ]
+              : []),
             ...(input.aboveLines > 0
               ? [paragraph("above", input.aboveLines)]
               : []),
@@ -668,7 +724,16 @@ describe("generated tables with w:keepNext rows", () => {
               (from >= input.headerCount && from > 0 ? headerHeight : 0) +
               headingHeight +
               (notes > 0 ? notes * NOTE + SEPARATOR : 0);
-            if (need > BODY) {
+            // In columns starting mid-page a heading paragraph may break, and
+            // then only its last lines meet the chain.
+            const headingBreaks =
+              from === 0 &&
+              input.sectionAboveLines > 0 &&
+              layout.pages
+                .flatMap((page) => page.fragments)
+                .filter(({ blockId }) => blockId === "heading").length > 1 &&
+              input.heading === "lead";
+            if (need > BODY || headingBreaks) {
               continue;
             }
             const [region] = regionOf(from);
@@ -808,17 +873,6 @@ describe("generated tables with w:keepNext rows", () => {
     propertyTestTimeout(30_000),
   );
 });
-
-/** Ends a one-column section; the next starts below it on the same page. */
-const CONTINUOUS_SECTION: Placed<SectionBreakBlock, SectionBreakMeasure> = {
-  block: {
-    kind: "sectionBreak",
-    id: "section",
-    type: "continuous",
-    columns: { count: 1, gap: 0 },
-  },
-  measure: { kind: "sectionBreak" },
-};
 
 const COLUMN_BREAK: Placed<ColumnBreakBlock, ColumnBreakMeasure> = {
   block: { kind: "columnBreak", id: "column break" },

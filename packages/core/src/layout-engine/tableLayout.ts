@@ -28,7 +28,7 @@ import {
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { tableFragmentOpening } from "./measure/tableRowHeight";
 import { createPaginator } from "./paginator";
-import type { PageState } from "./paginator";
+import type { FlowRegion, PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   addedFootnoteHeight,
@@ -622,8 +622,10 @@ export function layoutTable({
   ): number =>
     chain.height +
     openingGrowth(chain.fromRow, bandEnd(chain.lastBandRow), placed);
-  const nextRegionHolds = (chain: TableKeepNextChain): boolean => {
-    const region = paginator.getNextFlowRegion();
+  const regionHolds = (
+    region: FlowRegion,
+    chain: TableKeepNextChain,
+  ): boolean => {
     const repeatsHeaders = headersRepeatWithin(chain.fromRow, region.height);
     return (
       openedChainHeight(
@@ -645,6 +647,16 @@ export function layoutTable({
         ) <=
       region.height - region.trailingSpacing
     );
+  };
+  /** Where the flow would go on with the chain whole: the nearest that holds it. */
+  const nextHoldOf = (
+    chain: TableKeepNextChain,
+  ): "region" | "page" | undefined => {
+    if (regionHolds(paginator.getNextFlowRegion(), chain)) {
+      return "region";
+    }
+    const page = paginator.getNextPageRegion();
+    return page && regionHolds(page, chain) ? "page" : undefined;
   };
   const chainFitsAtCursor = (
     chain: TableKeepNextChain,
@@ -705,11 +717,17 @@ export function layoutTable({
       startingChain &&
       !(startsWithBlockAbove && currentRowIndex === firstShownRow) &&
       !paginator.isAtFlowRegionTop() &&
-      !chainFitsAtCursor(startingChain, rowState, rowHeaderOverhead) &&
-      nextRegionHolds(startingChain)
+      !chainFitsAtCursor(startingChain, rowState, rowHeaderOverhead)
     ) {
-      paginator.forceColumnBreak();
-      continue;
+      const hold = nextHoldOf(startingChain);
+      if (hold !== undefined) {
+        if (hold === "page") {
+          paginator.advanceToNextPage();
+        } else {
+          paginator.forceColumnBreak();
+        }
+        continue;
+      }
     }
 
     // A leading w:lastRenderedPageBreak is Word's cached boundary for this
@@ -1225,7 +1243,7 @@ export function layoutTable({
             paginator.footnoteSeparatorHeight,
           ) >
           availableHeight &&
-        nextRegionHolds(chain)
+        nextHoldOf(chain) !== undefined
       ) {
         break;
       }

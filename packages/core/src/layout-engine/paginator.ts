@@ -303,10 +303,20 @@ export function createPaginator(options: PaginatorOptions): {
     }): PageState;
   };
   isAtFreshColumnRegion: () => boolean;
-  /** Whether the cursor is at the top of a page or of a following column. */
+  /**
+   * Whether the cursor is at the top of a page, or of a following column as
+   * high as one: moving on from there gains no room.
+   */
   isAtFlowRegionTop: () => boolean;
   /** The region {@link forceColumnBreak} would continue in. */
   getNextFlowRegion: () => FlowRegion;
+  /**
+   * The region the next page would open with, where this page's columns start
+   * below its top: what they are too short for, a whole page may hold.
+   */
+  getNextPageRegion: () => FlowRegion | undefined;
+  /** Leave this page's other columns empty and go on with the next page. */
+  advanceToNextPage: () => PageState;
   /** Add a fragment to current page. */
   addFragment: (
     fragment: Fragment,
@@ -749,6 +759,10 @@ export function createPaginator(options: PaginatorOptions): {
         footnoteIds: state.page.footnoteIds ?? [],
       };
     }
+    return nextPageFlowRegion();
+  };
+
+  const nextPageFlowRegion = (): FlowRegion => {
     const opening = nextPageOpening();
     return {
       ...opening.reserve,
@@ -758,10 +772,24 @@ export function createPaginator(options: PaginatorOptions): {
     };
   };
 
+  const getNextPageRegion = (): FlowRegion | undefined =>
+    columnRegionTop > getCurrentState().topMargin
+      ? nextPageFlowRegion()
+      : undefined;
+
   const advanceFlow = (state: PageState): PageState => {
     const next = advanceColumn(state);
     if (next.page !== state.page) {
       getPagePaginationState(next.page).dropsLeadingSpacing = true;
+    }
+    return next;
+  };
+
+  const advanceToNextPage = (): PageState => {
+    const { page } = getCurrentState();
+    let next = advanceFlow(getCurrentState());
+    while (next.page === page) {
+      next = advanceFlow(next);
     }
     return next;
   };
@@ -1281,9 +1309,14 @@ export function createPaginator(options: PaginatorOptions): {
     },
     isAtFlowRegionTop: (): boolean => {
       const state = getCurrentState();
-      return state.cursorY === state.topMargin || isAtFollowingColumnTop(state);
+      return (
+        state.cursorY === state.topMargin ||
+        (isAtFollowingColumnTop(state) && columnRegionTop === state.topMargin)
+      );
     },
     getNextFlowRegion,
+    getNextPageRegion,
+    advanceToNextPage,
     /** Add a fragment to current page. */
     addFragment,
     /** Add an already-positioned fragment without advancing normal flow. */

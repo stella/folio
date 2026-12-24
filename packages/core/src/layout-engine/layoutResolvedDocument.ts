@@ -33,7 +33,7 @@ import {
   planEndnoteColumns,
 } from "./noteAreaFlow";
 import { createPaginator } from "./paginator";
-import type { FootnoteReserve } from "./paginator";
+import type { FlowRegion, FootnoteReserve } from "./paginator";
 import { layoutParagraph } from "./paragraphLayout";
 import {
   getParagraphSpacingBefore,
@@ -305,7 +305,6 @@ function layoutDocumentPass(
     const block = blocks[fromIndex];
     const state = paginator.getCurrentState();
     const room = paginator.getAvailableHeight();
-    const nextRegion = paginator.getNextFlowRegion();
     let lead = 0;
     if (!paginator.isAtFreshColumnRegion() && !suppressSpaceBefore) {
       lead =
@@ -342,15 +341,26 @@ function layoutDocumentPass(
       };
     };
     const tallyHere = () => tallyNotes(state, state.page.footnoteIds);
-    const tallyNext = () => tallyNotes(nextRegion, nextRegion.footnoteIds);
     // The notes of the group's tables, and what they add to either region.
     const notesHere = tallyHere();
-    const notesNext = tallyNext();
     const notesByTable: { above: number; ids: readonly number[] }[] = [];
-    const nextRegionHolds = (height: number, noteGrowth: number): boolean =>
-      height + noteGrowth <= nextRegion.height - nextRegion.trailingSpacing;
+    // Where the group could go on whole instead: the next column or page, and
+    // the next page for what columns starting below the page top cannot hold.
+    const followingRegion = (region: FlowRegion) => {
+      const tally = () => tallyNotes(region, region.footnoteIds);
+      return {
+        tally,
+        notes: tally(),
+        holds: (height: number, noteGrowth: number): boolean =>
+          height + noteGrowth <= region.height - region.trailingSpacing,
+      };
+    };
+    const next = followingRegion(paginator.getNextFlowRegion());
+    const nextPageRegion = paginator.getNextPageRegion();
+    const nextPage = nextPageRegion && followingRegion(nextPageRegion);
+    const following = nextPage ? [next, nextPage] : [next];
     // A table at the end of the group gives it the chain its first rows
-    // form, when this region or the next holds that; otherwise the chain
+    // form, when this region or a following one holds that; otherwise it
     // breaks, and only the table's opening counts.
     const tableHeight = ({
       block: table,
@@ -372,15 +382,17 @@ function layoutDocumentPass(
       if (
         role === "end" &&
         above + height > room &&
-        !nextRegionHolds(
-          above - lead - growthAbove + rowsHeight,
-          notesNext.growth(footnoteIds),
+        !following.some(({ notes, holds }) =>
+          holds(
+            above - lead - growthAbove + rowsHeight,
+            notes.growth(footnoteIds),
+          ),
         )
       ) {
         return openingHeight;
       }
       notesHere.count(footnoteIds);
-      notesNext.count(footnoteIds);
+      for (const { notes } of following) notes.count(footnoteIds);
       notesByTable.push({ above, ids: footnoteIds });
       return height;
     };
@@ -396,7 +408,7 @@ function layoutDocumentPass(
     });
     const heightAboveTail = plan.height - plan.heightFromTail;
     const notesAboveTail = tallyHere();
-    const notesFromTail = tallyNext();
+    const notesFromTail = next.tally();
     for (const { above, ids } of notesByTable) {
       (above < heightAboveTail ? notesAboveTail : notesFromTail).count(ids);
     }
@@ -404,15 +416,20 @@ function layoutDocumentPass(
     return {
       plan,
       room,
-      nextRegionHolds: nextRegionHolds(
+      nextRegionHolds: next.holds(
         plan.height - lead - groupGrowth,
-        notesNext.growth(),
+        next.notes.growth(),
       ),
+      nextPageHolds:
+        nextPage?.holds(
+          plan.height - lead - groupGrowth,
+          nextPage.notes.growth(),
+        ) === true,
       // Whether it holds the last lines of `lastSplittableMember` and the
       // group after them.
       nextRegionHoldsTail:
         plan.lastSplittableMember >= 0 &&
-        nextRegionHolds(
+        next.holds(
           plan.heightFromTail - groupGrowth + notesAboveTail.growth(),
           notesFromTail.growth(),
         ),
@@ -525,7 +542,7 @@ function layoutDocumentPass(
     // next page instead.
     const joinedChain = joinedKeepNextChains.get(i);
     if (joinedChain) {
-      const { plan, room, nextRegionHolds } = priceGroup({
+      const { plan, room, nextRegionHolds, nextPageHolds } = priceGroup({
         chain: joinedChain,
         fromIndex: i,
         suppressSpaceBefore: breakDecision.suppressSpaceBefore,
@@ -534,12 +551,16 @@ function layoutDocumentPass(
       heldJoinedChain = plan.height <= room ? joinedChain : undefined;
       if (
         !heldJoinedChain &&
-        nextRegionHolds &&
+        (nextRegionHolds || nextPageHolds) &&
         !(splitNearestKeptMember && plan.lastSplittableMember >= 0) &&
         !paginator.isAtFlowRegionTop()
       ) {
         const pageBeforeChain = paginator.getCurrentState().page.number;
-        paginator.forceColumnBreak();
+        if (nextRegionHolds) {
+          paginator.forceColumnBreak();
+        } else {
+          paginator.advanceToNextPage();
+        }
         heldJoinedChain = joinedChain;
         if (paginator.getCurrentState().page.number > pageBeforeChain) {
           renderedBreakState = recordReflowBoundary(renderedBreakState, true);
@@ -566,12 +587,23 @@ function layoutDocumentPass(
       ) {
         const pageBeforeChainLayout = paginator.getCurrentState().page.number;
         paginator.ensureFits(group.plan.height);
+        group = priceGroup(pricing);
+        if (
+          group.plan.height > group.room &&
+          group.nextPageHolds &&
+          !(splitNearestKeptMember && group.plan.lastSplittableMember >= 0)
+        ) {
+          // Priced where the last column ended, a paragraph that may break
+          // counted only its opening. Here it stays whole, and the group is
+          // too tall for columns starting mid-page.
+          paginator.advanceToNextPage();
+          group = priceGroup(pricing);
+        }
         if (paginator.getCurrentState().page.number > pageBeforeChainLayout) {
           // The chain moved as one unit across the cached boundary. A rendered
           // marker immediately after it describes the page Folio just opened.
           renderedBreakState = recordReflowBoundary(renderedBreakState, true);
         }
-        group = priceGroup(pricing);
       }
       if (splitNearestKeptMember) {
         // Tied tables join this chain to more of the document. The last lines
