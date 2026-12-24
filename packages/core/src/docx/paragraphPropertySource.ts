@@ -1981,13 +1981,27 @@ const tableCellParagraphPropertySourceBindingForTransport = (
   }
 };
 
+/** Give each place under `owner` that states an object already in `seen` its own copy. */
+const unshareGraph = (owner: object, seen: WeakSet<object>): void => {
+  for (const key of Reflect.ownKeys(owner)) {
+    const value: unknown = Reflect.get(owner, key);
+    if (typeof value !== "object" || value === null) continue;
+    const own = seen.has(value) ? structuredClone(value) : value;
+    if (own !== value) Reflect.set(owner, key, own);
+    seen.add(own);
+    unshareGraph(own, seen);
+  }
+};
+
 /** Prepare opaque continuation cells for ProseMirror and Yjs transport. */
 export const transportTableCellsWithParagraphPropertySources = (
   cells: TableCell[],
 ): TableCell[] => {
-  // Model cells can share revision metadata. Each transported cell owns its
-  // graph; cloning the array together would preserve cross-cell aliases.
-  const cloned = cells.map((cell) => structuredClone(cell));
+  // The model may state one immutable record in several places, across cells
+  // or within one: a cell's formatting and the snapshot of its property
+  // change. The transported graph is a tree, so each place owns a copy.
+  const cloned = structuredClone(cells);
+  unshareGraph(cloned, new WeakSet());
   const sources = paragraphsInTableCells(cells);
   const targets = paragraphsInTableCells(cloned);
   if (sources.length !== targets.length) {
