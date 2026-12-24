@@ -762,37 +762,48 @@ class ReplayModel {
   tableColumnIdOf(
     tableKey: string,
     colKey: string,
+    liveBlocks: readonly FolioAIBlock[],
   ):
     | { status: "ok"; blockId: string }
     | { status: "skipped"; reason: "missingBlock" } {
     const tbl = this.tableByKey.get(tableKey);
     if (tbl === undefined) return { status: "skipped", reason: GONE_REASON };
-    const colIndex = tbl.columns.findIndex((c) => c.key === colKey);
-    if (colIndex < 0) return { status: "skipped", reason: GONE_REASON };
-    for (const row of tbl.rows) {
-      for (const cell of row.cells) {
-        if (cell.colStartKey === colKey) {
-          const para = this.firstParaInContainer(cell.container);
-          if (para !== undefined) return { status: "ok", blockId: para.id };
-        }
+    const target = tbl.columns.findIndex((c) => c.key === colKey);
+    for (const { blockId, left } of this.liveCellEdges(tbl, liveBlocks)) {
+      if (left === target) return { status: "ok", blockId };
+    }
+    // Every row merges across the column's start: no call can name it.
+    return { status: "skipped", reason: GONE_REASON };
+  }
+
+  /**
+   * The grid edges of each cell of the live table, and a block that names it.
+   * Read from the document as it stands, so a cell a tracked merge or deletion
+   * leaves pending counts: a single call can still name it.
+   */
+  private *liveCellEdges(
+    tbl: TableEntry,
+    liveBlocks: readonly FolioAIBlock[],
+  ): Generator<{ blockId: string; left: number; right: number }> {
+    const own = new Set<string>();
+    for (const { cells } of tbl.rows) {
+      for (const { container } of cells) {
+        const para = this.firstParaInContainer(container);
+        if (para !== undefined) own.add(idKey(para.id));
       }
     }
-    for (const row of tbl.rows) {
-      for (const cell of row.cells) {
-        const startIdx = tbl.columns.findIndex(
-          (c) => c.key === cell.colStartKey,
-        );
-        const endIdx = tbl.columns.findIndex((c) => c.key === cell.colEndKey);
-        if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
-          const para = this.firstParaInContainer(cell.container);
-          if (para !== undefined) return { status: "ok", blockId: para.id };
-        }
-      }
+    const tableIndex = liveBlocks.find(
+      ({ id, table }) => table !== undefined && own.has(idKey(id)),
+    )?.table?.tableIndex;
+    if (tableIndex === undefined) return;
+    for (const { id, kind, table } of liveBlocks) {
+      if (kind === "diagnostic" || table?.tableIndex !== tableIndex) continue;
+      yield {
+        blockId: id,
+        left: table.gridColumnIndex,
+        right: table.gridColumnIndex + (table.columnSpan ?? 1),
+      };
     }
-    const fallback = this.firstParaInTable(tbl);
-    return fallback === undefined
-      ? { status: "skipped", reason: GONE_REASON }
-      : { status: "ok", blockId: fallback.id };
   }
 
   tableColumnGapOf(
@@ -821,33 +832,16 @@ class ReplayModel {
     if (targetCol === undefined) {
       return { status: "skipped", reason: GONE_REASON };
     }
-    const liveById = new Map(
-      liveBlocks
-        .filter((b) => b.kind !== "diagnostic")
-        .map((b) => [idKey(b.id), b]),
-    );
-    // Find a live cell whose left edge equals `targetCol` (use "before")
-    // or whose right edge equals `targetCol` (use "after").
-    for (const row of tbl.rows) {
-      for (const cell of row.cells) {
-        const para = this.firstParaInContainer(cell.container);
-        if (para === undefined) continue;
-        const live = liveById.get(idKey(para.id));
-        if (live?.table === undefined) continue;
-        const left = live.table.gridColumnIndex;
-        const right = left + (live.table.columnSpan ?? 1);
-        if (left === targetCol) {
-          return { status: "ok", blockId: para.id, position: "before" };
-        }
-        if (right === targetCol) {
-          return { status: "ok", blockId: para.id, position: "after" };
-        }
-      }
+    // Name the boundary by a live cell that starts there ("before") or ends
+    // there ("after").
+    for (const cell of this.liveCellEdges(tbl, liveBlocks)) {
+      if (cell.left === targetCol)
+        return { status: "ok", blockId: cell.blockId, position: "before" };
+      if (cell.right === targetCol)
+        return { status: "ok", blockId: cell.blockId, position: "after" };
     }
-    const fallback = this.firstParaInTable(tbl);
-    return fallback === undefined
-      ? { status: "skipped", reason: GONE_REASON }
-      : { status: "ok", blockId: fallback.id, position: side };
+    // Every row merges across the boundary: no call can name it.
+    return { status: "skipped", reason: GONE_REASON };
   }
 
   private colGapAfter(tbl: TableEntry, colKey: string): number | undefined {
@@ -2427,6 +2421,7 @@ const restate = (
       const moved = model.tableColumnIdOf(
         binding.tableKey,
         binding.colStartKey,
+        liveSnapshot.blocks,
       );
       if (moved.status !== "ok") return moved;
       return {

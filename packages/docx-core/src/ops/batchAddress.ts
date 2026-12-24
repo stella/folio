@@ -17,7 +17,9 @@ import type {
   TableCell,
   TableRow,
 } from "../model/document";
+import { maxOf } from "../model/extremes";
 import { gridSpanInColumns } from "../model/tableGridLimits";
+import { tableReviewGeometry } from "../model/tableReviewGeometry";
 import { storyBody } from "./blocks";
 import { idKey } from "./ids";
 import { contentWidth, paragraphLength } from "./offsets";
@@ -205,17 +207,46 @@ type RecordedOp = {
   renamedLiveBlock?: { fromKey: string; toId: string };
 };
 
-const tableColumnCount = (table: Table): number => {
-  let width = table.columnWidths?.length ?? 0;
-  for (const row of table.rows) {
-    let col = row.formatting?.gridBefore ?? 0;
-    for (const cell of row.cells) {
-      col += gridSpanInColumns(cell.formatting?.gridSpan);
-    }
-    col += row.formatting?.gridAfter ?? 0;
-    if (col > width) width = col;
-  }
-  return Math.max(1, width);
+/** A cell with the grid columns it takes; a cell the grid does not show takes none. */
+type PlacedCell = { cell: TableCell; column: number; span: number };
+type PlacedRow = { cells: PlacedCell[]; columnCount: number };
+
+/**
+ * A row's cells on the table's live grid. While a merge or column deletion is
+ * pending the written spans already state the decided grid, so the columns
+ * come from the review geometry the projection and the snapshot read.
+ */
+const placedRow = (
+  row: TableRow,
+  review?: ReturnType<typeof tableReviewGeometry>,
+): PlacedRow => {
+  const formatting =
+    review === undefined ? row.formatting : review.rowFormatting(row);
+  let column = formatting?.gridBefore ?? 0;
+  const cells = row.cells.map((cell): PlacedCell => {
+    if (review?.holdsCell(cell) === false) return { cell, column, span: 0 };
+    const own =
+      review === undefined ? cell.formatting : review.cellFormatting(cell);
+    const placed = { cell, column, span: gridSpanInColumns(own?.gridSpan) };
+    column += placed.span;
+    return placed;
+  });
+  return { cells, columnCount: column + (formatting?.gridAfter ?? 0) };
+};
+
+const placedTable = (
+  table: Table,
+): { rows: PlacedRow[]; columnCount: number } => {
+  const review = tableReviewGeometry(table);
+  const rows = table.rows.map((row) => placedRow(row, review));
+  const { length } = review?.columnWidths ?? table.columnWidths ?? [];
+  return {
+    rows,
+    columnCount: maxOf(
+      rows.map(({ columnCount }) => columnCount),
+      Math.max(1, length),
+    ),
+  };
 };
 
 /**
@@ -555,7 +586,7 @@ export class BatchAddressTranslator {
 
   private registerTableRow(
     table: TrackedTable,
-    row: TableRow,
+    { cells: placed }: PlacedRow,
     isAddressableParagraph?: (id: string) => boolean,
   ): TrackedRow {
     const rowKey = this.freshSyntheticKey("row");
@@ -566,9 +597,7 @@ export class BatchAddressTranslator {
       cells,
     };
     this.rowByKey.set(rowKey, trackedRow);
-    let col = row.formatting?.gridBefore ?? 0;
-    for (const cell of row.cells) {
-      const span = gridSpanInColumns(cell.formatting?.gridSpan);
+    for (const { cell, column: col, span } of placed) {
       const colStartKey =
         table.columns[col]?.key ??
         table.columns.at(-1)?.key ??
@@ -597,7 +626,6 @@ export class BatchAddressTranslator {
       } else {
         this.containers.set(cellContainerKey, []);
       }
-      col += span;
     }
     return trackedRow;
   }
@@ -608,9 +636,9 @@ export class BatchAddressTranslator {
     isAddressableParagraph?: (id: string) => boolean,
   ): TrackedTable {
     const key = this.freshSyntheticKey("tbl");
-    const colCount = tableColumnCount(table);
+    const { rows, columnCount } = placedTable(table);
     const columns: TrackedColumn[] = [];
-    for (let c = 0; c < colCount; c += 1) {
+    for (let c = 0; c < columnCount; c += 1) {
       const col: TrackedColumn = {
         key: this.freshSyntheticKey("col"),
         tableKey: key,
@@ -628,7 +656,7 @@ export class BatchAddressTranslator {
     };
     this.blockByKey.set(key, entry);
     this.tableByKey.set(key, entry);
-    for (const row of table.rows) {
+    for (const row of rows) {
       entry.rows.push(
         this.registerTableRow(entry, row, isAddressableParagraph),
       );
@@ -1128,8 +1156,12 @@ export class BatchAddressTranslator {
           meta.after === undefined
             ? undefined
             : findLiveTableInDocument(meta.after, this.story, op.blockId);
-        const rowSource = liveTable?.rows[op.at] ?? op.row;
-        const newRow = this.registerTableRow(table, rowSource);
+        const newRow = this.registerTableRow(
+          table,
+          (liveTable === undefined
+            ? undefined
+            : placedTable(liveTable).rows[op.at]) ?? placedRow(op.row),
+        );
         const at = Math.max(0, Math.min(op.at, table.rows.length));
         table.rows.splice(at, 0, newRow);
         this.rebuildTableCellContainerKeys(table);
@@ -1262,7 +1294,7 @@ export class BatchAddressTranslator {
               : findLiveTableInDocument(meta.after, this.story, op.blockId);
           if (
             liveTable !== undefined &&
-            tableColumnCount(liveTable) === table.columns.length
+            placedTable(liveTable).columnCount === table.columns.length
           ) {
             return;
           }
@@ -1538,8 +1570,8 @@ export class BatchAddressTranslator {
     };
 
     // Ensure `table.columns` has at least the live table's column count.
-    const liveColCount = tableColumnCount(liveTable);
-    while (table.columns.length < liveColCount) {
+    const live = placedTable(liveTable);
+    while (table.columns.length < live.columnCount) {
       const col: TrackedColumn = {
         key: this.freshSyntheticKey("col"),
         tableKey: table.key,
@@ -1554,13 +1586,12 @@ export class BatchAddressTranslator {
     /** The live blocks of each surviving cell, in document order. */
     const blocksByCell = new Map<TrackedCell, TrackedBlock[]>();
 
-    for (let r = 0; r < liveTable.rows.length; r += 1) {
-      const liveRow = liveTable.rows[r]!;
-      // Match `liveRow` to the existing `TrackedRow` whose surviving cell(s)
-      // still live in `liveRow` (so collapsing an interior row retires that
+    for (const [r, { cells: liveCells }] of live.rows.entries()) {
+      // Match the live row to the existing `TrackedRow` whose surviving cell(s)
+      // still live in it (so collapsing an interior row retires that
       // interior row rather than shifting keys off the end).
       let trackedRow: TrackedRow | undefined;
-      for (const liveCell of liveRow.cells) {
+      for (const { cell: liveCell } of liveCells) {
         const oldCell = trackedCellOf(liveCell);
         const candidate =
           oldCell === undefined ? undefined : this.rowByKey.get(oldCell.rowKey);
@@ -1585,9 +1616,7 @@ export class BatchAddressTranslator {
       keptRows.add(trackedRow);
       nextRows.push(trackedRow);
       const nextCells: TrackedCell[] = [];
-      let col = liveRow.formatting?.gridBefore ?? 0;
-      for (const liveCell of liveRow.cells) {
-        const span = gridSpanInColumns(liveCell.formatting?.gridSpan);
+      for (const { cell: liveCell, column: col, span } of liveCells) {
         const colStartKey =
           table.columns[col]?.key ??
           table.columns.at(-1)?.key ??
@@ -1634,7 +1663,6 @@ export class BatchAddressTranslator {
             this.containers.set(cellContainerKey, []);
           }
         }
-        col += span;
       }
       trackedRow.cells = nextCells;
     }

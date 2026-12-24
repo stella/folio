@@ -410,6 +410,7 @@ export const translateBoundOperation = ({
       return {
         status: "ok",
         operation: { ...operation, blockId: moved.address.blockId },
+        resolvedColumnIndex: moved.address.columnIndex,
       };
     }
     case "insertTableColumn": {

@@ -182,6 +182,8 @@ import {
   findEnclosingTableCell,
   findEnclosingTableRow,
   findOutermostTableBoundary,
+  someCellBordersColumn,
+  someCellStartsAtColumn,
   tableRectangleCutsMergedCell,
 } from "../ai-edits/table-targets";
 import { tableFromTemplate } from "../ai-edits/table-template";
@@ -5407,9 +5409,8 @@ const resolveTableStructure = ({
       const map = TableMap.get(row.table);
       let targetColumnIndex: number;
       if (resolvedColumnIndex !== undefined) {
-        if (resolvedColumnIndex < 0 || resolvedColumnIndex >= map.width) {
-          return notInTable();
-        }
+        if (!someCellStartsAtColumn(map, resolvedColumnIndex))
+          return refusal("missingBlock");
         targetColumnIndex = resolvedColumnIndex;
       } else {
         const cell = findEnclosingTableCell(doc, blockFrom);
@@ -5487,9 +5488,8 @@ const resolveTableStructure = ({
       const map = TableMap.get(row.table);
       let columnIndex: number;
       if (resolvedColumnIndex !== undefined) {
-        if (resolvedColumnIndex < 0 || resolvedColumnIndex > map.width) {
-          return notInTable();
-        }
+        if (!someCellBordersColumn(map, resolvedColumnIndex))
+          return refusal("missingBlock");
         columnIndex = resolvedColumnIndex;
       } else {
         const insertion = findTableColumnInsertion({

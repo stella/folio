@@ -119,6 +119,39 @@ export const findEnclosingTableCell = (
   return null;
 };
 
+/** `TableMap` marks a grid slot no cell covers with zero. */
+const NO_CELL = 0;
+
+const someRowHasColumn = (
+  { map, width, height }: TableMap,
+  column: number,
+  matches: (left: number, right: number) => boolean,
+): boolean => {
+  if (column < 0 || column > width) return false;
+  for (let row = 0; row < height; row += 1) {
+    const at = row * width + column;
+    const left = column === 0 ? NO_CELL : (map[at - 1] ?? NO_CELL);
+    const right = column === width ? NO_CELL : (map[at] ?? NO_CELL);
+    if (matches(left, right)) return true;
+  }
+  return false;
+};
+
+/** Whether a cell of any row starts at grid column `column`. */
+export const someCellStartsAtColumn = (
+  map: TableMap,
+  column: number,
+): boolean =>
+  someRowHasColumn(
+    map,
+    column,
+    (left, right) => right !== NO_CELL && right !== left,
+  );
+
+/** Whether a cell of any row starts or ends at grid column `column`. */
+export const someCellBordersColumn = (map: TableMap, column: number): boolean =>
+  someRowHasColumn(map, column, (left, right) => left !== right);
+
 export const tableRectangleCutsMergedCell = (
   map: TableMap,
   rectangle: TableRectangle,

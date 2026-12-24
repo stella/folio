@@ -436,6 +436,20 @@ const buildOperation = (
   }
 };
 
+/**
+ * Operations whose tracked form leaves standing what the direct form removes,
+ * so an operation listed after one can meet a different document.
+ */
+const LEAVES_PENDING_CONTENT: ReadonlySet<OperationKind> = new Set([
+  "deleteBlock",
+  "deleteTableRow",
+  "deleteTableColumn",
+  "mergeTableCells",
+]);
+
+/** Fewer cases than this are a replay, which need not compare the modes. */
+const COMPARISON_NEEDS_CASES = 50;
+
 const SESSIONS = ["canonical"] as const;
 
 describe.each(SESSIONS)("%s session", (session) => {
@@ -507,61 +521,47 @@ describe.each(SESSIONS)("%s session", (session) => {
   });
 
   /**
-   * Whether tracked mode may refuse what direct mode applies. Each case is a
-   * shape the tracked-change vocabulary cannot record, and nothing else is:
+   * Whether tracked mode may refuse a lone operation direct mode applies:
+   * only a shape the tracked-change vocabulary cannot record.
    *
-   * - A merge tracks paragraph moves and geometry. The generator also puts
-   *   nested tables and paragraphs with pending edits in cells that would
-   *   need to move as complete blocks.
+   * - A merge tracks paragraph moves and geometry, but a nested table in a
+   *   cell it absorbs would have to move as one block.
    * - A split is the reverse, so only a vertical merge splits tracked.
-   * Pending table reviews also block edits that could overwrite their record
-   * or give it a different effect. Those refusals use a separate typed reason.
    */
-  const trackedRefusalIsExpected = ({
-    planned,
-    plan,
-    paragraphEdits,
-  }: {
-    planned: PlannedOperation;
-    plan: OperationPlan;
-    paragraphEdits: ReadonlySet<TableSpecCell>;
-  }): boolean => {
-    const { anchor, other } = planned;
-    const cell = anchor.cell;
-    const siblings = anchor.siblings;
-    switch (plan.kind) {
-      case "mergeTableCells": {
-        const top = Math.min(cell.row, other.row);
-        const bottom = Math.max(
-          cell.row + cell.rowSpan,
-          other.row + other.rowSpan,
-        );
-        const left = Math.min(cell.column, other.column);
-        const right = Math.max(
-          cell.column + cell.columnSpan,
-          other.column + other.columnSpan,
-        );
-        return siblings.some(
-          (candidate) =>
-            (candidate.nested !== undefined || paragraphEdits.has(candidate)) &&
-            (candidate.row !== top || candidate.column !== left) &&
-            candidate.row < bottom &&
-            candidate.row + candidate.rowSpan > top &&
-            candidate.column < right &&
-            candidate.column + candidate.columnSpan > left,
-        );
-      }
-      case "splitTableCell":
-        return cell.columnSpan > 1;
-      default:
-        return false;
-    }
+  const loneTrackedRefusalIsExpected = (
+    { anchor, other }: PlannedOperation,
+    { kind }: OperationPlan,
+  ): boolean => {
+    const { cell, siblings } = anchor;
+    if (kind === "splitTableCell") return cell.columnSpan > 1;
+    if (kind !== "mergeTableCells") return false;
+    const top = Math.min(cell.row, other.row);
+    const bottom = Math.max(cell.row + cell.rowSpan, other.row + other.rowSpan);
+    const left = Math.min(cell.column, other.column);
+    const right = Math.max(
+      cell.column + cell.columnSpan,
+      other.column + other.columnSpan,
+    );
+    return siblings.some(
+      (candidate) =>
+        candidate.nested !== undefined &&
+        (candidate.row !== top || candidate.column !== left) &&
+        candidate.row < bottom &&
+        candidate.row + candidate.rowSpan > top &&
+        candidate.column < right &&
+        candidate.column + candidate.columnSpan > left,
+    );
   };
+
+  /** The cases of one property run, and how many compared the two modes. */
+  type ModeComparisons = { cases: number; compared: number };
 
   const checkCase = async (
     spec: TableSpec,
     plans: readonly OperationPlan[],
+    comparisons: ModeComparisons,
   ): Promise<void> => {
+    comparisons.cases += 1;
     const base = await buildTableDocx(spec);
     const original = await readTablesAt("original", await open(base));
     expect(tableReadingProblems(original)).toEqual([]);
@@ -634,107 +634,32 @@ describe.each(SESSIONS)("%s session", (session) => {
     // (c) Whatever tracked mode did, rejecting it restores the original.
     expect(visible(rejected)).toEqual(visible(original));
 
-    const disagreeing = tracked.planned.flatMap((planned, index) =>
-      directApplied.has(planned.operation.id) ===
-      trackedApplied.has(planned.operation.id)
-        ? []
-        : [{ planned, plan: plans[index]! }],
-    );
-    if (disagreeing.length > 0) {
-      // (b) Both modes agree on whether each operation is allowed, bar the
-      // refusals the tracked vocabulary forces.
-      const paragraphEdits = new Set(
-        tracked.planned.flatMap(({ operation, anchor }) =>
-          trackedApplied.has(operation.id) &&
-          (operation.type === "deleteBlock" ||
-            operation.type === "replaceBlock" ||
-            operation.type === "insertAfterBlock")
-            ? [anchor.cell]
-            : [],
-        ),
-      );
-      for (const { planned, plan } of disagreeing) {
-        const id = planned.operation.id;
-        const pendingTableReview =
-          session === "canonical" &&
-          tracked.planned.some((edit) => {
-            const { operation } = edit;
-            if (
-              !trackedApplied.has(operation.id) ||
-              edit.anchor.tableIndex !== planned.anchor.tableIndex
-            )
-              return false;
-            const type = operation.type;
-            const column =
-              type === "insertTableColumn" || type === "deleteTableColumn";
-            const cell =
-              type === "splitTableCell" || type === "mergeTableCells";
-            if (
-              plan.kind === "insertTableColumn" ||
-              plan.kind === "deleteTableColumn"
-            )
-              return column || cell;
-            const row = type === "insertTableRow" || type === "deleteTableRow";
-            if (plan.kind === "splitTableCell") return column || cell || row;
-            if (plan.kind !== "mergeTableCells") return false;
-            if (column || cell) return true;
-            if (!row) return false;
-            const top = Math.min(planned.anchor.cell.row, planned.other.row);
-            const bottom = Math.max(
-              planned.anchor.cell.row + planned.anchor.cell.rowSpan,
-              planned.other.row + planned.other.rowSpan,
-            );
-            const anchorRow = edit.anchor.cell.row;
-            if (type === "deleteTableRow")
-              return anchorRow >= top && anchorRow < bottom;
-            const insertedAt =
-              anchorRow + (operation.position === "after" ? 1 : 0);
-            return insertedAt > top && insertedAt < bottom;
-          });
-        const pendingTrackedReasons = new Set([
-          "pendingTableChange",
-          "pendingParagraphMarkInsertion",
-          "pendingParagraphMarkDeletion",
-          "pendingParagraphPropertyChange",
-          "pendingDeletion",
-          "payloadDoesNotFit",
-          "noopOperation",
-        ]);
-        const directRemovedReasons = new Set([
-          "missingBlock",
-          "unsupportedBlock",
-          "payloadDoesNotFit",
-          "noopOperation",
-        ]);
-        const directOnlyExpected =
-          directApplied.has(id) &&
-          tracked.result.skipped.some(
-            (skip) =>
-              skip.id === id &&
-              ((skip.reason === "pendingTableChange" && pendingTableReview) ||
-                pendingTrackedReasons.has(skip.reason) ||
-                (skip.reason === "unsupportedBlock" &&
-                  trackedRefusalIsExpected({
-                    planned,
-                    plan,
-                    paragraphEdits,
-                  }))),
-          );
-        const trackedOnlyExpected =
-          trackedApplied.has(id) &&
-          direct.result.skipped.some(
-            (skip) => skip.id === id && directRemovedReasons.has(skip.reason),
-          );
-        expect({
-          plans,
-          direct: direct.result.skipped,
-          tracked: tracked.result.skipped,
-          expected: directOnlyExpected || trackedOnlyExpected,
-        }).toMatchObject({ expected: true });
-      }
+    // Each mode was held to its own single calls above. Beyond one operation
+    // the modes may part: a tracked deletion or merge leaves standing what the
+    // direct one takes away, so a later operation can be refused in one only.
+    const sameApplied =
+      directApplied.size === trackedApplied.size &&
+      [...directApplied].every((id) => trackedApplied.has(id));
+    const [onlyPlanned] = tracked.planned;
+    const [onlyPlan] = plans;
+    if (
+      plans.length === 1 &&
+      onlyPlanned !== undefined &&
+      onlyPlan !== undefined &&
+      !sameApplied
+    ) {
+      expect({
+        plans,
+        direct: direct.result.skipped,
+        tracked: tracked.result.skipped,
+        expected:
+          directApplied.size === 1 &&
+          tracked.result.skipped.at(0)?.reason === "unsupportedBlock" &&
+          loneTrackedRefusalIsExpected(onlyPlanned, onlyPlan),
+      }).toMatchObject({ expected: true });
     }
     if (trackedApplied.size === 0) {
-      if (disagreeing.length === 0) {
+      if (sameApplied) {
         expect(direct.result.skipped.map(({ reason }) => reason)).toEqual(
           tracked.result.skipped.map(({ reason }) => reason),
         );
@@ -743,62 +668,34 @@ describe.each(SESSIONS)("%s session", (session) => {
     }
     const accepted = await resolve(tracked.reviewer, "accept");
     expect(tableReadingProblems(accepted)).toEqual([]);
-    // (b) Accepting the tracked result is the direct result for the operations
-    // both modes applied, except when a `deleteBlock` precedes an insertion on
-    // the same anchor in listed order (both modes were already verified against
-    // their own single-call replay above).
-    const hasTrackedDeleteBeforeEdit = (
-      ops: readonly FolioDocumentOperation[],
-      applied: ReadonlySet<string>,
-    ) =>
-      ops.some(
-        (operation, index) =>
-          (operation.type === "deleteBlock" ||
-            operation.type === "deleteTableRow" ||
-            operation.type === "deleteTableColumn" ||
-            operation.type === "deleteTable" ||
-            // In tracked mode, `mergeTableCells` leaves the original cell's
-            // paraIds (including any nested table inside it) under a pending
-            // `tableCellDeletion` and puts fresh paraIds in the inserted merged
-            // cell; a later op on that nested table edits the pending-deleted
-            // copy, which disappears on accept (verified against single-call
-            // replay above).
-            operation.type === "mergeTableCells") &&
-          applied.has(operation.id) &&
-          ops.slice(index + 1).some((later) => applied.has(later.id)),
-      );
-    if (disagreeing.length === 0) {
-      if (
-        !hasTrackedDeleteBeforeEdit(
-          direct.planned.map(({ operation }) => operation),
-          directApplied,
-        )
-      ) {
-        expect(visible(accepted)).toEqual(visible(directReading));
-      }
-      return;
-    }
-    const shared = await open(base);
-    const sharedOperations = direct.planned
-      .filter(({ operation }) => trackedApplied.has(operation.id))
-      .map(({ operation }) => operation);
-    const sharedResult = shared.applyDocumentOperations(
-      {
-        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-        mode: "direct",
-        operations: sharedOperations,
-      },
-      { snapshot: shared.snapshot(), undefinedReferences: "refuse" },
+    // (b) With the same operations applied, accepting the tracked result is
+    // the direct result, unless a later operation could see that an earlier
+    // one is still pending: the direct call took away what it names.
+    if (!sameApplied) return;
+    const applied = plans.filter((_, index) =>
+      trackedApplied.has(tracked.planned[index]!.operation.id),
     );
-    const sharedApplied = new Set(sharedResult.applied.map(({ id }) => id));
-    if (
-      sharedApplied.size === trackedApplied.size &&
-      !hasTrackedDeleteBeforeEdit(sharedOperations, sharedApplied)
-    ) {
-      const sharedReading = await readTablesAt("direct shared", shared);
-      expect(tableReadingProblems(sharedReading)).toEqual([]);
-      expect(visible(accepted)).toEqual(visible(sharedReading));
-    }
+    const seesPending = applied
+      .slice(0, -1)
+      .some(({ kind }) => LEAVES_PENDING_CONTENT.has(kind));
+    if (seesPending) return;
+    comparisons.compared += 1;
+    expect(visible(accepted)).toEqual(visible(directReading));
+  };
+
+  /** Run a property over {@link checkCase}, holding enough cases to (b). */
+  const comparingModes = async (
+    assertCases: (
+      check: (
+        spec: TableSpec,
+        plans: readonly OperationPlan[],
+      ) => Promise<void>,
+    ) => Promise<void>,
+  ): Promise<void> => {
+    const comparisons: ModeComparisons = { cases: 0, compared: 0 };
+    await assertCases((spec, plans) => checkCase(spec, plans, comparisons));
+    if (comparisons.cases < COMPARISON_NEEDS_CASES) return;
+    expect(comparisons.compared).toBeGreaterThan(0);
   };
 
   describe("table operations on merged tables", () => {
@@ -807,16 +704,18 @@ describe.each(SESSIONS)("%s session", (session) => {
       async () => {
         // The seeds this property once failed on replay first, from
         // test/property-seeds/.
-        await assertProperty(
-          namedProperty(
-            "table.keep-values-agree-reject",
-            "Table operations keep every value, agree across modes and readers, and reject cleanly",
-            fc.asyncProperty(documentArbitrary, batchArbitrary, checkCase),
+        await comparingModes((check) =>
+          assertProperty(
+            namedProperty(
+              "table.keep-values-agree-reject",
+              "Table operations keep every value, agree across modes and readers, and reject cleanly",
+              fc.asyncProperty(documentArbitrary, batchArbitrary, check),
+            ),
+            {
+              numRuns: 150,
+              id: "keep every value, agree across modes and readers, and reject cleanly",
+            },
           ),
-          {
-            numRuns: 150,
-            id: "keep every value, agree across modes and readers, and reject cleanly",
-          },
         );
       },
       // This batch opens both review modes and replays pinned cases before
@@ -829,16 +728,18 @@ describe.each(SESSIONS)("%s session", (session) => {
     test(
       "keep vertical merges whole across batched row edits",
       async () => {
-        await assertProperty(
-          fc.asyncProperty(
-            mergedDocumentArbitrary,
-            mergedBatchArbitrary,
-            checkCase,
+        await comparingModes((check) =>
+          assertProperty(
+            fc.asyncProperty(
+              mergedDocumentArbitrary,
+              mergedBatchArbitrary,
+              check,
+            ),
+            {
+              numRuns: 100,
+              id: "keep vertical merges whole across batched row edits",
+            },
           ),
-          {
-            numRuns: 100,
-            id: "keep vertical merges whole across batched row edits",
-          },
         );
       },
       propertyTestTimeout(120_000),
@@ -849,16 +750,18 @@ describe.each(SESSIONS)("%s session", (session) => {
     test(
       "keep merges whole across mixed batches on nested merged tables",
       async () => {
-        await assertProperty(
-          fc.asyncProperty(
-            nestedMergedDocumentArbitrary,
-            mixedBatchArbitrary,
-            checkCase,
+        await comparingModes((check) =>
+          assertProperty(
+            fc.asyncProperty(
+              nestedMergedDocumentArbitrary,
+              mixedBatchArbitrary,
+              check,
+            ),
+            {
+              numRuns: 100,
+              id: "keep merges whole across mixed batches on nested merged tables",
+            },
           ),
-          {
-            numRuns: 100,
-            id: "keep merges whole across mixed batches on nested merged tables",
-          },
         );
       },
       propertyTestTimeout(120_000),

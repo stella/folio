@@ -309,6 +309,138 @@ describe("table structure a cell's own blocks do not show", () => {
   });
 });
 
+describe("a column every row merges across (batch contract 3.4)", () => {
+  const cell = (row: number, column: number, text: string, columnSpan = 1) => ({
+    row,
+    column,
+    rowSpan: 1,
+    columnSpan,
+    text,
+  });
+  const oneRow: TableSpec = {
+    rows: 1,
+    columns: 3,
+    cells: [cell(0, 0, "A"), cell(0, 1, "B"), cell(0, 2, "C")],
+  };
+  const spanBelow: TableSpec = {
+    rows: 2,
+    columns: 2,
+    cells: [cell(0, 0, "A"), cell(0, 1, "B"), cell(1, 0, "C", 2)],
+  };
+  const boundaryElsewhere: TableSpec = {
+    rows: 2,
+    columns: 3,
+    cells: [...oneRow.cells, cell(1, 0, "D"), cell(1, 1, "E"), cell(1, 2, "F")],
+  };
+  type Skip = { id: string; reason: string };
+
+  const directOutcome = async (
+    spec: TableSpec,
+    operationsOf: (id: (text: string) => string) => FolioDocumentOperation[],
+  ): Promise<{ skipped: Skip[]; widths: number[] | undefined }> => {
+    const bytes = await buildTableDocx(spec, (table) => ({
+      ...table,
+      columnWidths: [1000, 2000, 3000].slice(0, spec.columns),
+    }));
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const operations = operationsOf(
+      (text) => reviewer.snapshot().blocks.find((b) => b.text === text)!.id,
+    );
+    for (const mode of ["direct", "tracked-changes"] as const) {
+      await expectBatchEqualsReplay({ bytes, mode, operations });
+    }
+    const { skipped } = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations,
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    const table = reviewer
+      .toDocument()
+      .package.document.content.find((block) => block.type === "table");
+    return {
+      skipped: skipped.map(({ id, reason }) => ({ id, reason })),
+      widths: table?.type === "table" ? table.columnWidths : undefined,
+    };
+  };
+
+  const merge = (id: (text: string) => string): FolioDocumentOperation => ({
+    id: "first",
+    type: "mergeTableCells",
+    blockId: id("A"),
+    endBlockId: id("C"),
+  });
+  const removeRow = (id: (text: string) => string): FolioDocumentOperation => ({
+    id: "first",
+    type: "deleteTableRow",
+    blockId: id("A"),
+  });
+
+  test.each([
+    ["a merge", oneRow, merge, [1000, 2000, 3000]],
+    ["a row deletion", spanBelow, removeRow, [1000, 2000]],
+  ] as const)(
+    "after %s is not addressed at its merged cell's edge",
+    async (_, spec, first, widths) => {
+      for (const second of [
+        { type: "insertTableColumn", position: "before" },
+        { type: "deleteTableColumn" },
+      ] as const) {
+        expect(
+          await directOutcome(spec, (id) => [
+            first(id),
+            { id: "second", blockId: id("B"), ...second },
+          ]),
+        ).toEqual({
+          skipped: [{ id: "second", reason: "missingBlock" }],
+          widths: [...widths],
+        });
+      }
+    },
+  );
+
+  test("a cell a tracked merge leaves pending still names its column", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await buildTableDocx(oneRow),
+      { author: "Reviewer", session: "canonical" },
+    );
+    const id = (text: string) =>
+      reviewer.snapshot().blocks.find((b) => b.text === text)!.id;
+    const pending = id("B");
+    const apply = (operation: FolioDocumentOperation) =>
+      reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [operation],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+    expect(apply(merge(id)).skipped).toEqual([]);
+    for (const type of ["insertTableColumn", "deleteTableColumn"] as const) {
+      expect(
+        apply({ id: "second", type, blockId: pending }).skipped.map(
+          ({ reason }) => reason,
+        ),
+      ).toEqual(["pendingTableChange"]);
+    }
+  });
+
+  test("is still addressed where a cell of another row borders it", async () => {
+    expect(
+      await directOutcome(boundaryElsewhere, (id) => [
+        merge(id),
+        { id: "second", type: "deleteTableColumn", blockId: id("B") },
+      ]),
+    ).toEqual({ skipped: [], widths: [1000, 3000] });
+  });
+});
+
 describe("listed-order list normalization work and empty-batch alignment", () => {
   test("non-list edits on a numbered document do not call normalizeListDraft per operation", async () => {
     const lines = [
