@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, type Transaction } from "prosemirror-state";
 
 import { applyFolioDocumentOperations } from "../__tests__/reference-editor/document-operations-apply";
+import { ParaIdAllocatorExtension } from "../__tests__/reference-editor/ParaIdAllocatorExtension";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -28,6 +29,10 @@ type Applied = {
   ids: readonly string[];
 };
 
+// As in every editor: a paragraph an operation puts in gets an id, by which
+// the receipt of the one after it can name it.
+const { plugins = [] } = ParaIdAllocatorExtension().onSchemaReady({ schema });
+
 const viaReference = (
   mode: FolioDocumentOperationMode,
   operations: FolioDocumentOperation[],
@@ -35,6 +40,7 @@ const viaReference = (
   const view = {
     state: EditorState.create({
       schema,
+      plugins,
       doc: schema.node(
         "doc",
         null,
@@ -195,7 +201,7 @@ describe("a tracked batch beside a pending inserted paragraph", () => {
     ]);
     expect(applied.result.skipped).toEqual([]);
     expect(applied.ids).not.toContain(inserted);
-    // Under listed-order execution (batch contract §3.1), `inserted`
+    // Under listed-order execution (`docs/document-operation-batches.md`), `inserted`
     // (`mergeBlockWithNext`) runs after `bravo` and reports the join receipt.
     expect(identityOf(applied, "inserted")).toEqual({
       type: "joined",

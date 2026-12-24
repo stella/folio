@@ -603,14 +603,17 @@ test.each(["Second", "Editor"])(
   },
 );
 
-// The block put first gives the deleted paragraph's mark its own properties;
-// one that asks for none still copies the kept words, as the first would.
+// The block put first gives the deleted paragraph's mark its own properties.
+// A tracked one still copies the kept words, as the first would. After a
+// direct one nothing says which paragraph is new, so the second copies what
+// stands there: the first, one call each and together alike.
 test.each([
   ["tracked-changes", "one each"],
   ["tracked-changes", "together"],
+  ["direct", "one each"],
   ["direct", "together"],
 ] as const)(
-  "a second block takes no properties from the first (%s, %s)",
+  "a second block copies what a call of its own does (%s, %s)",
   async (mode, calls) => {
     for (const kinds of [
       ["plain", "plain"],
@@ -653,7 +656,8 @@ test.each([
         "Second new.",
       ]);
       expect(result.at(2)?.styleId).toBe("Heading1");
-      expect({ ...result.at(3), text: "" }).toEqual({ ...words, text: "" });
+      const copied = mode === "direct" ? result.at(2) : words;
+      expect({ ...result.at(3), text: "" }).toEqual({ ...copied, text: "" });
     }
   },
 );

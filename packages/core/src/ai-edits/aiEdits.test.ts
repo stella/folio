@@ -1492,61 +1492,63 @@ describe("Folio AI edit operations", () => {
     expect(result.skipped).toEqual([]);
     expect(view.state.doc.childCount).toBe(3);
     expect(view.state.doc.child(0).textContent).toBe("Anchor block.");
-    // Logical order is op-1 first, op-2 second. The bottom-up
-    // apply must preserve that.
+    // Blocks put at one place stand in the order listed.
     expect(view.state.doc.child(1).textContent).toBe("First inserted.");
     expect(view.state.doc.child(2).textContent).toBe("Second inserted.");
   });
 
-  test("coalesces a same-position insertion run into one document replacement", () => {
-    const replacementStepsByOperationCount = [64, 128, 256].map(
-      (operationCount) => {
-        const state = makeState(["Anchor block."]);
-        let replacementSteps = 0;
-        const view = {
-          state,
-          dispatch(transaction: Transaction) {
-            replacementSteps = transaction.steps.filter(
-              (step) => step instanceof ReplaceStep,
-            ).length;
-            view.state = view.state.apply(transaction);
-          },
-        };
-        const snapshot = createFolioAIEditSnapshot(view.state.doc);
-        const operations = Array.from(
-          { length: operationCount },
-          (_, index) => ({
-            id: `op-${String(index)}`,
-            type: "insertAfterBlock" as const,
-            blockId: "seq-0001",
-            text: `Inserted ${String(index)}.`,
-          }),
-        );
+  test("a same-position insertion run is one transaction with one replacement per operation", () => {
+    const replacementsPerOperation = [64, 128, 256].map((operationCount) => {
+      const state = makeState(["Anchor block."]);
+      let replacementSteps = 0;
+      let transactions = 0;
+      const view = {
+        state,
+        dispatch(transaction: Transaction) {
+          transactions += 1;
+          replacementSteps = transaction.steps.filter(
+            (step) => step instanceof ReplaceStep,
+          ).length;
+          view.state = view.state.apply(transaction);
+        },
+      };
+      const snapshot = createFolioAIEditSnapshot(view.state.doc);
+      const operations = Array.from({ length: operationCount }, (_, index) => ({
+        id: `op-${String(index)}`,
+        type: "insertAfterBlock" as const,
+        blockId: "seq-0001",
+        text: `Inserted ${String(index)}.`,
+      }));
 
-        const result = applyFolioAIEditOperations({
-          undefinedReferences: "refuse",
-          view,
-          snapshot,
-          operations,
-          mode: "direct",
-        });
+      const result = applyFolioAIEditOperations({
+        undefinedReferences: "refuse",
+        view,
+        snapshot,
+        operations,
+        mode: "direct",
+      });
 
-        expect(result.skipped).toEqual([]);
-        expect(result.applied).toHaveLength(operationCount);
-        expect(view.state.doc.childCount).toBe(operationCount + 1);
-        expect(view.state.doc.child(1).textContent).toBe("Inserted 0.");
-        expect(view.state.doc.child(operationCount).textContent).toBe(
-          `Inserted ${String(operationCount - 1)}.`,
-        );
-        return replacementSteps;
-      },
-    );
+      expect(result.skipped).toEqual([]);
+      expect(result.applied).toHaveLength(operationCount);
+      expect(view.state.doc.childCount).toBe(operationCount + 1);
+      expect(view.state.doc.child(1).textContent).toBe("Inserted 0.");
+      expect(view.state.doc.child(operationCount).textContent).toBe(
+        `Inserted ${String(operationCount - 1)}.`,
+      );
+      expect(transactions).toBe(1);
+      return replacementSteps / operationCount;
+    });
 
-    expect(replacementStepsByOperationCount).toEqual([1, 1, 1]);
+    expect(replacementsPerOperation).toEqual([1, 1, 1]);
   });
 
   test("keeps a structural operation between paragraph insertions at one boundary", () => {
-    const view = makeView(makeState(["First anchor.", "Second anchor."]));
+    const view = makeView(
+      makeState([
+        { text: "First anchor.", paraId: "anchor-1" },
+        { text: "Second anchor.", paraId: "anchor-2" },
+      ]),
+    );
     const snapshot = createFolioAIEditSnapshot(view.state.doc);
 
     const result = applyFolioAIEditOperations({
@@ -1557,19 +1559,19 @@ describe("Folio AI edit operations", () => {
         {
           id: "paragraph-after",
           type: "insertAfterBlock",
-          blockId: "seq-0001",
+          blockId: "anchor-1",
           text: "Before the table.",
         },
         {
           id: "table",
           type: "insertSignatureTable",
-          blockId: "seq-0001",
+          blockId: "anchor-1",
           parties: [{ name: "Signer", signatories: [] }],
         },
         {
           id: "paragraph-before",
           type: "insertBeforeBlock",
-          blockId: "seq-0002",
+          blockId: "anchor-2",
           text: "After the table.",
         },
       ],
@@ -1591,7 +1593,7 @@ describe("Folio AI edit operations", () => {
     ]);
   });
 
-  test("preserves formatting and revision ownership across a coalesced insertion run", () => {
+  test("preserves formatting and revision ownership across an insertion run", () => {
     const applyInsertions = () => {
       const view = makeView(
         makeState([{ text: "Anchor block.", styleId: "Anchor" }]),
@@ -1622,10 +1624,10 @@ describe("Folio AI edit operations", () => {
         author: "Reviewer",
       });
       expect(result.skipped).toEqual([]);
-      expect(result.applied.map(({ id }) => id)).toEqual(["second", "first"]);
+      expect(result.applied.map(({ id }) => id)).toEqual(["first", "second"]);
       expect(result.applied.map(({ revisionIds }) => revisionIds)).toEqual([
-        [100, 101, 102, 103, 106, 107],
-        [104, 105, 108],
+        [100, 101, 102],
+        [103, 104, 105, 106, 107, 108],
       ]);
       expect(result.nextRevisionId).toBe(109);
       expect(view.state.doc.childCount).toBe(4);
@@ -2312,12 +2314,12 @@ describe("Folio AI edit operations", () => {
         return found;
       };
 
-      // Operations execute from the end of the document. The first replacement
-      // spends the 4M-cell allowance; later replacements deterministically use
-      // one coarse deletion/insertion pair.
-      expect(hasUnmarkedText(2)).toBe(true);
+      // Operations run in the order listed. The first replacement spends the
+      // 4M-cell allowance; later replacements deterministically use one coarse
+      // deletion/insertion pair.
+      expect(hasUnmarkedText(0)).toBe(true);
       expect(hasUnmarkedText(1)).toBe(false);
-      expect(hasUnmarkedText(0)).toBe(false);
+      expect(hasUnmarkedText(2)).toBe(false);
       expect(applyBatch().state.doc.toJSON()).toEqual(first.state.doc.toJSON());
 
       const accepting = makeView(first.state);
@@ -5179,7 +5181,7 @@ describe("Folio AI edit operations", () => {
     expect(view.state.doc.child(0).child(0).child(0).textContent).toBe("AB");
   });
 
-  test("skips a merge when the same batch changes that table's structure", () => {
+  test("inserts a column beside cells the same batch merged", () => {
     const table = schema.node("table", null, [
       schema.node("tableRow", null, [
         schema.node("tableCell", null, [
@@ -5220,11 +5222,15 @@ describe("Folio AI edit operations", () => {
       mode: "direct",
     });
 
-    expect(result.applied).toEqual([{ id: "insert-column" }]);
-    expect(result.skipped).toEqual([
-      { id: "merge", reason: "unsupportedBlock" },
-    ]);
-    expect(TableMap.get(view.state.doc.child(0)).width).toBe(3);
+    expect(result.applied).toEqual([{ id: "merge" }, { id: "insert-column" }]);
+    expect(result.skipped).toEqual([]);
+    const written = view.state.doc.child(0);
+    expect(TableMap.get(written).width).toBe(3);
+    const row = written.child(0);
+    expect(row.childCount).toBe(2);
+    expect(row.child(0).attrs["colspan"]).toBe(2);
+    expect(row.child(0).textContent).toBe("AB");
+    expect(row.child(1).textContent).toBe("");
   });
 
   test("tracks an empty vertical merge as one reversible cell revision", () => {
@@ -6005,7 +6011,7 @@ describe("Folio AI edit operations", () => {
     expect(updatedInnerTable.textContent).toBe("Inner");
   });
 
-  test("rejects same-table split and merge operations as an ambiguous batch", () => {
+  test("splits a cell, then merges what the split left, in listed order", () => {
     const table = schema.node("table", null, [
       schema.node("tableRow", null, [
         schema.node("tableCell", { colspan: 2 }, [
@@ -6038,12 +6044,12 @@ describe("Folio AI edit operations", () => {
       mode: "direct",
     });
 
-    expect(result.applied).toEqual([]);
-    expect(result.skipped).toEqual([
-      { id: "split", reason: "unsupportedBlock" },
-      { id: "merge", reason: "unsupportedBlock" },
-    ]);
-    expect(view.state.doc).toEqual(state.doc);
+    expect(result.applied).toEqual([{ id: "split" }, { id: "merge" }]);
+    expect(result.skipped).toEqual([]);
+    const row = view.state.doc.child(0).child(0);
+    expect(row.childCount).toBe(1);
+    expect(row.child(0).attrs["colspan"]).toBe(3);
+    expect(row.child(0).textContent).toBe("AB");
   });
 
   test("treats an unspanned split as a no-op in both modes", () => {
