@@ -1456,6 +1456,64 @@ export const bandCellBands = ({
     }),
   );
 
+type EmptyRestOptions = {
+  readonly rows: readonly TableBandRow[];
+  readonly measured: readonly TableRowMeasure[];
+  /** The breaks of each cell, by row then cell (`bandCellBreaks`). */
+  readonly cells: readonly (readonly CellBreaks[])[];
+  /** Where each of `cells` starts (`bandCellStarts`). */
+  readonly starts: readonly (readonly number[])[];
+  readonly cut: number;
+};
+
+/**
+ * Where a band cut at `cut` goes on when the cut leaves nothing but the rest
+ * of a minimum height below it. A row tied to others by a merged cell cannot
+ * move to the next page alone, so it ends at the cut and the next fragment
+ * opens with the row after it, or with the first line a merged cell still
+ * owes in that rest. Undefined when text is still owed at or above the cut.
+ */
+export const bandResumeBelowEmptyRest = ({
+  rows,
+  measured,
+  cells,
+  starts,
+  cut,
+}: EmptyRestOptions): number | undefined => {
+  const index = rows.findIndex(
+    ({ top, bottom }) =>
+      top < cut - BREAK_OFFSET_EPSILON && cut < bottom - BREAK_OFFSET_EPSILON,
+  );
+  const cutRow = rows[index];
+  if (
+    rows.length === 1 ||
+    cutRow === undefined ||
+    measured[index]?.heightSource !== "minimum"
+  ) {
+    return undefined;
+  }
+  let resume = cutRow.bottom;
+  for (const [rowIndex, row] of cells.entries()) {
+    for (const [cellIndex, { lines }] of row.entries()) {
+      const shown = Math.max(cut, starts[rowIndex]?.[cellIndex] ?? 0);
+      const next = lines.find(
+        ({ bottom }) => bottom > shown + BREAK_OFFSET_EPSILON,
+      );
+      if (next === undefined) {
+        continue;
+      }
+      const isOwn =
+        rowIndex === index && (cutRow.row.cells[cellIndex]?.rowSpan ?? 1) === 1;
+      // A line the cut runs through waits at its own top, above the cut.
+      if (isOwn || next.top < cut - BREAK_OFFSET_EPSILON) {
+        return undefined;
+      }
+      resume = Math.min(resume, next.top);
+    }
+  }
+  return resume;
+};
+
 /** What the next fragments count as shown, after one showed `bands`. */
 export const bandCellsShownBy = (
   bands: readonly (readonly LineBand[])[],

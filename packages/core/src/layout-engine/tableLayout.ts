@@ -42,6 +42,7 @@ import {
   type BandCellsShown,
   bandCellsShownBy,
   bandCellStarts,
+  bandResumeBelowEmptyRest,
   bandResumesPerCell,
   BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
@@ -1044,11 +1045,21 @@ export function layoutTable({
           sliceBottom < band.height
             ? getRowContinuationSkip(band.info, currentRowIndex, sliceBottom)
             : 0;
-        const nextConsumed =
+        const cutThrough =
           clippedThrough ??
           (perCellCut
             ? perCellCut.nextTop
             : Math.min(band.height, sliceBottom + continuationSkip));
+        const nextConsumed = Math.max(
+          cutThrough,
+          bandResumeBelowEmptyRest({
+            rows: band.rows,
+            measured: band.source.measure.rows.slice(bandStart, splitEnd),
+            cells: cellBreaks,
+            starts: cellStarts,
+            cut: sliceBottom,
+          }) ?? cutThrough,
+        );
         const reachesRowEnd = nextConsumed >= band.height;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
         // Cut per cell below, or resuming below what a per-cell cut showed.
@@ -1058,7 +1069,7 @@ export function layoutTable({
                 cells: cellBreaks,
                 starts: cellStarts,
                 cut: sliceBottom,
-                nextTop: perCellCut ? nextConsumed : sliceBottom,
+                nextTop: perCellCut ? cutThrough : sliceBottom,
               })
             : undefined;
         const fragmentHeight = headerOverhead + slice;
