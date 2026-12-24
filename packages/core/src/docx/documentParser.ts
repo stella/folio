@@ -168,12 +168,37 @@ function extractTableVariables(table: Table): string[] {
 // SECTION BUILDING
 // ============================================================================
 
+type StoryBlock = Exclude<
+  BlockContent,
+  { type: "blockSdt" | "blockCustomXml" }
+>;
+
+/**
+ * The blocks of a story, in reading order, with those inside block
+ * containers: `w:sdtContent` and `w:customXml` hold the same paragraphs as the
+ * body (ECMA-376-1, 17.5.2 and 17.5.1), so one of them ends a section there
+ * too. A table comes as one block, since no paragraph in a cell ends a section
+ * of the body.
+ */
+function* storyBlocks(content: readonly BlockContent[]): Generator<StoryBlock> {
+  for (const block of content) {
+    if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+      yield* storyBlocks(block.content);
+    } else {
+      yield block;
+    }
+  }
+}
+
 /**
  * Build sections from content based on section properties in paragraphs
  *
  * In OOXML, sections are delimited by:
  * 1. w:pPr/w:sectPr within a paragraph (marks end of a section)
  * 2. w:body/w:sectPr (final section properties)
+ *
+ * A block container is never split: it belongs whole to the section it opens
+ * in, and a section that starts and ends inside it holds no block of its own.
  *
  * @param content - All block content
  * @param finalSectPr - Final section properties from body
@@ -186,24 +211,29 @@ export function buildSections(
   const sections: Section[] = [];
   let currentSectionContent: BlockContent[] = [];
 
+  // Whether a block, in a container or not, follows the last section's end.
+  let isSectionOpen = false;
+
   for (const block of content) {
     currentSectionContent.push(block);
+    isSectionOpen = true;
 
-    // Check if this paragraph ends a section
-    if (block.type === "paragraph" && block.sectionProperties) {
-      // This paragraph ends a section
+    for (const inner of storyBlocks([block])) {
+      if (inner.type !== "paragraph" || inner.sectionProperties === undefined) {
+        isSectionOpen = true;
+        continue;
+      }
+      isSectionOpen = false;
       sections.push({
-        properties: block.sectionProperties,
+        properties: inner.sectionProperties,
         content: currentSectionContent,
       });
-
-      // Start new section
       currentSectionContent = [];
     }
   }
 
   // Add final section with remaining content
-  if (currentSectionContent.length > 0 || sections.length === 0) {
+  if (isSectionOpen || sections.length === 0) {
     sections.push({
       properties: finalSectPr ?? getDefaultSectionProperties(),
       content: currentSectionContent,
@@ -260,21 +290,13 @@ function canonicalizeLeadingBodySectionProperties(
     return;
   }
 
-  const sectionBreakParagraphs = body.content.filter(
-    (
-      block,
-    ): block is Paragraph & {
-      sectionProperties: SectionProperties;
-    } => block.type === "paragraph" && block.sectionProperties !== undefined,
-  );
-  if (sectionBreakParagraphs.length === 0) {
-    return;
-  }
-
   let nextProperties = body.finalSectionProperties;
-  for (const paragraph of sectionBreakParagraphs) {
-    const currentProperties = paragraph.sectionProperties;
-    paragraph.sectionProperties = nextProperties;
+  for (const block of storyBlocks(body.content)) {
+    if (block.type !== "paragraph" || block.sectionProperties === undefined) {
+      continue;
+    }
+    const currentProperties = block.sectionProperties;
+    block.sectionProperties = nextProperties;
     nextProperties = currentProperties;
   }
   body.finalSectionProperties = nextProperties;
