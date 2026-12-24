@@ -1769,8 +1769,10 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.attrs?.defaultFontSize).toBe(1);
-    expect(paragraph.attrs?.defaultFontFamily).toBe("Arial");
+    expect(paragraph.attrs?.paragraphMarkFont).toEqual({
+      fontSize: 1,
+      fontFamily: "Arial",
+    });
     expect(paragraph.attrs?.outlineLevel).toEqual({
       kind: "heading",
       level: 0,
@@ -1800,8 +1802,10 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.attrs?.defaultFontSize).toBe(8);
-    expect(paragraph.attrs?.defaultFontFamily).toBe("Arial Narrow");
+    expect(paragraph.attrs?.paragraphMarkFont).toEqual({
+      fontSize: 8,
+      fontFamily: "Arial Narrow",
+    });
   });
 
   test("preserves a larger complex-script paragraph-mark size for visible right-to-left lists", () => {
@@ -2603,6 +2607,24 @@ describe("toFlowBlocks math run formatting", () => {
       fontSize: 12,
       ommlXml,
     });
+  });
+});
+
+describe("toFlowBlocks line breaks", () => {
+  test("a line break keeps the size and family of its run", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [
+        schema.node("hardBreak", null, undefined, [
+          schema.mark("fontSize", { size: 40 }),
+          schema.mark("fontFamily", { ascii: "Arial", hAnsi: "Arial" }),
+        ]),
+      ]),
+    ]);
+
+    const paragraph = toFlowBlocks(doc).at(0);
+    expect(paragraph?.kind === "paragraph" && paragraph.runs).toMatchObject([
+      { kind: "lineBreak", fontSize: 20, fontFamily: "Arial" },
+    ]);
   });
 });
 

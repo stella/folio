@@ -68,7 +68,6 @@ import { type EmbeddedFont, extractEmbeddedFonts } from "./fonts/embeddedFonts";
 import { buildFontAlternates } from "./fonts/fontAlternates";
 import {
   prepareEndnoteAreas,
-  resolveEndnoteNumbering,
   resolveEndnotePosition,
   spliceEndnoteAreas,
   trailingEndnoteIds,
@@ -76,7 +75,6 @@ import {
 import {
   buildFootnoteContentMap,
   collectFootnoteRefs,
-  computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
   measureFootnoteSeparatorBand,
   remapNoteMarkerText,
@@ -86,6 +84,7 @@ import {
   convertHeaderFooterToContent,
   type HeaderFooterMetrics,
 } from "./layout-bridge/convert/headerFooterLayout";
+import { resolveNoteLabels } from "./layout-bridge/convert/noteNumbering";
 import { toFlowBlocks } from "./layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./layout-bridge/convert/toFlowBlocks";
 import { WORD_UNSPECIFIED_FONT_SIZE } from "./layout-bridge/convert/wordFontSize";
@@ -759,19 +758,21 @@ export const layoutDocxHeadless = async (
       const footnotes = document.package.footnotes ?? [];
       const endnotes = document.package.endnotes ?? [];
       const footnoteRefs = collectFootnoteRefs(authored);
-      const footnoteNumbers = computeNoteDisplayNumbers(
-        footnotes,
-        footnoteRefs.map((ref) => ref.footnoteId),
-      );
-      const endnoteNumbering = resolveEndnoteNumbering({
+      const footnoteLabels = resolveNoteLabels({
+        kind: "footnote",
         blocks: authored,
-        endnotes,
+        notes: footnotes,
         sections: sectionProperties,
-        defaults: document.package.settings?.endnotePr,
+      });
+      const endnoteLabels = resolveNoteLabels({
+        kind: "endnote",
+        blocks: authored,
+        notes: endnotes,
+        sections: sectionProperties,
       });
       const numbered = remapNoteMarkerText(authored, {
-        footnoteNumbers,
-        endnoteTexts: endnoteNumbering.displayTexts,
+        footnotes: footnoteLabels,
+        endnotes: endnoteLabels,
       });
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
       const estimatedStories = convertHeadersAndFooters(estimate);
@@ -805,7 +806,7 @@ export const layoutDocxHeadless = async (
           ? undefined
           : buildFootnoteContentMap(
               footnotes,
-              footnoteRefs,
+              footnoteLabels,
               contentWidth,
               noteOptions,
             );
@@ -835,7 +836,7 @@ export const layoutDocxHeadless = async (
       const endnoteAreas = prepareEndnoteAreas({
         blocks,
         endnotes,
-        ...endnoteNumbering,
+        labels: endnoteLabels,
         position: endnotePosition,
         sections: sectionProperties,
         gutterSettings: document.package.settings,

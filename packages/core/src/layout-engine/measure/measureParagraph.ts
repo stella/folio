@@ -46,15 +46,11 @@ import {
   uppercaseLetterRatio,
 } from "./justification";
 import type { JustificationProfile } from "./justification";
-import {
-  findHyphenationBreaks,
-  findWordBreaks,
-  isBreakBetween,
-  isBreakChar,
-} from "./lineBreaks";
+import { findHyphenationBreaks, isBreakChar } from "./lineBreaks";
 import {
   createWordChunker,
   exceedsHyphenationZone,
+  givesLineHeight,
   isFinalTextCandidate,
   isIgnorableFinalTailRun,
   measureWordWithTrailingWhitespace,
@@ -65,6 +61,7 @@ import {
 } from "./lineFitting";
 import {
   applyDocumentGrid,
+  applyParagraphMarkFloor,
   automaticExtraLineSpacing,
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
@@ -86,14 +83,14 @@ import {
   measureTextWidth,
 } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
+import { paragraphNoBreakSpaceJoins } from "./noBreakSpaceJoins";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 import {
-  openWordBreaks,
-  paragraphNoBreakSpaceJoins,
-} from "./noBreakSpaceJoins";
-import {
+  blankLineFont,
   canonicalLineWidth,
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
+  defaultFontRun,
   fieldMeasureText,
   getParagraphLineGeometry,
   isBlockLayoutImageRun,
@@ -119,6 +116,7 @@ import {
   measureDecimalPrefixWidthAfterTab,
   measureInlineWidthAfterTab,
 } from "./paragraphTabs";
+import { computeRunWordBreaks } from "./runWordBreaks";
 import { calculateTabWidth, pixelsToTwips } from "./tabCalculator";
 import type { TabContext } from "./tabCalculator";
 
@@ -432,14 +430,7 @@ function measureParagraphLines(
 
   // Handle empty paragraph
   if (runs.length === 0) {
-    const emptyFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const emptyFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    const emptyMetrics = calculateEmptyParagraphMetrics(
-      emptyFontSize,
-      spacing,
-      emptyFontFamily,
-      attrs,
-    );
+    const emptyMetrics = calculateEmptyParagraphMetrics(spacing, attrs);
     // Reference layout reserves a second line box for a story-leading empty top-level
     // outline paragraph. Keep it as one logical/caret line while expanding
     // the line's advance; later and ordinary empty paragraphs stay at the
@@ -480,14 +471,7 @@ function measureParagraphLines(
     runs.length > 0 &&
     runs.every((run) => isTextRun(run) && isEmptyTextRun(run))
   ) {
-    const fontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const fontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    const emptyMetrics = calculateEmptyParagraphMetrics(
-      fontSize,
-      spacing,
-      fontFamily,
-      attrs,
-    );
+    const emptyMetrics = calculateEmptyParagraphMetrics(spacing, attrs);
 
     const floatSkip = emptyLineFloatSkip(emptyMetrics.lineHeight);
     lines.push({
@@ -519,16 +503,18 @@ function measureParagraphLines(
     block,
     options.fieldValues,
   );
+  const runWordBreaks = computeRunWordBreaks({
+    block,
+    fieldValues: options.fieldValues,
+    followingTextLeads: computeFollowingTextLeads(block, options.fieldValues),
+    joins: noBreakSpaceJoins,
+  });
   const trailingGlueWidths = computeTrailingGlueWidths(
     block,
     options.fieldValues,
-    noBreakSpaceJoins,
+    runWordBreaks,
   );
   const protectedCrossRunGlueWidths = computeProtectedCrossRunGlueWidths(block);
-  const followingTextLeads = computeFollowingTextLeads(
-    block,
-    options.fieldValues,
-  );
 
   // Initialize line state
   let currentLine: LineState = {
@@ -542,8 +528,6 @@ function measureParagraphLines(
     regularSpaceWidth: 0,
     maxFontSize: DEFAULT_FONT_SIZE,
     maxFontMetrics: null,
-    maxTabFontSize: DEFAULT_FONT_SIZE,
-    maxTabFontMetrics: null,
     maxImageHeightPx: 0,
     maxExactImageHeightPx: 0,
     maxMathHeightPx: 0,
@@ -562,16 +546,21 @@ function measureParagraphLines(
       MeasuredLine,
       "characterFillBand" | "textHeight" | "baselineShiftPx"
     > => {
-    const paragraphFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const paragraphFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    let lineFontMetrics = line.maxFontMetrics;
+    let metrics = line.maxFontMetrics;
     let fontSize = line.maxFontSize;
-    if (!lineFontMetrics) {
-      lineFontMetrics = line.maxTabFontMetrics;
-      fontSize = lineFontMetrics ? line.maxTabFontSize : paragraphFontSize;
+    // Set where the paragraph mark alone sizes the line.
+    let markFontSize: number | undefined;
+    if (!metrics) {
+      const holdsObject = line.maxImageHeightPx > 0 || line.maxMathHeightPx > 0;
+      const blank = holdsObject ? undefined : blankLineFont(block, line);
+      const blankStyle = runToFontStyle(blank?.run ?? defaultFontRun(attrs));
+      metrics = getFontMetrics(blankStyle);
+      fontSize = blankStyle.fontSize ?? DEFAULT_FONT_SIZE;
+      if (blank?.source === "mark") markFontSize = fontSize;
     }
     let consumedText: { fontSize: number; metrics: FontMetrics } | undefined;
     let shifted: { above: number; below: number } | undefined;
+    let consumesText = false;
     for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
       const run = runs[runIndex];
       if (!run || !isTextRun(run)) {
@@ -580,6 +569,10 @@ function measureParagraphLines(
       const start = runIndex === line.fromRun ? line.fromChar : 0;
       const end = runIndex === line.toRun ? line.toChar : run.text.length;
       if (end <= start) {
+        continue;
+      }
+      consumesText = true;
+      if (!givesLineHeight(run.text, start, end)) {
         continue;
       }
       const style = runToFontStyle(run);
@@ -618,33 +611,25 @@ function measureParagraphLines(
         consumedText.fontSize > fontSize ||
         (consumedText.fontSize === fontSize &&
           isCjkFont(consumedText.metrics.fontFamily ?? "") &&
-          consumedText.metrics.singleLineRatio >
-            (lineFontMetrics?.singleLineRatio ?? 0));
+          consumedText.metrics.singleLineRatio > metrics.singleLineRatio);
       if (replacesCurrentMetrics) {
         fontSize = consumedText.fontSize;
-        lineFontMetrics = consumedText.metrics;
+        markFontSize = undefined;
+        metrics = consumedText.metrics;
       }
     }
-    let metrics =
-      lineFontMetrics ??
-      getFontMetrics({
-        fontSize: paragraphFontSize,
-        fontFamily: paragraphFontFamily,
-        ...(attrs?.embeddedFontFamilyMap
-          ? { embeddedFontFamilyMap: attrs.embeddedFontFamilyMap }
-          : {}),
-        ...(attrs?.documentFontFacts
-          ? { documentFontFacts: attrs.documentFontFacts }
-          : {}),
-        ...(attrs?.defaultAlternateFontFamily !== undefined
-          ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
-          : {}),
-      });
     if (lines.length === 0) {
       ({ fontSize, metrics } = tallestWithListMarker(fontSize, metrics, attrs));
     }
+    const fontTypography = calculateTypographyMetrics(
+      fontSize,
+      spacing,
+      metrics,
+    );
     const typography = growLineForShiftedRuns(
-      calculateTypographyMetrics(fontSize, spacing, metrics),
+      markFontSize === undefined
+        ? fontTypography
+        : applyParagraphMarkFloor(fontTypography, markFontSize, spacing),
       singleLineExtent(fontSize, metrics),
       shifted,
       spacing,
@@ -753,7 +738,7 @@ function measureParagraphLines(
     const gridActive =
       (attrs?.documentGridLinePitch ?? 0) > 0 && attrs?.snapToGrid !== false;
     const textLine =
-      (consumedText !== undefined || line.hasFieldText) &&
+      (consumesText || line.hasFieldText) &&
       !shiftedImages &&
       inlineObjectHeight === 0;
     if (spacing?.lineRule === "exact") {
@@ -920,6 +905,11 @@ function measureParagraphLines(
     cumulativeHeight += finalTypography.lineHeight;
   };
 
+  // A note reference with its own sign shows nothing itself: it goes to the
+  // line of the sign in the next run, past a cached page boundary between the
+  // two, and takes the note there with it.
+  let heldReference: { referenceRun: number; signRun: number } | undefined;
+
   /**
    * Start a new line after the current one
    */
@@ -929,6 +919,12 @@ function measureParagraphLines(
     clear?: LineBreakClear,
   ): void => {
     finalizeLine();
+    const fromRun =
+      heldReference !== undefined &&
+      heldReference.signRun === runIndex &&
+      charIndex === 0
+        ? heldReference.referenceRun
+        : runIndex;
     const gap = lineGapBefore(lines.length);
     cumulativeHeight += gap;
     pendingFloatSkip += gap;
@@ -966,7 +962,7 @@ function measureParagraphLines(
     );
 
     currentLine = {
-      fromRun: runIndex,
+      fromRun,
       fromChar: charIndex,
       toRun: runIndex,
       toChar: charIndex,
@@ -976,8 +972,6 @@ function measureParagraphLines(
       regularSpaceWidth: 0,
       maxFontSize: DEFAULT_FONT_SIZE,
       maxFontMetrics: null,
-      maxTabFontSize: DEFAULT_FONT_SIZE,
-      maxTabFontMetrics: null,
       maxImageHeightPx: 0,
       maxExactImageHeightPx: 0,
       maxMathHeightPx: 0,
@@ -1023,24 +1017,6 @@ function measureParagraphLines(
     }
   };
 
-  /**
-   * Track the tallest tab on the line separately from content runs: a tab's
-   * font does not raise a line that carries other content, so a tab run
-   * formatted larger than its neighbouring text (a TOC entry whose tab keeps
-   * the paragraph-mark size) leaves the line at the text's height.
-   */
-  const updateMaxTabFont = (style: FontStyle): void => {
-    if (skipsHeights) return;
-    const fontSize = style.fontSize ?? DEFAULT_FONT_SIZE;
-    if (
-      !currentLine.maxTabFontMetrics ||
-      fontSize > currentLine.maxTabFontSize
-    ) {
-      currentLine.maxTabFontSize = fontSize;
-      currentLine.maxTabFontMetrics = getFontMetrics(style);
-    }
-  };
-
   let crossRunResume: { runIndex: number; charIndex: number } | undefined;
   // The run whose leading text the content before it already carried in its
   // wrap decision (see `computeTrailingGlueWidths`). A run boundary inside a
@@ -1059,6 +1035,9 @@ function measureParagraphLines(
     gluedRunIndex = undefined;
     // SAFETY: runIndex is bounded by runs.length
     const run = runs[runIndex]!;
+    if (heldReference !== undefined && heldReference.signRun < runIndex) {
+      heldReference = undefined;
+    }
 
     if (run.kind === "renderedPageBreak") {
       // Resolve the tail once, only for paragraphs with cached page boundaries.
@@ -1070,6 +1049,7 @@ function measureParagraphLines(
         currentLine.toChar = 0;
         continue;
       }
+      if (heldReference !== undefined) heldReference.signRun = runIndex + 1;
       const lineHasContent =
         currentLine.width > 0 ||
         currentLine.maxImageHeightPx > 0 ||
@@ -1077,7 +1057,7 @@ function measureParagraphLines(
       if (lineHasContent) {
         startNewLine(runIndex + 1, 0);
       } else {
-        currentLine.fromRun = runIndex + 1;
+        currentLine.fromRun = heldReference?.referenceRun ?? runIndex + 1;
         currentLine.toRun = runIndex + 1;
         currentLine.fromChar = 0;
         currentLine.toChar = 0;
@@ -1095,8 +1075,6 @@ function measureParagraphLines(
     }
 
     if (isTabRun(run)) {
-      const style = runToFontStyle(run);
-
       const followingWidth = measureInlineWidthAfterTab(
         runs,
         runIndex,
@@ -1184,7 +1162,6 @@ function measureParagraphLines(
             bodyContentWidth + WIDTH_TOLERANCE &&
           leadingSpaceWidthAfterTab(runs, runIndex) >= continuation.width
         ) {
-          updateMaxTabFont(style);
           currentLine.trailingWhitespaceWidth = 0;
           currentLine.hangingPunctuationWidth = 0;
           currentLine.regularSpaceWidth = 0;
@@ -1240,7 +1217,6 @@ function measureParagraphLines(
         }
       }
 
-      updateMaxTabFont(style);
       currentLine.width += tabWidth;
       currentLine.trailingWhitespaceWidth = 0;
       currentLine.hangingPunctuationWidth = 0;
@@ -1381,11 +1357,9 @@ function measureParagraphLines(
       const fieldSpaceWidth = compressibleSpaceWidth(fallback, style);
       // Text glued to the field's end (a closing parenthesis, a no-break
       // space) wraps with it, as a text run's last word carries its glue.
-      const fieldTail = fallback.at(-1);
       const rawFieldGlueWidth =
-        fieldTail !== undefined &&
-        (!isBreakBetween(fieldTail, followingTextLeads[runIndex]) ||
-          noBreakSpaceJoins?.closed(runIndex, fallback.length) === true)
+        fallback.length > 0 &&
+        runWordBreaks[runIndex]?.includes(fallback.length) !== true
           ? (trailingGlueWidths[runIndex] ?? 0)
           : 0;
       const fieldGlueWidth =
@@ -1478,6 +1452,14 @@ function measureParagraphLines(
       });
 
       if (!text || text.length === 0) {
+        if (textRun.noteMarkSource === "custom" && runIndex + 1 < runs.length) {
+          heldReference = {
+            referenceRun: heldReference?.referenceRun ?? runIndex,
+            signRun: runIndex + 1,
+          };
+          if (leadIsGlued) gluedRunIndex = runIndex + 1;
+          continue;
+        }
         // Empty text run, just update position
         updateMaxFont(lineHeightStyle);
         currentLine.toRun = runIndex;
@@ -1487,11 +1469,8 @@ function measureParagraphLines(
       }
 
       // Find word break points for wrapping
-      const wordBreaks = openWordBreaks(
-        findWordBreaks(text, breakPolicy),
-        noBreakSpaceJoins,
-        runIndex,
-      );
+      const wordBreaks = runWordBreaks[runIndex] ?? [];
+      const mayEndAfterRun = wordBreaks.at(-1) === text.length;
 
       // Process text word by word
       let charIndex =
@@ -1785,22 +1764,17 @@ function measureParagraphLines(
         // run and the next run starts without whitespace, include that glued
         // width in the wrap decision so a note marker or format-only word
         // split is not stranded on the next line (eigenpal/docx-editor#991).
-        const wordTail = word.at(-1);
         const protectedGlueWidth = protectedCrossRunGlueWidths[runIndex] ?? 0;
-        // Spaces that join a no-break space in the next run are inside the
-        // cluster, not trailing whitespace that may hang past the line end.
-        const tailJoinsNext =
-          isRunTail &&
-          noBreakSpaceJoins?.closed(runIndex, text.length) === true;
-        const rawGlueWidth =
-          isRunTail &&
-          wordTail !== undefined &&
-          (!isBreakBetween(wordTail, followingTextLeads[runIndex]) ||
-            tailJoinsNext ||
-            protectedGlueWidth > 0)
-            ? Math.max(trailingGlueWidths[runIndex] ?? 0, protectedGlueWidth) +
-              (tailJoinsNext ? fullWordWidth - wordWidth : 0)
+        const trailingGlueWidth = trailingGlueWidths[runIndex] ?? 0;
+        // Spaces no line may end after are inside the cluster, not trailing
+        // whitespace that may hang past the line end.
+        const closedGlueWidth =
+          !mayEndAfterRun && trailingGlueWidth > 0
+            ? fullWordWidth - wordWidth + trailingGlueWidth
             : 0;
+        const rawGlueWidth = isRunTail
+          ? Math.max(closedGlueWidth, protectedGlueWidth)
+          : 0;
         const glueWidth =
           rawGlueWidth > 0 &&
           (minimumContent ||
@@ -1855,7 +1829,7 @@ function measureParagraphLines(
         // overflowed space creates whitespace-only soft-wrap lines.
         if (
           !fittedWithPrevious &&
-          wordWidth > 0 &&
+          wordWidth + glueWidth > 0 &&
           currentLine.width > 0 &&
           currentLine.width + leadingLetterSpacing + wordWidth + glueWidth >
             currentLine.availableWidth + finalWrapTolerance + hangingAllowance
@@ -1896,20 +1870,18 @@ function measureParagraphLines(
   }
 
   const listParagraphMarkFontSize = attrs?.listParagraphMarkFontSize;
-  if (
-    listParagraphMarkFontSize !== undefined &&
-    listParagraphMarkFontSize > currentLine.maxFontSize
-  ) {
-    const fontFamily =
-      currentLine.maxFontMetrics?.fontFamily ?? attrs?.defaultFontFamily;
-    updateMaxFont({
-      fontSize: listParagraphMarkFontSize,
-      ...(fontFamily === undefined ? {} : { fontFamily }),
-      ...(currentLine.maxFontMetrics === null &&
-      attrs?.defaultAlternateFontFamily !== undefined
-        ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
-        : {}),
-    });
+  if (listParagraphMarkFontSize !== undefined) {
+    // A line without visible text has no size of its own yet: the mark's.
+    const lineFont =
+      currentLine.maxFontMetrics === null
+        ? resolveParagraphMarkFont(attrs)
+        : {
+            fontFamily: currentLine.maxFontMetrics.fontFamily,
+            fontSize: currentLine.maxFontSize,
+          };
+    if (listParagraphMarkFontSize > lineFont.fontSize) {
+      updateMaxFont({ ...lineFont, fontSize: listParagraphMarkFontSize });
+    }
   }
 
   // Finalize the last line

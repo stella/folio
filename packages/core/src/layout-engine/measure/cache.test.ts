@@ -532,16 +532,27 @@ test("paragraph cache preserves field, math, and rendered-break runs", () => {
   });
 });
 
-test("paragraph cache preserves tab typography", () => {
+test("paragraph cache preserves tab geometry and break typography", () => {
   withFakeTextMeasure(() => {
-    const smallTab = {
+    const tab = {
       kind: "paragraph",
-      id: "tab-typography",
+      id: "tab-geometry",
+      attrs: { tabs: [{ val: "start", pos: 480 }] },
       runs: [{ kind: "tab", fontFamily: "Aptos", fontSize: 10 }],
     } as const satisfies ParagraphBlock;
     expectCachedMeasurementsMatchFreshInBothOrders(
-      smallTab,
-      { ...smallTab, runs: [{ ...smallTab.runs[0], fontSize: 30 }] },
+      tab,
+      { ...tab, attrs: { tabs: [{ val: "start", pos: 960 }] } },
+      200,
+    );
+    const smallBreak = {
+      kind: "paragraph",
+      id: "break-typography",
+      runs: [{ kind: "lineBreak", fontFamily: "Aptos", fontSize: 10 }],
+    } as const satisfies ParagraphBlock;
+    expectCachedMeasurementsMatchFreshInBothOrders(
+      smallBreak,
+      { ...smallBreak, runs: [{ ...smallBreak.runs[0], fontSize: 30 }] },
       200,
     );
   });

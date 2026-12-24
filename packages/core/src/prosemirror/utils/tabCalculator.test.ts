@@ -121,8 +121,8 @@ describe("computeTabStops", () => {
       leftIndent: 1134,
     });
 
-    expect(stops.slice(0, 3).map((stop) => stop.pos)).toEqual([
-      567, 1440, 2160,
+    expect(stops.slice(0, 4).map((stop) => stop.pos)).toEqual([
+      567, 1134, 1440, 2160,
     ]);
     expect(
       calculateTabWidth(twipsToPixels(1573), {
@@ -132,7 +132,7 @@ describe("computeTabStops", () => {
     ).toBeCloseTo(twipsToPixels(2160 - 1573), 5);
   });
 
-  it("advances consecutive hanging-line tabs through a pre-indent stop", () => {
+  it("advances consecutive hanging-line tabs through an own stop to the indent", () => {
     const context = {
       explicitStops: [{ val: "start", pos: 1701 }],
       defaultTabInterval: 709,
@@ -144,7 +144,7 @@ describe("computeTabStops", () => {
     const second = calculateTabWidth(secondCursor, context);
 
     expect(pixelsToTwips(secondCursor)).toBeCloseTo(1701, 5);
-    expect(pixelsToTwips(secondCursor + second.width)).toBeCloseTo(2127, 5);
+    expect(pixelsToTwips(secondCursor + second.width)).toBeCloseTo(2124, 5);
   });
 
   it("returns stops sorted by position", () => {
@@ -285,13 +285,16 @@ describe("calculateTabWidth", () => {
     expect(result.width).toBe(66);
   });
 
-  it("returns zero width for bar tabs", () => {
+  it("takes a tab past a bar stop to the next stop", () => {
     const result = calculateTabWidth(0, {
-      explicitStops: [{ val: "bar", pos: 720 }],
+      explicitStops: [
+        { val: "bar", pos: 480 },
+        { val: "end", pos: 1440 },
+      ],
     });
 
-    expect(result.width).toBe(0);
-    expect(result.alignment).toBe("bar");
+    expect(result.width).toBe(96);
+    expect(result.alignment).toBe("end");
   });
 
   it("does not let a bar stop suppress the default grid to its left", () => {

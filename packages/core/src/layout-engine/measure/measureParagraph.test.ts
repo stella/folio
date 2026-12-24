@@ -4016,14 +4016,11 @@ describe("tab run line height", () => {
     }, fakeMeasure);
   });
 
-  test("a line of only tabs takes its height from the tab font", () => {
+  test("a line of only tabs takes its height from the paragraph mark", () => {
     withFakeTextMeasure(() => {
       const tabOnly = lineHeightOf([{ kind: "tab", fontSize: 20 }]);
-      const textOnly = lineHeightOf([
-        { kind: "text", text: "x", fontSize: 20 },
-      ]);
 
-      expect(tabOnly).toBeCloseTo(textOnly, 5);
+      expect(tabOnly).toBeCloseTo(lineHeightOf([]), 5);
     }, fakeMeasure);
   });
 });

@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { resolveLineBreakRules } from "./lineBreakRulesCompatibility";
 
 describe("resolveLineBreakRules", () => {
-  test("compatibility mode 14 and later join spaces to a no-break space", () => {
+  test("mode 14 joins spaces to a no-break space, mode 15 dashes too", () => {
     expect(resolveLineBreakRules({ compatibilityMode: 14 })).toEqual({
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spaces",
     });
     expect(
       resolveLineBreakRules({
@@ -14,7 +14,7 @@ describe("resolveLineBreakRules", () => {
       }),
     ).toEqual({
       useLegacyEthiopicAmharicRules: true,
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spacesAndDashes",
     });
   });
 

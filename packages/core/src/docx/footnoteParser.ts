@@ -509,7 +509,7 @@ export function isSeparatorEndnote(endnote: Endnote): boolean {
 
 // Note: display numbers are NOT derivable from footnotes.xml file order.
 // Word numbers notes by reference order in the document body; see
-// `computeNoteDisplayNumbers` in `layout-bridge/convert/footnoteLayout.ts`.
+// `resolveNoteLabels` in `layout-bridge/convert/noteNumbering.ts`.
 
 /**
  * Create an empty footnote map

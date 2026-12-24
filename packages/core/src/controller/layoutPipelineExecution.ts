@@ -38,7 +38,6 @@ import { buildDocumentFontFacts } from "../fonts/documentFontFacts";
 import { buildFontAlternates } from "../fonts/fontAlternates";
 import {
   prepareEndnoteAreas,
-  resolveEndnoteNumbering,
   resolveEndnotePosition,
   spliceEndnoteAreas,
   trailingEndnoteIds,
@@ -47,7 +46,6 @@ import type { PreparedEndnoteAreas } from "../layout-bridge/convert/endnoteLayou
 import {
   buildFootnoteContentMap,
   collectFootnoteRefs,
-  computeNoteDisplayNumbers,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   measureFootnoteSeparatorBand,
   remapNoteMarkerText,
@@ -63,6 +61,7 @@ import type {
   HeaderFooterMetrics,
 } from "../layout-bridge/convert/headerFooterLayout";
 import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
+import { resolveNoteLabels } from "../layout-bridge/convert/noteNumbering";
 import { sameConversionConstants } from "../layout-bridge/convert/paragraphBlockCache";
 import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templatePreviewFlow";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
@@ -587,17 +586,6 @@ function runLayoutPipelineMeasured<THfPMs>(
     const hasFootnotes =
       footnoteRefs.length > 0 && documentFootnotes !== undefined;
 
-    // Body note markers carry the raw `w:id` as their run text (the PM doc
-    // stores it that way; the save path serializes from the mark attrs).
-    // Remap them to Word's sequential reference-order numbers here, before
-    // measurement, so the measured widths match the painted digits and the
-    // marker agrees with the footnote-area number built from the same map.
-    const footnoteDisplayNumbers = documentFootnotes
-      ? computeNoteDisplayNumbers(
-          documentFootnotes,
-          footnoteRefs.map((ref) => ref.footnoteId),
-        )
-      : undefined;
     const documentEndnotes = markupViewNotes(
       document?.package.endnotes,
       markupView,
@@ -608,17 +596,26 @@ function runLayoutPipelineMeasured<THfPMs>(
       document?.package.document.sections?.map(
         (section) => section.properties,
       ) ?? (sectionProperties ? [sectionProperties] : []);
-    const endnoteNumbering = resolveEndnoteNumbering({
+    // Body note markers carry the raw `w:id` as their run text (the PM doc
+    // stores it that way; the save path serializes from the mark attrs).
+    // Remap them to the notes' labels here, before measurement, so the measured
+    // widths match the painted text and the marker agrees with the note area
+    // built from the same map.
+    const footnoteLabels = resolveNoteLabels({
+      kind: "footnote",
       blocks: newBlocks,
-      endnotes: documentEndnotes,
+      notes: documentFootnotes,
       sections: sectionPropertiesForMargins,
-      defaults: documentSettings?.endnotePr,
+    });
+    const endnoteLabels = resolveNoteLabels({
+      kind: "endnote",
+      blocks: newBlocks,
+      notes: documentEndnotes,
+      sections: sectionPropertiesForMargins,
     });
     newBlocks = remapNoteMarkerText(newBlocks, {
-      ...(footnoteDisplayNumbers
-        ? { footnoteNumbers: footnoteDisplayNumbers }
-        : {}),
-      endnoteTexts: endnoteNumbering.displayTexts,
+      footnotes: footnoteLabels,
+      endnotes: endnoteLabels,
     });
     outcome.blocks = newBlocks;
 
@@ -887,7 +884,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         ? prepareEndnoteAreas({
             blocks: bodyBlocks,
             endnotes: documentEndnotes,
-            ...endnoteNumbering,
+            labels: endnoteLabels,
             position: endnotePosition,
             sections: sectionPropertiesForMargins,
             gutterSettings: documentSettings,
@@ -1074,7 +1071,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       const nextEntries = new Map<number, CachedFootnoteEntry>();
       footnoteContentMap = buildFootnoteContentMap(
         footnotes,
-        footnoteRefs,
+        footnoteLabels,
         contentWidth,
         noteOptions,
         {

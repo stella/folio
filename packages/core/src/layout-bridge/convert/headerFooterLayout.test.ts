@@ -959,7 +959,7 @@ describe("header/footer layout conversion", () => {
           expect(story.height).toBe(reference.height);
           expect(story.blocks.at(0)).toMatchObject({
             kind: "paragraph",
-            attrs: { defaultFontSize: 18 },
+            attrs: { paragraphMarkFont: { fontSize: 18 } },
           });
         }
         expect(boxes.blocks).toHaveLength(3);

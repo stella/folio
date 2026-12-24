@@ -147,7 +147,16 @@ function convertTableCell(
       // list is passed, which drops the break runs from the cell's runs.
       blocks.push(convertParagraph(child, childStart, paragraphOptions));
     } else if (child.type.name === "table") {
-      blocks.push(convertTable({ node: child, startPos: childStart, options }));
+      // The holding cell's margins already set a nested table in, so its border,
+      // not its text, stands on the edge of the cell's content.
+      const { tableIndentCompatibility: _, ...nestedOptions } = options;
+      blocks.push(
+        convertTable({
+          node: child,
+          startPos: childStart,
+          options: nestedOptions,
+        }),
+      );
     } else if (child.type.name === "textBox") {
       blocks.push(convertTextBoxNode(child, childStart, options));
     } else if (child.type.name === "preservedBlock") {

@@ -7,6 +7,8 @@ import type { ParagraphAttrs } from "./types";
  * declares no `compatSetting` is read with the oldest semantics.
  */
 const FIRST_NO_BREAK_SPACE_JOIN_COMPATIBILITY_MODE = 14;
+/** First `compatibilityMode` in which a dash before one offers none either. */
+const FIRST_DASH_JOIN_COMPATIBILITY_MODE = 15;
 
 /** The document's line-breaking rules: its custom line-edge lists and the
  *  line-breaking behaviour its compatibility mode selects. */
@@ -22,5 +24,9 @@ export const resolveLineBreakRules = (
   ) {
     return rules;
   }
-  return { ...rules, noBreakSpaceJoinsSpaces: true };
+  return {
+    ...rules,
+    noBreakSpaceJoins:
+      mode < FIRST_DASH_JOIN_COMPATIBILITY_MODE ? "spaces" : "spacesAndDashes",
+  };
 };

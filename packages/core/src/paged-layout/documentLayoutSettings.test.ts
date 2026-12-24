@@ -127,7 +127,7 @@ describe("resolveDocumentLayoutSettings", () => {
       defaultTabStopTwips: 720,
       lineBreakRules: {
         ...customRules,
-        noBreakSpaceJoinsSpaces: true,
+        noBreakSpaceJoins: "spaces",
       },
       justificationCompatibility: { type: "legacy" },
       tableIndentCompatibility: { type: "legacy" },
@@ -164,7 +164,7 @@ describe("resolveDocumentLayoutSettings", () => {
       defaultTabStopTwips: 1080,
       lineBreakRules: {
         useLegacyEthiopicAmharicRules: true,
-        noBreakSpaceJoinsSpaces: true,
+        noBreakSpaceJoins: "spacesAndDashes",
       },
       doNotUseHTMLParagraphAutoSpacing: true,
       tableSideBorderAlignment: "gridCenter",

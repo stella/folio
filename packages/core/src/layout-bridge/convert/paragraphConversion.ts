@@ -34,10 +34,7 @@ import {
   paragraphAttrsWithListMarker,
   type ParagraphListMarker,
 } from "./paragraphAttrs";
-import {
-  resolveParagraphMarkFormatting,
-  resolveParagraphMarkOwnFormatting,
-} from "./paragraphMarkFormatting";
+import { resolveParagraphMarkFormatting } from "./paragraphMarkFormatting";
 import { paragraphToRuns } from "./paragraphRuns";
 import type { FlowBreakRunProjection } from "./paragraphRuns";
 import {
@@ -160,6 +157,32 @@ export function paragraphListMarker(
 }
 
 /**
+ * The font of the paragraph mark. The block's default font is that of its
+ * body runs, which the mark's own properties do not format.
+ */
+const paragraphMarkFont = (
+  pmAttrs: PMParagraphAttrs,
+  attrs: ParagraphAttrs,
+  { styleResolver, theme, fontAlternates }: CounterFreeFlowConversionOptions,
+): NonNullable<ParagraphAttrs["paragraphMarkFont"]> => {
+  const mark = resolveParagraphMarkFormatting(pmAttrs, styleResolver);
+  const fontSize =
+    mark?.fontSize === undefined ? attrs.defaultFontSize : mark.fontSize / 2;
+  const markFamily = mark?.fontFamily
+    ? resolveWesternThemeFont(mark.fontFamily, theme)
+    : undefined;
+  const fontFamily = markFamily ?? attrs.defaultFontFamily;
+  const alternateFontFamily = markFamily
+    ? getFontAlternate(markFamily, fontAlternates)
+    : attrs.defaultAlternateFontFamily;
+  return {
+    ...(fontSize === undefined ? {} : { fontSize }),
+    ...(fontFamily === undefined ? {} : { fontFamily }),
+    ...(alternateFontFamily ? { alternateFontFamily } : {}),
+  };
+};
+
+/**
  * Convert a paragraph node given the marker the list counters give it. The
  * options carry no counter state, so the marker is the only input that
  * depends on the paragraphs before it.
@@ -212,8 +235,7 @@ export function convertParagraphWithListMarker(
   if (options.automaticHyphenation) {
     attrs.automaticHyphenation = options.automaticHyphenation;
   }
-  // Removing floating drawings for story measurement leaves a line whose
-  // size and face come from the paragraph mark.
+  attrs.paragraphMarkFont = paragraphMarkFont(pmAttrs, attrs, options);
   if (
     runs.every(
       (run) =>
@@ -239,31 +261,6 @@ export function convertParagraphWithListMarker(
       )
     ) {
       attrs.hasDirectParagraphMarkFormatting = true;
-    }
-    // The empty line takes the mark's own size and face, including those of a
-    // character style the mark names in `w:rStyle`.
-    const paragraphMarkFormatting = resolveParagraphMarkOwnFormatting(
-      directParagraphMarkFormatting,
-      options.styleResolver,
-    );
-    if (paragraphMarkFormatting?.fontSize !== undefined) {
-      attrs.defaultFontSize = paragraphMarkFormatting.fontSize / 2;
-    }
-    const paragraphMarkFontFamily = paragraphMarkFormatting?.fontFamily
-      ? resolveWesternThemeFont(
-          paragraphMarkFormatting.fontFamily,
-          options.theme,
-        )
-      : undefined;
-    if (paragraphMarkFontFamily) {
-      attrs.defaultFontFamily = paragraphMarkFontFamily;
-      const alternate = getFontAlternate(
-        paragraphMarkFontFamily,
-        options.fontAlternates,
-      );
-      if (alternate) {
-        attrs.defaultAlternateFontFamily = alternate;
-      }
     }
   }
   const detachedWatermarkHost =

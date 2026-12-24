@@ -2850,6 +2850,13 @@ function collectContentFingerprint(block: FlowBlock, parts: string[]): void {
     if (block.attrs?.alignment) {
       parts.push(`p:al:${block.attrs.alignment}`);
     }
+    const markFont = block.attrs?.paragraphMarkFont;
+    if (markFont) {
+      // The mark seats a last line of only tabs and spaces.
+      parts.push(
+        `p:mf:${markFont.fontSize ?? ""}:${markFont.fontFamily ?? ""}:${markFont.alternateFontFamily ?? ""}`,
+      );
+    }
     const spacing = block.attrs?.spacing;
     if (spacing?.lineRule !== undefined || spacing?.line !== undefined) {
       // Equal-height lines can paint different character fill bands.
@@ -2903,7 +2910,7 @@ function collectContentFingerprint(block: FlowBlock, parts: string[]): void {
 
 function runContentKey(run: Run): string {
   if (run.kind === "lineBreak") {
-    return "lb";
+    return `lb:${run.fontFamily}:${run.fontSize}`;
   }
   if (run.kind === "renderedPageBreak") {
     return "rpb";

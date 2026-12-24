@@ -23,6 +23,7 @@ import {
   measureFootnoteSeparatorBand,
 } from "./footnoteLayout";
 import { convertHeaderFooterToContent } from "./headerFooterLayout";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
 
 const CONTENT_WIDTH = 600;
 const TWIPS = [0, 60, 100, 120, 240] as const;
@@ -249,7 +250,7 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
                 content: paragraphs.map(paragraphOf),
               },
             ],
-            [{ footnoteId: 1 }],
+            new Map([[1, { source: NOTE_MARK_SOURCE.automatic, text: "1" }]]),
             CONTENT_WIDTH,
             {
               styles,

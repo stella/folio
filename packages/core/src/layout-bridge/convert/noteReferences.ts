@@ -5,6 +5,24 @@
 
 import type { FlowBlock } from "../../layout-engine/types";
 
+/** Where a note's reference mark comes from (`w:customMarkFollows`). */
+export const NOTE_MARK_SOURCE: {
+  readonly automatic: "automatic";
+  readonly custom: "custom";
+} = {
+  automatic: "automatic",
+  custom: "custom",
+};
+
+export type NoteMarkSource =
+  (typeof NOTE_MARK_SOURCE)[keyof typeof NOTE_MARK_SOURCE];
+
+export type NoteReference = {
+  noteId: number;
+  mark: NoteMarkSource;
+  pmPos: number;
+};
+
 /**
  * Runs with `idKey` set, in document order: the note references a block list
  * makes, through table cells (and tables within cells) and text boxes.
@@ -12,8 +30,8 @@ import type { FlowBlock } from "../../layout-engine/types";
 export function collectNoteRefs(
   blocks: readonly FlowBlock[],
   idKey: "footnoteRefId" | "endnoteRefId",
-): { noteId: number; pmPos: number }[] {
-  const refs: { noteId: number; pmPos: number }[] = [];
+): NoteReference[] {
+  const refs: NoteReference[] = [];
 
   const walk = (containerBlocks: readonly FlowBlock[]): void => {
     for (const block of containerBlocks) {
@@ -24,7 +42,11 @@ export function collectNoteRefs(
           }
           const noteId = run[idKey];
           if (noteId !== undefined) {
-            refs.push({ noteId, pmPos: run.pmStart ?? 0 });
+            refs.push({
+              noteId,
+              mark: run.noteMarkSource ?? NOTE_MARK_SOURCE.automatic,
+              pmPos: run.pmStart ?? 0,
+            });
           }
         }
       } else if (block.kind === "table") {

@@ -318,6 +318,21 @@ function pushValueSpan(
     if (index > 0) {
       out.push({
         kind: "lineBreak",
+        ...(valueRun.fontFamily === undefined
+          ? {}
+          : { fontFamily: valueRun.fontFamily }),
+        ...(valueRun.fontSize === undefined
+          ? {}
+          : { fontSize: valueRun.fontSize }),
+        ...(valueRun.alternateFontFamily === undefined
+          ? {}
+          : { alternateFontFamily: valueRun.alternateFontFamily }),
+        ...(valueRun.embeddedFontFamilyMap === undefined
+          ? {}
+          : { embeddedFontFamilyMap: valueRun.embeddedFontFamilyMap }),
+        ...(valueRun.documentFontFacts === undefined
+          ? {}
+          : { documentFontFacts: valueRun.documentFontFacts }),
         pmStart: valueRun.pmStart,
         pmEnd: valueRun.pmEnd,
       });

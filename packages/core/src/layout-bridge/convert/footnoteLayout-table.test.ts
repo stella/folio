@@ -23,13 +23,20 @@ import {
   convertFootnoteToContent,
   convertNoteStoryToFlowBlocks,
 } from "./footnoteLayout";
+import type { NoteLabel } from "./noteNumbering";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
+
+const automaticLabel = (text: string): NoteLabel => ({
+  source: NOTE_MARK_SOURCE.automatic,
+  text,
+});
 
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
 function presentedFootnoteParagraph(runs: Run[]): ParagraphBlock {
   const paragraph = applyFootnotePresentation(
     [{ kind: "paragraph", id: "footnote-text", runs }],
-    8,
+    "8",
   ).at(0);
   if (paragraph?.kind !== "paragraph") {
     panic("Expected a paragraph block");
@@ -230,7 +237,7 @@ describe("footnote layout", () => {
         noteType: "normal",
         content: [makeStyleToggleParagraph()],
       },
-      1,
+      automaticLabel("1"),
       400,
       {
         styles,
@@ -249,18 +256,23 @@ describe("footnote layout", () => {
   });
 
   test("applies document line-breaking policy to footnote paragraphs", () => {
-    const content = convertFootnoteToContent(footnoteWithTable, 3, 400, {
-      measureBlocks: (blocks) =>
-        blocks.map(() => ({
-          kind: "paragraph" as const,
-          lines: [],
-          totalHeight: 12,
-        })),
-      automaticHyphenation: { enabled: true, doNotHyphenateCaps: true },
-      lineBreakRules: {
-        noLineBreaksBefore: { language: "ja-JP", characters: "※" },
+    const content = convertFootnoteToContent(
+      footnoteWithTable,
+      automaticLabel("3"),
+      400,
+      {
+        measureBlocks: (blocks) =>
+          blocks.map(() => ({
+            kind: "paragraph" as const,
+            lines: [],
+            totalHeight: 12,
+          })),
+        automaticHyphenation: { enabled: true, doNotHyphenateCaps: true },
+        lineBreakRules: {
+          noLineBreaksBefore: { language: "ja-JP", characters: "※" },
+        },
       },
-    });
+    );
 
     expect(content.blocks.at(0)).toMatchObject({
       kind: "paragraph",
@@ -274,21 +286,26 @@ describe("footnote layout", () => {
   });
 
   test("routes footnotes through the body pipeline so tables survive", () => {
-    const content = convertFootnoteToContent(footnoteWithTable, 3, 400, {
-      measureBlocks(blocks) {
-        return blocks.map((block) =>
-          block.kind === "table"
-            ? {
-                kind: "table",
-                rows: [],
-                columnWidths: [400],
-                totalWidth: 400,
-                totalHeight: 24,
-              }
-            : { kind: "paragraph", lines: [], totalHeight: 12 },
-        );
+    const content = convertFootnoteToContent(
+      footnoteWithTable,
+      automaticLabel("3"),
+      400,
+      {
+        measureBlocks(blocks) {
+          return blocks.map((block) =>
+            block.kind === "table"
+              ? {
+                  kind: "table",
+                  rows: [],
+                  columnWidths: [400],
+                  totalWidth: 400,
+                  totalHeight: 24,
+                }
+              : { kind: "paragraph", lines: [], totalHeight: 12 },
+          );
+        },
       },
-    });
+    );
 
     expect(content.blocks.map((block) => block.kind)).toEqual([
       "paragraph",
@@ -306,7 +323,7 @@ describe("footnote layout", () => {
           { type: "paragraph", content: [] },
         ],
       },
-      3,
+      automaticLabel("3"),
       400,
       {
         measureBlocks(blocks) {
@@ -345,15 +362,20 @@ describe("footnote layout", () => {
   });
 
   test("renders paragraphs nested inside footnote block SDTs", () => {
-    const content = convertFootnoteToContent(footnoteWithBlockSdt, 10, 400, {
-      measureBlocks(blocks) {
-        return blocks.map(() => ({
-          kind: "paragraph",
-          lines: [],
-          totalHeight: 12,
-        }));
+    const content = convertFootnoteToContent(
+      footnoteWithBlockSdt,
+      automaticLabel("10"),
+      400,
+      {
+        measureBlocks(blocks) {
+          return blocks.map(() => ({
+            kind: "paragraph",
+            lines: [],
+            totalHeight: 12,
+          }));
+        },
       },
-    });
+    );
 
     expect(content.blocks).toHaveLength(1);
     const paragraph = content.blocks.at(0);
@@ -374,7 +396,11 @@ describe("footnote layout", () => {
 
   test("measures table footnotes without a caller-provided measurement hook", () => {
     withFakeTextMeasure(() => {
-      const content = convertFootnoteToContent(emptyFootnoteWithTable, 3, 400);
+      const content = convertFootnoteToContent(
+        emptyFootnoteWithTable,
+        automaticLabel("3"),
+        400,
+      );
 
       expect(content.blocks.map((block) => block.kind)).toEqual([
         "paragraph",
@@ -437,7 +463,7 @@ describe("footnote layout", () => {
             },
           ],
         },
-        3,
+        automaticLabel("3"),
         400,
       );
 
@@ -452,7 +478,7 @@ describe("footnote layout", () => {
     withFakeTextMeasure(() => {
       const content = convertFootnoteToContent(
         footnoteWithRowSpanTable,
-        4,
+        automaticLabel("4"),
         400,
       );
       const tableMeasure = content.measures.at(1);
@@ -496,7 +522,7 @@ describe("footnote layout", () => {
       },
     ];
 
-    const table = applyFootnotePresentation(blocks, 4).at(1);
+    const table = applyFootnotePresentation(blocks, "4").at(1);
     expect(table?.kind).toBe("table");
     if (table?.kind !== "table") {
       throw new Error("Expected a table block");
@@ -532,7 +558,7 @@ describe("footnote layout", () => {
       },
     ];
 
-    const paragraph = applyFootnotePresentation(blocks, 8).at(0);
+    const paragraph = applyFootnotePresentation(blocks, "8").at(0);
     expect(paragraph?.kind).toBe("paragraph");
     if (paragraph?.kind !== "paragraph") {
       panic("Expected a paragraph block");
@@ -566,7 +592,7 @@ describe("footnote layout", () => {
       },
     ];
 
-    const paragraph = applyFootnotePresentation(blocks, 8).at(0);
+    const paragraph = applyFootnotePresentation(blocks, "8").at(0);
     expect(paragraph?.kind).toBe("paragraph");
     if (paragraph?.kind !== "paragraph") {
       throw new Error("Expected a paragraph block");
@@ -605,7 +631,7 @@ describe("footnote layout", () => {
       },
     ];
 
-    const paragraph = applyFootnotePresentation(blocks, 8).at(0);
+    const paragraph = applyFootnotePresentation(blocks, "8").at(0);
     expect(paragraph?.kind).toBe("paragraph");
     if (paragraph?.kind !== "paragraph") {
       throw new Error("Expected a paragraph block");
@@ -714,7 +740,7 @@ describe("footnote layout", () => {
       },
     ];
 
-    const paragraph = applyFootnotePresentation(blocks, 8).at(0);
+    const paragraph = applyFootnotePresentation(blocks, "8").at(0);
     expect(paragraph?.kind).toBe("paragraph");
     if (paragraph?.kind !== "paragraph") {
       throw new Error("Expected a paragraph block");
@@ -753,7 +779,7 @@ test("note story conversion and synthesized references keep their owned embedded
     const converted = convertNoteStoryToFlowBlocks(note.content, {
       embeddedFontFamilyMap,
     }).flowBlocks;
-    const paragraph = applyFootnotePresentation(converted, 7).at(0);
+    const paragraph = applyFootnotePresentation(converted, "7").at(0);
     if (paragraph?.kind !== "paragraph")
       return panic("Expected note paragraph");
     expect(paragraph.attrs?.embeddedFontFamilyMap).toBe(embeddedFontFamilyMap);

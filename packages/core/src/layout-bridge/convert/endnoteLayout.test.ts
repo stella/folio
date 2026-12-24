@@ -252,7 +252,7 @@ describe("endnote areas", () => {
   });
 
   test.each([
-    { restart: "continuous" as const, expected: "5" },
+    { restart: "continuous" as const, expected: "9" },
     { restart: "eachSect" as const, expected: "8" },
   ])(
     "formats references and note bodies using the referring section ($restart)",

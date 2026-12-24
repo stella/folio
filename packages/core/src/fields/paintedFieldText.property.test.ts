@@ -401,7 +401,7 @@ const paintedByPagePainter = (
         const content = furniture.footnoteContentById?.get(noteId);
         return content === undefined
           ? []
-          : [{ noteId, displayNumber: String(content.displayNumber), content }];
+          : [{ noteId, displayNumber: content.displayNumber, content }];
       },
     );
     const footnoteArea = renderFootnoteArea(

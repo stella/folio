@@ -621,6 +621,9 @@ export function toFlowBlocks(
                 ...(sourceAttrs?.documentGridLinePitch !== undefined
                   ? { documentGridLinePitch: sourceAttrs.documentGridLinePitch }
                   : {}),
+                ...(sourceAttrs?.paragraphMarkFont !== undefined
+                  ? { paragraphMarkFont: sourceAttrs.paragraphMarkFont }
+                  : {}),
                 ...(sourceAttrs?.defaultFontSize !== undefined
                   ? { defaultFontSize: sourceAttrs.defaultFontSize }
                   : {}),
@@ -1093,7 +1096,7 @@ const attachFontResolutionContext = (
   switch (block.kind) {
     case "paragraph":
       for (const run of block.runs) {
-        if (run.kind !== "image" && run.kind !== "lineBreak") {
+        if (run.kind !== "image") {
           if (options.embeddedFontFamilyMap !== undefined) {
             run.embeddedFontFamilyMap = options.embeddedFontFamilyMap;
           }

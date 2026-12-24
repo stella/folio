@@ -283,11 +283,9 @@ describe("line typography font-box baseline placement", () => {
         6,
       );
 
-      const empty = calculateEmptyParagraphMetrics(
-        12,
-        undefined,
-        "Synthetic Serif",
-      );
+      const empty = calculateEmptyParagraphMetrics(undefined, {
+        paragraphMarkFont: { fontSize: 12, fontFamily: "Synthetic Serif" },
+      });
       expect(empty.ascent).toBeCloseTo(expected.fontBoxAscent, 6);
       expect(empty.descent).toBeCloseTo(expected.fontBoxDescent, 6);
     });
