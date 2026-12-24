@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { itemAt } from "../../../../test/itemAt";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -206,7 +207,7 @@ describe("new-list placement", () => {
           },
           { id: "delete", type: "deleteBlock", blockId },
         ] satisfies FolioDocumentOperation[];
-        const ordered = order.map((index) => operations[index]);
+        const ordered = order.map((index) => itemAt(operations, index));
         const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
           bytes: await reviewer.toBuffer(),
           mode,

@@ -22,6 +22,7 @@ import {
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { getTrackedChangeStatsFromDoc } from "../ai-edits/read";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
@@ -671,12 +672,14 @@ const splitBatch = async ({
     blockId: joined.survivor,
     offset,
   };
-  expect(
-    editor.apply(
-      order === "insertion first" ? [insert, split] : [split, insert],
-      "tracked-changes",
-    ).skipped,
-  ).toEqual([]);
+  const operations =
+    order === "insertion first" ? [insert, split] : [split, insert];
+  expect(editor.apply(operations, "tracked-changes").skipped).toEqual([]);
+  await expectBatchEqualsReplay({
+    bytes: joined.bytes,
+    mode: "tracked-changes",
+    operations,
+  });
   editor.resolveAll(resolution);
   return {
     texts: editor.blocks().map(({ text }) => text),
@@ -707,6 +710,24 @@ describe("a block after a paragraph that joins one the batch splits, in the cano
                 SURVIVOR.slice(0, offset),
                 SURVIVOR.slice(offset),
               ]);
+            });
+          else if (order === "split first")
+            // The clause joins the first half by then, and the block goes
+            // after what the clause joins.
+            test(`follows the half the clause joins ${name}`, async () => {
+              const { texts: accepted } = await splitBatch({
+                ...options,
+                anchor: "clause",
+                resolution: "accept",
+              });
+              const inserted = accepted.indexOf(block.first);
+              expect(inserted).toBeGreaterThan(0);
+              expect(accepted.at(inserted - 1)).toEndWith(
+                SURVIVOR.slice(0, offset),
+              );
+              expect(accepted.slice(inserted)).toContain(
+                SURVIVOR.slice(offset),
+              );
             });
           else
             test(`follows the whole joined paragraph, as one put after it does ${name}`, async () => {

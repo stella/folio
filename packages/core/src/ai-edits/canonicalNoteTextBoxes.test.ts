@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   buildRawPackage,
   SECTION,

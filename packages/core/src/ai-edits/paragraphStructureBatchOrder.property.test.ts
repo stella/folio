@@ -20,11 +20,11 @@ import fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,

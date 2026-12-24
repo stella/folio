@@ -11,6 +11,7 @@ import { EditorState } from "prosemirror-state";
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import type { FolioDocumentOperation } from "../ai-edits";
 import { SUGGESTED_SUPPORTED_OPERATION_TYPES } from "../ai-edits/applyTypes";
 import { FolioDocxReviewer } from "../ai-edits/headless";
@@ -984,9 +985,12 @@ describe("an insertion beside the paragraph the batch deletes", () => {
               // the legacy engine keeps the deleted paragraph apart and
               // leaves it behind, empty, once everything is accepted. Here
               // its struck words join the new paragraph that holds its mark,
-              // as at the end of the body: accepting gives what the batch
-              // gives directly, and rejecting gives the source's paragraphs
-              // back, the anchor's words under the new paragraph's id.
+              // as at the end of the body. Listed first, the new paragraph
+              // copies the standing one: accepting gives what the batch
+              // gives directly. Listed after the deletion, it copies the
+              // struck paragraph, which is gone from the direct batch, and
+              // goes where one put before that paragraph goes. Rejecting
+              // gives the source's paragraphs back.
               if (
                 type === "insertAfterBlock" &&
                 shape === "before a block content control" &&
@@ -995,10 +999,30 @@ describe("an insertion beside the paragraph the batch deletes", () => {
                 expect(actual.lists).toEqual(expected.lists);
                 expect(actual.comments).toEqual(expected.comments);
                 expect(actual.accepted).toEqual(
-                  await blocksOf(
-                    await viaDefaultEngine(source, operations, "direct"),
-                  ),
+                  reversed
+                    ? await blocksOf(
+                        await viaDefaultEngine(source, operations, "direct"),
+                      )
+                    : (
+                        await outcomes(
+                          await viaCanonicalEngine(
+                            source,
+                            operations.map((operation) =>
+                              operation.type === "insertAfterBlock"
+                                ? { ...operation, type: "insertBeforeBlock" }
+                                : operation,
+                            ),
+                            mode,
+                          ),
+                        )
+                      ).accepted,
                 );
+                if (moveId === undefined)
+                  await expectBatchEqualsReplay({
+                    bytes: source,
+                    mode,
+                    operations,
+                  });
                 expect(withoutIds(actual.rejected)).toEqual(
                   withoutIds(await blocksOf(source)),
                 );

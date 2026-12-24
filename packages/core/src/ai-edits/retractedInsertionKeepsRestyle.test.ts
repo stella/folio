@@ -12,7 +12,7 @@
 
 import { expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,

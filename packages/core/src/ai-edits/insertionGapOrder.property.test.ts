@@ -34,11 +34,11 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { type HeldBlockIds, heldBlockIds } from "../__tests__/heldBlockIds";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

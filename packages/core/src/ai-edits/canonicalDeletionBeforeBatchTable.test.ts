@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

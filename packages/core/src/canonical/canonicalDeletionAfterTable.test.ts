@@ -9,7 +9,7 @@
  */
 import { expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { buildBodySequenceDocx } from "../compare/__fixtures__/body-sequence";
 import {

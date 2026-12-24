@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   paragraphsDocx,
   presentationOf,
@@ -498,7 +498,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
           } else if (directRetired) {
             expectedSkipped = [{ id: "properties", reason: "missingBlock" }];
           }
-          expect(
+          expect<unknown>(
             result.skipped.map(({ id, reason }) => ({ id, reason })),
             session,
           ).toEqual(expectedSkipped);

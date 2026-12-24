@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -71,8 +71,10 @@ const accepted = async ({ bytes, mode, operations }: BatchOptions) => {
   const ids = new Set(applied.map(({ id }) => id));
   reviewer.acceptAll();
   return {
-    applied: operations.flatMap(({ id }) => (ids.has(id) ? [id] : [])),
-    skipped: skipped.map(({ id, reason }) => ({ id, reason })),
+    applied: operations.flatMap(({ id }): string[] =>
+      ids.has(id) ? [id] : [],
+    ),
+    skipped: skipped.map(({ id, reason }) => ({ id: String(id), reason })),
     texts: reviewer.getContent().map(({ text }) => text),
   };
 };
@@ -200,11 +202,13 @@ test("a split and a merge of the same cells each meet the table the other leaves
   continued.formatting = { vMerge: "continue" };
   continued.content = [paragraph(cellId(1, 0), "")];
   const bytes = await bytesOf(table);
-  for (const operations of [
+  for (const [one, other] of [
     [split, merge],
     [merge, split],
-  ]) {
-    const [earlier, later] = operations.map(({ id }) => id);
+  ] as const) {
+    const operations = [one, other];
+    const earlier: string = one.id;
+    const later: string = other.id;
     const direct = await accepted({ bytes, mode: "direct", operations });
     expect(direct.applied).toEqual([earlier, later]);
     // A pending change of the grid refuses the next one.

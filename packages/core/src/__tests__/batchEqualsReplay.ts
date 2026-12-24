@@ -30,7 +30,7 @@ import {
   type FolioEditableDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
-import { replayInListedOrder } from "./contract-replay";
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 
 const idKey = (id: string): string => id.toUpperCase();
 
@@ -48,9 +48,7 @@ export type ExpectBatchEqualsReplayOptions = {
 };
 
 const toBuffer = (bytes: ArrayBuffer | Uint8Array): ArrayBuffer =>
-  bytes instanceof ArrayBuffer
-    ? bytes.slice(0)
-    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  new Uint8Array(bytes).slice().buffer;
 
 const snapshotOf = (
   reviewer: FolioDocxReviewer,
@@ -60,7 +58,7 @@ const snapshotOf = (
     return reviewer.snapshot();
   }
   const snap = reviewer.snapshotStory(story);
-  if (snap === undefined) {
+  if (snap === null) {
     throw new Error(`Missing story snapshot: ${JSON.stringify(story)}`);
   }
   return snap;
@@ -122,7 +120,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   !(value instanceof ArrayBuffer);
 
 const isRevisionInfo = (obj: Record<string, unknown>): boolean =>
-  typeof obj.id === "number" && typeof obj.author === "string";
+  typeof obj["id"] === "number" && typeof obj["author"] === "string";
 
 const isCommentAnchorType = (type: unknown): boolean =>
   type === "commentRangeStart" ||
@@ -162,8 +160,8 @@ const collectBaselineIds = (doc: unknown): BaselineIds => {
 
     const inComment = parentKey === "comments";
     const revInfo = isRevisionInfo(value);
-    const commentAnchor = isCommentAnchorType(value.type);
-    const bookmark = isBookmarkType(value.type);
+    const commentAnchor = isCommentAnchorType(value["type"]);
+    const bookmark = isBookmarkType(value["type"]);
 
     for (const [k, v] of Object.entries(value)) {
       if (k === "originalBuffer" || k === "readerCaptures") continue;
@@ -308,11 +306,11 @@ export const normalizeDocumentForComparison = (
 
     const inComment = parentKey === "comments";
     const revInfo = isRevisionInfo(value);
-    const commentAnchor = isCommentAnchorType(value.type);
-    const bookmark = isBookmarkType(value.type);
+    const commentAnchor = isCommentAnchorType(value["type"]);
+    const bookmark = isBookmarkType(value["type"]);
     const isNewAbstractNum =
-      typeof value.abstractNumId === "number" &&
-      !baseline.abstractNumIds.has(value.abstractNumId);
+      typeof value["abstractNumId"] === "number" &&
+      !baseline.abstractNumIds.has(value["abstractNumId"]);
 
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
@@ -529,8 +527,8 @@ export const expectBatchEqualsReplay = async ({
   const batchResult = applyTo(batchReviewer, {
     mode,
     operations,
-    atomic,
-    story,
+    ...(atomic === undefined ? {} : { atomic }),
+    ...(story === undefined ? {} : { story }),
     revisionStamp: { date: batchDate, idSeed: 100_000 },
   });
 

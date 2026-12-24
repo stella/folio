@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   buildTableDocx,
   readReviewerTables,
@@ -144,7 +144,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         mode: "direct",
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied.map(({ id }) => id)).toEqual(["tall", "short"]);
     expect(result.skipped).toEqual([]);
@@ -317,7 +317,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.applied.map(({ id }) => id)).toEqual(
           mode === "direct" ? ["split", "merge"] : ["split"],
@@ -433,7 +433,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
         "column",

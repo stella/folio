@@ -21,7 +21,6 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioAIBlock,
   type FolioAIEditSnapshot,
-  type FolioDocumentOperation,
   type FolioDocumentOperationBatchInput,
   type FolioDocumentOperationMode,
   type FolioDocumentOperationResult,
@@ -59,53 +58,8 @@ export type ReplayTarget = {
   }) => FolioDocumentOperationResult;
 };
 
-/** How an operation names where it acts: a paragraph, range, point, gap, or table structure. */
-const ADDRESS_KINDS = {
-  replaceBlock: "block",
-  deleteBlock: "block",
-  mergeBlockWithNext: "block",
-  setBlockParagraphProperties: "block",
-  commentOnBlock: "block",
-  replaceRange: "range",
-  formatRange: "range",
-  commentOnRange: "range",
-  replaceInBlock: "range",
-  deleteNote: "range",
-  splitBlock: "offset",
-  insertBeforeBlock: "gap",
-  insertAfterBlock: "gap",
-  insertTable: "gap",
-  insertSignatureTable: "gap",
-  deleteTable: "table",
-  insertTableRow: "tableRowGap",
-  deleteTableRow: "tableRow",
-  insertTableColumn: "tableColGap",
-  deleteTableColumn: "tableCol",
-  mergeTableCells: "tableCell",
-  splitTableCell: "tableCell",
-} as const satisfies Record<
-  FolioDocumentOperation["type"],
-  | "block"
-  | "range"
-  | "offset"
-  | "gap"
-  | "table"
-  | "tableRow"
-  | "tableRowGap"
-  | "tableCol"
-  | "tableColGap"
-  | "tableCell"
->;
-
-type ModeledOperation = Extract<
-  FolioDocumentOperation,
-  { type: keyof typeof ADDRESS_KINDS }
->;
-
-const isModeled = (
-  operation: FolioDocumentOperation,
-): operation is ModeledOperation =>
-  Object.hasOwn(ADDRESS_KINDS, operation.type);
+/** An operation as a caller lists it, a table written as text included. */
+type ListedOperation = FolioDocumentOperationBatchInput["operations"][number];
 
 type ParagraphIdentity = NonNullable<
   FolioDocumentOperationResult["applied"][number]["paragraphIdentity"]
@@ -204,6 +158,10 @@ type Gone =
       container: string;
       before: string | undefined;
       after: string | undefined;
+      /** The neighbours a content control held apart from it. */
+      heldApart: readonly string[];
+      /** It stood in a content control, so its neighbours do too. */
+      inControl: boolean;
     }
   | { type: "joined"; into: string };
 
@@ -214,7 +172,7 @@ type Gap = {
 };
 
 type BoundOperation = {
-  operation: ModeledOperation;
+  operation: ListedOperation;
   snapshotBlockId: string;
   boundRange?: { start: number; end: number };
   boundPoint?: number;
@@ -225,7 +183,7 @@ type BoundOperation = {
   preSkip?: string;
 };
 
-const blockIdOf = (operation: ModeledOperation): string => {
+const blockIdOf = (operation: ListedOperation): string => {
   switch (operation.type) {
     case "replaceRange":
     case "formatRange":
@@ -285,6 +243,37 @@ const collectTextBoxContainers = (doc: unknown): Map<string, string> => {
   return byParaId;
 };
 
+/** The innermost content control that holds each paragraph, by paragraph. */
+const collectContentControls = (doc: unknown): Map<string, string> => {
+  const byParaId = new Map<string, string>();
+  let nextControl = 0;
+  const walk = (node: unknown, control: string | undefined): void => {
+    if (node === null || typeof node !== "object") return;
+    if (node instanceof Map || Array.isArray(node)) {
+      for (const item of node.values()) walk(item, control);
+      return;
+    }
+    const type = "type" in node ? node.type : undefined;
+    let within = control;
+    if (type === "blockSdt" || type === "blockCustomXml") {
+      within = `control:${String(nextControl)}`;
+      nextControl += 1;
+    }
+    if (
+      within !== undefined &&
+      type === "paragraph" &&
+      "paraId" in node &&
+      typeof node.paraId === "string"
+    )
+      byParaId.set(idKey(node.paraId), within);
+    for (const [key, value] of Object.entries(node))
+      if (key !== "originalBuffer" && key !== "readerCaptures")
+        walk(value, within);
+  };
+  walk(doc, undefined);
+  return byParaId;
+};
+
 const textBoxPrefixOf = (
   block: FolioAIBlock,
   textBoxByParaId?: ReadonlyMap<string, string>,
@@ -335,7 +324,7 @@ const blocksOf = (
 
 /** Bind one operation against the input snapshot (batch rule "Binding"). */
 const bindOperation = (
-  operation: ModeledOperation,
+  operation: ListedOperation,
   snapshot: FolioAIEditSnapshot,
   model: ReplayModel,
 ): BoundOperation => {
@@ -524,6 +513,9 @@ class ReplayModel {
   private nextRowKey = 0;
   private nextColKey = 0;
   private nextCellKey = 0;
+
+  /** The innermost content control that holds each paragraph now. */
+  private controls: ReadonlyMap<string, string> = new Map();
 
   constructor(
     blocks: readonly FolioAIBlock[],
@@ -1105,6 +1097,40 @@ class ReplayModel {
     return { status: "ok", gap: { side, id: cell.id, besideTable: true } };
   }
 
+  /** Read where the content controls stand in the document as it is now. */
+  readControls(doc: unknown): void {
+    this.controls = collectContentControls(doc);
+  }
+
+  private controlOf(entry: TrackedEntry): string | undefined {
+    return entry.kind === "paragraph"
+      ? this.controls.get(idKey(entry.id))
+      : undefined;
+  }
+
+  /**
+   * The place beside a content control that holds `entry`, named from the
+   * control's other neighbour: a paragraph in it names a place inside it.
+   */
+  private outsideControl(
+    entry: TrackedEntry,
+    side: Gap["side"],
+  ):
+    { status: "ok"; gap: Gap } | { status: "skipped"; reason: "missingBlock" } {
+    const list = this.containers.get(entry.container) ?? [];
+    const control = this.controlOf(entry);
+    let at = list.indexOf(entry);
+    while (at >= 0 && at < list.length) {
+      const standing = list[at];
+      if (standing === undefined || this.controlOf(standing) !== control) break;
+      at += side === "before" ? -1 : 1;
+    }
+    const neighbour = at < 0 ? undefined : list[at];
+    return neighbour === undefined || this.controlOf(neighbour) !== undefined
+      ? { status: "skipped", reason: GONE_REASON }
+      : this.gapAddressOf(neighbour, side === "before" ? "after" : "before");
+  }
+
   private after(
     key: string,
   ):
@@ -1116,6 +1142,8 @@ class ReplayModel {
     if (gone.type === "joined") return this.after(gone.into);
     if (gone.before !== undefined) {
       const beforeEntry = this.byKey.get(gone.before);
+      if (beforeEntry !== undefined && gone.heldApart.includes(gone.before))
+        return this.outsideControl(beforeEntry, "after");
       if (
         beforeEntry?.kind === "table" &&
         beforeEntry.container !== "root" &&
@@ -1125,6 +1153,10 @@ class ReplayModel {
       }
       return this.after(gone.before);
     }
+    if (gone.inControl)
+      return gone.after === undefined
+        ? { status: "skipped", reason: GONE_REASON }
+        : this.before(gone.after);
     const first = this.containers.get(gone.container)?.at(0);
     if (first === undefined) return { status: "skipped", reason: GONE_REASON };
     return this.gapAddressOf(first, "before");
@@ -1141,6 +1173,8 @@ class ReplayModel {
     if (gone.type === "joined") return this.before(gone.into);
     if (gone.after !== undefined) {
       const afterEntry = this.byKey.get(gone.after);
+      if (afterEntry !== undefined && gone.heldApart.includes(gone.after))
+        return this.outsideControl(afterEntry, "before");
       if (
         afterEntry?.kind === "table" &&
         afterEntry.container !== "root" &&
@@ -1150,6 +1184,10 @@ class ReplayModel {
       }
       return this.before(gone.after);
     }
+    if (gone.inControl)
+      return gone.before === undefined
+        ? { status: "skipped", reason: GONE_REASON }
+        : this.after(gone.before);
     const last = this.containers.get(gone.container)?.at(-1);
     if (last === undefined) return { status: "skipped", reason: GONE_REASON };
     return this.gapAddressOf(last, "after");
@@ -1181,11 +1219,23 @@ class ReplayModel {
     if (list === undefined) return;
     const at = list.indexOf(entry);
     if (at < 0) return;
+    const control = this.controlOf(entry);
+    const neighbours = [list[at - 1], list[at + 1]].map((neighbour) =>
+      control === undefined ||
+      (neighbour !== undefined && this.controlOf(neighbour) === control)
+        ? neighbour
+        : undefined,
+    );
     this.gone.set(entry.key, {
       type: "deleted",
       container: entry.container,
-      before: list[at - 1]?.key,
-      after: list[at + 1]?.key,
+      before: neighbours[0]?.key,
+      after: neighbours[1]?.key,
+      heldApart: neighbours.flatMap((neighbour) => {
+        if (neighbour === undefined) return [];
+        return this.controlOf(neighbour) === control ? [] : [neighbour.key];
+      }),
+      inControl: control !== undefined,
     });
     list.splice(at, 1);
     this.byKey.delete(entry.key);
@@ -1219,7 +1269,7 @@ class ReplayModel {
     strictReceipts,
   }: {
     bound: BoundOperation;
-    sent: ModeledOperation;
+    sent: ListedOperation;
     mode: FolioDocumentOperationMode;
     identity: ParagraphIdentity | undefined;
     blockIds: readonly string[] | undefined;
@@ -1667,7 +1717,7 @@ class ReplayModel {
   private recordTableOp(args: {
     bound: BoundOperation;
     sent: Extract<
-      ModeledOperation,
+      ListedOperation,
       {
         type:
           | "deleteTable"
@@ -2175,7 +2225,7 @@ class ReplayModel {
   }
 }
 
-const stripPrecondition = <T extends ModeledOperation>(operation: T): T => {
+const stripPrecondition = <T extends ListedOperation>(operation: T): T => {
   if (operation.precondition === undefined) return operation;
   const copy = { ...operation };
   delete copy.precondition;
@@ -2188,7 +2238,7 @@ const restate = (
   model: ReplayModel,
   liveSnapshot: FolioAIEditSnapshot,
 ):
-  | { status: "ok"; operation: ModeledOperation }
+  | { status: "ok"; operation: ListedOperation }
   | { status: "skipped"; reason: string } => {
   if (bound.preSkip !== undefined) {
     return { status: "skipped", reason: bound.preSkip };
@@ -2540,7 +2590,7 @@ const restate = (
 
 export type ReplayOptions<Reading> = {
   target: ReplayTarget;
-  operations: readonly FolioDocumentOperation[];
+  operations: readonly ListedOperation[];
   mode: FolioDocumentOperationMode;
   story?: FolioEditableDocumentStoryHandle;
   atomic?: boolean;
@@ -2559,7 +2609,7 @@ const applySingleCall = (
   target: ReplayTarget,
   options: {
     mode: FolioDocumentOperationMode;
-    operation: ModeledOperation;
+    operation: ListedOperation;
     story?: FolioEditableDocumentStoryHandle;
     revisionStamp?: RevisionStamp;
   },
@@ -2601,9 +2651,9 @@ const applySingleCall = (
  * `moveId`, right before the later one.
  */
 const inRunningOrder = (
-  operations: readonly FolioDocumentOperation[],
-): FolioDocumentOperation[] => {
-  const halves = new Map<string, FolioDocumentOperation[]>();
+  operations: readonly ListedOperation[],
+): ListedOperation[] => {
+  const halves = new Map<string, ListedOperation[]>();
   for (const operation of operations)
     if ("moveId" in operation && operation.moveId !== undefined)
       halves.set(operation.moveId, [
@@ -2666,14 +2716,16 @@ export const replayInListedOrder = <Reading>({
       ? undefined
       : collectTextBoxContainers(target.toDocument().package);
   const model = new ReplayModel(initialBlocks, textBoxByParaId);
-  const boundOperations = inRunningOrder(operations).map((operation) => {
-    if (!isModeled(operation)) {
-      return panic("The replay does not model this operation", {
-        type: operation.type,
-      });
-    }
-    return bindOperation(operation, initialSnapshot, model);
-  });
+  const holdsControls =
+    target.toDocument !== undefined &&
+    collectContentControls(target.toDocument().package).size > 0;
+  const readControls = () => {
+    if (holdsControls) model.readControls(target.toDocument?.().package);
+  };
+  readControls();
+  const boundOperations = inRunningOrder(operations).map((operation) =>
+    bindOperation(operation, initialSnapshot, model),
+  );
 
   const outcomes: ReplayOutcome[] = [];
   const readings: Reading[] = [];
@@ -2711,6 +2763,7 @@ export const replayInListedOrder = <Reading>({
         after: blocksOf(target, story),
         strictReceipts,
       });
+      readControls();
       outcomes.push({
         id: bound.operation.id,
         status: "applied",

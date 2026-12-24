@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { buildTableDocx } from "../__tests__/tableOperationDocument";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
@@ -164,7 +164,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.applied.map(({ id }) => id)).toEqual(
@@ -317,7 +317,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied.map(({ id }) => id)).toEqual(["insert-column"]);
@@ -369,7 +369,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied.map(({ id }) => id)).toEqual(["insert-column"]);

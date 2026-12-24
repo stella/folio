@@ -3,20 +3,22 @@
  * every story that has a body (main, header, footer, footnote, endnote), as a
  * batch of two against the same two as single calls.
  */
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
-  propertyConfig,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { FolioDocxReviewer } from "../ai-edits/headless";
-import { hashFolioAIBlockText } from "../ai-edits/snapshot";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
-  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-  type FolioDocumentOperation,
-  type FolioDocumentOperationStory,
-} from "../document-operations";
+  FolioDocxReviewer,
+  type FolioEditableDocumentStoryHandle,
+} from "../ai-edits/headless";
+import { hashFolioAIBlockText } from "../ai-edits/snapshot";
+import type { FolioDocumentOperation } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import type { Document, Paragraph } from "../types/document";
 
@@ -117,12 +119,12 @@ const buildMultiStoryDoc = (): Document => ({
   },
 });
 
-const STORIES: readonly FolioDocumentOperationStory[] = [
-  "main",
+const STORIES: readonly FolioEditableDocumentStoryHandle[] = [
+  { type: "main" },
   { type: "header", relationshipId: "rIdHeader1" },
   { type: "footer", relationshipId: "rIdFooter1" },
-  { type: "footnote", id: 1 },
-  { type: "endnote", id: 1 },
+  { type: "footnote", noteId: 1 },
+  { type: "endnote", noteId: 1 },
 ];
 
 type OpKind =
@@ -142,6 +144,13 @@ type OpKind =
   | "formatRange"
   | "commentOnRange"
   | "deleteNote";
+
+type OperationPair = {
+  storyIdx: number;
+  kind1: OpKind;
+  kind2: OpKind;
+  mode: "direct" | "tracked-changes";
+};
 
 const ALL_OP_KINDS: readonly OpKind[] = [
   "replaceBlock",
@@ -281,10 +290,10 @@ describe("listed-order batch across all stories with a body", () => {
         mode: fc.constantFrom("direct" as const, "tracked-changes" as const),
       });
 
-      await fc.assert(
+      await assertProperty(
         fc.asyncProperty(pairArb, async ({ storyIdx, kind1, kind2, mode }) => {
-          const story = STORIES[storyIdx]!;
-          const isMain = story === "main";
+          const story = STORIES[storyIdx] ?? panic("No such story");
+          const isMain = story.type === "main";
           // Public textRange / deleteNote only target the main story.
           const mainOnly = (k: OpKind) =>
             k === "replaceRange" ||
@@ -294,119 +303,30 @@ describe("listed-order batch across all stories with a body", () => {
           const k1 = !isMain && mainOnly(kind1) ? "replaceInBlock" : kind1;
           const k2 =
             !isMain && mainOnly(kind2) ? "commentOnBlockQuoted" : kind2;
-          seenStories.add(typeof story === "string" ? story : story.type);
+          seenStories.add(story.type);
           seenKinds.add(k1);
           seenKinds.add(k2);
 
-          const batchReviewer = await FolioDocxReviewer.fromBuffer(
-            bytes.slice(0),
-            { author: "Reviewer", session: "canonical" },
-          );
-          const singleReviewer = await FolioDocxReviewer.fromBuffer(
-            bytes.slice(0),
-            { author: "Reviewer", session: "canonical" },
-          );
-
-          const snap = batchReviewer.snapshot({ story });
-          const b0 = snap.blocks[0]!;
-          const b1 = snap.blocks[1]!;
-          const op1 = buildOp({
-            id: "op1",
-            kind: k1,
-            blockId: b0.id,
-            text: b0.text,
+          const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
+          const blocks = (reviewer.snapshotStory(story) ?? panic("No story"))
+            .blocks;
+          const operations = [k1, k2].map((kind, index) => {
+            const block = itemAt(blocks, index);
+            return buildOp({
+              id: `op${String(index + 1)}`,
+              kind,
+              blockId: block.id,
+              text: block.text,
+            });
           });
-          const op2 = buildOp({
-            id: "op2",
-            kind: k2,
-            blockId: b1.id,
-            text: b1.text,
-          });
-
-          const batchRes = batchReviewer.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode,
-              operations: [op1, op2],
-            },
-            { snapshot: snap, undefinedReferences: "refuse" },
-          );
-
-          const s1 = singleReviewer.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode,
-              operations: [op1],
-            },
-            {
-              snapshot: singleReviewer.snapshot({ story }),
-              undefinedReferences: "refuse",
-            },
-          );
-          const snap2 = singleReviewer.snapshot({ story });
-          // Rebuild op2's range hash against snap2 if b1 still exists (for single-call replay).
-          const b1After = snap2.blocks.find((b) => b.id === b1.id);
-          // When direct `mergeBlockWithNext(b0)` joined `b0` into `b1`, shift
-          // `op2`'s offset by `b0`'s length for the single-call oracle (the
-          // batch translates offsets automatically per batch contract §3.2).
-          const joinShift =
-            mode === "direct" &&
-            op1.type === "mergeBlockWithNext" &&
-            b1After !== undefined
-              ? b1After.text.length - b1.text.length
-              : 0;
-          let op2Single = op2;
-          if (
-            b1After !== undefined &&
-            (op2.type === "replaceRange" ||
-              op2.type === "formatRange" ||
-              op2.type === "commentOnRange")
-          ) {
-            const startOffset = op2.range.startOffset + joinShift;
-            const endOffset = op2.range.endOffset + joinShift;
-            op2Single = {
-              ...op2,
-              range: {
-                ...op2.range,
-                startOffset,
-                endOffset,
-                selectedTextHash: hashFolioAIBlockText(
-                  b1After.text.slice(startOffset, endOffset),
-                ),
-              },
-            };
-          } else if (op2.type === "splitBlock" && joinShift > 0) {
-            op2Single = { ...op2, offset: op2.offset + joinShift };
-          }
-          const s2 = singleReviewer.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode,
-              operations: [op2Single],
-            },
-            { snapshot: snap2, undefinedReferences: "refuse" },
-          );
-
-          expect(batchRes.applied.map((a) => a.id)).toEqual(
-            [...s1.applied, ...s2.applied].map((a) => a.id),
-          );
-          expect(
-            batchRes.skipped.map(({ id, reason }) => ({ id, reason })),
-          ).toEqual(
-            [...s1.skipped, ...s2.skipped].map(({ id, reason }) => ({
-              id,
-              reason,
-            })),
-          );
-          expect(
-            batchReviewer.getContent({ story }).map((b) => b.text),
-          ).toEqual(singleReviewer.getContent({ story }).map((b) => b.text));
+          await expectBatchEqualsReplay({ bytes, mode, story, operations });
         }),
         {
-          ...propertyConfig({ numRuns: 80 }),
+          id: "batch of two matches two single calls across every story and operation type",
+          numRuns: 80,
           // Include one example per op kind so coverage of every kind is
           // deterministic across random seeds.
-          examples: ALL_OP_KINDS.map((kind1, index) => [
+          examples: ALL_OP_KINDS.map((kind1, index): [OperationPair] => [
             {
               storyIdx:
                 kind1 === "deleteNote" ||
@@ -423,14 +343,14 @@ describe("listed-order batch across all stories with a body", () => {
         },
       );
 
-      expect([...seenStories].sort()).toEqual([
+      expect<string[]>([...seenStories].sort()).toEqual([
         "endnote",
         "footer",
         "footnote",
         "header",
         "main",
       ]);
-      expect([...seenKinds].sort()).toEqual([...ALL_OP_KINDS].sort());
+      expect<string[]>([...seenKinds].sort()).toEqual([...ALL_OP_KINDS].sort());
     },
     propertyTestTimeout(60_000),
   );
