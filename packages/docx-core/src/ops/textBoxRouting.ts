@@ -19,14 +19,16 @@ import {
 import {
   blocksEnding,
   findStoryBody,
+  type LocatedTextBox,
   packageStoryOf,
   replaceStoryBody,
   sameStory,
   type StoryAddress,
-  storyBody,
-  textBoxStoriesIn,
+  textBoxesDrawnIn,
+  textBoxesIn,
   type TextBoxStory,
 } from "./stories";
+import { findTextBoxHolding } from "./textBoxLocator";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -145,16 +147,6 @@ export const namingPackageStories = <Value>(value: Value): Value =>
     return named === story ? undefined : named;
   }) as Value;
 
-/** The text box among `boxes` holding the paragraph, the innermost when several do. */
-const boxHolding = (
-  document: Document,
-  boxes: readonly TextBoxStory[],
-  id: string,
-): TextBoxStory | undefined =>
-  boxes.findLast(
-    (box) => findStoryParagraph(storyBody(document, box), id) !== undefined,
-  );
-
 const revisionKey = (id: number): string =>
   slotKey({ space: IDENTITY_SPACES.REVISION, id });
 
@@ -163,15 +155,15 @@ const revisionKey = (id: number): string =>
  * record of it, or `story` itself. Ids no box carries stay with `story`.
  */
 const revisionHolders = (
-  document: Document,
   story: OpStory,
-  boxes: readonly TextBoxStory[],
+  boxes: readonly LocatedTextBox[],
   ids: readonly number[],
 ): Map<number, StoryAddress> => {
   const held = new Map<number, StoryAddress>(ids.map((id) => [id, story]));
   for (const box of boxes) {
-    const keys = new Set(identityKeysIn(storyBody(document, box).content));
-    for (const id of ids) if (keys.has(revisionKey(id))) held.set(id, box);
+    const keys = new Set(identityKeysIn(box.body.content));
+    for (const id of ids)
+      if (keys.has(revisionKey(id))) held.set(id, box.story);
   }
   return held;
 };
@@ -188,10 +180,9 @@ const splitByRevision = <Item>(options: {
   build: (story: StoryAddress, items: Item[]) => DocumentOp;
 }): TextBoxRoute[] | undefined => {
   const { document, story, items, idOf, build } = options;
-  const boxes = textBoxStoriesIn(document, story);
+  const boxes = textBoxesIn(document, story);
   if (boxes.length === 0) return undefined;
   const held = revisionHolders(
-    document,
     story,
     boxes,
     items.map((item) => idOf(item)),
@@ -199,7 +190,7 @@ const splitByRevision = <Item>(options: {
   const own = items.filter((item) => held.get(idOf(item)) === story);
   if (own.length === items.length) return undefined;
   const routes: TextBoxRoute[] = [];
-  for (const box of boxes.toReversed()) {
+  for (const { story: box } of boxes.toReversed()) {
     const inBox = items.filter((item) => held.get(idOf(item)) === box);
     if (inBox.length > 0) routes.push(routeOf(build(box, inBox), box));
   }
@@ -286,13 +277,13 @@ const textBoxHoldingAll = (
     ids.some((id) => findStoryParagraph(body, id) !== undefined)
   )
     return undefined;
-  const boxes = textBoxStoriesIn(document, story);
+  const holding = (blockId: string): TextBoxStory | undefined =>
+    findTextBoxHolding({ story, body, blockId, order: "last" })?.story;
   const [first, ...rest] = ids;
-  const box =
-    first === undefined ? undefined : boxHolding(document, boxes, first);
+  const box = first === undefined ? undefined : holding(first);
   return box !== undefined &&
     rest.every((id) => {
-      const holder = boxHolding(document, boxes, id);
+      const holder = holding(id);
       return holder !== undefined && sameStory(holder, box);
     })
     ? box
@@ -359,11 +350,10 @@ export const locateThroughTextBoxes = (
   if (body === undefined) return undefined;
   const own = findStoryParagraph(body, blockId);
   if (own !== undefined) return { story, location: own };
-  for (const box of textBoxStoriesIn(document, story)) {
-    const location = findStoryParagraph(storyBody(document, box), blockId);
-    if (location !== undefined) return { story: box, location };
-  }
-  return undefined;
+  const box = findTextBoxHolding({ story, body, blockId, order: "first" });
+  if (box === undefined) return undefined;
+  const location = findStoryParagraph(box.body, blockId);
+  return location && { story: box.story, location };
 };
 
 /**
@@ -374,11 +364,7 @@ export const textBoxContentsIn = (
   document: Document,
   story: OpStory,
 ): readonly (readonly BlockContent[])[] =>
-  findStoryBody(document, story) === undefined
-    ? []
-    : textBoxStoriesIn(document, story).map(
-        (box) => storyBody(document, box).content,
-      );
+  textBoxesIn(document, story).map(({ body }) => body.content);
 
 type CloseTextBoxesOptions = {
   document: Document;
@@ -400,13 +386,13 @@ export const withTextBoxesClosed = ({
   let current = document;
   // A box is found again after each change: closing one rebuilds its host.
   for (let index = 0; ; index += 1) {
-    const box = textBoxStoriesIn(current, story).at(index);
+    const box = textBoxesIn(current, story).at(index);
     if (box === undefined) return current;
-    const body = storyBody(current, box);
+    const { body } = box;
     if (blocksEnding(body.content) === "paragraph") continue;
     current = replaceStoryBody({
       document: current,
-      story: box,
+      story: box.story,
       body: { ...body, content: [...body.content, closing()] },
     });
   }
@@ -421,8 +407,8 @@ export const paragraphsThroughTextBoxes = (
   if (body === undefined) return [];
   return [
     ...storyParagraphs(body),
-    ...textBoxStoriesIn(document, story).flatMap((box) =>
-      storyParagraphs(storyBody(document, box)),
+    ...textBoxesDrawnIn(story, body).flatMap((box) =>
+      storyParagraphs(box.body),
     ),
   ];
 };
@@ -440,12 +426,14 @@ export const locateParagraphThroughTextBoxes = (
   if (body === undefined) return undefined;
   const own = locateParagraphInBlockList(body, blockId);
   if (own !== undefined) return own;
-  for (const box of textBoxStoriesIn(document, story)) {
-    const located = locateParagraphInBlockList(
-      storyBody(document, box),
-      blockId,
-    );
-    if (located !== undefined) return located;
+  // An empty id stands for a paragraph without one, which no index holds.
+  if (blockId === "") {
+    for (const box of textBoxesDrawnIn(story, body)) {
+      const located = locateParagraphInBlockList(box.body, blockId);
+      if (located !== undefined) return located;
+    }
+    return undefined;
   }
-  return undefined;
+  const box = findTextBoxHolding({ story, body, blockId, order: "first" });
+  return box && locateParagraphInBlockList(box.body, blockId);
 };
