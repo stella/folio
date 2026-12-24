@@ -61,6 +61,7 @@ import {
 } from "./lineFitting";
 import {
   applyDocumentGrid,
+  applyParagraphMarkFloor,
   automaticExtraLineSpacing,
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
@@ -83,11 +84,13 @@ import {
 } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
 import { paragraphNoBreakSpaceJoins } from "./noBreakSpaceJoins";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 import {
-  blankLineFontRun,
+  blankLineFont,
   canonicalLineWidth,
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
+  defaultFontRun,
   fieldMeasureText,
   getParagraphLineGeometry,
   isBlockLayoutImageRun,
@@ -427,14 +430,7 @@ function measureParagraphLines(
 
   // Handle empty paragraph
   if (runs.length === 0) {
-    const emptyFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const emptyFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    const emptyMetrics = calculateEmptyParagraphMetrics(
-      emptyFontSize,
-      spacing,
-      emptyFontFamily,
-      attrs,
-    );
+    const emptyMetrics = calculateEmptyParagraphMetrics(spacing, attrs);
     // Reference layout reserves a second line box for a story-leading empty top-level
     // outline paragraph. Keep it as one logical/caret line while expanding
     // the line's advance; later and ordinary empty paragraphs stay at the
@@ -475,14 +471,7 @@ function measureParagraphLines(
     runs.length > 0 &&
     runs.every((run) => isTextRun(run) && isEmptyTextRun(run))
   ) {
-    const fontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const fontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    const emptyMetrics = calculateEmptyParagraphMetrics(
-      fontSize,
-      spacing,
-      fontFamily,
-      attrs,
-    );
+    const emptyMetrics = calculateEmptyParagraphMetrics(spacing, attrs);
 
     const floatSkip = emptyLineFloatSkip(emptyMetrics.lineHeight);
     lines.push({
@@ -557,18 +546,17 @@ function measureParagraphLines(
       MeasuredLine,
       "characterFillBand" | "textHeight" | "baselineShiftPx"
     > => {
-    const paragraphFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
-    const paragraphFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-    let lineFontMetrics = line.maxFontMetrics;
+    let metrics = line.maxFontMetrics;
     let fontSize = line.maxFontSize;
-    if (!lineFontMetrics) {
-      const blankRun =
-        line.maxImageHeightPx === 0 && line.maxMathHeightPx === 0
-          ? blankLineFontRun(runs, line)
-          : undefined;
-      const blankStyle = blankRun ? runToFontStyle(blankRun) : undefined;
-      lineFontMetrics = blankStyle ? getFontMetrics(blankStyle) : null;
-      fontSize = blankStyle?.fontSize ?? paragraphFontSize;
+    // Set where the paragraph mark alone sizes the line.
+    let markFontSize: number | undefined;
+    if (!metrics) {
+      const holdsObject = line.maxImageHeightPx > 0 || line.maxMathHeightPx > 0;
+      const blank = holdsObject ? undefined : blankLineFont(block, line);
+      const blankStyle = runToFontStyle(blank?.run ?? defaultFontRun(attrs));
+      metrics = getFontMetrics(blankStyle);
+      fontSize = blankStyle.fontSize ?? DEFAULT_FONT_SIZE;
+      if (blank?.source === "mark") markFontSize = fontSize;
     }
     let consumedText: { fontSize: number; metrics: FontMetrics } | undefined;
     let shifted: { above: number; below: number } | undefined;
@@ -623,33 +611,25 @@ function measureParagraphLines(
         consumedText.fontSize > fontSize ||
         (consumedText.fontSize === fontSize &&
           isCjkFont(consumedText.metrics.fontFamily ?? "") &&
-          consumedText.metrics.singleLineRatio >
-            (lineFontMetrics?.singleLineRatio ?? 0));
+          consumedText.metrics.singleLineRatio > metrics.singleLineRatio);
       if (replacesCurrentMetrics) {
         fontSize = consumedText.fontSize;
-        lineFontMetrics = consumedText.metrics;
+        markFontSize = undefined;
+        metrics = consumedText.metrics;
       }
     }
-    let metrics =
-      lineFontMetrics ??
-      getFontMetrics({
-        fontSize: paragraphFontSize,
-        fontFamily: paragraphFontFamily,
-        ...(attrs?.embeddedFontFamilyMap
-          ? { embeddedFontFamilyMap: attrs.embeddedFontFamilyMap }
-          : {}),
-        ...(attrs?.documentFontFacts
-          ? { documentFontFacts: attrs.documentFontFacts }
-          : {}),
-        ...(attrs?.defaultAlternateFontFamily !== undefined
-          ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
-          : {}),
-      });
     if (lines.length === 0) {
       ({ fontSize, metrics } = tallestWithListMarker(fontSize, metrics, attrs));
     }
+    const fontTypography = calculateTypographyMetrics(
+      fontSize,
+      spacing,
+      metrics,
+    );
     const typography = growLineForShiftedRuns(
-      calculateTypographyMetrics(fontSize, spacing, metrics),
+      markFontSize === undefined
+        ? fontTypography
+        : applyParagraphMarkFloor(fontTypography, markFontSize, spacing),
       singleLineExtent(fontSize, metrics),
       shifted,
       spacing,
@@ -1892,15 +1872,15 @@ function measureParagraphLines(
     listParagraphMarkFontSize !== undefined &&
     listParagraphMarkFontSize > currentLine.maxFontSize
   ) {
-    const fontFamily =
-      currentLine.maxFontMetrics?.fontFamily ?? attrs?.defaultFontFamily;
+    const markFont = resolveParagraphMarkFont(attrs);
     updateMaxFont({
       fontSize: listParagraphMarkFontSize,
-      ...(fontFamily === undefined ? {} : { fontFamily }),
-      ...(currentLine.maxFontMetrics === null &&
-      attrs?.defaultAlternateFontFamily !== undefined
-        ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
-        : {}),
+      ...(currentLine.maxFontMetrics === null
+        ? markFont
+        : {
+            fontFamily:
+              currentLine.maxFontMetrics.fontFamily ?? markFont.fontFamily,
+          }),
     });
   }
 

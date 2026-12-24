@@ -26,6 +26,7 @@ import { resolveListMarkerFont } from "./listMarkerWidth";
 import { DEFAULT_FONT_FAMILY, ptToPx } from "./measureHelpers";
 import { getFontMetrics } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
@@ -318,11 +319,11 @@ const WORD_SINGLE_LINE_FLOOR = 1.15;
  * and stays untouched.
  */
 export function calculateEmptyParagraphMetrics(
-  fontSize: number,
   spacing?: ParagraphSpacing,
-  fontFamily?: string,
   attrs?: ParagraphAttrs,
 ): LineTypography {
+  const markFont = resolveParagraphMarkFont(attrs);
+  const { fontSize } = markFont;
   const metrics = getFontMetrics({
     ...(attrs?.embeddedFontFamilyMap
       ? { embeddedFontFamilyMap: attrs.embeddedFontFamilyMap }
@@ -330,11 +331,7 @@ export function calculateEmptyParagraphMetrics(
     ...(attrs?.documentFontFacts
       ? { documentFontFacts: attrs.documentFontFacts }
       : {}),
-    fontSize,
-    fontFamily: fontFamily ?? DEFAULT_FONT_FAMILY,
-    ...(attrs?.defaultAlternateFontFamily !== undefined
-      ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
-      : {}),
+    ...markFont,
   });
   const tallest = tallestWithListMarker(fontSize, metrics, attrs);
   const result = calculateTypographyMetrics(
@@ -343,20 +340,24 @@ export function calculateEmptyParagraphMetrics(
     tallest.metrics,
   );
 
-  const lineRule = spacing?.lineRule ?? "auto";
-  if (lineRule === "auto" || lineRule === "atLeast") {
-    const fontSizePx = ptToPx(fontSize);
-    const floor = fontSizePx * WORD_SINGLE_LINE_FLOOR;
-    if (result.lineHeight < floor) {
-      return applyDocumentGrid(
-        { ...result, lineHeight: floor },
-        attrs,
-        spacing,
-      );
-    }
-  }
-  return applyDocumentGrid(result, attrs, spacing);
+  return applyDocumentGrid(
+    applyParagraphMarkFloor(result, fontSize, spacing),
+    attrs,
+    spacing,
+  );
 }
+
+/** `WORD_SINGLE_LINE_FLOOR` for a line sized by its paragraph mark alone. */
+export const applyParagraphMarkFloor = (
+  typography: LineTypography,
+  markFontSize: number,
+  spacing: ParagraphSpacing | undefined,
+): LineTypography => {
+  const floor = ptToPx(markFontSize) * WORD_SINGLE_LINE_FLOOR;
+  return spacing?.lineRule === "exact" || typography.lineHeight >= floor
+    ? typography
+    : { ...typography, lineHeight: floor };
+};
 
 export function applyDocumentGrid(
   typography: LineTypography,

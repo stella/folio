@@ -708,7 +708,18 @@ export type ParagraphAttrs = {
    * marker column.
    */
   listMarkerSecondSlotOffsetTwips?: number;
-  // Default font for empty paragraphs (from style's rPr / pPr/rPr)
+  /**
+   * The paragraph mark's own resolved font, apart from the default font of the
+   * body runs: it sizes an empty paragraph and a blank last line.
+   */
+  paragraphMarkFont?: {
+    /** In points. */
+    fontSize?: number;
+    fontFamily?: string;
+    /** OOXML alternate-name fallback for `fontFamily`. */
+    alternateFontFamily?: string;
+  };
+  // Default font of the paragraph's runs (from the style cascade)
   defaultFontSize?: number; // in points
   defaultFontFamily?: string;
   /** OOXML alternate-name fallback for `defaultFontFamily`. */

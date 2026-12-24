@@ -13,6 +13,7 @@ import type {
   MathRun,
   MeasuredFieldText,
   MeasuredLine,
+  ParagraphAttrs,
   ParagraphBlock,
   Run,
   TabRun,
@@ -28,6 +29,7 @@ import {
 } from "./measureHelpers";
 import { getFontMetrics, measureTextWidth } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 
 // Default values - match OOXML spec defaults
 export const DEFAULT_FONT_SIZE = 11; // 11pt (Word 2007+ default)
@@ -277,31 +279,74 @@ export function isSpaceOrTab(char: string | undefined): boolean {
   return char === " " || char === "\t";
 }
 
+type RunFont = {
+  fontSize: number;
+  fontFamily: string;
+  alternateFontFamily?: string | undefined;
+};
+
+const runInFont = (
+  attrs: ParagraphAttrs | undefined,
+  { alternateFontFamily, ...font }: RunFont,
+): TextRun => ({
+  kind: "text",
+  text: "",
+  ...font,
+  ...(alternateFontFamily === undefined ? {} : { alternateFontFamily }),
+  ...(attrs?.embeddedFontFamilyMap === undefined
+    ? {}
+    : { embeddedFontFamilyMap: attrs.embeddedFontFamilyMap }),
+  ...(attrs?.documentFontFacts === undefined
+    ? {}
+    : { documentFontFacts: attrs.documentFontFacts }),
+});
+
+/** An empty run in the default font of the paragraph's runs. */
+export const defaultFontRun = (attrs: ParagraphAttrs | undefined): TextRun =>
+  runInFont(attrs, {
+    fontSize: attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,
+    fontFamily: attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY,
+    alternateFontFamily: attrs?.defaultAlternateFontFamily,
+  });
+
+type BlankLineFont = {
+  /** What sizes the line. */
+  source: "break" | "mark" | "blank";
+  run: TextRun | TabRun | LineBreakRun;
+};
+
 /**
- * The run whose font sizes a line that holds only tabs and breaking spaces:
- * the break that ends it or, where the paragraph goes on, its largest tab or
- * space. Undefined on the paragraph's last line, which its mark sizes.
+ * The font that sizes a line that holds only tabs and breaking spaces:
+ * the break that ends it, the paragraph mark on the last line or, where a
+ * wrap ends it, its largest tab or space.
  */
-export const blankLineFontRun = (
-  runs: readonly Run[],
+export const blankLineFont = (
+  { runs, attrs }: Pick<ParagraphBlock, "runs" | "attrs">,
   {
     fromRun,
     fromChar,
     toRun,
     toChar,
   }: Pick<LineState, "fromRun" | "fromChar" | "toRun" | "toChar">,
-): TextRun | TabRun | LineBreakRun | undefined => {
+): BlankLineFont => {
   const ending = runs[toRun];
-  if (ending === undefined || isLineBreakRun(ending)) {
-    return ending?.fontSize === undefined ? undefined : ending;
+  if (ending !== undefined && isLineBreakRun(ending)) {
+    return {
+      source: "break",
+      run: ending.fontSize === undefined ? defaultFontRun(attrs) : ending,
+    };
   }
   // The one line of a paragraph without visible text spans no characters.
   const isOnlyLine = fromRun === toRun && fromChar === toChar;
   const isLastLine =
-    toRun === runs.length - 1 &&
-    (!isTextRun(ending) || toChar >= ending.text.length);
+    ending === undefined ||
+    (toRun === runs.length - 1 &&
+      (!isTextRun(ending) || toChar >= ending.text.length));
   if (isOnlyLine || isLastLine) {
-    return undefined;
+    return {
+      source: "mark",
+      run: runInFont(attrs, resolveParagraphMarkFont(attrs)),
+    };
   }
   let largest: TextRun | TabRun | undefined;
   for (let index = fromRun; index <= toRun; index += 1) {
@@ -315,5 +360,5 @@ export const blankLineFontRun = (
       largest = run;
     }
   }
-  return largest;
+  return { source: "blank", run: largest ?? defaultFontRun(attrs) };
 };

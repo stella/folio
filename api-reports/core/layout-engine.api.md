@@ -820,6 +820,11 @@ export type ParagraphAttrs = {
     };
     formattingRevision?: true;
     listMarkerSecondSlotOffsetTwips?: number;
+    paragraphMarkFont?: {
+        fontSize?: number;
+        fontFamily?: string;
+        alternateFontFamily?: string;
+    };
     defaultFontSize?: number;
     defaultFontFamily?: string;
     defaultAlternateFontFamily?: string;

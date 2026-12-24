@@ -40,8 +40,9 @@ import {
 } from "../layout-engine/measure/measureHelpers";
 import type { AutomaticTextSpacingPolicy } from "../layout-engine/measure/measureTypes";
 import {
-  blankLineFontRun,
+  blankLineFont,
   checkboxSide,
+  defaultFontRun,
   measureFieldWidth,
   runToFontStyle,
 } from "../layout-engine/measure/paragraphMeasureShared";
@@ -1617,22 +1618,26 @@ function applyImageRevisionStyle(el: HTMLElement, run: ImageRun): void {
 
 type LineHeightFont = Pick<RunFormatting, "fontFamily" | "fontSize">;
 
+/** Whether a run gives its line neither a height nor a baseline. */
+const isBlankRun = (run: Run): boolean =>
+  isTabRun(run) ||
+  isLineBreakRun(run) ||
+  run.kind === "renderedPageBreak" ||
+  (isTextRun(run) && !givesLineHeight(run.text, 0, run.text.length)) ||
+  (isImageRun(run) && isFloatingImageRun(run));
+
 /**
  * The font that gives a line its height, by the measurer's rule: its largest
- * content or, in a line of only tabs and breaking spaces, `blankLineFontRun`.
+ * content or, in a line of only tabs and breaking spaces, `blankLineFont`.
  */
 const lineHeightFont = (
   runs: readonly Run[],
-  { attrs, runs: paragraphRuns }: ParagraphBlock,
+  block: ParagraphBlock,
   line: MeasuredLine,
 ): LineHeightFont => {
   let largest: LineHeightFont | undefined;
   for (const run of runs) {
-    if (
-      (isTextRun(run) && givesLineHeight(run.text, 0, run.text.length)) ||
-      isFieldRun(run) ||
-      isMathRun(run)
-    ) {
+    if (!isBlankRun(run) && !isImageRun(run)) {
       if (
         largest === undefined ||
         (run.fontSize ?? DEFAULT_FONT_SIZE) >
@@ -1645,18 +1650,9 @@ const lineHeightFont = (
   if (largest !== undefined) {
     return largest;
   }
-  const blankRun = blankLineFontRun(paragraphRuns, line);
-  if (blankRun !== undefined) {
-    return blankRun;
-  }
-  return {
-    ...(attrs?.defaultFontFamily === undefined
-      ? {}
-      : { fontFamily: attrs.defaultFontFamily }),
-    ...(attrs?.defaultFontSize === undefined
-      ? {}
-      : { fontSize: attrs.defaultFontSize }),
-  };
+  return runs.every(isBlankRun)
+    ? blankLineFont(block, line).run
+    : defaultFontRun(block.attrs);
 };
 
 /** Whether a tab or a run of breaking spaces would move its line's baseline. */
@@ -1664,7 +1660,7 @@ const blankMovesBaseline = (
   run: TextRun | TabRun,
   lineFont: LineHeightFont,
 ): boolean =>
-  (isTabRun(run) || !givesLineHeight(run.text, 0, run.text.length)) &&
+  isBlankRun(run) &&
   ((run.fontSize ?? DEFAULT_FONT_SIZE) >
     (lineFont.fontSize ?? DEFAULT_FONT_SIZE) ||
     (run.fontFamily ?? DEFAULT_FONT_FAMILY) !==
@@ -3031,10 +3027,10 @@ export function renderLine(
       : undefined;
   };
   const renderLineTab = (
-    options: Omit<RenderTabRunOptions, "doc">,
+    tab: Omit<RenderTabRunOptions, "doc">,
   ): HTMLElement => {
-    const { run } = options;
-    const tabEl = renderTabRun({ ...options, doc });
+    const { run } = tab;
+    const tabEl = renderTabRun({ ...tab, doc });
     if (blankMovesBaseline(run, lineFont)) {
       // In the line's height a larger face's box would end above the text.
       tabEl.style.lineHeight = "normal";

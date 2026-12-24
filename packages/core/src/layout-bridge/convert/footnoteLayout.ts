@@ -734,11 +734,13 @@ function createFootnoteNumberRun(
   );
   const suffix = resolveFootnoteNumberSuffix(paragraph.runs);
   const text = `${displayNumber}${suffix === FOOTNOTE_NUMBER_SUFFIX.SEPARATED ? " " : ""}`;
+  const markFont = paragraph.attrs?.paragraphMarkFont;
   const numberRun: TextRun = {
     kind: "text",
     text,
     fontSize:
       firstFormattedRun?.fontSize ??
+      markFont?.fontSize ??
       paragraph.attrs?.defaultFontSize ??
       FOOTNOTE_FONT_SIZE,
     superscript: true,
@@ -755,14 +757,17 @@ function createFootnoteNumberRun(
     numberRun.documentFontFacts = documentFontFacts;
   }
   const fontFamily =
-    firstFormattedRun?.fontFamily ?? paragraph.attrs?.defaultFontFamily;
+    firstFormattedRun?.fontFamily ??
+    markFont?.fontFamily ??
+    paragraph.attrs?.defaultFontFamily;
   if (fontFamily) {
     numberRun.fontFamily = fontFamily;
   }
   const alternateFontFamily =
     firstFormattedRun?.fontFamily !== undefined
       ? firstFormattedRun.alternateFontFamily
-      : paragraph.attrs?.defaultAlternateFontFamily;
+      : (markFont?.alternateFontFamily ??
+        paragraph.attrs?.defaultAlternateFontFamily);
   if (alternateFontFamily) {
     numberRun.alternateFontFamily = alternateFontFamily;
   }

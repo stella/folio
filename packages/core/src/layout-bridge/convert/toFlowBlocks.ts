@@ -621,6 +621,9 @@ export function toFlowBlocks(
                 ...(sourceAttrs?.documentGridLinePitch !== undefined
                   ? { documentGridLinePitch: sourceAttrs.documentGridLinePitch }
                   : {}),
+                ...(sourceAttrs?.paragraphMarkFont !== undefined
+                  ? { paragraphMarkFont: sourceAttrs.paragraphMarkFont }
+                  : {}),
                 ...(sourceAttrs?.defaultFontSize !== undefined
                   ? { defaultFontSize: sourceAttrs.defaultFontSize }
                   : {}),

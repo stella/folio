@@ -186,13 +186,13 @@ describe("list marker formatting follows the paragraph mark (§17.9)", () => {
   test("an empty paragraph is sized by the mark's w:rStyle character style", () => {
     expect(
       listBlock({ mark: { styleId: "BigMark" }, empty: true }).attrs
-        ?.defaultFontSize,
+        ?.paragraphMarkFont?.fontSize,
     ).toBe(24);
     const whitespaceOnly = listBlock({
       mark: { styleId: "BigMark" },
       runFormatting: {},
       text: " ",
     });
-    expect(whitespaceOnly.attrs?.defaultFontSize).toBe(24);
+    expect(whitespaceOnly.attrs?.paragraphMarkFont?.fontSize).toBe(24);
   });
 });

@@ -20,9 +20,10 @@ import {
   applyComplexScriptFormatting,
   hasComplexScriptFormatting,
 } from "./complexScriptFormatting";
-import { DEFAULT_FONT_FAMILY, ptToPx } from "./measureHelpers";
+import { ptToPx } from "./measureHelpers";
 import { measureTextWidth } from "./measureProvider";
 import type { FontStyle } from "./measureTypes";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 
 const DEFAULT_FONT_SIZE = 11;
 
@@ -69,8 +70,8 @@ export function resolveListMarkerFont(block: Pick<ParagraphBlock, "attrs">): {
 } {
   const attrs = block.attrs;
   const markerFormatting = attrs?.listMarkerFormatting;
-  let fontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
-  let alternateFontFamily = attrs?.defaultAlternateFontFamily;
+  const markFont = resolveParagraphMarkFont(attrs);
+  let { fontFamily, alternateFontFamily } = markFont;
   if (markerFormatting?.fontFamily !== undefined) {
     fontFamily = markerFormatting.fontFamily;
     alternateFontFamily = markerFormatting.alternateFontFamily;
@@ -92,8 +93,7 @@ export function resolveListMarkerFont(block: Pick<ParagraphBlock, "attrs">): {
       : {
           hAnsiAlternateFontFamily: markerFormatting.hAnsiAlternateFontFamily,
         }),
-    fontSize:
-      markerFormatting?.fontSize ?? attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,
+    fontSize: markerFormatting?.fontSize ?? markFont.fontSize,
     ...(markerFormatting?.bold !== undefined
       ? { bold: markerFormatting.bold }
       : {}),
