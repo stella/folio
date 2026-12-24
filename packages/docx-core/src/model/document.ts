@@ -605,7 +605,8 @@ export type DocumentSettings = WritableRecord & {
   splitPageBreakAndParagraphMark?: boolean;
   /**
    * Document-wide endnote properties from `w:settings/w:endnotePr`
-   * (§17.11.4): where endnotes are placed (`w:pos`) and how they are numbered.
+   * (§17.11.4). Layout reads where endnotes are placed (`w:pos`); their numbers
+   * follow each section's own `w:endnotePr`.
    */
   endnotePr?: EndnoteProperties;
 };

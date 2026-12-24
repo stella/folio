@@ -17,11 +17,9 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { Footnote } from "../../types/document";
-import {
-  buildFootnoteContentMap,
-  computeNoteDisplayNumbers,
-  remapNoteMarkerText,
-} from "./footnoteLayout";
+import { buildFootnoteContentMap, remapNoteMarkerText } from "./footnoteLayout";
+import { type NoteLabel, resolveNoteLabels } from "./noteNumbering";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
 
 const normalFootnote = (id: number, text: string): Footnote => ({
   type: "footnote",
@@ -62,50 +60,17 @@ function paragraphWithFootnoteRef(
   };
 }
 
-describe("computeNoteDisplayNumbers", () => {
-  test("numbers non-contiguous out-of-order ids by reference order", () => {
-    const notes = [
-      normalFootnote(2, "two"),
-      normalFootnote(5, "five"),
-      normalFootnote(9, "nine"),
-    ];
+const NO_LABELS: ReadonlyMap<number, NoteLabel> = new Map();
 
-    const numbers = computeNoteDisplayNumbers(notes, [5, 2, 9]);
-
-    expect(numbers.get(5)).toBe(1);
-    expect(numbers.get(2)).toBe(2);
-    expect(numbers.get(9)).toBe(3);
-  });
-
-  test("repeated references keep the first number and consume no new one", () => {
-    const notes = [
-      normalFootnote(2, "two"),
-      normalFootnote(5, "five"),
-      normalFootnote(9, "nine"),
-    ];
-
-    const numbers = computeNoteDisplayNumbers(notes, [5, 2, 5, 9]);
-
-    expect(numbers.get(5)).toBe(1);
-    expect(numbers.get(2)).toBe(2);
-    expect(numbers.get(9)).toBe(3);
-  });
-
-  test("positive-id continuation notices and unknown ids do not shift numbering", () => {
-    const notes = [
-      continuationNotice(1),
-      normalFootnote(5, "five"),
-      normalFootnote(2, "two"),
-    ];
-
-    const numbers = computeNoteDisplayNumbers(notes, [1, 5, 7, 2]);
-
-    expect(numbers.has(1)).toBe(false);
-    expect(numbers.has(7)).toBe(false);
-    expect(numbers.get(5)).toBe(1);
-    expect(numbers.get(2)).toBe(2);
-  });
-});
+const automaticLabels = (
+  ...entries: [noteId: number, text: string][]
+): ReadonlyMap<number, NoteLabel> =>
+  new Map(
+    entries.map(([noteId, text]) => [
+      noteId,
+      { source: NOTE_MARK_SOURCE.automatic, text },
+    ]),
+  );
 
 describe("remapNoteMarkerText", () => {
   test("rewrites body marker text from raw w:id to the display number", () => {
@@ -114,13 +79,12 @@ describe("remapNoteMarkerText", () => {
       paragraphWithFootnoteRef("p2", 2, 20),
       paragraphWithFootnoteRef("p3", 9, 30),
     ];
-    const footnoteNumbers = new Map([
-      [5, 1],
-      [2, 2],
-      [9, 3],
-    ]);
+    const footnotes = automaticLabels([5, "1"], [2, "2"], [9, "3"]);
 
-    const remapped = remapNoteMarkerText(blocks, { footnoteNumbers });
+    const remapped = remapNoteMarkerText(blocks, {
+      footnotes,
+      endnotes: NO_LABELS,
+    });
 
     const texts = remapped.map((block) =>
       block.kind === "paragraph" ? block.runs.at(0) : undefined,
@@ -155,7 +119,8 @@ describe("remapNoteMarkerText", () => {
     const blocks: FlowBlock[] = [plain, marker];
 
     const remapped = remapNoteMarkerText(blocks, {
-      footnoteNumbers: new Map([[5, 1]]),
+      footnotes: automaticLabels([5, "1"]),
+      endnotes: NO_LABELS,
     });
 
     expect(remapped.at(0)).toBe(plain);
@@ -165,17 +130,20 @@ describe("remapNoteMarkerText", () => {
   test("returns the input array when there is nothing to remap", () => {
     const blocks: FlowBlock[] = [paragraphWithFootnoteRef("p1", 5, 10)];
 
-    expect(remapNoteMarkerText(blocks, {})).toBe(blocks);
-    expect(remapNoteMarkerText(blocks, { footnoteNumbers: new Map() })).toBe(
-      blocks,
-    );
+    expect(
+      remapNoteMarkerText(blocks, {
+        footnotes: NO_LABELS,
+        endnotes: NO_LABELS,
+      }),
+    ).toBe(blocks);
   });
 
   test("leaves markers without a display number unchanged", () => {
     const blocks: FlowBlock[] = [paragraphWithFootnoteRef("p1", 7, 10)];
 
     const remapped = remapNoteMarkerText(blocks, {
-      footnoteNumbers: new Map([[5, 1]]),
+      footnotes: automaticLabels([5, "1"]),
+      endnotes: NO_LABELS,
     });
 
     expect(remapped.at(0)).toBe(blocks[0]);
@@ -200,12 +168,12 @@ describe("remapNoteMarkerText", () => {
       width: 200,
       content: [paragraphWithFootnoteRef("tb-p", 9, 200)],
     };
-    const footnoteNumbers = new Map([
-      [5, 1],
-      [9, 2],
-    ]);
+    const footnotes = automaticLabels([5, "1"], [9, "2"]);
 
-    const remapped = remapNoteMarkerText([table, textBox], { footnoteNumbers });
+    const remapped = remapNoteMarkerText([table, textBox], {
+      footnotes,
+      endnotes: NO_LABELS,
+    });
 
     const remappedTable = remapped.at(0);
     if (remappedTable?.kind !== "table") {
@@ -247,8 +215,8 @@ describe("remapNoteMarkerText", () => {
     ];
 
     const remapped = remapNoteMarkerText(blocks, {
-      footnoteNumbers: new Map([[5, 1]]),
-      endnoteTexts: new Map([[8, "i"]]),
+      footnotes: automaticLabels([5, "1"]),
+      endnotes: automaticLabels([8, "i"]),
     });
 
     const footnoteParagraph = remapped.at(0);
@@ -279,7 +247,8 @@ describe("remapNoteMarkerText", () => {
     ];
 
     const remapped = remapNoteMarkerText(blocks, {
-      endnoteTexts: new Map([[8, "C"]]),
+      footnotes: NO_LABELS,
+      endnotes: automaticLabels([8, "C"]),
     });
 
     const endnoteParagraph = remapped.at(0);
@@ -308,15 +277,22 @@ describe("buildFootnoteContentMap", () => {
       normalFootnote(5, "five"),
       normalFootnote(9, "nine"),
     ];
-    const refs = [{ footnoteId: 5 }, { footnoteId: 2 }, { footnoteId: 9 }];
+    const labels = resolveNoteLabels({
+      kind: "footnote",
+      blocks: [5, 2, 9].map((id) =>
+        paragraphWithFootnoteRef(`p${String(id)}`, id, id * 10),
+      ),
+      notes: footnotes,
+      sections: [],
+    });
 
-    const contentMap = buildFootnoteContentMap(footnotes, refs, 400, {
+    const contentMap = buildFootnoteContentMap(footnotes, labels, 400, {
       measureBlocks,
     });
 
-    expect(contentMap.get(5)?.displayNumber).toBe(1);
-    expect(contentMap.get(2)?.displayNumber).toBe(2);
-    expect(contentMap.get(9)?.displayNumber).toBe(3);
+    expect(contentMap.get(5)?.displayNumber).toBe("1");
+    expect(contentMap.get(2)?.displayNumber).toBe("2");
+    expect(contentMap.get(9)?.displayNumber).toBe("3");
     expect(contentMap.has(1)).toBe(false);
 
     const firstBlock = contentMap.get(5)?.blocks.at(0);

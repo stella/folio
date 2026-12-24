@@ -191,6 +191,11 @@ export type RunFormatting = {
   footnoteRefId?: number;
   /** Endnote reference ID (if this run contains an endnote reference) */
   endnoteRefId?: number;
+  /**
+   * Set on a note reference whose sign is the text after it
+   * (`w:customMarkFollows`); absent when the reference shows the note's number.
+   */
+  noteMarkSource?: "custom";
   /** Comment IDs if this run is within a comment range */
   commentIds?: number[];
   /** Whether this run is a tracked insertion */
@@ -1676,8 +1681,8 @@ export type FootnoteWindow = {
 export type FootnoteContent = {
   /** Footnote ID. */
   id: number;
-  /** Display number (e.g. 1, 2, 3). */
-  displayNumber: number;
+  /** The reference mark the body shows, empty for a note with a sign of its own. */
+  displayNumber: string;
   /** FlowBlocks for rendering the footnote content. */
   blocks: FlowBlock[];
   /** Measurements for the blocks. */

@@ -55,6 +55,9 @@ import {
   type StoryFlowOptions,
 } from "./flowConversionShared";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
+import { bodyMarkText } from "./noteNumbering";
+import type { NoteLabel, NoteLabels } from "./noteNumbering";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
 
 // Re-exported for back-compat with existing callers that imported the
@@ -111,12 +114,6 @@ export type ConvertFootnoteOptions = StoryFlowOptions & {
     blocks: readonly FlowBlock[],
     note: NoteStoryKey | undefined,
   ) => FieldTextValues;
-  /**
-   * The note's reference text, when it is not the plain display number: an
-   * endnote's number in its `w:numFmt` (`i`, `ii`, …). The note shows the same
-   * text as its reference mark in the body.
-   */
-  displayText?: string;
 };
 
 // ============================================================================
@@ -156,57 +153,20 @@ export function collectEndnoteRefs(
 }
 
 // ============================================================================
-// 1.5 Sequential display numbers + body marker remap
+// 1.5 Body marker remap
 // ============================================================================
 
-type NumberableNote = {
-  id: number;
-  noteType?: Footnote["noteType"];
-};
-
-/**
- * Assign sequential display numbers (1, 2, 3, …) to notes in order of first
- * reference. Word numbers footnotes/endnotes by reference order, not by their
- * `w:id` values, which may be non-contiguous or out of document order. Only
- * `normal` notes are numbered; separator/continuation notes and refs to
- * missing notes consume no number.
- */
-export function computeNoteDisplayNumbers(
-  notes: readonly NumberableNote[],
-  refNoteIds: readonly number[],
-): Map<number, number> {
-  const numberable = new Set<number>();
-  for (const note of notes) {
-    if (note.noteType === "normal") {
-      numberable.add(note.id);
-    }
-  }
-
-  const displayNumbers = new Map<number, number>();
-  let nextNumber = 1;
-  for (const noteId of refNoteIds) {
-    if (displayNumbers.has(noteId) || !numberable.has(noteId)) {
-      continue;
-    }
-    displayNumbers.set(noteId, nextNumber);
-    nextNumber++;
-  }
-  return displayNumbers;
-}
-
-export type NoteDisplayNumberMaps = {
-  /** footnote `w:id` → sequential display number */
-  footnoteNumbers?: ReadonlyMap<number, number>;
-  /** endnote `w:id` → formatted display text */
-  endnoteTexts?: ReadonlyMap<number, string>;
+export type NoteLabelMaps = {
+  footnotes: NoteLabels;
+  endnotes: NoteLabels;
 };
 
 /**
  * Rewrite body reference-marker run text from the raw `w:id` (which the PM
  * doc stores as the marker text; the save path serializes from the mark
- * attrs, never from this text) to the sequential display number, so the
- * inline marker matches the number rendered in the note area. Must run
- * before measurement so marker widths match the painted digits. Untouched
+ * attrs, never from this text) to the note's label, so the inline marker
+ * matches the one rendered in the note area. Must run
+ * before measurement so marker widths match the painted text. Untouched
  * blocks/runs are returned by reference so the painter's fingerprinting and
  * the incremental measure path see them unchanged. Runs keep their PM range,
  * so click-to-position still resolves into the marker (same contract as the
@@ -214,12 +174,9 @@ export type NoteDisplayNumberMaps = {
  */
 export function remapNoteMarkerText(
   blocks: FlowBlock[],
-  maps: NoteDisplayNumberMaps,
+  maps: NoteLabelMaps,
 ): FlowBlock[] {
-  if (
-    (maps.footnoteNumbers?.size ?? 0) === 0 &&
-    (maps.endnoteTexts?.size ?? 0) === 0
-  ) {
+  if (maps.footnotes.size === 0 && maps.endnotes.size === 0) {
     return blocks;
   }
 
@@ -234,7 +191,7 @@ export function remapNoteMarkerText(
 
 function remapNoteMarkerBlock(
   block: FlowBlock,
-  maps: NoteDisplayNumberMaps,
+  maps: NoteLabelMaps,
 ): FlowBlock {
   if (block.kind === "paragraph") {
     return remapNoteMarkerParagraph(block, maps);
@@ -259,7 +216,7 @@ function remapNoteMarkerBlock(
 
 function remapNoteMarkerTable(
   block: TableBlock,
-  maps: NoteDisplayNumberMaps,
+  maps: NoteLabelMaps,
 ): TableBlock {
   let tableChanged = false;
   const rows = block.rows.map((row) => {
@@ -281,7 +238,7 @@ function remapNoteMarkerTable(
 
 function remapNoteMarkerParagraph(
   block: ParagraphBlock,
-  maps: NoteDisplayNumberMaps,
+  maps: NoteLabelMaps,
 ): ParagraphBlock {
   let changed = false;
   const runs = block.runs.map((run) => {
@@ -292,7 +249,7 @@ function remapNoteMarkerParagraph(
   return changed ? { ...block, runs } : block;
 }
 
-function remapNoteMarkerRun(run: Run, maps: NoteDisplayNumberMaps): Run {
+function remapNoteMarkerRun(run: Run, maps: NoteLabelMaps): Run {
   if (run.kind !== "text") {
     return run;
   }
@@ -305,16 +262,15 @@ function remapNoteMarkerRun(run: Run, maps: NoteDisplayNumberMaps): Run {
 
 function getRunDisplayText(
   run: TextRun,
-  maps: NoteDisplayNumberMaps,
+  { footnotes, endnotes }: NoteLabelMaps,
 ): string | undefined {
+  let label: NoteLabel | undefined;
   if (run.footnoteRefId !== undefined) {
-    const displayNumber = maps.footnoteNumbers?.get(run.footnoteRefId);
-    return displayNumber === undefined ? undefined : String(displayNumber);
+    label = footnotes.get(run.footnoteRefId);
+  } else if (run.endnoteRefId !== undefined) {
+    label = endnotes.get(run.endnoteRefId);
   }
-  if (run.endnoteRefId !== undefined) {
-    return maps.endnoteTexts?.get(run.endnoteRefId);
-  }
-  return undefined;
+  return label === undefined ? undefined : bodyMarkText(label);
 }
 
 // ============================================================================
@@ -376,32 +332,31 @@ export function mapFootnotesToPages(
 /** A note's blocks as it shows them, its spacing not yet resolved. */
 export function noteStoryBlocks(
   footnote: Footnote | Endnote,
-  displayNumber: number,
+  label: NoteLabel,
   options: ConvertFootnoteOptions,
 ): FlowBlock[] {
-  const displayText = options.displayText ?? String(displayNumber);
   const { flowBlocks, hasReferenceMark } = convertNoteStoryToFlowBlocks(
     footnote.content,
     options,
-    displayText,
+    label.text,
   );
-  return hasReferenceMark
+  return hasReferenceMark || label.source === NOTE_MARK_SOURCE.custom
     ? flowBlocks.map(applyFootnoteBlockPresentation)
-    : applyFootnotePresentation(flowBlocks, displayText);
+    : applyFootnotePresentation(flowBlocks, label.text);
 }
 
 /**
  * Convert a Footnote's content paragraphs to FlowBlocks suitable for rendering.
- * Prepends the display number to the first run of the first paragraph.
+ * A note without a mark of its own gets its label before the first paragraph.
  */
 export function convertFootnoteToContent(
   footnote: Footnote | Endnote,
-  displayNumber: number,
+  label: NoteLabel,
   contentWidth: number,
   options: ConvertFootnoteOptions = {},
 ): FootnoteContent {
   const blocks = resolveEffectiveParagraphSpacingTree(
-    noteStoryBlocks(footnote, displayNumber, options),
+    noteStoryBlocks(footnote, label, options),
   );
 
   const { measureBlocks } = options;
@@ -417,7 +372,7 @@ export function convertFootnoteToContent(
 
   return {
     id: footnote.id,
-    displayNumber,
+    displayNumber: bodyMarkText(label),
     blocks,
     measures,
     height: stackedStoryHeight(measures),
@@ -719,7 +674,7 @@ function getMeasureHeight(measure: Measure): number {
 
 export function applyFootnotePresentation(
   blocks: FlowBlock[],
-  displayNumber: number | string,
+  displayNumber: string,
 ): FlowBlock[] {
   if (blocks.length === 0) {
     return [
@@ -765,7 +720,7 @@ export function applyFootnotePresentation(
 }
 
 function createFootnoteNumberRun(
-  displayNumber: number | string,
+  displayNumber: string,
   paragraph: ParagraphBlock,
 ): TextRun {
   const firstFormattedRun = paragraph.runs.find(
@@ -991,7 +946,7 @@ export function measureFootnoteSeparatorBand(
 
 export type CachedFootnoteEntry = {
   footnote: Footnote;
-  displayNumber: number;
+  label: NoteLabel;
   content: FootnoteContent;
   hasFields: boolean;
 };
@@ -1013,7 +968,7 @@ export type FootnoteContentMapCache = {
  */
 export function buildFootnoteContentMap(
   footnotes: Footnote[],
-  footnoteRefs: { footnoteId: number }[],
+  labels: NoteLabels,
   contentWidth: number,
   options: ConvertFootnoteOptions = {},
   cache?: FootnoteContentMapCache,
@@ -1027,14 +982,8 @@ export function buildFootnoteContentMap(
     }
   }
 
-  // Display numbers follow first-appearance order — the same map that
-  // drives the body marker remap, so area and marker can never disagree.
-  const displayNumbers = computeNoteDisplayNumbers(
-    footnotes,
-    footnoteRefs.map((ref) => ref.footnoteId),
-  );
-
-  for (const [footnoteId, displayNumber] of displayNumbers) {
+  // The map that drives the body marker remap, so area and marker agree.
+  for (const [footnoteId, label] of labels) {
     const footnote = footnoteById.get(footnoteId);
     if (!footnote) {
       continue;
@@ -1043,7 +992,8 @@ export function buildFootnoteContentMap(
     if (
       cached !== undefined &&
       cached.footnote === footnote &&
-      cached.displayNumber === displayNumber &&
+      cached.label.text === label.text &&
+      cached.label.source === label.source &&
       !cached.hasFields
     ) {
       contentMap.set(footnoteId, cached.content);
@@ -1066,17 +1016,12 @@ export function buildFootnoteContentMap(
           }
         : options;
     const content = stackFootnoteContent(
-      convertFootnoteToContent(
-        footnote,
-        displayNumber,
-        contentWidth,
-        convertOptions,
-      ),
+      convertFootnoteToContent(footnote, label, contentWidth, convertOptions),
     );
     contentMap.set(footnoteId, content);
     cache?.next.set(footnoteId, {
       footnote,
-      displayNumber,
+      label,
       content,
       hasFields,
     });
