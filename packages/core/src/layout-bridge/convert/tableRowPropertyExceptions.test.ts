@@ -1,8 +1,13 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import { parseDocx } from "../../docx/parser";
 import { createEmptyDocx } from "../../docx/rezip";
 import { resolveTableInlineOffset } from "../../layout-engine/measure/tableInlinePlacement";
@@ -210,3 +215,158 @@ test("vertical margins resolve across physical rows before merged cells collapse
   expect(padding(block, 3, 0)).toMatchObject({ top: 8, bottom: 0, left: 4 });
   expect(padding(block, 4, 0)).toMatchObject({ top: 0, bottom: 0, left: 4 });
 });
+
+test("a row states whether the merged first cell it continues keeps with next", async () => {
+  const kept = "<w:pPr><w:keepNext/></w:pPr>";
+  const member = (merge: string, properties: string) =>
+    `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${merge}</w:tcPr><w:p>${properties}</w:p></w:tc>`;
+  const restart = '<w:vMerge w:val="restart"/>';
+  const xml =
+    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>' +
+    row(undefined, member(restart, kept), cell("A")) +
+    row(undefined, member("<w:vMerge/>", ""), member("", kept)) +
+    row(undefined, member("<w:vMerge/>", kept), cell("B")) +
+    row(undefined, cell("C"), member(restart, kept)) +
+    row(undefined, cell("D"), member("<w:vMerge/>", kept)) +
+    "</w:tbl>";
+  expect(
+    tableBlock(await parsedFixture(xml)).rows.map(
+      ({ continuedFirstCell }) => continuedFirstCell?.keepNext,
+    ),
+  ).toEqual([undefined, false, true, undefined, undefined]);
+});
+
+test("a merge beside a grid offset leaves the row its own first cell", async () => {
+  const kept = "<w:pPr><w:keepNext/></w:pPr>";
+  const member = (merge: string, properties = "") =>
+    `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${merge}</w:tcPr><w:p>${properties}</w:p></w:tc>`;
+  const restart = '<w:vMerge w:val="restart"/>';
+  const offsetRow = (...cells: string[]) =>
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cells.join("")}</w:tr>`;
+  const ties = async (...gridRows: string[]) =>
+    tableBlock(
+      await parsedFixture(
+        `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="2000"/>'.repeat(3)}</w:tblGrid>${gridRows.join("")}</w:tbl>`,
+      ),
+    ).rows.map(({ continuedFirstCell }) => continuedFirstCell);
+
+  expect(
+    await ties(
+      offsetRow(member(restart)),
+      row(undefined, member("", kept), member("<w:vMerge/>")),
+    ),
+  ).toEqual([undefined, undefined]);
+  expect(
+    await ties(
+      row(undefined, member(""), member(restart), member("")),
+      offsetRow(member("<w:vMerge/>", kept), member("")),
+    ),
+  ).toEqual([undefined, { keepNext: true }]);
+});
+
+type GridCell = {
+  span: number;
+  keepNext: boolean;
+  /** Whether it takes up a merge that stands at its columns, or starts one. */
+  merge: "none" | "join" | "start";
+};
+type GridRow = { before: number; cells: GridCell[] };
+
+const GRID_COLUMNS = 12;
+const gridRow: fc.Arbitrary<GridRow> = fc.record({
+  before: fc.nat(2),
+  cells: fc.array(
+    fc.record({
+      span: fc.constantFrom(1, 1, 2),
+      keepNext: fc.boolean(),
+      merge: fc.constantFrom("none", "join", "join", "start"),
+    }),
+    { minLength: 1, maxLength: 3 },
+  ),
+});
+
+const gridCell = (
+  span: number,
+  merge: GridCell["merge"] = "none",
+  keepNext = false,
+): GridCell => ({ span, merge, keepNext });
+// A merge whose second row spans another width than its first, then a row
+// that starts one column in, where a second merge goes on.
+const MERGE_WIDENED_BELOW: GridRow[] = [
+  { before: 0, cells: [gridCell(1, "start"), gridCell(1), gridCell(2)] },
+  {
+    before: 0,
+    cells: [gridCell(2, "join"), gridCell(1, "start"), gridCell(1)],
+  },
+  {
+    before: 1,
+    cells: [gridCell(1, "none", true), gridCell(1, "join"), gridCell(1)],
+  },
+];
+const MERGE_NARROWED_BELOW: GridRow[] = [
+  { before: 0, cells: [gridCell(2, "start"), gridCell(2)] },
+  {
+    before: 0,
+    cells: [gridCell(1, "join"), gridCell(1, "start"), gridCell(2)],
+  },
+  { before: 1, cells: [gridCell(1, "join", true), gridCell(2)] },
+];
+
+test(
+  "a row is tied by the first cell its markup holds, wherever merges stand",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.array(gridRow, { minLength: 2, maxLength: 5 }),
+        async (gridRows) => {
+          let above = new Set<number>();
+          const expected: boolean[] = [];
+          const markup = gridRows.map(({ before, cells }) => {
+            const merged = new Set<number>();
+            let column = before;
+            const content = cells.map(({ span, keepNext, merge }) => {
+              // The rows of one merge may state different spans.
+              const continued = merge === "join" && above.has(column);
+              if (merge !== "none") merged.add(column);
+              column += span;
+              const vMerge = {
+                none: "",
+                start: '<w:vMerge w:val="restart"/>',
+                join: `<w:vMerge w:val="${continued ? "continue" : "restart"}"/>`,
+              }[merge];
+              return (
+                `<w:tc><w:tcPr><w:tcW w:w="${span * 1000}" w:type="dxa"/>` +
+                `<w:gridSpan w:val="${span}"/>${vMerge}</w:tcPr><w:p>` +
+                `${keepNext ? "<w:pPr><w:keepNext/></w:pPr>" : ""}${continued ? "" : "<w:r><w:t>x</w:t></w:r>"}</w:p></w:tc>`
+              );
+            });
+            above = merged;
+            expected.push(cells.at(0)?.keepNext === true);
+            const after = GRID_COLUMNS - column;
+            return `<w:tr><w:trPr><w:gridBefore w:val="${before}"/><w:gridAfter w:val="${after}"/></w:trPr>${content.join("")}</w:tr>`;
+          });
+          const xml =
+            `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="1000"/>'.repeat(GRID_COLUMNS)}</w:tblGrid>` +
+            `${markup.join("")}</w:tbl>`;
+          expect(
+            tableBlock(await parsedFixture(xml)).rows.map(
+              ({ cells, continuedFirstCell }) => {
+                const opening = cells.at(0)?.blocks.at(0);
+                return continuedFirstCell
+                  ? continuedFirstCell.keepNext
+                  : opening?.kind === "paragraph" &&
+                      opening.attrs?.keepNext === true;
+              },
+            ),
+          ).toEqual(expected);
+        },
+      ),
+      {
+        id: "tables.first-cell-tie-by-grid-column",
+        numRuns: 150,
+        examples: [[MERGE_WIDENED_BELOW], [MERGE_NARROWED_BELOW]],
+      },
+    );
+  },
+  propertyTestTimeout(30_000),
+);

@@ -48,7 +48,7 @@ export function createNoteAreaContinuation(
     0,
     measure.lines.length,
   );
-  return (state, x, width) => {
+  const place: PageTopContinuation["place"] = (state, x, width) => {
     const fragment: ParagraphFragment = {
       kind: "paragraph",
       blockId: block.id,
@@ -60,9 +60,8 @@ export function createNoteAreaContinuation(
       toLine: measure.lines.length,
     };
     paginator.addUnflowedFragment(fragment);
-    state.trailingSpacing = getParagraphSpacingAfter(block);
-    return height;
   };
+  return { height, spaceAfter: getParagraphSpacingAfter(block), place };
 }
 
 type EndnoteColumnPlanOptions = {

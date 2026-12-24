@@ -974,14 +974,60 @@ export function tableBandRows(
 }
 
 /**
+ * Count consecutive header rows at the start of a table.
+ * Header rows are marked with isHeader: true in the block data.
+ */
+export function countHeaderRows(block: TableBlock): number {
+  let count = 0;
+  for (const row of block.rows) {
+    if (row.isHeader) {
+      count++;
+    } else {
+      break;
+    }
+  }
+  return count;
+}
+
+/**
+ * Height of the band at `rowIndex` that must share a page with what is above
+ * it. A band that may break across pages (no `w:cantSplit`, §17.4.6) needs
+ * only its first line there; an unbreakable one needs all of it.
+ */
+export function tableBandOpeningHeight(
+  block: TableBlock,
+  measure: TableMeasure,
+  info: TableRowBreakInfo,
+  rowIndex: number,
+): number {
+  const row = measure.rows[rowIndex];
+  const sourceRow = block.rows[rowIndex];
+  const breakOffsets = info.breakOffsets[rowIndex] ?? [];
+  const firstBreak = breakOffsets.at(0);
+  if (!row || !sourceRow || firstBreak === undefined) {
+    // No offsets: a band that begins above, which this row is part of.
+    return row?.height ?? 0;
+  }
+  // A multi-row band already keeps a `w:cantSplit` row whole in its offsets.
+  const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
+  const mayBreak =
+    breakOffsets.length > 1 &&
+    (multiRow ||
+      (sourceRow.cantSplit !== true &&
+        sourceRow.heightRule !== "exact" &&
+        row.heightSource !== "minimum"));
+  return mayBreak ? firstBreak : tableBandHeight(info, rowIndex);
+}
+
+/**
  * Height of the start of a table that a preceding `w:keepNext` paragraph
  * (§17.3.1.15) must share a page with: the leading header rows (§17.4.49) and
- * the first body band. A band that may break across pages (no `w:cantSplit`,
- * §17.4.6) needs only its first line there; an unbreakable one needs all of it.
+ * the opening of the first body band ({@link tableBandOpeningHeight}).
  */
 export function tableKeepNextOpeningHeight(
   block: TableBlock,
   measure: TableMeasure,
+  info: TableRowBreakInfo,
 ): number {
   let height = 0;
   let rowIndex = 0;
@@ -992,27 +1038,7 @@ export function tableKeepNextOpeningHeight(
     height += measure.rows[rowIndex]?.height ?? 0;
     rowIndex += 1;
   }
-  const row = measure.rows[rowIndex];
-  const sourceRow = block.rows[rowIndex];
-  if (!row || !sourceRow) {
-    return height;
-  }
-  const info = buildTableRowBreakInfo(block, measure);
-  const breakOffsets = info.breakOffsets[rowIndex] ?? [];
-  const firstBreak = breakOffsets.at(0);
-  if (firstBreak === undefined) {
-    // A band that begins among the header rows: this row is part of it.
-    return height + row.height;
-  }
-  // A multi-row band already keeps a `w:cantSplit` row whole in its offsets.
-  const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
-  const mayBreak =
-    breakOffsets.length > 1 &&
-    (multiRow ||
-      (sourceRow.cantSplit !== true &&
-        sourceRow.heightRule !== "exact" &&
-        row.heightSource !== "minimum"));
-  return height + (mayBreak ? firstBreak : tableBandHeight(info, rowIndex));
+  return height + tableBandOpeningHeight(block, measure, info, rowIndex);
 }
 
 /** Build break geometry for a table from its block + measure. */

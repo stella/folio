@@ -206,7 +206,11 @@ describe("planKeepNextGroup", () => {
         lead: 0,
         room: 60,
       }),
-    ).toEqual({ height: 52, lastSplittableMember: -1 });
+    ).toEqual({
+      height: 52,
+      lastSplittableMember: -1,
+      heightFromTail: 0,
+    });
   });
 
   test("continues through a splittable member that fits whole", () => {
@@ -239,7 +243,12 @@ describe("planKeepNextGroup", () => {
         lead: 0,
         room: 90,
       }),
-    ).toEqual({ height: 96, lastSplittableMember: 1 });
+    ).toEqual({
+      height: 96,
+      lastSplittableMember: 1,
+      // Two lines of 14 and the 16 of the anchor.
+      heightFromTail: 44,
+    });
   });
 
   test("ends at the opening of a first member that cannot fit whole", () => {
@@ -266,7 +275,11 @@ describe("planKeepNextGroup", () => {
         lead: 4,
         room: 40,
       }),
-    ).toEqual({ height: 24, lastSplittableMember: -1 });
+    ).toEqual({
+      height: 24,
+      lastSplittableMember: -1,
+      heightFromTail: 0,
+    });
   });
 
   test("prices a group from a later member", () => {

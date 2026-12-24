@@ -1,0 +1,5 @@
+{
+  "reason": "Which table rows stay together is decided while pages are laid out, and the first layout runs as a document opens.",
+  "react": { "minified": 7900, "gzip": 3000 },
+  "vue": { "minified": 7900, "gzip": 3000 }
+}

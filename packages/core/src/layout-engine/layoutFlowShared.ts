@@ -3,7 +3,7 @@
  * reflow tolerance and footnote reserve growth on the current page.
  */
 
-import type { PageState } from "./paginator";
+import type { FootnoteReserve } from "./paginator";
 
 export const RENDERED_BREAK_REFLOW_TOLERANCE_LINES = 3;
 
@@ -14,7 +14,7 @@ export const RENDERED_BREAK_REFLOW_TOLERANCE_LINES = 3;
  * keeps its whole box above the separator too.
  */
 export function projectedFootnoteReserveGrowth(
-  state: PageState,
+  state: FootnoteReserve,
   additionalDemandHeight: number,
   separatorHeight: number,
 ): number {

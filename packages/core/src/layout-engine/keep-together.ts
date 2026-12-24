@@ -14,6 +14,7 @@ import {
   isEmptyParagraph,
   resolveParagraphGap,
 } from "./paragraphSpacing";
+import { isKeepNextTable } from "./tableKeepNext";
 import type {
   FlowBlock,
   Measure,
@@ -58,6 +59,23 @@ function isKeepNextPassThroughParagraph(block: ParagraphBlock): boolean {
   return !isAuthoredEmptyParagraph(block);
 }
 
+/**
+ * Whether the block opens a page, column or section whatever is before it, so
+ * no `w:keepNext` can tie it to that: a break, or a paragraph with
+ * `w:pageBreakBefore` (§17.3.1.23).
+ */
+const opensFlowRegion = (block: FlowBlock): boolean =>
+  block.kind === "sectionBreak" ||
+  block.kind === "pageBreak" ||
+  block.kind === "columnBreak" ||
+  hasPageBreakBefore(block);
+
+/** The block at `index` as the end of the chain before it, or -1. */
+const anchorIndexAt = (blocks: FlowBlock[], index: number): number => {
+  const anchor = blocks[index];
+  return anchor === undefined || opensFlowRegion(anchor) ? -1 : index;
+};
+
 function startsTrailingTableSeparatorChain(
   blocks: FlowBlock[],
   index: number,
@@ -73,7 +91,7 @@ function startsTrailingTableSeparatorChain(
 
   for (let nextIndex = index + 1; nextIndex < blocks.length; nextIndex++) {
     const nextBlock = blocks[nextIndex];
-    if (nextBlock?.kind !== "paragraph") {
+    if (nextBlock?.kind !== "paragraph" || opensFlowRegion(nextBlock)) {
       return false;
     }
     if (!isKeepNextPassThroughParagraph(nextBlock)) {
@@ -131,17 +149,7 @@ export function computeKeepNextChains(
       // SAFETY: j is bounded by blocks.length
       const nextBlock = blocks[j]!;
 
-      // Breaks terminate the chain
-      if (
-        nextBlock.kind === "sectionBreak" ||
-        nextBlock.kind === "pageBreak" ||
-        nextBlock.kind === "columnBreak"
-      ) {
-        break;
-      }
-
-      // Non-paragraphs terminate the chain
-      if (nextBlock.kind !== "paragraph") {
+      if (nextBlock.kind !== "paragraph" || opensFlowRegion(nextBlock)) {
         break;
       }
 
@@ -162,33 +170,66 @@ export function computeKeepNextChains(
       }
     }
 
-    // Find the anchor (first paragraph after the chain)
-    const potentialAnchor = endIndex + 1;
-    let anchorIndex = -1;
-
-    if (potentialAnchor < blocks.length) {
-      // SAFETY: potentialAnchor < blocks.length
-      const anchorBlock = blocks[potentialAnchor]!;
-      // Anchor must not be a break
-      if (
-        anchorBlock.kind !== "sectionBreak" &&
-        anchorBlock.kind !== "pageBreak" &&
-        anchorBlock.kind !== "columnBreak"
-      ) {
-        anchorIndex = potentialAnchor;
-      }
-    }
-
     // Record the chain
     chains.set(i, {
       startIndex: i,
       endIndex,
       memberIndices,
-      anchorIndex,
+      anchorIndex: anchorIndexAt(blocks, endIndex + 1),
     });
   }
 
   return chains;
+}
+
+/**
+ * Chains joined through tables whose every row carries `w:keepNext`
+ * (§17.3.1.15): such a table keeps with the block after it, so the chain
+ * before it, the table and what follows form one group. Keyed by first member;
+ * a group too tall for a page breaks along the chains it joins.
+ */
+export function joinKeepNextChains(
+  blocks: FlowBlock[],
+  chains: Map<number, KeepNextChain>,
+): Map<number, KeepNextChain> {
+  const joined = new Map<number, KeepNextChain>();
+  let next = 0;
+  for (
+    let start = 0;
+    start < blocks.length;
+    start = Math.max(next, start + 1)
+  ) {
+    const memberIndices: number[] = [];
+    let joinsTable = false;
+    next = start;
+    for (;;) {
+      const member = blocks[next];
+      if (next > start && member !== undefined && opensFlowRegion(member)) {
+        break;
+      }
+      const chain = chains.get(next);
+      if (chain) {
+        memberIndices.push(...chain.memberIndices);
+        next = chain.endIndex + 1;
+      } else if (isKeepNextTable(member)) {
+        memberIndices.push(next);
+        joinsTable = true;
+        next += 1;
+      } else {
+        break;
+      }
+    }
+    if (!joinsTable) {
+      continue;
+    }
+    joined.set(start, {
+      startIndex: start,
+      endIndex: next - 1,
+      memberIndices,
+      anchorIndex: anchorIndexAt(blocks, next),
+    });
+  }
+  return joined;
 }
 
 /**
@@ -217,6 +258,10 @@ function minimumOpeningLineCount(
   return Math.min(1, lineCount);
 }
 
+/** Lines a member gives to the next page: two under `w:widowControl`. */
+const tailLineCount = (block: ParagraphBlock): number =>
+  block.attrs?.widowControl !== false ? MIN_WIDOW_CONTROL_SPLIT_LINES : 1;
+
 /** A `w:keepNext` group (§17.3.1.15) priced where its first member would go. */
 export type KeepNextGroupPlan = {
   /**
@@ -231,6 +276,11 @@ export type KeepNextGroupPlan = {
    * that can give its last lines to the next page.
    */
   lastSplittableMember: number;
+  /**
+   * What of `height` opens the next page when that member gives it its last
+   * lines: those lines and the group after them. 0 when there is no member.
+   */
+  heightFromTail: number;
 };
 
 /** What {@link planKeepNextGroup} prices a `w:keepNext` group from. */
@@ -246,7 +296,16 @@ export type KeepNextGroupInput = {
   room: number;
   /** Pricing stops once the group is taller than this; defaults to `room`. */
   limit?: number;
-  tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number;
+  /** Height a table takes of the group that `above` has already taken. */
+  tableHeight?: (options: KeptTableOptions) => number;
+};
+
+export type KeptTableOptions = {
+  block: TableBlock;
+  measure: TableMeasure;
+  /** Whether the table is a member, kept whole, or what the group ends at. */
+  role: "member" | "end";
+  above: number;
 };
 
 /**
@@ -264,8 +323,8 @@ export type KeepNextGroupInput = {
  * - A member that may not split is counted whole.
  *
  * The group ends at the opening of the paragraph after the last member, or of
- * a table: `tableOpeningHeight` gives the part of a table that must start
- * beside the paragraph before it.
+ * a table: `tableHeight` gives the part of a table that must start beside the
+ * paragraph before it.
  *
  * A paragraph measure's `totalHeight` already includes its own spacing before
  * and after. The group accounts for spacing separately (collapsing each gap to
@@ -280,16 +339,18 @@ export function planKeepNextGroup({
   lead,
   room,
   limit = room,
-  tableOpeningHeight,
+  tableHeight,
 }: KeepNextGroupInput): KeepNextGroupPlan {
   const from = chain.memberIndices.indexOf(fromIndex);
   let total = lead;
   let trailingSpacing = 0;
   let fitsSoFar = true;
   let lastSplittableMember = -1;
+  let heightAboveTail = 0;
   const plan = (height: number): KeepNextGroupPlan => ({
     height,
     lastSplittableMember,
+    heightFromTail: lastSplittableMember < 0 ? 0 : height - heightAboveTail,
   });
   if (from < 0) {
     return plan(total);
@@ -298,6 +359,16 @@ export function planKeepNextGroup({
   for (const [offset, index] of chain.memberIndices.slice(from).entries()) {
     const block = blocks[index];
     const measure = measures[index];
+    if (block?.kind === "table" && measure?.kind === "table" && tableHeight) {
+      const above = total + trailingSpacing;
+      total = above + tableHeight({ block, measure, role: "member", above });
+      trailingSpacing = 0;
+      fitsSoFar &&= total <= room;
+      if (total > limit) {
+        return plan(total);
+      }
+      continue;
+    }
     if (block?.kind !== "paragraph" || measure?.kind !== "paragraph") {
       return plan(total);
     }
@@ -327,6 +398,14 @@ export function planKeepNextGroup({
     if (fitsSoFar && total + whole <= room) {
       if (splittable) {
         lastSplittableMember = index;
+        heightAboveTail =
+          total +
+          edges.top +
+          measuredLineRangeHeight(
+            measure.lines,
+            0,
+            lineCount - tailLineCount(block),
+          );
       }
     } else {
       fitsSoFar = false;
@@ -341,15 +420,22 @@ export function planKeepNextGroup({
   const anchorBlock = blocks[chain.anchorIndex];
   const anchorMeasure = measures[chain.anchorIndex];
   if (
-    tableOpeningHeight !== undefined &&
+    tableHeight !== undefined &&
     anchorBlock?.kind === "table" &&
     anchorMeasure?.kind === "table" &&
     anchorBlock.floating === undefined
   ) {
     // A table has no paragraph spacing of its own: the gap before it is the
     // previous paragraph's space after.
+    const above = total + trailingSpacing;
     return plan(
-      total + trailingSpacing + tableOpeningHeight(anchorBlock, anchorMeasure),
+      above +
+        tableHeight({
+          block: anchorBlock,
+          measure: anchorMeasure,
+          role: "end",
+          above,
+        }),
     );
   }
   if (
@@ -391,9 +477,7 @@ export function keepNextTailLineCount(
   if (plan.height <= room || plan.lastSplittableMember !== index) {
     return 0;
   }
-  return block.attrs?.widowControl !== false
-    ? MIN_WIDOW_CONTROL_SPLIT_LINES
-    : 1;
+  return tailLineCount(block);
 }
 
 /**
