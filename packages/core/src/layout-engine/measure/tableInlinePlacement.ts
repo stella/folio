@@ -1,3 +1,4 @@
+import { readTableWidthKind } from "../../types/tableWidthKind";
 import { resolveTablePlacementAlignment } from "../../utils/tablePlacement";
 import { resolveTableCellPadding, type TableBlock } from "../types";
 
@@ -27,6 +28,27 @@ export const resolveLegacyTableLeadingCellInset = (
   }
   const padding = resolveTableCellPadding(table.rows.at(0)?.cells.at(0));
   return table.bidi === true ? padding.right : padding.left;
+};
+
+/**
+ * The width a table's preferred width is a share of. Where `w:tblInd` measures
+ * to the leading cell's text, a percentage does too: 100 % puts the text of the
+ * outer cells on the frame's edges, with the cell margins outside them.
+ */
+export const resolveTableWidthBasis = (
+  table: LeadingCellTable & Pick<TableBlock, "widthType">,
+  frameWidth: number,
+): number => {
+  if (
+    table.indentCompatibility?.type !== "legacy" ||
+    readTableWidthKind(table.widthType) !== "percentage"
+  ) {
+    return frameWidth;
+  }
+  const { left, right } = resolveTableCellPadding(
+    table.rows.at(0)?.cells.at(0),
+  );
+  return frameWidth + left + right;
 };
 
 /** Resolve an inline table's horizontal anchor without losing RTL leading-edge semantics. */

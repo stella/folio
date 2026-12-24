@@ -92,7 +92,10 @@ import {
   getTableGridColumnCount,
   tableRowsAboveInFlow,
 } from "./tableCellGrid";
-import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
+import {
+  resolveTableInlineAvailableWidth,
+  resolveTableWidthBasis,
+} from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
@@ -349,16 +352,17 @@ export function measureTableBlock(
 ): TableMeasure {
   // columnWidths are already in pixels (converted in toFlowBlocks)
   let columnWidths = tableBlock.columnWidths ?? [];
+  const widthBasis = resolveTableWidthBasis(tableBlock, contentWidth);
   const explicitWidthPx = resolveTableWidthPx(
     tableBlock.width,
     tableBlock.widthType,
-    contentWidth,
+    widthBasis,
   );
 
   const availableWidth =
     tableBlock.layout === "fixed"
-      ? contentWidth
-      : resolveTableInlineAvailableWidth(tableBlock, contentWidth);
+      ? widthBasis
+      : resolveTableInlineAvailableWidth(tableBlock, widthBasis);
   if (columnWidths.length === 0 && tableBlock.rows.length > 0) {
     const colCount = getTableGridColumnCount(tableBlock);
     const totalWidth = explicitWidthPx ?? availableWidth;

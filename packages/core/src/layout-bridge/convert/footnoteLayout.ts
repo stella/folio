@@ -12,6 +12,7 @@ import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
 import { measureTextBox } from "../../layout-engine/measure/measureTextBox";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { getExactTableRowBottomMargins } from "../../layout-engine/measure/tableCellGrid";
+import { resolveTableWidthBasis } from "../../layout-engine/measure/tableInlinePlacement";
 import {
   type ResolvedFlowBlock,
   resolveEffectiveParagraphSpacingTree,
@@ -551,7 +552,7 @@ function measureFootnoteTable(
   const explicitWidth = resolveTableWidthPx(
     tableBlock.width,
     tableBlock.widthType,
-    contentWidth,
+    resolveTableWidthBasis(tableBlock, contentWidth),
   );
 
   if (columnWidths.length === 0) {
