@@ -373,7 +373,10 @@ const lowerSourceTheme = ({
 type LowerTheme = (value: unknown) => Result<void, DocumentOpRefusal>;
 
 /** Whether a paste stays in the package it was copied from, theme included. */
-export const CLIPBOARD_PACKAGES = {
+export const CLIPBOARD_PACKAGES: {
+  readonly same: "same";
+  readonly other: "other";
+} = {
   same: "same",
   other: "other",
 } as const;
