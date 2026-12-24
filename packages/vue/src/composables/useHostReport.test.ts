@@ -150,7 +150,7 @@ test.each([
       }
       reporter.report(message);
     }
-    expect(always).toEqual(reports);
+    expect(always).toEqual([...reports]);
     expect(once).toEqual(reports.slice(0, 1));
   },
 );
