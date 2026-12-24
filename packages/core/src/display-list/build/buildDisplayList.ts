@@ -24,7 +24,6 @@ import type {
   Page,
   ParagraphBlock,
 } from "../../layout-engine/types";
-import type { PageGeometry } from "../../layout-painter/anchoredImagePosition";
 import type { BlockLookup, BlockLookupEntry } from "../../layout-painter/index";
 import {
   PAGE_LAYERS_OVER_BODY,
@@ -75,7 +74,7 @@ import {
 } from "./pageFurniture";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
-import { paintTableFragment } from "./tablePrimitives";
+import { tableFragmentPaint, type TableRowsPaint } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector, unsupportedItem } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
@@ -269,7 +268,6 @@ const collectDocumentTargets = (
 type PaintFragmentOptions = {
   readonly composer: PageComposer;
   readonly fragment: Fragment;
-  readonly geometry: PageGeometry;
   readonly entry: BlockLookupEntry;
   readonly context: BuildContext;
   readonly prevFragment: Fragment | undefined;
@@ -277,11 +275,43 @@ type PaintFragmentOptions = {
   readonly nextFragment: Fragment | undefined;
   readonly nextEntry: BlockLookupEntry | undefined;
   readonly inlinePictureViewport?: HorizontalClipViewport;
+  /** A table fragment's paint, and the fills that go down with it. */
+  readonly table?: PlacedTablePaint | undefined;
+};
+
+type PlacedTablePaint = {
+  readonly paint: TableRowsPaint;
+  /**
+   * The fragments whose fills paint here: this one and those of the same table
+   * that follow it, or none when an earlier one painted them.
+   */
+  readonly fills: readonly TableRowsPaint[];
+};
+
+/** Each table fragment's paint, by its place in the page's fragments. */
+const placeTablePaints = (
+  fragments: readonly Fragment[],
+  paints: readonly (TableRowsPaint | undefined)[],
+): (PlacedTablePaint | undefined)[] => {
+  let opening: TableRowsPaint[] = [];
+  return paints.map((paint, index) => {
+    if (paint === undefined) {
+      return undefined;
+    }
+    const isContinued =
+      paints[index - 1] !== undefined &&
+      fragments[index - 1]?.blockId === fragments[index]?.blockId;
+    if (isContinued) {
+      opening.push(paint);
+      return { paint, fills: [] };
+    }
+    opening = [paint];
+    return { paint, fills: opening };
+  });
 };
 
 const paintFragment = ({
   fragment,
-  geometry,
   entry,
   context,
   composer,
@@ -290,6 +320,7 @@ const paintFragment = ({
   nextFragment,
   nextEntry,
   inlinePictureViewport,
+  table,
 }: PaintFragmentOptions): void => {
   const { block, measure } = entry;
   const mismatch = (): void => {
@@ -334,16 +365,11 @@ const paintFragment = ({
       return;
     }
     case "table":
-      if (block.kind === "table" && measure.kind === "table") {
-        paintTableFragment({
-          fragment,
-          block,
-          measure,
-          context,
-          composer,
-          pageGeometry: geometry,
-          paintTextBox: paintTextBoxFragment,
-        });
+      if (table) {
+        for (const { paintFills } of table.fills) {
+          paintFills(composer);
+        }
+        table.paint.paintCells(composer);
         return;
       }
       mismatch();
@@ -466,6 +492,31 @@ const buildPage = ({
   // `behindDoc` artwork paints under the body and the rest paints over it: the
   // producer resolves that stacking so no backend has to.
   const geometry = pageGeometryOf(page);
+  // A flowed endnote's content belongs to that note's story, as its text does.
+  const contextOf = (entry: BlockLookupEntry | undefined): BuildContext => {
+    const story = flowedNoteStoryOf(entry);
+    return story === undefined ? context : { ...context, story };
+  };
+  const tablePaints = placeTablePaints(
+    page.fragments,
+    page.fragments.map((fragment, index) => {
+      const entry = entries[index];
+      const block = entry?.block;
+      const measure = entry?.measure;
+      return fragment.kind === "table" &&
+        block?.kind === "table" &&
+        measure?.kind === "table"
+        ? tableFragmentPaint({
+            fragment,
+            block,
+            measure,
+            context: contextOf(entry),
+            pageGeometry: geometry,
+            paintTextBox: paintTextBoxFragment,
+          })
+        : undefined;
+    }),
+  );
   const paperPictureViewport = { left: 0, right: page.size.w };
   const pictureColumns = pageHorizontalColumns({
     layout: page.columns,
@@ -481,13 +532,11 @@ const buildPage = ({
     if (fragment.kind !== "paragraph" || block?.kind !== "paragraph") {
       continue;
     }
-    // A float in a flowed endnote belongs to that note's story, as its text does.
-    const story = flowedNoteStoryOf(entry);
     for (const placement of collectFloatingImages({
       block,
       fragmentYPx: fragment.y,
       geometry,
-      context: story === undefined ? context : { ...context, story },
+      context: contextOf(entry),
       placed: placedFloats,
     })) {
       (placement.behindDoc ? behindFloats : frontFloats).push(placement);
@@ -565,9 +614,9 @@ const buildPage = ({
             () => {
               paintFragment({
                 fragment,
-                geometry,
                 entry,
                 context: fragmentContext,
+                table: tablePaints[index],
                 composer,
                 prevFragment: page.fragments[index - 1],
                 prevEntry: entries[index - 1],
