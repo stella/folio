@@ -81,7 +81,11 @@ describe("the width a percentage table is a share of", () => {
               frameWidth,
               tableWidth: totalWidth,
             });
-            expect(border + shape.left).toBeCloseTo(0, 6);
+            // A right-to-left table stands on the frame's right edge.
+            const textEdge = shape.bidi
+              ? border + totalWidth - shape.right - frameWidth
+              : border + shape.left;
+            expect(textEdge).toBeCloseTo(0, 6);
           }
         },
       ),
