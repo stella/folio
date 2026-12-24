@@ -206,6 +206,9 @@ type ElementScanVisitor = (options: ElementScanOptions) => void;
 type StreamingXmlOptions = {
   xml: string;
   visitElement?: ElementScanVisitor;
+  /** The attributes whose source spans `visitElement` reads; all by default. */
+  retainAttributeSpan?:
+    ((options: AttributeNameOptions) => boolean) | undefined;
   inheritedNamespaceScope?: XmlNamespaceScope;
   conformance?: XmlConformance;
   references?: XmlReferenceHandling;
@@ -382,6 +385,19 @@ const collectNamespaceIssues = ({
   }
 };
 
+/** What every visitor of a tag that keeps no span is handed, so none may write to it. */
+const NO_ATTRIBUTE_VALUE_SPANS: ReadonlyMap<string, AttributeValueSpan> =
+  (() => {
+    const refuse = (): never => panic("The shared span map is read-only.");
+    return Object.freeze(
+      Object.assign(new Map<string, AttributeValueSpan>(), {
+        set: refuse,
+        delete: refuse,
+        clear: refuse,
+      }),
+    );
+  })();
+
 const parseStreamingXmlInternal = (
   options: StreamingXmlOptions,
 ): InternalParseXmlResult => {
@@ -443,6 +459,7 @@ const parseStreamingXmlInternal = (
     rules: observe === undefined ? rules : { ...rules, readValue: decodeValue },
     retainAttribute:
       options.mode === "attributes" ? options.retainAttribute : undefined,
+    retainAttributeSpan: options.retainAttributeSpan,
   } satisfies ParseOpenTagOptions;
   const root: XmlElement = { elements: [] };
   const stack: ElementFrame[] = [];
@@ -649,7 +666,8 @@ const parseStreamingXmlInternal = (
           trackRange = true;
         },
         element: parsedTag.element,
-        attributeValueSpans: parsedTag.attributeValueSpans ?? new Map(),
+        attributeValueSpans:
+          parsedTag.attributeValueSpans ?? NO_ATTRIBUTE_VALUE_SPANS,
         nameEnd: parsedTag.nameEnd,
         parent,
       });
@@ -662,7 +680,7 @@ const parseStreamingXmlInternal = (
     const rewritten = shouldVisit
       ? visitOpenTag?.(
           parsedTag.element,
-          parsedTag.attributeValueSpans ?? new Map(),
+          parsedTag.attributeValueSpans ?? NO_ATTRIBUTE_VALUE_SPANS,
         )
       : null;
     if (rewritten) {
@@ -727,6 +745,14 @@ export type XmlReadOptions = {
   instructions?: "skip" | "retain";
   /** The bindings in scope around `xml`, for a fragment captured out of a part. */
   inheritedNamespaceScope?: XmlNamespaceScope;
+  /**
+   * Called at each start tag, before the element has children. A refused read
+   * has visited the tags before the place it stopped.
+   */
+  visitElement?: ElementScanVisitor | undefined;
+  /** The attributes whose source spans `visitElement` reads; all by default. */
+  retainAttributeSpan?:
+    ((options: AttributeNameOptions) => boolean) | undefined;
 };
 
 /** Read `xml` into a tree under the stated conformance, in one pass. */
@@ -737,6 +763,8 @@ export const readXml = (
     references = "decode",
     instructions = "skip",
     inheritedNamespaceScope = EMPTY_NAMESPACE_SCOPE,
+    visitElement,
+    retainAttributeSpan,
   }: XmlReadOptions,
 ): XmlReadResult => {
   const parsed = parseStreamingXmlInternal({
@@ -746,6 +774,8 @@ export const readXml = (
     references,
     instructions,
     inheritedNamespaceScope,
+    ...(visitElement && { visitElement }),
+    retainAttributeSpan,
   });
   return parsed.status === "parsed"
     ? { status: "parsed", value: parsed.value }
@@ -975,6 +1005,8 @@ export const scanStreamingXmlElements = (
   xml: string,
   visitElement: ElementScanVisitor,
   inheritedNamespaceScope: XmlNamespaceScope = EMPTY_NAMESPACE_SCOPE,
+  /** The attributes whose source spans `visitElement` reads; all by default. */
+  retainAttributeSpan?: (options: AttributeNameOptions) => boolean,
 ):
   | {
       status: "unsupported";
@@ -989,6 +1021,7 @@ export const scanStreamingXmlElements = (
     visitOpenTag: () => null,
     visitElement,
     inheritedNamespaceScope,
+    retainAttributeSpan,
   });
   return parsed.status === "parsed"
     ? { status: "scanned" as const }
@@ -1059,6 +1092,8 @@ type ParseOpenTagOptions = {
   spanMode: "none" | "all" | "identities";
   rules: ReadRules;
   retainAttribute?: ((options: AttributeNameOptions) => boolean) | undefined;
+  retainAttributeSpan?:
+    ((options: AttributeNameOptions) => boolean) | undefined;
 };
 
 const parseOpenTag = ({
@@ -1068,6 +1103,7 @@ const parseOpenTag = ({
   spanMode,
   rules,
   retainAttribute,
+  retainAttributeSpan,
 }: ParseOpenTagOptions): ParsedOpenTag => {
   const { validNames } = rules;
   if (validNames !== undefined && isXmlWhitespace(xml.charCodeAt(start))) {
@@ -1165,7 +1201,9 @@ const parseOpenTag = ({
       }
       attributes[attributeName] = decoded;
       if (
-        spanMode === "all" ||
+        (spanMode === "all" &&
+          (retainAttributeSpan === undefined ||
+            retainAttributeSpan({ elementName: name, attributeName }))) ||
         (spanMode === "identities" &&
           isOoxmlNumericIdAttributeName({ elementName: name, attributeName }))
       ) {
@@ -1468,6 +1506,22 @@ const firstMalformedReference = (value: string): MalformedReference | null => {
 
 /** The longest reference body earlier releases looked for a `;` within. */
 const LEGACY_REFERENCE_WINDOW = 32;
+
+/**
+ * Whether an `ooxml` read and a `tolerant` one may spell a value of `xml`
+ * apart though both accept it: a character reference too long for the
+ * tolerant window is decoded by the first and left as written by the second.
+ */
+export const mayReadDifferentlyTolerant = (xml: string): boolean => {
+  let cursor = xml.indexOf("&#");
+  while (cursor !== -1) {
+    const end = xml.indexOf(";", cursor);
+    if (end === -1) return false;
+    if (end - cursor > LEGACY_REFERENCE_WINDOW) return true;
+    cursor = xml.indexOf("&#", end);
+  }
+  return false;
+};
 
 const decodeTolerantReferences = (value: string): string => {
   const parts: string[] = [];

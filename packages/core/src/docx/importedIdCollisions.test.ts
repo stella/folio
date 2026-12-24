@@ -1,13 +1,20 @@
 import { expect, spyOn, test } from "bun:test";
 
+import * as xmlReader from "@stll/docx-core/xml";
+
 import {
-  diagnoseImportedIdCollisions,
+  diagnoseImportedIdCollisions as diagnose,
   IMPORTED_ID_COLLISION_REGISTRY,
 } from "./importedIdCollisions";
+import { scanPackageXml } from "./packageXmlScan";
 import { PARA_ID_NAMESPACE_URIS } from "./paraIdAttribute";
-import { createParseWarningCollector } from "./parseContext";
-import * as identityScan from "./selectedXmlIdentityScan";
+import { createParseWarningCollector, type ParseContext } from "./parseContext";
 import * as xmlParser from "./xmlParser";
+
+const diagnoseImportedIdCollisions = (
+  parts: ReadonlyMap<string, string>,
+  context: ParseContext,
+) => diagnose(scanPackageXml(parts, null), context);
 
 test("every registered definition site diagnoses repetitions and ignores part boundaries", () => {
   const exercised = new Set<string>();
@@ -142,7 +149,7 @@ test("only parts with potential identity assignments enter the collision scan", 
   const ordinary = '<p rsidR="0000"><t>Identity and id</t></p>';
   const candidate =
     '<w:bookmarkStart xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:id="7"/>';
-  const scan = spyOn(identityScan, "scanSelectedStreamingXmlElements");
+  const scan = spyOn(xmlReader, "scanStreamingXmlElements");
   const collector = createParseWarningCollector();
   try {
     diagnoseImportedIdCollisions(

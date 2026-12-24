@@ -14,12 +14,16 @@ import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { withParagraphIds } from "./__tests__/paragraphIds";
-import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
+import { normalizeBookmarkIds } from "./bookmarkIdNormalization";
 import { addBookmark, createBookmarkMap } from "./bookmarkParser";
+import { scanPackageXml } from "./packageXmlScan";
 import { parseDocx } from "./parser";
 import { repackDocx } from "./rezip";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+const normalizeBookmarkIdsInXmlParts = (parts: ReadonlyMap<string, string>) =>
+  normalizeBookmarkIds(parts, scanPackageXml(parts, null));
 
 // Source capability tokens intentionally bind to each saved ZIP's digest.
 const semanticProjection = (doc: ReturnType<typeof toProseDoc>) => {

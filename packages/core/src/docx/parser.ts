@@ -30,10 +30,7 @@ import {
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
 import { orphanRootCommentIds, readerCapturesOf } from "@stll/docx-core/ops";
-import {
-  MalformedXmlReferenceError,
-  malformedXmlReferenceError,
-} from "@stll/docx-core/xml";
+import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 
 import type {
@@ -64,7 +61,7 @@ import {
   isAltChunkMarkup,
 } from "./altChunk";
 import { foreignAttributeReadMarker } from "./attributeRemainder";
-import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
+import { normalizeBookmarkIds } from "./bookmarkIdNormalization";
 import { coveredRoots } from "./commentAnchorHistory";
 import {
   DUPLICATE_COMMENT_ID_WARNING,
@@ -99,7 +96,6 @@ import {
 } from "./documentParser";
 import { normalizeDrawingIds } from "./drawingIdNormalization";
 import { DocxEncryptionError } from "./encryption/errors";
-import { collectExistingParaIds } from "./ensureParaIds";
 import { parseFontTable } from "./fontTableParser";
 import { parseEndnotes, parseFootnotes } from "./footnoteParser";
 import { parseFooter, parseHeader } from "./headerFooterParser";
@@ -135,17 +131,13 @@ import {
 } from "./numberingReferenceNormalization";
 import { normalizeRawDocxNumericIds } from "./numericIdNormalization";
 import { countOpaqueRevisionWrappers } from "./opaqueCarrier";
-import {
-  MalformedPackageRelationshipsError,
-  PACKAGE_RELATIONSHIPS_PART,
-  packageRelationshipsRoot,
-} from "./packageRelationshipsRoot";
+import { MalformedPackageRelationshipsError } from "./packageRelationshipsRoot";
 import {
   markUnnamedParagraphIds,
   type PackageUnnamedParagraphIds,
-  unnamedPackageParagraphIds,
   unnamedPartParagraphIds,
 } from "./packageUnnamedParagraphIds";
+import { scanPackageXml } from "./packageXmlScan";
 import { assignDocumentParagraphPropertySourceContract } from "./paragraphPropertySource";
 import {
   type DocxParagraphSurfaces,
@@ -476,6 +468,25 @@ export function parseDocx(
 }
 
 /**
+ * Read a package's parts, report what they hold and repair their ids. The
+ * facts of the reading end here: only what the parse needs is handed on.
+ */
+const readPackageXml = async (raw: RawDocxContent, context: ParseContext) => {
+  const scan = scanPackageXml(raw.allXml, raw.documentRels);
+  const { customXml, unnamedIds, heldParaIds, documentTree } = scan;
+  // Store contents are binding inputs, outside the document repair domain.
+  for (const part of scan.customXmlParts) raw.allXml.delete(part);
+  diagnoseImportedIdCollisions(scan, context);
+  diagnoseReviewProvenance(scan, context);
+  const parts = normalizeBookmarkIds(raw.allXml, scan);
+  documentTree.keepOnlyIn(parts);
+  await replaceRawDocxXmlParts(raw, parts);
+  if (scan.mayNeedNumericIdRepair)
+    await normalizeRawDocxNumericIds(raw, documentTree);
+  return { customXml, unnamedIds, heldParaIds, documentTree };
+};
+
+/**
  * {@link parseDocx}, charging the package's previews against `previewBudget`
  * in place of the default per-kind allowances.
  */
@@ -534,35 +545,9 @@ export async function parseDocxWithPreviewBudget(
         extractCustomXml: true,
       }),
     );
-    // A part holding a reference XML refuses (an entity nothing declares, a
-    // character XML does not allow) is not XML; it is refused whole, with its
-    // place, before any reader takes a guess at it.
     const beforeAttributes = foreignAttributeReadMarker();
-    const customXml = new Map<string, string>();
-    for (const [part, xml] of raw.allXml) {
-      const malformed = malformedXmlReferenceError(part, xml);
-      if (malformed !== null) throw malformed;
-      const path = part.toLowerCase();
-      // Store contents are binding inputs, outside the document repair domain.
-      if (path.startsWith("customxml/")) {
-        customXml.set(path, xml);
-        raw.allXml.delete(part);
-        continue;
-      }
-      if (path !== PACKAGE_RELATIONSHIPS_PART) continue;
-      const relationships = packageRelationshipsRoot(part, xml);
-      if (relationships.isErr()) throw relationships.error;
-    }
-    diagnoseImportedIdCollisions(raw.allXml, parseContext);
-    diagnoseReviewProvenance(raw.allXml, parseContext);
-    // Read before any normalization, from the parts as the package holds
-    // them, as `ensureParaIds` reads them for a canonical session.
-    const unnamedIds = unnamedPackageParagraphIds(raw.allXml, raw.documentRels);
-    await replaceRawDocxXmlParts(
-      raw,
-      normalizeBookmarkIdsInXmlParts(raw.allXml),
-    );
-    const repairedDocumentTree = await normalizeRawDocxNumericIds(raw);
+    const { customXml, unnamedIds, heldParaIds, documentTree } =
+      await readPackageXml(raw, parseContext);
     const paragraphPropertySourceDigest = sha256Hex(raw.originalBuffer);
     if (raw.wasEncrypted) {
       parseContext.warn({ code: PARSE_WARNING_CODES.packageDecrypted });
@@ -656,7 +641,8 @@ export async function parseDocxWithPreviewBudget(
 
     timeStage("documentBody", () => {
       if (raw.documentXml) {
-        const doc = repairedDocumentTree ?? parseXml(raw.documentXml);
+        const doc =
+          documentTree.take(raw.documentXml) ?? parseXml(raw.documentXml);
         refreshBoundControls?.(doc, customXml, rels);
         markUnnamedParagraphIds(
           doc,
@@ -787,7 +773,8 @@ export async function parseDocxWithPreviewBudget(
     }
     if (raw.commentsXml !== null && comments.length > 0) {
       const taken = new Set<string>();
-      for (const xml of raw.allXml.values()) collectExistingParaIds(xml, taken);
+      for (const ids of heldParaIds(raw.allXml).values())
+        for (const id of ids) taken.add(id);
       for (const part of unnamedIds.values())
         for (const id of part.byOrdinal.values()) taken.add(id);
       const reminted = remintRepeatedCommentParagraphIds({

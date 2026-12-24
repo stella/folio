@@ -22,6 +22,9 @@ export class MalformedXmlReferenceError extends MalformedXmlReferenceErrorBase<{
 // @public
 export const malformedXmlReferenceError: (part: string, xml: string) => MalformedXmlReferenceError | null;
 
+// @public
+export const mayReadDifferentlyTolerant: (xml: string) => boolean;
+
 // @public (undocumented)
 export const parseStreamingXml: (xml: string, inheritedNamespaceScope?: XmlNamespaceScope) => ParseXmlResult;
 
@@ -44,7 +47,8 @@ export const rewriteStreamingXmlAttributes: (xml: string, visitOpenTag: OpenTagV
 export const rewriteStreamingXmlDecimalAttributes: (xml: string, visitOpenTag: OpenTagVisitor) => XmlRewriteResult;
 
 // @public
-export const scanStreamingXmlElements: (xml: string, visitElement: ElementScanVisitor, inheritedNamespaceScope?: XmlNamespaceScope) => {
+export const scanStreamingXmlElements: (xml: string, visitElement: ElementScanVisitor, inheritedNamespaceScope?: XmlNamespaceScope,
+retainAttributeSpan?: (options: AttributeNameOptions) => boolean) => {
     status: "unsupported";
     refusal: XmlRefusal;
 } | {
@@ -109,6 +113,8 @@ export type XmlReadOptions = {
     references?: XmlReferenceHandling;
     instructions?: "skip" | "retain";
     inheritedNamespaceScope?: XmlNamespaceScope;
+    visitElement?: ElementScanVisitor | undefined;
+    retainAttributeSpan?: ((options: AttributeNameOptions) => boolean) | undefined;
 };
 
 // @public

@@ -1,6 +1,6 @@
 /**
- * The quick check that lets a package naming every paragraph skip the id
- * assignment never skips one the assignment would give an id.
+ * The ids named from the one reading of a package are those the assignment
+ * names reading the parts itself, and a package that skips it names none.
  */
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -12,7 +12,7 @@ import {
   EnsureParaIdsError,
   packageStoryParts,
 } from "./ensureParaIds";
-import { unnamedPackageParagraphIds } from "./packageUnnamedParagraphIds";
+import { scanPackageXml } from "./packageXmlScan";
 import { unzipDocx } from "./unzip";
 
 const CORPUS = path.join(import.meta.dir, "__tests__/__fixtures__/corpus");
@@ -56,7 +56,7 @@ describe("unnamed package paragraph ids", () => {
         throw assigned.error;
       const full = assigned.isOk() ? named(assigned.value) : [];
       expect(
-        named(unnamedPackageParagraphIds(raw.allXml, raw.documentRels)),
+        named(scanPackageXml(raw.allXml, raw.documentRels).unnamedIds),
       ).toEqual(full);
     },
   );
