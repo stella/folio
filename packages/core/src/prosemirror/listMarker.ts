@@ -72,6 +72,7 @@ export const CLEARED_LIST_RENDERING_ATTRS: Readonly<{
   listMarkerFormatting: null;
   listMarkerAlignment: null;
   listMarkerSuffix: null;
+  listMarkerLanguage: null;
   listMarkerAllCaps: null;
   listImplicitChildLevelAdvances: null;
   listFoldedMarkerSuffix: null;
@@ -91,6 +92,7 @@ export const CLEARED_LIST_RENDERING_ATTRS: Readonly<{
   listMarkerFormatting: null,
   listMarkerAlignment: null,
   listMarkerSuffix: null,
+  listMarkerLanguage: null,
   listMarkerAllCaps: null,
   listImplicitChildLevelAdvances: null,
   listFoldedMarkerSuffix: null,
@@ -177,6 +179,9 @@ function previousListAttrs(attrs: ParagraphAttrs): ParagraphAttrs | null {
       : {}),
     ...(previous.listMarkerSuffix !== undefined
       ? { listMarkerSuffix: previous.listMarkerSuffix }
+      : {}),
+    ...(previous.listMarkerLanguage !== undefined
+      ? { listMarkerLanguage: previous.listMarkerLanguage }
       : {}),
     ...(previous.listMarkerAllCaps !== undefined
       ? { listMarkerAllCaps: previous.listMarkerAllCaps }
@@ -370,6 +375,7 @@ export function advanceListMarker(
           counters,
           levelFormats: attrs.listLevelNumFmts,
           forceDecimal: attrs.listIsLegal,
+          language: attrs.listMarkerLanguage ?? undefined,
         });
       }
     }
@@ -451,6 +457,7 @@ export function advanceListMarker(
       counters,
       levelFormats,
       forceDecimal: attrs.listIsLegal,
+      language: attrs.listMarkerLanguage ?? undefined,
     });
     return foldedMarkerSuffix === undefined
       ? marker

@@ -36,6 +36,7 @@ import {
   planParagraphListNumberFold,
   unfoldedListNumberContent,
 } from "./foldedListNumberFields";
+import { resolveMarkerLanguage } from "./languageCounters";
 import {
   computeListMarker,
   type ComputeListMarkerOptions,
@@ -687,6 +688,15 @@ const normalizeBlock = (
       paragraph.content.map(unfoldedListNumberContent),
       () => undefined,
     ).fieldCount;
+    const markerLanguage = resolveMarkerLanguage({
+      levelFormats: rendering.levelNumFmts,
+      mark: next.formatting?.runProperties,
+      inherited: () =>
+        styles.resolveParagraphStyle(next.formatting?.styleId).runFormatting
+          ?.language?.val,
+    });
+    if (markerLanguage === undefined) delete rendering.markerLanguage;
+    else rendering.markerLanguage = markerLanguage;
     if (fields === 0) delete rendering.implicitChildLevelAdvances;
     else rendering.implicitChildLevelAdvances = fields;
     // Counters consume templates, never a marker substituted on an earlier pass.

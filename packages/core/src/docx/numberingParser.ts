@@ -80,6 +80,11 @@ export type NumberingMap = {
   getInstance: (numId: number) => NumberingInstance | null;
   /** Check if numId exists */
   hasNumbering: (numId: number) => boolean;
+  /**
+   * The language a paragraph style and the document defaults give a mark,
+   * set where a package is read with its styles.
+   */
+  markLanguageOfStyle?: (styleId: string | undefined) => string | undefined;
 };
 
 /** `w:abstractNum` reads its id; everything else it carries is the remainder's. */

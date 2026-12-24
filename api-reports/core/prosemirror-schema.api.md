@@ -393,6 +393,7 @@ export type ParagraphAttrs = {
     listImplicitChildLevelAdvances?: number;
     listFoldedMarkerSuffix?: string;
     listMarkerSecondSlotOffsetTwips?: number;
+    listMarkerLanguage?: string;
     listLevelNumFmts?: CounterFormat[];
     listLevelStarts?: number[];
     listLevelTabs?: TabStop[];
@@ -463,7 +464,7 @@ export type ParagraphPropertyChangeAttrs = Omit<ParagraphPropertyChange, "info" 
     previousFormatting?: Omit<ParagraphFormatting, "numPr" | "numPrFromStyle"> & {
         numPr?: ParagraphAttrs["numPr"] | null;
         numPrFromStyle?: ParagraphAttrs["numPrFromStyle"] | null;
-    } & Partial<Pick<ParagraphAttrs, "listIsBullet" | "listIsLegal" | "listNumFmt" | "listMarker" | "listMarkerTemplate" | "listMarkerHidden" | "listMarkerFormatting" | "listMarkerAlignment" | "listMarkerSuffix" | "listMarkerAllCaps" | "listImplicitChildLevelAdvances" | "listFoldedMarkerSuffix" | "listMarkerSecondSlotOffsetTwips" | "listLevelNumFmts" | "listLevelStarts" | "listLevelTabs" | "listAbstractNumId" | "listStartOverride" | "lineSpacingExplicit" | "direction" | "_autospacingBase">>;
+    } & Partial<Pick<ParagraphAttrs, "listIsBullet" | "listIsLegal" | "listNumFmt" | "listMarker" | "listMarkerTemplate" | "listMarkerHidden" | "listMarkerFormatting" | "listMarkerAlignment" | "listMarkerSuffix" | "listMarkerLanguage" | "listMarkerAllCaps" | "listImplicitChildLevelAdvances" | "listFoldedMarkerSuffix" | "listMarkerSecondSlotOffsetTwips" | "listLevelNumFmts" | "listLevelStarts" | "listLevelTabs" | "listAbstractNumId" | "listStartOverride" | "lineSpacingExplicit" | "direction" | "_autospacingBase">>;
     currentFormatting?: ParagraphFormatting;
 };
 

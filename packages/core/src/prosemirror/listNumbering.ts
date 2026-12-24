@@ -571,6 +571,7 @@ export const listItemAttrs = (
     listFoldedMarkerSuffix: attrs["listFoldedMarkerSuffix"] ?? undefined,
     listMarkerSecondSlotOffsetTwips:
       attrs["listMarkerSecondSlotOffsetTwips"] ?? null,
+    listMarkerLanguage: attrs.listMarkerLanguage ?? null,
   };
 };
 

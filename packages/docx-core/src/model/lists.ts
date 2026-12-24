@@ -301,6 +301,11 @@ export type ListRendering = WritableRecord & {
    * 5 renders "5., 6." rather than "1., 2.".
    */
   levelStarts?: number[];
+  /**
+   * The language of the paragraph's mark, for a marker with a counter that a
+   * language writes (`ordinal`, `cardinalText`, `ordinalText`).
+   */
+  markerLanguage?: string;
   /** Abstract numbering definition shared by one or more numIds. */
   abstractNumId?: number;
   /** Start override for this numId/level, if the numbering instance defines one. */

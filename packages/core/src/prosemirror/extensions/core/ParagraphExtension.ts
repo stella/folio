@@ -450,6 +450,7 @@ const paragraphNodeSpec: NodeSpec = {
     listMarkerFormatting: { default: null },
     listMarkerAlignment: { default: null },
     listMarkerSuffix: { default: null },
+    listMarkerLanguage: { default: null },
     listMarkerAllCaps: { default: null },
     listImplicitChildLevelAdvances: { default: null },
     listFoldedMarkerSuffix: { default: undefined },

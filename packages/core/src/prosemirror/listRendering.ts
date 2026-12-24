@@ -28,10 +28,11 @@ type PreviousFormatting = NonNullable<
   ParagraphPropertyChangeAttrs["previousFormatting"]
 >;
 
-/** These attrs come from inline content, not the numbering definition. */
+/** These attrs come from the paragraph, not the numbering definition. */
 const CONTENT_DERIVED_LIST_RENDERING_ATTRS = new Set<ListRenderingAttrKey>([
   "listImplicitChildLevelAdvances",
   "listMarkerSecondSlotOffsetTwips",
+  "listMarkerLanguage",
 ]);
 
 /** Whether a `w:pPrChange` record states the list rendering it had (a list command's does). */

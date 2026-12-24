@@ -326,6 +326,7 @@ export const computeListMarker = (
       counters.map((_counter, ilvl) => numbering.getLevel(numId, ilvl)?.numFmt),
     forceDecimal:
       currentLevelInfo?.isLgl === true || listRendering.isLegal === true,
+    language: listRendering.markerLanguage,
   });
   return advance;
 };

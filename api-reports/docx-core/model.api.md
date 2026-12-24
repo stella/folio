@@ -1136,6 +1136,7 @@ export type ListRendering = WritableRecord & {
     levelTabs?: ParagraphFormatting["tabs"];
     levelNumFmts?: CounterFormat[];
     levelStarts?: number[];
+    markerLanguage?: string;
     abstractNumId?: number;
     startOverride?: number;
     implicitChildLevelAdvances?: number;

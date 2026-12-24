@@ -105,6 +105,7 @@ describe("ListExtension suggestion mode integration", () => {
       listMarkerFormatting: null,
       listMarkerAlignment: null,
       listMarkerSuffix: null,
+      listMarkerLanguage: null,
       listMarkerAllCaps: null,
       listImplicitChildLevelAdvances: null,
       listFoldedMarkerSuffix: null,

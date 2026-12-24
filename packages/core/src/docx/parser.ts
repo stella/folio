@@ -33,6 +33,7 @@ import { orphanRootCommentIds, readerCapturesOf } from "@stll/docx-core/ops";
 import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 
+import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import type {
   BlockContent,
   Document,
@@ -486,6 +487,17 @@ const readPackageXml = async (raw: RawDocxContent, context: ParseContext) => {
   return { customXml, unnamedIds, heldParaIds, documentTree };
 };
 
+/** The language a paragraph style and the document defaults give a mark. */
+const markLanguageOfStyles = (
+  definitions: StyleDefinitions | undefined,
+): NonNullable<NumberingMap["markLanguageOfStyle"]> => {
+  let styles: ReturnType<typeof createStyleResolver> | undefined;
+  return (styleId) => {
+    styles ??= createStyleResolver(definitions);
+    return styles.resolveParagraphStyle(styleId).runFormatting?.language?.val;
+  };
+};
+
 /**
  * {@link parseDocx}, charging the package's previews against `previewBudget`
  * in place of the default per-kind allowances.
@@ -606,9 +618,10 @@ export async function parseDocxWithPreviewBudget(
     // STAGE 5: Parse numbering (30-35%)
     // ========================================================================
     onProgress("Parsing numbering...", 30);
-    const numbering = timeStage("numbering", () =>
-      parseNumbering(raw.numberingXml),
-    );
+    const numbering = timeStage("numbering", () => ({
+      ...parseNumbering(raw.numberingXml),
+      markLanguageOfStyle: markLanguageOfStyles(styleDefinitions),
+    }));
     const fontTable = timeStage("fontTable", () =>
       parseFontTable(raw.fontTableXml),
     );

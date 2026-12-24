@@ -1,4 +1,5 @@
 import type { CounterFormat } from "../types/document";
+import { isLanguageCounter, languageCounter } from "./languageCounters";
 import { formatOoxmlCounter } from "./ooxmlCounterFormatter";
 
 export type ResolvedListComponent = {
@@ -11,6 +12,11 @@ export type ResolvedListComponent = {
 export type ResolvedListTemplate = {
   value: string;
   components: readonly ResolvedListComponent[];
+  /**
+   * Whether a language writes one of the counters, and whether how it does is
+   * known for all of them; an unknown one stands in digits.
+   */
+  written: "alike" | "byLanguage" | "unknown";
 };
 
 type ResolveListTemplateOptions = {
@@ -18,6 +24,8 @@ type ResolveListTemplateOptions = {
   counters: readonly number[];
   levelFormats?: readonly (CounterFormat | undefined)[] | undefined;
   forceDecimal?: boolean | undefined;
+  /** The language of the paragraph mark. */
+  language?: string | undefined;
 };
 
 export function resolveListTemplate(
@@ -31,10 +39,12 @@ export function resolveListTemplateWithComponents({
   counters,
   levelFormats,
   forceDecimal = false,
+  language,
 }: ResolveListTemplateOptions): ResolvedListTemplate {
   const components: ResolvedListComponent[] = [];
   let value = "";
   let sourceEnd = 0;
+  let written: ResolvedListTemplate["written"] = "alike";
   for (const match of template.matchAll(/%(?<digit>\d)(?<punct>[.):\]])?/gu)) {
     const sourceStart = match.index;
     const relativeStart = value.length;
@@ -47,10 +57,14 @@ export function resolveListTemplateWithComponents({
       value += match.groups?.["punct"] ?? "";
       continue;
     }
-    const formatted = formatOoxmlCounter(
-      counter,
-      forceDecimal ? "decimal" : levelFormats?.[index],
-    );
+    const format = forceDecimal ? "decimal" : levelFormats?.[index];
+    let formatted: string | null = null;
+    if (isLanguageCounter(format)) {
+      formatted = languageCounter(counter, format, language);
+      if (formatted === null) written = "unknown";
+      else if (written === "alike") written = "byLanguage";
+    }
+    formatted ??= formatOoxmlCounter(counter, format);
     if (!formatted) {
       continue;
     }
@@ -60,5 +74,5 @@ export function resolveListTemplateWithComponents({
     value += match.groups?.["punct"] ?? "";
   }
   value += template.slice(sourceEnd);
-  return { value, components };
+  return { value, components, written };
 }
