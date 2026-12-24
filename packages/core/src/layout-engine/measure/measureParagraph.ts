@@ -906,7 +906,8 @@ function measureParagraphLines(
   };
 
   // A note reference with its own sign shows nothing itself: it goes to the
-  // line of the sign in the next run, and takes the note there with it.
+  // line of the sign in the next run, past a cached page boundary between the
+  // two, and takes the note there with it.
   let heldReference: { referenceRun: number; signRun: number } | undefined;
 
   /**
@@ -1048,6 +1049,7 @@ function measureParagraphLines(
         currentLine.toChar = 0;
         continue;
       }
+      if (heldReference !== undefined) heldReference.signRun = runIndex + 1;
       const lineHasContent =
         currentLine.width > 0 ||
         currentLine.maxImageHeightPx > 0 ||
@@ -1055,7 +1057,7 @@ function measureParagraphLines(
       if (lineHasContent) {
         startNewLine(runIndex + 1, 0);
       } else {
-        currentLine.fromRun = runIndex + 1;
+        currentLine.fromRun = heldReference?.referenceRun ?? runIndex + 1;
         currentLine.toRun = runIndex + 1;
         currentLine.fromChar = 0;
         currentLine.toChar = 0;

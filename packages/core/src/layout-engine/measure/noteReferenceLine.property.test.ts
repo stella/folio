@@ -26,7 +26,8 @@ test("a note reference stands on the line of its own sign", () => {
         fc.constantFrom("*", "††", "(note)"),
         words,
         fc.integer({ min: 40, max: 200 }),
-        (before, sign, after, width) => {
+        fc.integer({ min: 0, max: 2 }),
+        (before, sign, after, width, pageBoundaries) => {
           const textRuns = (text: string): Run[] =>
             text === "" ? [] : [{ kind: "text", text, fontSize: 11 }];
           const runs: Run[] = [
@@ -38,12 +39,16 @@ test("a note reference stands on the line of its own sign", () => {
               footnoteRefId: 1,
               noteMarkSource: "custom",
             },
+            ...Array.from({ length: pageBoundaries }, (): Run => ({
+              kind: "renderedPageBreak",
+            })),
             ...textRuns(sign),
             ...textRuns(after),
           ];
           const reference = runs.findIndex(
             (run) => run.kind === "text" && run.footnoteRefId !== undefined,
           );
+          const signRun = reference + 1 + pageBoundaries;
           const { lines } = measureParagraph(
             { kind: "paragraph", id: "note", runs },
             width,
@@ -54,7 +59,7 @@ test("a note reference stands on the line of its own sign", () => {
           );
           const signLine = lines.findIndex(
             ({ toRun, toChar }) =>
-              toRun > reference + 1 || (toRun === reference + 1 && toChar > 0),
+              toRun > signRun || (toRun === signRun && toChar > 0),
           );
           expect(holding).toEqual([signLine]);
         },
