@@ -58,7 +58,10 @@ import {
 import type { SectionLayoutConfig } from "./sectionLayout";
 import { applySectionVerticalAlignment } from "./sectionVerticalAlignment";
 import { addedFootnoteHeight, tableKeepNextExtents } from "./tableKeepNext";
-import type { TableKeepNextExtents } from "./tableKeepNext";
+import type {
+  TableKeepNextExtent,
+  TableKeepNextExtents,
+} from "./tableKeepNext";
 import { layoutFloatingTable, layoutTable } from "./tableLayout";
 import { layoutTextBox } from "./textBoxLayout";
 import type {
@@ -359,38 +362,46 @@ function layoutDocumentPass(
     const nextPageRegion = paginator.getNextPageRegion();
     const nextPage = nextPageRegion && followingRegion(nextPageRegion);
     const following = nextPage ? [next, nextPage] : [next];
-    // A table at the end of the group gives it the chain its first rows
-    // form, when this region or a following one holds that; otherwise it
-    // breaks, and only the table's opening counts.
+    // A table at the end of the group gives it what the table itself keeps
+    // together at its start, the chain its first rows form or its header group,
+    // when this region or a following one holds that; otherwise that breaks,
+    // and only the table's opening counts.
     const tableHeight = ({
       block: table,
       measure: tableMeasure,
       role,
       above,
     }: KeptTableOptions): number => {
-      const { whole, openingChain, openingHeight } = extentsOf(
+      const { whole, openingChain, headerGroup, opening } = extentsOf(
         table,
         tableMeasure,
       );
-      const endChain = role === "end" ? openingChain : undefined;
-      if (role === "end" && endChain === undefined) {
-        return openingHeight;
-      }
-      const { height: rowsHeight, footnoteIds } = endChain ?? whole;
       const growthAbove = notesHere.growth();
-      const height = rowsHeight + notesHere.growth(footnoteIds) - growthAbove;
-      if (
-        role === "end" &&
-        above + height > room &&
-        !following.some(({ notes, holds }) =>
+      const heightHere = (extent: TableKeepNextExtent): number =>
+        extent.height + notesHere.growth(extent.footnoteIds) - growthAbove;
+      const regionHolds = (extent: TableKeepNextExtent): boolean =>
+        above + heightHere(extent) <= room ||
+        following.some(({ notes, holds }) =>
           holds(
-            above - lead - growthAbove + rowsHeight,
-            notes.growth(footnoteIds),
+            above - lead - growthAbove + extent.height,
+            notes.growth(extent.footnoteIds),
           ),
-        )
-      ) {
-        return openingHeight;
+        );
+      let extent = whole;
+      if (role === "end") {
+        const starts = [
+          openingChain,
+          options.tableHeaderGroupStart === "keep-together"
+            ? headerGroup(state.rawContentBottom - state.topMargin)
+            : undefined,
+          opening,
+        ]
+          .filter((start) => start !== undefined)
+          .toSorted((a, b) => b.height - a.height);
+        extent = starts.find(regionHolds) ?? opening;
       }
+      const height = heightHere(extent);
+      const { footnoteIds } = extent;
       notesHere.count(footnoteIds);
       for (const { notes } of following) notes.count(footnoteIds);
       notesByTable.push({ above, ids: footnoteIds });
