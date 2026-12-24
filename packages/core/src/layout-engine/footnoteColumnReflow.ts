@@ -72,26 +72,20 @@ const roomAfter = (floor: number, page: Page, room: NoteRoom): number => {
  */
 const withOwnRoom = (room: NoteRoom): Layout => {
   const { layout } = room.noted;
-  let pagesChanged = false;
   const pages = layout.pages.map((page) => {
     const { footnoteReservedHeight: reserved, ...rest } = page;
     if (reserved === undefined) return page;
-    if ((page.footnoteIds?.length ?? 0) === 0) {
-      pagesChanged = true;
-      return rest;
-    }
+    if ((page.footnoteIds?.length ?? 0) === 0) return rest;
     const needed = roomNeeded(page, room);
     if (!hasColumns(page) || needed === 0 || needed >= reserved) {
       return page;
     }
-    pagesChanged = true;
     return { ...rest, footnoteReservedHeight: needed };
   });
 
-  if (!pagesChanged) {
-    return layout;
-  }
-  return { ...layout, pages };
+  return pages.some((page, index) => page !== layout.pages[index])
+    ? { ...layout, pages }
+    : layout;
 };
 
 /** Names what a page starts with: pages with one name mostly lay out alike. */

@@ -1195,9 +1195,6 @@
   "packages/core/src/layout-engine/continuousSectionGeometry.test.ts": {
     "TS2345": 3
   },
-  "packages/core/src/layout-engine/footnoteColumnReflow.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/layout-engine/headerFooterRefs.test.ts": {
     "TS2322": 1
   },

@@ -981,10 +981,6 @@
     "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
     "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1
   },
-  "packages/core/src/layout-engine/footnoteColumnReflow.ts": {
-    "typescript(no-unnecessary-condition) 4cd4916b9c03c55b": 1,
-    "typescript(strict-boolean-expressions) 9f31e72a98994fc2": 1
-  },
   "packages/core/src/layout-engine/measure/advanceComposition.ts": {
     "typescript(no-misused-spread) 13167bc3568f4568": 1,
     "typescript(no-misused-spread) 9a5d490d1f04aea4": 1,
