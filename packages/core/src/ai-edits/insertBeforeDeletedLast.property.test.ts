@@ -446,6 +446,7 @@ test("a deletion of the last paragraph and the insertions before it are decided 
         const lent = original.at(lastAt - 1);
         const inserted = new Map<Edit, ReturnType<typeof read>[number]>();
         for (const edit of EDITS) {
+          const unsaved = send(reviewer.fork(), container, [operations[edit]]);
           reviewer = await reopen(reviewer, authorOf(edit));
           const before = {
             document: reviewer.toDocument(),
@@ -454,7 +455,9 @@ test("a deletion of the last paragraph and the insertions before it are decided 
           const { refused, undoHandle } = send(reviewer, container, [
             operations[edit],
           ]);
-          expect([...refused]).toEqual([]);
+          // Saved and reopened or not, the answer is the same.
+          expect(refused).toEqual(unsaved.refused);
+          expect(refused).toEqual(new Map());
           const probe = reviewer.fork();
           if (undoHandle === null) panic("An applied operation can be undone.");
           expect(reviewer.undoDocumentOperations(undoHandle).status).toBe(
@@ -535,82 +538,68 @@ test("a deletion of the last paragraph and the insertions before it are decided 
   );
 });
 
-// Read as one paragraph, the kept words show a property change made after the
-// deletion, though the deleted paragraph's mark holds it. A block put between
-// them leaves the change with the words.
+// The deleted paragraph's mark holds a property change made after the
+// deletion, which the kept words show. A block put between them would take it
+// from the words, so it is refused, whatever its own properties and whoever
+// made the change, before a save and after it.
 test.each(["Second", "Editor"])(
-  "properties set after the deletion stay with the words before it (by %s)",
+  "a block is refused where the kept words show properties set after the deletion (by %s)",
   async (author) => {
-    const aligned = (reviewer: FolioDocxReviewer) =>
-      read(reviewer, "body").map(({ text, directAlignment }) => [
-        text,
-        directAlignment,
-      ]);
-    const prepare = async () => {
-      const editor = await FolioDocxReviewer.fromBuffer(
-        await documentOf({
-          container: "body",
-          kinds: ["plain", "plain"],
-          blank: false,
-        }),
-        { author: "Editor" },
-      );
-      const original = aligned(editor);
-      const apply = (
-        reviewer: FolioDocxReviewer,
-        operation: FolioDocumentOperation,
-      ) =>
-        expect(
-          reviewer.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode: "tracked-changes",
-              operations: [operation],
-            },
-            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
-          ).skipped,
-        ).toEqual([]);
-      apply(editor, { id: "deletion", type: "deleteBlock", blockId: ids(1) });
-      apply(editor, {
+    const editor = await FolioDocxReviewer.fromBuffer(
+      await documentOf({
+        container: "body",
+        kinds: ["plain", "plain"],
+        blank: false,
+      }),
+      { author: "Editor" },
+    );
+    const original = read(editor, "body");
+    for (const operation of [
+      { id: "deletion", type: "deleteBlock", blockId: ids(1) },
+      {
         id: "restyle",
         type: "setBlockParagraphProperties",
         blockId: ids(1),
         properties: { alignment: "center" },
-      });
-      const restyle = editor
-        .getChanges()
-        .find(({ type }) => type === "paragraphPropertiesChanged");
-      const reviewer = await reopen(editor, author);
-      apply(reviewer, {
-        id: "insertion",
-        type: "insertBeforeBlock",
-        blockId: ids(1),
-        text: "New.",
-      });
-      return {
-        original,
-        restyle: restyle ?? panic("The restyle left no change."),
-        reviewer: await reopen(reviewer, "Third"),
-      };
-    };
-    const accepted = await prepare();
-    accepted.reviewer.acceptAll();
-    expect(aligned(accepted.reviewer)).toEqual([
-      ["Opening.[^1]", undefined],
-      ["Clause 0.", "center"],
-      ["New.", "center"],
-    ]);
-    const rejected = await prepare();
-    rejected.reviewer.rejectAll();
-    expect(aligned(rejected.reviewer)).toEqual(rejected.original);
-    const plain = await prepare();
-    expect(plain.reviewer.rejectChange(plain.restyle)).toBe(true);
-    plain.reviewer.acceptAll();
-    expect(aligned(plain.reviewer)).toEqual([
-      ["Opening.[^1]", undefined],
-      ["Clause 0.", undefined],
-      ["New.", "center"],
-    ]);
+      },
+    ] satisfies FolioDocumentOperation[])
+      expect(send(editor, "body", [operation]).refused).toEqual(new Map());
+    for (const reviewer of [editor.fork(), await reopen(editor, author)])
+      for (const [mode, requested] of [
+        ["direct", "none"],
+        ["direct", "heading"],
+        ["tracked-changes", "none"],
+        ["tracked-changes", "centered"],
+        ["tracked-changes", "heading"],
+      ] as const) {
+        const before = {
+          document: reviewer.toDocument(),
+          changes: reviewer.getChanges(),
+        };
+        expect(
+          send(
+            reviewer,
+            "body",
+            [
+              {
+                id: "insertion",
+                type: "insertBeforeBlock",
+                blockId: ids(1),
+                text: "New.",
+                ...REQUESTED[requested],
+              },
+            ],
+            mode,
+          ).refused,
+        ).toEqual(new Map([["insertion", "pendingParagraphPropertyChange"]]));
+        expect({
+          document: reviewer.toDocument(),
+          changes: reviewer.getChanges(),
+        }).toEqual(before);
+        const rejected = reviewer.fork();
+        rejected.rejectAll();
+        expect(read(rejected, "body")).toEqual(original);
+      }
   },
 );
 

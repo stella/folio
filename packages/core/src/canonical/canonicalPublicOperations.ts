@@ -9192,10 +9192,14 @@ export class CanonicalPublicOperations {
           });
         // A deletion the blocks landed before it leave nothing to do is
         // skipped, as it is one at a time.
+        // A block whose properties differ from those a block landed before it
+        // gave the deleted last paragraph is refused, as one at a time.
         if (
           prepared.type === "declined" &&
-          prepared.reason === "noopOperation" &&
-          replayOperation.operation.type === "deleteBlock"
+          ((prepared.reason === "noopOperation" &&
+            replayOperation.operation.type === "deleteBlock") ||
+            (prepared.reason === "pendingParagraphPropertyChange" &&
+              isBlockInsertion(replayOperation.operation)))
         ) {
           commitOperation(replayOperation, prepared);
           continue;

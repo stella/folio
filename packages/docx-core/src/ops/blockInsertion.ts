@@ -320,73 +320,16 @@ const joinedWordsAt = (
 };
 
 /**
- * The two ends of such a join once its words keep their own mark again. A
- * property change made since the join stands on the paragraph that ends it,
- * though it restyles the words: it goes back to them. `undefined` where the
- * change is another's, which only its own decision settles.
- */
-const endsWithOwnProperties = (
-  anchor: Paragraph,
-  final: Paragraph,
-): { anchor: Paragraph; final: Paragraph } | undefined => {
-  const change = final.propertyChanges?.at(0);
-  const shown = getParagraphPropertySnapshot(final);
-  if (
-    change === undefined ||
-    sameParagraphProperties(getParagraphPropertySnapshot(anchor), shown)
-  )
-    return { anchor, final };
-  if (
-    (anchor.propertyChanges?.length ?? 0) > 0 ||
-    final.propertyChanges?.length !== 1 ||
-    !paragraphPropertyChangeReturnsToBaseline(
-      change,
-      getParagraphPropertySnapshot(anchor),
-    )
-  )
-    return undefined;
-  const restyled = ({
-    paragraph: { formatting: _formatting, propertyChanges: _changes, ...kept },
-    formatting,
-    changes,
-  }: {
-    paragraph: Paragraph;
-    formatting: Paragraph["formatting"];
-    changes: ParagraphPropertyChange[];
-  }): Paragraph => {
-    const next: Paragraph = {
-      ...kept,
-      ...(formatting === undefined ? {} : { formatting }),
-      ...(changes.length === 0 ? {} : { propertyChanges: changes }),
-    };
-    registerStatedParagraphFormatting(next);
-    return next;
-  };
-  return {
-    anchor: restyled({
-      paragraph: anchor,
-      formatting: withMarkFormatting(shown, anchor.formatting),
-      changes: [change],
-    }),
-    final: restyled({
-      paragraph: final,
-      formatting: withMarkFormatting(
-        change.previousFormatting,
-        final.formatting,
-      ),
-      changes: [],
-    }),
-  };
-};
-
-/**
  * An insertion after a paragraph whose deleted break runs it into a paragraph
  * that keeps nothing, as deleting a container's last paragraph records it:
  * the deletion takes the last new break instead, as if the new paragraphs had
  * stood there when it was made. Accepting then leaves the anchor as it is and
  * the last new paragraph where the deleted one ended, with its properties,
  * which the deletion's property change records; rejecting gives the deleted
- * paragraph back. `undefined` where the join keeps words or ends elsewhere.
+ * paragraph back. The words read with the properties that paragraph shows, so
+ * a property change it already holds is refused, whoever made it, unless the
+ * words' own paragraph states the same ones: standing apart again, they would
+ * lose the change. `undefined` where the join keeps words or ends elsewhere.
  */
 const deletedBreakTakeover = ({
   list,
@@ -408,7 +351,6 @@ const deletedBreakTakeover = ({
     blocks.some(({ pPrMark }) => pPrMark !== undefined)
   )
     return Result.ok(undefined);
-  const owners = new Set([lifted.deletion.info.id]);
   let final: Paragraph | undefined;
   for (let at = index; final === undefined;) {
     const { block, index: next } = blockFollower(list, at);
@@ -419,45 +361,37 @@ const deletedBreakTakeover = ({
     )
       return Result.ok(undefined);
     at = next;
-    if (block.pPrMark !== undefined && markGoes(block))
-      owners.add(block.pPrMark.deletion?.info.id ?? block.pPrMark.info.id);
-    else final = block;
+    if (block.pPrMark === undefined || !markGoes(block)) final = block;
   }
-  const held = final.propertyChanges?.at(0);
-  const isDeletions =
-    held?.resolvesWith !== undefined && owners.has(held.resolvesWith);
-  const ends = isDeletions
-    ? { anchor, final }
-    : endsWithOwnProperties(anchor, final);
-  const pending = ends?.final.propertyChanges?.at(0);
-  const current = paragraphPropertiesOf(getParagraphPropertySnapshot(last));
-  let receiver = ends?.final ?? final;
+  const shown = getParagraphPropertySnapshot(final);
+  const pending = final.propertyChanges?.at(0);
   if (
-    ends === undefined ||
-    !sameParagraphProperties(getParagraphPropertySnapshot(receiver), current)
-  ) {
-    if (ends === undefined || (pending !== undefined && !isDeletions))
-      return Result.err(
-        new DocumentOpRefusal({
-          opType: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-          reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
-          message:
-            "An insertion before a deleted last paragraph needs that paragraph's properties free of another pending change.",
-        }),
-      );
+    pending !== undefined &&
+    (final.propertyChanges?.length !== 1 ||
+      !sameParagraphProperties(shown, getParagraphPropertySnapshot(anchor)))
+  )
+    return Result.err(
+      new DocumentOpRefusal({
+        opType: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+        reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
+        message:
+          "An insertion before a deleted last paragraph needs that paragraph's properties free of another pending change.",
+      }),
+    );
+  const current = paragraphPropertiesOf(getParagraphPropertySnapshot(last));
+  let receiver = final;
+  if (!sameParagraphProperties(shown, current)) {
     const {
       formatting: _formatting,
       propertyChanges: _changes,
       ...kept
-    } = ends.final;
-    const formatting = withMarkFormatting(current, ends.final.formatting);
-    const restored =
-      pending !== undefined &&
-      paragraphPropertyChangeReturnsToBaseline(pending, current);
+    } = final;
+    const formatting = withMarkFormatting(current, final.formatting);
     receiver = {
       ...kept,
       ...(formatting === undefined ? {} : { formatting }),
-      ...(restored
+      ...(pending !== undefined &&
+      paragraphPropertyChangeReturnsToBaseline(pending, current)
         ? {}
         : {
             propertyChanges: [
@@ -465,17 +399,12 @@ const deletedBreakTakeover = ({
                 ? {
                     ...paragraphPropertyChange(
                       lifted.deletion.info,
-                      ends.final,
+                      final,
                       current,
                     ),
                     resolvesWith: lifted.deletion.info.id,
                   }
-                : {
-                    ...pending,
-                    ...(current === undefined
-                      ? { currentFormatting: {} }
-                      : { currentFormatting: current }),
-                  },
+                : { ...pending, currentFormatting: current ?? {} },
             ],
           }),
     };
@@ -509,7 +438,7 @@ const deletedBreakTakeover = ({
             : { ...mark, deletion: lifted.deletion },
       });
   }
-  const { pPrMark: _lifted, ...standing } = ends.anchor;
+  const { pPrMark: _lifted, ...standing } = anchor;
   return Result.ok({
     anchor,
     kept: [
@@ -573,7 +502,6 @@ const insertTakingDeletedBreak = ({
         blocks,
       });
       const applied = applyOps(document, [
-        // First, so a record that goes back to the anchor is free there.
         ...(receiver === final ? [] : [replacement(final, [received])]),
         replacement(anchor, fresh.paragraphs.slice(0, -1)),
       ]);

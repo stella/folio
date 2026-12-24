@@ -53,13 +53,16 @@ const ids = (reviewer: FolioDocxReviewer) =>
   reviewer.getContent().map(({ id }) => id);
 
 // With no words, the joined paragraph goes whole once accepted, and the
-// insertion put before it copies it as it is: a plain paragraph.
+// insertion put before it copies it as it is: a plain paragraph. With words,
+// these show the bullet the last paragraph's mark holds, which a block put
+// between them would take from them: it is refused, and the other insertion
+// copies the paragraph it is put before, as with nothing between them.
 test.each([
-  ["words", undefined, "listItem"],
-  ["no words", 1, "paragraph"],
+  ["words", undefined, ["written"]],
+  ["no words", 1, []],
 ] as const)(
   "an insertion beside a join an earlier insertion now ends copies that paragraph, as one at a time (joined paragraph with %s)",
-  async (_, emptied, kind) => {
+  async (_, emptied, refused) => {
     const markdown = ["Opening words.", "Joined words.", "Last words."].join(
       "\n\n",
     );
@@ -103,14 +106,23 @@ test.each([
       },
     ];
 
+    const reasons = (skipped: ReturnType<typeof apply>) =>
+      skipped.map(({ id, reason }) => [id, reason]);
+    const expected = refused.map((id) => [
+      id,
+      "pendingParagraphPropertyChange",
+    ]);
     const batch = await prepare();
-    expect(apply(batch, insertions)).toEqual([]);
+    expect(reasons(apply(batch, insertions))).toEqual(expected);
     const oneAtATime = await prepare();
-    for (const insertion of insertions)
-      expect(apply(oneAtATime, [insertion])).toEqual([]);
+    expect(
+      insertions.flatMap((insertion) =>
+        reasons(apply(oneAtATime, [insertion])),
+      ),
+    ).toEqual(expected);
     const result = accepted(batch);
     expect(result).toEqual(accepted(oneAtATime));
-    expect(result.find(([text]) => text === "Notice")?.[1]).toBe(kind);
+    expect(result.find(([text]) => text === "Notice")?.[1]).toBe("paragraph");
   },
 );
 
