@@ -1471,23 +1471,37 @@ describe("a merge retracting an inserted break before the last paragraph the bat
   for (const origin of ORIGINS)
     for (const alignedA of ALIGNED_A)
       for (const extra of EXTRAS)
-        test(`as one at a time, and rejected as before (${origin}, A aligned ${alignedA}, ${extra})`, async () => {
+        test(`as one at a time, accepted as direct, rejected as before (${origin}, A aligned ${alignedA}, ${extra})`, async () => {
           const found: string[] = [];
-          for (const alignments of ALIGNMENTS)
-            for (const mode of MODES) {
-              const setup = await prepare(mode, origin, alignedA, alignments);
-              const { problems, result } = againstReplay({
-                from: setup.session,
-                mode,
-                operations: batchOf(extra, setup),
-              });
-              found.push(
-                ...problems.map(
-                  (problem) => `${mode} ${alignments.join()}: ${problem}`,
-                ),
-              );
-              expect(result.applied.length).toBeGreaterThan(0);
-            }
+          const runIn = async (
+            mode: Mode,
+            alignments: readonly Alignment[],
+          ) => {
+            const setup = await prepare(mode, origin, alignedA, alignments);
+            const { problems, batch, result } = againstReplay({
+              from: setup.session,
+              mode,
+              operations: batchOf(extra, setup),
+            });
+            found.push(
+              ...problems.map(
+                (problem) => `${mode} ${alignments.join()}: ${problem}`,
+              ),
+            );
+            expect(result.applied.length).toBeGreaterThan(0);
+            return {
+              applied: result.applied.map(({ id }) => id).toSorted(),
+              accepted: resolvedPresentation(batch, "accept"),
+            };
+          };
+          for (const alignments of ALIGNMENTS) {
+            const direct = await runIn("direct", alignments);
+            const tracked = await runIn("tracked-changes", alignments);
+            // Section 4: a pending revision may refuse a later operation
+            // tracked, so only batches that applied alike compare.
+            if (direct.applied.join() === tracked.applied.join())
+              expect(tracked.accepted).toEqual(direct.accepted);
+          }
           expect(found).toEqual([]);
         });
 });
