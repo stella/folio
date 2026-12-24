@@ -653,10 +653,10 @@ import { useDocxEditorRefApi } from "../composables/useDocxEditorRefApi";
 import { useFindReplace } from "../composables/useFindReplace";
 import { useFontLifecycle } from "../composables/useFontLifecycle";
 import { useFormattingActions } from "../composables/useFormattingActions";
+import { useHostReport } from "../composables/useHostReport";
 import { useHyperlinkManagement } from "../composables/useHyperlinkManagement";
 import { useImageActions } from "../composables/useImageActions";
 import { useKeyboardShortcuts } from "../composables/useKeyboardShortcuts";
-import { useMissedListener } from "../composables/useMissedListener";
 import { useOutlineSidebar } from "../composables/useOutlineSidebar";
 import { usePageSetupControls } from "../composables/usePageSetupControls";
 import { usePagesPointer } from "../composables/usePagesPointer";
@@ -768,14 +768,14 @@ provideFolioUI(props.components);
 const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
-// An event with a declared callback goes to the host once: through `emit`, or
-// to the callback where `emit` does not call it.
-const missedListener = useMissedListener(props);
+const reportToHost = useHostReport(props);
 
 /** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
-  emit("change", doc);
-  missedListener("onChange")?.(doc);
+  reportToHost("onChange", {
+    emit: () => emit("change", doc),
+    call: (listener) => listener(doc),
+  });
   emit("update:document", doc);
 }
 
@@ -785,8 +785,10 @@ function reportEditorError(error: Error): void {
   // The user reads the catalog's message; the error goes to onError.
   if (CanonicalSessionRefusalError.is(error))
     showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
-  emit("error", error);
-  missedListener("onError")?.(error);
+  reportToHost("onError", {
+    emit: () => emit("error", error),
+    call: (listener) => listener(error),
+  });
 }
 
 const editorMode = ref<EditorMode>(props.mode);
@@ -1401,10 +1403,11 @@ const commentManagement = useCommentManagement({
   commentsProp: () => props.comments,
   commentsFromRoom: () => props.collaboration !== undefined,
   canonicalTick: stateTick,
-  onCommentsChange: (next) => {
-    emit("comments-change", next);
-    missedListener("onCommentsChange")?.(next);
-  },
+  onCommentsChange: (next) =>
+    reportToHost("onCommentsChange", {
+      emit: () => emit("comments-change", next),
+      call: (listener) => listener(next),
+    }),
   reLayout,
   readOnly: () => readOnly.value,
   onReadOnlyEditAttempt: reportReadonlyEditAttempt,
@@ -1810,8 +1813,10 @@ function setEditorMode(mode: EditorMode): void {
     return;
   }
   editorMode.value = mode;
-  emit("mode-change", mode);
-  missedListener("onModeChange")?.(mode);
+  reportToHost("onModeChange", {
+    emit: () => emit("mode-change", mode),
+    call: (listener) => listener(mode),
+  });
 }
 
 function handleMenuAction(action: string): void {
@@ -2114,10 +2119,11 @@ const documentSearch = useFindReplace({
   displayMode,
   readOnly,
   onReadonlyEditAttempt: reportReadonlyEditAttempt,
-  onResultChange: (result) => {
-    emit("find-result-change", result);
-    missedListener("onFindResultChange")?.(result);
-  },
+  onResultChange: (result) =>
+    reportToHost("onFindResultChange", {
+      emit: () => emit("find-result-change", result),
+      call: (listener) => listener(result),
+    }),
 });
 watch(layout, () => {
   if (documentSearch.searchText.value) documentSearch.scheduleSearch();

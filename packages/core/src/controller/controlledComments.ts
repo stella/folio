@@ -5,6 +5,10 @@
  * document says nothing about that document: the host cannot have read it yet.
  * So that list is never written; the document's own is reported instead. A
  * list the host sets afterwards is a request to change the comments.
+ *
+ * This holds as well for a host that passes its first list only after it was
+ * told of an edit. The list can be one it fetched before the load, and writing
+ * it would remove the document's comments; reporting back removes nothing.
  */
 export type ControlledCommentsStep =
   /** Nothing to do. */

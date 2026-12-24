@@ -365,7 +365,7 @@ export type DocxEditorProps = {
   /**
    * Controlled comments array. When provided, the editor reads comment thread
    * metadata from this prop and emits every change through `onCommentsChange`.
-   * The value held when a document loads is never written into it: the
+   * The first value for a loaded document is never written into it: the
    * document's own list is reported through `onCommentsChange`, and a value set
    * after that changes the comments.
    * The host has to take that report over: a different list sent later, also
