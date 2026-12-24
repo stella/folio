@@ -123,6 +123,61 @@ const operationOf = (
   }
 };
 
+type ApplyEditOptions = {
+  reviewer: FolioDocxReviewer;
+  edit: Edit;
+  mode: "direct" | "tracked-changes";
+};
+
+/** One call, after which every hidden cell owns its records; none without a table. */
+const applyEdit = ({ reviewer, edit, mode }: ApplyEditOptions) => {
+  const snapshot = reviewer.snapshot();
+  const inTable = snapshot.blocks.filter(({ table }) => table !== undefined);
+  if (inTable.length === 0) return undefined;
+  const { id: blockId } =
+    inTable[edit.anchor % inTable.length] ??
+    panic("A table paragraph is missing");
+  const result = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode,
+      operations: [operationOf(edit, blockId)],
+    },
+    { snapshot, undefinedReferences: "refuse" },
+  );
+  reviewer["state"].doc.descendants((node) => {
+    const hidden: unknown = node.attrs["_docxVMergeContinuationCells"];
+    expect(sharedPaths(hidden)).toEqual([]);
+  });
+  return result;
+};
+
+test.each([
+  { mode: "direct", skipped: [] },
+  { mode: "tracked-changes", skipped: ["pendingTableChange"] },
+] as const)(
+  "a row beside a column deleted across the merge is answered: $mode",
+  async ({ mode, skipped }) => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await buildTableDocx(specOf(0, 2), (table) =>
+        withFormatting(table, { width: { value: 1400, type: "dxa" } }),
+      ),
+      { author: "Tester" },
+    );
+    const call = (type: Edit["type"]) =>
+      applyEdit({
+        reviewer,
+        edit: { type, anchor: 0, position: "after" },
+        mode,
+      });
+    expect(call("deleteTableColumn")?.skipped).toEqual([]);
+    expect(call("insertTableRow")?.skipped.map(({ reason }) => reason)).toEqual(
+      [...skipped],
+    );
+    await FolioDocxReviewer.fromBuffer(await reviewer.toBuffer());
+  },
+);
+
 test(
   "edits called one after another leave every hidden cell its own records",
   async () => {
@@ -143,29 +198,13 @@ test(
             { author: "Tester" },
           );
           for (const [index, edit] of edits.entries()) {
-            const snapshot = reviewer.snapshot();
-            const inTable = snapshot.blocks.filter(
-              ({ table }) => table !== undefined,
-            );
-            if (inTable.length === 0) break;
-            const { id: blockId } =
-              inTable[edit.anchor % inTable.length] ??
-              panic("A table paragraph is missing");
-            reviewer.applyDocumentOperations(
-              {
-                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-                mode,
-                operations: [
-                  { ...operationOf(edit, blockId), id: `edit${index}` },
-                ],
-              },
-              { snapshot, undefinedReferences: "refuse" },
-            );
-            reviewer["state"].doc.descendants((node) => {
-              const hidden: unknown =
-                node.attrs["_docxVMergeContinuationCells"];
-              expect(sharedPaths(hidden)).toEqual([]);
-            });
+            const result = applyEdit({ reviewer, edit, mode });
+            if (result === undefined) break;
+            // An edit applies or says why not; nothing is pending before the
+            // first, which only a split of a single cell has no work for.
+            expect(result.applied.length + result.skipped.length).toBe(1);
+            if (index === 0 && edit.type !== "splitTableCell")
+              expect(result.skipped).toEqual([]);
           }
           await FolioDocxReviewer.fromBuffer(await reviewer.toBuffer());
         },
