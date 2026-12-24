@@ -895,7 +895,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
   });
 
   test(
-    "generated gaps match contract 3.3 across tables at both ends, cells, and block content controls",
+    "generated gaps match the batch rule for gaps across tables at both ends, cells, and block content controls",
     () => {
       type GapStep =
         | { kind: "deletePara"; targetIdx: number }

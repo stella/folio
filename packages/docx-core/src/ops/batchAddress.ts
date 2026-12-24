@@ -1,6 +1,7 @@
 /**
  * Batch address translator: moves snapshot-bound addresses across the effects
- * of operations applied earlier in listed order (batch contract section 3).
+ * of operations applied earlier in listed order (the batch
+ * rules, named here by heading, are in `docs/document-operation-batches.md`).
  *
  * All point and range movement delegates directly to the sequencing layer's
  * position algebra (`mapPositionOverOp`, `mapRangeOverOp` in
@@ -76,6 +77,8 @@ export type LiveGapAddress = {
 
 export type TableStructureBinding = {
   tableKey: string;
+  /** The table that holds the named one, through any nesting; itself if none. */
+  outermostTableKey: string;
   rowKey: string;
   colStartKey: string;
   colEndKey: string;
@@ -115,12 +118,12 @@ export type BatchAppliedStep = {
   /**
    * Snapshot anchor id when the applied operation inserted blocks after it
    * (`insertAfterBlock`, `insertTable` after), so repeated insertions after
-   * the same anchor stay in listed order (contract 3.3).
+   * the same anchor stay in listed order (batch rule "Gaps").
    */
   insertedAfterSnapshotId?: string;
-  /** Snapshot row key when `insertTableRow` inserted after it (contract 3.3). */
+  /** Snapshot row key when `insertTableRow` inserted after it (batch rule "Gaps"). */
   insertedAfterRowKey?: string;
-  /** Snapshot column key when `insertTableColumn` inserted after it (contract 3.4). */
+  /** Snapshot column key when `insertTableColumn` inserted after it (batch rule "Tables"). */
   insertedAfterColKey?: string;
   /** Paragraph identity reported by the applied operation, when any. */
   paragraphIdentity?: BatchAppliedIdentity;
@@ -1751,7 +1754,7 @@ export class BatchAddressTranslator {
 
   /**
    * Bind a snapshot paragraph to its enclosing table, row, column span, and
-   * cell (contract 3.4). Call in Phase A before any batch step mutates the
+   * cell (batch rule "Tables"). Call in Phase A before any batch step mutates the
    * document.
    */
   bindTableStructure(
@@ -1761,8 +1764,19 @@ export class BatchAddressTranslator {
     if (para === undefined) return undefined;
     const cell = this.enclosingCellOf(para.containerKey);
     if (cell === undefined) return undefined;
+    let outermostTableKey = cell.tableKey;
+    for (;;) {
+      const table = this.tableByKey.get(outermostTableKey);
+      const outer =
+        table === undefined
+          ? undefined
+          : this.enclosingTableOf(table.containerKey);
+      if (outer === undefined) break;
+      outermostTableKey = outer.key;
+    }
     return {
       tableKey: cell.tableKey,
+      outermostTableKey,
       rowKey: cell.rowKey,
       colStartKey: cell.colStartKey,
       colEndKey: cell.colEndKey,
@@ -1802,7 +1816,7 @@ export class BatchAddressTranslator {
 
   /**
    * Translate a row insertion gap (`before` / `after` a snapshot row) to its
-   * current live anchor row and side (contract 3.3 & 3.4).
+   * current live anchor row and side (batch rules "Gaps" and "Tables").
    */
   translateTableRowGap(
     tableKey: string,
@@ -1895,7 +1909,7 @@ export class BatchAddressTranslator {
     return this.ownParagraphOfTable(table);
   }
 
-  /** Translate a snapshot column binding to its live grid index (contract 3.4). */
+  /** Translate a snapshot column binding to its live grid index (batch rule "Tables"). */
   translateTableColumn(
     tableKey: string,
     colKey: string,
@@ -1914,7 +1928,7 @@ export class BatchAddressTranslator {
 
   /**
    * Translate a column insertion gap (`before` / `after` a snapshot column) to
-   * its live grid insertion index `0..table.columns.length` (contract 3.4).
+   * its live grid insertion index `0..table.columns.length` (batch rule "Tables").
    */
   translateTableColumnGap(
     tableKey: string,
@@ -1977,7 +1991,7 @@ export class BatchAddressTranslator {
     return { status: "ok", address: { blockId: para.id } };
   }
 
-  /** Translate a snapshot block id to its current live block id (contract 3.1). */
+  /** Translate a snapshot block id to its current live block id (batch rule "Paragraph identity"). */
   translateBlock(snapshotBlockId: string): TranslationResult<LiveBlockAddress> {
     const standing = this.paragraphByKey.get(idKey(snapshotBlockId));
     if (standing === undefined) return { status: "missingBlock" };
@@ -1986,7 +2000,7 @@ export class BatchAddressTranslator {
 
   /**
    * Translate a snapshot range `[start, end)` to its current live range
-   * (contract 3.2). Non-empty ranges survive iff every character still stands,
+   * (batch rule "Ranges and offsets"). Non-empty ranges survive iff every character still stands,
    * contiguous, in one paragraph, with nothing inserted strictly inside; never
    * narrowed. Empty ranges translate as a point.
    */
@@ -2054,7 +2068,7 @@ export class BatchAddressTranslator {
 
   /**
    * Translate a snapshot point `(snapshotBlockId, offset)` to its current live
-   * position (contract 3.2). Uses one uniform live-deletion check across all
+   * position (batch rule "Ranges and offsets"). Uses one uniform live-deletion check across all
    * deletion forms: if an entry deletes the live paragraph the point is in, it
    * returns `missingBlock`.
    */
@@ -2125,14 +2139,26 @@ export class BatchAddressTranslator {
     };
   }
 
-  /** Translate a snapshot block-insertion gap to its live anchor (contract 3.3). */
+  /**
+   * Translate a snapshot block-insertion gap to its live anchor (batch rule
+   * "Gaps"). `besideTableKey` names the table an insertion goes beside through
+   * a paragraph in it: the gap stays beside that table once the paragraph is
+   * gone.
+   */
   translateGap(
     snapshotBlockId: string,
     side: "before" | "after",
+    besideTableKey?: string,
   ): TranslationResult<LiveGapAddress> {
-    const key = idKey(snapshotBlockId);
+    const named = idKey(snapshotBlockId);
+    const key =
+      besideTableKey !== undefined &&
+      !this.blockByKey.has(named) &&
+      this.gone.get(named)?.type !== "joined"
+        ? besideTableKey
+        : named;
     if (side === "before") return this.gapBefore(key);
-    const put = this.putAfter.get(key) ?? [];
+    const put = this.putAfter.get(named) ?? [];
     let lastStanding: TrackedBlock | undefined;
     for (const candidateKey of put) {
       const standing = this.blockByKey.get(candidateKey);

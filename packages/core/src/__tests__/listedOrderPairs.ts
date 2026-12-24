@@ -331,7 +331,10 @@ export type PairOutcome = {
 /** The second edit has nothing left to address. */
 type Unmapped = { unmapped: true };
 
-const savedParts = async (reviewer: FolioDocxReviewer): Promise<string> => {
+/** The saved parts, new ids numbered in order of appearance. */
+export const savedParts = async (
+  reviewer: FolioDocxReviewer,
+): Promise<string> => {
   const zip = await ZipArchive.read(await reviewer.toBuffer());
   let parts = "";
   // Comments are numbered over all parts: a range names its comment by id.
@@ -632,8 +635,11 @@ export const PENDING_DOCUMENTS = {
 export type PendingDocument = keyof typeof PENDING_DOCUMENTS;
 
 /** A pending document, packed. */
-export const createPendingPairDocument = async (name: PendingDocument) => {
-  const reviewer = await open(await createPairDocument("body"));
+export const createPendingPairDocument = async (
+  name: PendingDocument,
+  container: Exclude<PairContainer, "footnote"> = "body",
+) => {
+  const reviewer = await open(await createPairDocument(container));
   for (const { mode, operation } of PENDING_DOCUMENTS[name]) {
     const { skipped } = reviewer.applyDocumentOperations(
       {

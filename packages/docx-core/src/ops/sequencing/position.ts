@@ -178,7 +178,8 @@ export const mapPositionOverOp = (
  * `"before"`. One operation cannot both insert and delete inside `[from, to)`,
  * so the range survives iff both edges map into the same paragraph and the
  * length is unchanged; otherwise it returns `{ status: "removedContent" }` and
- * never narrows.
+ * never narrows. A comment's reference takes an offset and is no content: a
+ * range it lands in still holds, and covers it.
  */
 export const mapRangeOverOp = (
   range: TextRange,
@@ -201,7 +202,8 @@ export const mapRangeOverOp = (
     from === undefined ||
     to === undefined ||
     from.blockId !== to.blockId ||
-    to.offset - from.offset !== range.to - range.from
+    (to.offset - from.offset !== range.to - range.from &&
+      !isAnchoredComment(op))
   )
     return { status: "removedContent" };
   return {

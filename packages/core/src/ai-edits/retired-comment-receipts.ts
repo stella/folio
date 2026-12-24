@@ -55,7 +55,7 @@ const coversText = (node: PMNode): boolean =>
   node.isInline && !isZeroWidthAnchor(node) && !isAnnotationMarkerNode(node);
 
 type RetiredCommentReceiptsOptions = {
-  before: EditorState;
+  before: Pick<EditorState, "doc">;
   after: PMNode;
   applied: readonly FolioAIEditAppliedOperation[];
   operations: readonly Pick<FolioAIEditOperation, "id" | "type">[];

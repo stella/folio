@@ -168,6 +168,7 @@ import {
 } from "../../ai-edits/undefinedReferences";
 import {
   createWordDiffSession,
+  scopedWordDiffOptions,
   wordDiffSessionFromOptions,
 } from "../../ai-edits/word-diff";
 import type { FolioContentStatedNumbering } from "../../compare/content-types";
@@ -7779,18 +7780,26 @@ const applyFolioAIEditOperationsInternal = (
     operations,
     mode: options.mode ?? "tracked-changes",
     idSeed: revisionIdSeed ?? revisionStamp?.idSeed ?? peekRevisionId(),
-    applyOne: ({ view, snapshot, operation, idSeed, moves }) =>
-      applyOneOperation({
-        ...run,
-        moves,
-        view,
-        snapshot,
-        operations: [operation],
-        ...(revisionIdSeed !== undefined && { revisionIdSeed: idSeed }),
-        ...(revisionStamp !== undefined && {
-          revisionStamp: { ...revisionStamp, idSeed },
-        }),
-      }),
+    startRun: () => {
+      // The operations of a batch share one allowance for comparing words.
+      const shared =
+        options.wordDiffMode === "coarse"
+          ? {}
+          : { wordDiff: scopedWordDiffOptions(options.wordDiff) };
+      return ({ view, snapshot, operation, idSeed, moves }) =>
+        applyOneOperation({
+          ...run,
+          ...shared,
+          moves,
+          view,
+          snapshot,
+          operations: [operation],
+          ...(revisionIdSeed !== undefined && { revisionIdSeed: idSeed }),
+          ...(revisionStamp !== undefined && {
+            revisionStamp: { ...revisionStamp, idSeed },
+          }),
+        });
+    },
   });
 };
 

@@ -31,7 +31,7 @@ const buildTableDoc = async () =>
     ),
   );
 
-describe("listed-order table operations (batch contract 3.4)", () => {
+describe("listed-order table operations (the batch rule for tables)", () => {
   test("deleting the row that held the naming paragraph leaves the table addressable for deleteTable", async () => {
     const bytes = await buildTableDoc();
     const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
@@ -46,6 +46,65 @@ describe("listed-order table operations (batch contract 3.4)", () => {
     for (const mode of ["direct", "tracked-changes"] as const) {
       await expectBatchEqualsReplay({ bytes, mode, operations });
     }
+  });
+
+  test("a block beside a table stays beside it when the paragraph naming it goes", async () => {
+    const bytes = await buildTableDoc();
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    const blockId = reviewer.snapshot().blocks.find((b) => b.text === "A1")!.id;
+    const removals: FolioDocumentOperation[] = [
+      { id: "remove", type: "deleteTableColumn", blockId },
+      { id: "remove", type: "deleteTableRow", blockId },
+      { id: "remove", type: "deleteTable", blockId },
+    ];
+    const insertions: FolioDocumentOperation[] = [
+      {
+        id: "put",
+        type: "insertBeforeBlock",
+        blockId,
+        text: "Put",
+        tablePlacement: "besideTable",
+      },
+      {
+        id: "put",
+        type: "insertAfterBlock",
+        blockId,
+        text: "Put",
+        tablePlacement: "besideTable",
+      },
+      { id: "put", type: "insertTable", blockId, rows: [["Put"]] },
+    ];
+    for (const mode of ["direct", "tracked-changes"] as const)
+      for (const removal of removals)
+        for (const insertion of insertions) {
+          const applied = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+            author: "Reviewer",
+            session: "canonical",
+          });
+          const { skipped } = applied.applyDocumentOperations(
+            {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode,
+              operations: [removal, insertion],
+            },
+            { snapshot: applied.snapshot(), undefinedReferences: "refuse" },
+          );
+          if (mode === "direct") {
+            expect(skipped).toEqual([]);
+            const texts = applied.snapshot().blocks.map(({ text }) => text);
+            const at = insertion.type === "insertBeforeBlock" ? 1 : -2;
+            if (insertion.type !== "insertTable")
+              expect(texts.at(at)).toBe("Put");
+          }
+          await expectBatchEqualsReplay({
+            bytes,
+            mode,
+            operations: [removal, insertion],
+          });
+        }
   });
 
   test("row insertion gaps stay in listed order and land in deletion holes", async () => {
@@ -309,7 +368,7 @@ describe("table structure a cell's own blocks do not show", () => {
   });
 });
 
-describe("a column every row merges across (batch contract 3.4)", () => {
+describe("a column every row merges across (the batch rule for tables)", () => {
   const cell = (row: number, column: number, text: string, columnSpan = 1) => ({
     row,
     column,

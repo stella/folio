@@ -98,7 +98,9 @@ export type RunListedBatchOptions = {
     beforeProjection: CanonicalProjection;
     afterDocument: Document;
     afterProjection: CanonicalProjection;
+    operation: FolioDocumentOperation;
     entry: FolioDocumentOperationResult["applied"][number];
+    deletionSpans?: readonly { from: number; to: number }[];
   }) => string | null;
 };
 
@@ -177,7 +179,7 @@ export const runListedBatch = ({
     },
   );
 
-  // Phase A: bind every operation once against the snapshot (contract 2).
+  // Phase A: bind every operation once against the snapshot (batch rule "Binding").
   const boundEntries: (BoundListedOperation | null)[] = [];
   for (const operation of batch.operations) {
     const bound = bindListedOperation({
@@ -302,7 +304,11 @@ export const runListedBatch = ({
         beforeProjection: liveProjection,
         afterDocument: outcome.nextDocument,
         afterProjection: checkedProjection.value,
+        operation,
         entry: outcome.entry,
+        ...(outcome.deletionSpans === undefined
+          ? {}
+          : { deletionSpans: outcome.deletionSpans }),
       });
       if (fidelityError !== null) {
         skipped.push({

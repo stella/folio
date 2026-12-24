@@ -5,6 +5,7 @@
  * counted by document, mode and kind, so a failure names what it is.
  */
 
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 import { propertyTestTimeout } from "../../../../test/property-testing";
@@ -40,7 +41,8 @@ const KINDS: ReadonlySet<string> = new Set([
 ]);
 /**
  * PR CI sweeps these two: together they hold every
- * way a pending mark can stand beside an edit. The extended property proofs sweep all of them (`LISTED_ORDER_SWEEP=all`).
+ * way a pending mark can stand beside an edit. The extended property proofs sweep
+ * all of them (`LISTED_ORDER_SWEEP=all`); names separated by commas sweep those.
  */
 const PR_DOCUMENTS = [
   "deletedB",
@@ -85,11 +87,23 @@ const sweep = async (documents: readonly PendingDocument[]) => {
 const isPendingDocument = (name: string): name is PendingDocument =>
   Object.hasOwn(PENDING_DOCUMENTS, name);
 
+const documentsToSweep = (
+  requested: string | undefined,
+): readonly PendingDocument[] => {
+  if (requested === undefined) return PR_DOCUMENTS;
+  if (requested === SWEEP_ALL)
+    return Object.keys(PENDING_DOCUMENTS).filter(isPendingDocument);
+  return requested
+    .split(",")
+    .map((name) =>
+      isPendingDocument(name)
+        ? name
+        : panic("LISTED_ORDER_SWEEP names no document", { name }),
+    );
+};
+
 test("pairs beside a blank or pending paragraph match single-call replay", async () => {
-  const documents =
-    process.env["LISTED_ORDER_SWEEP"] === SWEEP_ALL
-      ? Object.keys(PENDING_DOCUMENTS).filter(isPendingDocument)
-      : PR_DOCUMENTS;
+  const documents = documentsToSweep(process.env["LISTED_ORDER_SWEEP"]);
   const counts = await sweep(documents);
   console.log(`LISTED_ORDER_SWEEP ${JSON.stringify(counts)}`);
   expect(counts).toEqual({});

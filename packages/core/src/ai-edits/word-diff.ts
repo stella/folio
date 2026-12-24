@@ -1711,10 +1711,16 @@ const hasWordDiffSession = (
 /** Attach one internal work scope without widening a caller-facing option type. */
 export const createScopedWordDiffOptions = <Options extends WordDiffOptions>(
   options: Options,
-): Options => ({
-  ...options,
-  [WORD_DIFF_SESSION]: createWordDiffSession(options),
-});
+): Options => {
+  const read = { ...options };
+  return { ...read, [WORD_DIFF_SESSION]: createWordDiffSession(read) };
+};
+
+/** `options` with an internal work scope: the one they hold, or a new one. */
+export const scopedWordDiffOptions = (
+  options: WordDiffOptions = {},
+): WordDiffOptions =>
+  hasWordDiffSession(options) ? options : createScopedWordDiffOptions(options);
 
 /** Reuse an internal scope when present; ordinary public callers get a fresh one. */
 export const wordDiffSessionFromOptions = (

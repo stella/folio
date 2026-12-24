@@ -75,7 +75,8 @@ type ApplyInListedOrderOptions = {
   operations: readonly FolioDocumentOperation[];
   mode: FolioAIEditApplyMode;
   idSeed: number;
-  applyOne: (request: SingleOperationRequest) => FolioAIEditApplyOutcome;
+  /** What applies one operation, made anew for each run of the batch. */
+  startRun: () => (request: SingleOperationRequest) => FolioAIEditApplyOutcome;
 };
 
 type BatchRun = {
@@ -90,9 +91,10 @@ const runInTurn = ({
   operations,
   mode,
   idSeed: firstIdSeed,
-  applyOne,
+  startRun,
   moves,
 }: ApplyInListedOrderOptions & { moves: ReadonlySet<string> }): BatchRun => {
+  const applyOne = startRun();
   let state: EditorState = view.state;
   const transactions: Transaction[] = [];
   const outcomes = new Map<string, FolioAIEditApplyOutcome>();

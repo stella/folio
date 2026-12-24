@@ -1,6 +1,6 @@
 /**
  * Phase A of a listed-order batch: bind every operation once against the input
- * snapshot (batch contract section 2).
+ * snapshot ("Binding" in `docs/document-operation-batches.md`).
  */
 import type { Result } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
@@ -390,12 +390,30 @@ export const bindListedOperation = ({
     }
     case "insertBeforeBlock":
     case "insertAfterBlock":
+    case "insertTable":
+    case "insertSignatureTable": {
+      // A block that goes beside a table names the table through its anchor.
+      const besideTable =
+        effective.type === "insertTable" ||
+        effective.type === "insertSignatureTable" ||
+        effective.tablePlacement === "besideTable";
+      const tableBinding = besideTable
+        ? bindTableStructure(blockId)
+        : undefined;
+      return {
+        status: "bound",
+        entry: {
+          operation: effective,
+          snapshotBlockId: blockId,
+          ...(listStart === undefined ? {} : { listStart }),
+          ...(tableBinding === undefined ? {} : { tableBinding }),
+        },
+      };
+    }
     case "deleteBlock":
     case "replaceBlock":
     case "mergeBlockWithNext":
     case "setBlockParagraphProperties":
-    case "insertTable":
-    case "insertSignatureTable":
       return {
         status: "bound",
         entry: {

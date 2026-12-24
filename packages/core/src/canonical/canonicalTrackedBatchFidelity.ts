@@ -10,14 +10,17 @@ import {
 } from "@stll/docx-core/ops";
 
 import { comparisonApplying } from "../ai-edits/note-references";
+import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
 import {
+  addedProtectedContent,
+  losesAddedContent,
   missingProtectedBlockKind,
   newlyDeletedProtectedBlocks,
   sameOriginalBlocks,
 } from "../ai-edits/tracked-batch-fidelity";
 import type { BlockContent, Document, Paragraph } from "../types/document";
 import { itemBefore } from "../utils/listItems";
-import type { createCanonicalBatchReview } from "./canonicalBatchReview";
+import { createCanonicalBatchReview } from "./canonicalBatchReview";
 import { changedWindow } from "./canonicalSeedContent";
 import {
   type IsolatedTextChange,
@@ -253,7 +256,7 @@ const checkCanonicalTrackedBatchFidelity = ({
 };
 
 /** Check canonical review through the package model before publishing. */
-export const canonicalTrackedBatchFidelityError = (
+const canonicalTrackedBatchFidelityError = (
   options: CanonicalTrackedBatchFidelityOptions,
 ): string | null => {
   const verdict = Result.try({
@@ -261,4 +264,108 @@ export const canonicalTrackedBatchFidelityError = (
     catch: () => "The tracked result could not be verified.",
   });
   return verdict.isOk() ? verdict.value : verdict.error;
+};
+
+/**
+ * Whether Accept All would lose protected content the batch itself added.
+ * {@link canonicalTrackedBatchFidelityError} compares with the document
+ * before the batch, which does not hold it. This is no refusal: single calls
+ * may remove such content on purpose, so the operations are then checked one
+ * at a time.
+ */
+const batchMayLoseAddedContent = ({
+  createdCommentIds,
+  review,
+}: Pick<
+  CanonicalTrackedBatchFidelityOptions,
+  "createdCommentIds" | "review"
+>): boolean => {
+  if (comparisonApplying()) return false;
+  const before = findStoryBody(review.before, review.story);
+  const after = findStoryBody(review.after, review.story);
+  if (before === undefined || after === undefined) return false;
+  const live = changedWindow(before.content, after.content);
+  const expected = addedProtectedContent(live, createdCommentIds);
+  if (expected === null) return false;
+  const accepted = review.accept();
+  return (
+    accepted === null ||
+    losesAddedContent(
+      expected,
+      live,
+      changedWindow(accepted.original, accepted.edited),
+    )
+  );
+};
+
+type TrackedVersion = Parameters<
+  typeof createCanonicalBatchReview
+>[0]["before"];
+
+type VerifyTrackedOperationsOptions = Omit<
+  Parameters<typeof createCanonicalBatchReview>[0],
+  "before" | "after"
+> &
+  Pick<
+    Parameters<typeof addRetiredCommentReceipts>[0],
+    "applied" | "operations" | "sourceRanges"
+  > & { before: TrackedVersion; after: TrackedVersion };
+
+type TrackedVerdict =
+  | { type: "kept" }
+  /** Accepting all loses content the operations added themselves. */
+  | { type: "addedContentAtRisk" }
+  | { type: "refused"; message: string };
+
+/**
+ * Check what `applied` made of `before`, and record on each entry the
+ * comments its deletion takes along. A single call, a whole batch and each
+ * operation of a batch checked one at a time are all judged here.
+ */
+export const verifyTrackedOperations = ({
+  before,
+  after,
+  story,
+  admission,
+  applied,
+  operations,
+  sourceRanges,
+}: VerifyTrackedOperationsOptions): TrackedVerdict => {
+  const review = createCanonicalBatchReview({
+    before,
+    after,
+    story,
+    admission,
+  });
+  addRetiredCommentReceipts({
+    before: { doc: before.projection },
+    after: after.projection,
+    applied,
+    // A relocation keeps its paragraph's comments at the destination.
+    operations: operations.filter(
+      (operation) =>
+        operation.type !== "deleteBlock" ||
+        !("moveId" in operation) ||
+        operation.moveId === undefined,
+    ),
+    ...(sourceRanges === undefined ? {} : { sourceRanges }),
+    acceptedCommentIds: review.acceptedCommentIds,
+  });
+  const createdCommentIds = new Set(
+    applied.flatMap(({ commentId }) =>
+      commentId === undefined ? [] : [commentId],
+    ),
+  );
+  const message = canonicalTrackedBatchFidelityError({
+    review,
+    createdCommentIds,
+    retiredCommentIds: applied.flatMap(
+      ({ retiredCommentIds }) => retiredCommentIds ?? [],
+    ),
+  });
+  if (message !== null) return { type: "refused", message };
+  return applied.length > 1 &&
+    batchMayLoseAddedContent({ review, createdCommentIds })
+    ? { type: "addedContentAtRisk" }
+    : { type: "kept" };
 };

@@ -238,7 +238,6 @@ import type {
 } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
-import { createCanonicalBatchReview } from "./canonicalBatchReview";
 import {
   canonicalCommentBody,
   compileCanonicalComments,
@@ -256,7 +255,7 @@ import type {
   CanonicalProjection,
   CanonicalSession,
 } from "./canonicalSession";
-import { canonicalTrackedBatchFidelityError } from "./canonicalTrackedBatchFidelity";
+import { verifyTrackedOperations } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
 import { controlEdgesAt } from "./controlEdges";
 import {
@@ -2516,7 +2515,7 @@ type ResolveTableStructureOptions = {
   styles: () => StyleEngine;
   /**
    * Pre-translated logical grid column index for `deleteTableColumn` and
-   * `insertTableColumn` from `BatchAddressTranslator` (contract 3.4).
+   * `insertTableColumn` from `BatchAddressTranslator` (batch rule "Tables").
    */
   resolvedColumnIndex?: number;
 };
@@ -2935,7 +2934,7 @@ const pairedMoveIds = ({
 };
 
 /**
- * The operations as they run (batch contract 3.6): a relocation takes effect
+ * The operations as they run (batch rule "Moves"): a relocation takes effect
  * where its later half is listed, so its earlier half runs right before that.
  */
 const inRunningOrder = (
@@ -3971,7 +3970,6 @@ export class CanonicalPublicOperations {
       headingLookups.set(definitions, lookup);
       return lookup;
     };
-    const { diff } = wordDiffSessionFromOptions(options.wordDiff);
     const { revisionHistory } = this.options;
     let nextRevisionId =
       options.revisionStamp?.idSeed ?? revisionHistory?.next ?? 1;
@@ -4071,6 +4069,9 @@ export class CanonicalPublicOperations {
       listed: FolioDocumentOperationBatch,
       verifyStepFidelity: RunListedBatchOptions["verifyStepFidelity"],
     ) => {
+      // One allowance for a whole run of the batch, new for each run: a run
+      // that is discarded leaves the next one as finely cut as the first.
+      const { diff } = wordDiffSessionFromOptions(options.wordDiff);
       const mintList = createBatchListMinter(() => readModel(session.document));
       const allocate = createEditorIntentIdAllocator({
         reservedBlockIds: session.reservedBlockIds,
@@ -4777,9 +4778,11 @@ export class CanonicalPublicOperations {
                       beforeProjection,
                       afterDocument,
                       afterProjection,
+                      operation,
                       entry,
+                      deletionSpans,
                     }) => {
-                      const stepReview = createCanonicalBatchReview({
+                      const verdict = verifyTrackedOperations({
                         story,
                         admission: lockAdmission,
                         before: {
@@ -4790,16 +4793,19 @@ export class CanonicalPublicOperations {
                           document: afterDocument,
                           projection: afterProjection.doc,
                         },
+                        applied: [entry],
+                        operations: [operation],
+                        ...(deletionSpans === undefined
+                          ? {}
+                          : {
+                              sourceRanges: new Map([
+                                [operation.id, deletionSpans],
+                              ]),
+                            }),
                       });
-                      return canonicalTrackedBatchFidelityError({
-                        review: stepReview,
-                        createdCommentIds: new Set(
-                          entry.commentId === undefined
-                            ? []
-                            : [entry.commentId],
-                        ),
-                        retiredCommentIds: entry.retiredCommentIds ?? [],
-                      });
+                      return verdict.type === "refused"
+                        ? verdict.message
+                        : null;
                     },
                   ),
                   false,

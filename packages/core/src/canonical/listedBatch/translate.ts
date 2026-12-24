@@ -1,6 +1,7 @@
 /**
  * Translate a snapshot-bound operation to its live document address using
- * `BatchAddressTranslator` (batch contract section 3).
+ * `BatchAddressTranslator` ("Translation" in
+ * `docs/document-operation-batches.md`).
  */
 import { panic } from "better-result";
 
@@ -30,7 +31,7 @@ export type TranslateResult =
       resolvedRange?: ResolvedLiveCleanRange;
       /**
        * Translated logical grid column index for `deleteTableColumn` and
-       * `insertTableColumn`, computed by `BatchAddressTranslator` (contract 3.4).
+       * `insertTableColumn`, computed by `BatchAddressTranslator` (batch rule "Tables").
        */
       resolvedColumnIndex?: number;
     }
@@ -169,6 +170,7 @@ export const translateBoundOperation = ({
       const moved = translator.translateGap(
         snapshotBlockId,
         operation.type === "insertAfterBlock" ? "after" : "before",
+        entry.tableBinding?.outermostTableKey,
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };
@@ -199,6 +201,7 @@ export const translateBoundOperation = ({
       const moved = translator.translateGap(
         snapshotBlockId,
         operation.position === "before" ? "before" : "after",
+        entry.tableBinding?.outermostTableKey,
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };

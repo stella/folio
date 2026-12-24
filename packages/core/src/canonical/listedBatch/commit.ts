@@ -7,7 +7,6 @@ import type { EditorState } from "prosemirror-state";
 
 import type { OpStory } from "@stll/docx-core/ops";
 
-import { addRetiredCommentReceipts } from "../../ai-edits/retired-comment-receipts";
 import { changedFolioParagraphs } from "../../ai-edits/snapshot";
 import type {
   FolioAIEditSkippedOperation,
@@ -21,7 +20,6 @@ import type {
 } from "../../document-operations";
 import type { CanonicalRefusalGround } from "../../types/canonicalCapabilities";
 import type { Document } from "../../types/document";
-import { createCanonicalBatchReview } from "../canonicalBatchReview";
 import type { CanonicalAdmission } from "../canonicalLockGuard";
 import { keepStandingRevisionReceipts } from "../canonicalRevisionReceipts";
 import type {
@@ -32,7 +30,7 @@ import type {
   CanonicalSessionError,
   CanonicalStagedBatch,
 } from "../canonicalSession";
-import { canonicalTrackedBatchFidelityError } from "../canonicalTrackedBatchFidelity";
+import { verifyTrackedOperations } from "../canonicalTrackedBatchFidelity";
 import type { RunListedBatchResult } from "./run";
 
 export type ListedBatchStaging = {
@@ -171,7 +169,7 @@ export const commitListedBatch = ({
 
   if (batch.mode !== "direct" && batch.mode !== "suggested") {
     const trackedOperations = [...appliedById.values()];
-    const review = createCanonicalBatchReview({
+    const verdict = verifyTrackedOperations({
       story,
       admission: lockAdmission,
       before: { document: snapshotDocument, projection: state.doc },
@@ -179,38 +177,18 @@ export const commitListedBatch = ({
         document: prepared.value.document,
         projection: prepared.value.projection.doc,
       },
-    });
-    addRetiredCommentReceipts({
-      before: state,
-      after: prepared.value.projection.doc,
       applied: trackedOperations,
-      // A relocation keeps its paragraph's comments at the destination.
-      operations: batch.operations.filter(
-        (operation) =>
-          operation.type !== "deleteBlock" || operation.moveId === undefined,
-      ),
+      operations: batch.operations,
       sourceRanges: deletionSpansById,
-      acceptedCommentIds: review.acceptedCommentIds,
     });
-    const message = canonicalTrackedBatchFidelityError({
-      review,
-      createdCommentIds: new Set(
-        trackedOperations.flatMap(({ commentId }) =>
-          commentId === undefined ? [] : [commentId],
-        ),
-      ),
-      retiredCommentIds: trackedOperations.flatMap(
-        ({ retiredCommentIds }) => retiredCommentIds ?? [],
-      ),
-    });
-    if (message !== null) {
-      if (
-        retryWithPerStepFidelity !== undefined &&
-        trackedOperations.length > 1 &&
-        !batch.atomic
-      ) {
-        return retryWithPerStepFidelity();
-      }
+    if (
+      retryWithPerStepFidelity !== undefined &&
+      trackedOperations.length > 1 &&
+      verdict.type !== "kept"
+    )
+      return retryWithPerStepFidelity();
+    if (verdict.type === "refused") {
+      const { message } = verdict;
       for (const { id } of trackedOperations)
         skipped.push({ id, reason: "invalidResult", message });
       return buildResult({

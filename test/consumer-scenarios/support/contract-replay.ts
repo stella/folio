@@ -1,5 +1,5 @@
 /**
- * The batch contract as single calls. Every operation of a listed sequence is
+ * The batch rules (`docs/document-operation-batches.md`) as single calls. Every operation of a listed sequence is
  * bound against the snapshot the sequence was read at, restated against the
  * document the operations before it left, and sent alone. What the sequence
  * does as one batch is what this replay does.
@@ -220,6 +220,8 @@ type BoundOperation = {
   boundPoint?: number;
   tableBinding?: TableBinding;
   endTableBinding?: TableBinding;
+  /** The table a block goes beside, named through a paragraph in it. */
+  besideTableKey?: string;
   preSkip?: string;
 };
 
@@ -331,7 +333,7 @@ const blocksOf = (
 ): FolioAIBlock[] =>
   snapshotOf(target, story).blocks.filter((b) => b.kind !== "diagnostic");
 
-/** Bind one operation against the input snapshot (contract section 2). */
+/** Bind one operation against the input snapshot (batch rule "Binding"). */
 const bindOperation = (
   operation: ModeledOperation,
   snapshot: FolioAIEditSnapshot,
@@ -473,6 +475,23 @@ const bindOperation = (
         return { operation, snapshotBlockId, tableBinding, endTableBinding };
       }
       return { operation, snapshotBlockId, tableBinding };
+    }
+    case "insertBeforeBlock":
+    case "insertAfterBlock":
+    case "insertTable":
+    case "insertSignatureTable": {
+      const besideTable =
+        operation.type === "insertTable" ||
+        operation.type === "insertSignatureTable" ||
+        operation.tablePlacement === "besideTable";
+      const besideTableKey = besideTable
+        ? model.outermostTableKeyOf(snapshotBlockId)
+        : undefined;
+      return {
+        operation,
+        snapshotBlockId,
+        ...(besideTableKey === undefined ? {} : { besideTableKey }),
+      };
     }
     default:
       return { operation, snapshotBlockId };
@@ -946,7 +965,7 @@ class ReplayModel {
   /**
    * Where a snapshot offset stands now: a paragraph id and an offset in its
    * visible text. Characters pending a tracked deletion still stand in the
-   * live view (contract 3.2), so a point anchored at one translates to its
+   * live view (batch rule "Ranges and offsets"), so a point anchored at one translates to its
    * live paragraph and lets the single call decide.
    */
   pointOf(
@@ -981,7 +1000,7 @@ class ReplayModel {
 
   /**
    * Where a splitBlock's separator stands now. Like `pointOf`, characters
-   * pending a tracked deletion still stand in the live view (contract 3.2), so
+   * pending a tracked deletion still stand in the live view (batch rule "Ranges and offsets"), so
    * if every character of `[start, end)` still stands (even if pending
    * deletion) contiguous in one paragraph, the offset translates and the
    * single call decides. If any character was actually removed (direct delete,
@@ -1026,15 +1045,39 @@ class ReplayModel {
     return { status: "skipped", reason: "removedContent" };
   }
 
-  /** The gap an insertion beside `snapshotId` restates to (contract 3.3). */
+  /** The outermost table holding a snapshot paragraph. Read before any call. */
+  outermostTableKeyOf(snapshotId: string): string | undefined {
+    let outermost: string | undefined;
+    let table = this.enclosingTableOf(idKey(snapshotId));
+    while (table !== undefined) {
+      outermost = table.key;
+      table = this.cellTableOf(table.container);
+    }
+    return outermost;
+  }
+
+  private cellTableOf(container: string): TableEntry | undefined {
+    const cell = this.cellByContainer.get(container);
+    return cell === undefined ? undefined : this.tableByKey.get(cell.tableKey);
+  }
+
+  /** The gap an insertion beside `snapshotId` restates to (batch rule "Gaps"). */
   gapOf(
     snapshotId: string,
     side: Gap["side"],
+    besideTableKey?: string,
   ):
     { status: "ok"; gap: Gap } | { status: "skipped"; reason: "missingBlock" } {
-    const key = idKey(snapshotId);
+    const named = idKey(snapshotId);
+    // Beside a table, the paragraph only names the table.
+    const key =
+      besideTableKey !== undefined &&
+      !this.byKey.has(named) &&
+      this.gone.get(named)?.type !== "joined"
+        ? besideTableKey
+        : named;
     if (side === "before") return this.before(key);
-    const put = this.putAfter.get(key) ?? [];
+    const put = this.putAfter.get(named) ?? [];
     let lastStanding: TrackedEntry | undefined;
     for (const candidateKey of put) {
       const entry = this.byKey.get(candidateKey);
@@ -2336,6 +2379,7 @@ const restate = (
       const moved = model.gapOf(
         snapshotBlockId,
         operation.type === "insertAfterBlock" ? "after" : "before",
+        bound.besideTableKey,
       );
       if (moved.status !== "ok") return moved;
       const { gap } = moved;
@@ -2366,6 +2410,7 @@ const restate = (
       const moved = model.gapOf(
         snapshotBlockId,
         operation.position === "before" ? "before" : "after",
+        bound.besideTableKey,
       );
       if (moved.status !== "ok") return moved;
       return {
