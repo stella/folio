@@ -10,6 +10,7 @@ import type {
   ShapeContent,
   ShapeTextBody,
 } from "../model/document";
+import { blockPosition, eachParagraph, paragraphBlocks } from "./blockIndex";
 import { idKey } from "./ids";
 import {
   asParagraphContent,
@@ -17,6 +18,7 @@ import {
   type InlineNode,
   rebuildNode,
 } from "./leaves";
+import { spliceItems } from "./listSplice";
 import { OP_STORIES, type OpStory } from "./types";
 
 /**
@@ -324,7 +326,7 @@ const placedTextBoxes = new WeakMap<Paragraph, readonly PlacedTextBox[]>();
  */
 const textBoxBodies = new WeakMap<ShapeTextBody, DocumentBody>();
 
-const textBoxBody = (textBody: ShapeTextBody): DocumentBody => {
+export const textBoxBody = (textBody: ShapeTextBody): DocumentBody => {
   let body = textBoxBodies.get(textBody);
   if (body === undefined) {
     body = { content: textBody.content };
@@ -417,13 +419,18 @@ const findTextBox = (
   const host = findStoryBody(document, story.host);
   if (host === undefined) return undefined;
   const key = idKey(story.blockId);
-  for (const [top, block] of host.content.entries()) {
-    const held = heldBy(block, key);
-    if (held === undefined) continue;
-    const box = paragraphTextBoxes(held.paragraph).at(story.index);
-    return box === undefined ? undefined : { host, top, held, ...box };
-  }
-  return undefined;
+  const [holder, ...others] = paragraphBlocks.holders(host.content, key);
+  if (holder === undefined) return undefined;
+  // A repeated id names its first paragraph in document order.
+  const top =
+    others.length === 0
+      ? blockPosition(host.content, holder)
+      : host.content.findIndex((block) => heldBy(block, key) !== undefined);
+  const block = host.content[top];
+  const held = block && heldBy(block, key);
+  if (held === undefined) return undefined;
+  const box = paragraphTextBoxes(held.paragraph).at(story.index);
+  return box === undefined ? undefined : { host, top, held, ...box };
 };
 
 const withLeafAt = (
@@ -486,7 +493,12 @@ const replaceTextBoxBody = ({
   const block = found.held.put(paragraph);
   const host: DocumentBody = {
     ...found.host,
-    content: replacedAt(found.host.content, found.top, block),
+    content: spliceItems({
+      items: found.host.content,
+      start: found.top,
+      count: 1,
+      replacement: [block],
+    }),
   };
   if (found.host.sections !== undefined) {
     const sections = [...found.host.sections];
@@ -506,44 +518,50 @@ const replaceTextBoxBody = ({
   return replaceStoryBody({ document, story: story.host, body: host });
 };
 
-/** The text boxes drawn in a story's paragraphs, each followed by those inside it, in document order. */
+/** A text box's address, and the body it reads. */
+export type LocatedTextBox = { story: TextBoxStory; body: DocumentBody };
+
+/** The text boxes drawn in a story body, each followed by those inside it, in document order. */
+export const textBoxesDrawnIn = (
+  story: StoryAddress,
+  body: DocumentBody,
+): LocatedTextBox[] => {
+  const out: LocatedTextBox[] = [];
+  // An address reads the first paragraph its id names.
+  const named = new Map<string, Paragraph>();
+  eachParagraph(body.content, (paragraph) => {
+    const blockId = paragraph.paraId;
+    if (blockId === undefined) return;
+    const key = idKey(blockId);
+    const host = named.get(key) ?? paragraph;
+    named.set(key, host);
+    for (const index of paragraphTextBoxes(paragraph).keys()) {
+      const placed = paragraphTextBoxes(host).at(index);
+      if (placed === undefined) continue;
+      const box: LocatedTextBox = {
+        story: { kind: "textBox", host: story, blockId, index },
+        body: textBoxBody(placed.leaf.shape.textBody),
+      };
+      out.push(box, ...textBoxesDrawnIn(box.story, box.body));
+    }
+  });
+  return out;
+};
+
+/** The text boxes drawn in a story of a document ({@link textBoxesDrawnIn}). */
+export const textBoxesIn = (
+  document: Document,
+  story: StoryAddress,
+): LocatedTextBox[] => {
+  const body = findStoryBody(document, story);
+  return body === undefined ? [] : textBoxesDrawnIn(story, body);
+};
+
+/** The addresses of the text boxes drawn in a story of a document. */
 export const textBoxStoriesIn = (
   document: Document,
   story: StoryAddress,
-): TextBoxStory[] => {
-  const out: TextBoxStory[] = [];
-  const visit = (blocks: readonly BlockContent[]): void => {
-    for (const block of blocks)
-      switch (block.type) {
-        case "paragraph": {
-          const blockId = block.paraId;
-          if (blockId === undefined) break;
-          for (const index of paragraphTextBoxes(block).keys()) {
-            const box: TextBoxStory = {
-              kind: "textBox",
-              host: story,
-              blockId,
-              index,
-            };
-            out.push(box, ...textBoxStoriesIn(document, box));
-          }
-          break;
-        }
-        case "table":
-          for (const row of block.rows)
-            for (const cell of row.cells) visit(cell.content);
-          break;
-        case "blockSdt":
-        case "blockCustomXml":
-          visit(block.content);
-          break;
-        default:
-          break;
-      }
-  };
-  visit(findStoryBody(document, story)?.content ?? []);
-  return out;
-};
+): TextBoxStory[] => textBoxesIn(document, story).map((box) => box.story);
 
 /**
  * A paragraph's content with each text box's body left empty: what the
