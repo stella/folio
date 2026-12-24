@@ -4,9 +4,14 @@ import type {
   FlowBlock,
   ParagraphBlock,
 } from "../layout-engine/types";
+import type { BookmarkRange } from "./bookmarkRanges";
 import { evaluateField } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
+import {
+  type BookmarkedTextBuilder,
+  createBookmarkedText,
+} from "./referenceText";
 
 type BookmarkTextInputs = {
   fieldValues?: FieldTextValues;
@@ -18,61 +23,86 @@ const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 
 /**
- * Map each bookmark name to the text of its anchoring paragraph, for REF
- * cross-references (e.g. "see Section 1.3"). Folio anchors bookmarks at the
- * paragraph level, so a REF resolves to that paragraph's visible text. Document
- * order, independent of layout. First paragraph carrying a name wins.
+ * Map each bookmark a REF field can repeat to the text it covers in `blocks`.
+ * `ranges` come from the document the blocks were laid out from
+ * (`bookmarkRanges`), in its positions; the text is the blocks' own, with the
+ * field results they show. A paragraph's automatic number is not part of it.
  */
 export function buildBookmarkText(
   blocks: readonly FlowBlock[],
+  ranges: readonly BookmarkRange[],
   inputs: BookmarkTextInputs = {},
 ): Map<string, string> {
   const map = new Map<string, string>();
-  walkBlocks(blocks, map, inputs);
+  if (ranges.length === 0) return map;
+  const paragraphs = new Map<number, ParagraphBlock>();
+  collectParagraphs(blocks, paragraphs);
+  for (const range of ranges) {
+    const text = createBookmarkedText();
+    for (const position of range.paragraphs) {
+      const paragraph = paragraphs.get(position);
+      if (paragraph) addParagraphText(paragraph, range, text, inputs);
+      // A view or a preview may leave a paragraph out of the blocks.
+      else text.addUnrepeatable();
+      text.endParagraph();
+    }
+    const { reference } = text.finish();
+    if (reference !== undefined) map.set(range.name, reference);
+  }
   return map;
 }
 
-function walkBlocks(
+function collectParagraphs(
   blocks: readonly FlowBlock[],
-  map: Map<string, string>,
-  inputs: BookmarkTextInputs,
+  paragraphs: Map<number, ParagraphBlock>,
 ): void {
   for (const block of blocks) {
     if (block.kind === "paragraph") {
-      if (!block.bookmarks || block.bookmarks.length === 0) {
-        continue;
-      }
-      const text = paragraphText(block, inputs);
-      for (const name of block.bookmarks) {
-        if (!map.has(name)) {
-          map.set(name, text);
-        }
+      if (block.pmStart !== undefined && !paragraphs.has(block.pmStart)) {
+        paragraphs.set(block.pmStart, block);
       }
     } else if (block.kind === "table") {
       for (const row of block.rows) {
         for (const cell of row.cells) {
-          walkBlocks(cell.blocks, map, inputs);
+          collectParagraphs(cell.blocks, paragraphs);
         }
       }
     } else if (block.kind === "textBox") {
-      walkBlocks(block.content, map, inputs);
+      collectParagraphs(block.content, paragraphs);
     }
   }
 }
 
-function paragraphText(
+function addParagraphText(
   block: ParagraphBlock,
+  { from, to }: BookmarkRange,
+  text: BookmarkedTextBuilder,
   inputs: BookmarkTextInputs,
-): string {
-  let text = "";
+): void {
   for (const run of block.runs) {
-    if (run.kind === "text") {
-      text += run.text;
+    if (
+      run.pmStart === undefined ||
+      run.pmStart < from ||
+      (run.pmEnd ?? run.pmStart) > to
+    ) {
+      continue;
+    }
+    if (run.kind === "tab") {
+      if (!run.isDeletion && !run.hidden) text.addText("\t");
     } else if (run.kind === "field") {
-      text += bookmarkFieldText(run, inputs);
+      if (!run.isDeletion && !run.hidden) {
+        text.addText(bookmarkFieldText(run, inputs));
+      }
+    } else if (
+      run.kind === "text" &&
+      !run.isDeletion &&
+      !run.hidden &&
+      run.footnoteRefId === undefined &&
+      run.endnoteRefId === undefined
+    ) {
+      text.addText(run.text);
     }
   }
-  return text.trim();
 }
 
 function bookmarkFieldText(

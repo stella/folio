@@ -3,7 +3,6 @@ import { panic } from "better-result";
 import {
   gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
-  numberingLevelHasMarkerSlot,
 } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
@@ -33,9 +32,22 @@ import {
   type TableCellContext,
 } from "../fields/expressionEvaluator";
 import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
+import {
+  type BookmarkedTextBuilder,
+  bookmarkKey,
+  createBookmarkedText,
+  parseReference,
+  referenceText,
+} from "../fields/referenceText";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
 import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
 import type { Layout } from "../layout-engine/types";
+import { HYPHEN_TEXT_CARRIERS } from "../prosemirror/conversion/hyphenTextCarriers";
+import type { NumberedReference } from "../prosemirror/numberedRefFields";
+import {
+  createStyleEngine,
+  type StyleEngine,
+} from "../style-engine/styleEngine";
 import type {
   BlockContent,
   ComplexField,
@@ -235,11 +247,14 @@ type ParagraphLocation = {
 
 type BookmarkInfo = {
   name: string;
+  /** All the text it covers, for a formula that reads it as a number. */
   text: string;
+  /** Its text as one field result, unless one cannot hold it. */
+  reference: string | undefined;
   startOrder: number;
+  inTextBox: boolean;
   page: number;
   pageFormat: NumberFormat | undefined;
-  listNumber: string | undefined;
 };
 
 type DocumentStats = {
@@ -456,100 +471,235 @@ function collectParagraphLocations(
   };
 }
 
-function listNumberOf({ listRendering }: Paragraph): string | undefined {
-  if (
-    !listRendering?.marker ||
-    listRendering.markerHidden ||
-    listRendering.isBullet ||
-    !numberingLevelHasMarkerSlot(
-      { numFmt: listRendering.numFmt ?? "decimal" },
-      listRendering.isLegal,
-    )
-  )
-    return undefined;
-  const marker = listRendering.marker.trim();
-  return marker.length > 1 && marker.endsWith(".")
-    ? marker.slice(0, -1)
-    : marker;
-}
+type OpenBookmark = {
+  id: number;
+  info: BookmarkInfo;
+  text: BookmarkedTextBuilder;
+  /** The text of the paragraph it starts in, unless it starts between blocks. */
+  paragraph: BookmarkedTextBuilder | undefined;
+  /** The cell or story it starts in, as a count of cell and table edges. */
+  place: number;
+  closed: boolean;
+};
 
+/** Whether a run is hidden, by itself or by a style it takes. */
+const isHiddenRun = (
+  { formatting }: Run,
+  paragraph: Paragraph,
+  styles: StyleEngine,
+): boolean =>
+  formatting?.hidden ??
+  styles.getRunStyleOwnProperties(formatting?.styleId)?.hidden ??
+  styles.resolveParagraphStyle(paragraph.formatting?.styleId).runFormatting
+    ?.hidden ??
+  false;
+
+/**
+ * The bookmarks of the main story and of the text boxes in it: the first of
+ * each name, by `bookmarkKey`. A text box is a story of its own, so a range
+ * neither enters nor leaves one.
+ */
 function collectBookmarks(
+  { package: { document, styles } }: Document,
   locations: readonly ParagraphLocation[],
 ): Map<string, BookmarkInfo> {
-  const bookmarks = new Map<string, BookmarkInfo>();
-  const active = new Map<number, { name: string; parts: string[] }>();
+  const styleEngine = createStyleEngine(styles);
+  const locationOf = new Map(
+    locations.map((location) => [location.paragraph, location]),
+  );
+  const starts: OpenBookmark[] = [];
+  /** Ids whose end stands where it closes no range. */
+  const strayEnds = new Set<number>();
 
-  const visit = (
-    items: readonly ParagraphContent[],
-    loc: ParagraphLocation,
-    inRemoval: boolean,
+  const visitStory = (
+    story: readonly BlockContent[],
+    outer: ParagraphLocation | undefined,
   ): void => {
-    for (const item of items) {
-      if (item.type === "bookmarkStart") {
-        const entry = { name: item.name, parts: [] as string[] };
-        active.set(item.id, entry);
-        if (!bookmarks.has(item.name)) {
-          bookmarks.set(item.name, {
-            name: item.name,
-            text: "",
-            startOrder: loc.order,
-            page: loc.page,
-            pageFormat: loc.pageFormat,
-            listNumber: listNumberOf(loc.paragraph),
-          });
-        }
-        continue;
-      }
-      if (item.type === "bookmarkEnd") {
-        const closed = active.get(item.id);
-        if (closed) {
-          active.delete(item.id);
-          const info = bookmarks.get(closed.name);
-          if (info) {
-            info.text = closed.parts.join("").trim();
-          }
-        }
-        continue;
-      }
-      if (inRemoval || isRemoval(item)) continue;
+    const active = new Map<number, OpenBookmark>();
+    let place = 0;
+    /** The text of the paragraph being read. */
+    let whole = createBookmarkedText();
 
-      if (item.type === "run") {
-        const text = runText(item);
-        for (const entry of active.values()) {
-          entry.parts.push(text);
-        }
-      } else if (item.type === "complexField") {
-        const text = item.fieldResult.map(runText).join("");
-        for (const entry of active.values()) {
-          entry.parts.push(text);
-        }
-      } else {
-        withInlineContentRewritten(item, (children) => {
-          visit(children, loc, inRemoval);
-          return children;
-        });
+    const start = (
+      { id, name }: { id: number; name: string },
+      loc: ParagraphLocation,
+      paragraph?: BookmarkedTextBuilder,
+    ): void => {
+      const entry: OpenBookmark = {
+        id,
+        info: {
+          name,
+          text: "",
+          reference: undefined,
+          startOrder: loc.order,
+          inTextBox: outer !== undefined,
+          page: loc.page,
+          pageFormat: loc.pageFormat,
+        },
+        text: createBookmarkedText(),
+        paragraph,
+        place,
+        closed: false,
+      };
+      if (active.has(id)) strayEnds.add(id);
+      starts.push(entry);
+      active.set(id, entry);
+    };
+    const end = (id: number): void => {
+      const entry = active.get(id);
+      if (!entry) {
+        strayEnds.add(id);
+        return;
       }
-    }
+      active.delete(id);
+      entry.closed = true;
+      if (entry.place !== place) entry.text.addUnrepeatable();
+    };
+    const addText = (text: string): void => {
+      whole.addText(text);
+      for (const entry of active.values()) entry.text.addText(text);
+    };
+    const addUnrepeatable = (): void => {
+      whole.addUnrepeatable();
+      for (const entry of active.values()) entry.text.addUnrepeatable();
+    };
+
+    const visitRun = (run: Run, loc: ParagraphLocation): void => {
+      const hidden = isHiddenRun(run, loc.paragraph, styleEngine);
+      for (const child of run.content) {
+        if (child.type === "shape" && child.shape.textBody) {
+          visitStory(child.shape.textBody.content, outer ?? loc);
+        }
+        if (hidden) continue;
+        switch (child.type) {
+          case "text":
+            addText(child.text);
+            break;
+          case "tab":
+            addText("\t");
+            break;
+          case "softHyphen":
+          case "noBreakHyphen":
+            addText(HYPHEN_TEXT_CARRIERS[child.type]);
+            break;
+          case "renderedPageBreak":
+          case "footnoteRef":
+          case "endnoteRef":
+            break;
+          default:
+            addUnrepeatable();
+        }
+      }
+    };
+
+    const visitInline = (
+      items: readonly ParagraphContent[],
+      loc: ParagraphLocation,
+      removed: boolean,
+    ): void => {
+      for (const item of items) {
+        switch (item.type) {
+          case "bookmarkStart":
+            start(item, loc, whole);
+            break;
+          case "bookmarkEnd":
+            end(item.id);
+            break;
+          case "simpleField":
+            // The editor holds a field whole: a range ending in one is open.
+            for (const child of item.content) {
+              if (child.type === "bookmarkEnd") strayEnds.add(child.id);
+            }
+            if (!removed) addText(displayTextOf(item));
+            break;
+          case "complexField":
+            if (!removed) addText(displayTextOf(item));
+            break;
+          case "run":
+            if (!removed) visitRun(item, loc);
+            break;
+          case "mathEquation":
+          case "preservedInline":
+            if (!removed) addUnrepeatable();
+            break;
+          default:
+            withInlineContentRewritten(item, (children) => {
+              visitInline(children, loc, removed || isRemoval(item));
+              return children;
+            });
+        }
+      }
+    };
+
+    const visitParagraph = (paragraph: Paragraph): void => {
+      const own = locationOf.get(paragraph);
+      const loc = own ?? (outer && { ...outer, paragraph });
+      if (!loc) return;
+      whole = createBookmarkedText();
+      for (const entry of pendingStarts.splice(0)) start(entry, loc);
+      visitInline(paragraph.content, loc, false);
+      for (const entry of active.values()) entry.text.endParagraph();
+    };
+
+    // A start between blocks takes its place from the paragraph after it.
+    const pendingStarts: { id: number; name: string }[] = [];
+    const visitBlocks = (blocks: readonly BlockContent[]): void => {
+      for (const block of blocks) {
+        switch (block.type) {
+          case "paragraph":
+            visitParagraph(block);
+            break;
+          case "table":
+            addUnrepeatable();
+            place += 1;
+            for (const { marker } of block.bookmarks ?? []) {
+              if (marker.type === "bookmarkEnd") strayEnds.add(marker.id);
+            }
+            for (const row of block.rows) {
+              for (const { marker } of row.bookmarks ?? []) {
+                if (marker.type === "bookmarkEnd") strayEnds.add(marker.id);
+              }
+              for (const cell of row.cells) {
+                visitBlocks(cell.content);
+                place += 1;
+              }
+            }
+            break;
+          case "blockSdt":
+          case "blockCustomXml":
+            visitBlocks(block.content);
+            break;
+          case "bookmarkStart":
+            pendingStarts.push(block);
+            break;
+          case "bookmarkEnd":
+            end(block.id);
+            break;
+          case "preservedBlock":
+            addUnrepeatable();
+            break;
+          default:
+            break;
+        }
+      }
+    };
+    visitBlocks(story);
   };
+  visitStory(document.content, undefined);
 
-  for (const loc of locations) {
-    visit(loc.paragraph.content, loc, false);
-    if (active.size > 0) {
-      for (const entry of active.values()) {
-        if (entry.parts.length > 0) {
-          entry.parts.push(" ");
-        }
-      }
-    }
+  const bookmarks = new Map<string, BookmarkInfo>();
+  for (const entry of starts) {
+    const { id, info, text, paragraph, closed } = entry;
+    const key = bookmarkKey(info.name);
+    if (bookmarks.has(key)) continue;
+    bookmarks.set(key, info);
+    // A start no end answers is kept as a bookmark of its whole paragraph.
+    const covered = closed || strayEnds.has(id) ? text : paragraph;
+    if (!covered) continue;
+    const { joined, reference } = covered.finish();
+    info.text = joined;
+    info.reference = closed || covered === paragraph ? reference : undefined;
   }
-
-  for (const entry of active.values()) {
-    const info = bookmarks.get(entry.name);
-    if (info && info.text.length === 0) {
-      info.text = entry.parts.join("").trim();
-    }
-  }
-
   return bookmarks;
 }
 
@@ -800,6 +950,7 @@ type EvalEnv = {
   stats: DocumentStats;
   bookmarks: ReadonlyMap<string, BookmarkInfo>;
   bookmarkTextMap: ReadonlyMap<string, string>;
+  referenceTexts: ReadonlyMap<string, string>;
   styleIndex: ReadonlyMap<string, readonly StyleMatchEntry[]>;
   tableGrids: ReadonlyMap<Table, (string | undefined)[][]>;
   seqCounters: Map<string, number>;
@@ -810,14 +961,47 @@ function lookupBookmark(
   name: string | undefined,
   bookmarks: ReadonlyMap<string, BookmarkInfo>,
 ): BookmarkInfo | undefined {
-  if (!name) return undefined;
-  const exact = bookmarks.get(name);
-  if (exact) return exact;
-  const lower = name.toLowerCase();
-  for (const [key, info] of bookmarks) {
-    if (key.toLowerCase() === lower) return info;
+  return name ? bookmarks.get(bookmarkKey(name)) : undefined;
+}
+
+type UpdatedReferenceOptions = {
+  instruction: string;
+  loc: ParagraphLocation;
+  language: string | undefined;
+  /** The number the reference asks for, when it asks for one. */
+  number: string | undefined;
+  env: EvalEnv;
+};
+
+/** What updating a REF field writes; undefined keeps its result. */
+function updatedReference({
+  instruction,
+  loc,
+  language,
+  number,
+  env,
+}: UpdatedReferenceOptions): string | undefined {
+  const request = parseReference(instruction);
+  switch (request?.shows) {
+    case "text":
+      return referenceText(instruction, env.referenceTexts);
+    case "position": {
+      const target = lookupBookmark(request.bookmark, env.bookmarks);
+      // Paragraph order says nothing within one paragraph or for a text box.
+      if (!target || target.inTextBox || target.startOrder === loc.order) {
+        return undefined;
+      }
+      return applyTextFormatSwitch(
+        formatRelativePosition({
+          language,
+          relation: target.startOrder < loc.order ? "above" : "below",
+        }),
+        request.textCase,
+      );
+    }
+    default:
+      return number;
   }
-  return undefined;
 }
 
 function evaluateInstructionForUpdate(
@@ -825,6 +1009,7 @@ function evaluateInstructionForUpdate(
   loc: ParagraphLocation,
   language: string | undefined,
   env: EvalEnv,
+  number?: string,
 ): string | undefined {
   const trimmed = rawInstruction.trim();
   if (trimmed.length === 0) return undefined;
@@ -920,29 +1105,14 @@ function evaluateInstructionForUpdate(
       return computePageNumber(target.page, parsed, target.pageFormat);
     }
 
-    case "REF": {
-      const target = lookupBookmark(parsed.argument, env.bookmarks);
-      if (!target) return undefined;
-      let result: string;
-      if (
-        hasSwitch(parsed, "n") ||
-        hasSwitch(parsed, "r") ||
-        hasSwitch(parsed, "w")
-      ) {
-        if (target.listNumber === undefined) return undefined;
-        result = target.listNumber;
-      } else {
-        result = target.text;
-      }
-      if (hasSwitch(parsed, "p")) {
-        const rel = formatRelativePosition({
-          language,
-          relation: target.startOrder <= loc.order ? "above" : "below",
-        });
-        result = result.length > 0 ? `${result} ${rel}` : rel;
-      }
-      return applyTextFormatSwitch(result, textFormat);
-    }
+    case "REF":
+      return updatedReference({
+        instruction: trimmed,
+        loc,
+        language,
+        number,
+        env,
+      });
 
     case "SEQ": {
       const id = (parsed.argument ?? "").trim().toLowerCase();
@@ -1018,6 +1188,8 @@ export type UpdateFieldOpsOptions = {
   lease: IdLease | undefined;
   layout?: Layout | null;
   getParagraphPmStart?: (paraId: string) => number | undefined;
+  /** Each paragraph's fields in order, with the number a numbered REF shows. */
+  numberedReferences: ReadonlyMap<string, readonly NumberedReference[]>;
   clock: FieldClock;
   editingMode?: "editing" | "suggesting";
   author?: string;
@@ -1035,6 +1207,7 @@ export function updateFieldOps({
   lease,
   layout,
   getParagraphPmStart,
+  numberedReferences,
   clock,
   editingMode = "editing",
   author = "Author",
@@ -1069,10 +1242,12 @@ export function updateFieldOps({
       layout,
       getParagraphPmStart,
     );
-    const bookmarks = collectBookmarks(locations);
+    const bookmarks = collectBookmarks(workingDocument, locations);
     const bookmarkTextMap = new Map<string, string>();
-    for (const [name, info] of bookmarks) {
-      bookmarkTextMap.set(name, info.text);
+    const referenceTexts = new Map<string, string>();
+    for (const { name, text, reference } of bookmarks.values()) {
+      bookmarkTextMap.set(name, text);
+      if (reference !== undefined) referenceTexts.set(name, reference);
     }
     const styleIndex = buildStyleIndex(locations, styles);
     const seqCounters = new Map<string, number>();
@@ -1082,6 +1257,7 @@ export function updateFieldOps({
       stats,
       bookmarks,
       bookmarkTextMap,
+      referenceTexts,
       styleIndex,
       tableGrids,
       seqCounters,
@@ -1093,10 +1269,12 @@ export function updateFieldOps({
       workItems: Item[],
       loc: ParagraphLocation,
       removed: boolean,
+      numbers: Iterator<NumberedReference, undefined>,
     ): Item[] => {
       const out = workItems.map((item, idx): Item => {
         const origItem = origItems[idx];
         if (isField(item)) {
+          const numbered = numbers.next().value;
           if (removed || item.fldLock === true) return item;
           const language = resolveFieldLanguage(item, loc.paragraph, styles);
           const expandedInstruction =
@@ -1111,6 +1289,9 @@ export function updateFieldOps({
             loc,
             language,
             env,
+            numbered?.instruction.trim() === expandedInstruction.trim()
+              ? numbered.number
+              : undefined,
           );
           if (computed === undefined) return item;
           const origField = origItem && isField(origItem) ? origItem : item;
@@ -1131,6 +1312,7 @@ export function updateFieldOps({
             children,
             loc,
             removed || isRemoval(item),
+            numbers,
           );
         });
         return next;
@@ -1152,6 +1334,7 @@ export function updateFieldOps({
         loc.paragraph.content,
         loc,
         false,
+        (numberedReferences.get(loc.paragraph.paraId ?? "") ?? []).values(),
       );
       if (nextContent !== loc.paragraph.content) {
         updatedParagraphMap.set(loc.paragraph, nextContent);

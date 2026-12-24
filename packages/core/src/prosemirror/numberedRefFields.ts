@@ -1,5 +1,6 @@
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
+import { bookmarkKey, tokenizeInstruction } from "../fields/referenceText";
 import { subtreeHolds } from "../internal/subtreeHolds";
 import { expectFieldAttrs, expectParagraphAttrs } from "./attrs";
 import { expectBookmarkBoundaryAttrs } from "./bookmarkBoundaryAttrs";
@@ -10,8 +11,6 @@ import {
   type ListCounterStream,
   type ListCounterStreams,
   MAX_LIST_LEVEL,
-  type ResolvedListComponent,
-  resolveListTemplateWithComponents,
 } from "./listMarker";
 import {
   effectiveParagraphNumberingReference,
@@ -48,7 +47,8 @@ type NumberingPath = {
 
 type RenderedNumber = {
   value: string;
-  components: readonly ResolvedListComponent[];
+  /** Where the marker of each level in `value` starts, outermost first. */
+  markers: readonly { level: number; start: number }[];
 };
 
 type NumberingContexts = {
@@ -64,35 +64,6 @@ export type NumberedRefResolutionOptions = {
   /** Counter snapshot for tracked deletions in the original document view. */
   originalListCounterState?: ListCounterState;
 };
-
-function tokenizeInstruction(instruction: string): string[] | null {
-  const tokens: string[] = [];
-  let index = 0;
-  while (index < instruction.length) {
-    while (/\s/u.test(instruction[index] ?? "")) {
-      index += 1;
-    }
-    if (index >= instruction.length) {
-      break;
-    }
-    if (instruction[index] === '"') {
-      const close = instruction.indexOf('"', index + 1);
-      if (close === -1) {
-        return null;
-      }
-      tokens.push(instruction.slice(index + 1, close));
-      index = close + 1;
-      continue;
-    }
-    let end = index;
-    while (end < instruction.length && !/\s/u.test(instruction[end] ?? "")) {
-      end += 1;
-    }
-    tokens.push(instruction.slice(index, end));
-    index = end;
-  }
-  return tokens;
-}
 
 export function parseNumberedRefInstruction(
   instruction: string,
@@ -152,17 +123,24 @@ function trimTrailingPeriod(value: string): string {
   return value.length > 1 && value.endsWith(".") ? value.slice(0, -1) : value;
 }
 
-function firstReferencedLevel(template: string): number | null {
-  let first: number | null = null;
-  for (const match of template.matchAll(/%(?<level>[1-9])/gu)) {
-    const level = Number.parseInt(match.groups?.["level"] ?? "", 10) - 1;
-    if (Number.isNaN(level)) {
-      continue;
-    }
-    first = first === null ? level : Math.min(first, level);
-  }
-  return first;
-}
+const referencedLevels = (template: string): number[] =>
+  [...template.matchAll(/%(?<level>[1-9])/gu)].map(
+    ({ groups }) => Number(groups?.["level"]) - 1,
+  );
+
+const firstReferencedLevel = (template: string): number | null =>
+  referencedLevels(template)
+    .toSorted((left, right) => left - right)
+    .at(0) ?? null;
+
+const referencesSpelledLevel = (
+  template: string,
+  levelFormats: readonly (string | undefined)[] | undefined,
+): boolean =>
+  referencedLevels(template).some((level) => {
+    const format = levelFormats?.[level];
+    return format === "cardinalText" || format === "ordinalText";
+  });
 
 function numberTargetForParagraph(
   node: PMNode,
@@ -214,10 +192,6 @@ function numberTargetForAdvancedMarker(
     return null;
   }
   const { numId, ilvl: level } = numbering;
-  const marker = attrs.listMarkerAllCaps
-    ? resolvedMarker.toLocaleUpperCase()
-    : resolvedMarker;
-
   if (!Number.isInteger(level) || level < 0 || level > MAX_LIST_LEVEL) {
     return null;
   }
@@ -225,21 +199,13 @@ function numberTargetForAdvancedMarker(
   const levelFormats =
     attrs.listLevelNumFmts ??
     (attrs.listNumFmt ? [attrs.listNumFmt] : undefined);
-  let renderedMarker: RenderedNumber = { value: marker, components: [] };
-  if (attrs.listMarker?.includes("%") && counters?.length === level + 1) {
-    const rendered = resolveListTemplateWithComponents({
-      template: attrs.listMarker,
-      counters,
-      levelFormats,
-      forceDecimal: attrs.listIsLegal,
-    });
-    const renderedValue = attrs.listMarkerAllCaps
-      ? rendered.value.toLocaleUpperCase()
-      : rendered.value;
-    if (renderedValue === marker) {
-      renderedMarker = { value: marker, components: rendered.components };
-    }
-  }
+  const renderedMarker: RenderedNumber = {
+    // Capitals of the marker are formatting; a reference shows its text.
+    value: resolvedMarker,
+    markers: [{ level, start: 0 }],
+  };
+  // A document read from a file holds the rendered marker beside its template.
+  const template = attrs.listMarkerTemplate ?? attrs.listMarker ?? "";
   const abstractContexts =
     attrs.listAbstractNumId === undefined
       ? undefined
@@ -247,9 +213,14 @@ function numberTargetForAdvancedMarker(
   const ownContexts = contexts.byNumId.get(numId) ?? [
     ...(abstractContexts ?? []),
   ];
-  const firstLevel = firstReferencedLevel(attrs.listMarker ?? "");
+  const firstLevel = firstReferencedLevel(template);
+  // Counters written out in words are not spelled here, only counted.
+  const spelledOut =
+    !attrs.listIsLegal && referencesSpelledLevel(template, levelFormats);
   let renderedFull: RenderedNumber | null;
-  if (level === 0 || firstLevel === 0) {
+  if (spelledOut) {
+    renderedFull = null;
+  } else if (level === 0 || firstLevel === 0) {
     renderedFull = renderedMarker;
   } else {
     const parentLevel = (firstLevel ?? level) - 1;
@@ -258,16 +229,8 @@ function numberTargetForAdvancedMarker(
       prefix === undefined
         ? null
         : {
-            value: `${prefix.value}${marker}`,
-            components: [
-              ...prefix.components,
-              ...renderedMarker.components.map((component) => ({
-                level: component.level,
-                relativeStart: component.relativeStart + prefix.value.length,
-                start: component.start + prefix.value.length,
-                end: component.end + prefix.value.length,
-              })),
-            ],
+            value: `${prefix.value}${resolvedMarker}`,
+            markers: [...prefix.markers, { level, start: prefix.value.length }],
           };
   }
 
@@ -278,6 +241,7 @@ function numberTargetForAdvancedMarker(
     contexts.byAbstractNumId.set(attrs.listAbstractNumId, [...ownContexts]);
   }
 
+  if (spelledOut) return null;
   const path =
     counters?.length === level + 1 &&
     counters.every(Number.isFinite) &&
@@ -293,7 +257,7 @@ function numberTargetForAdvancedMarker(
       : null;
 
   return {
-    current: trimTrailingPeriod(marker),
+    current: trimTrailingPeriod(resolvedMarker),
     full: renderedFull === null ? null : trimTrailingPeriod(renderedFull.value),
     path,
   };
@@ -335,16 +299,14 @@ function relativeNumber(
     return null;
   }
 
-  const firstRelativeComponent = target.path.rendered.components.find(
-    (component) => component.level >= sharedLevels,
+  // The levels left out are whole markers: one that repeats its parents'
+  // numbers ("2.8") is shown complete even beside another of the same parent.
+  const shown = target.path.rendered.markers.find(
+    ({ level }) => level >= sharedLevels,
   );
-  if (firstRelativeComponent === undefined) {
-    return null;
-  }
-  const suffix = target.path.rendered.value
-    .slice(firstRelativeComponent.relativeStart)
-    .replace(/^[\s,.:;/-]+/u, "");
-  return suffix.length === 0 ? null : trimTrailingPeriod(suffix);
+  return shown === undefined
+    ? null
+    : trimTrailingPeriod(target.path.rendered.value.slice(shown.start));
 }
 
 function normalizeCachedResult(value: string): string {
@@ -390,7 +352,9 @@ function collectNumberedRefCandidates(
     return [];
   }
 
-  const referencedBookmarks = new Set(fields.map(({ spec }) => spec.bookmark));
+  const referencedBookmarks = new Set(
+    fields.map(({ spec }) => bookmarkKey(spec.bookmark)),
+  );
   const fieldNodes = new Set(fields.map(({ node }) => node));
   const sourceByField = new WeakMap<PMNode, NumberedTarget | null>();
   const targets = new Map<string, NumberedTarget | null>();
@@ -419,10 +383,10 @@ function collectNumberedRefCandidates(
         if (
           attrs.type === "start" &&
           targets.size < MAX_BOOKMARK_TARGETS &&
-          referencedBookmarks.has(attrs.name) &&
-          !targets.has(attrs.name)
+          referencedBookmarks.has(bookmarkKey(attrs.name)) &&
+          !targets.has(bookmarkKey(attrs.name))
         ) {
-          targets.set(attrs.name, target);
+          targets.set(bookmarkKey(attrs.name), target);
         }
         return false;
       }
@@ -440,11 +404,9 @@ function collectNumberedRefCandidates(
     const paragraphAttrs = expectParagraphAttrs(node);
     if (targets.size < MAX_BOOKMARK_TARGETS) {
       for (const bookmark of paragraphAttrs.bookmarks ?? []) {
-        if (
-          referencedBookmarks.has(bookmark.name) &&
-          !targets.has(bookmark.name)
-        ) {
-          targets.set(bookmark.name, target);
+        const key = bookmarkKey(bookmark.name);
+        if (referencedBookmarks.has(key) && !targets.has(key)) {
+          targets.set(key, target);
         }
       }
     }
@@ -453,7 +415,7 @@ function collectNumberedRefCandidates(
 
   const candidates: NumberedRefCandidate[] = [];
   for (const field of fields) {
-    const target = targets.get(field.spec.bookmark);
+    const target = targets.get(bookmarkKey(field.spec.bookmark));
     if (target === undefined || target === null) {
       continue;
     }
@@ -553,6 +515,47 @@ export function resolveNumberedRefFields(
   return resolveCandidates(
     collectNumberedRefCandidates(doc, options, (node) => !holdsField(node)),
   );
+}
+
+export type NumberedReference = {
+  instruction: string;
+  /** The number the field asks for; undefined when it cannot be derived. */
+  number: string | undefined;
+};
+
+/**
+ * Each paragraph's fields in order, with the number a numbered REF field asks
+ * for: what updating the field writes. Unlike painting, an update does not
+ * depend on the cached result agreeing with the number.
+ */
+export function numberedReferencesByParagraph(
+  doc: PMNode,
+): ReadonlyMap<string, readonly NumberedReference[]> {
+  const numbers = new Map(
+    collectNumberedRefCandidates(doc, {}, (node) => !holdsField(node)).map(
+      ({ node, value }) => [node, value],
+    ),
+  );
+  const byParagraph = new Map<string, NumberedReference[]>();
+  if (numbers.size === 0) return byParagraph;
+  doc.descendants((paragraph) => {
+    if (!holdsField(paragraph)) return false;
+    if (paragraph.type.name !== "paragraph") return true;
+    const { paraId } = expectParagraphAttrs(paragraph);
+    if (!paraId) return false;
+    const fields: NumberedReference[] = [];
+    paragraph.descendants((node) => {
+      if (!isFieldNode(node)) return true;
+      fields.push({
+        instruction: expectFieldAttrs(node).instruction,
+        number: numbers.get(node),
+      });
+      return false;
+    });
+    byParagraph.set(paraId, fields);
+    return false;
+  });
+  return byParagraph;
 }
 
 /** The resolution visiting every node, skipping none: the reference for the skip. */

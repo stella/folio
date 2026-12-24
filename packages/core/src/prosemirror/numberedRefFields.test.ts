@@ -301,21 +301,21 @@ describe("numbered REF projection", () => {
     expect(savedFieldTexts(pmDoc)).toEqual(["(a)", "1.1(a)"]);
   });
 
-  test("resolves relative numbering from the REF field paragraph", () => {
+  test("shows a marker that repeats its parents' numbers whole in relative context", () => {
     const sharedAncestorSource = numberedParagraph({
       text: "Source 4.3.1",
       level: 2,
       marker: "%1.%2.%3.",
       decimalLevels: true,
     });
-    sharedAncestorSource.content.push(refField(" REF target \\r ", "5.2"));
+    sharedAncestorSource.content.push(refField(" REF target \\r ", "4.5.2"));
     const sameParentSource = numberedParagraph({
       text: "Source 4.5.1",
       level: 2,
       marker: "%1.%2.%3.",
       decimalLevels: true,
     });
-    sameParentSource.content.push(refField(" REF target \\r ", "2"));
+    sameParentSource.content.push(refField(" REF target \\r ", "4.5.2"));
 
     const pmDoc = toProseDoc(
       documentOf([
@@ -357,9 +357,9 @@ describe("numbered REF projection", () => {
       ]),
     );
 
-    expect(resolvedFieldValues(pmDoc)).toEqual(["5.2", "2"]);
-    expect(fieldFallbacks(pmDoc)).toEqual(["5.2", "2"]);
-    expect(savedFieldTexts(pmDoc)).toEqual(["5.2", "2"]);
+    expect(resolvedFieldValues(pmDoc)).toEqual(["4.5.2", "4.5.2"]);
+    expect(fieldFallbacks(pmDoc)).toEqual(["4.5.2", "4.5.2"]);
+    expect(savedFieldTexts(pmDoc)).toEqual(["4.5.2", "4.5.2"]);
   });
 
   test("uses full context when no numbered prefix is shared", () => {
@@ -417,14 +417,14 @@ describe("numbered REF projection", () => {
     expect(savedFieldTexts(pmDoc)).toEqual(["1"]);
   });
 
-  test("derives relative suffixes from counter components across variant templates", () => {
+  test("starts a relative number at a whole marker across variant templates", () => {
     const source = numberedParagraph({
       text: "Source",
       level: 2,
       marker: "Clause %1.%2.%3.",
       decimalLevels: true,
     });
-    source.content.push(refField(" REF target \\r ", "5-2"));
+    source.content.push(refField(" REF target \\r ", "§ 4-5-2"));
     const pmDoc = toProseDoc(
       documentOf([
         numberedParagraph({
@@ -462,8 +462,8 @@ describe("numbered REF projection", () => {
       ]),
     );
 
-    expect(resolvedFieldValues(pmDoc)).toEqual(["5-2"]);
-    expect(fieldFallbacks(pmDoc)).toEqual(["5-2"]);
+    expect(resolvedFieldValues(pmDoc)).toEqual(["§ 4-5-2"]);
+    expect(fieldFallbacks(pmDoc)).toEqual(["§ 4-5-2"]);
   });
 
   test("keeps current-level spelling around a same-parent relative number", () => {
@@ -488,6 +488,58 @@ describe("numbered REF projection", () => {
     );
 
     expect(resolvedFieldValues(pmDoc)).toEqual(["(b)"]);
+  });
+
+  type FullNumberCase = {
+    name: string;
+    rendering: Partial<NonNullable<Paragraph["listRendering"]>>;
+    shown: string | undefined;
+  };
+  test.each<FullNumberCase>([
+    {
+      name: "a rendered marker beside its template",
+      rendering: {},
+      shown: "2.1",
+    },
+    {
+      name: "the letters a capitals format covers",
+      rendering: { markerTemplate: "Item %1.%2", markerAllCaps: true },
+      shown: "Item 2.1",
+    },
+    {
+      name: "the cached result of a number written out in words",
+      rendering: { levelNumFmts: ["ordinalText", "decimal"] },
+      shown: undefined,
+    },
+  ])("full number: $name", ({ rendering, shown }) => {
+    const target = numberedParagraph({
+      text: "Target",
+      level: 1,
+      marker: "2.1",
+      bookmark: "target",
+      decimalLevels: true,
+    });
+    const root = numberedParagraph({
+      text: "Root",
+      level: 0,
+      marker: "2.",
+      startOverride: 2,
+      decimalLevels: true,
+    });
+    if (!target.listRendering || !root.listRendering) {
+      throw new TypeError("expected list paragraphs");
+    }
+    root.listRendering = { ...root.listRendering, markerTemplate: "%1." };
+    target.listRendering = {
+      ...target.listRendering,
+      markerTemplate: "%1.%2",
+      ...rendering,
+    };
+    const field = refField(" REF TARGET \\w ", shown ?? "Second.1");
+    const pmDoc = toProseDoc(
+      documentOf([root, target, { type: "paragraph", content: [field] }]),
+    );
+    expect(resolvedFieldValues(pmDoc)).toEqual([shown]);
   });
 
   test("uses the layout caller's preseeded continuation state", () => {

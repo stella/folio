@@ -41,6 +41,7 @@ import { createParseWarningCollector } from "./docx/parseContext";
 import { parseDocx } from "./docx/parser";
 import { formatParseWarnings } from "./docx/parseWarningMessage";
 import { buildBookmarkPageMap } from "./fields/bookmarkPages";
+import { bookmarkRanges } from "./fields/bookmarkRanges";
 import { buildBookmarkText } from "./fields/bookmarkText";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fields/fieldClock";
 import {
@@ -975,6 +976,7 @@ export const layoutDocxHeadless = async (
         bookmarkPages: buildBookmarkPageMap(layout.pages, blocks),
         bookmarkText: buildBookmarkText(
           blocks,
+          bookmarkRanges(projected.value),
           estimate.bodyFields === undefined
             ? { seqValues }
             : { fieldValues: estimate.bodyFields, seqValues },

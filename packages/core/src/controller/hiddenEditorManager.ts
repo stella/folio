@@ -132,6 +132,7 @@ import {
   NoteReferenceReplayDefect,
   noteReferenceTransactionIssue,
 } from "../prosemirror/noteReferenceOccurrences";
+import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import {
@@ -976,6 +977,7 @@ export const createHiddenEditorManager = (
       layout: deps.getLayout?.() ?? null,
       getParagraphPmStart: (paraId) =>
         session.projection.paragraph(paraId)?.start,
+      numberedReferences: numberedReferencesByParagraph(view.state.doc),
       clock: deps.getFieldClock?.() ?? environmentFieldClock(),
       editingMode: mode.type,
       author:

@@ -8,18 +8,13 @@ import type { FieldFormulaPart } from "../layout-engine/types";
 import { localeDate, localeTime } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
+import { referenceText } from "./referenceText";
 import { resolveRunningStyleReference } from "./runningStyleReferences";
 
 /** The `\@` date picture, or undefined. Unlike the general format switch, this
  *  must NOT match `\*` (e.g. `\* MERGEFORMAT`), which is not a date format. */
 function dateFormatSwitch(parsed: ParsedFieldInstruction): string | undefined {
   return parsed.switches.find((s) => s.switch === "@")?.value;
-}
-
-function hasRefNumberingOrPositionSwitch(
-  parsed: ParsedFieldInstruction,
-): boolean {
-  return hasAnySwitch(parsed, ["n", "r", "w", "t", "p"]);
 }
 
 function hasPageRefPositionSwitch(parsed: ParsedFieldInstruction): boolean {
@@ -115,15 +110,8 @@ export function evaluateField(
         : computePageNumber(page.number, parsed, page.format);
     }
 
-    case "REF": {
-      if (hasRefNumberingOrPositionSwitch(parsed)) {
-        return fallback;
-      }
-      const text = parsed.argument
-        ? ctx.bookmarkText.get(parsed.argument)
-        : undefined;
-      return text ?? fallback;
-    }
+    case "REF":
+      return referenceText(parsed.raw, ctx.bookmarkText) ?? fallback;
 
     case "STYLEREF":
       return ctx.runningStyle === undefined
