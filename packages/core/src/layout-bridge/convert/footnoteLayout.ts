@@ -56,7 +56,7 @@ import {
   type StoryFlowOptions,
 } from "./flowConversionShared";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
-import { bodyMarkText } from "./noteNumbering";
+import { shownReferenceMark } from "./noteNumbering";
 import type { NoteLabel, NoteLabels } from "./noteNumbering";
 import { NOTE_MARK_SOURCE } from "./noteReferences";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
@@ -271,7 +271,12 @@ function getRunDisplayText(
   } else if (run.endnoteRefId !== undefined) {
     label = endnotes.get(run.endnoteRefId);
   }
-  return label === undefined ? undefined : bodyMarkText(label);
+  return label === undefined
+    ? undefined
+    : shownReferenceMark(
+        run.noteMarkSource ?? NOTE_MARK_SOURCE.automatic,
+        label,
+      );
 }
 
 // ============================================================================
@@ -373,7 +378,7 @@ export function convertFootnoteToContent(
 
   return {
     id: footnote.id,
-    displayNumber: bodyMarkText(label),
+    displayNumber: shownReferenceMark(label.source, label),
     blocks,
     measures,
     height: stackedStoryHeight(measures),

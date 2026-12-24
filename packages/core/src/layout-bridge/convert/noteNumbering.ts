@@ -8,7 +8,8 @@
  * between two others still count towards the later one.
  *
  * A reference with `w:customMarkFollows` (§17.11.14, §17.11.7) shows the sign
- * its run holds and takes no ordinal.
+ * its run holds and takes no ordinal; the note takes its ordinal at its first
+ * automatic reference.
  *
  * Only the section's own properties number its notes; the settings part's note
  * properties do not reach a section that states none.
@@ -31,10 +32,10 @@ type NoteKind = Footnote["type"] | Endnote["type"];
 /** How one note is identified, in the body and in front of its own text. */
 export type NoteLabel = {
   /**
-   * `automatic`: the body mark and the note's own mark both show `text`.
-   * `custom`: the body and the note hold their own sign as text. Only a
-   * `w:footnoteRef`/`w:endnoteRef` left in such a note shows `text`, the number
-   * the next automatic note takes.
+   * `automatic`: an automatic reference and the note's own mark show `text`.
+   * `custom`: every reference holds its own sign as text, and so does the note.
+   * Only a `w:footnoteRef`/`w:endnoteRef` left in such a note shows `text`, the
+   * number the next automatic note takes.
    */
   source: NoteMarkSource;
   text: string;
@@ -73,7 +74,7 @@ type ResolveNoteLabelsOptions = {
 };
 
 /**
- * Label every note the body references, by first reference: `w:id` values may
+ * Label every note the body references, by reference order: `w:id` values may
  * be non-contiguous or out of document order. Separator stories and references
  * to missing notes take no label and no ordinal.
  */
@@ -105,7 +106,13 @@ export const resolveNoteLabels = ({
       continue;
     }
     for (const { noteId, mark } of collectNoteRefs([block], idKey)) {
-      if (labels.has(noteId) || !numberable.has(noteId)) {
+      const known = labels.get(noteId);
+      if (
+        !numberable.has(noteId) ||
+        (known !== undefined &&
+          (known.source === NOTE_MARK_SOURCE.automatic ||
+            mark === known.source))
+      ) {
         continue;
       }
       const properties = sections[section]?.[propertiesKey];
@@ -131,6 +138,8 @@ export const resolveNoteLabels = ({
   return labels;
 };
 
-/** What the body's reference mark shows: a custom sign is text of its own. */
-export const bodyMarkText = (label: NoteLabel): string =>
-  label.source === NOTE_MARK_SOURCE.custom ? "" : label.text;
+/** What one reference shows for its note: a custom sign is text of its own. */
+export const shownReferenceMark = (
+  reference: NoteMarkSource,
+  { text }: Pick<NoteLabel, "text">,
+): string => (reference === NOTE_MARK_SOURCE.custom ? "" : text);

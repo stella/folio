@@ -25,7 +25,11 @@ beforeEach(() => {
 
 type NoteKind = "footnote" | "endnote";
 /** One note: the sign its reference holds, or `null` for an automatic number. */
-type NoteSpec = { sign: string | null };
+type NoteSpec = {
+  sign: string | null;
+  /** A second reference to the same note, in the next paragraph. */
+  again?: Pick<NoteSpec, "sign">;
+};
 type SectionSpec = {
   properties: Pick<FootnoteProperties, "numFmt" | "numStart" | "numRestart">;
   notes: readonly NoteSpec[];
@@ -36,11 +40,11 @@ const textRun = (text: string): Run => ({
   content: [{ type: "text", text }],
 });
 
-const noteText = (kind: NoteKind, { sign }: NoteSpec): Paragraph[] => [
+const noteText = (kind: NoteKind, { sign, again }: NoteSpec): Paragraph[] => [
   {
     type: "paragraph",
     content: [
-      sign === null
+      sign === null || again?.sign === null
         ? { type: "run", content: [{ type: "noteMarker", kind }] }
         : textRun(sign),
       textRun(" note"),
@@ -92,6 +96,9 @@ const packageOf = (
         endnotes.push({ type: kind, id, noteType: "normal", content });
       }
       paragraphs.push(bodyParagraph(kind, note, id));
+      if (note.again !== undefined) {
+        paragraphs.push(bodyParagraph(kind, note.again, id));
+      }
     }
     const sectionProperties =
       kind === "footnote"
@@ -157,6 +164,23 @@ describe.each(["footnote", "endnote"] as const)("%s marks", (kind) => {
     ]);
     const expected = ["1", "*", "2", "††", "3"];
     expect(shown).toEqual({ body: expected, notes: expected });
+  });
+
+  test("each reference shows its own mark, in either order", async () => {
+    const shown = await shownMarks(kind, [
+      {
+        properties: { numFmt: "decimal" },
+        notes: [
+          { sign: "*", again: automatic },
+          { sign: null, again: { sign: "†" } },
+          automatic,
+        ],
+      },
+    ]);
+    expect(shown).toEqual({
+      body: ["*", "1", "2", "†", "3"],
+      notes: ["1", "2", "3"],
+    });
   });
 
   test("each section shows its own format, start and restart", async () => {

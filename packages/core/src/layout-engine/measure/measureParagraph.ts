@@ -930,6 +930,10 @@ function measureParagraphLines(
     cumulativeHeight += finalTypography.lineHeight;
   };
 
+  // A note reference with its own sign shows nothing itself: it goes to the
+  // line of the sign in the next run, and takes the note there with it.
+  let heldReference: { referenceRun: number; signRun: number } | undefined;
+
   /**
    * Start a new line after the current one
    */
@@ -939,6 +943,12 @@ function measureParagraphLines(
     clear?: LineBreakClear,
   ): void => {
     finalizeLine();
+    const fromRun =
+      heldReference !== undefined &&
+      heldReference.signRun === runIndex &&
+      charIndex === 0
+        ? heldReference.referenceRun
+        : runIndex;
     const gap = lineGapBefore(lines.length);
     cumulativeHeight += gap;
     pendingFloatSkip += gap;
@@ -976,7 +986,7 @@ function measureParagraphLines(
     );
 
     currentLine = {
-      fromRun: runIndex,
+      fromRun,
       fromChar: charIndex,
       toRun: runIndex,
       toChar: charIndex,
@@ -1049,6 +1059,9 @@ function measureParagraphLines(
     gluedRunIndex = undefined;
     // SAFETY: runIndex is bounded by runs.length
     const run = runs[runIndex]!;
+    if (heldReference !== undefined && heldReference.signRun < runIndex) {
+      heldReference = undefined;
+    }
 
     if (run.kind === "renderedPageBreak") {
       // Resolve the tail once, only for paragraphs with cached page boundaries.
@@ -1464,6 +1477,14 @@ function measureParagraphLines(
       });
 
       if (!text || text.length === 0) {
+        if (textRun.noteMarkSource === "custom" && runIndex + 1 < runs.length) {
+          heldReference = {
+            referenceRun: heldReference?.referenceRun ?? runIndex,
+            signRun: runIndex + 1,
+          };
+          if (leadIsGlued) gluedRunIndex = runIndex + 1;
+          continue;
+        }
         // Empty text run, just update position
         updateMaxFont(lineHeightStyle);
         currentLine.toRun = runIndex;
