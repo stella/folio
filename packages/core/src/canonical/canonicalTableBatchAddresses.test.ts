@@ -72,7 +72,7 @@ const accepted = async ({ bytes, mode, operations }: BatchOptions) => {
   reviewer.acceptAll();
   return {
     applied: operations.flatMap(({ id }) => (ids.has(id) ? [id] : [])),
-    skipped: skipped.map(({ id, message }) => ({ id, message })),
+    skipped: skipped.map(({ id, reason }) => ({ id, reason })),
     texts: reviewer.getContent().map(({ text }) => text),
   };
 };
@@ -178,7 +178,7 @@ test("a column deletion after a merge that took its paragraph applies directly",
   expect(applied).toEqual(["merge", "delete"]);
 });
 
-test("a split beside a merge that would close its row is refused in either mode", async () => {
+test("a split and a merge of the same cells each meet the table the other leaves", async () => {
   const split: FolioDocumentOperation = {
     id: "split",
     type: "splitTableCell",
@@ -204,14 +204,19 @@ test("a split beside a merge that would close its row is refused in either mode"
     [split, merge],
     [merge, split],
   ]) {
+    const [earlier, later] = operations.map(({ id }) => id);
     const direct = await accepted({ bytes, mode: "direct", operations });
+    expect(direct.applied).toEqual([earlier, later]);
+    // A pending change of the grid refuses the next one.
     const tracked = await accepted({
       bytes,
       mode: "tracked-changes",
       operations,
     });
-    expect(direct.applied).not.toContain("split");
-    expect(tracked.applied).not.toContain("split");
+    expect(tracked.applied).toEqual([earlier]);
+    expect(tracked.skipped).toEqual([
+      { id: later, reason: "pendingTableChange" },
+    ]);
   }
 });
 
@@ -244,7 +249,8 @@ test.each(MODES)(
       expect(skipped).toEqual([
         {
           id: second.id,
-          message: "An earlier edit reshapes these cells.",
+          // Applied directly, the first merge took a cell the second names.
+          reason: mode === "direct" ? "missingBlock" : "pendingTableChange",
         },
       ]);
     }
@@ -299,7 +305,7 @@ test.each(MODES)(
 );
 
 test.each(MODES)(
-  "a split of a wide cell in a table the batch deletes a column of is refused (%s)",
+  "a split of a wide cell and a deletion of a column under it apply as listed (%s)",
   async (mode) => {
     const table = tableOf(2, 2);
     const [first] = table.rows;
@@ -325,21 +331,34 @@ test.each(MODES)(
       type: "deleteTableColumn",
       blockId: cellId(1, 0),
     };
-    // The deletion only narrows the wide cell; split first, it would remove
-    // the half holding the edit.
-    for (const operations of [
-      [split, edit, deletion],
-      [edit, deletion, split],
-    ]) {
-      const { applied, texts } = await accepted({ bytes, mode, operations });
-      expect(applied).toEqual(["edit", "delete"]);
-      expect(texts).toContain("kept");
-    }
+    // Split first, the deleted column holds the half with the edit. Deleted
+    // first, the cell is one column wide and has nothing to split. Tracked,
+    // the first change of the grid is pending and refuses the second.
+    const direct = mode === "direct";
+    const splitFirst = await accepted({
+      bytes,
+      mode,
+      operations: [split, edit, deletion],
+    });
+    expect(splitFirst.applied).toEqual(
+      direct ? ["split", "edit", "delete"] : ["split", "edit"],
+    );
+    expect(splitFirst.texts.includes("kept")).toBe(!direct);
+    const deletedFirst = await accepted({
+      bytes,
+      mode,
+      operations: [edit, deletion, split],
+    });
+    expect(deletedFirst.applied).toEqual(["edit", "delete"]);
+    expect(deletedFirst.skipped).toEqual([
+      { id: "split", reason: direct ? "noopOperation" : "pendingTableChange" },
+    ]);
+    expect(deletedFirst.texts).toContain("kept");
   },
 );
 
 test.each(MODES)(
-  "a merge below a deleted row that starts a vertical merge is refused (%s)",
+  "a merge below a row that starts a vertical merge applies before that row goes (%s)",
   async (mode) => {
     const table = tableOf(3, 2, (row, column) =>
       column === 1 && row < 2 ? `r${row}c${column}` : "",
@@ -362,7 +381,7 @@ test.each(MODES)(
         { id: "delete", type: "deleteTableRow", blockId: cellId(0, 0) },
       ],
     });
-    expect(applied).toEqual(["delete"]);
-    expect(skipped.map(({ id }) => id)).toEqual(["merge"]);
+    expect(applied).toEqual(["merge", "delete"]);
+    expect(skipped).toEqual([]);
   },
 );

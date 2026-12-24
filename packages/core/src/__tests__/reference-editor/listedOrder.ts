@@ -124,15 +124,16 @@ const runInTurn = ({
       idSeed = outcome.nextRevisionId;
       outcomes.set(operation.id, outcome);
       const known = new Set(live.blocks.map(({ id }) => id));
+      const put =
+        before === state.doc
+          ? []
+          : read().blocks.flatMap(({ id }) => (known.has(id) ? [] : [id]));
       return {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         status: "committed",
         applied: outcome.applied.map((applied) => ({
           ...applied,
-          blockIds:
-            before === state.doc
-              ? []
-              : read().blocks.flatMap(({ id }) => (known.has(id) ? [] : [id])),
+          ...(put.length > 0 && { blockIds: put }),
         })),
         skipped: outcome.skipped,
         issues: [],

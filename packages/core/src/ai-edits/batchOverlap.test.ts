@@ -496,12 +496,16 @@ const againstReplay = ({ from, mode, operations }: AgainstReplayOptions) => {
     resolvedPresentation(batch, "accept"),
     resolvedPresentation(inTurn, "accept"),
   );
-  if (mode !== "direct")
-    compare(
-      "rejected",
-      resolvedPresentation(batch, "reject"),
-      resolvedPresentation(from, "reject"),
+  if (mode !== "direct") {
+    const rejected = resolvedPresentation(batch, "reject");
+    compare("rejected", rejected, resolvedPresentation(inTurn, "reject"));
+    // Rejecting restores the paragraphs; a comment is no revision and stays.
+    const restored = (blocks: ReturnType<typeof reviewerPresentation>) =>
+      blocks.map(({ text, alignment, mark }) => ({ text, alignment, mark }));
+    expect(restored(rejected)).toEqual(
+      restored(resolvedPresentation(from, "reject")),
     );
+  }
   return { problems, batch, result };
 };
 
@@ -767,27 +771,26 @@ describe("a batch that deletes the story's last paragraph and inserts after it",
     });
   }
 
-  test("refuses the paragraph properties once the insertion follows the deletion", async () => {
-    const session = await freshReviewer();
-    const blockId = session.snapshot().blocks[last]?.id ?? "";
-    const result = apply(session, "tracked-changes", [
-      { id: "delete", type: "deleteBlock", blockId },
-      { id: "insert", type: "insertAfterBlock", blockId, text: "Added." },
-      {
-        id: "center",
-        type: "setBlockParagraphProperties",
-        blockId,
-        properties: { alignment: "center" },
-      },
-    ]);
-    expect(result.skipped).toEqual([
-      {
-        id: "center",
-        reason: "removedContent",
-        message:
-          'operation "delete", earlier in this batch, already claims its target.',
-      },
-    ]);
+  test("refuses paragraph properties listed after the deletion only when applied directly", async () => {
+    for (const mode of MODES) {
+      const session = await freshReviewer();
+      const blockId = session.snapshot().blocks[last]?.id ?? "";
+      const { skipped } = apply(session, mode, [
+        { id: "delete", type: "deleteBlock", blockId },
+        { id: "insert", type: "insertAfterBlock", blockId, text: "Added." },
+        {
+          id: "center",
+          type: "setBlockParagraphProperties",
+          blockId,
+          properties: { alignment: "center" },
+        },
+      ]);
+      // A tracked deletion of the last paragraph marks the break before it,
+      // so the paragraph and its own properties still stand.
+      expect(skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
+        mode === "direct" ? [{ id: "center", reason: "missingBlock" }] : [],
+      );
+    }
   });
 });
 
@@ -837,7 +840,7 @@ describe("a merge into blocks the batch deletes", () => {
     ]);
   });
 
-  test("tracked, a merge into deletions that run to the end writes no separator", async () => {
+  test("tracked, a merge of the break a final deletion already marked has nothing to do", async () => {
     const session = await freshReviewer();
     const blocks = session.snapshot().blocks;
     const result = apply(session, "tracked-changes", [
@@ -849,7 +852,9 @@ describe("a merge into blocks the batch deletes", () => {
         separator: " ",
       },
     ]);
-    expect(result.skipped).toEqual([]);
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "merge", reason: "noopOperation" },
+    ]);
     session.acceptAll();
     const accepted = session.snapshot().blocks.map(({ text }) => text);
     expect(accepted.at(-1)).toBe(blockText(last - 1));
@@ -1099,7 +1104,7 @@ describe("insertions on either side of a block the batch deletes", () => {
 });
 
 describe("a block added after the last paragraph, which a merge joins and the batch deletes", () => {
-  test("rejects to the document and accepts with the merge's properties", async () => {
+  test("keeps the block while the merge's properties are pending, and rejects to the document", async () => {
     const session = await freshReviewer();
     const original = paragraphProjection(session.state.doc);
     const ids = session.snapshot().blocks.map(({ id }) => id);
@@ -1118,14 +1123,21 @@ describe("a block added after the last paragraph, which a merge joins and the ba
       },
       { id: "delete", type: "deleteBlock", blockId: last },
     ]);
-    expect(result.skipped).toEqual([]);
+    // The merge left a pending property change on the paragraph the deletion
+    // names, which refuses the deletion as it does in a call of its own.
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "delete", reason: "pendingParagraphPropertyChange" },
+    ]);
     const rejected = session.fork();
     rejected.rejectAll();
     expect(paragraphProjection(rejected.state.doc)).toEqual(original);
     session.acceptAll();
-    const accepted = paragraphProjection(session.state.doc).at(-1);
-    expect(accepted?.text.endsWith(" added")).toBe(true);
-    expect(accepted?.properties.alignment).toBe("center");
+    const accepted = paragraphProjection(session.state.doc);
+    expect(accepted.map(({ text }) => text).slice(-2)).toEqual([
+      `${blockText(BLOCK_COUNT - 2)} ${blockText(BLOCK_COUNT - 1)}`,
+      "added",
+    ]);
+    expect(accepted.at(-2)?.properties.alignment).toBe("center");
   });
 });
 
@@ -1556,48 +1568,35 @@ describe("properties, a removal and an insertion on one block", () => {
     240_000,
   );
 
-  // Deleting the story's last paragraph meets the last-paragraph refusals:
-  // a format of the paragraph conflicts with a deletion that runs it into
-  // the one before, applied directly or tracked through the retired break,
-  // and both modes leave the same document. The operations each mode
-  // refuses there are pinned, so a change to either refusal shows here.
-  const LAST_PARAGRAPH_REFUSALS: Record<
-    string,
-    { direct: string[]; tracked: string[] }
-  > = {
-    "setBlockParagraphProperties,deleteBlock,insertAfterBlock": {
-      direct: ["deleteBlock"],
-      tracked: ["deleteBlock"],
-    },
-    "setBlockParagraphProperties,insertAfterBlock,deleteBlock": {
-      direct: ["deleteBlock"],
-      tracked: ["deleteBlock"],
-    },
-    "deleteBlock,setBlockParagraphProperties,insertAfterBlock": {
-      direct: ["setBlockParagraphProperties"],
-      tracked: ["setBlockParagraphProperties"],
-    },
-    "deleteBlock,insertAfterBlock,setBlockParagraphProperties": {
-      direct: ["setBlockParagraphProperties"],
-      tracked: ["setBlockParagraphProperties"],
-    },
-    "insertAfterBlock,setBlockParagraphProperties,deleteBlock": {
-      direct: ["deleteBlock"],
-      tracked: ["deleteBlock"],
-    },
-    "insertAfterBlock,deleteBlock,setBlockParagraphProperties": {
-      direct: ["setBlockParagraphProperties"],
-      tracked: ["setBlockParagraphProperties"],
-    },
+  /**
+   * What the contract refuses of a trio. The properties name a paragraph the
+   * deletion before them took out, or marked as going. A tracked deletion of
+   * the last paragraph marks the break before it instead.
+   */
+  const refusals = (generated: readonly GeneratedOperation[]) => {
+    const at = (kind: GeneratedOperation["kind"]) =>
+      generated.findIndex((operation) => operation.kind === kind);
+    const [deletion, properties, insertion] = [
+      at("deleteBlock"),
+      at("setBlockParagraphProperties"),
+      at("insertAfterBlock"),
+    ];
+    // A block put after the last paragraph first makes it an inner one.
+    const last =
+      generated.at(0)?.block === BLOCK_COUNT - 1 && deletion < insertion;
+    const late = deletion >= 0 && deletion < properties;
+    const refused = late ? ["setBlockParagraphProperties"] : [];
+    return {
+      direct: refused,
+      tracked: last ? [] : refused,
+      // Tracked, the insertion copies the paragraph the deletion left
+      // standing, with its new properties; applied directly, the one before.
+      copiesDeleted:
+        !last && deletion >= 0 && properties < deletion && deletion < insertion,
+    };
   };
 
-  const deletesLastParagraph = (generated: readonly GeneratedOperation[]) =>
-    generated.some(
-      (operation) =>
-        operation.kind === "deleteBlock" && operation.block === BLOCK_COUNT - 1,
-    );
-
-  test("accepts tracked to what the batch leaves applied directly", async () => {
+  test("refuses what the contract refuses, and accepts tracked to the direct result", async () => {
     const run = async (
       mode: Mode,
       generated: readonly GeneratedOperation[],
@@ -1623,30 +1622,20 @@ describe("properties, a removal and an insertion on one block", () => {
       const direct = await run("direct", generated);
       const tracked = await run("tracked-changes", generated);
       const label = JSON.stringify(generated);
-      if (tracked.presentation !== direct.presentation) {
+      const expected = refusals(generated);
+      if (
+        JSON.stringify(direct.refused) !== JSON.stringify(expected.direct) ||
+        JSON.stringify(tracked.refused) !== JSON.stringify(expected.tracked)
+      )
+        problems.push(
+          `${label}: refused directly ${JSON.stringify(direct.refused)}, tracked ${JSON.stringify(tracked.refused)}; expected ${JSON.stringify(expected)}`,
+        );
+      if (direct.refused.join() !== tracked.refused.join()) continue;
+      const same = tracked.presentation === direct.presentation;
+      if (same === expected.copiesDeleted)
         problems.push(
           `${label}: direct ${direct.presentation}, tracked and accepted ${tracked.presentation}`,
         );
-      }
-      if (!deletesLastParagraph(generated)) {
-        if (direct.refused.length > 0 || tracked.refused.length > 0) {
-          problems.push(
-            `${label}: refused directly ${JSON.stringify(direct.refused)}, tracked ${JSON.stringify(tracked.refused)}`,
-          );
-        }
-        continue;
-      }
-      const pinned = LAST_PARAGRAPH_REFUSALS[
-        generated.map(({ kind }) => kind).join(",")
-      ] ?? { direct: [], tracked: [] };
-      if (
-        JSON.stringify(direct.refused) !== JSON.stringify(pinned.direct) ||
-        JSON.stringify(tracked.refused) !== JSON.stringify(pinned.tracked)
-      ) {
-        problems.push(
-          `${label}: refused directly ${JSON.stringify(direct.refused)}, tracked ${JSON.stringify(tracked.refused)}; pinned ${JSON.stringify(pinned)}`,
-        );
-      }
     }
     expect(problems).toEqual([]);
   }, 240_000);

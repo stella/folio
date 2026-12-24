@@ -3730,7 +3730,7 @@ describe("Folio AI edit operations", () => {
 
     expect(result.applied).toEqual([{ id: "delete-row-a" }]);
     expect(result.skipped).toEqual([
-      { id: "delete-row-b", reason: "noopOperation" },
+      { id: "delete-row-b", reason: "missingBlock" },
     ]);
     expect(view.state.doc.child(0).childCount).toBe(1);
     expect(view.state.doc.textContent).toBe("C");
@@ -4298,7 +4298,7 @@ describe("Folio AI edit operations", () => {
 
     expect(result.applied).toEqual([{ id: "delete-top" }]);
     expect(result.skipped).toEqual([
-      { id: "delete-bottom", reason: "noopOperation" },
+      { id: "delete-bottom", reason: "missingBlock" },
     ]);
     expect(TableMap.get(view.state.doc.child(0)).width).toBe(1);
     expect(view.state.doc.child(0).textContent).toBe("BD");
@@ -4536,13 +4536,9 @@ describe("Folio AI edit operations", () => {
       mode: "direct",
     });
 
-    expect(result.skipped).toEqual([
-      {
-        id: "insert-row",
-        reason: "removedContent",
-        message:
-          'operation "delete-column", earlier in this batch, already claims its target.',
-      },
+    // The new row's two texts are checked against the one column left.
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "insert-row", reason: "payloadDoesNotFit" },
     ]);
     expect(view.state.doc.child(0).textContent).toBe("Before table");
     const updatedTable = view.state.doc.child(1);
@@ -5176,8 +5172,9 @@ describe("Folio AI edit operations", () => {
 
     expect(result.applied).toEqual([{ id: "first" }]);
     expect(result.skipped).toEqual([
-      { id: "duplicate", reason: "noopOperation" },
-      { id: "overlap", reason: "unsupportedBlock" },
+      // The first merge joined the cell of B, which both others name.
+      { id: "duplicate", reason: "missingBlock" },
+      { id: "overlap", reason: "missingBlock" },
     ]);
     expect(view.state.doc.child(0).child(0).child(0).textContent).toBe("AB");
   });

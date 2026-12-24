@@ -683,8 +683,12 @@ describe.each(SESSIONS)("%s session", (session) => {
     expect(visible(accepted)).toEqual(visible(directReading));
   };
 
-  /** Run a property over {@link checkCase}, holding enough cases to (b). */
+  /**
+   * Run a property over {@link checkCase}, holding enough cases to (b):
+   * `leastCompared` is about half the share of its cases a full run compared.
+   */
   const comparingModes = async (
+    leastCompared: number,
     assertCases: (
       check: (
         spec: TableSpec,
@@ -695,7 +699,9 @@ describe.each(SESSIONS)("%s session", (session) => {
     const comparisons: ModeComparisons = { cases: 0, compared: 0 };
     await assertCases((spec, plans) => checkCase(spec, plans, comparisons));
     if (comparisons.cases < COMPARISON_NEEDS_CASES) return;
-    expect(comparisons.compared).toBeGreaterThan(0);
+    expect(comparisons.compared).toBeGreaterThanOrEqual(
+      comparisons.cases * leastCompared,
+    );
   };
 
   describe("table operations on merged tables", () => {
@@ -704,7 +710,7 @@ describe.each(SESSIONS)("%s session", (session) => {
       async () => {
         // The seeds this property once failed on replay first, from
         // test/property-seeds/.
-        await comparingModes((check) =>
+        await comparingModes(0.33, (check) =>
           assertProperty(
             namedProperty(
               "table.keep-values-agree-reject",
@@ -728,7 +734,7 @@ describe.each(SESSIONS)("%s session", (session) => {
     test(
       "keep vertical merges whole across batched row edits",
       async () => {
-        await comparingModes((check) =>
+        await comparingModes(0.29, (check) =>
           assertProperty(
             fc.asyncProperty(
               mergedDocumentArbitrary,
@@ -750,7 +756,7 @@ describe.each(SESSIONS)("%s session", (session) => {
     test(
       "keep merges whole across mixed batches on nested merged tables",
       async () => {
-        await comparingModes((check) =>
+        await comparingModes(0.21, (check) =>
           assertProperty(
             fc.asyncProperty(
               nestedMergedDocumentArbitrary,
