@@ -69,16 +69,12 @@ const oneAtATimeLaw = (tally: Tally) => {
     });
     const applied = applyDocumentOp(document, op);
     chosen.mockRestore();
-    return applied.match({
-      ok: ({ document: next, inverse, touched, revisions }) => ({
-        next,
-        outcome: { next, inverse, touched, revisions },
-      }),
-      err: ({ reason, message }) => ({
-        next: undefined,
-        outcome: { reason, message },
-      }),
-    });
+    if (applied.isErr()) {
+      const { reason, message } = applied.error;
+      return { status: "refused", reason, message } as const;
+    }
+    const { document: next, inverse, touched, revisions } = applied.value;
+    return { status: "applied", next, inverse, touched, revisions } as const;
   };
   return fc.property(
     reviewDocumentArbitrary,
@@ -104,8 +100,9 @@ const oneAtATimeLaw = (tally: Tally) => {
         const op = resolve(id, decision);
         const expected = step(whole, op, true);
         const actual = step(current, op, false);
-        expect(actual.outcome).toStrictEqual(expected.outcome);
-        if (actual.next === undefined || expected.next === undefined) continue;
+        expect(actual).toStrictEqual(expected);
+        if (actual.status === "refused" || expected.status === "refused")
+          continue;
         current = actual.next;
         whole = expected.next;
       }
