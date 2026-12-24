@@ -1191,11 +1191,14 @@ export const deleteBlocks = ({
   const body = storyBody(document, op.story);
   const rangedComments = rangeEndIdsReadWhenAsked(body.content);
   const paragraphs = storyParagraphs(body);
+  const byId = new Map<string, (typeof paragraphs)[number]>();
+  for (const location of paragraphs) {
+    const key = idKey(location.paragraph.paraId ?? "");
+    if (!byId.has(key)) byId.set(key, location);
+  }
   const found = [];
   for (const id of op.blockIds) {
-    const location = paragraphs.find(
-      ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(id),
-    );
+    const location = byId.get(idKey(id));
     if (location === undefined) {
       return refuse(
         DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,

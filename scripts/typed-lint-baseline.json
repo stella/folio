@@ -2021,10 +2021,8 @@
   },
   "packages/docx-core/src/ops/editorIntent.ts": {
     "typescript(no-unnecessary-condition) 6f8434ea349ee36e": 1,
-    "typescript(no-unnecessary-condition) 72232e21752bda04": 1,
     "typescript(no-unnecessary-condition) 7c875b1e9a2cbc78": 1,
     "typescript(no-unnecessary-condition) 8fbb2a45bc3cf5bd": 1,
-    "typescript(no-unnecessary-condition) c4645b7abe30fca8": 1,
     "typescript(no-unnecessary-condition) c7dd07da390cd5fd": 1,
     "typescript(no-unnecessary-condition) d589532824b8165a": 3,
     "typescript(no-unnecessary-condition) f06ed8642f281c2c": 1,
@@ -2061,7 +2059,6 @@
   },
   "packages/docx-core/src/ops/plan.ts": {
     "typescript(no-unnecessary-condition) 0dd395e283689b03": 2,
-    "typescript(no-unnecessary-condition) 39eaa0a01a6d3f27": 1,
     "typescript(no-unsafe-assignment) cde8dad6f8f14b73": 1,
     "typescript(strict-boolean-expressions) 274b5b4e1328533c": 1
   },
@@ -2128,9 +2125,6 @@
     "typescript(no-unnecessary-condition) 731c90d406f39a5b": 1,
     "typescript(no-unnecessary-type-assertion) 679e160cf30c1b04": 1
   },
-  "packages/docx-core/src/ops/sequencing/inlineTransform.ts": {
-    "typescript(no-unnecessary-condition) b123e58d378e98bb": 1
-  },
   "packages/docx-core/src/ops/sequencing/restoreTransform.ts": {
     "typescript(consistent-return) 3431cdd55472c4b6": 1
   },
@@ -2138,9 +2132,6 @@
     "typescript(no-unsafe-argument) 57f6ea018dbe41c1": 1,
     "typescript(no-unsafe-member-access) 57f6ea018dbe41c1": 1,
     "typescript(no-unsafe-member-access) d69a36c6453ffa92": 1
-  },
-  "packages/docx-core/src/ops/sequencing/trackedTransform.ts": {
-    "typescript(no-unnecessary-condition) 23f22988fcb940aa": 1
   },
   "packages/docx-core/src/ops/stories.ts": {
     "typescript(no-unnecessary-condition) 788aee83b4396653": 1

@@ -1393,27 +1393,24 @@ describe("canonical session", () => {
                   break;
                 }
                 case "op-refusal": {
-                  const apply = documentOps.applyDocumentOps;
+                  const apply = documentOps.applyDocumentOp;
                   const injected = spyOn(
                     documentOps,
-                    "applyDocumentOps",
-                  ).mockImplementation((document, ops) =>
-                    apply(document, [
-                      ...ops,
-                      {
-                        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                        from: {
-                          story: OP_STORIES.MAIN,
-                          blockId: FIRST_ID,
-                          offset: Number.MAX_SAFE_INTEGER - 1,
-                        },
-                        to: {
-                          story: OP_STORIES.MAIN,
-                          blockId: FIRST_ID,
-                          offset: Number.MAX_SAFE_INTEGER,
-                        },
+                    "applyDocumentOp",
+                  ).mockImplementation((document) =>
+                    apply(document, {
+                      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                      from: {
+                        story: OP_STORIES.MAIN,
+                        blockId: FIRST_ID,
+                        offset: Number.MAX_SAFE_INTEGER - 1,
                       },
-                    ]),
+                      to: {
+                        story: OP_STORIES.MAIN,
+                        blockId: FIRST_ID,
+                        offset: Number.MAX_SAFE_INTEGER,
+                      },
+                    }),
                   );
                   try {
                     const prepared = session.prepareReplace(state, validInput);
