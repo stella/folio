@@ -12,6 +12,7 @@ import type {
   Paragraph,
   SectionProperties,
 } from "../model/document";
+import { sectionBreaks, updateSectionBreaks } from "../model/sectionGroups";
 import {
   captureSectionViewState,
   restoreSectionViewState,
@@ -571,22 +572,12 @@ export const storyLifecycleEdit = (
   });
 };
 
-/** Ordered section breaks; the final section follows every paragraph sectPr. */
-type SectionEnd = { index: number; properties: SectionProperties };
-
-/** The body paragraphs that end a section, with that section's properties. */
-export const sectionEnds = (body: DocumentBody): SectionEnd[] =>
-  body.content.flatMap((block, index) =>
-    block.type === "paragraph" && block.sectionProperties !== undefined
-      ? [{ index, properties: block.sectionProperties }]
-      : [],
-  );
 export const sectionPropertiesAt = (
   document: Document,
   sectionIndex: number,
 ): SectionProperties | undefined => {
   if (!Number.isInteger(sectionIndex) || sectionIndex < 0) return undefined;
-  const ends = sectionEnds(document.package.document);
+  const ends = sectionBreaks(document.package.document.content);
   if (sectionIndex > ends.length) return undefined;
   return (
     ends.at(sectionIndex)?.properties ??
@@ -602,15 +593,17 @@ const withSectionProperties = (
   properties: SectionProperties,
 ): Document => {
   const body = document.package.document;
-  const end = sectionEnds(body).at(sectionIndex);
   let next = { ...body };
-  if (end) {
-    const content = [...body.content];
-    const paragraph = content.at(end.index);
-    if (paragraph?.type === "paragraph")
-      content[end.index] = { ...paragraph, sectionProperties: properties };
-    next = withBodyContent(body, content);
-  } else next.finalSectionProperties = properties;
+  if (sectionIndex < sectionBreaks(body.content).length)
+    next = withBodyContent(
+      body,
+      updateSectionBreaks(body.content, ({ paragraph }, index) =>
+        index === sectionIndex
+          ? { ...paragraph, sectionProperties: properties }
+          : paragraph,
+      ),
+    );
+  else next.finalSectionProperties = properties;
   if (next.sections)
     next.sections = next.sections.map((section, index) =>
       index === sectionIndex ? { ...section, properties } : section,
@@ -760,7 +753,7 @@ export const applyStoryLifecycle = (
     nextRefs = nextRefs.filter(({ type }) => type !== op.referenceType);
     // Shared parts survive while another section still references them.
     const usedElsewhere = [
-      ...sectionEnds(document.package.document).map(
+      ...sectionBreaks(document.package.document.content).map(
         ({ properties: sectionProps }) => sectionProps,
       ),
       document.package.document.finalSectionProperties ?? {},

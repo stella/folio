@@ -8,6 +8,8 @@ import {
   NO_PARAGRAPH_NUMBERING,
   paragraphNumberingReference,
   resolveParagraphNumbering,
+  sectionBreaks,
+  updateSectionBreaks,
 } from "@stll/docx-core/model";
 import {
   type CellPatch,
@@ -638,14 +640,13 @@ export const prepareCanonicalCommands = (
         before: body,
         after: {
           ...body,
-          content: body.content.map((block) => {
+          content: updateSectionBreaks(body.content, ({ paragraph }) => {
             if (
-              block.type !== "paragraph" ||
-              block.paraId === undefined ||
-              !removed.has(idKey(block.paraId))
+              paragraph.paraId === undefined ||
+              !removed.has(idKey(paragraph.paraId))
             )
-              return block;
-            const { sectionProperties: _removed, ...unsectioned } = block;
+              return paragraph;
+            const { sectionProperties: _removed, ...unsectioned } = paragraph;
             return unsectioned;
           }),
         },
@@ -747,15 +748,11 @@ export const prepareCanonicalCommands = (
         const titleStyleId = styles.styleIdForBuiltInName(
           BUILT_IN_STYLE_NAME.tocHeading,
         );
-        const section = readModel(
-          session.document,
-        ).package.document.content.find(
-          (item) =>
-            item.type === "paragraph" &&
-            (item.sectionProperties?.pageWidth ?? 0) > 0,
-        );
-        const properties =
-          section?.type === "paragraph" ? section.sectionProperties : undefined;
+        const properties = sectionBreaks(
+          readModel(session.document).package.document.content,
+        ).find(
+          (sectionBreak) => (sectionBreak.properties.pageWidth ?? 0) > 0,
+        )?.properties;
         intents.push({
           type: "generateTOC",
           at: at.value,

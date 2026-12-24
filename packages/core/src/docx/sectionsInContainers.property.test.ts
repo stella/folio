@@ -1,21 +1,36 @@
 /**
  * A paragraph ends its section wherever a block container puts it: the model's
  * sections, which page headers and footers are read from, count the breaks the
- * layout paginates by.
+ * layout paginates by, and the document stays open to edits.
  */
 
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+
+import {
+  applyDocumentOps,
+  DOCUMENT_OP_TYPES,
+  type DocumentOp,
+  INHERIT_RUN_PROPS,
+  storyParagraphs,
+  validateOpsDocument,
+} from "@stll/docx-core/ops";
 
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { buildRawPackage } from "../__tests__/documentShapes";
+import { FolioDocxReviewer } from "../ai-edits/headless";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
-import type { DocumentBody } from "../types/document";
+import type { Document, DocumentBody, Paragraph } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
+import { repackWithCanonicalStoryRemovals } from "./canonicalStoryRepack";
 import { parseDocumentBody } from "./documentParser";
+import { parseDocx } from "./parser";
+import { repackDocx } from "./rezip";
 
 const NAMESPACE =
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -124,4 +139,221 @@ test(
     );
   },
   propertyTestTimeout(30_000),
+);
+
+const HEADER_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const NEW_PARAGRAPH_ID = "50000001";
+
+type DocumentShape = {
+  bytes: Uint8Array;
+  /** Every paragraph, with the header of the section it ends, in reading order. */
+  paragraphs: { paraId: string; header: string | undefined }[];
+};
+
+/** A package whose sections each name a header part of their own. */
+const packageOf = async (
+  blocks: readonly BlockShape[],
+): Promise<DocumentShape> => {
+  const paragraphs: DocumentShape["paragraphs"] = [];
+  const headers: string[] = [];
+  const section = (): string => {
+    const header = `rIdHeader${headers.length + 1}`;
+    headers.push(header);
+    return `<w:sectPr><w:headerReference w:type="default" r:id="${header}"/><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>`;
+  };
+  let controls = 0;
+  const blockXml = (block: BlockShape): string => {
+    switch (block.kind) {
+      case "paragraph": {
+        const paraId = (0x10000001 + paragraphs.length).toString(16);
+        const properties = block.endsSection
+          ? `<w:pPr>${section()}</w:pPr>`
+          : "";
+        paragraphs.push({
+          paraId,
+          header: block.endsSection ? headers.at(-1) : undefined,
+        });
+        return `<w:p xmlns:w14="${W14}" w14:paraId="${paraId}" w14:textId="77777777">${properties}<w:r><w:t>Text</w:t></w:r></w:p>`;
+      }
+      case "contentControl":
+        controls += 1;
+        return `<w:sdt><w:sdtPr><w:id w:val="${controls}"/></w:sdtPr><w:sdtContent>${block.blocks.map(blockXml).join("")}</w:sdtContent></w:sdt>`;
+      case "customXml":
+        return `<w:customXml w:element="part">${block.blocks.map(blockXml).join("")}</w:customXml>`;
+      default:
+        return block satisfies never;
+    }
+  };
+  // A story ends with a paragraph outside every container.
+  const body =
+    [...blocks, { kind: "paragraph", endsSection: false } as const]
+      .map(blockXml)
+      .join("") + section();
+  return {
+    paragraphs,
+    bytes: await buildRawPackage({
+      body,
+      styles: null,
+      parts: headers.map((relationshipId, index) => ({
+        path: `word/header${index + 1}.xml`,
+        contentType: HEADER_CONTENT_TYPE,
+        relationshipType: "header",
+        relationshipId,
+        body: `<w:hdr xmlns:w="${NAMESPACE}" xmlns:w14="${W14}"><w:p w14:paraId="${(0x40000001 + index).toString(16)}" w14:textId="77777777"><w:r><w:t>${relationshipId}</w:t></w:r></w:p></w:hdr>`,
+      })),
+    }),
+  };
+};
+
+const parse = (bytes: Uint8Array | ArrayBuffer) =>
+  parseDocx(new Uint8Array(bytes).slice().buffer, { preloadFonts: false });
+
+/** The text of the header each section shows, by its reference and by its own view. */
+const sectionHeaders = ({ package: pkg }: Document): string[] =>
+  (pkg.document.sections ?? []).map((section) => {
+    const rId = section.properties.headerReferences?.at(0)?.rId ?? "none";
+    const part = pkg.headers?.get(rId);
+    if (section.headers !== undefined)
+      expect(section.headers.get("default")).toEqual(part);
+    const run = storyParagraphs({ content: part?.content ?? [] })
+      .at(0)
+      ?.paragraph.content.at(0);
+    const text = run?.type === "run" ? run.content.at(0) : undefined;
+    return text?.type === "text" ? text.text : "none";
+  });
+
+const headersOf = (
+  paragraphs: DocumentShape["paragraphs"],
+  final: string,
+): string[] => [
+  ...paragraphs.flatMap(({ header }) => (header === undefined ? [] : [header])),
+  final,
+];
+
+test(
+  "a document with sections in block containers takes edits, undoes them and saves",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(blocksArbitrary, fc.nat(), async (blocks, pick) => {
+        const { bytes, paragraphs } = await packageOf(blocks);
+        const document = await parse(bytes);
+        const final =
+          document.package.document.finalSectionProperties?.headerReferences?.at(
+            0,
+          )?.rId ?? "none";
+        const stated = headersOf(paragraphs, final);
+        expect(sectionHeaders(document)).toEqual(stated);
+        expect(validateOpsDocument(document).isOk()).toBe(true);
+        // The editing session opens the document too.
+        const reviewer = await FolioDocxReviewer.fromBuffer(
+          bytes.slice().buffer,
+        );
+        expect(reviewer.getContent()).toHaveLength(paragraphs.length);
+
+        /** Apply the ops, hold the sections to `expected`, and take them back. */
+        const edit = async (
+          ops: readonly DocumentOp[],
+          expected: readonly string[],
+        ) => {
+          const applied = applyDocumentOps(document, ops).unwrap();
+          const { document: edited } = applied;
+          expect(sectionHeaders(edited)).toEqual([...expected]);
+          // Checked afresh: an operation's result is trusted without a check.
+          expect(validateOpsDocument({ ...edited }).isOk()).toBe(true);
+          const undone = applyDocumentOps(edited, applied.inverse).unwrap();
+          expect(undone.document.package).toEqual(document.package);
+          const saved = await repackWithCanonicalStoryRemovals({
+            document: edited,
+            repack: () => repackDocx(edited),
+          });
+          const reopened = await parse(saved);
+          expect(sectionHeaders(reopened)).toEqual([...expected]);
+        };
+
+        for (const { paraId } of paragraphs)
+          await edit(
+            [
+              {
+                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                at: { story: "main", blockId: paraId, offset: 2 },
+                text: "new",
+                runProps: INHERIT_RUN_PROPS,
+              },
+            ],
+            stated,
+          );
+
+        const locations = storyParagraphs(document.package.document);
+        const target = locations.at(pick % locations.length);
+        const chosen = paragraphs.at(pick % locations.length);
+        if (target === undefined || chosen === undefined)
+          return panic("A document holds a paragraph.");
+
+        // A new paragraph ending a section, before the chosen one.
+        const added: Paragraph = {
+          type: "paragraph",
+          paraId: NEW_PARAGRAPH_ID,
+          content: [],
+          sectionProperties: {
+            headerReferences: [{ type: "default", rId: final }],
+          },
+        };
+        await edit(
+          [
+            {
+              type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+              story: "main",
+              at: { type: "before", blockId: chosen.paraId },
+              blocks: [added],
+            },
+          ],
+          headersOf(
+            paragraphs.toSpliced(pick % locations.length, 0, {
+              paraId: NEW_PARAGRAPH_ID,
+              header: final,
+            }),
+            final,
+          ),
+        );
+
+        // Each break taken off, and with its paragraph where another follows it.
+        for (const [index, { paraId, header }] of paragraphs.entries()) {
+          if (header === undefined) continue;
+          const without = headersOf(paragraphs.toSpliced(index, 1), final);
+          await edit(
+            [
+              {
+                type: DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
+                endpoint: { type: "paragraph", blockId: paraId },
+                properties: { type: "omitted" },
+              },
+            ],
+            without,
+          );
+          const { list, index: at } = locations[index] ?? target;
+          const next = locations.at(index + 1);
+          if (
+            next === undefined ||
+            next.index !== at + 1 ||
+            next.list.length !== list.length
+          )
+            continue;
+          await edit(
+            [
+              {
+                type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                story: "main",
+                blockIds: [paraId],
+              },
+            ],
+            without,
+          );
+        }
+      }),
+      { id: "documents with sections in containers take edits", numRuns: 40 },
+    );
+  },
+  propertyTestTimeout(60_000),
 );

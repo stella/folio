@@ -8,6 +8,8 @@
  * to every header part so all sections render it.
  */
 
+import { sectionBreaks, updateSectionBreaks } from "@stll/docx-core/model";
+
 import { isEmptyParagraph } from "../docx/paragraphParser";
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import type {
@@ -193,16 +195,14 @@ export function ensureWatermarkHeaderCoverage(
   };
 
   // Sections in document order: mid-body section breaks (paragraph sectPr)
-  // first, then the body's final sectPr. `blockIndex` ties a slot back to the
-  // paragraph it came from for the rebuild; the final section has none.
-  type Slot = { props: SectionProperties; blockIndex: number | null };
-  const slots: Slot[] = [];
-  for (const [index, block] of body.content.entries()) {
-    if (block.type === "paragraph" && block.sectionProperties) {
-      slots.push({ props: block.sectionProperties, blockIndex: index });
-    }
-  }
-  slots.push({ props: body.finalSectionProperties ?? {}, blockIndex: null });
+  // first, then the body's final sectPr.
+  type Slot = { props: SectionProperties };
+  const slots: Slot[] = [
+    ...sectionBreaks(body.content).map(({ properties }) => ({
+      props: properties,
+    })),
+    { props: body.finalSectionProperties ?? {} },
+  ];
 
   // Word inherits headers forward only: a section uses its own typed reference
   // or the nearest preceding section's. Walk in document order tracking whether
@@ -271,27 +271,17 @@ export function ensureWatermarkHeaderCoverage(
           headerReferences: [...(props.headerReferences ?? []), ...refs],
         };
 
-  const additionsByBlock = new Map<number, Ref[]>();
-  for (const [index, slot] of slots.entries()) {
-    if (slot.blockIndex !== null) {
-      additionsByBlock.set(slot.blockIndex, additions[index] ?? []);
-    }
-  }
-
-  const newContent = body.content.map((block, index) => {
-    const refs = additionsByBlock.get(index);
-    if (
-      block.type === "paragraph" &&
-      block.sectionProperties &&
-      refs !== undefined &&
-      refs.length > 0
-    ) {
-      return cloneParagraphWithPropertySource(block, {
-        sectionProperties: withRefs(block.sectionProperties, refs),
-      });
-    }
-    return block;
-  });
+  const newContent = updateSectionBreaks(
+    body.content,
+    ({ paragraph, properties }, index) => {
+      const refs = additions[index] ?? [];
+      return refs.length === 0
+        ? paragraph
+        : cloneParagraphWithPropertySource(paragraph, {
+            sectionProperties: withRefs(properties, refs),
+          });
+    },
+  );
   // The final section is always the last slot.
   const newFinal = withRefs(
     body.finalSectionProperties ?? {},

@@ -12,14 +12,15 @@ import {
 } from "../model/paragraphNumbering";
 import {
   captureSectionViewState,
+  isInTableCell,
   rebuildSections,
   restoreSectionViewState,
   sectionsInStep,
-  storyParagraphs,
+  updateBlockList,
 } from "./blocks";
 import type { DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
-import { idKey } from "./ids";
+import { findStoryParagraph } from "./paragraphLocator";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import {
   type CreateNumberingInstanceOp,
@@ -434,36 +435,21 @@ const applySectionEndpoint = (document: Document, op: SetSectionEndpointOp) => {
   }
   const target =
     endpoint.type === "paragraph"
-      ? body.content.find(
-          (block) =>
-            block.type === "paragraph" &&
-            block.paraId !== undefined &&
-            idKey(block.paraId) === idKey(endpoint.blockId),
-        )
+      ? findStoryParagraph(body, endpoint.blockId)
       : undefined;
-  const endpointParagraph = target?.type === "paragraph" ? target : undefined;
-  const record = endpoint.type === "final" ? body : endpointParagraph;
-  if (record === undefined) {
-    const inTableCell =
-      endpoint.type === "paragraph" &&
-      storyParagraphs(body).some(
-        ({ paragraph, list }) =>
-          paragraph.paraId !== undefined &&
-          idKey(paragraph.paraId) === idKey(endpoint.blockId) &&
-          list.some((step) => step.kind === "tableCell"),
-      );
-    return inTableCell
-      ? failed(
-          op,
-          DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
-          "A section cannot end inside a table cell.",
-        )
-      : failed(
-          op,
-          DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
-          "The section endpoint paragraph does not exist.",
-        );
-  }
+  if (target !== undefined && isInTableCell(target))
+    return failed(
+      op,
+      DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
+      "A section cannot end inside a table cell.",
+    );
+  const record = endpoint.type === "final" ? body : target?.paragraph;
+  if (record === undefined)
+    return failed(
+      op,
+      DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+      "The section endpoint paragraph does not exist.",
+    );
   const key =
     endpoint.type === "final" ? "finalSectionProperties" : "sectionProperties";
   const previous = captureSectionProperties({ record, key });
@@ -473,24 +459,18 @@ const applySectionEndpoint = (document: Document, op: SetSectionEndpointOp) => {
       DOCUMENT_OP_REFUSAL_REASONS.STALE,
       "The section endpoint differs from the expected value.",
     );
-  const content =
-    endpoint.type === "final"
-      ? body.content
-      : body.content.map((block) => {
-          if (
-            block.type !== "paragraph" ||
-            block.paraId === undefined ||
-            idKey(block.paraId) !== idKey(endpoint.blockId)
-          )
-            return block;
-          const paragraph = Object.assign({}, block);
-          restoreSectionProperties({
-            record: paragraph,
-            key: "sectionProperties",
-            state: op.properties,
-          });
-          return paragraph;
-        });
+  let content = body.content;
+  if (target !== undefined) {
+    const paragraph = Object.assign({}, target.paragraph);
+    restoreSectionProperties({
+      record: paragraph,
+      key: "sectionProperties",
+      state: op.properties,
+    });
+    content = updateBlockList(body.content, target.list, (blocks) =>
+      blocks.toSpliced(target.index, 1, paragraph),
+    );
+  }
   let nextBody = { ...body, content };
   if (endpoint.type === "final")
     restoreSectionProperties({
