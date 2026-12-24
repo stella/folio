@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import type { BlockContent, Paragraph, TableCell } from "../types/document";
+import type {
+  BlockContent,
+  Paragraph,
+  TableCell,
+  TableCellFormatting,
+} from "../types/document";
 import {
   cloneDocumentWithParagraphPropertySources,
   cloneParagraphWithoutPropertySource,
@@ -317,7 +322,10 @@ describe("paragraph-property source identity", () => {
 
   test("transport gives each place its own copy of a record the model shares", () => {
     const info = { id: 7, author: "Editor", date: "2026-01-01T00:00:00Z" };
-    const formatting = { gridSpan: 2, width: { value: 900, type: "dxa" } };
+    const formatting = {
+      gridSpan: 2,
+      width: { value: 900, type: "dxa" },
+    } satisfies TableCellFormatting;
     const cell: TableCell = {
       type: "tableCell",
       formatting,

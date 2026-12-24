@@ -161,7 +161,7 @@ test(
               },
               { snapshot, undefinedReferences: "refuse" },
             );
-            reviewer.state.doc.descendants((node) => {
+            reviewer["state"].doc.descendants((node) => {
               const hidden: unknown =
                 node.attrs["_docxVMergeContinuationCells"];
               expect(sharedPaths(hidden)).toEqual([]);
