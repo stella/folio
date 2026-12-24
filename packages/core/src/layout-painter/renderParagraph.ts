@@ -1690,6 +1690,28 @@ const keepOffBaseline = (
 };
 
 /**
+ * An element without width that seats a line on the baseline of `font`, for a
+ * line whose every blank is kept off the baseline.
+ */
+const renderBaselineStrut = (
+  { fontFamily, fontSize, ...font }: ReturnType<typeof blankLineFont>["run"],
+  doc: Document,
+): HTMLElement => {
+  const strut = doc.createElement("span");
+  strut.textContent = "\u200B"; // zero-width space
+  strut.style.fontFamily = resolveFontFamily(
+    fontFamily ?? DEFAULT_FONT_FAMILY,
+    {
+      alternateFontName: font.alternateFontFamily,
+      embeddedFontFamilyMap: font.embeddedFontFamilyMap,
+      documentFontFacts: font.documentFontFacts,
+    },
+  ).cssFallback;
+  strut.style.fontSize = `${fontSizePtToPx(fontSize ?? DEFAULT_FONT_SIZE)}px`;
+  return strut;
+};
+
+/**
  * Render a line break run
  */
 function renderLineBreakRun(run: LineBreakRun, doc: Document): HTMLElement {
@@ -3814,6 +3836,9 @@ export function renderLine(
     }
   }
 
+  if (blanksOffBaseline.length > 0 && runsForLine.every(isBlankRun)) {
+    lineEl.prepend(renderBaselineStrut(blankLineFont(block, line).run, doc));
+  }
   const lineLayout = lineEl.style.display === "flex" ? "flex" : "inline";
   for (const blank of blanksOffBaseline) {
     keepOffBaseline(blank, lineLayout);

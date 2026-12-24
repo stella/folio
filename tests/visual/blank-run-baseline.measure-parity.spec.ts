@@ -4,10 +4,10 @@
  * blank keeps its advance and stays selectable at its place.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { createDocx } from "../../packages/core/src/docx/rezip";
-import type { Run } from "../../packages/core/src/types/document";
+import type { Document, Run } from "../../packages/core/src/types/document";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
 
@@ -55,6 +55,23 @@ const blankLines = (fontSize: number): Record<string, Run[]> => ({
   ],
 });
 
+const openDocument = async (page: Page, source: Document) => {
+  await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
+  await page.waitForSelector(".layout-page");
+  await page.evaluate(
+    async (bytes) => {
+      const editor = globalThis.__folioPlayground?.getEditorRef();
+      if (!editor) throw new TypeError("Missing the editor");
+      await editor.loadDocumentBuffer(new Uint8Array(bytes));
+    },
+    [...new Uint8Array(await createDocx(source))],
+  );
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  return page.locator(".layout-page-content .layout-paragraph");
+};
+
 for (const pointSize of [10, 20, 40]) {
   test(`legacy: a ${pointSize} pt blank leaves the text on its baseline`, async ({
     page,
@@ -68,21 +85,8 @@ for (const pointSize of [10, 20, 40]) {
       ...Object.values(cases).map((content) => ({ ...first, content })),
     ];
 
-    await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
-    await page.waitForSelector(".layout-page");
-    await page.evaluate(
-      async (bytes) => {
-        const editor = globalThis.__folioPlayground?.getEditorRef();
-        if (!editor) throw new TypeError("Missing the editor");
-        await editor.loadDocumentBuffer(new Uint8Array(bytes));
-      },
-      [...new Uint8Array(await createDocx(source))],
-    );
-    const paragraphs = page.locator(".layout-page-content .layout-paragraph");
+    const paragraphs = await openDocument(page, source);
     await expect(paragraphs).toHaveCount(Object.keys(cases).length + 1);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-    });
 
     const lines = await paragraphs.evaluateAll((elements) =>
       elements.map((element) => {
@@ -140,6 +144,97 @@ for (const pointSize of [10, 20, 40]) {
     }
     for (const line of lines.slice(1, 3)) {
       expect(Math.abs(line.paintedWidth - line.measuredWidth)).toBeLessThan(1);
+    }
+  });
+}
+
+const RIGHT_EDGE_TWIPS = 9360;
+
+const TAB_ONLY = {
+  "inline leader": { position: 3000, leader: "underscore" },
+  "inline underline": { position: 3000, leader: "none" },
+  "flex leader": { position: RIGHT_EDGE_TWIPS, leader: "underscore" },
+  "flex dots": { position: RIGHT_EDGE_TWIPS, leader: "dot" },
+  "flex underline": { position: RIGHT_EDGE_TWIPS, leader: "none" },
+} as const;
+
+for (const pointSize of [10, 20, 40]) {
+  test(`legacy: a line of one ${pointSize} pt tab keeps the baseline of its mark`, async ({
+    page,
+  }) => {
+    const source = createEmptyDocument({ initialText: "alpha" });
+    const first = source.package.document.content.at(0);
+    if (first?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    const runProperties = text("").formatting;
+    const singleSpacing = {
+      lineSpacing: 240,
+      lineSpacingRule: "auto",
+    } as const;
+    source.package.document.content = [
+      {
+        ...first,
+        formatting: { ...first.formatting, ...singleSpacing },
+        content: [text("alpha")],
+      },
+      ...Object.values(TAB_ONLY).map(({ position, leader }) => ({
+        ...first,
+        formatting: {
+          ...first.formatting,
+          ...singleSpacing,
+          ...(runProperties ? { runProperties } : {}),
+          tabs: [
+            {
+              position,
+              alignment:
+                position === RIGHT_EDGE_TWIPS
+                  ? ("right" as const)
+                  : ("left" as const),
+              leader,
+            },
+          ],
+        },
+        content: [runOf([{ type: "tab" }], pointSize * 2, leader === "none")],
+      })),
+    ];
+    const paragraphs = await openDocument(page, source);
+    await expect(paragraphs).toHaveCount(Object.keys(TAB_ONLY).length + 1);
+
+    const lines = await paragraphs.evaluateAll((elements) =>
+      elements.map((element) => {
+        const line = element.querySelector<HTMLElement>(".layout-line");
+        const seat = line?.querySelector<HTMLElement>(
+          ".layout-run-tab > span, .layout-run-tab, .layout-run-text",
+        );
+        const tab = line?.querySelector<HTMLElement>(".layout-run-tab");
+        if (!line || !seat) throw new TypeError("Missing the first line");
+        const box = line.getBoundingClientRect();
+        const probe = document.createElement("span");
+        probe.style.display = "inline-block";
+        (tab?.querySelector("span") ?? seat).prepend(probe);
+        const baseline = probe.getBoundingClientRect().bottom - box.top;
+        probe.remove();
+        return {
+          baseline,
+          height: box.height,
+          layout: getComputedStyle(line).display,
+          tabWidth: tab?.getBoundingClientRect().width ?? 0,
+        };
+      }),
+    );
+    const plain = lines.at(0);
+    if (plain === undefined) throw new TypeError("Missing the plain line");
+    for (const [index, name] of Object.keys(TAB_ONLY).entries()) {
+      const line = lines.at(index + 1);
+      if (line === undefined) throw new TypeError(`Missing line: ${name}`);
+      expect(line.layout, name).toBe(
+        name.startsWith("flex") ? "flex" : "block",
+      );
+      expect(line.height, `${name}: height`).toBeCloseTo(plain.height, 1);
+      expect(
+        Math.abs(line.baseline - plain.baseline),
+        `${name}: baseline`,
+      ).toBeLessThan(MAX_BASELINE_DRIFT_PX);
+      expect(line.tabWidth, `${name}: width`).toBeGreaterThan(150);
     }
   });
 }
