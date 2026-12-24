@@ -23,7 +23,11 @@ import {
   parseFieldInstruction,
 } from "../docx/fieldParser";
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
-import { withInlineContentRewritten } from "../docx/paragraphTraversal";
+import {
+  withDirectRunsRewritten,
+  withInlineContentRewritten,
+  withRunTextBoxBlocksRewritten,
+} from "../docx/paragraphTraversal";
 import {
   evaluateCompareField,
   evaluateFormulaExpression,
@@ -76,6 +80,40 @@ const isField = (item: ParagraphContent): item is Field =>
 
 const isRemoval = (item: ParagraphContent): boolean =>
   item.type === "deletion" || item.type === "moveFrom";
+
+/**
+ * `content` with `rewrite` applied to the blocks of each text box drawn in it,
+ * or `content` itself when that changes nothing. A removed box is left as it
+ * is, and so is one in a field result, which updating the field replaces.
+ */
+const withTextBoxesRewritten = <Item extends ParagraphContent>(
+  content: Item[],
+  rewrite: (blocks: BlockContent[]) => BlockContent[],
+): Item[] => {
+  let changed = false;
+  const next = content.map((item): Item => {
+    if (isField(item) || isRemoval(item)) return item;
+    const rewritten = withInlineContentRewritten(
+      withDirectRunsRewritten(item, (run) =>
+        withRunTextBoxBlocksRewritten(run, rewrite),
+      ),
+      (children) => withTextBoxesRewritten(children, rewrite),
+    );
+    changed ||= rewritten !== item;
+    return rewritten;
+  });
+  return changed ? next : content;
+};
+
+/** The blocks of each text box in a paragraph whose fields are updated. */
+const updatedTextBoxes = (paragraph: Paragraph): BlockContent[][] => {
+  const boxes: BlockContent[][] = [];
+  withTextBoxesRewritten(paragraph.content, (blocks) => {
+    boxes.push(blocks);
+    return blocks;
+  });
+  return boxes;
+};
 
 /**
  * Whether `w:documentProtection` blocks updating fields in the document body.
@@ -256,7 +294,9 @@ const withDisplayText = <F extends Field>(field: F, text: string): F =>
 
 type ParagraphLocation = {
   paragraph: Paragraph;
+  /** A paragraph in a text box has the order of the paragraph drawing it. */
   order: number;
+  inTextBox: boolean;
   page: number;
   pageFormat: NumberFormat | undefined;
   sectionIndex: number;
@@ -344,6 +384,19 @@ function buildPageLookupFromLayout(layout: Layout): {
   };
 }
 
+type RecordParagraph = (
+  paragraph: Paragraph,
+  tableCell: ParagraphLocation["tableCell"],
+) => void;
+
+type WalkBlocksOptions = {
+  blocks: readonly BlockContent[];
+  record: RecordParagraph;
+  tableCell?: ParagraphLocation["tableCell"];
+  /** Takes the text of the cell the blocks stand in. */
+  cellText?: string[] | undefined;
+};
+
 function collectParagraphLocations(
   document: Document,
   layout: Layout | null | undefined,
@@ -365,19 +418,19 @@ function collectParagraphLocations(
   let sectionIndex = 0;
   const fallbackSectionPages = new Map<number, Set<number>>();
 
-  const recordParagraph = (
-    paragraph: Paragraph,
-    tableCell?: ParagraphLocation["tableCell"],
-  ): void => {
+  const placeInLayout = ({ paraId }: Paragraph) => {
+    const pmStart =
+      paraId === undefined ? undefined : getParagraphPmStart?.(paraId);
+    return pmStart === undefined
+      ? undefined
+      : layoutLookup?.pageAtPmStart(pmStart);
+  };
+
+  const recordParagraph: RecordParagraph = (paragraph, tableCell) => {
     if (paragraph.formatting?.pageBreakBefore && order > 0) {
       fallbackPage += 1;
     }
-    const pmStart =
-      paragraph.paraId !== undefined
-        ? getParagraphPmStart?.(paragraph.paraId)
-        : undefined;
-    const fromLayout =
-      pmStart !== undefined ? layoutLookup?.pageAtPmStart(pmStart) : undefined;
+    const fromLayout = placeInLayout(paragraph);
     const page = fromLayout?.page ?? fallbackPage;
     const sec = fromLayout?.sectionIndex ?? sectionIndex;
     let pagesInSec = fallbackSectionPages.get(sec);
@@ -387,14 +440,17 @@ function collectParagraphLocations(
     }
     pagesInSec.add(page);
 
-    locations.push({
+    const location: ParagraphLocation = {
       paragraph,
       order,
+      inTextBox: false,
       page,
       pageFormat: fromLayout?.pageFormat,
       sectionIndex: sec,
       ...(tableCell !== undefined ? { tableCell } : {}),
-    });
+    };
+    locations.push(location);
+    recordTextBoxes(location);
     order += 1;
 
     if (hasHardPageBreak(paragraph)) {
@@ -411,15 +467,43 @@ function collectParagraphLocations(
     }
   };
 
-  const walkBlocks = (
-    blocks: readonly BlockContent[],
-    tableCell?: ParagraphLocation["tableCell"],
-    cellText?: string[],
-  ): void => {
+  /** A text box is read after the paragraph drawing it, as the page does. */
+  const recordTextBoxes = (host: ParagraphLocation): void => {
+    for (const blocks of updatedTextBoxes(host.paragraph)) {
+      walkBlocks({
+        blocks,
+        record: (paragraph, tableCell) => {
+          const {
+            page,
+            pageFormat,
+            sectionIndex: section,
+          } = placeInLayout(paragraph) ?? host;
+          const location: ParagraphLocation = {
+            paragraph,
+            order: host.order,
+            inTextBox: true,
+            page,
+            pageFormat,
+            sectionIndex: section,
+            ...(tableCell !== undefined ? { tableCell } : {}),
+          };
+          locations.push(location);
+          recordTextBoxes(location);
+        },
+      });
+    }
+  };
+
+  const walkBlocks = ({
+    blocks,
+    record,
+    tableCell,
+    cellText,
+  }: WalkBlocksOptions): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          recordParagraph(block, tableCell);
+          record(block, tableCell);
           if (cellText) {
             const text = contentVisibleText(block.content).trim();
             if (text) cellText.push(text);
@@ -433,7 +517,12 @@ function collectParagraphLocations(
             for (const cell of row.cells) {
               // Wrappers share their cell's value. A nested table owns a new grid.
               const parts: string[] = [];
-              walkBlocks(cell.content, { table: block, row: r, col }, parts);
+              walkBlocks({
+                blocks: cell.content,
+                record,
+                tableCell: { table: block, row: r, col },
+                cellText: parts,
+              });
               if (col < MAX_TABLE_GRID_COLUMNS) gridRow[col] = parts.join(" ");
               col += Math.max(gridSpanInColumns(cell.formatting?.gridSpan), 1);
             }
@@ -444,7 +533,7 @@ function collectParagraphLocations(
         }
         case "blockSdt":
         case "blockCustomXml":
-          walkBlocks(block.content, tableCell, cellText);
+          walkBlocks({ blocks: block.content, record, tableCell, cellText });
           break;
         default:
           break;
@@ -452,13 +541,17 @@ function collectParagraphLocations(
     }
   };
 
-  walkBlocks(document.package.document.content);
+  walkBlocks({
+    blocks: document.package.document.content,
+    record: recordParagraph,
+  });
 
-  // Compute document text statistics.
+  // The statistics count the main story without its text boxes.
+  const ownLocations = locations.filter(({ inTextBox }) => !inTextBox);
   let wordCount = 0;
   let charCount = 0;
   let charWithSpacesCount = 0;
-  for (const loc of locations) {
+  for (const loc of ownLocations) {
     const text = contentVisibleText(loc.paragraph.content);
     charWithSpacesCount += text.length;
     const nonWs = text.replace(/\s+/gu, "");
@@ -489,7 +582,7 @@ function collectParagraphLocations(
       wordCount,
       charCount,
       charWithSpacesCount,
-      paragraphCount: locations.length,
+      paragraphCount: ownLocations.length,
     },
   };
 }
@@ -560,7 +653,7 @@ function collectBookmarks(
           name,
           text: undefined,
           startOrder: loc.order,
-          inTextBox: outer !== undefined,
+          inTextBox: loc.inTextBox,
           page: loc.page,
           pageFormat: loc.pageFormat,
         },
@@ -608,7 +701,7 @@ function collectBookmarks(
       const hidden = isHiddenRun(run, loc.paragraph, styleEngine);
       for (const child of run.content) {
         if (child.type === "shape" && child.shape.textBody) {
-          visitStory(child.shape.textBody.content, outer ?? loc);
+          visitStory(child.shape.textBody.content, loc);
         }
         if (hidden) continue;
         switch (child.type) {
@@ -672,8 +765,11 @@ function collectBookmarks(
     };
 
     const visitParagraph = (paragraph: Paragraph): void => {
-      const own = locationOf.get(paragraph);
-      const loc = own ?? (outer && { ...outer, paragraph });
+      // An update skips a removed box and one in a field result. Bookmarks in
+      // it take the place of the paragraph drawing the box.
+      const loc =
+        locationOf.get(paragraph) ??
+        (outer && { ...outer, paragraph, inTextBox: true });
       if (!loc) return;
       whole = createBookmarkedText();
       for (const entry of pendingStarts.splice(0)) start(entry, loc);
@@ -790,6 +886,8 @@ function buildStyleIndex(
   };
 
   for (const loc of locations) {
+    // A style reference reads the text of the main story.
+    if (loc.inTextBox) continue;
     const styleId = loc.paragraph.formatting?.styleId ?? defaultId;
     if (!styleId) continue;
     const text = contentVisibleText(loc.paragraph.content).trim();
@@ -982,7 +1080,12 @@ function updatedReference({
     case "position": {
       const target = lookupBookmark(request.bookmark, env.bookmarks);
       // Paragraph order says nothing within one paragraph or for a text box.
-      if (!target || target.inTextBox || target.startOrder === loc.order) {
+      if (
+        !target ||
+        target.inTextBox ||
+        loc.inTextBox ||
+        target.startOrder === loc.order
+      ) {
         return undefined;
       }
       return applyTextFormatSwitch(
@@ -1081,6 +1184,7 @@ function evaluateInstructionForUpdate(
       if (!target) return undefined;
       if (hasSwitch(parsed, "p")) {
         if (target.page === loc.page) {
+          if (target.inTextBox || loc.inTextBox) return undefined;
           return formatRelativePosition({
             language,
             relation: target.startOrder <= loc.order ? "above" : "below",
@@ -1339,13 +1443,16 @@ export function updateFieldOps({
     if (updatedParagraphMap.size === 0) break;
 
     // Produce a lightweight next-pass document with updated paragraph content.
-    const cloneBlocks = (blocks: readonly BlockContent[]): BlockContent[] =>
-      blocks.map((block) => {
+    const cloneBlocks = (blocks: BlockContent[]): BlockContent[] => {
+      const next = blocks.map((block): BlockContent => {
         if (block.type === "paragraph") {
-          const next = updatedParagraphMap.get(block);
-          return next
-            ? cloneParagraphWithPropertySource(block, { content: next })
-            : block;
+          const content = withTextBoxesRewritten(
+            updatedParagraphMap.get(block) ?? block.content,
+            cloneBlocks,
+          );
+          return content === block.content
+            ? block
+            : cloneParagraphWithPropertySource(block, { content });
         }
         if (block.type === "table") {
           return {
@@ -1367,6 +1474,10 @@ export function updateFieldOps({
         }
         return block;
       });
+      return next.some((block, index) => block !== blocks[index])
+        ? next
+        : blocks;
+    };
 
     const nextDoc: Document = {
       ...document,

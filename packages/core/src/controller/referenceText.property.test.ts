@@ -316,9 +316,8 @@ const START: BlockContent = { type: "bookmarkStart", id: 7, name: TARGET };
 const END: BlockContent = { type: "bookmarkEnd", id: 7 };
 
 /**
- * The pieces a case draws of each paragraph. Updating leaves the fields in a
- * text box alone while the page resolves them, so a box gets none. A box is
- * drawn once, beside text: its paragraph then stands beside it on the page.
+ * The pieces a case draws of each paragraph. A box is drawn once, beside text:
+ * its paragraph then stands beside it on the page.
  */
 const drawnPieces = ({ paragraphs, home }: Case): Piece[][] => {
   const boxedParagraph =
@@ -331,11 +330,7 @@ const drawnPieces = ({ paragraphs, home }: Case): Piece[][] => {
         );
   return paragraphs.map(({ pieces }, index) => {
     const box = index === boxedParagraph ? pieces.findIndex(isBox) : -1;
-    return pieces.filter(
-      (piece, at) =>
-        (!isBox(piece) || at === box) &&
-        (home !== "textBox" || typeof piece.repeats !== "object"),
-    );
+    return pieces.filter((piece, at) => !isBox(piece) || at === box);
   });
 };
 
