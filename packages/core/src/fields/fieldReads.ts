@@ -1,5 +1,4 @@
 import type { Run } from "../types/document";
-import { bookmarksInFormula } from "./expressionEvaluator";
 import { bookmarkKey, parseReference } from "./referenceText";
 
 const MAX_NESTED_FIELD_DEPTH = 8;
@@ -76,6 +75,17 @@ type FieldSource = {
   /** The runs of a complex field's code, with the fields nested in it. */
   code: readonly Run[];
   locked: boolean;
+};
+
+/**
+ * Every name in a formula that evaluating it may look up as a bookmark; for a
+ * malformed one, which reads none, there may be more. Reading the names alone
+ * keeps the evaluator out of what a page loads.
+ */
+export const bookmarksInFormula = (formula: string): readonly string[] => {
+  const switches = formula.indexOf("\\");
+  const body = switches < 0 ? formula : formula.slice(0, switches);
+  return body.match(/[A-Z_a-z][\dA-Z_a-z]*/gu) ?? [];
 };
 
 const NO_BOOKMARKS: ReadonlySet<string> = new Set();

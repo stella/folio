@@ -25,7 +25,6 @@ import {
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import { withInlineContentRewritten } from "../docx/paragraphTraversal";
 import {
-  applyTextFormatSwitch,
   evaluateCompareField,
   evaluateFormulaExpression,
   evaluateIfField,
@@ -43,6 +42,7 @@ import {
   referenceText,
 } from "../fields/referenceText";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
+import { applyTextFormatSwitch } from "../fields/textFormatSwitch";
 import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
 import type { Layout } from "../layout-engine/types";
 import { HYPHEN_TEXT_CARRIERS } from "../prosemirror/conversion/hyphenTextCarriers";

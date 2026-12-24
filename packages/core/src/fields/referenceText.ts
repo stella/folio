@@ -1,4 +1,4 @@
-import { applyTextFormatSwitch } from "./expressionEvaluator";
+import { applyTextFormatSwitch } from "./textFormatSwitch";
 
 const MAX_FIELD_INSTRUCTION_CHARS = 2048;
 
