@@ -138,7 +138,6 @@ import {
   firstParagraphJoiningTable,
   inDeletedTablePart,
   insertionAfterPendingBreak,
-  insertionBeforeWordlessJoin,
   joinedFromBefore,
   joinRunsParagraphsInto,
   joinStopsAtTableAfter,
@@ -150,6 +149,7 @@ import {
   pendingMarkEditOf,
   pendingMarkEditRefusal,
   pendingParagraphPropertiesRefusal,
+  wordsJoinedIntoNone,
 } from "../ai-edits/pendingJoin";
 import { rangeCommentIdsCoveredOutsideBlock } from "../ai-edits/read";
 import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
@@ -251,6 +251,7 @@ import { surveyAcceptedReplacedAnnotations } from "../prosemirror/replacedAnnota
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { insertedColumnWidth } from "../prosemirror/tableGridMutation";
 import {
+  holdsOnlyInsertedContent,
   isDeletedPPrMark,
   markGoesWhenAccepted,
   paragraphGoes,
@@ -2782,7 +2783,7 @@ const besidePendingJoin = ({
 
 /**
  * The paragraph a block put before `paragraph` goes after, where words run
- * into it and it has none of its own (`insertionBeforeWordlessJoin`).
+ * through it into a mark that keeps none (`wordsJoinedIntoNone`).
  */
 const pastWordlessJoin = ({
   paragraph,
@@ -2790,17 +2791,42 @@ const pastWordlessJoin = ({
   noteReferences,
   wordsWritten,
 }: PlaceAfterOptions): ProjectedParagraph | undefined => {
-  const position = insertionBeforeWordlessJoin({
+  const position = wordsJoinedIntoNone({
     doc: projection.doc,
     paragraphPos: paragraph.start - 1,
     noteReferences,
     wordsWritten,
   });
-  if (position === null) return undefined;
-  return position === paragraph.start - 1
-    ? paragraph
+  return position === null
+    ? undefined
     : (projection.paragraphStartingAt(position) ??
         panic("A pending join lost its paragraph."));
+};
+
+/**
+ * Whose properties a block put before `named` copies where it goes after
+ * `place` (`pastWordlessJoin`): `named` as it stands, which holds the
+ * properties of the words joined into it. A block put there earlier gave it
+ * its own, so past pending insertions it is the paragraph before them.
+ */
+const lenderPastInsertions = (
+  place: ProjectedParagraph,
+  named: ProjectedParagraph,
+  projection: CanonicalProjection,
+): ProjectedParagraph => {
+  if (!holdsOnlyInsertedContent(place.node)) return named;
+  for (
+    let before = blockWithItsTextBoxesBefore(
+      projection.doc.resolve(place.start - 1),
+    );
+    before?.node.type.name === "paragraph";
+    before = blockWithItsTextBoxesBefore(
+      projection.doc.resolve(before.position),
+    )
+  )
+    if (!holdsOnlyInsertedContent(before.node))
+      return projection.paragraphStartingAt(before.position) ?? named;
+  return named;
 };
 
 /** Where a block lands: beside a paragraph, on a side, or beside none. */
@@ -4119,7 +4145,7 @@ const joinRunsWordsOn = (
     if (at === index) {
       // An empty paragraph runs into the one its join leaves too.
       if (block.content.length === 0) return true;
-    } else if (!markJoinsOnFromBefore(block.pPrMark)) return false;
+    } else if (!markJoinsOnFromBefore(block.pPrMark, "paragraph")) return false;
     if (paragraphHoldsContentOnceAccepted(block)) return true;
     if (joinStart !== undefined && block.paraId === joinStart) return false;
   }
@@ -4847,7 +4873,7 @@ const resolveTableInsertion = ({
     let before = blockWithItsTextBoxesBefore(projection.doc.resolve(position));
     while (
       before?.node.type.name === "paragraph" &&
-      isDeletedPPrMark(before.node.attrs["pPrMark"])
+      markGoesWhenAccepted(before.node.attrs["pPrMark"])
     ) {
       if (!paragraphGoes(before.node, "accept")) return true;
       before = blockWithItsTextBoxesBefore(
@@ -4917,9 +4943,18 @@ const resolveTableInsertion = ({
     landedEarlier,
   });
   // A paragraph the batch already put right after `place` stands between
-  // it and the table, holding its words once accepted.
+  // it and the table, holding its words once accepted, unless the words join
+  // into a mark that keeps none: that paragraph then takes over the deleted
+  // break (`wordsJoinedIntoNone`), which would run it into the table.
+  const shieldedAt = (position: number) =>
+    landedEarlier.has(position) &&
+    wordsJoinedIntoNone({
+      doc: projection.doc,
+      paragraphPos: position,
+      noteReferences,
+    }) === null;
   const afterEarlier =
-    side === "after" && landedEarlier.has(positionAfter(place, projection.doc));
+    side === "after" && shieldedAt(positionAfter(place, projection.doc));
   const $place = projection.doc.resolve(place.start - 1);
   const neighbour =
     side === "after"
@@ -4937,7 +4972,7 @@ const resolveTableInsertion = ({
   // Put before `place`, the table follows the paragraph before it, whose
   // pending break runs its words into the table's first cell the same way,
   // unless a paragraph the batch already put in that gap stands between.
-  if (side === "before" && !landedEarlier.has(gap) && followsDeletedBreak(gap))
+  if (side === "before" && !shieldedAt(gap) && followsDeletedBreak(gap))
     return pendingBreakRefusal();
   // A pending-deleted table is at the start of this accepted gap. Use its
   // before edge so a later insertion explicitly after it can stay there.
@@ -5736,6 +5771,7 @@ const inlineText = (line: string): Run["content"] =>
 
 type ResolveBlockDeletionOptions = {
   operation: Extract<FolioDocumentOperation, { type: "deleteBlock" }>;
+  noteReferences: NoteReferenceLabels;
   paragraph: NonNullable<ReturnType<CanonicalProjection["paragraph"]>>;
   projection: CanonicalProjection;
   projectionStory: OpStory;
@@ -9449,6 +9485,7 @@ export class CanonicalPublicOperations {
    */
   private resolveBlockDeletion({
     operation,
+    noteReferences,
     paragraph,
     projection,
     projectionStory,
@@ -9493,6 +9530,19 @@ export class CanonicalPublicOperations {
     // the one after it, whose mark the block deletion joins it to.
     const following = nodePastBoundaries(afterPosition);
     const next = neighbour(following);
+    // Ending its container, one a pending deletion took keeps its mark: its
+    // words and the break before it go.
+    if (
+      tracked &&
+      !gainsFollower &&
+      following === null &&
+      wordsJoinedIntoNone({
+        doc,
+        paragraphPos: paragraph.start - 1,
+        noteReferences,
+      }) !== null
+    )
+      return refusal("noopOperation");
     // A table before it, standing or put there by the batch, leaves it no
     // paragraph before it to end the list in its place.
     const previous = followsInsertedTable ? undefined : neighbour(before);
@@ -10884,7 +10934,14 @@ export class CanonicalPublicOperations {
       if (movedPast !== undefined && after !== undefined)
         placed = { place: movedPast, formattingSource: after.formattingSource };
       else if (pastJoin !== undefined)
-        placed = { place: pastJoin, formattingSource: paragraph };
+        placed = {
+          place: pastJoin,
+          formattingSource: lenderPastInsertions(
+            pastJoin,
+            paragraph,
+            projection.value,
+          ),
+        };
       else if (insertion.type === "insertAfterBlock")
         placed = after ?? placeAfter(placing);
       else placed = besidePendingJoin({ ...placing, side: "before" });
@@ -10992,6 +11049,7 @@ export class CanonicalPublicOperations {
         );
       const deleted = this.resolveBlockDeletion({
         operation,
+        noteReferences,
         paragraph,
         projection: projection.value,
         projectionStory: story,

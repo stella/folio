@@ -1998,6 +1998,8 @@ export const deleteBlocks = ({
         (paragraph !== last.paragraph || following?.type === "paragraph") &&
         (paragraph.pPrMark?.kind === "ins" ||
           paragraph.pPrMark?.kind === "moveTo") &&
+        // One a deletion already takes stays with that deletion.
+        paragraph.pPrMark.deletion === undefined &&
         isOwnRecord(paragraph.pPrMark.info, revision),
     ),
   );

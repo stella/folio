@@ -277,9 +277,24 @@ const replay = async (setup: Case) => {
   const { gaps, deletes, surviving } = await oneAtATime(setup);
   // An insertion refused at its turn, a table beside a pending break say, is
   // left out of the batch.
+  const reader = await prepared(setup);
+  const blocks = reader.snapshot().blocks.length;
+  reader.acceptAll();
+  const endsWordless = reader.snapshot().blocks.length < blocks;
+  // Nor is a table after a block the batch put before a last paragraph with
+  // no words, which took over the deleted break (the fixed case below).
+  const takesBreak = (gap: number, before: number) =>
+    endsWordless &&
+    gap === blocks - 1 &&
+    setup.insertions.some(
+      ({ kind }, at) => at < before && kind === "paragraph" && gaps[at] === gap,
+    );
   const kept = setup.insertions.flatMap((insertion, at) => {
     const gap = gaps[at];
-    return gap === undefined ? [] : [{ insertion, at, gap }];
+    return gap === undefined ||
+      (insertion.kind === "table" && takesBreak(gap, at))
+      ? []
+      : [{ insertion, at, gap }];
   });
   const operations = (anchors: readonly string[]) => [
     ...kept.map(({ insertion, at }) => operationOf(insertion, at, anchors)),
@@ -645,10 +660,12 @@ test(
 );
 
 // Seed 5150: the last paragraph emptied, its join pending, deleted as a
-// paragraph goes before it and a table after the one before it. The blocks
-// landed before it leave the deletion nothing to do, as one at a time.
+// paragraph goes before it and a table after the one before it. The paragraph
+// lands after the words and takes over their deleted break. In a batch the
+// table goes after it, where that break would run its words into the table, so
+// it is refused; sent on its own it goes right after the words.
 test.each(["tracked-changes", "direct"] as const)(
-  "a deletion the batch's blocks leave nothing to do is skipped (%s)",
+  "a table after a block that took over a deleted break is refused, the words apart (%s)",
   async (mode) => {
     const setup: Case = {
       ...plain,
@@ -657,26 +674,46 @@ test.each(["tracked-changes", "direct"] as const)(
       insertions: [paragraph("before", 2), table("after", 1)],
       deletes: 2,
     };
-    const reviewer = await prepared(setup);
-    const anchors = anchorsOf(reviewer);
-    const result = reviewer.applyOperations(
-      [
+    const send = async (together: boolean) => {
+      const reviewer = await prepared(setup);
+      const anchors = anchorsOf(reviewer);
+      const operations: FolioDocumentOperation[] = [
         ...setup.insertions.map((insertion, at) =>
           operationOf(insertion, at, anchors),
         ),
         { id: "delete", type: "deleteBlock", blockId: anchors[2] ?? "" },
+      ];
+      const batches = together
+        ? [operations]
+        : operations.map((operation) => [operation]);
+      const skipped = batches.flatMap((batch) =>
+        reviewer
+          .applyOperations(batch, {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+            mode,
+          })
+          .skipped.map(({ id, reason }) => ({ id, reason })),
+      );
+      reviewer.acceptAll();
+      const texts = reviewer
+        .snapshot()
+        .blocks.flatMap(({ text }) => (text === "" ? [] : [text]));
+      return { skipped, texts };
+    };
+    expect(await send(true)).toEqual({
+      skipped: [
+        { id: "I1", reason: "pendingParagraphMarkDeletion" },
+        { id: "delete", reason: "noopOperation" },
       ],
-      {
-        snapshot: reviewer.snapshot(),
-        undefinedReferences: "refuse",
-        mode,
-      },
-    );
-    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-      { id: "delete", reason: "noopOperation" },
+      texts: ["P0 clause.", "P1 clause.", "I0 alone."],
+    });
+    expect((await send(false)).texts).toEqual([
+      "P0 clause.",
+      "P1 clause.",
+      "I1 term",
+      "I0 alone.",
     ]);
-    reviewer.acceptAll();
-    expect(labelsOf(reviewer)).toEqual(["P0", "P1", "I0", "I1"]);
   },
 );
 

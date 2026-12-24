@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { storyParagraphs } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -47,11 +48,23 @@ const CONTAINERS = ["body", "cell", "footnote", "header"] as const;
 type Container = (typeof CONTAINERS)[number];
 
 const ids = (index: number) => `1000000${index}`;
-const paragraph = (id: string, text: string, kind: Kind = "plain") =>
-  `<w:p w14:paraId="${id}"><w:pPr>${PROPERTIES[kind]}</w:pPr>` +
+const SECTION = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>';
+const paragraph = (
+  id: string,
+  text: string,
+  kind: Kind = "plain",
+  section = "",
+) =>
+  `<w:p w14:paraId="${id}"><w:pPr>${PROPERTIES[kind]}${section}</w:pPr>` +
   `${text === "" ? "" : `<w:r><w:t>${text}</w:t></w:r>`}</w:p>`;
 
-type Shape = { container: Container; kinds: readonly Kind[]; blank: boolean };
+type Shape = {
+  container: Container;
+  kinds: readonly Kind[];
+  blank: boolean;
+  /** Whether the body's last paragraph ends a section of its own. */
+  section?: boolean;
+};
 
 /** `kinds` in order, the last one blank where `blank` says so. */
 const textsOf = ({ kinds, blank }: Shape): string[] =>
@@ -63,7 +76,18 @@ const documentOf = async (shape: Shape): Promise<ArrayBuffer> => {
   const { container, kinds } = shape;
   const texts = textsOf(shape);
   const blocks = kinds
-    .map((kind, index) => paragraph(ids(index), texts[index] ?? "", kind))
+    .map((kind, index) =>
+      paragraph(
+        ids(index),
+        texts[index] ?? "",
+        kind,
+        shape.section === true &&
+          container === "body" &&
+          index === kinds.length - 1
+          ? SECTION
+          : "",
+      ),
+    )
     .join("");
   const inside = (name: Container, otherwise: string) =>
     container === name ? blocks : otherwise;
@@ -147,25 +171,31 @@ const send = (
   reviewer: FolioDocxReviewer,
   container: Container,
   operations: FolioDocumentOperation[],
-): Map<string, string> => {
+  mode: Mode = "tracked-changes",
+) => {
   const story = storyOf(container);
   const batch = {
     version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-    mode: "tracked-changes",
+    mode,
     operations,
   } as const;
   const options = {
     snapshot: snapshotOf(reviewer, container),
     undefinedReferences: "refuse",
   } as const;
-  const { skipped } =
+  const { skipped, undoHandle } =
     story === undefined
       ? reviewer.applyDocumentOperations(batch, options)
       : reviewer.applyDocumentOperationsToStory({ ...options, story, batch });
-  return new Map(skipped.map(({ id, reason }) => [id, reason]));
+  return {
+    refused: new Map(skipped.map(({ id, reason }) => [id, reason])),
+    undoHandle,
+  };
 };
 
 const INSERTED = ["First new.", "Second new."] as const;
+
+type Mode = "direct" | "tracked-changes";
 
 type Case = {
   shape: Shape;
@@ -175,6 +205,7 @@ type Case = {
   anchor: number;
   side: "before" | "after";
   calls: "one each" | "together";
+  mode: Mode;
 };
 
 const caseArbitrary: fc.Arbitrary<Case> = fc
@@ -194,28 +225,42 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
     anchor: fc.nat({ max: 2 }),
     side: fc.constantFrom("before", "after"),
     calls: fc.constantFrom("one each", "together"),
+    mode: fc.constantFrom<Mode>("direct", "tracked-changes"),
   })
-  .map(({ container, kinds, alike, blank, deleted, anchor, side, calls }) => {
-    const [first] = kinds;
-    const count = Math.min(deleted, kinds.length - 1);
-    return {
-      shape: {
-        container,
-        kinds: alike && first !== undefined ? kinds.map(() => first) : kinds,
-        blank,
-      },
-      deleted: count,
-      anchor: anchor % count,
+  .map(
+    ({
+      container,
+      kinds,
+      alike,
+      blank,
+      deleted,
+      anchor,
       side,
       calls,
-    };
-  });
+      mode,
+    }) => {
+      const [first] = kinds;
+      const count = Math.min(deleted, kinds.length - 1);
+      return {
+        shape: {
+          container,
+          kinds: alike && first !== undefined ? kinds.map(() => first) : kinds,
+          blank,
+        },
+        deleted: count,
+        anchor: anchor % count,
+        side,
+        calls,
+        mode,
+      };
+    },
+  );
 
 test("blocks put beside deleted last paragraphs stay paragraphs of their own", async () => {
   await assertProperty(
     fc.asyncProperty(
       caseArbitrary,
-      async ({ shape, deleted, anchor, side, calls }) => {
+      async ({ shape, deleted, anchor, side, calls, mode }) => {
         const { container, kinds } = shape;
         const reviewer = await FolioDocxReviewer.fromBuffer(
           await documentOf(shape),
@@ -228,7 +273,7 @@ test("blocks put beside deleted last paragraphs stay paragraphs of their own", a
           expect(
             send(reviewer, container, [
               { id: "delete", type: "deleteBlock", blockId },
-            ]).size,
+            ]).refused.size,
           ).toBe(0);
         const deletedOnly = reviewer.fork();
         deletedOnly.acceptAll();
@@ -248,18 +293,25 @@ test("blocks put beside deleted last paragraphs stay paragraphs of their own", a
             ? [insertions]
             : insertions.map((insertion) => [insertion]);
         for (const operations of batches)
-          for (const [id, reason] of send(reviewer, container, operations))
+          for (const [id, reason] of send(reviewer, container, operations, mode)
+            .refused)
             refused.set(id, reason);
-        // The deletion records the kept paragraph's properties on the last mark
-        // where the two differ, and an insertion cannot move that record.
-        const last = kinds.length - 1;
-        if (kinds[kept - 1] === kinds[last]) expect([...refused]).toEqual([]);
+        // Right after a last paragraph that keeps its mark, a block takes that
+        // mark over, which a pending change of its properties holds back.
+        if (side === "before") expect([...refused]).toEqual([]);
         for (const reason of refused.values())
           expect(reason).toBe("pendingParagraphPropertyChange");
 
         const rejected = reviewer.fork();
         rejected.rejectAll();
-        expect(readTexts(rejected, container)).toEqual(original);
+        if (mode === "tracked-changes")
+          expect(readTexts(rejected, container)).toEqual(original);
+        else
+          expect(
+            readTexts(rejected, container).filter(
+              (text) => !INSERTED.some((inserted) => inserted === text),
+            ),
+          ).toEqual(original);
 
         reviewer.acceptAll();
         // Sent alone, each goes right after its anchor, ahead of the earlier.
@@ -283,3 +335,323 @@ test("blocks put beside deleted last paragraphs stay paragraphs of their own", a
     },
   );
 });
+
+/** Properties a caller asks a new paragraph for. */
+const REQUESTED = {
+  none: {},
+  heading: { styleId: "Heading1" },
+  centered: { alignment: "center" },
+  spaced: { spacing: { spaceAfter: 240 } },
+} as const;
+type Requested = keyof typeof REQUESTED;
+
+const EDITS = ["deletion", "first", "second"] as const;
+type Edit = (typeof EDITS)[number];
+type Decision = { edit: Edit; accepted: boolean };
+
+const read = (reviewer: FolioDocxReviewer, container: Container) =>
+  snapshotOf(reviewer, container).blocks.map((block) => {
+    if (block.kind === "diagnostic") return panic("No block is a diagnostic.");
+    const { text, styleId, statedNumbering, directAlignment, directSpacing } =
+      block;
+    return { text, styleId, statedNumbering, directAlignment, directSpacing };
+  });
+
+/** The property changes that belong to another change. */
+const ownedPropertyChanges = (
+  reviewer: FolioDocxReviewer,
+  container: Container,
+): Set<number> => {
+  const { document, headers, footnotes } = reviewer.toDocument().package;
+  const story = {
+    body: document.content,
+    cell: document.content,
+    footnote: footnotes?.flatMap(({ content }) => content) ?? [],
+    header: [...(headers?.values() ?? [])].flatMap(({ content }) => content),
+  }[container];
+  const owned = new Set<number>();
+  for (const { paragraph: held } of storyParagraphs({ content: story }))
+    for (const { info, resolvesWith } of held.propertyChanges ?? [])
+      if (resolvesWith !== undefined) owned.add(info.id);
+  return owned;
+};
+
+const reopen = async (reviewer: FolioDocxReviewer, author: string) =>
+  FolioDocxReviewer.fromBuffer(await reviewer.toBuffer(), { author });
+
+const decisionCase = fc.record({
+  shape: fc.record({
+    container: fc.constantFrom(...CONTAINERS),
+    kinds: fc.array(
+      fc.constantFrom<Kind>("plain", "heading", "listItem", "centered"),
+      { minLength: 2, maxLength: 3 },
+    ),
+    blank: fc.constant(false),
+    section: fc.boolean(),
+  }),
+  requested: fc.tuple(
+    fc.constantFrom<Requested>("none", "heading", "centered", "spaced"),
+    fc.constantFrom<Requested>("none", "heading", "centered", "spaced"),
+  ),
+  authors: fc.constantFrom("one", "each their own"),
+  decisions: fc
+    .shuffledSubarray([...EDITS], { minLength: 3, maxLength: 3 })
+    .chain((order) =>
+      fc.tuple(
+        ...order.map((edit) =>
+          fc.boolean().map((accepted): Decision => ({ edit, accepted })),
+        ),
+      ),
+    ),
+  reopens: fc.boolean(),
+});
+
+test("a deletion of the last paragraph and the insertions before it are decided in any order", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      decisionCase,
+      async ({ shape, requested, authors, decisions, reopens }) => {
+        const { container, kinds } = shape;
+        const authorOf = (edit: Edit) =>
+          authors === "one" ? "Reviewer" : edit;
+        let reviewer = await FolioDocxReviewer.fromBuffer(
+          await documentOf(shape),
+          { author: authorOf("deletion") },
+        );
+        const original = read(reviewer, container);
+        const last = ids(kinds.length - 1);
+        const editOf = new Map<number, Edit>();
+        const operations: Record<Edit, FolioDocumentOperation> = {
+          deletion: { id: "deletion", type: "deleteBlock", blockId: last },
+          first: {
+            id: "first",
+            type: "insertBeforeBlock",
+            blockId: last,
+            text: INSERTED[0],
+            ...REQUESTED[requested[0]],
+          },
+          second: {
+            id: "second",
+            type: "insertBeforeBlock",
+            blockId: last,
+            text: INSERTED[1],
+            ...REQUESTED[requested[1]],
+          },
+        };
+        // Asked for no properties, a new paragraph takes those the deleted one
+        // shows, which its deletion made the last kept paragraph's.
+        const lastAt = original.findIndex(
+          ({ text }) => text === `Clause ${kinds.length - 1}.`,
+        );
+        const lent = original.at(lastAt - 1);
+        const inserted = new Map<Edit, ReturnType<typeof read>[number]>();
+        for (const edit of EDITS) {
+          reviewer = await reopen(reviewer, authorOf(edit));
+          const before = {
+            document: reviewer.toDocument(),
+            changes: reviewer.getChanges(),
+          };
+          const { refused, undoHandle } = send(reviewer, container, [
+            operations[edit],
+          ]);
+          expect([...refused]).toEqual([]);
+          const probe = reviewer.fork();
+          if (undoHandle === null) panic("An applied operation can be undone.");
+          expect(reviewer.undoDocumentOperations(undoHandle).status).toBe(
+            "undone",
+          );
+          expect({
+            document: reviewer.toDocument(),
+            changes: reviewer.getChanges(),
+          }).toEqual(before);
+          reviewer = probe;
+          // A property change that belongs to the deletion is decided with it,
+          // whichever call wrote it.
+          const owned = ownedPropertyChanges(reviewer, container);
+          for (const { id } of reviewer.getChanges())
+            if (!editOf.has(id))
+              editOf.set(id, owned.has(id) ? "deletion" : edit);
+          const words = edit === "first" ? INSERTED[0] : INSERTED[1];
+          if (edit !== "deletion")
+            inserted.set(
+              edit,
+              read(reviewer, container).find(({ text }) => text === words) ??
+                panic("The insertion landed."),
+            );
+        }
+        for (const [edit, wanted] of [
+          ["first", requested[0]],
+          ["second", requested[1]],
+        ] as const) {
+          const block = inserted.get(edit);
+          if (wanted === "none")
+            expect({ ...block, text: "" }).toEqual({ ...lent, text: "" });
+          if (wanted === "heading") expect(block?.styleId).toBe("Heading1");
+          if (wanted === "centered")
+            expect(block?.directAlignment).toBe("center");
+        }
+
+        for (const { edit, accepted } of decisions) {
+          for (const change of reviewer.getChanges()) {
+            const owner =
+              editOf.get(change.id) ?? panic("A change belongs to an edit.");
+            if (owner !== edit) continue;
+            if (accepted) reviewer.acceptChange(change);
+            else reviewer.rejectChange(change);
+          }
+          if (reopens) reviewer = await reopen(reviewer, "Reviewer");
+        }
+        reviewer = await reopen(reviewer, "Reviewer");
+        expect(reviewer.getChanges()).toEqual([]);
+
+        const kept = new Set(
+          decisions.flatMap(({ edit, accepted }) => (accepted ? [edit] : [])),
+        );
+        const landed = EDITS.flatMap((edit) => {
+          const block = kept.has(edit) ? inserted.get(edit) : undefined;
+          return block === undefined ? [] : [block];
+        });
+        const expected = original.toSpliced(
+          lastAt,
+          kept.has("deletion") ? 1 : 0,
+          ...landed,
+        );
+        const result = read(reviewer, container);
+        // The deletion takes the break of the last block inserted before it:
+        // with that block rejected, the deleted paragraph's mark stays, empty.
+        const markAt = lastAt + landed.length;
+        const leavesMark = kept.has("deletion") && !kept.has("second");
+        expect(
+          leavesMark && result.at(markAt)?.text === ""
+            ? result.toSpliced(markAt, 1)
+            : result,
+        ).toEqual(expected);
+      },
+    ),
+    {
+      id: "a deletion of the last paragraph and the insertions before it are decided in any order",
+      numRuns: 200,
+    },
+  );
+});
+
+// Read as one paragraph, the kept words show a property change made after the
+// deletion, though the deleted paragraph's mark holds it. A block put between
+// them leaves the change with the words.
+test.each(["Second", "Editor"])(
+  "properties set after the deletion stay with the words before it (by %s)",
+  async (author) => {
+    const aligned = (reviewer: FolioDocxReviewer) =>
+      read(reviewer, "body").map(({ text, directAlignment }) => [
+        text,
+        directAlignment,
+      ]);
+    const prepare = async () => {
+      const editor = await FolioDocxReviewer.fromBuffer(
+        await documentOf({
+          container: "body",
+          kinds: ["plain", "plain"],
+          blank: false,
+        }),
+        { author: "Editor" },
+      );
+      const original = aligned(editor);
+      const apply = (
+        reviewer: FolioDocxReviewer,
+        operation: FolioDocumentOperation,
+      ) =>
+        expect(
+          reviewer.applyDocumentOperations(
+            {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode: "tracked-changes",
+              operations: [operation],
+            },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+          ).skipped,
+        ).toEqual([]);
+      apply(editor, { id: "deletion", type: "deleteBlock", blockId: ids(1) });
+      apply(editor, {
+        id: "restyle",
+        type: "setBlockParagraphProperties",
+        blockId: ids(1),
+        properties: { alignment: "center" },
+      });
+      const restyle = editor
+        .getChanges()
+        .find(({ type }) => type === "paragraphPropertiesChanged");
+      const reviewer = await reopen(editor, author);
+      apply(reviewer, {
+        id: "insertion",
+        type: "insertBeforeBlock",
+        blockId: ids(1),
+        text: "New.",
+      });
+      return {
+        original,
+        restyle: restyle ?? panic("The restyle left no change."),
+        reviewer: await reopen(reviewer, "Third"),
+      };
+    };
+    const accepted = await prepare();
+    accepted.reviewer.acceptAll();
+    expect(aligned(accepted.reviewer)).toEqual([
+      ["Opening.[^1]", undefined],
+      ["Clause 0.", "center"],
+      ["New.", "center"],
+    ]);
+    const rejected = await prepare();
+    rejected.reviewer.rejectAll();
+    expect(aligned(rejected.reviewer)).toEqual(rejected.original);
+    const plain = await prepare();
+    expect(plain.reviewer.rejectChange(plain.restyle)).toBe(true);
+    plain.reviewer.acceptAll();
+    expect(aligned(plain.reviewer)).toEqual([
+      ["Opening.[^1]", undefined],
+      ["Clause 0.", undefined],
+      ["New.", "center"],
+    ]);
+  },
+);
+
+test.each(CONTAINERS)(
+  "deleting the deleted last paragraph again changes nothing (%s)",
+  async (container) => {
+    for (const inserts of [false, true])
+      for (const author of ["Editor", "Second"]) {
+        const editor = await FolioDocxReviewer.fromBuffer(
+          await documentOf({
+            container,
+            kinds: ["plain", "heading"],
+            blank: false,
+          }),
+          { author: "Editor" },
+        );
+        const deletion = (id: string): FolioDocumentOperation => ({
+          id,
+          type: "deleteBlock",
+          blockId: ids(1),
+        });
+        expect(send(editor, container, [deletion("first")]).refused).toEqual(
+          new Map(),
+        );
+        if (inserts)
+          expect(
+            send(editor, container, [
+              {
+                id: "insertion",
+                type: "insertBeforeBlock",
+                blockId: ids(1),
+                text: "New.",
+              },
+            ]).refused,
+          ).toEqual(new Map());
+        const again = await reopen(editor, author);
+        const before = again.toDocument().package;
+        expect(send(again, container, [deletion("again")]).refused).toEqual(
+          new Map([["again", "noopOperation"]]),
+        );
+        expect(again.toDocument().package).toEqual(before);
+      }
+  },
+);

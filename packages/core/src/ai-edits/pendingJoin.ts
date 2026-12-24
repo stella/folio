@@ -172,10 +172,9 @@ const joinsIn = (options: PendingJoinBoundsOptions): boolean =>
 
 /**
  * Whether a join read back from after a paragraph runs on across its mark: a
- * deleted one, or one an insertion added and another author deleted after
- * (`deletion`). A deletion its own author recorded beside the insertion (a
- * whole-paragraph deletion before a table keeps it there) ends the join read
- * back, as an added mark does.
+ * deleted one, or an added one deleted after (`deletion`). Before a table, a
+ * deletion its own author recorded beside the insertion (a whole-paragraph
+ * deletion keeps it there) ends the join read back, as an added mark does.
  */
 export const markJoinsOnFromBefore = (
   mark:
@@ -186,17 +185,15 @@ export const markJoinsOnFromBefore = (
       }
     | null
     | undefined,
+  into: "paragraph" | "table",
 ): boolean => {
   if (mark == null) return false;
   if (isDeletedPPrMark(mark)) return true;
   return (
     mark.deletion !== undefined &&
-    mark.deletion.info.author !== mark.info.author
+    (into === "paragraph" || mark.deletion.info.author !== mark.info.author)
   );
 };
-
-const joinsOnFromBefore = (paragraph: PMNode): boolean =>
-  markJoinsOnFromBefore(expectParagraphAttrs(paragraph).pPrMark);
 
 /**
  * The paragraph whose break, once gone, runs it into `position`, the start of
@@ -218,7 +215,15 @@ export const joinedFromBefore = (
     index -= 1;
   }
   const before = blockWithItsTextBoxesBefore(doc.resolve(end));
-  if (before?.node.type.name !== "paragraph" || !joinsOnFromBefore(before.node))
+  if (
+    before?.node.type.name !== "paragraph" ||
+    !markJoinsOnFromBefore(
+      expectParagraphAttrs(before.node).pPrMark,
+      doc.nodeAt(position)?.type.spec["tableRole"] === "table"
+        ? "table"
+        : "paragraph",
+    )
+  )
     return null;
   if (
     doc.nodeAt(position)?.type.name === "paragraph" &&
@@ -384,8 +389,8 @@ export const pendingJoinParagraphs = (
 /**
  * Where a container's last paragraph was deleted, taking the break before it
  * and leaving its own mark, the words before it run into that wordless mark:
- * a block put anywhere in the join would take them, so it goes after the
- * mark. `survivor` is the paragraph holding it and `lastInserted` the last of
+ * a block put after one of the paragraphs in the join goes after the mark, as
+ * they read as one paragraph. `survivor` is the paragraph holding it and `lastInserted` the last of
  * the paragraphs already inserted after it, the survivor where none is. Null
  * for a paragraph no such join runs through, and where anything else follows
  * the mark: an emptied paragraph amid others keeps its place.
@@ -423,9 +428,35 @@ const joinIntoDeletedLast = (
  * blocks put before one paragraph, one call after another, stand in the order
  * they came. Null where the block goes before its paragraph or its join.
  */
-export const insertionBeforeWordlessJoin = (
+const insertionBeforeWordlessJoin = (
   options: PendingJoinBoundsOptions,
 ): number | null => joinIntoDeletedLast(options)?.lastInserted ?? null;
+
+/**
+ * The paragraph whose words a pending join runs through the one at
+ * `paragraphPos` into a mark that keeps none, as deleting a container's last
+ * paragraph leaves it. A block put among those paragraphs goes right after
+ * this one and takes over its deleted break, so accepting runs no words into
+ * the block. Null where no such join runs through.
+ */
+export const wordsJoinedIntoNone = (
+  options: PendingJoinBoundsOptions,
+): number | null => {
+  const { doc, paragraphPos } = options;
+  const paragraph = doc.nodeAt(paragraphPos);
+  if (paragraph?.type.name !== "paragraph" || keepsWords(options)) return null;
+  const survivor = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
+    ? paragraphLeftAfter({ doc, paragraphPos })
+    : paragraphPos;
+  if (survivor === null || keepsWords({ ...options, paragraphPos: survivor }))
+    return null;
+  let previous = joinedFromBefore(doc, paragraphPos);
+  while (previous !== null) {
+    if (keepsWords({ ...options, paragraphPos: previous })) return previous;
+    previous = joinedFromBefore(doc, previous);
+  }
+  return null;
+};
 
 /** Where a paragraph put after one whose break is pending removal goes. */
 export type PendingBreakInsertion =

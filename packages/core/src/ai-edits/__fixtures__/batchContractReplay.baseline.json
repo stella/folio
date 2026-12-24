@@ -1245,7 +1245,7 @@
   ],
   "tracked-changes deleteBlock:4 insertBeforeBlock:4": [
     "2 op0: batch applied deletedFinalHoldsPrevious 6A0C1D2E new; replay applied",
-    "2 document 48fc0f6ed32f"
+    "2 document 5d0afc220c36"
   ],
   "tracked-changes deleteBlock:4 mergeBlockWithNext:3": [
     "2 op1: batch applied; replay skipped noopOperation"
