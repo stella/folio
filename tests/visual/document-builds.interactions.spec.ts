@@ -11,15 +11,20 @@
  * page, so their per-edit updates are exercised too.
  *
  * A slow runner can pause between two keys for longer than the notification
- * delay, and then the notification's build lands between them. Such a build
- * comes at least that delay after the key before it; a build an edit causes
- * comes within the key's own handling.
+ * delay, or take longer over all of them than a notification waits at most, and
+ * then the notification's build lands between them. Such a build comes at least
+ * that delay after the key before it, or that longest wait after the first key
+ * since the last notification; a build an edit causes comes within the key's own
+ * handling.
  */
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "../../packages/core/src/controller/documentChangeNotification";
+import {
+  DOCUMENT_CHANGE_NOTIFY_DELAY_MS,
+  DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS,
+} from "../../packages/core/src/controller/documentChangeNotification";
 import type {
   DocumentBuildKind,
   LayoutInstrumentation,
@@ -84,6 +89,34 @@ const clearBuildsAndKeys = (page: Page) =>
     globalThis.__folioKeydowns?.splice(0);
   });
 
+/** The builds between two keys that no notification due by then explains. */
+const buildsBetweenKeys = (
+  builds: readonly DocumentBuild[],
+  keydowns: readonly number[],
+): DocumentBuild[] => {
+  const firstKey = keydowns.at(0) ?? Number.NaN;
+  const lastKey = keydowns.at(-1) ?? Number.NaN;
+  let waitingSince = firstKey;
+  let notifiedAfterKey: number | null = null;
+  const unexplained: DocumentBuild[] = [];
+  for (const build of builds) {
+    if (build.at < firstKey || build.at > lastKey) continue;
+    const keyBefore = keydowns.findLast((at) => at <= build.at) ?? firstKey;
+    // One notification may convert and copy, with no key in between.
+    if (keyBefore === notifiedAfterKey) continue;
+    if (
+      build.at - keyBefore < DOCUMENT_CHANGE_NOTIFY_DELAY_MS &&
+      build.at - waitingSince < DOCUMENT_CHANGE_NOTIFY_MAX_WAIT_MS
+    ) {
+      unexplained.push(build);
+      continue;
+    }
+    notifiedAfterKey = keyBefore;
+    waitingSince = keydowns.find((at) => at > build.at) ?? lastKey;
+  }
+  return unexplained;
+};
+
 for (const host of HOSTS) {
   for (const engine of ENGINES) {
     test(`typing builds no document between keys [${host.name}, ${engine}]`, async ({
@@ -125,15 +158,7 @@ for (const host of HOSTS) {
       await page.waitForTimeout(SETTLE_MS);
 
       const { builds, keydowns } = await readBuildsAndKeys(page);
-      const firstKey = keydowns.at(0) ?? Number.NaN;
       const lastKey = keydowns.at(-1) ?? Number.NaN;
-      // Builds between keys that no pause long enough for a notification
-      // explains.
-      const betweenKeys = builds.filter((build) => {
-        if (build.at < firstKey || build.at > lastKey) return false;
-        const keyBefore = keydowns.findLast((at) => at <= build.at) ?? firstKey;
-        return build.at - keyBefore < DOCUMENT_CHANGE_NOTIFY_DELAY_MS;
-      });
       const afterKeys = builds.filter((build) => build.at > lastKey);
       const after = await page.evaluate(
         () => window.__folioParity?.getDocumentText() ?? "",
@@ -142,7 +167,7 @@ for (const host of HOSTS) {
       // Every key reached the document, so the edits really happened.
       expect(keydowns).toHaveLength(KEYS);
       expect(after.length - before.length).toBe(KEYS);
-      expect(betweenKeys).toEqual([]);
+      expect(buildsBetweenKeys(builds, keydowns)).toEqual([]);
       // The edits settle once: at most one conversion into the model, and one
       // copy of it for the change notification.
       expect(

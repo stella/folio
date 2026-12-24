@@ -64,7 +64,7 @@ import {
   type ReviewRange,
 } from "@stll/folio-core/controller/canonicalReview";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
-import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
   type FolioGetDocxOptions,
@@ -85,6 +85,7 @@ import {
   currentCommentRange,
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
+import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import {
   bindRefWithViewPolicy,
@@ -1679,20 +1680,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     // A built change still in progress (a margin drag) tells the host once it
     // settles; a later notification, or a load, drops it.
-    const builtChangeNotifyRef = useRef<number | null>(null);
+    const [builtChangeNotifier] = useState(() =>
+      createDocumentChangeNotifier(browserClock),
+    );
     const onChangeRef = useRef(onChange);
     useLayoutEffect(() => {
       onChangeRef.current = onChange;
     }, [onChange]);
-    const cancelBuiltChangeNotification = useCallback(() => {
-      if (builtChangeNotifyRef.current === null) return;
-      window.clearTimeout(builtChangeNotifyRef.current);
-      builtChangeNotifyRef.current = null;
-    }, []);
-    useEffect(
-      () => cancelBuiltChangeNotification,
-      [cancelBuiltChangeNotification],
-    );
+    useEffect(() => () => builtChangeNotifier.cancel(), [builtChangeNotifier]);
 
     // Document loading (parse buffer, reset UI, keep original buffer for save)
     const documentLoader = useDocumentLoader({
@@ -1727,7 +1722,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setFloatingCommentBtn(null);
         setHfEditPosition(null);
         setAnchorPositions(EMPTY_ANCHOR_POSITIONS);
-        cancelBuiltChangeNotification();
+        builtChangeNotifier.cancel();
         resetFindResultRef.current?.();
         if (extractTrackedChangesTimerRef.current) {
           clearTimeout(extractTrackedChangesTimerRef.current);
@@ -1748,7 +1743,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setVisibleCommentAuthors,
         setHeadingInfos,
         setAnchorPositions,
-        cancelBuiltChangeNotification,
+        builtChangeNotifier,
       ]),
       setDocumentLoadState: useCallback((documentLoad: DocumentLoadState) => {
         setState((prev) => ({ ...prev, documentLoad }));
@@ -1826,21 +1821,20 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         if ("built" in change) {
           const built = change.built;
           pushDocument(built);
-          cancelBuiltChangeNotification();
           if (change.settles === "later") {
-            builtChangeNotifyRef.current = window.setTimeout(() => {
-              builtChangeNotifyRef.current = null;
+            builtChangeNotifier.schedule(() => {
               onChangeRef.current?.(
                 cloneDocumentWithParagraphPropertySources(built),
               );
-            }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
+            });
           } else {
+            builtChangeNotifier.cancel();
             onChange?.(cloneDocumentWithParagraphPropertySources(built));
           }
         } else {
           if (change.model) pushDocument(change.model);
           if (change.forHost) {
-            cancelBuiltChangeNotification();
+            builtChangeNotifier.cancel();
             onChange?.(change.forHost());
             scheduleFindOnChange.current?.();
           }
@@ -1862,7 +1856,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         pushDocument,
         extractTrackedChanges,
         refreshBodyHistoryAvailability,
-        cancelBuiltChangeNotification,
+        builtChangeNotifier,
       ],
     );
     /** A document changed outside the paged editor's own notification. */

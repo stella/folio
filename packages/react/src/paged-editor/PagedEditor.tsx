@@ -59,7 +59,7 @@ import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/can
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
-import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   createFolioEditor,
   readInternalFolioEditor,
@@ -2594,27 +2594,26 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // The "when to lay out" policy (coalesce a typing burst into one pass, with a
     // latency cap) lives in the framework-agnostic layout scheduler; this adapter
     // just feeds it transactions and points it at runLayoutPipeline.
-    const documentChangeNotifyTimerRef = useRef<number | null>(null);
+    const [documentChangeNotifier] = useState(() =>
+      createDocumentChangeNotifier(browserClock),
+    );
     // A note edit moves the model as it is typed and tells the host once it
     // settles; a body notification due by then carries it instead.
-    const noteChangeNotifyTimerRef = useRef<number | null>(null);
+    const [noteChangeNotifier] = useState(() =>
+      createDocumentChangeNotifier(browserClock),
+    );
     const documentModelRef = useRef(document);
     useLayoutEffect(() => {
       documentModelRef.current = document;
     }, [document]);
-    const cancelNoteChangeNotification = useCallback(() => {
-      if (noteChangeNotifyTimerRef.current === null) return;
-      window.clearTimeout(noteChangeNotifyTimerRef.current);
-      noteChangeNotifyTimerRef.current = null;
-    }, []);
     const compositionNotificationRetryRef = useRef<(() => void) | null>(null);
     const noteNotificationDocumentRef = useRef(documentIdentity);
     useEffect(() => {
       if (noteNotificationDocumentRef.current === documentIdentity) return;
       noteNotificationDocumentRef.current = documentIdentity;
       // A note edit's pending notice belongs to the document it was made in.
-      cancelNoteChangeNotification();
-    }, [documentIdentity, cancelNoteChangeNotification]);
+      noteChangeNotifier.cancel();
+    }, [documentIdentity, noteChangeNotifier]);
 
     /** Read the settled model held by the canonical session. */
     const settledDocumentChange =
@@ -2625,10 +2624,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     const flushDocumentChangeNotification = useCallback(() => {
       const flush = () => {
-        if (documentChangeNotifyTimerRef.current !== null) {
-          window.clearTimeout(documentChangeNotifyTimerRef.current);
-          documentChangeNotifyTimerRef.current = null;
-        }
+        documentChangeNotifier.cancel();
 
         if (hiddenPMRef.current?.isCanonicalComposing()) {
           const activeView =
@@ -2648,7 +2644,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         const change = settledDocumentChange();
         if (change) {
-          cancelNoteChangeNotification();
+          noteChangeNotifier.cancel();
           // Open note, header and footer editors follow every commit, a
           // peer's included, from the session's projections; the document
           // prop changes only when the host's history records a change.
@@ -2662,7 +2658,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     }, [
       getActiveEditorStory,
       settledDocumentChange,
-      cancelNoteChangeNotification,
+      documentChangeNotifier,
+      noteChangeNotifier,
     ]);
 
     const readCanonicalDocument = useCallback(
@@ -2671,15 +2668,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const scheduleDocumentChangeNotification = useCallback(() => {
-      if (documentChangeNotifyTimerRef.current !== null) {
-        window.clearTimeout(documentChangeNotifyTimerRef.current);
-      }
-
-      documentChangeNotifyTimerRef.current = window.setTimeout(() => {
-        documentChangeNotifyTimerRef.current = null;
-        flushDocumentChangeNotification();
-      }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
-    }, [flushDocumentChangeNotification]);
+      documentChangeNotifier.schedule(flushDocumentChangeNotification);
+    }, [documentChangeNotifier, flushDocumentChangeNotification]);
 
     // Thin adapter over the framework-agnostic scheduler. Repeated calls in the
     // coalescing window paint once for the burst.
@@ -2693,13 +2683,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         layoutScheduler.dispose();
         compositionNotificationRetryRef.current?.();
         compositionNotificationRetryRef.current = null;
-        if (documentChangeNotifyTimerRef.current !== null) {
-          window.clearTimeout(documentChangeNotifyTimerRef.current);
-          documentChangeNotifyTimerRef.current = null;
-        }
-        cancelNoteChangeNotification();
+        documentChangeNotifier.cancel();
+        noteChangeNotifier.cancel();
       },
-      [layoutScheduler, cancelNoteChangeNotification],
+      [layoutScheduler, documentChangeNotifier, noteChangeNotifier],
     );
 
     /**
@@ -3769,10 +3756,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       // the edit settles, with one copy of the model as it then stands.
       (model: ReadonlyDocument) => {
         onDocumentChangeRef.current?.({ model, forHost: null });
-        cancelNoteChangeNotification();
-        noteChangeNotifyTimerRef.current = window.setTimeout(() => {
-          noteChangeNotifyTimerRef.current = null;
-          if (documentChangeNotifyTimerRef.current !== null) return;
+        noteChangeNotifier.schedule(() => {
+          if (documentChangeNotifier.isPending()) return;
           const settled =
             hiddenPMRef.current?.readCanonicalDocument() ??
             documentModelRef.current;
@@ -3780,9 +3765,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           const forHost = hostCopyOf(settled);
           onDocumentChangeRef.current?.({ model: null, forHost });
           folioEmitterRef.current.emitLazy("docChange", forHost);
-        }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
+        });
       },
-      [cancelNoteChangeNotification],
+      [documentChangeNotifier, noteChangeNotifier],
     );
 
     // Clear HF caret state + cross-surface drag state on any hfEditMode
@@ -6684,7 +6669,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               // A write-back still pending may owe the notes a restore or a
               // deletion: write it back now, and read the notes it wrote even
               // before the host hands the document back.
-              if (documentChangeNotifyTimerRef.current !== null) {
+              if (documentChangeNotifier.isPending()) {
                 flushDocumentChangeNotification();
               }
               return folioEditor.getDocument();
@@ -6821,6 +6806,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         ),
       [
         ensureHiddenEditorView,
+        documentChangeNotifier,
         flushDocumentChangeNotification,
         folioEditor,
         getActiveEditorStory,

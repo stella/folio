@@ -43,7 +43,7 @@ import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/can
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
-import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
+import { createDocumentChangeNotifier } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   createFolioEditor,
   FOLIO_DOCX_SERIALIZATION_MODE,
@@ -1003,13 +1003,10 @@ export function useDocxEditor(
 
   // ---- Debounced PM → Document writeback ----------------------------------
 
-  let docChangeTimer: number | null = null;
+  const documentChangeNotifier = createDocumentChangeNotifier(browserClock);
 
   function flushDocumentChangeNotification(): void {
-    if (docChangeTimer !== null) {
-      window.clearTimeout(docChangeTimer);
-      docChangeTimer = null;
-    }
+    documentChangeNotifier.cancel();
     if (!editorView.value || !docModel.value) {
       return;
     }
@@ -1018,7 +1015,7 @@ export function useDocxEditor(
       if (!updated) return;
       docModel.value = updated;
       syncSecondaryStoryEditors();
-      cancelNoteChangeNotification();
+      noteChangeNotifier.cancel();
       notifyHosts(updated);
     } catch (err) {
       onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -1028,32 +1025,14 @@ export function useDocxEditor(
   // A note edit changes the model in place of a body build, so its settled
   // notification only copies the model; a body notification due by then
   // carries it instead.
-  let noteChangeTimer: number | null = null;
-
-  function cancelNoteChangeNotification(): void {
-    if (noteChangeTimer === null) return;
-    window.clearTimeout(noteChangeTimer);
-    noteChangeTimer = null;
-  }
+  const noteChangeNotifier = createDocumentChangeNotifier(browserClock);
 
   function scheduleNoteChangeNotification(): void {
-    cancelNoteChangeNotification();
-    noteChangeTimer = window.setTimeout(() => {
-      noteChangeTimer = null;
-      if (docChangeTimer !== null) return;
+    noteChangeNotifier.schedule(() => {
+      if (documentChangeNotifier.isPending()) return;
       const model = docModel.value;
       if (model) notifyHosts(model);
-    }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
-  }
-
-  function scheduleDocumentChangeNotification(): void {
-    if (docChangeTimer !== null) {
-      window.clearTimeout(docChangeTimer);
-    }
-    docChangeTimer = window.setTimeout(() => {
-      docChangeTimer = null;
-      flushDocumentChangeNotification();
-    }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
+    });
   }
 
   // ---- Hidden-editor manager ----------------------------------------------
@@ -1152,7 +1131,7 @@ export function useDocxEditor(
           ? () => paintCommittedLine(pagesContainer.value, update)
           : undefined,
       );
-      scheduleDocumentChangeNotification();
+      documentChangeNotifier.schedule(flushDocumentChangeNotification);
     }
     syncCoordinator.requestRender();
   }
@@ -1317,7 +1296,7 @@ export function useDocxEditor(
   function remountForNewDocument(): void {
     cancelPreview?.();
     // A note edit's pending notice belongs to the document it was made in.
-    cancelNoteChangeNotification();
+    noteChangeNotifier.cancel();
     // A new document is a truly external swap: tear the view down and rebuild it
     // so the seed state + initial layout run fresh, and advance the load
     // identity the hidden-editor manager compares on its next sync. The freshly
@@ -1677,11 +1656,8 @@ export function useDocxEditor(
     initialFontWaitId += 1;
     initialFontWaitPending = false;
     scheduler.dispose();
-    if (docChangeTimer !== null) {
-      window.clearTimeout(docChangeTimer);
-      docChangeTimer = null;
-    }
-    cancelNoteChangeNotification();
+    documentChangeNotifier.cancel();
+    noteChangeNotifier.cancel();
     manager.destroyView();
     remoteSelections.value = [];
     headerFooterManager.destroy();
