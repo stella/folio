@@ -206,6 +206,23 @@ export function measureParagraph(
   });
 }
 
+/**
+ * The line widths {@link measureParagraph} gives `block` in
+ * `"minimum-content"` mode. Sizing a column reads nothing else, so the lines'
+ * heights are not worked out.
+ */
+export function measureMinimumContentLineWidths(
+  block: ParagraphBlock,
+  fieldValues: FieldTextValues,
+): number[] {
+  return measureParagraphLines(block, 1, {
+    fieldValues,
+    lineGaps: NO_LINE_GAPS,
+    widthMode: "minimum-content",
+    lineHeights: "skipped",
+  }).lines.map((line) => line.width);
+}
+
 type GappedParagraphOptions = MeasureParagraphOptions & {
   /**
    * Space a slice opening inserted before lines after the first, by line
@@ -265,16 +282,27 @@ export function measuredFieldValues(
   return values;
 }
 
+type ParagraphLinesOptions =
+  | (GappedParagraphOptions & { lineHeights?: undefined })
+  // Floats are cleared by height, so they need the heights worked out.
+  | (Omit<GappedParagraphOptions, "floatingZones"> & {
+      floatingZones?: undefined;
+      lineHeights: "skipped";
+    });
+
+const NO_LINE_HEIGHT: LineTypography = { ascent: 0, descent: 0, lineHeight: 0 };
+
 /** Line breaks and heights; `measureParagraph` adds each line's field text. */
 function measureParagraphLines(
   block: ParagraphBlock,
   maxWidth: number,
-  options: GappedParagraphOptions,
+  options: ParagraphLinesOptions,
 ): ParagraphMeasure {
   const runs = block.runs;
   const attrs = block.attrs;
   const spacing = attrs?.spacing;
   const minimumContent = options.widthMode === "minimum-content";
+  const skipsHeights = options.lineHeights === "skipped";
   const ordinaryTolerance =
     options.widthMode === "intrinsic-cell" ? 0 : WIDTH_TOLERANCE;
   const isJustifiedParagraph = attrs?.alignment === "justify";
@@ -841,7 +869,9 @@ function measureParagraphLines(
    * Finalize and push the current line to the lines array
    */
   const finalizeLine = (): void => {
-    const finalTypography = calculateLineTypography(currentLine);
+    const finalTypography = skipsHeights
+      ? NO_LINE_HEIGHT
+      : calculateLineTypography(currentLine);
 
     const line: MeasuredLine = {
       fromRun: currentLine.fromRun,
@@ -964,6 +994,7 @@ function measureParagraphLines(
    * Update max font tracking for the current line
    */
   const updateMaxFont = (style: FontStyle): void => {
+    if (skipsHeights) return;
     const fontSize = style.fontSize ?? DEFAULT_FONT_SIZE;
     // Update when this is the first run on the line (maxFontMetrics not yet set)
     // or when we find a larger font size. Without the !maxFontMetrics check,
@@ -999,6 +1030,7 @@ function measureParagraphLines(
    * the paragraph-mark size) leaves the line at the text's height.
    */
   const updateMaxTabFont = (style: FontStyle): void => {
+    if (skipsHeights) return;
     const fontSize = style.fontSize ?? DEFAULT_FONT_SIZE;
     if (
       !currentLine.maxTabFontMetrics ||
