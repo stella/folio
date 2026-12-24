@@ -64,6 +64,7 @@ import {
   type ReviewRange,
 } from "@stll/folio-core/controller/canonicalReview";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
+import { createControlledComments } from "@stll/folio-core/controller/controlledComments";
 import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
@@ -1252,7 +1253,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const canonicalCommentsSnapshotRef = useRef<string | null>(
       canonicalCommentsSerialized,
     );
-    const lastControlledCommentsRef = useRef<string | undefined>(undefined);
+    const [controlledCommentsState] = useState(createControlledComments);
 
     const {
       comments: legacyComments,
@@ -1909,6 +1910,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         canonicalComments: typeof canonicalComments;
         legacyComments: typeof legacyComments;
         canonicalCommentsSerialized: typeof canonicalCommentsSerialized;
+        canonicalCommentsVersion: typeof canonicalCommentsVersion;
         retry: number;
       }) => {
         const {
@@ -1916,22 +1918,34 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           canonicalComments: currentCanonicalComments,
           legacyComments: requestedComments,
           canonicalCommentsSerialized: currentCanonicalSerialized,
+          canonicalCommentsVersion: committedVersion,
         } = inputs;
         // In a canonical room the comments are the room's: the prop only
         // reports them, and is never read back into the session.
         if (
-          controlledComments === undefined ||
           currentCanonicalComments === null ||
+          currentCanonicalSerialized === null ||
+          committedVersion === null ||
           canonicalRoom !== undefined
         ) {
-          lastControlledCommentsRef.current = undefined;
+          controlledCommentsState.reset();
+          return;
+        }
+        if (controlledComments === undefined) {
+          controlledCommentsState.absent();
           return;
         }
         const requested = JSON.stringify(requestedComments);
-        // Internal journal changes cannot reapply an unchanged host value.
-        if (lastControlledCommentsRef.current === requested) return;
-        if (currentCanonicalSerialized === requested) {
-          lastControlledCommentsRef.current = requested;
+        const step = controlledCommentsState.next({
+          committedVersion,
+          current: currentCanonicalSerialized,
+          requested,
+        });
+        if (step.type === "unchanged") return;
+        if (step.type === "report") {
+          // Reported here, so the change report below has nothing to add.
+          canonicalCommentsSnapshotRef.current = currentCanonicalSerialized;
+          onCommentsChange?.(structuredClone(currentCanonicalComments));
           return;
         }
         const result = applyCanonicalComment({
@@ -1940,7 +1954,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         });
         // Only an applied value is handled; a value deferred by composition retries.
         if (result?.status === "applied") {
-          lastControlledCommentsRef.current = requested;
+          controlledCommentsState.written(requested);
           return;
         }
         if (result?.status !== "refused" || result.retry !== "afterComposition")
@@ -1959,6 +1973,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           canonicalComments,
           legacyComments,
           canonicalCommentsSerialized,
+          canonicalCommentsVersion,
           retry: controlledCommentsRetry,
         }),
       [
@@ -1966,6 +1981,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         controlledCommentsRetry,
         legacyComments,
         canonicalCommentsSerialized,
+        canonicalCommentsVersion,
         canonicalComments,
       ],
     );

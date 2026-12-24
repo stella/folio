@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { TableFragment, TableMeasure } from "../types";
-import { fragmentMeasureSignature } from "./measureSignature";
+import { DEFAULT_TEXTBOX_MARGINS } from "../types";
+import type { TableFragment, TableMeasure, TextBoxMeasure } from "../types";
+import { fragmentMeasureSignature, measureSignature } from "./measureSignature";
 
 const continuation: TableFragment = {
   kind: "table",
@@ -50,4 +51,21 @@ describe("fragment measure signature", () => {
       ),
     );
   });
+});
+
+test("a text box signature follows its corners and content insets", () => {
+  const box: TextBoxMeasure = {
+    kind: "textBox",
+    width: 200,
+    height: 100,
+    cornerRadius: 0,
+    contentInsets: DEFAULT_TEXTBOX_MARGINS,
+    innerMeasures: [],
+  };
+  const signatures = [
+    box,
+    { ...box, cornerRadius: 10 },
+    { ...box, contentInsets: { ...DEFAULT_TEXTBOX_MARGINS, bottom: 20 } },
+  ].map(measureSignature);
+  expect(new Set(signatures).size).toBe(signatures.length);
 });

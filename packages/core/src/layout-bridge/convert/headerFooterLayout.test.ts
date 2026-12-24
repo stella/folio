@@ -15,6 +15,7 @@ import {
   readTextBoxAnchorBlockId,
   recordTextBoxAnchorBlockId,
 } from "../../layout-engine/measure/textBoxAnchor";
+import { DEFAULT_TEXTBOX_MARGINS } from "../../layout-engine/types";
 import type {
   FlowBlock,
   HeaderFooterContent,
@@ -132,6 +133,8 @@ function measureBlocks(blocks: FlowBlock[]): Measure[] {
         kind: "textBox",
         width: block.width,
         height: block.height ?? 12,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
         innerMeasures: [],
       };
     }
@@ -398,7 +401,14 @@ describe("calculateHeaderFooterVisualBounds", () => {
         [introParagraph, box],
         [
           introMeasure,
-          { kind: "textBox", width: 100, height: 40, innerMeasures: [] },
+          {
+            kind: "textBox",
+            width: 100,
+            height: 40,
+            cornerRadius: 0,
+            contentInsets: DEFAULT_TEXTBOX_MARGINS,
+            innerMeasures: [],
+          },
         ],
         12,
         metrics,
@@ -458,7 +468,14 @@ describe("calculateHeaderFooterVisualBounds", () => {
     const bounds = calculateHeaderFooterVisualBounds(
       blocks,
       [
-        { kind: "textBox", width: 560, height: 1100, innerMeasures: [] },
+        {
+          kind: "textBox",
+          width: 560,
+          height: 1100,
+          cornerRadius: 0,
+          contentInsets: DEFAULT_TEXTBOX_MARGINS,
+          innerMeasures: [],
+        },
         { kind: "paragraph", lines: [], totalHeight: 12 },
       ],
       12,
@@ -491,7 +508,14 @@ describe("calculateHeaderFooterVisualBounds", () => {
     const bounds = calculateHeaderFooterVisualBounds(
       blocks,
       [
-        { kind: "textBox", width: 560, height: 200, innerMeasures: [] },
+        {
+          kind: "textBox",
+          width: 560,
+          height: 200,
+          cornerRadius: 0,
+          contentInsets: DEFAULT_TEXTBOX_MARGINS,
+          innerMeasures: [],
+        },
         { kind: "paragraph", lines: [], totalHeight: 12 },
       ],
       12,
@@ -703,7 +727,14 @@ describe("calculateHeaderFooterMarginPushBounds", () => {
     ];
     const measures: Measure[] = [
       { kind: "paragraph", lines: [], totalHeight: 12 },
-      { kind: "textBox", width: 560, height: 1100, innerMeasures: [] },
+      {
+        kind: "textBox",
+        width: 560,
+        height: 1100,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
+        innerMeasures: [],
+      },
     ];
 
     // Simulate the pre-fix conversion path, where flowHeight was seeded with

@@ -1,14 +1,52 @@
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
-import { scanStreamingXmlElements } from "@stll/docx-core/xml";
 
 import { sliceText } from "../utils/sliceText";
+import type { PackageXmlScan } from "./packageXmlScan";
 import type { ParseContext } from "./parseContext";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { reviewProvenanceIssue } from "./reviewResolutionProvenance";
-import { getLocalName, resolveAttributeNamespaceUri } from "./xmlParser";
+import {
+  getLocalName,
+  resolveAttributeNamespaceUri,
+  type XmlElement,
+} from "./xmlParser";
 
 /** The longest value a warning quotes; the rest is elided. */
 const QUOTED_VALUE_LIMIT = 200;
+
+/** One provenance value the reader drops. */
+export type DroppedReviewProvenance = {
+  readonly element: string | undefined;
+  readonly attribute: string;
+  readonly value: string;
+  readonly issue: NonNullable<ReturnType<typeof reviewProvenanceIssue>>;
+};
+
+/** Whether a part may hold review provenance; one that may not needs no reading. */
+export const mayHoldReviewProvenance = (xml: string): boolean =>
+  xml.includes(FOLIO_REVIEW_HISTORY_NAMESPACE);
+
+/** The provenance values of an element the reader drops, in attribute order. */
+export const droppedReviewProvenance = (
+  element: XmlElement,
+): DroppedReviewProvenance[] => {
+  const dropped: DroppedReviewProvenance[] = [];
+  for (const [name, rawValue] of Object.entries(element.attributes ?? {})) {
+    if (
+      !name.includes(":") ||
+      name.startsWith("xmlns:") ||
+      resolveAttributeNamespaceUri(element, name) !==
+        FOLIO_REVIEW_HISTORY_NAMESPACE
+    )
+      continue;
+    const attribute = getLocalName(name);
+    const value = String(rawValue);
+    const issue = reviewProvenanceIssue(attribute, value);
+    if (issue === undefined) continue;
+    dropped.push({ element: element.name, attribute, value, issue });
+  }
+  return dropped;
+};
 
 /**
  * Report each review provenance value the reader drops: a version, a field or
@@ -16,37 +54,24 @@ const QUOTED_VALUE_LIMIT = 200;
  * is how the host learns that it did.
  */
 export const diagnoseReviewProvenance = (
-  parts: ReadonlyMap<string, string>,
+  { parts }: Pick<PackageXmlScan, "parts">,
   context: ParseContext,
 ): void => {
-  for (const [part, xml] of parts) {
-    if (!xml.includes(FOLIO_REVIEW_HISTORY_NAMESPACE)) continue;
+  for (const [part, { droppedProvenance }] of parts) {
+    if (droppedProvenance.length === 0) continue;
     const scoped = context.scoped({ part });
-    scanStreamingXmlElements(xml, ({ element }) => {
-      for (const [name, value] of Object.entries(element.attributes ?? {})) {
-        if (
-          !name.includes(":") ||
-          name.startsWith("xmlns:") ||
-          resolveAttributeNamespaceUri(element, name) !==
-            FOLIO_REVIEW_HISTORY_NAMESPACE
-        )
-          continue;
-        const encoded = String(value);
-        const issue = reviewProvenanceIssue(getLocalName(name), encoded);
-        if (issue === undefined) continue;
-        scoped.warn({
-          code: PARSE_WARNING_CODES.reviewProvenanceDropped,
-          ...(element.name === undefined ? {} : { element: element.name }),
-          value:
-            encoded.length > QUOTED_VALUE_LIMIT
-              ? `${sliceText({ text: encoded, units: "codeUnits", end: QUOTED_VALUE_LIMIT })}...`
-              : encoded,
-          detail:
-            issue === "unsupportedVersion"
-              ? `${getLocalName(name)}: unsupported version`
-              : `${getLocalName(name)}: invalid value`,
-        });
-      }
-    });
+    for (const { element, attribute, value, issue } of droppedProvenance)
+      scoped.warn({
+        code: PARSE_WARNING_CODES.reviewProvenanceDropped,
+        ...(element === undefined ? {} : { element }),
+        value:
+          value.length > QUOTED_VALUE_LIMIT
+            ? `${sliceText({ text: value, units: "codeUnits", end: QUOTED_VALUE_LIMIT })}...`
+            : value,
+        detail:
+          issue === "unsupportedVersion"
+            ? `${attribute}: unsupported version`
+            : `${attribute}: invalid value`,
+      });
   }
 };

@@ -64,6 +64,7 @@ import { ShadingProperties } from '@stll/docx-core/model';
 import { ShapeFill } from '@stll/docx-core/model';
 import { ShapeOutline } from '@stll/docx-core/model';
 import { ShapeTextBody } from '@stll/docx-core/model';
+import { ShapeType } from '@stll/docx-core/model';
 import { SpacingExplicit } from '@stll/docx-core/model';
 import { TabLeader } from '@stll/docx-core/model';
 import { TableAlignment } from '@stll/docx-core/model';
@@ -797,6 +798,8 @@ export type TextBoxAttrs = {
     outlineWidth?: number;
     outlineColor?: string;
     outlineStyle?: OutlineStyleAttr;
+    shapeType?: Exclude<ShapeType, "textBox">;
+    geometryAdjustments?: string;
     transform?: string;
     docxRotation?: number | null;
     docxFlipH?: boolean | null;

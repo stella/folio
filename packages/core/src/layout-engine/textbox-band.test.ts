@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import { recordTextBoxAnchorBlockId } from "./measure/textBoxAnchor";
+import { DEFAULT_TEXTBOX_MARGINS } from "./types";
 import type {
   FlowBlock,
   ImageBlock,
@@ -71,6 +72,8 @@ const boxMeasure: TextBoxMeasure = {
   kind: "textBox",
   width: 600,
   height: BOX_HEIGHT,
+  cornerRadius: 0,
+  contentInsets: DEFAULT_TEXTBOX_MARGINS,
   innerMeasures: [],
 };
 

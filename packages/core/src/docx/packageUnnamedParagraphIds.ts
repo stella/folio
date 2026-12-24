@@ -10,6 +10,7 @@ import {
   EnsureParaIdsError,
   packageStoryParts,
   storyParagraphSlots,
+  type StoryPartReading,
   type UnnamedParagraphIds,
 } from "./ensureParaIds";
 import { markSlotParagraphId } from "./unnamedParagraphIds";
@@ -46,36 +47,64 @@ const holdsUnnamedParagraph = (xml: string): boolean => {
   return false;
 };
 
+/** The story parts of a package that may hold a paragraph without a usable id. */
+export type UnnamedStory = {
+  documentPartName: string;
+  isTargetPart: (name: string) => boolean;
+};
+
+/**
+ * The story parts whose unnamed paragraphs take ids; `undefined` when the
+ * package names every paragraph, as most do, so there is nothing to assign.
+ */
+export const unnamedStoryOf = (
+  parts: ReadonlyMap<string, string>,
+  documentRels: string | null,
+): UnnamedStory | undefined => {
+  const entries = [...parts.keys()];
+  const documentPartName = entries.find(
+    (name) => name.toLowerCase() === MAIN_DOCUMENT_PART,
+  );
+  if (documentPartName === undefined) return undefined;
+  const { isTargetPart } = packageStoryParts({
+    documentPartName,
+    documentRels,
+    entries,
+  });
+  for (const [name, xml] of parts)
+    if (
+      (name === documentPartName || isTargetPart(name)) &&
+      holdsUnnamedParagraph(xml)
+    )
+      return { documentPartName, isTargetPart };
+  return undefined;
+};
+
+type UnnamedParagraphIdsOptions = {
+  parts: ReadonlyMap<string, string>;
+  story: UnnamedStory;
+  readings: ReadonlyMap<string, StoryPartReading>;
+  heldParaIds: ReadonlyMap<string, ReadonlySet<string>>;
+};
+
 /**
  * The ids the package's unnamed story paragraphs take, from its parts as the
  * package holds them. A package the assignment refuses opens on neither
  * canonical surface, so there is nothing to agree with: none.
  */
-export const unnamedPackageParagraphIds = (
-  allXml: ReadonlyMap<string, string>,
-  documentRels: string | null,
-): PackageUnnamedParagraphIds => {
-  const documentPartName = [...allXml.keys()].find(
-    (name) => name.toLowerCase() === MAIN_DOCUMENT_PART,
-  );
-  if (documentPartName === undefined) return new Map();
-  const { isTargetPart } = packageStoryParts({
-    documentPartName,
-    documentRels,
-    entries: [...allXml.keys()],
-  });
-  // Most packages name every paragraph: then there is nothing to assign, and
-  // reading each story part is skipped.
-  const storyTexts = [...allXml].flatMap(([name, xml]) =>
-    name === documentPartName || isTargetPart(name) ? [xml] : [],
-  );
-  if (!storyTexts.some(holdsUnnamedParagraph)) return new Map();
+export const unnamedPackageParagraphIds = ({
+  parts,
+  story,
+  readings,
+  heldParaIds,
+}: UnnamedParagraphIdsOptions): PackageUnnamedParagraphIds => {
   const assigned = Result.try({
     try: () =>
       assignPackageParaIds({
-        partTexts: allXml,
-        documentPartName,
-        isTargetPart,
+        partTexts: parts,
+        ...story,
+        readings,
+        heldParaIds,
       }),
     catch: (cause) => cause,
   });

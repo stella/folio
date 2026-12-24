@@ -47,6 +47,8 @@ export const UNSUPPORTED_CONSTRUCT: {
   textBoxVerticalAlign: "textBoxVerticalAlign",
   /** A text box's `a:gradFill`: the primitives carry no gradient. */
   textBoxGradientFill: "textBoxGradientFill",
+  /** Rounded text box corners: a rect primitive carries no radius. */
+  textBoxRoundedCorners: "textBoxRoundedCorners",
   /** A fragment kind with no builder. */
   fragmentKind: "fragmentKind",
   /** A fragment whose block or measure is missing from the block lookup. */

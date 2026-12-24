@@ -2024,6 +2024,7 @@ export type ShadingProperties = WritableRecord & {
 export type Shape = WritableRecord & {
     type: "shape";
     shapeType: ShapeType;
+    presetGeometry?: Exclude<ShapeType, "textBox">;
     geometryAdjustments?: ShapeGeometryAdjustment[];
     id?: string;
     name?: string;
@@ -2539,6 +2540,8 @@ export type TextBox = WritableRecord & {
     anchor?: DrawingAnchor;
     fill?: ShapeFill;
     outline?: ShapeOutline;
+    shapeType?: Exclude<ShapeType, "textBox">;
+    geometryAdjustments?: ShapeGeometryAdjustment[];
     transform?: ImageTransform;
     content: TableCellBlock[];
     wordArt?: ShapeTextBody["wordArt"];

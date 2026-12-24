@@ -28,6 +28,10 @@ import {
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import { resolveCanonicalReviewRange } from "@stll/folio-core/controller/canonicalReview";
 import {
+  createControlledComments,
+  loadOf,
+} from "@stll/folio-core/controller/controlledComments";
+import {
   type FolioEditor,
   readInternalFolioEditor,
 } from "@stll/folio-core/controller/folioEditor";
@@ -166,11 +170,15 @@ export function useCommentManagement(
     if (transaction) view.dispatch(transaction);
     return true;
   }
+  const canonicalReader = () =>
+    readInternalFolioEditor(options.editor) ?? options.editor ?? null;
   const canonicalComments = computed(() => {
     void options.canonicalTick?.value;
-    const reader =
-      readInternalFolioEditor(options.editor) ?? options.editor ?? null;
-    return reader?.getCanonicalComments() ?? null;
+    return canonicalReader()?.getCanonicalComments() ?? null;
+  });
+  const canonicalVersion = computed(() => {
+    void options.canonicalTick?.value;
+    return canonicalReader()?.getCanonicalCommittedVersion() ?? null;
   });
   const comments = computed<Comment[]>(
     () =>
@@ -181,11 +189,22 @@ export function useCommentManagement(
   );
 
   const lastCanonicalComments = ref<string | null>(null);
+  let reported: { load: string | null; comments: string } | null = null;
+  // One load can be both a changed list and the list the host has yet to read.
+  // Another load reports its own list, also when it equals the one before.
+  const reportComments = (next: Comment[], serialized: string) => {
+    const version = canonicalVersion.value;
+    const load = version === null ? null : loadOf(version);
+    if (reported?.load === load && reported.comments === serialized) return;
+    reported = { load, comments: serialized };
+    options.onCommentsChange(next);
+  };
   watch(
     canonicalComments,
     (next) => {
       if (next === null) {
         lastCanonicalComments.value = null;
+        reported = null;
         return;
       }
       const serialized = JSON.stringify(next);
@@ -193,18 +212,18 @@ export function useCommentManagement(
         lastCanonicalComments.value !== null &&
         lastCanonicalComments.value !== serialized
       ) {
-        options.onCommentsChange(next);
+        reportComments(next, serialized);
       }
       lastCanonicalComments.value = serialized;
     },
     { flush: "sync" },
   );
 
-  let lastControlledComments: string | undefined;
+  const controlled = createControlledComments();
   const controlledRetry = ref(0);
   watch(
     [
-      () => canonicalComments.value !== null,
+      canonicalVersion,
       // Serializing reads every nested field, so in-place reactive edits
       // (a resolved flag, changed text) count as a new host value.
       () => {
@@ -213,20 +232,29 @@ export function useCommentManagement(
       },
       controlledRetry,
     ],
-    ([ready, serialized], _previous, onCleanup) => {
+    ([committedVersion, serialized], _previous, onCleanup) => {
+      const current = canonicalComments.value;
       if (
-        !ready ||
-        serialized === undefined ||
+        committedVersion === null ||
+        current === null ||
         options.commentsFromRoom?.() === true
       ) {
-        lastControlledComments = undefined;
+        controlled.reset();
         return;
       }
-      // Journal changes and same-value host renders cannot replay a stale prop.
-      if (serialized === lastControlledComments) return;
-      const current = canonicalComments.value ?? [];
-      if (JSON.stringify(current) === serialized) {
-        lastControlledComments = serialized;
+      if (serialized === undefined) {
+        controlled.absent();
+        return;
+      }
+      const document = JSON.stringify(current);
+      const step = controlled.next({
+        committedVersion,
+        current: document,
+        requested: serialized,
+      });
+      if (step.type === "unchanged") return;
+      if (step.type === "report") {
+        reportComments(current, document);
         return;
       }
       const requested = options.commentsProp() ?? [];
@@ -236,7 +264,7 @@ export function useCommentManagement(
       });
       // Only an applied value is handled; a value deferred by composition retries.
       if (result?.status === "applied") {
-        lastControlledComments = serialized;
+        controlled.written(serialized);
         return;
       }
       if (result?.status !== "refused" || result.retry !== "afterComposition")

@@ -54,6 +54,7 @@ import {
   POSITIONAL_TAB_ALIGNMENT_VALUES,
   POSITIONAL_TAB_LEADER_VALUES,
   POSITIONAL_TAB_RELATIVE_TO_VALUES,
+  PRESET_GEOMETRY_VALUES,
   SDT_LOCK_VALUES,
   SDT_TYPE_VALUES,
   SHADING_PATTERN_VALUES,
@@ -2161,6 +2162,19 @@ export const readTextBoxAttrs = (
     TEXT_BOX_AUTHORED_EMU_ATTRS,
   );
   optionalString(attrs, "outlineColor", "textBox.attrs.outlineColor", issues);
+  optionalOneOf(
+    attrs,
+    "shapeType",
+    "textBox.attrs.shapeType",
+    issues,
+    PRESET_GEOMETRY_VALUES,
+  );
+  optionalString(
+    attrs,
+    "geometryAdjustments",
+    "textBox.attrs.geometryAdjustments",
+    issues,
+  );
   optionalOneOf(
     attrs,
     "outlineStyle",

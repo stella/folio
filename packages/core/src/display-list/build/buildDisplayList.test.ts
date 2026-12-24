@@ -1688,6 +1688,40 @@ describe("buildDisplayList: paint order", () => {
     }, fakeMeasure);
   });
 
+  test.each([
+    { name: "a filled box", paint: { fillColor: "#FFEEDD" }, reported: true },
+    {
+      name: "an outlined box",
+      paint: { outlineWidth: 2, outlineColor: "#112233" },
+      reported: true,
+    },
+    { name: "a box without paint", paint: {}, reported: false },
+    {
+      name: "a transparent box",
+      paint: { fillColor: "transparent" },
+      reported: false,
+    },
+  ])("reports square corners only where they show: $name", (example) => {
+    withFakeTextMeasure(() => {
+      const textBox: TextBoxBlock = {
+        kind: "textBox",
+        id: "rounded-box",
+        width: 120,
+        height: 40,
+        shapeType: "roundRect",
+        ...example.paint,
+        content: [para("rounded-box-paragraph", "Boxed")],
+      };
+      const { unsupported } = buildDisplayList({
+        ...buildLayout([textBox]),
+        documentFeatures: { pageBorders: false, watermark: false },
+      });
+      expect(unsupported.map(({ construct }) => construct)).toEqual(
+        example.reported ? [UNSUPPORTED_CONSTRUCT.textBoxRoundedCorners] : [],
+      );
+    }, fakeMeasure);
+  });
+
   test("a floating picture paints in an image region of its paragraph and run", () => {
     withFakeTextMeasure(() => {
       const picture: ImageRun = {

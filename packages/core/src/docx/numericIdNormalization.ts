@@ -18,6 +18,7 @@ import {
 } from "@stll/docx-core/xml";
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
+import type { MainDocumentTree } from "./mainDocumentTree";
 import { REVISION_ELEMENT_NAMES } from "./revisionIdNormalization";
 import { type RawDocxContent, replaceRawDocxXmlParts } from "./unzip";
 import {
@@ -152,6 +153,17 @@ type NumericIdNormalizationOptions = {
 };
 
 /**
+ * Whether any part may hold an out-of-range integer id, read from its text
+ * alone: a package it answers `false` for needs no repair.
+ */
+export const mayNeedNumericIdRepair = (
+  parts: ReadonlyMap<string, string>,
+): boolean =>
+  [...parts.values()].some((xml) =>
+    mayContainInvalidOoxmlNumericIds(xml, "range"),
+  );
+
+/**
  * Repair out-of-range imported integers before any model or opaque XML is captured.
  * Reserve the complete package first, then remap each old value once per space.
  * Source splices preserve unrelated XML bytes; a valid package takes the fast path.
@@ -160,12 +172,7 @@ export const normalizeImportedNumericIds = (
   parts: ReadonlyMap<string, string>,
   options: NumericIdNormalizationOptions = {},
 ): ReadonlyMap<string, string> => {
-  if (
-    ![...parts.values()].some((xml) =>
-      mayContainInvalidOoxmlNumericIds(xml, "range"),
-    )
-  )
-    return parts;
+  if (!mayNeedNumericIdRepair(parts)) return parts;
   const normalized = new Map(parts);
   const candidates = [...parts]
     .filter(([, xml]) => mayContainOoxmlNumericIds(xml))
@@ -283,17 +290,24 @@ export const normalizeImportedNumericIds = (
   return normalized;
 };
 
-/** Parser boundary: all captures and selective-save bytes see the same identities. */
+/**
+ * Parser boundary: all captures and selective-save bytes see the same
+ * identities. The repair reads a main part that holds numeric ids into a tree
+ * of its own, so the one held is dropped first and the repaired one held after.
+ */
 export const normalizeRawDocxNumericIds = async (
   raw: RawDocxContent,
-): Promise<XmlElement | undefined> => {
-  let documentTree: XmlElement | undefined;
+  documentTree: MainDocumentTree,
+): Promise<void> => {
+  if (raw.documentXml !== null && mayContainOoxmlNumericIds(raw.documentXml))
+    documentTree.drop();
+  let repaired: XmlElement | undefined;
   const normalized = normalizeImportedNumericIds(raw.allXml, {
     onParsedDocument: (tree) => {
-      documentTree = tree;
+      repaired = tree;
     },
   });
-  if (normalized === raw.allXml) return documentTree;
   await replaceRawDocxXmlParts(raw, normalized);
-  return documentTree;
+  if (repaired !== undefined && raw.documentXml !== null)
+    documentTree.hold(raw.documentXml, repaired);
 };

@@ -1160,6 +1160,10 @@ export const SHAPE_TYPE_VALUES: readonly [
  */
 export const OUTLINE_STYLE_CSS_ALIAS_VALUES = ["dashed", "dotted"] as const;
 
+/** The DrawingML presets: `textBox` is the model's own name for a text box. */
+export const PRESET_GEOMETRY_VALUES: readonly Exclude<ShapeType, "textBox">[] =
+  SHAPE_TYPE_VALUES.filter((value) => value !== "textBox");
+
 export type OutlineStyleCssAlias =
   (typeof OUTLINE_STYLE_CSS_ALIAS_VALUES)[number];
 

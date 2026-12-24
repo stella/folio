@@ -3611,7 +3611,63 @@ class CanonicalSession {
       append(rehomed.value);
       batches.push([rehoming]);
     }
-    for (const intent of placed) {
+    let intentIndex = 0;
+    while (intentIndex < placed.length) {
+      const intent = placed[intentIndex];
+      if (intent === undefined) break;
+      // Coalesce a contiguous run of independent `formatParagraph` intents
+      // (no `newList`, no multiplayer id lease) into one batch so mark-owner
+      // lookup, revision-id allocation, and `applyDocumentOps` run once.
+      if (
+        intent.type === "formatParagraph" &&
+        intent.newList === undefined &&
+        this.leased === undefined
+      ) {
+        let runEnd = intentIndex + 1;
+        while (runEnd < placed.length) {
+          const next = placed[runEnd];
+          if (
+            next === undefined ||
+            next.type !== "formatParagraph" ||
+            next.newList !== undefined
+          ) {
+            break;
+          }
+          runEnd += 1;
+        }
+        if (runEnd - intentIndex >= 2) {
+          const run: Extract<EditorIntent, { type: "formatParagraph" }>[] = [];
+          for (let k = intentIndex; k < runEnd; k += 1) {
+            const item = placed[k];
+            if (item?.type === "formatParagraph") run.push(item);
+          }
+          const batchMode =
+            this.mode.type === "editing"
+              ? ({ type: "editing" } as const)
+              : ({
+                  type: "suggesting",
+                  author: this.mode.author,
+                  date: new Date().toISOString(),
+                } as const);
+          const compiledBatch =
+            this.requireMutationOps().compileParagraphFormatIntents(document, {
+              intents: run,
+              mode: batchMode,
+            });
+          if (compiledBatch.isErr()) return intentRefusal(compiledBatch.error);
+          if (compiledBatch.value !== null) {
+            const applied = this.requireMutationOps().applyDocumentOps(
+              document,
+              compiledBatch.value,
+            );
+            if (applied.isErr()) return intentRefusal(applied.error);
+            append(applied.value);
+            batches.push(compiledBatch.value);
+            intentIndex = runEnd;
+            continue;
+          }
+        }
+      }
       const mode = this.intentMode(document, intent);
       if (mode.isErr()) return intentRefusal(mode.error);
       const compiled = this.requireMutationOps().compileEditorIntent(document, {
@@ -3674,6 +3730,7 @@ class CanonicalSession {
           head: compiled.value.selection,
         };
       }
+      intentIndex += 1;
     }
     const stagedApplied = {
       ...this.requireMutationOps().combineEditEffects(document, edits),

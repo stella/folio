@@ -44,6 +44,7 @@ import {
 import { getResolvedVMergeRowBorders } from "../../prosemirror/conversion/vMergeRowBorders";
 import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
 import type { TableAttrs } from "../../prosemirror/schema/nodes";
+import { parseShapeGeometryAdjustments } from "../../prosemirror/shapeGeometryAdjustments";
 import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
 import type { Theme } from "../../types/document";
 import { normalizeShapeTextAnchor } from "../../types/documentEnumValues";
@@ -755,6 +756,15 @@ export function convertTextBoxNode(
   }
   if (attrs.outlineStyle !== undefined) {
     textBox.outlineStyle = attrs.outlineStyle;
+  }
+  if (attrs.shapeType !== undefined) {
+    textBox.shapeType = attrs.shapeType;
+  }
+  const geometryAdjustments = parseShapeGeometryAdjustments(
+    attrs.geometryAdjustments,
+  );
+  if (geometryAdjustments !== undefined) {
+    textBox.geometryAdjustments = geometryAdjustments;
   }
   if (attrs.transform !== undefined) {
     textBox.transform = attrs.transform;

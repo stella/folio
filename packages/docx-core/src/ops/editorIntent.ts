@@ -10,6 +10,7 @@ import {
   type Document,
   type DocumentBody,
   type Endnote,
+  finalizeParagraphFormatting,
   type Footnote,
   type InlineSdt,
   MAX_REVISION_ID,
@@ -90,7 +91,12 @@ import {
   packageReservedKeyIndex,
   slotKey,
 } from "./ids";
-import { deleteBetween, gapAfterInserted, insertSliceAt } from "./inline";
+import {
+  deleteBetween,
+  gapAfterInserted,
+  insertSliceAt,
+  patchedSet,
+} from "./inline";
 import { isKeptCut, remapKeptCutHolders } from "./keptCut";
 import {
   alikeDepth,
@@ -159,6 +165,7 @@ import {
   replacementDeletionSegments,
   selectedParagraphRuns,
   trimAppliedNewIds,
+  withNewIds,
 } from "./plan";
 import { blockFollower, isBlockBoundary } from "./rangeBoundaries";
 import {
@@ -172,8 +179,12 @@ import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import {
   isRemovedRevisionNode,
   isTrackedWrapper,
+  namesMarkFormatting,
+  namesParagraphFormatting,
   paragraphPropertiesOf,
   reviewFieldsOf,
+  sameMarkFormatting,
+  sameParagraphProperties,
   stampInfo,
 } from "./review";
 import {
@@ -3154,6 +3165,51 @@ const splitAtOps = ({
   ]);
 };
 
+const opNewIds = (op: DocumentOp): NewIds | undefined =>
+  "newIds" in op ? op.newIds : undefined;
+
+/**
+ * Apply a direct operation compiled without ids, giving it the batch's only
+ * when it cuts a record: applying copies the ids an operation carries, so a
+ * pool on each operation would cost its length for each.
+ */
+const applyWithIdsOnDemand = (
+  document: Document,
+  op: DocumentOp,
+  batchNewIds: () => NewIds | undefined,
+): {
+  op: DocumentOp;
+  applied: Result<AppliedDocumentOp, DocumentOpRefusal>;
+} => {
+  const applied = applyDocumentOp(document, op);
+  if (
+    applied.isOk() ||
+    opNewIds(op) !== undefined ||
+    applied.error.reason !== DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS
+  )
+    return { op, applied };
+  const newIds = batchNewIds();
+  if (newIds === undefined) return { op, applied };
+  const supplied = withNewIds(op, newIds);
+  return { op: supplied, applied: applyDocumentOp(document, supplied) };
+};
+
+/** The document the operations compiled so far leave, before the batch's ids are settled. */
+const documentAfterCompiledOps = (
+  document: Document,
+  ops: readonly DocumentOp[],
+  mode: EditorIntentMode,
+): Result<Document, DocumentOpRefusal> => {
+  const batchNewIds = () => (mode.type === "editing" ? mode.newIds : undefined);
+  let current = document;
+  for (const op of ops) {
+    const { applied } = applyWithIdsOnDemand(current, op, batchNewIds);
+    if (applied.isErr()) return Result.err(applied.error);
+    current = applied.value.document;
+  }
+  return Result.ok(current);
+};
+
 /** A compound intent consumes one identity pool across its sequential plans. */
 const modeAfterOps = (
   document: Document,
@@ -3642,15 +3698,23 @@ const joinParagraphPropertyAlignment = ({
     from: authoredParagraphFormatting(survivor),
     to: source === undefined ? undefined : authoredParagraphFormatting(source),
   });
-  return setting === undefined
-    ? undefined
+  if (setting === undefined) return undefined;
+  const whenEmpty =
+    source?.formatting === undefined
+      ? EMPTY_PROPERTY_SETS.OMIT
+      : EMPTY_PROPERTY_SETS.KEEP;
+  return revision === undefined
+    ? { ...setting, whenEmpty }
     : {
-        ...setting,
-        whenEmpty:
-          source?.formatting === undefined
-            ? EMPTY_PROPERTY_SETS.OMIT
-            : EMPTY_PROPERTY_SETS.KEEP,
-        ...(revision === undefined ? {} : { revision }),
+        type: setting.type,
+        story: setting.story,
+        blockId: setting.blockId,
+        patch: setting.patch,
+        ...(setting.expected === undefined
+          ? {}
+          : { expected: setting.expected }),
+        whenEmpty,
+        revision,
       };
 };
 
@@ -3658,6 +3722,7 @@ type JoinedRunPropertiesOptions = {
   document: Document;
   /** The operations so far: the run's selected content deleted, none of its paragraphs joined. */
   ops: readonly DocumentOp[];
+  mode: EditorIntentMode;
   story: OpStory;
   run: readonly ParagraphLocation[];
 };
@@ -3670,6 +3735,7 @@ type JoinedRunPropertiesOptions = {
 const joinedRunProperties = ({
   document,
   ops,
+  mode,
   story,
   run,
 }: JoinedRunPropertiesOptions): Result<
@@ -3687,9 +3753,9 @@ const joinedRunProperties = ({
       last: last.index,
     });
   if (sourceIn(document) === undefined) return Result.ok(undefined);
-  const deleted = applyDocumentOps(document, ops);
+  const deleted = documentAfterCompiledOps(document, ops, mode);
   if (deleted.isErr()) return Result.err(deleted.error);
-  const source = sourceIn(deleted.value.document);
+  const source = sourceIn(deleted.value);
   return Result.ok(
     source === undefined
       ? undefined
@@ -5034,7 +5100,6 @@ const compileGeneralIntent = (
               at,
               slice: { openStart: 0, openEnd: 0, content: paragraph.content },
               seamPolicy: INSERTION_SEAM_POLICIES.MERGE_PLAIN_RUNS,
-              ...allocationFields,
             });
           const {
             type: _type,
@@ -5053,7 +5118,6 @@ const compileGeneralIntent = (
             newBlockId: paraId ?? "",
             newHalf: SPLIT_HALVES.FIRST,
             newParagraph,
-            ...allocationFields,
           });
           at = {
             story: at.story,
@@ -5067,7 +5131,6 @@ const compileGeneralIntent = (
             type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
             at,
             slice: { openStart: 0, openEnd: 0, content: tail.content },
-            ...allocationFields,
           });
         selection = {
           ...at,
@@ -5092,10 +5155,10 @@ const compileGeneralIntent = (
       // properties; closed pasted marks carry their source properties. A
       // range deletion may have joined paragraphs with different formatting.
       if (tail !== undefined) {
-        const applied = applyDocumentOps(document, ops);
+        const applied = documentAfterCompiledOps(document, ops, mode);
         if (applied.isErr()) return Result.err(applied.error);
         const trailing = editorParagraphGroupAt(
-          applied.value.document,
+          applied.value,
           selection.story,
           selection.blockId,
         )?.paragraphs.at(-1);
@@ -5103,14 +5166,14 @@ const compileGeneralIntent = (
           trailing?.paraId === undefined
             ? selection
             : { ...selection, blockId: trailing.paraId, offset: 0 };
-        const current = paragraphAt(applied.value.document, trailingMarkAt);
+        const current = paragraphAt(applied.value, trailingMarkAt);
         const patch = Object.fromEntries([
           ...Object.keys(current?.formatting ?? {}).map((key) => [key, null]),
           ...Object.entries(tail.formatting ?? {}),
         ]);
-        const formatting = compileEditorIntent(applied.value.document, {
+        const formatting = compileEditorIntent(applied.value, {
           intent: { type: "formatParagraph", at: trailingMarkAt, patch },
-          mode: modeAfterOps(applied.value.document, mode),
+          mode: modeAfterOps(applied.value, mode),
         });
         if (formatting.isErr()) return formatting;
         ops.push(...formatting.value.ops);
@@ -5130,9 +5193,9 @@ const compileGeneralIntent = (
           index === paragraphs.length - 1
             ? selection.blockId
             : (paragraph.paraId ?? "");
-        const applied = applyDocumentOps(document, ops);
+        const applied = documentAfterCompiledOps(document, ops, mode);
         if (applied.isErr()) return Result.err(applied.error);
-        const current = paragraphAt(applied.value.document, {
+        const current = paragraphAt(applied.value, {
           story: selection.story,
           blockId,
           offset: 0,
@@ -5215,7 +5278,7 @@ const compileGeneralIntent = (
               index + 1 === paragraphs.length - 1
                 ? selection.blockId
                 : (paragraphs[index + 1]?.paraId ?? "");
-            const next = paragraphAt(applied.value.document, {
+            const next = paragraphAt(applied.value, {
               story: selection.story,
               blockId: nextId,
               offset: 0,
@@ -5913,10 +5976,11 @@ const compileGeneralIntent = (
                   },
             patch: intent.patch,
             ...(mode.type === "suggesting"
-              ? { propertyReview: PROPERTY_REVIEW_POLICIES.APPEND }
+              ? {
+                  propertyReview: PROPERTY_REVIEW_POLICIES.APPEND,
+                  revision: mode.revision,
+                }
               : {}),
-
-            ...tracked,
           } as const;
         }),
       );
@@ -6474,7 +6538,6 @@ const compileGeneralIntent = (
             for (const segment of segments.toReversed()) {
               ops.push({
                 type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                ...allocationFields,
                 from: { story: from.story, blockId, ...segment.from },
                 to: { story: from.story, blockId, ...segment.to },
               });
@@ -6483,6 +6546,7 @@ const compileGeneralIntent = (
           const properties = joinedRunProperties({
             document,
             ops,
+            mode,
             story: from.story,
             run,
           });
@@ -6522,9 +6586,9 @@ const compileGeneralIntent = (
               content,
             });
       if (caretAt === undefined) {
-        const deleted = applyDocumentOps(document, ops);
+        const deleted = documentAfterCompiledOps(document, ops, mode);
         if (deleted.isErr()) return Result.err(deleted.error);
-        let afterDeletion = deleted.value.document;
+        let afterDeletion = deleted.value;
         for (const { blockId, formatting } of joinedProperties) {
           const afterParagraph = paragraphAt(afterDeletion, {
             ...from,
@@ -6848,19 +6912,47 @@ const finishInStory = ({
     const steps: BatchRecord[] = [];
     const takenRevision = new Set<number>();
     const takenControl = new Set<number>();
+    const remainingPool = (
+      pool: readonly number[],
+      taken: ReadonlySet<number>,
+    ): number[] =>
+      taken.size === 0 ? [...pool] : pool.filter((id) => !taken.has(id));
+    const remainingBatchNewIds = (): NewIds | undefined =>
+      mode.newIds === undefined
+        ? undefined
+        : {
+            ...(mode.newIds.revision === undefined
+              ? {}
+              : {
+                  revision: remainingPool(mode.newIds.revision, takenRevision),
+                }),
+            ...(mode.newIds.control === undefined
+              ? {}
+              : { control: remainingPool(mode.newIds.control, takenControl) }),
+          };
     const sourceRunSeams: TextPosition[] = [];
     const replacesSourceContent =
       intent.type === "replaceText" &&
       ops.some((op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE);
     for (const input of ops) {
-      const op = filterNewIds(
-        input,
-        (space, id) =>
-          !(
-            space === IDENTITY_SPACES.REVISION ? takenRevision : takenControl
-          ).has(id),
+      const hasExplicitIds = opNewIds(input) !== undefined;
+      const filtered =
+        hasExplicitIds && (takenRevision.size > 0 || takenControl.size > 0)
+          ? filterNewIds(
+              input,
+              (space, id) =>
+                !(
+                  space === IDENTITY_SPACES.REVISION
+                    ? takenRevision
+                    : takenControl
+                ).has(id),
+            )
+          : input;
+      const { op, applied } = applyWithIdsOnDemand(
+        current,
+        filtered,
+        remainingBatchNewIds,
       );
-      const applied = applyDocumentOp(current, op);
       if (applied.isErr()) return Result.err(applied.error);
       const sourceRunStart =
         replacesSourceContent && op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
@@ -6872,9 +6964,10 @@ const finishInStory = ({
         applied: applied.value,
         story,
       });
-      if ("newIds" in trimmed) {
-        for (const id of trimmed.newIds?.revision ?? []) takenRevision.add(id);
-        for (const id of trimmed.newIds?.control ?? []) takenControl.add(id);
+      const trimmedIds = opNewIds(trimmed);
+      if (trimmedIds !== undefined) {
+        for (const id of trimmedIds.revision ?? []) takenRevision.add(id);
+        for (const id of trimmedIds.control ?? []) takenControl.add(id);
       }
       compact.push(trimmed);
       steps.push(batchRecord(applied.value));
@@ -7707,4 +7800,107 @@ const continuedSlice = (
     }
   }
   return { openStart, openEnd, content: wrapped };
+};
+
+type CompileParagraphFormatIntentsOptions = {
+  intents: readonly Extract<EditorIntent, { type: "formatParagraph" }>[];
+  mode:
+    { type: "editing" } | { type: "suggesting"; author: string; date: string };
+};
+
+/** Compile a run of distinct-owner `formatParagraph` intents into one batch, or `null` to fall back. */
+export const compileParagraphFormatIntents = (
+  document: Document,
+  { intents, mode }: CompileParagraphFormatIntentsOptions,
+): Result<readonly DocumentOp[] | null, DocumentOpRefusal> => {
+  if (intents.length === 0) return Result.ok([]);
+  const paragraphMarkOwner = createParagraphMarkOwnerLookup(document);
+  const seenOwners = new Set<string>();
+  const ops: DocumentOp[] = [];
+  const isRevTaken =
+    mode.type === "suggesting" ? sharedSpaceTaken(document) : undefined;
+  let nextRevId = 1;
+  const freeRevId = (consume: boolean): number | undefined => {
+    while (nextRevId <= MAX_REVISION_ID && isRevTaken?.(nextRevId) === true) {
+      nextRevId += 1;
+    }
+    if (nextRevId > MAX_REVISION_ID) return undefined;
+    const id = nextRevId;
+    if (consume) nextRevId += 1;
+    return id;
+  };
+  const noFreeId = () =>
+    Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+        message: "No free revision id remains for tracked formatting.",
+        opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+      }),
+    );
+
+  for (const intent of intents) {
+    if (
+      intent.newList !== undefined ||
+      textBoxOfIntent(document, intent) !== undefined
+    ) {
+      return Result.ok(null);
+    }
+    const owner = paragraphMarkOwner(intent.at);
+    const blockId = owner?.paraId ?? intent.at.blockId;
+    const ownerKey = `${JSON.stringify(intent.at.story)}:${idKey(blockId)}`;
+    if (seenOwners.has(ownerKey)) return Result.ok(null);
+    seenOwners.add(ownerKey);
+
+    if (mode.type === "editing") {
+      ops.push({
+        type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+        story: intent.at.story,
+        blockId,
+        patch: intent.patch,
+      });
+      continue;
+    }
+
+    const paragraph = owner ?? paragraphAt(document, { ...intent.at, blockId });
+    const currentFmt =
+      paragraph === undefined
+        ? undefined
+        : finalizeParagraphFormatting(paragraph.formatting);
+    const nextFmt =
+      paragraph === undefined
+        ? undefined
+        : finalizeParagraphFormatting(
+            patchedSet(paragraph.formatting, intent.patch, undefined),
+          );
+    const changed =
+      paragraph !== undefined && !structurallyEqual(nextFmt, currentFmt);
+    const needsParaRev =
+      changed &&
+      paragraph.propertyChanges === undefined &&
+      namesParagraphFormatting(intent.patch) &&
+      !sameParagraphProperties(nextFmt, currentFmt);
+    const needsMarkRev =
+      changed &&
+      paragraph.markPropertyChange === undefined &&
+      namesMarkFormatting(intent.patch) &&
+      !sameMarkFormatting(nextFmt, currentFmt);
+    const stampId = freeRevId(needsParaRev || needsMarkRev);
+    if (stampId === undefined) return noFreeId();
+    const extraRevId =
+      needsParaRev && needsMarkRev ? freeRevId(true) : undefined;
+    if (needsParaRev && needsMarkRev && extraRevId === undefined) {
+      return noFreeId();
+    }
+    ops.push({
+      type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+      story: intent.at.story,
+      blockId,
+      patch: intent.patch,
+      revision: { id: stampId, author: mode.author, date: mode.date },
+      ...(extraRevId === undefined
+        ? {}
+        : { newIds: { revision: [extraRevId] } }),
+    });
+  }
+  return Result.ok(ops);
 };

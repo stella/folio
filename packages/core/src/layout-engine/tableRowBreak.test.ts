@@ -32,6 +32,7 @@ import {
   tableGeometrySource,
   tableRowFieldLines,
 } from "./tableRowBreak";
+import { DEFAULT_TEXTBOX_MARGINS } from "./types";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -561,7 +562,14 @@ describe("buildTableRowBreakInfo / snapRowBreak", () => {
             {
               blocks: [
                 { kind: "image", width: 20, height: 30 },
-                { kind: "textBox", width: 80, height: 50, innerMeasures: [] },
+                {
+                  kind: "textBox",
+                  width: 80,
+                  height: 50,
+                  cornerRadius: 0,
+                  contentInsets: DEFAULT_TEXTBOX_MARGINS,
+                  innerMeasures: [],
+                },
               ],
               width: 100,
               height: 100,

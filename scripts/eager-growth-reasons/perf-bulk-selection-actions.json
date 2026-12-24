@@ -1,0 +1,5 @@
+{
+  "reason": "One action over many paragraphs is compiled as a batch that shares one pool of free ids and hands them out on demand. The compiler belongs to the edit operations a session loads when it opens.",
+  "react": { "docxOps": 2054 },
+  "vue": { "docxOps": 2054 }
+}

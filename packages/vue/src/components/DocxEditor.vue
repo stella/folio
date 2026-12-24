@@ -653,6 +653,7 @@ import { useDocxEditorRefApi } from "../composables/useDocxEditorRefApi";
 import { useFindReplace } from "../composables/useFindReplace";
 import { useFontLifecycle } from "../composables/useFontLifecycle";
 import { useFormattingActions } from "../composables/useFormattingActions";
+import { useHostReport } from "../composables/useHostReport";
 import { useHyperlinkManagement } from "../composables/useHyperlinkManagement";
 import { useImageActions } from "../composables/useImageActions";
 import { useKeyboardShortcuts } from "../composables/useKeyboardShortcuts";
@@ -767,10 +768,11 @@ provideFolioUI(props.components);
 const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
-/** Hand the host a document it owns; its three listeners share it. */
+const reportToHost = useHostReport();
+
+/** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
-  props.onChange?.(doc);
-  emit("change", doc);
+  reportToHost("change", [doc], () => emit("change", doc));
   emit("update:document", doc);
 }
 
@@ -780,8 +782,7 @@ function reportEditorError(error: Error): void {
   // The user reads the catalog's message; the error goes to onError.
   if (CanonicalSessionRefusalError.is(error))
     showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
-  props.onError?.(error);
-  emit("error", error);
+  reportToHost("error", [error], () => emit("error", error));
 }
 
 const editorMode = ref<EditorMode>(props.mode);
@@ -1386,8 +1387,8 @@ const trackedChanges = computed<TrackedChangeEntry[]>(
 );
 
 // Comment thread state + mutation handlers (add/reply/resolve/accept/reject),
-// wired to core's comment ops. `onCommentsChange` fans out to the host prop and
-// the Vue-idiomatic `comments-change` emit.
+// wired to core's comment ops. The host hears of a change through its
+// `onCommentsChange` prop or the Vue-idiomatic `comments-change` event.
 const commentManagement = useCommentManagement({
   editor,
   editorView,
@@ -1396,10 +1397,10 @@ const commentManagement = useCommentManagement({
   commentsProp: () => props.comments,
   commentsFromRoom: () => props.collaboration !== undefined,
   canonicalTick: stateTick,
-  onCommentsChange: (next) => {
-    props.onCommentsChange?.(next);
-    emit("comments-change", next);
-  },
+  onCommentsChange: (next) =>
+    reportToHost("comments-change", [next], () =>
+      emit("comments-change", next),
+    ),
   reLayout,
   readOnly: () => readOnly.value,
   onReadOnlyEditAttempt: reportReadonlyEditAttempt,
@@ -1805,8 +1806,7 @@ function setEditorMode(mode: EditorMode): void {
     return;
   }
   editorMode.value = mode;
-  props.onModeChange?.(mode);
-  emit("mode-change", mode);
+  reportToHost("mode-change", [mode], () => emit("mode-change", mode));
 }
 
 function handleMenuAction(action: string): void {
@@ -2109,9 +2109,10 @@ const documentSearch = useFindReplace({
   displayMode,
   readOnly,
   onReadonlyEditAttempt: reportReadonlyEditAttempt,
-  onResultChange: (result) => {
-    emit("find-result-change", result);
-  },
+  onResultChange: (result) =>
+    reportToHost("find-result-change", [result], () =>
+      emit("find-result-change", result),
+    ),
 });
 watch(layout, () => {
   if (documentSearch.searchText.value) documentSearch.scheduleSearch();

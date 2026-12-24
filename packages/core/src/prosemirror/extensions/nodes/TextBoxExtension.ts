@@ -9,6 +9,7 @@
 import {
   IMAGE_WRAP_TYPE_VALUES,
   normalizeShapeTextAnchor,
+  PRESET_GEOMETRY_VALUES,
 } from "../../../types/documentEnumValues";
 import { expectTextBoxAttrs } from "../../attrs";
 import type { TextBoxAttrs as SchemaTextBoxAttrs } from "../../schema/nodes";
@@ -44,6 +45,11 @@ function parseTextBoxWrapType(
   }
   return undefined;
 }
+
+export const parseTextBoxShapeType = (
+  raw: string | undefined,
+): TextBoxAttrs["shapeType"] =>
+  PRESET_GEOMETRY_VALUES.find((value) => value === raw);
 
 function parseTextBoxAutoFit(raw: string | undefined): TextBoxAttrs["autoFit"] {
   if (raw === "none" || raw === "normal" || raw === "shape") {
@@ -135,6 +141,8 @@ export const TextBoxExtension: (
       outlineWidth: { default: null },
       outlineColor: { default: null },
       outlineStyle: { default: null },
+      shapeType: { default: null },
+      geometryAdjustments: { default: null },
       transform: { default: null },
       // The authored `a:xfrm`, tri-state: `null` is "the drawing states
       // none", which the CSS string above cannot tell from `rot="0"`.
@@ -185,6 +193,7 @@ export const TextBoxExtension: (
           const position = parseTextBoxPosition(d["position"]);
           const wrapType = parseTextBoxWrapType(d["wrapType"]);
           const autoFit = parseTextBoxAutoFit(d["autoFit"]);
+          const shapeType = parseTextBoxShapeType(d["shapeType"]);
           const textWrap = parseTextBoxTextWrap(d["textWrap"]);
           const verticalAlign = parseTextBoxVerticalAlign(d["verticalAlign"]);
           return {
@@ -208,6 +217,10 @@ export const TextBoxExtension: (
                     TextBoxAttrs["outlineStyle"]
                   >,
                 }
+              : {}),
+            ...(shapeType ? { shapeType } : {}),
+            ...(d["geometryAdjustments"]
+              ? { geometryAdjustments: d["geometryAdjustments"] }
               : {}),
             ...(d["transform"] ? { transform: d["transform"] } : {}),
             ...(d["marginTop"] ? { marginTop: Number(d["marginTop"]) } : {}),
@@ -286,6 +299,12 @@ export const TextBoxExtension: (
       }
       if (attrs.outlineStyle) {
         domAttrs["data-outline-style"] = attrs.outlineStyle;
+      }
+      if (attrs.shapeType) {
+        domAttrs["data-shape-type"] = attrs.shapeType;
+      }
+      if (attrs.geometryAdjustments) {
+        domAttrs["data-geometry-adjustments"] = attrs.geometryAdjustments;
       }
       if (attrs.transform) {
         domAttrs["data-transform"] = attrs.transform;

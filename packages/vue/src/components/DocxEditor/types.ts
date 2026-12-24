@@ -340,6 +340,11 @@ export type DocxEditorProps = {
   /**
    * Controlled comments array. When provided, the editor reads comment thread
    * metadata from this prop and emits every change through `onCommentsChange`.
+   * The first value for a loaded document is never written into it: the
+   * document's own list is reported through `onCommentsChange`, and a value set
+   * after that changes the comments.
+   * The host has to take that report over: a different list sent later, also
+   * one that never held the document's comments, replaces them.
    * In a canonical room the comments are operations of the room's journal:
    * the editor reports them through `onCommentsChange` and never reads this
    * prop back.
@@ -347,7 +352,12 @@ export type DocxEditorProps = {
   comments?: Comment[];
   /** Current document search results, including the zero-based current hit. */
   onFindResultChange?: (result: FindResult | null) => void;
-  /** Fires whenever the comments array changes (controlled and uncontrolled). */
+  /**
+   * Fires whenever the comments array changes (controlled and uncontrolled),
+   * and with a loaded document's own list when `comments` holds another one.
+   * Build the next `comments` from the list reported last: the document's
+   * comments that are missing from it are removed.
+   */
   onCommentsChange?: (comments: Comment[]) => void;
   /** Initial visibility and changes of the actual comments column or drawer. */
   onCommentsPanelOpenChange?: (open: boolean) => void;

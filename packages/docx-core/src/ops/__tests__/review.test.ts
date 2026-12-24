@@ -37,6 +37,7 @@ import {
   REVISION_DECISIONS,
   type RevisionDecision,
   type RevisionStamp,
+  type SplitBlockOp,
 } from "../types";
 
 const DATE = "2026-05-06T07:08:09Z";
@@ -1436,7 +1437,7 @@ describe("a tracked split records the new half's changed paragraph mark formatti
       formatting: { styleId: "Heading1", runProperties: { bold: true } },
       ...fields,
     });
-  const splitAtEnd = (formatting: Paragraph["formatting"]): DocumentOp => ({
+  const splitAtEnd = (formatting: Paragraph["formatting"]): SplitBlockOp => ({
     type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
     at: at("00000001", 3),
     newBlockId: "00000002",

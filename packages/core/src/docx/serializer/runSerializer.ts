@@ -954,7 +954,7 @@ function serializeShapeContent(content: ShapeContent): string {
     '<a:off x="0" y="0"/>',
     `<a:ext cx="${intAttr(cx)}" cy="${intAttr(cy)}"/>`,
     "</a:xfrm>",
-    `<a:prstGeom prst="${shape.shapeType === "textBox" ? "rect" : shape.shapeType}">${serializeGeometryAdjustments(shape)}</a:prstGeom>`,
+    `<a:prstGeom prst="${shape.shapeType === "textBox" ? (shape.presetGeometry ?? "rect") : shape.shapeType}">${serializeGeometryAdjustments(shape)}</a:prstGeom>`,
     serializeFill(shape.fill),
     serializeOutline(shape.outline),
     "</wps:spPr>",

@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_TEXTBOX_MARGINS } from "../../../layout-engine/types";
 import type {
   TextBoxBlock,
   TextBoxFragment,
@@ -108,6 +109,8 @@ describe("textBoxModule", () => {
           kind: "textBox",
           width: 200,
           height: 100,
+          cornerRadius: 0,
+          contentInsets: DEFAULT_TEXTBOX_MARGINS,
           innerMeasures: [],
         },
         context: ctx,
@@ -138,7 +141,14 @@ describe("textBoxModule", () => {
         outlineStyle: "none",
         content: [],
       },
-      measure: { kind: "textBox", width: 200, height: 100, innerMeasures: [] },
+      measure: {
+        kind: "textBox",
+        width: 200,
+        height: 100,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
+        innerMeasures: [],
+      },
       context: ctx,
       doc: fakeDocument,
     }) as unknown as FakeElement;
@@ -171,6 +181,8 @@ describe("textBoxModule", () => {
       kind: "textBox",
       width: 200,
       height: 100,
+      cornerRadius: 0,
+      contentInsets: { top: 4, right: 6, bottom: 4, left: 6 },
       innerMeasures: [],
     };
 
@@ -218,7 +230,14 @@ describe("textBoxModule", () => {
         },
         content: [],
       },
-      measure: { kind: "textBox", width: 100, height: 400, innerMeasures: [] },
+      measure: {
+        kind: "textBox",
+        width: 100,
+        height: 400,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
+        innerMeasures: [],
+      },
       context: ctx,
       doc: fakeDocument,
     }) as unknown as FakeElement;
@@ -271,7 +290,14 @@ describe("textBoxModule", () => {
         },
         content: [],
       },
-      measure: { kind: "textBox", width: 100, height: 100, innerMeasures: [] },
+      measure: {
+        kind: "textBox",
+        width: 100,
+        height: 100,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
+        innerMeasures: [],
+      },
       context: ctx,
       doc: fakeDocument,
     }) as unknown as FakeElement;
@@ -306,6 +332,8 @@ describe("textBoxModule", () => {
         kind: "textBox",
         width: 200,
         height: 100,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
         innerMeasures: [],
       };
 
@@ -346,6 +374,8 @@ describe("textBoxModule", () => {
         kind: "textBox",
         width: 200,
         height: 100,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
         innerMeasures: [],
       };
 
@@ -389,6 +419,8 @@ describe("textBoxModule", () => {
       kind: "textBox",
       width: 200,
       height: 100,
+      cornerRadius: 0,
+      contentInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       innerMeasures: [
         {
           kind: "table",
@@ -438,6 +470,8 @@ describe("textBoxModule", () => {
           kind: "textBox",
           width: 200,
           height: 100,
+          cornerRadius: 0,
+          contentInsets: DEFAULT_TEXTBOX_MARGINS,
           innerMeasures: [],
         },
         context: ctx,
