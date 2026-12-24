@@ -1879,10 +1879,7 @@ function measureParagraphLines(
       fontSize: listParagraphMarkFontSize,
       ...(currentLine.maxFontMetrics === null
         ? markFont
-        : {
-            fontFamily:
-              currentLine.maxFontMetrics.fontFamily ?? markFont.fontFamily,
-          }),
+        : { fontFamily: currentLine.maxFontMetrics.fontFamily }),
     });
   }
 
