@@ -75,7 +75,7 @@ const waitFor = async (
   expect(predicate()).toBe(true);
 };
 
-const typeInto = (view: EditorView, text: string): void => {
+const typeInto = (view: Pick<EditorView, "dom">, text: string): void => {
   view.dom.dispatchEvent(
     new InputEvent("beforeinput", {
       inputType: "insertText",
