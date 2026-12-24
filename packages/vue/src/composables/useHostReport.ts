@@ -25,11 +25,13 @@ export const useHostReport = <TProps extends object>(props: TProps) => {
       .replaceAll(/\B[A-Z]/gu, (letter) => `-${letter}`)
       .toLowerCase();
     const given = instance.vnode.props;
-    const emitted = given?.[toHandlerKey(event)] ?? given?.[name];
+    const emitted: unknown = given?.[toHandlerKey(event)] ?? given?.[name];
     const listener = props[name];
     // Decided before `emit`, whose listener may unmount the editor.
     const missed = instance.isUnmounted || emitted !== listener;
     emit();
-    if (missed && listener) call(listener);
+    if (missed && listener !== undefined && listener !== null) {
+      call(listener);
+    }
   };
 };
