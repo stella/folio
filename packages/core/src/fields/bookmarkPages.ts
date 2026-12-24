@@ -1,7 +1,8 @@
 import type { BlockId, FlowBlock, Page } from "../layout-engine/types";
 import type { BookmarkPage } from "./fieldContext";
 
-// A nested table or text box inside a cell belongs to the outer fragment's row.
+// Only an outermost block has fragments: what stands in a cell belongs to the
+// outer table's row, and what stands in a text box to the box.
 type Anchor = { blockId: BlockId; row?: number };
 type BookmarkIndex = {
   blocks: Map<BlockId, string[]>;
@@ -69,7 +70,7 @@ function collectBookmarkAnchors(
   if (block.kind === "table") {
     for (const [rowIndex, row] of block.rows.entries()) {
       const cellAnchor =
-        anchor.row === undefined
+        anchor.blockId === block.id
           ? { blockId: block.id, row: rowIndex }
           : anchor;
       for (const cell of row.cells) {

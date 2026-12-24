@@ -137,6 +137,63 @@ describe("text box stories", () => {
     expect(boxText(deleted.document)).toEqual(["note.", "Second boxed line."]);
   });
 
+  test("content is replaced in a boxed paragraph that draws a box itself", () => {
+    const inner: TextBoxStory = {
+      kind: "textBox",
+      host: box,
+      blockId: "00000010",
+      index: 0,
+    };
+    const document = normalizeForOps({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: box.blockId,
+              content: [
+                {
+                  type: "run",
+                  content: [
+                    textBox([
+                      {
+                        type: "paragraph",
+                        paraId: inner.blockId,
+                        content: [
+                          {
+                            type: "run",
+                            content: [
+                              { type: "text", text: "Outer" },
+                              textBox([paragraph("00000020", "Inner")]),
+                            ],
+                          },
+                        ],
+                      },
+                    ]),
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const [outer] = storyBody(document, box).content;
+    if (outer?.type !== "paragraph") throw new Error("no paragraph");
+    const { document: replaced } = exact(document, {
+      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+      story: OP_STORIES.MAIN,
+      blockId: inner.blockId,
+      expected: outer.content,
+      content: [
+        { type: "run", content: [{ type: "text", text: "New " }] },
+        ...outer.content,
+      ],
+    });
+    expect(boxText(replaced)).toEqual(["New Outer"]);
+    expect(storyBody(replaced, inner)).toEqual(storyBody(document, inner));
+  });
+
   test("block operations keep the box's own paragraph list", () => {
     const document = boxedDocument();
     const inserted = exact(document, {

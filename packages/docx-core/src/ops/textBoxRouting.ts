@@ -66,7 +66,8 @@ const addressedParagraphIds = (value: unknown): string[] => {
     if (!isRecord(child)) return;
     for (const [key, nested] of Object.entries(child)) {
       if (key === "paraId" && typeof nested === "string") out.push(nested);
-      expected(nested);
+      // A text box drawn in the expected content is a story of its own.
+      if (key !== "textBody") expected(nested);
     }
   };
   const visit = (child: unknown): void => {

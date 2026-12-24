@@ -1,0 +1,12 @@
+{
+  "fields.reference-text-paint-update": [
+    {
+      "seed": 684405020,
+      "path": "225:1:0:1:1:1:1:1:4:4:4:4:4",
+      "digest": "4c6d0176",
+      "counterexample": "[{\"paragraphs\":[{\"pieces\":[{\"content\":[{\"type\":\"simpleField\",\"instruction\":\"REF Other\",\"fieldType\":\"REF\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"cached\"}]}]}],\"repeats\":{\"bookmark\":\"Other\"}}],\"level\":undefined}],\"place\":[0,0],\"cut\":[0,2],\"startEdge\":\"paragraph\",\"endEdge\":\"outside\",\"home\":\"textBox\",\"other\":\"Target\",\"second\":false,\"before\":false,\"bookmark\":\"Target\",\"switches\":\"\"}]",
+      "note": "Bookmarks a REF cycle runs through count the same for the page and for updating fields, closed or not.",
+      "date": "2026-12-24"
+    }
+  ]
+}
