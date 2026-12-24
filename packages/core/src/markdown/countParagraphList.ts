@@ -7,6 +7,7 @@
  * content reader count them), although Markdown writes no text box.
  */
 
+import { markLanguage } from "../docx/languageCounters";
 import { getCachedNumberingMap } from "../docx/numberingParser";
 import {
   BLOCK_TREE_DESCENT,
@@ -89,6 +90,11 @@ export function countParagraphList(
     counterAttrs.numPr = paragraphNumberingAttr({ kind: "none" });
   }
   if (para.pPrMark) counterAttrs.pPrMark = para.pPrMark;
+  const language = markLanguage(para.formatting?.runProperties, () =>
+    ctx.styleLanguage(para.formatting?.styleId),
+  );
+  if (language !== undefined)
+    counterAttrs.defaultTextFormatting = { language: { val: language } };
   let originalList: ListRendering | undefined;
   // Clean output is the document with every change accepted: a pending
   // property change's earlier numbering is what rejecting restores, and it

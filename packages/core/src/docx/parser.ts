@@ -33,7 +33,10 @@ import { orphanRootCommentIds, readerCapturesOf } from "@stll/docx-core/ops";
 import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 
-import { createStyleResolver } from "../prosemirror/styles/styleResolver";
+import {
+  createStyleResolver,
+  styleLanguageOf,
+} from "../prosemirror/styles/styleResolver";
 import type {
   BlockContent,
   Document,
@@ -116,6 +119,7 @@ import {
   refreshHeaderFooterVerbatimFingerprint,
 } from "./headerFooterVerbatim";
 import { diagnoseImportedIdCollisions } from "./importedIdCollisions";
+import type { StyleLanguage } from "./languageCounters";
 import { extractMetafileRaster } from "./metafileRaster";
 import {
   DocxModelValidationError,
@@ -487,14 +491,14 @@ const readPackageXml = async (raw: RawDocxContent, context: ParseContext) => {
   return { customXml, unnamedIds, heldParaIds, documentTree };
 };
 
-/** The language a paragraph style and the document defaults give a mark. */
-const markLanguageOfStyles = (
+/** {@link styleLanguageOf} the styles part, resolved when a list number asks. */
+const lazyStyleLanguage = (
   definitions: StyleDefinitions | undefined,
-): NonNullable<NumberingMap["markLanguageOfStyle"]> => {
-  let styles: ReturnType<typeof createStyleResolver> | undefined;
+): StyleLanguage => {
+  let ofStyle: StyleLanguage | undefined;
   return (styleId) => {
-    styles ??= createStyleResolver(definitions);
-    return styles.resolveParagraphStyle(styleId).runFormatting?.language?.val;
+    ofStyle ??= styleLanguageOf(createStyleResolver(definitions));
+    return ofStyle(styleId);
   };
 };
 
@@ -620,7 +624,7 @@ export async function parseDocxWithPreviewBudget(
     onProgress("Parsing numbering...", 30);
     const numbering = timeStage("numbering", () => ({
       ...parseNumbering(raw.numberingXml),
-      markLanguageOfStyle: markLanguageOfStyles(styleDefinitions),
+      styleLanguage: lazyStyleLanguage(styleDefinitions),
     }));
     const fontTable = timeStage("fontTable", () =>
       parseFontTable(raw.fontTableXml),

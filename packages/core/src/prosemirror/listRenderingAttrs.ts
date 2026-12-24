@@ -34,7 +34,6 @@ export const LIST_RENDERING_ATTR_BY_FIELD: {
   readonly markerAlignment: "listMarkerAlignment";
   readonly markerAllCaps: "listMarkerAllCaps";
   readonly markerSuffix: "listMarkerSuffix";
-  readonly markerLanguage: "listMarkerLanguage";
   readonly levelTabs: "listLevelTabs";
   readonly levelNumFmts: "listLevelNumFmts";
   readonly levelStarts: "listLevelStarts";
@@ -54,7 +53,6 @@ export const LIST_RENDERING_ATTR_BY_FIELD: {
   markerAlignment: "listMarkerAlignment",
   markerAllCaps: "listMarkerAllCaps",
   markerSuffix: "listMarkerSuffix",
-  markerLanguage: "listMarkerLanguage",
   levelTabs: "listLevelTabs",
   levelNumFmts: "listLevelNumFmts",
   levelStarts: "listLevelStarts",
@@ -119,7 +117,6 @@ export const listRenderingAttrPatch = (
     listMarkerAlignment: rendering.markerAlignment || undefined,
     listMarkerAllCaps: rendering.markerAllCaps || undefined,
     listMarkerSuffix: rendering.markerSuffix || undefined,
-    listMarkerLanguage: rendering.markerLanguage,
     listLevelTabs: rendering.levelTabs?.length
       ? rendering.levelTabs
       : undefined,
@@ -191,7 +188,6 @@ export const listRenderingFromAttrs = ({
     markerAlignment: attrs.listMarkerAlignment ?? undefined,
     markerAllCaps: attrs.listMarkerAllCaps ?? undefined,
     markerSuffix: attrs.listMarkerSuffix ?? undefined,
-    markerLanguage: attrs.listMarkerLanguage ?? undefined,
     levelTabs: attrs.listLevelTabs ?? undefined,
     levelNumFmts: attrs.listLevelNumFmts ?? undefined,
     levelStarts: attrs.listLevelStarts ?? undefined,

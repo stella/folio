@@ -7,6 +7,7 @@
  */
 
 import type { BuiltInStyleIndex } from "../docx/builtInStyles";
+import type { StyleLanguage } from "../docx/languageCounters";
 import type { ListLabelCounter } from "../prosemirror/listLabels";
 import type { ParagraphFormatting } from "../types/document";
 import type {
@@ -155,6 +156,8 @@ export type RenderContext = {
   paragraphNumbering: (
     styleId: string | undefined,
   ) => ParagraphFormatting["numPr"];
+  /** The language a paragraph style and the document defaults give a mark. */
+  styleLanguage: StyleLanguage;
   /**
    * Active native Markdown ancestor marker widths, indexed by OOXML level.
    * Missing levels contribute no columns. Prose, headings and container

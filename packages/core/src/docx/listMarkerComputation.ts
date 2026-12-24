@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import type { Paragraph } from "../types/document";
 import { bulletMarkerFontName, convertBulletToUnicode } from "./bulletMarkers";
+import { markLanguage, type StyleLanguage } from "./languageCounters";
 import { resolveListTemplate } from "./listTemplate";
 import type { NumberingMap } from "./numberingParser";
 import { isNumberingReference } from "./numberingReference";
@@ -25,6 +26,7 @@ export type ComputeListMarkerOptions = {
    * again.
    */
   startedLevels: Set<number>;
+  styleLanguage: StyleLanguage;
 };
 
 const LEVELS_PER_INSTANCE = 16;
@@ -44,6 +46,7 @@ const LIST_COUNTER_DEPENDENCY = {
   listCounters: "story",
   abstractCounters: "story",
   startedLevels: "story",
+  styleLanguage: "package",
 } as const satisfies Record<
   keyof ComputeListMarkerOptions,
   "package" | "story"
@@ -228,6 +231,7 @@ export const computeListMarker = (
     listCounters,
     abstractCounters,
     startedLevels,
+    styleLanguage,
   }: ComputeListMarkerOptions,
 ): ListCounterAdvance | null => {
   const listRendering = paragraph.listRendering;
@@ -326,7 +330,10 @@ export const computeListMarker = (
       counters.map((_counter, ilvl) => numbering.getLevel(numId, ilvl)?.numFmt),
     forceDecimal:
       currentLevelInfo?.isLgl === true || listRendering.isLegal === true,
-    language: listRendering.markerLanguage,
+    language: () =>
+      markLanguage(paragraph.formatting?.runProperties, () =>
+        styleLanguage(paragraph.formatting?.styleId),
+      ),
   });
   return advance;
 };

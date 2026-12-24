@@ -24,6 +24,7 @@ import {
   BUILT_IN_DEFAULT_PARAGRAPH_FORMATTING,
   resolveDefaultParagraphStyle,
 } from "../../docx/defaultParagraphStyle";
+import type { StyleLanguage } from "../../docx/languageCounters";
 import { mergeParagraphNumbering } from "../../docx/numberingReference";
 import type {
   DocDefaults,
@@ -451,6 +452,24 @@ const paragraphFormattingLayers = ({
 }: ParagraphFormattingLayersOptions) => {
   const [defaults, style] = paragraphNumberingLayers(resolver, styleId);
   return [defaults, tableParagraphOverlay, style] as const;
+};
+
+/**
+ * The language a paragraph style and the document defaults give a paragraph
+ * mark, resolved once per style.
+ */
+export const styleLanguageOf = (
+  resolver: Pick<StyleResolver, "resolveParagraphStyle">,
+): StyleLanguage => {
+  const languages = new Map<string | undefined, string | undefined>();
+  return (styleId) => {
+    if (!languages.has(styleId))
+      languages.set(
+        styleId,
+        resolver.resolveParagraphStyle(styleId).runFormatting?.language?.val,
+      );
+    return languages.get(styleId);
+  };
 };
 
 /** The same ordered paragraph tiers, without unrelated run or paragraph fields. */

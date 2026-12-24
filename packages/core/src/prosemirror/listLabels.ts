@@ -120,7 +120,6 @@ type ListLabelAttrs = Pick<
   | "listNumFmt"
   | "listMarkerHidden"
   | "listMarkerFormatting"
-  | "listMarkerLanguage"
   | "listLevelNumFmts"
   | "listLevelStarts"
   | "listAbstractNumId"
@@ -148,8 +147,6 @@ export const listLabelAttrsFromRendering = (
   if (rendering.markerHidden) attrs.listMarkerHidden = true;
   if (rendering.markerFormatting)
     attrs.listMarkerFormatting = rendering.markerFormatting;
-  if (rendering.markerLanguage !== undefined)
-    attrs.listMarkerLanguage = rendering.markerLanguage;
   if (rendering.levelNumFmts) attrs.listLevelNumFmts = rendering.levelNumFmts;
   if (rendering.levelStarts) attrs.listLevelStarts = rendering.levelStarts;
   if (rendering.abstractNumId !== undefined)
@@ -221,7 +218,6 @@ export const createListLabelCounter = (
       listImplicitChildLevelAdvances: attrs.listImplicitChildLevelAdvances,
       listMarkerSecondSlotOffsetTwips: attrs.listMarkerSecondSlotOffsetTwips,
       listFoldedMarkerSuffix: attrs.listFoldedMarkerSuffix,
-      listMarkerLanguage: attrs.listMarkerLanguage,
     };
     if (list.kind === "marker") {
       Object.assign(counterInput, listRenderingAttrPatch(list.rendering));

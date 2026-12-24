@@ -501,7 +501,6 @@ export type ParagraphAttrs = {
     listImplicitChildLevelAdvances?: number;
     listFoldedMarkerSuffix?: string;
     listMarkerSecondSlotOffsetTwips?: number;
-    listMarkerLanguage?: string;
     listLevelNumFmts?: CounterFormat[];
     listLevelStarts?: number[];
     listLevelTabs?: TabStop[];

@@ -24,8 +24,8 @@ type ResolveListTemplateOptions = {
   counters: readonly number[];
   levelFormats?: readonly (CounterFormat | undefined)[] | undefined;
   forceDecimal?: boolean | undefined;
-  /** The language of the paragraph mark. */
-  language?: string | undefined;
+  /** The language of the paragraph mark, asked for a counter a language writes. */
+  language: () => string | undefined;
 };
 
 export function resolveListTemplate(
@@ -60,7 +60,7 @@ export function resolveListTemplateWithComponents({
     const format = forceDecimal ? "decimal" : levelFormats?.[index];
     let formatted: string | null = null;
     if (isLanguageCounter(format)) {
-      formatted = languageCounter(counter, format, language);
+      formatted = languageCounter(counter, format, language());
       if (formatted === null) written = "unknown";
       else if (written === "alike") written = "byLanguage";
     }

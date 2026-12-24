@@ -136,7 +136,6 @@ const JOINED_PARAGRAPH_ATTRS = {
   listMarkerFormatting: "next",
   listMarkerAlignment: "next",
   listMarkerSuffix: "next",
-  listMarkerLanguage: "next",
   listMarkerAllCaps: "next",
   listImplicitChildLevelAdvances: "next",
   listFoldedMarkerSuffix: "next",

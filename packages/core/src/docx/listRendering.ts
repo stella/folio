@@ -14,7 +14,6 @@ const RENDERING_FIELDS = {
     key: "markerSecondSlotOffsetTwips",
     source: "paragraph",
   },
-  markerLanguage: { key: "markerLanguage", source: "paragraph" },
   markerTemplate: { key: "markerTemplate", source: "definition" },
   level: { key: "level", source: "definition" },
   numId: { key: "numId", source: "definition" },

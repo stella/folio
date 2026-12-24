@@ -57,21 +57,15 @@ export const languageCounter = (
     ? null
     : (WRITERS[primaryLanguage(language)]?.[format]?.(value) ?? null);
 
-type ResolveMarkerLanguageOptions = {
-  /** What each level the marker can name counts in. */
-  levelFormats: readonly CounterFormat[] | undefined;
-  /** The properties the paragraph states on its own mark. */
-  mark: DeepReadonly<TextFormatting> | undefined;
-  /** The language the mark inherits from its style and the document defaults. */
-  inherited: () => string | undefined;
-};
+/** The language a paragraph style and the document defaults give a mark. */
+export type StyleLanguage = (styleId: string | undefined) => string | undefined;
 
-/** The mark's language, for a marker that has a counter some language writes. */
-export const resolveMarkerLanguage = ({
-  levelFormats,
-  mark,
-  inherited,
-}: ResolveMarkerLanguageOptions): string | undefined =>
-  levelFormats?.some(isLanguageCounter) === true
-    ? (mark?.language?.val ?? inherited())
-    : undefined;
+/**
+ * The language of a paragraph's mark, which its list number is written in:
+ * the one the mark states, or the one it inherits. Every reader of a list
+ * number asks here with what it holds of the paragraph, so none stores it.
+ */
+export const markLanguage = (
+  mark: DeepReadonly<TextFormatting> | undefined,
+  inherited: () => string | undefined,
+): string | undefined => mark?.language?.val ?? inherited();

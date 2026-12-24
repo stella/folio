@@ -89,7 +89,6 @@ import {
   inlineWrapperOf,
 } from "./inlineWrapperParser";
 import type { InlineWrapperElement } from "./inlineWrapperParser";
-import { resolveMarkerLanguage } from "./languageCounters";
 import { preserveLinkedSdt } from "./linkedSdtPreservation";
 import {
   parseCopyOriginMarker,
@@ -3009,15 +3008,6 @@ export function parseParagraph(
         ? computeListRendering({ numId, ilvl }, numbering)
         : null;
       if (level && listRendering !== null) {
-        const markerLanguage = resolveMarkerLanguage({
-          levelFormats: listRendering.levelNumFmts,
-          mark: paragraphFormatting?.runProperties,
-          inherited: () =>
-            numbering.markLanguageOfStyle?.(paragraphFormatting?.styleId),
-        });
-        if (markerLanguage !== undefined) {
-          listRendering.markerLanguage = markerLanguage;
-        }
         // Count inline LISTNUM (default-list) complex fields this paragraph
         // carries. Word advances the counter at `ilvl + 1` for each, so a
         // later sibling at that depth picks up the next letter. We also

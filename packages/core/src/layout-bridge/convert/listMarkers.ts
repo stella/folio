@@ -172,11 +172,6 @@ function toPreviousListAttrs(
     attrs.listMarkerSuffix = listMarkerSuffix;
   }
 
-  const listMarkerLanguage = previousFormatting.listMarkerLanguage;
-  if (listMarkerLanguage !== undefined) {
-    attrs.listMarkerLanguage = listMarkerLanguage;
-  }
-
   const listMarkerAllCaps = previousFormatting.listMarkerAllCaps;
   if (listMarkerAllCaps !== undefined) {
     attrs.listMarkerAllCaps = listMarkerAllCaps;

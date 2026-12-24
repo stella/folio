@@ -275,8 +275,6 @@ export type ParagraphAttrs = {
    * inline LISTNUM "(a)" with the deeper level's marker column.
    */
   listMarkerSecondSlotOffsetTwips?: number;
-  /** Language of the paragraph mark, for a marker a language writes. */
-  listMarkerLanguage?: string;
   /** Number format for each level used by multi-level marker templates. */
   listLevelNumFmts?: CounterFormat[];
   /** Initial counter for each level used by multi-level marker templates. */
@@ -494,7 +492,6 @@ export type ParagraphPropertyChangeAttrs = Omit<
         | "listMarkerFormatting"
         | "listMarkerAlignment"
         | "listMarkerSuffix"
-        | "listMarkerLanguage"
         | "listMarkerAllCaps"
         | "listImplicitChildLevelAdvances"
         | "listFoldedMarkerSuffix"

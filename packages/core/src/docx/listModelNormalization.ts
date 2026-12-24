@@ -23,7 +23,10 @@ import {
   paragraphNumberingSourcesFromBoundary,
 } from "../prosemirror/numberingAttr";
 import { listLevelModelIndentation } from "../prosemirror/styles/resolvedStyleAttrs";
-import { createStyleResolver } from "../prosemirror/styles/styleResolver";
+import {
+  createStyleResolver,
+  styleLanguageOf,
+} from "../prosemirror/styles/styleResolver";
 import type {
   BlockContent,
   Document,
@@ -36,7 +39,6 @@ import {
   planParagraphListNumberFold,
   unfoldedListNumberContent,
 } from "./foldedListNumberFields";
-import { resolveMarkerLanguage } from "./languageCounters";
 import {
   computeListMarker,
   type ComputeListMarkerOptions,
@@ -154,10 +156,15 @@ const storyKey = (story: OpStory): string => {
     : `${story.kind}:${String(story.id)}`;
 };
 
-const freshCounters = (
-  numbering: ComputeListMarkerOptions["numbering"],
-): ComputeListMarkerOptions => ({
+const freshCounters = ({
   numbering,
+  styleLanguage,
+}: Pick<
+  ComputeListMarkerOptions,
+  "numbering" | "styleLanguage"
+>): ComputeListMarkerOptions => ({
+  numbering,
+  styleLanguage,
   listCounters: new Map(),
   abstractCounters: new Map(),
   startedLevels: new Set(),
@@ -440,7 +447,7 @@ export class ListNormalizationCache {
     if (index < length) {
       // Every block from here settled before; it settles again from where
       // the counters are those the earlier run met at it.
-      const earlier = freshCounters(counters.numbering);
+      const earlier = freshCounters(counters);
       countersAt(old, index - shift, earlier);
       const live = new CounterView(counters);
       const was = new CounterView(earlier);
@@ -688,15 +695,6 @@ const normalizeBlock = (
       paragraph.content.map(unfoldedListNumberContent),
       () => undefined,
     ).fieldCount;
-    const markerLanguage = resolveMarkerLanguage({
-      levelFormats: rendering.levelNumFmts,
-      mark: next.formatting?.runProperties,
-      inherited: () =>
-        styles.resolveParagraphStyle(next.formatting?.styleId).runFormatting
-          ?.language?.val,
-    });
-    if (markerLanguage === undefined) delete rendering.markerLanguage;
-    else rendering.markerLanguage = markerLanguage;
     if (fields === 0) delete rendering.implicitChildLevelAdvances;
     else rendering.implicitChildLevelAdvances = fields;
     // Counters consume templates, never a marker substituted on an earlier pass.
@@ -820,12 +818,13 @@ export const normalizeListModelRendering = (
     packageInputs.numbering === undefined
       ? null
       : getCachedNumberingMap(packageInputs.numbering);
+  const styleLanguage = styleLanguageOf(styles);
   /** The place of each block of one story that normalized to another one, and that one. */
   const replacedIn = (
     body: DocumentBody,
     story: OpStory,
   ): (readonly [number, BlockContent])[] => {
-    const counters = freshCounters(numbering);
+    const counters = freshCounters({ numbering, styleLanguage });
     const inputs: BlockNormalizationInputs = {
       styles,
       story,
@@ -914,7 +913,7 @@ export const normalizeListModelRendering = (
     const renderings = new Map<Paragraph, Paragraph>();
     const inputs: BlockNormalizationInputs = { styles, story, recordInverse };
     for (const content of textBoxContentsIn(target, story)) {
-      const counters = freshCounters(numbering);
+      const counters = freshCounters({ numbering, styleLanguage });
       for (const block of content)
         for (const [paragraph, rendered] of renderedParagraphs(
           block,

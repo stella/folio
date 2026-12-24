@@ -635,12 +635,6 @@ const readParagraphAttrsUncached = (
     "paragraph.attrs.listMarkerSuffix",
     issues,
   );
-  optionalString(
-    attrs,
-    "listMarkerLanguage",
-    "paragraph.attrs.listMarkerLanguage",
-    issues,
-  );
   optionalBoolean(
     attrs,
     "listMarkerAllCaps",
@@ -5244,12 +5238,6 @@ const validateParagraphFormatting = (
     value,
     "listMarkerTemplate",
     `${path}.listMarkerTemplate`,
-    issues,
-  );
-  optionalString(
-    value,
-    "listMarkerLanguage",
-    `${path}.listMarkerLanguage`,
     issues,
   );
   optionalString(

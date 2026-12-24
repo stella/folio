@@ -280,6 +280,8 @@ export const createLabelCounter = ({
     listCounters: new Map(),
     abstractCounters: new Map(),
     startedLevels: new Set(),
+    // The label is written below, where a way not known is told apart.
+    styleLanguage: () => undefined,
   };
   const styleLanguage = createStyleLanguages(styles);
   return {
@@ -332,7 +334,7 @@ export const createLabelCounter = ({
         levelFormats: listRendering.levelNumFmts,
         forceDecimal: listRendering.isLegal === true,
         // The mark's own language, its style's, or the document default.
-        language:
+        language: () =>
           language ??
           styleLanguage(styleId ?? defaultStyleId) ??
           defaultLanguage ??

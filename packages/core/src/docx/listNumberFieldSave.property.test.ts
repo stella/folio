@@ -1251,8 +1251,8 @@ const FIXTURES: readonly Pinned[] = [
     path: "tests/visual/fixtures/sample.docx",
     projection: {
       digest:
-        "28d4ab05d789289ac587e9cc1706dd175190a3ed654ddb3b8387a0ce5bcb19d3",
-      length: 92_646,
+        "7778a479e3b89a78d47e27279cfd9f61d0b87fccce567a5b3c8cd1e0c1b94723",
+      length: 92_074,
     },
     saved: { file: "sample.document.xml" },
   },
@@ -1260,8 +1260,8 @@ const FIXTURES: readonly Pinned[] = [
     path: "packages/core/src/docx/__tests__/__fixtures__/corpus/step3-header-footer-fields.docx",
     projection: {
       digest:
-        "26f1c60e5e22de9ae9b791bd2eada3aff435deaa29b5331a28a6362c39f700c5",
-      length: 9175,
+        "29041a0f998a646aa7ad4a9762ada98f94f54241b7aea7ccea5bed373cb11f4e",
+      length: 9045,
     },
     saved: { file: "step3-header-footer-fields.document.xml" },
   },
@@ -1269,14 +1269,14 @@ const FIXTURES: readonly Pinned[] = [
     path: "packages/core/src/docx/__tests__/__fixtures__/corpus/step3-footnotes.docx",
     projection: {
       digest:
-        "93c7f240a95d0728a7bbc4f7a4ca1012510edf7c9793c3e857552ae5057ac374",
-      length: 4451,
+        "546f0eae4804e4591d27c34f7c97a5d733342ed075fb7ef36564b3dc05cc1a90",
+      length: 4399,
     },
     saved: { file: "step3-footnotes.document.xml" },
   },
   {
     path: "tests/visual/fixtures/docx-editor-demo.docx",
-    projection: { length: 454_446 },
+    projection: { length: 451_664 },
     saved: {
       digest:
         "6bac5af14f8a58ea6627768ea747a8fc8ec69ce3e3edae1c41d720de84f81dee",

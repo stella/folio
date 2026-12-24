@@ -7,6 +7,7 @@ import type { CounterFormat } from "../types/document";
 import { expectFieldAttrs, expectParagraphAttrs } from "./attrs";
 import { expectBookmarkBoundaryAttrs } from "./bookmarkBoundaryAttrs";
 import {
+  type AdvancedListMarker,
   advanceVisibleListMarker,
   createListCounterState,
   type ListCounterState,
@@ -162,9 +163,7 @@ function numberTargetForParagraph(
   let visibleTarget: NumberedTarget | null = null;
   for (const advanced of resolution.advances) {
     const target = numberTargetForAdvancedMarker(
-      advanced.counterAttrs,
-      advanced.marker,
-      advanced.counterState,
+      advanced,
       contextStreams[advanced.stream],
     );
     if (
@@ -178,9 +177,12 @@ function numberTargetForParagraph(
 }
 
 function numberTargetForAdvancedMarker(
-  attrs: ReturnType<typeof expectParagraphAttrs>,
-  resolvedMarker: string | null,
-  state: ListCounterState,
+  {
+    counterAttrs: attrs,
+    marker: resolvedMarker,
+    counterState: state,
+    language,
+  }: AdvancedListMarker,
   contexts: NumberingContexts,
 ): NumberedTarget | null {
   const numbering = effectiveParagraphNumberingReference(
@@ -224,11 +226,7 @@ function numberTargetForAdvancedMarker(
   // Counters in words of a language without known ones are only counted.
   const unspelled =
     !attrs.listIsLegal &&
-    referencesUnspelledLevel(
-      template,
-      levelFormats,
-      attrs.listMarkerLanguage ?? undefined,
-    );
+    referencesUnspelledLevel(template, levelFormats, language);
   let renderedFull: RenderedNumber | null;
   if (unspelled) {
     renderedFull = null;

@@ -36,7 +36,6 @@ const recordedRendering = {
   listMarkerAlignment: "right",
   listMarkerAllCaps: true,
   listMarkerSuffix: "space",
-  listMarkerLanguage: "en-US",
   listLevelTabs: [],
   listLevelNumFmts: ["decimal"],
   listLevelStarts: [1],
