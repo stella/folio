@@ -139,18 +139,17 @@ export function computeTabStops(context: TabContext): TabStop[] {
   // Build result starting with explicit stops (including bar marks for paint).
   const stops = explicitStops.filter((stop) => stop.val !== "clear");
 
-  // For hanging indent paragraphs (where leftIndent > 0 and no explicit stops before it),
-  // add the leftIndent position as an implicit tab stop.
-  // This is standard Word behavior: tabs jump to the left margin for alignment.
-  const hasLeftIndentClear = clearPositions.some(
-    (p) => Math.abs(p - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS,
-  );
-  const addsImplicitLeftIndent =
+  // The left indent is a stop of its own, which only a hanging first line can
+  // still have ahead of it. Neither an own stop before it nor a clear at it
+  // takes it away. It comes before a bar at the same place, which holds no tab.
+  if (
     leftIndent > 0 &&
-    !hasLeftIndentClear &&
-    !validExplicitStops.some((stop) => stop.pos <= leftIndent);
-  if (addsImplicitLeftIndent) {
-    stops.push({
+    !validExplicitStops.some(
+      (stop) =>
+        Math.abs(stop.pos - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS,
+    )
+  ) {
+    stops.unshift({
       val: "start",
       pos: leftIndent,
       leader: "none",
@@ -169,7 +168,7 @@ export function computeTabStops(context: TabContext): TabStop[] {
   while (pos < limitPos) {
     pos += tabInterval;
 
-    // Skip if there's already an explicit stop (including bar) at this position
+    // Skip if there's already a stop (including bar) at this position
     let hasExplicitStop = false;
     for (const stop of stops) {
       if (Math.abs(stop.pos - pos) < TAB_STOP_MATCH_TOLERANCE_TWIPS) {
@@ -185,12 +184,7 @@ export function computeTabStops(context: TabContext): TabStop[] {
         break;
       }
     }
-    // Skip if at leftIndent only when the implicit stop was added above.
-    const isAtLeftIndent =
-      addsImplicitLeftIndent &&
-      Math.abs(pos - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS;
-
-    if (!hasExplicitStop && !hasClearStop && !isAtLeftIndent) {
+    if (!hasExplicitStop && !hasClearStop) {
       stops.push({
         val: "start",
         pos,
