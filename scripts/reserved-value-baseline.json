@@ -11,7 +11,6 @@
   "packages/core/src/layout-engine/headerFooterRefs.ts": 2,
   "packages/core/src/layout-engine/measure/listMarkerWidth.ts": 1,
   "packages/core/src/layout-engine/measure/textBoxGeometry.ts": 1,
-  "packages/core/src/layout-painter/renderParagraph.ts": 1,
   "packages/core/src/layout-painter/renderTextBox.ts": 1,
   "packages/core/src/markdown/renderTable.ts": 1,
   "packages/core/src/prosemirror/attrs/index.ts": 1,

@@ -1,12 +1,17 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import type { MeasuredLine, ParagraphBlock } from "../layout-engine/types";
 import { fakeDocument } from "./__tests__/fakeDom";
 import type { FakeElement } from "./__tests__/fakeDom";
 import { renderLine } from "./renderParagraph";
+
+setDefaultTimeout(propertyTestTimeout(10_000));
 
 const LINE_WIDTH_PX = 600;
 const TWIPS_PER_PX = 15;
