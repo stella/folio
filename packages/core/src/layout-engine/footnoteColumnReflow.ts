@@ -61,6 +61,17 @@ function growFootnoteReserveFloors(
   return next;
 }
 
+const highestFloors = (
+  left: ReadonlyMap<number, number>,
+  right: ReadonlyMap<number, number>,
+): Map<number, number> => {
+  const highest = new Map(left);
+  for (const [page, floor] of right) {
+    highest.set(page, Math.max(floor, highest.get(page) ?? 0));
+  }
+  return highest;
+};
+
 function reserveFloorFingerprint(floors: ReadonlyMap<number, number>): string {
   return JSON.stringify(
     [...floors.entries()].sort(
@@ -127,20 +138,34 @@ export function reflowFootnoteColumns({
   }
 
   const seenReserveStates = new Set<string>();
+  let floorsTried: ReadonlyMap<number, number> = new Map();
+  let keepsFloors = false;
   const passBudget = getPassBudget(layout);
   for (let pass = 0; pass < passBudget; pass += 1) {
-    const reserveFloors = growFootnoteReserveFloors(
-      layout,
-      initialReserveFloors,
-    );
+    let reserveFloors = growFootnoteReserveFloors(layout, initialReserveFloors);
+    if (
+      !keepsFloors &&
+      seenReserveStates.has(reserveFloorFingerprint(reserveFloors))
+    ) {
+      keepsFloors = true;
+      seenReserveStates.clear();
+      seenReserveStates.add(reserveFloorFingerprint(floorsTried));
+    }
+    if (keepsFloors) {
+      // The floors go round: a note leaves the page that reserves its room and
+      // returns to the page that does not. From here on a page keeps its floor
+      // without the note, so floors only grow and every pass gets further.
+      reserveFloors = highestFloors(floorsTried, reserveFloors);
+    }
     const reserveState = reserveFloorFingerprint(reserveFloors);
     if (seenReserveStates.has(reserveState)) {
-      // A deterministic cycle has no new geometry to discover. Preserve the
+      // The highest floors have no new geometry to discover. Preserve the
       // latest layout as an explicit stable fallback instead of throwing from
       // an untrusted document's layout path.
       return clearOrphanedFootnoteReservations(layout);
     }
     seenReserveStates.add(reserveState);
+    floorsTried = reserveFloors;
 
     layout = runLayout(reserveFloors);
     if (!hasFootnoteColumnOverlap(layout)) {

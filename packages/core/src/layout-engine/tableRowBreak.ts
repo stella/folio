@@ -23,7 +23,7 @@ import { panic } from "better-result";
 import { TEXT_DIRECTION_FLOW_BY_TOKEN } from "@stll/docx-core/model";
 
 import { minOf } from "../utils/extremes";
-import { collectFieldRuns } from "./fieldRuns";
+import { forEachBlockRun } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import type {
   TableFragmentOpening,
@@ -65,6 +65,7 @@ import {
   type Measure,
   type ParagraphBlock,
   type ParagraphMeasure,
+  type Run,
   type TableBlock,
   type TableCell,
   type TableMeasure,
@@ -770,13 +771,13 @@ export function tableRowFieldLines(
   const lines = new Map<FieldRun, TableRowFieldLine>();
   const fixedHeight = table.block.rows[rowIndex]?.heightRule === "exact";
   forEachRowCell(table, rowIndex, (row) => {
-    collectCellFieldLines(
+    forEachCellRun(
       row.cell,
       row.measure,
       row.nested,
-      (run, cellText) => {
+      (run, { text: cellText }) => {
         // A run's first line holds it, as a top-level paragraph places one.
-        if (lines.has(run)) {
+        if (run.kind !== "field" || lines.has(run)) {
           return;
         }
         const text = shiftBand(cellText, row.offset);
@@ -792,12 +793,138 @@ export function tableRowFieldLines(
   return lines;
 }
 
-function collectCellFieldLines(
+/** A footnote reference in a band of rows, on the line that shows it. */
+export type TableBandNote = {
+  readonly id: number;
+  /** Its row, counted from the band's first, and the row's cell it is in. */
+  readonly row: number;
+  readonly cellIndex: number;
+  /** The line or text box that holds it, relative to the band top. */
+  readonly line: VisibleBand;
+};
+
+/**
+ * The footnote references in the band `[fromRow, toRow)`, where its cells
+ * place their lines: in reading order, which no opening changes.
+ */
+export function tableBandNotes(
+  table: TableGeometrySource,
+  fromRow: number,
+  toRow: number,
+  hasNote: (id: number) => boolean,
+): TableBandNote[] {
+  const notes: TableBandNote[] = [];
+  const seen = new Set<Run>();
+  let rowTop = 0;
+  for (let r = fromRow; r < toRow; r++) {
+    const top = rowTop;
+    rowTop += table.measure.rows[r]?.height ?? 0;
+    if (table.block.rows[r]?.hidden === true) {
+      continue;
+    }
+    const fixedHeight = table.block.rows[r]?.heightRule === "exact";
+    forEachRowCell(table, r, ({ cell, measure, nested, ...row }) => {
+      forEachCellRun(cell, measure, nested, (run, { line, inHiddenRow }) => {
+        if (
+          run.kind !== "text" ||
+          run.footnoteRefId === undefined ||
+          inHiddenRow ||
+          seen.has(run) ||
+          !hasNote(run.footnoteRefId)
+        ) {
+          return;
+        }
+        seen.add(run);
+        const { top: lineTop, bottom } = shiftBand(line, row.offset);
+        // A fixed-height row (§17.4.81) clips the lines past its box.
+        const end = fixedHeight ? row.clip.bottom : Number.POSITIVE_INFINITY;
+        notes.push({
+          id: run.footnoteRefId,
+          row: r - fromRow,
+          cellIndex: row.cellIndex,
+          line: shiftBand(
+            { top: Math.min(lineTop, end), bottom: Math.min(bottom, end) },
+            top,
+          ),
+        });
+      });
+    });
+  }
+  return notes;
+}
+
+type TableSliceRoomOptions = {
+  /** The notes of lines no earlier slice showed and the page does not hold. */
+  readonly notes: readonly TableBandNote[];
+  readonly heightOf: (id: number) => number;
+  /** What notes of a height together take from the region. */
+  readonly growthOf: (height: number) => number;
+  /** Where the slice starts, relative to the band top. */
+  readonly from: number;
+  readonly available: number;
+  /**
+   * Whether the band can break within a slice this high, on a page nothing is
+   * placed on; undefined on any other.
+   */
+  readonly breaksWithin: ((maxSlice: number) => boolean) | undefined;
+};
+
+/**
+ * How far a slice can reach with the notes of the lines it shows below the
+ * body: a line whose notes find no room starts the next slice. An empty page
+ * that can break nowhere above such a line takes it, since no later page has
+ * more room.
+ */
+export const tableSliceRoom = ({
+  notes,
+  heightOf,
+  growthOf,
+  from,
+  available,
+  breaksWithin,
+}: TableSliceRoomOptions): number => {
+  const counted = new Set<number>();
+  let height = 0;
+  for (const { id, line } of notes.toSorted(
+    (left, right) => left.line.bottom - right.line.bottom,
+  )) {
+    if (counted.has(id)) {
+      continue;
+    }
+    const through = line.bottom - from;
+    const room = available - growthOf(height);
+    if (through > room + BREAK_OFFSET_EPSILON) {
+      return room;
+    }
+    const withNote = height + heightOf(id);
+    if (through + growthOf(withNote) > available + BREAK_OFFSET_EPSILON) {
+      const above = Math.max(0, line.top - from);
+      return breaksWithin?.(above) === false ? through : above;
+    }
+    counted.add(id);
+    height = withNote;
+  }
+  return available - growthOf(height);
+};
+
+type CellRunPlace = {
+  /** The run's text, which the painter tests against a slice's band. */
+  readonly text: VisibleBand;
+  /** The line it is on, which no slice breaks. */
+  readonly line: VisibleBand;
+  /** Whether it is in a nested table's row that is not shown. */
+  readonly inHiddenRow: boolean;
+};
+
+/**
+ * Visits the runs on each line of a cell, where the cell flow places it and
+ * through the tables nested in it. A run on several lines is visited on each.
+ */
+function forEachCellRun(
   cell: TableCell | undefined,
   measure: PlacedTableCellMeasure,
   nested: TableNestedOpenings,
-  /** Receives each run's text, which the painter tests against a slice's band. */
-  into: (run: FieldRun, text: VisibleBand) => void,
+  visit: (run: Run, place: CellRunPlace) => void,
 ): void {
   forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
@@ -808,14 +935,18 @@ function collectCellFieldLines(
           const top = y + (line.floatSkipBefore ?? 0);
           y = top + line.lineHeight;
           const baseline = measuredLineBaseline(line, top);
-          const text = {
-            top: baseline - line.ascent,
-            bottom: baseline + line.descent,
+          const place: CellRunPlace = {
+            text: {
+              top: baseline - line.ascent,
+              bottom: baseline + line.descent,
+            },
+            line: { top, bottom: y },
+            inHiddenRow: false,
           };
           for (let r = line.fromRun; r <= line.toRun; r++) {
             const run = runs[r];
-            if (run?.kind === "field") {
-              into(run, text);
+            if (run !== undefined) {
+              visit(run, place);
             }
           }
         }
@@ -823,28 +954,29 @@ function collectCellFieldLines(
       }
       case "box": {
         const { block, contentTop } = placed;
-        const runs: FieldRun[] = [];
-        collectFieldRuns(block, runs);
-        const text = {
+        const box = {
           top: contentTop,
           bottom: contentTop + placed.contentHeight,
         };
-        for (const run of runs) {
-          into(run, text);
-        }
+        forEachBlockRun(block, (run, inHiddenRow) => {
+          visit(run, { text: box, line: box, inHiddenRow });
+        });
         return;
       }
       case "table": {
         let rowTop = placed.contentTop;
         for (const [r, nestedRow] of placed.table.measure.rows.entries()) {
           const top = rowTop;
+          const hidden = placed.table.block.rows[r]?.hidden === true;
           forEachRowCell(placed.table, r, (row) => {
-            collectCellFieldLines(
-              row.cell,
-              row.measure,
-              row.nested,
-              (run, text) => into(run, shiftBand(text, top + row.offset)),
-            );
+            const offset = top + row.offset;
+            forEachCellRun(row.cell, row.measure, row.nested, (run, place) => {
+              visit(run, {
+                text: shiftBand(place.text, offset),
+                line: shiftBand(place.line, offset),
+                inHiddenRow: hidden || place.inHiddenRow,
+              });
+            });
           });
           rowTop += nestedRow.height;
         }

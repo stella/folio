@@ -622,7 +622,7 @@ describe("table splitting with footnotes (property)", () => {
     expect(placedIds.sort((a, b) => a - b)).toEqual([1, 2, 3]);
   });
 
-  test("single-column oversized split row places its footnote on the row start page without phantom blank space", () => {
+  test("single-column oversized split row places its footnote under the line that refers to it", () => {
     const H = 500;
     const rowLineHeight = 20;
     const lineCount = 30; // 600px oversized row
@@ -682,17 +682,15 @@ describe("table splitting with footnotes (property)", () => {
       footnoteHeightById: new Map([[1, 150]]),
     });
 
-    // Footnote 1 lands on page 1 where the row starts, so page 1 does not
-    // reserve 150px of blank space for a footnote moved to page 2.
-    expect(layout.pages[0]?.footnoteIds).toEqual([1]);
-    expect(layout.pages[1]?.footnoteIds ?? []).toEqual([]);
+    // Line 20 does not fit above its note on page 1: both go to page 2, and
+    // page 1 reserves nothing.
+    expect(layout.pages[0]?.footnoteIds ?? []).toEqual([]);
+    expect(layout.pages[1]?.footnoteIds).toEqual([1]);
     const p1Frag = layout.pages[0]?.fragments.find(
       (f): f is TableFragment => f.kind === "table",
     );
     expect(p1Frag).toBeDefined();
-    expect((p1Frag?.y ?? 0) + (p1Frag?.height ?? 0)).toBeLessThanOrEqual(
-      40 + H - 150 + 0.5,
-    );
+    expect(p1Frag?.height).toBe(20 * rowLineHeight);
   });
 
   test("footnote on the last line of a clipped exact-height row is placed exactly once", () => {

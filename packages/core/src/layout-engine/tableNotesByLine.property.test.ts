@@ -1,0 +1,314 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import { layoutDocument } from "./index";
+import type {
+  FlowBlock,
+  Layout,
+  LayoutOptions,
+  Measure,
+  ParagraphBlock,
+  ParagraphMeasure,
+  TableBlock,
+  TableCell,
+  TableFragment,
+  TableMeasure,
+} from "./types";
+
+const LINE = 16;
+const MARGIN = 20;
+const BODY = 224;
+const SEPARATOR = 10;
+const NO_PADDING = { top: 0, right: 0, bottom: 0, left: 0 };
+
+type Cell = {
+  /** Paragraphs by their line count. */
+  paragraphs: { lines: number; after: number }[];
+  /** Notes by the cell line that refers to them, and their height. */
+  notes: { line: number; height: number }[];
+  align: "top" | "bottom";
+  nested: boolean;
+};
+type Case = { above: number; columns: 1 | 2; rows: Cell[][] };
+
+const cellArb: fc.Arbitrary<Cell> = fc.record({
+  paragraphs: fc.array(
+    fc.record({
+      lines: fc.integer({ min: 1, max: 12 }),
+      after: fc.constantFrom(0, 0, 8, 24),
+    }),
+    { minLength: 1, maxLength: 4 },
+  ),
+  notes: fc.array(
+    fc.record({
+      line: fc.nat(30),
+      height: fc.integer({ min: 10, max: 50 }),
+    }),
+    { maxLength: 3 },
+  ),
+  align: fc.constantFrom("top", "top", "bottom"),
+  nested: fc.boolean(),
+});
+const caseArb: fc.Arbitrary<Case> = fc.record({
+  above: fc.nat(13),
+  columns: fc.constantFrom(1, 1, 2),
+  rows: fc.array(fc.array(cellArb, { minLength: 2, maxLength: 2 }), {
+    minLength: 1,
+    maxLength: 3,
+  }),
+});
+
+const paragraph = (
+  id: string,
+  lineNotes: readonly (readonly number[])[],
+  after = 0,
+): { block: ParagraphBlock; measure: ParagraphMeasure } => {
+  const runs: ParagraphBlock["runs"] = [];
+  const lines = lineNotes.map((notes) => {
+    const fromRun = runs.length;
+    runs.push({ kind: "text", text: "text" });
+    for (const footnoteRefId of notes) {
+      runs.push({ kind: "text", text: "1", footnoteRefId });
+    }
+    return {
+      fromRun,
+      toRun: runs.length - 1,
+      fromChar: 0,
+      toChar: 1,
+      width: 40,
+      lineHeight: LINE,
+      ascent: 12,
+      descent: 4,
+    };
+  });
+  return {
+    block: { kind: "paragraph", id, runs, attrs: { spacing: { after } } },
+    measure: {
+      kind: "paragraph",
+      lines,
+      totalHeight: lines.length * LINE + after,
+    },
+  };
+};
+
+const single = (
+  id: string,
+  blocks: FlowBlock[],
+  measures: Measure[],
+  height: number,
+): { block: TableBlock; measure: TableMeasure } => ({
+  block: {
+    kind: "table",
+    id,
+    columnWidths: [100],
+    rows: [
+      { id: `${id}r`, cells: [{ id: `${id}c`, blocks, padding: NO_PADDING }] },
+    ],
+  },
+  measure: {
+    kind: "table",
+    columnWidths: [100],
+    totalWidth: 100,
+    totalHeight: height,
+    rows: [{ height, cells: [{ width: 100, height, blocks: measures }] }],
+  },
+});
+
+type Placed = {
+  row: number;
+  cell: number;
+  top: number;
+  bottom: number;
+  notes: number[];
+};
+
+/** The table, and where each of its lines is from the top of its row. */
+const buildTable = ({ rows }: Case) => {
+  const heights = new Map<number, number>();
+  const lines: Placed[] = [];
+  const blocks: TableBlock["rows"] = [];
+  const measured: TableMeasure["rows"] = [];
+  for (const [row, cells] of rows.entries()) {
+    const contents = cells.map((cell, index) => {
+      const count = cell.paragraphs.reduce((sum, item) => sum + item.lines, 0);
+      const byLine = Array.from({ length: count }, (): number[] => []);
+      for (const { line, height } of cell.notes) {
+        const id = heights.size + 1;
+        heights.set(id, height);
+        byLine[line % count]?.push(id);
+      }
+      const children: FlowBlock[] = [];
+      const measures: Measure[] = [];
+      const own: Placed[] = [];
+      let y = 0;
+      let from = 0;
+      for (const [at, { lines: size, after }] of cell.paragraphs.entries()) {
+        const notes = byLine.slice(from, from + size);
+        from += size;
+        const id = `r${String(row)}c${String(index)}p${String(at)}`;
+        for (const [line, ids] of notes.entries()) {
+          own.push({
+            row,
+            cell: index,
+            top: y + line * LINE,
+            bottom: y + (line + 1) * LINE,
+            notes: ids,
+          });
+        }
+        const item = paragraph(id, notes, after);
+        // The last paragraph of a cell may stand in a table of its own.
+        if (cell.nested && at === cell.paragraphs.length - 1) {
+          const height = size * LINE + after;
+          const inner = single(id, [item.block], [item.measure], height);
+          children.push(inner.block);
+          measures.push(inner.measure);
+        } else {
+          children.push(item.block);
+          measures.push(item.measure);
+        }
+        y += size * LINE + after;
+      }
+      return { children, measures, own, height: y, align: cell.align };
+    });
+    const height = Math.max(...contents.map((content) => content.height));
+    for (const content of contents) {
+      const offset = content.align === "bottom" ? height - content.height : 0;
+      for (const line of content.own) {
+        lines.push({
+          ...line,
+          top: line.top + offset,
+          bottom: line.bottom + offset,
+        });
+      }
+    }
+    blocks.push({
+      id: `r${String(row)}`,
+      cells: contents.map(({ children, align }, index): TableCell => ({
+        id: `r${String(row)}c${String(index)}`,
+        blocks: children,
+        padding: NO_PADDING,
+        verticalAlign: align,
+      })),
+    });
+    measured.push({
+      height,
+      cells: contents.map((content) => ({
+        width: 100,
+        height: content.height,
+        blocks: content.measures,
+      })),
+    });
+  }
+  const block: TableBlock = {
+    kind: "table",
+    id: "table",
+    columnWidths: [100, 100],
+    rows: blocks,
+  };
+  const measure: TableMeasure = {
+    kind: "table",
+    columnWidths: [100, 100],
+    totalWidth: 200,
+    totalHeight: measured.reduce((sum, { height }) => sum + height, 0),
+    rows: measured,
+  };
+  return { block, measure, lines, heights };
+};
+
+const layoutCase = (input: Case) => {
+  const table = buildTable(input);
+  const above = paragraph(
+    "above",
+    Array.from({ length: input.above }, () => []),
+  );
+  const options: LayoutOptions = {
+    pageSize: { w: 500, h: BODY + 2 * MARGIN },
+    margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+    footnoteSeparator: { height: SEPARATOR, ruleTop: 4 },
+    footnoteHeightById: table.heights,
+    ...(input.columns === 2 ? { columns: { count: 2, gap: 10 } } : {}),
+  };
+  const layout = layoutDocument(
+    [...(input.above > 0 ? [above.block] : []), table.block],
+    [...(input.above > 0 ? [above.measure] : []), table.measure],
+    options,
+  );
+  return { ...table, layout };
+};
+
+const tablesOn = (page: Layout["pages"][number]): TableFragment[] =>
+  page.fragments.filter(
+    (fragment): fragment is TableFragment => fragment.kind === "table",
+  );
+
+/** Whether a fragment paints a line, read from its rows and clips alone. */
+const shows = (fragment: TableFragment, line: Placed): boolean => {
+  if (line.row < fragment.fromRow || line.row >= fragment.toRow) return false;
+  const band = fragment.cellBands?.[line.row - fragment.fromRow]?.[line.cell];
+  const top = band?.top ?? fragment.topClip ?? 0;
+  const bottom =
+    band?.bottom ?? fragment.bottomClip ?? Number.POSITIVE_INFINITY;
+  return line.top >= top - 0.05 && line.bottom <= bottom + 0.05;
+};
+
+describe("footnotes of a table row that breaks", () => {
+  test(
+    "each stands on the page of the line that refers to it, below the body",
+    () => {
+      assertProperty(
+        fc.property(caseArb, (input) => {
+          const { layout, lines, heights } = layoutCase(input);
+          const pagesOf = (line: Placed) =>
+            layout.pages.flatMap((page) =>
+              tablesOn(page)
+                .filter((fragment) => shows(fragment, line))
+                .map(() => page.number),
+            );
+          for (const line of lines) {
+            const shown = pagesOf(line);
+            expect(shown).toHaveLength(1);
+            for (const id of line.notes) {
+              expect({
+                id,
+                pages: layout.pages
+                  .filter((page) => page.footnoteIds?.includes(id))
+                  .map((page) => page.number),
+              }).toEqual({ id, pages: shown });
+            }
+          }
+          for (const page of layout.pages) {
+            const ids = page.footnoteIds ?? [];
+            expect(new Set(ids).size).toBe(ids.length);
+            const reserved = ids.reduce(
+              (sum, id) => sum + (heights.get(id) ?? 0),
+              ids.length > 0 ? SEPARATOR : 0,
+            );
+            const notedHeights = new Set(
+              lines
+                .filter(
+                  (line) =>
+                    line.notes.length > 0 &&
+                    tablesOn(page).some((fragment) => shows(fragment, line)),
+                )
+                .map((line) => `${String(line.row)} ${String(line.top)}`),
+            );
+            // Lines side by side can cite more than a page holds below them.
+            if (reserved + LINE > BODY && notedHeights.size <= 1) continue;
+            for (const fragment of page.fragments) {
+              if (!("height" in fragment)) continue;
+              expect(fragment.y + fragment.height).toBeLessThanOrEqual(
+                MARGIN + BODY - reserved + 0.05,
+              );
+            }
+          }
+        }),
+        { id: "tables.split-row-notes-by-line", numRuns: 300 },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+});
