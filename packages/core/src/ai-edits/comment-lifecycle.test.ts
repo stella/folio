@@ -135,19 +135,12 @@ type DeleteGoneOptions = {
   mode: "direct" | "tracked-changes";
   resolution?: "all" | "single";
   deleted?: readonly string[];
-  expectRefusal?: boolean;
   session?: HeadlessReviewerSession;
 };
 
 const deleteGone = async (
   covered: readonly ParagraphContent[],
-  {
-    mode,
-    resolution = "all",
-    deleted = ["gone"],
-    expectRefusal = false,
-    session,
-  }: DeleteGoneOptions,
+  { mode, resolution = "all", deleted = ["gone"], session }: DeleteGoneOptions,
 ) => {
   const reviewer = await openSessionReviewer(
     await noteParagraphsDocx(covered),
@@ -155,7 +148,6 @@ const deleteGone = async (
   );
   const blockId = reviewer.snapshot().blocks.at(0)?.id;
   if (!blockId) throw new Error("Expected a paragraph block");
-  const original = expectRefusal ? reviewer.toDocument() : undefined;
   const result = reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -170,22 +162,8 @@ const deleteGone = async (
     },
     { undefinedReferences: "refuse" },
   );
-  if (expectRefusal) {
-    expect(result.status).toBe("rejected");
-    expect(result.applied).toEqual([]);
-    expect(result.skipped).toEqual(
-      deleted.map((_text, index) => ({
-        id: `delete-${String(index)}`,
-        reason: "invalidResult",
-        message: expect.stringMatching(/Accept All.*comment/u),
-      })),
-    );
-    expect(reviewer.getChanges()).toEqual([]);
-    expect(reviewer.toDocument()).toEqual(original);
-  } else {
-    expect(result.skipped).toEqual([]);
-  }
-  if (mode === "tracked-changes" && !expectRefusal) {
+  expect(result.skipped).toEqual([]);
+  if (mode === "tracked-changes") {
     if (resolution === "all") reviewer.acceptAll();
     else {
       const change = reviewer.getChanges().at(0);
@@ -337,15 +315,13 @@ describe("accepted deletion comment anchors", () => {
           expect(
             await deleteGone(covered, { mode: "direct", deleted, session }),
           ).toBe(expected);
-          const expectRefusal = !expected && deletedTextCount > 1;
           expect(
             await deleteGone(covered, {
               mode: "tracked-changes",
               deleted,
-              expectRefusal,
               session,
             }),
-          ).toBe(expected || expectRefusal);
+          ).toBe(expected);
           expect(await rejectInserted(surviving, session)).toBe(expected);
         },
       );

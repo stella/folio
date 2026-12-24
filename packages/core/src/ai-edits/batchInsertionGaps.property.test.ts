@@ -672,11 +672,10 @@ test(
 
 // Seed 5150: the last paragraph emptied, its join pending, deleted as a
 // paragraph goes before it and a table after the one before it. The paragraph
-// lands after the words and takes over their deleted break. In a batch the
-// table goes after it, where that break would run its words into the table, so
-// it is refused; sent on its own it goes right after the words.
+// lands after the words and takes over their deleted break. The table goes
+// right after the words, in a batch as on its own.
 test.each(["tracked-changes", "direct"] as const)(
-  "a table after a block that took over a deleted break is refused, the words apart (%s)",
+  "a table listed after a block that took over a deleted break goes right after the words (%s)",
   async (mode) => {
     const setup: Case = {
       ...plain,
@@ -712,13 +711,7 @@ test.each(["tracked-changes", "direct"] as const)(
         .blocks.flatMap(({ text }) => (text === "" ? [] : [text]));
       return { skipped, texts };
     };
-    expect(await send(true)).toEqual({
-      skipped: [
-        { id: "I1", reason: "pendingParagraphMarkDeletion" },
-        { id: "delete", reason: "noopOperation" },
-      ],
-      texts: ["P0 clause.", "P1 clause.", "I0 alone."],
-    });
+    expect(await send(true)).toEqual(await send(false));
     expect((await send(false)).texts).toEqual([
       "P0 clause.",
       "P1 clause.",
