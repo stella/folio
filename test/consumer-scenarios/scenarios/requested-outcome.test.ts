@@ -16,6 +16,7 @@ import {
   hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import {
   COLLISION_FIXTURES,
   FIXTURES,
@@ -44,7 +45,6 @@ import {
   type Operation,
 } from "../support/operations.ts";
 import {
-  applyChecked,
   assertRequestedOutcome,
   capture,
   compareComments,

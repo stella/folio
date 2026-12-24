@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import { directNumberedDocument, openReviewer } from "../support/documents.ts";
 import type { Mode } from "../support/operations.ts";
-import { applyChecked, rowsOf } from "../support/oracle.ts";
+import { rowsOf } from "../support/oracle.ts";
 
 const MODES = [
   "direct",

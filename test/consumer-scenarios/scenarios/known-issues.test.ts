@@ -18,6 +18,7 @@ import {
   type FolioDocxReviewerOptions,
 } from "@stll/folio-core/server";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import {
   AUTHOR,
   commentDocument,
@@ -45,7 +46,7 @@ import {
   MODES,
   type Operation,
 } from "../support/operations.ts";
-import { applyChecked, rowsOf } from "../support/oracle.ts";
+import { rowsOf } from "../support/oracle.ts";
 import { MARKDOWN_READ_OPTIONS } from "../support/readers.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;

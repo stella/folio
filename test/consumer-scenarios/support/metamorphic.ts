@@ -42,8 +42,9 @@ import { panic } from "better-result";
  * FOLIO_SCENARIO_RELATIONS picks the relations (`all` by default, `none`, or
  * a comma-separated list); FOLIO_SCENARIO_RELATIONS_DEPTH=full checks every
  * batch and every step, where the default samples the heavy relations
- * (`directTracked` / `rejectAll` / `acceptSuggested` at the flow's end,
- * `batchSequential` on a seeded share of batches). The flow's own random
+ * (`directTracked` / `rejectAll` / `acceptSuggested` at the flow's end).
+ * `batchSequential` checks every batch at either depth, as it is what says
+ * how a batch's operations meet each other. The flow's own random
  * stream is never drawn from, so a seed replays the same flow with relations
  * on or off. FOLIO_SCENARIO_RELATIONS_ENFORCE says which failures throw:
  * unset, every relation but the reporting ones (`REPORTING_RELATIONS`);
@@ -83,9 +84,8 @@ import { holdsPendingSuggestions } from "./invariants.ts";
 import type { Finding } from "./known-issues.ts";
 import { comparableMarkdown } from "./markdown-comparison.ts";
 import type { Mode } from "./operations.ts";
-import { intentResolutionScope, resolvedState, type Row } from "./oracle.ts";
+import { resolvedState, type Row } from "./oracle.ts";
 import { createParagraphIdentityRemapping } from "./paragraph-identity.ts";
-import { createRandom, type Random } from "./random.ts";
 import {
   type Relation,
   RELATIONS,
@@ -134,8 +134,6 @@ export const ENABLED_RELATIONS = parseRelations(
   process.env["FOLIO_SCENARIO_RELATIONS"],
 );
 const FULL = process.env["FOLIO_SCENARIO_RELATIONS_DEPTH"] === "full";
-/** The share of batches `batchSequential` checks when not `full`. */
-const SEQUENTIAL_SHARE = 0.35;
 
 const parseEnforced = (value: string | undefined): ReadonlySet<Relation> => {
   if (value === undefined || value === "")
@@ -589,7 +587,30 @@ type OutcomeViewOptions = {
   paragraphIdentities: ReturnType<typeof createParagraphIdentityRemapping>;
 };
 
-/** What a batch left, as `batchSequential` compares it in `mode`: started lists by name. */
+/** `reviewer` with every pending suggestion and change resolved one way. */
+const resolvedFork = (
+  reviewer: Reviewer,
+  resolution: "accept" | "reject",
+): Reviewer => {
+  const fork = cloneReviewer(reviewer);
+  const suggestions = fork.exportPendingSuggestions();
+  // Rejecting undoes the last one first, as each stands on those before it.
+  for (const { suggestionId } of resolution === "accept"
+    ? suggestions
+    : suggestions.toReversed()) {
+    if (resolution === "accept") fork.acceptSuggestion(suggestionId);
+    else fork.rejectSuggestion(suggestionId);
+  }
+  if (resolution === "accept") fork.acceptAll();
+  else fork.rejectAll();
+  return fork;
+};
+
+/**
+ * What a batch left, as `batchSequential` compares it: as it stands, saved
+ * and reopened, and with every change accepted and rejected. Started lists
+ * go by name.
+ */
 const outcomeView = async ({
   reviewer,
   mode,
@@ -597,37 +618,100 @@ const outcomeView = async ({
   preRows,
   paragraphIdentities,
 }: OutcomeViewOptions) => {
-  const view = (state: {
-    rows: readonly Row[];
-    comments: readonly Comment[];
-  }) =>
+  const view = (target: Reviewer) =>
     settledView({
       rows: nameStartedLists({
-        rows: state.rows,
+        rows: rowsOf(target, story),
         preRows,
         paragraphIdentities,
       }),
-      comments: state.comments,
+      comments: commentsOf(target),
     });
-  if (mode === "suggested")
-    return view({
-      rows: rowsOf(reviewer, story),
-      comments: commentsOf(reviewer),
-    });
-  const bytes = await save(reviewer);
-  if (mode !== "direct")
-    return view(
-      await resolvedState({
-        bytes,
-        resolution: "accept",
-        scope: intentResolutionScope(story),
-      }),
-    );
-  const reopened = await openReviewer(bytes);
-  return view({
-    rows: rowsOf(reopened, story),
-    comments: commentsOf(reopened),
+  const reopened = await openReviewer(await save(reviewer));
+  if (mode === "direct")
+    return { live: view(reviewer), reopened: view(reopened) };
+  // The package holds no suggestion until it is accepted.
+  const pending = mode === "suggested" ? reviewer : reopened;
+  return {
+    live: view(reviewer),
+    reopened: view(reopened),
+    accepted: view(resolvedFork(pending, "accept")),
+    rejected: view(resolvedFork(pending, "reject")),
+  };
+};
+
+type BatchDifferencesOptions = {
+  /** The document the batch was read at; left as it is. */
+  before: Reviewer;
+  /** The same document after the batch. */
+  after: Reviewer;
+  batch: Batch;
+  result: Result;
+  story: Story;
+};
+
+/** Where a batch parts from its operations sent one at a time as listed. */
+export const batchDifferences = async ({
+  before,
+  after,
+  batch,
+  result,
+  story,
+}: BatchDifferencesOptions): Promise<string[]> => {
+  const mode = (batch.mode ?? "tracked-changes") as Mode;
+  const inTurn = cloneReviewer(before);
+  const { outcomes } = replayInListedOrder({
+    target: inTurn,
+    operations: batch.operations,
+    mode,
+    ...(story.type === "main" ? {} : { story }),
+    atomic: batch.atomic === true,
+    read: () => undefined,
   });
+  const refusedWhole =
+    batch.atomic === true &&
+    outcomes.some(({ status }) => status === "skipped");
+  const answersInTurn = outcomes.flatMap((outcome) =>
+    outcome.status === "skipped"
+      ? [`${outcome.id} ${outcome.reason}`]
+      : [`${outcome.id} ${refusedWhole ? "atomicBatchRejected" : "applied"}`],
+  );
+  const answers = new Set([
+    ...result.applied.map(({ id }) => `${id} applied`),
+    ...result.skipped.map(({ id, reason }) => `${id} ${reason}`),
+  ]);
+  const problems = answersInTurn
+    .filter((answer) => !answers.has(answer))
+    .map((answer) => `one at a time only: ${answer}`);
+  const preRows = rowsOf(before, story);
+  const viewOf = async (
+    reviewer: Reviewer,
+    applied: Parameters<
+      ReturnType<typeof createParagraphIdentityRemapping>["record"]
+    >[0]["applied"],
+  ) => {
+    const paragraphIdentities = createParagraphIdentityRemapping();
+    paragraphIdentities.record({ applied, mode });
+    return await outcomeView({
+      reviewer,
+      mode,
+      story,
+      preRows,
+      paragraphIdentities,
+    });
+  };
+  return [
+    ...problems,
+    ...differences(
+      await viewOf(after, result.applied),
+      refusedWhole
+        ? await viewOf(cloneReviewer(before), [])
+        : await viewOf(
+            inTurn,
+            outcomes.filter(({ status }) => status === "applied"),
+          ),
+    ).map((difference) => `batch → one at a time ${difference}`),
+  ];
 };
 
 /** Operations laid over a whole table: every cell of it is their target. */
@@ -1422,8 +1506,6 @@ export const startRelations = async ({
     if (on(relation) && enforcedHere(relation))
       LEDGER.relations[relation].enforced = true;
   }
-  // Its own stream: the flow's is never drawn from.
-  const random: Random = createRandom(seed ^ 0x5eed_4e1a);
   const recorded: Recorded[] = [];
   const instrumented = new WeakSet<Reviewer>();
   const instrument = (target: Reviewer): void => {
@@ -1559,11 +1641,7 @@ export const startRelations = async ({
     { story, batch, result, pre }: Recorded,
     context: string,
   ) => {
-    const sequential =
-      on("batchSequential") && (FULL || random.chance(SEQUENTIAL_SHARE));
-    if (on("batchSequential") && !sequential)
-      skipped("batchSequential", "not sampled at the sampled depth");
-    if (!on("undo") && !sequential) return;
+    if (!on("undo") && !on("batchSequential")) return;
     const batchMode = (batch.mode ?? "tracked-changes") as Mode;
     const copy = cloneReviewer(pre);
     const preRows = rowsOf(copy, story);
@@ -1581,11 +1659,6 @@ export const startRelations = async ({
             batch: operations,
           });
     const again = applyToCopy(copy, structuredClone(batch));
-    const batchParagraphIdentities = createParagraphIdentityRemapping();
-    batchParagraphIdentities.record({
-      applied: again.applied,
-      mode: batchMode,
-    });
     const applied = operationsOf(batch).filter((operation) =>
       appliedIds(again).has(operation.id),
     );
@@ -1594,16 +1667,25 @@ export const startRelations = async ({
       [...appliedIds(result)].sort(),
       `${context}: the live pre-batch copy answered differently than the flow reviewer`,
     );
-    const batchOutcome =
-      sequential && applied.length >= 2
-        ? await outcomeView({
-            reviewer: copy,
-            mode: batchMode,
+    if (on("batchSequential")) {
+      if (batch.operations.length < 2)
+        skipped("batchSequential", "a batch of one operation");
+      else
+        await guarded("batchSequential", "batchSequential", async () => {
+          const problems = await batchDifferences({
+            before: pre,
+            after: copy,
+            batch,
+            result: again,
             story,
-            preRows,
-            paragraphIdentities: batchParagraphIdentities,
-          })
-        : null;
+          });
+          if (problems.length > 0)
+            throw new Error(
+              `${context}: [batchSequential] the batch (${batchMode}: ${types(operationsOf(batch))}) leaves otherwise than its operations one at a time in the order listed:\n  ${problems.join("\n  ")}`,
+            );
+          checked("batchSequential", classifyBatch(applied, preRows));
+        });
+    }
 
     if (on("undo")) {
       await guarded("undo", "undo", () => {
@@ -1626,57 +1708,6 @@ export const startRelations = async ({
         checked("undo");
       });
     }
-
-    if (!sequential) return;
-    if (batchOutcome === null) {
-      skipped("batchSequential", "fewer than two operations applied");
-      return;
-    }
-    await guarded("batchSequential", "batchSequential", async () => {
-      const inTurn = cloneReviewer(pre);
-      const { outcomes } = replayInListedOrder({
-        target: inTurn,
-        operations: batch.operations,
-        mode: batchMode,
-        ...(story.type === "main" ? {} : { story }),
-        atomic: batch.atomic === true,
-        read: () => undefined,
-      });
-      const paragraphIdentities = createParagraphIdentityRemapping();
-      paragraphIdentities.record({
-        applied: outcomes.filter(({ status }) => status === "applied"),
-        mode: batchMode,
-      });
-      const answersInTurn = outcomes.map((outcome) =>
-        outcome.status === "applied"
-          ? `${outcome.id} applied`
-          : `${outcome.id} ${outcome.reason}`,
-      );
-      const answers = new Set([
-        ...again.applied.map(({ id }) => `${id} applied`),
-        ...again.skipped.map(({ id, reason }) => `${id} ${reason}`),
-      ]);
-      const problems = [
-        ...answersInTurn
-          .filter((answer) => !answers.has(answer))
-          .map((answer) => `one at a time only: ${answer}`),
-        ...differences(
-          batchOutcome,
-          await outcomeView({
-            reviewer: inTurn,
-            mode: batchMode,
-            story,
-            preRows,
-            paragraphIdentities,
-          }),
-        ).map((difference) => `batch → one at a time ${difference}`),
-      ];
-      if (problems.length > 0)
-        throw new Error(
-          `${context}: [batchSequential] the batch (${batchMode}: ${types(operationsOf(batch))}) leaves otherwise than its operations one at a time in the order listed:\n  ${problems.join("\n  ")}`,
-        );
-      checked("batchSequential", classifyBatch(applied, preRows));
-    });
   };
 
   const readerStability = async (

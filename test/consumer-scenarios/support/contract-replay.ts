@@ -538,7 +538,7 @@ class ReplayModel {
         key,
         id: block.id,
         container,
-        characters: Array.from(block.text, (_, offset) => ({
+        characters: Array.from({ length: block.text.length }, (_, offset) => ({
           origin: { key, offset },
           deleted: false,
         })),
@@ -2589,6 +2589,12 @@ const restate = (
   }
 };
 
+/** What the replay did with one operation at its turn. */
+export type ReplayedCall =
+  | { status: "applied" | "skipped"; sent: ListedOperation }
+  /** What it names is gone, so there was nothing to send. */
+  | { status: "not sent" };
+
 export type ReplayOptions<Reading> = {
   target: ReplayTarget;
   operations: readonly ListedOperation[];
@@ -2596,8 +2602,8 @@ export type ReplayOptions<Reading> = {
   story?: FolioEditableDocumentStoryHandle;
   atomic?: boolean;
   stampForIndex?: (index: number) => RevisionStamp;
-  /** What to read of the document after each listed operation. */
-  read: (target: ReplayTarget) => Reading;
+  /** What to read of the document after each operation, in running order. */
+  read: (target: ReplayTarget, call: ReplayedCall) => Reading;
 };
 
 /** Each listed operation's outcome, and the document read after each. */
@@ -2740,7 +2746,7 @@ export const replayInListedOrder = <Reading>({
         status: "skipped",
         reason: restated.reason,
       });
-      readings.push(read(target));
+      readings.push(read(target, { status: "not sent" }));
       if (atomic) break;
       continue;
     }
@@ -2784,13 +2790,17 @@ export const replayInListedOrder = <Reading>({
         status: "skipped",
         reason: skipped.reason,
       });
-      readings.push(read(target));
+      readings.push(
+        read(target, { status: "skipped", sent: restated.operation }),
+      );
       if (atomic) break;
       continue;
     } else {
       panic("A single call neither applied nor skipped its operation");
     }
-    readings.push(read(target));
+    readings.push(
+      read(target, { status: "applied", sent: restated.operation }),
+    );
   }
   const listed = new Map(operations.map(({ id }, index) => [id, index]));
   return {

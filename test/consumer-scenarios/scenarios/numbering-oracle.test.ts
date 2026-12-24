@@ -17,6 +17,7 @@ import {
   parseDocx,
 } from "@stll/folio-core/server";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import {
   decimalLevel,
   directNumberedDocument,
@@ -32,7 +33,6 @@ import {
 } from "../support/documents.ts";
 import { runFlow, runFlowFile } from "../support/fuzz.ts";
 import {
-  applyChecked,
   capture,
   compareWithModel,
   expectOperation,

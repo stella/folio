@@ -36,6 +36,7 @@ import {
   type FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
+import { assertBatchRequested } from "./batch-outcome.ts";
 import {
   observeHits,
   registerFeatureOperations,
@@ -103,12 +104,7 @@ import {
   randomOperation,
   supports,
 } from "./operations.ts";
-import {
-  assertRequestedOutcome,
-  assertResolvedTo,
-  capture,
-  captureResolution,
-} from "./oracle.ts";
+import { assertResolvedTo, capture, captureResolution } from "./oracle.ts";
 import {
   createParagraphIdentityRemapping,
   mapParagraphBlockIds,
@@ -530,6 +526,7 @@ const suggestChecked = async (
     `${entry} ${JSON.stringify({ ...args, operations })}`,
   );
   const before = keepsBefore(flow) ? flow.reviewer.toDocument() : undefined;
+  const reading = flow.reviewer.fork();
   const pre = await capture(flow.reviewer, flow.mode, { step: flow.session });
   const result = tool(flow, "suggest_changes", {
     ...args,
@@ -546,12 +543,16 @@ const suggestChecked = async (
   touch(flow, asked ?? []);
   const outcome = appliedOf(asked ?? [], receipt);
   assertAppliedCount(flow, outcome.applied.length, receipt);
-  await assertRequestedOutcome(
-    flow.reviewer,
+  await assertBatchRequested({
+    before: reading,
     pre,
+    after: flow.reviewer,
+    operations: (asked ?? []) as never,
     outcome,
-    `step ${flow.log.length - 1}`,
-  );
+    mode: flow.mode,
+    step: flow.session,
+    context: `step ${flow.log.length - 1}`,
+  });
   return batchEffect({
     flow,
     receipt,
@@ -594,6 +595,7 @@ const coreBatchStep = async (
     `${entry} (atomic: ${batch.atomic}) ${JSON.stringify(operations)}`,
   );
   const before = keepsBefore(flow) ? flow.reviewer.toDocument() : undefined;
+  const reading = flow.reviewer.fork();
   const pre = await capture(flow.reviewer, flow.mode, {
     story,
     step: flow.session,
@@ -612,12 +614,18 @@ const coreBatchStep = async (
   touch(flow, operations);
   const outcome = appliedOf(batch.operations, result);
   assertAppliedCount(flow, outcome.applied.length, result);
-  await assertRequestedOutcome(
-    flow.reviewer,
+  await assertBatchRequested({
+    before: reading,
     pre,
+    after: flow.reviewer,
+    operations: batch.operations as never,
     outcome,
-    `step ${flow.log.length - 1}`,
-  );
+    mode: flow.mode,
+    atomic,
+    story,
+    step: flow.session,
+    context: `step ${flow.log.length - 1}`,
+  });
   flow.paragraphIdentities.record({
     applied: result.applied,
     mode: flow.mode,

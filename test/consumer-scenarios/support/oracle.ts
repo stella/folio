@@ -52,7 +52,6 @@ import {
 } from "./link-oracle.ts";
 import {
   type AppliedOperation,
-  coreBatch,
   type Mode,
   type Operation,
 } from "./operations.ts";
@@ -6656,35 +6655,6 @@ export const assertRequestedOutcome = async (
 
 /** What resolving every change must leave, and whether block boundaries are known. */
 export type Resolution = { rows: Row[]; boundaries: boolean };
-
-/** Apply `operations` as one core batch in `mode`, and check the result is what they asked. */
-export const applyChecked = async (
-  reviewer: Reviewer,
-  operations: readonly Operation[],
-  mode: Mode,
-  context: string,
-): Promise<{ applied: string[]; issues: string[] }> => {
-  const pre = await capture(reviewer, mode);
-  const batch = coreBatch(operations, mode);
-  const result = reviewer.applyDocumentOperations(batch as never, {
-    undefinedReferences: "refuse",
-  });
-  const applied = new Set(result.applied.map(({ id }) => id));
-  const issues = result.issues.map(
-    (issue) => `${issue.operationId}: ${issue.code}`,
-  );
-  await assertRequestedOutcome(
-    reviewer,
-    pre,
-    {
-      applied: batch.operations.filter((operation) =>
-        applied.has(operation.id),
-      ),
-    },
-    `${context} ${JSON.stringify(operations)} (refused: ${issues.join(", ") || "none"})`,
-  );
-  return { applied: [...applied], issues };
-};
 
 /**
  * What bulk resolution must leave: the accepted (or rejected) view of the

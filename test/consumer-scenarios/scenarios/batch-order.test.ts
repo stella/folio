@@ -14,9 +14,10 @@ import {
   type FolioDocumentOperation,
 } from "@stll/folio-core/server";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
 import { compareWithReplay, view } from "../support/listed-replay.ts";
-import { applyChecked, type Row, rowsOf } from "../support/oracle.ts";
+import { type Row, rowsOf } from "../support/oracle.ts";
 
 const MODES = ["direct", "tracked-changes"] as const;
 const ORDERS = [
