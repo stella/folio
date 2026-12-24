@@ -708,13 +708,13 @@ describe("unstamped revision id allocation", () => {
     const tailReceipt = outcome.applied.find(({ id }) => id === "tail-insert");
     expect(middleReceipt).toEqual({
       id: "middle-insert",
-      revisionId: 22,
-      revisionIds: [22, 23],
+      revisionId: 20,
+      revisionIds: [20, 21],
     });
     expect(tailReceipt).toEqual({
       id: "tail-insert",
-      revisionId: 20,
-      revisionIds: [20, 21, 24],
+      revisionId: 22,
+      revisionIds: [22, 23, 24],
     });
     expect(outcome.nextRevisionId).toBe(25);
     expect(
@@ -736,7 +736,7 @@ describe("unstamped revision id allocation", () => {
       getTrackedChangesFromDoc(view.state.doc)
         .map(({ id }) => id)
         .toSorted((left, right) => left - right),
-    ).toEqual([20, 21, 24]);
+    ).toEqual([22, 23, 24]);
     expect(
       rejectAIEditRevision(tailReceipt.revisionIds)(view.state, view.dispatch),
     ).toBe(true);
@@ -1033,9 +1033,9 @@ describe("unstamped revision id allocation", () => {
         revisionIds,
       })),
     ).toEqual([
-      { id: "third", suggestionId: "third", revisionIds: [50] },
+      { id: "first", suggestionId: "first", revisionIds: [50] },
       { id: "second", suggestionId: "second", revisionIds: [51] },
-      { id: "first", suggestionId: "first", revisionIds: [52] },
+      { id: "third", suggestionId: "third", revisionIds: [52] },
     ]);
 
     for (const suggestionId of ["first", "third", "second"]) {

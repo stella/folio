@@ -608,7 +608,12 @@ test("a cell paragraph's deletion and its row's or table's removal equal the lis
           result.applied.length,
           answers.filter((answer) => answer === "applied").length,
         );
-        assert.deepEqual(result.issues, []);
+        assert.deepEqual(
+          result.issues,
+          answers.flatMap((answer, index) =>
+            answer === "applied" ? [] : [`op-${index + 1}: ${answer}`],
+          ),
+        );
       }
     }
   }

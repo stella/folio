@@ -1,14 +1,16 @@
 /**
  * A batch that deletes a table and the paragraph that ends the document
- * after it, in either order, leaves what deleting the table and then the
- * paragraph one at a time leaves: the table is gone, or tracked pending
- * deletion, when the paragraph's deletion runs, so that deletion joins the
- * paragraph before the table (tracked, once accepted) and leaves no empty
- * paragraph behind.
+ * after it leaves what the same deletions leave one at a time. With the table
+ * listed first, it is gone, or tracked pending deletion, when the paragraph's
+ * deletion runs, so that deletion joins the paragraph before the table
+ * (tracked, once accepted) and leaves no empty paragraph behind. With the
+ * paragraph listed first, the table still stands, and the paragraph keeps its
+ * mark after it.
  */
 
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import type {
   FolioDocumentOperation,
   FolioDocumentOperationMode,
@@ -65,10 +67,13 @@ const deleteClosing = ({ closing }: Ids): FolioDocumentOperation => ({
 
 const CASES: {
   name: string;
+  /** Whether the closing paragraph's mark goes with it. */
+  joins: boolean;
   operations: (reviewer: FolioDocxReviewer) => FolioDocumentOperation[];
 }[] = [
   {
     name: "the table, then the closing paragraph",
+    joins: true,
     operations: (reviewer) => {
       const ids = idsOf(reviewer);
       return [
@@ -79,6 +84,7 @@ const CASES: {
   },
   {
     name: "the closing paragraph, then the table",
+    joins: false,
     operations: (reviewer) => {
       const ids = idsOf(reviewer);
       return [
@@ -89,6 +95,7 @@ const CASES: {
   },
   {
     name: "every row, then the closing paragraph",
+    joins: true,
     operations: (reviewer) => [
       ...rowAnchors(reviewer).map((blockId, index): FolioDocumentOperation => ({
         id: `row${index}`,
@@ -102,7 +109,7 @@ const CASES: {
 
 describe("a batch deleting a table and the final paragraph after it", () => {
   for (const mode of MODES)
-    for (const { name, operations } of CASES)
+    for (const { name, joins, operations } of CASES)
       test(`${mode}, ${name}: the batch does what one at a time does`, async () => {
         const options = { undefinedReferences: "refuse", mode } as const;
         const batch = await open();
@@ -112,20 +119,6 @@ describe("a batch deleting a table and the final paragraph after it", () => {
             snapshot: batch.snapshot(),
           }).skipped,
         ).toEqual([]);
-        // One at a time, the final paragraph's deletion runs last.
-        const single = await open();
-        const ordered = operations(single);
-        for (const operation of [
-          ...ordered.filter(({ id }) => id !== "closing"),
-          ...ordered.filter(({ id }) => id === "closing"),
-        ])
-          expect(
-            single.applyOperations([operation], {
-              ...options,
-              snapshot: single.snapshot(),
-            }).skipped,
-          ).toEqual([]);
-        expect(texts(batch)).toEqual(texts(single));
         const accepted = async (reviewer: FolioDocxReviewer) => {
           const copy = await FolioDocxReviewer.fromBuffer(
             await reviewer.toBuffer(),
@@ -134,7 +127,18 @@ describe("a batch deleting a table and the final paragraph after it", () => {
           copy.acceptAll();
           return texts(copy);
         };
-        expect(await accepted(batch)).toEqual(await accepted(single));
-        expect((await accepted(batch)).at(-1)).toBe("Before the table.");
+        expect(await accepted(batch)).toEqual([
+          "Opening words.",
+          "Before the table.",
+          ...(joins ? [] : [""]),
+        ]);
+        const bytes = await createDocx(fromMarkdown(MARKDOWN));
+        await expectBatchEqualsReplay({
+          bytes,
+          mode,
+          operations: operations(
+            await FolioDocxReviewer.fromBuffer(bytes.slice(0)),
+          ),
+        });
       });
 });

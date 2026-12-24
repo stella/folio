@@ -375,10 +375,11 @@ describe("a direct batch beside a deletion run", () => {
     expect(batchResult.skipped).toEqual([]);
   });
 
-  test("removes the run whole when a table past it goes too", async () => {
+  test("removes the run whole when a table past it goes first", async () => {
     // Tables after the first and the third paragraph, then one batch deleting
-    // the two paragraphs between them and the second table: a paragraph
-    // follows the run once the table goes.
+    // the second table and the two paragraphs between them: a paragraph
+    // follows the run once the table goes. Listed the other way round, the
+    // run's last paragraph goes while both tables stand, and keeps its mark.
     const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
       author: "Reviewer",
       session: "canonical",
@@ -397,15 +398,29 @@ describe("a direct batch beside a deletion run", () => {
     const right =
       reviewer.getContent().find(({ text }) => text === "right")?.id ??
       panic("Expected the second table's cell");
+    const deletions = [deletion("delete-1", 1), deletion("delete-2", 2)];
+    const removal: FolioDocumentOperation = {
+      id: "delete-table",
+      type: "deleteTable",
+      blockId: right,
+    };
+    const bytes = await reviewer.toBuffer();
+    for (const operations of [
+      [removal, ...deletions],
+      [...deletions, removal],
+    ])
+      // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+      await expectBatchEqualsReplay({
+        bytes,
+        mode: "direct",
+        operations,
+        author: "Reviewer",
+      });
     const result = reviewer.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         mode: "direct",
-        operations: [
-          deletion("delete-1", 1),
-          deletion("delete-2", 2),
-          { id: "delete-table", type: "deleteTable", blockId: right },
-        ],
+        operations: [removal, ...deletions],
       },
       {
         snapshot: reviewer.snapshot(),

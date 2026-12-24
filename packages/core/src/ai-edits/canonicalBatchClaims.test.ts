@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../../../../test/consumer-scenarios/support/batch-equals-replay";
 import {
   paragraphsDocx,
   presentationOf,
@@ -403,7 +404,8 @@ for (const mode of ["direct", "tracked-changes"] as const)
           refusedPendingColumn
             ? [
                 {
-                  id: "delete",
+                  // The one listed second meets the first one's review.
+                  id: reverse ? "insert" : "delete",
                   reason: "pendingTableChange",
                   canonicalRefusal: undefined,
                 },
@@ -411,7 +413,9 @@ for (const mode of ["direct", "tracked-changes"] as const)
             : [],
         );
         expect(result.applied.map(({ id }) => id).toSorted()).toEqual(
-          refusedPendingColumn ? ["insert"] : ["delete", "insert"],
+          refusedPendingColumn
+            ? [reverse ? "delete" : "insert"]
+            : ["delete", "insert"],
         );
         const undo = result.undoHandle ?? panic("An admitted batch needs undo");
         const pending = await reviewer.toBuffer();
@@ -420,37 +424,21 @@ for (const mode of ["direct", "tracked-changes"] as const)
         const final = await FolioDocxReviewer.fromBuffer(pending, { session });
         if (mode === "tracked-changes")
           expect(final.acceptAll().skipped).toEqual([]);
-        expect(final.getContent().map(({ text }) => text)).toEqual(
-          refusedPendingColumn
-            ? [
-                "Lead paragraph.",
-                "Left",
-                "New",
-                "Right",
-                "A1",
-                "X1",
-                "B1",
-                "A2",
-                "X2",
-                "B2",
-                "A3",
-                "X3",
-                "B3",
-                "Tail paragraph.",
-              ]
+        let table = ["Left", "New", "A1", "X1", "A2", "X2", "A3", "X3"];
+        if (refusedPendingColumn)
+          table = reverse
+            ? ["Left", "A1", "A2", "A3"]
             : [
-                "Lead paragraph.",
-                "Left",
-                "New",
-                "A1",
-                "X1",
-                "A2",
-                "X2",
-                "A3",
-                "X3",
-                "Tail paragraph.",
-              ],
-        );
+                ["Left", "New", "Right"],
+                ["A1", "X1", "B1"],
+                ["A2", "X2", "B2"],
+                ["A3", "X3", "B3"],
+              ].flat();
+        expect(final.getContent().map(({ text }) => text)).toEqual([
+          "Lead paragraph.",
+          ...table,
+          "Tail paragraph.",
+        ]);
       }
     });
 
@@ -667,14 +655,22 @@ for (const columns of [1, 2])
           },
           { undefinedReferences: "refuse" },
         );
-        expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
-          "delete",
-          "first",
-          "second",
-        ]);
+        // Listed first, the deletion of the only column takes the table, and
+        // nothing listed after it finds a column.
+        const tableGone = columns === 1 && reverse;
+        expect(result.applied.map(({ id }) => id).toSorted()).toEqual(
+          tableGone ? ["delete"] : ["delete", "first", "second"],
+        );
         expect(
           result.skipped.map(({ id, reason }) => ({ id, reason })),
-        ).toEqual([{ id: "overflow", reason: "payloadDoesNotFit" }]);
+        ).toEqual(
+          tableGone
+            ? ["second", "overflow", "first"].map((id) => ({
+                id,
+                reason: "missingBlock",
+              }))
+            : [{ id: "overflow", reason: "payloadDoesNotFit" }],
+        );
         const undo = result.undoHandle ?? panic("An admitted batch needs undo");
         const pending = await reviewer.toBuffer();
         expect(reviewer.undoDocumentOperations(undo).status).toBe("undone");
@@ -685,7 +681,11 @@ for (const columns of [1, 2])
           : ["First", "Second", "F1", "S1", "F2", "S2", "F3", "S3"];
         const expected =
           columns === 1
-            ? ["Lead paragraph.", ...inserted, "Tail paragraph."]
+            ? [
+                "Lead paragraph.",
+                ...(tableGone ? [] : inserted),
+                "Tail paragraph.",
+              ]
             : [
                 "Lead paragraph.",
                 "Left",
@@ -761,7 +761,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
 
 for (const mode of ["direct", "tracked-changes"] as const)
   for (const reverse of [false, true])
-    test(`${mode}: a column inserted after a one-column table's only column survives its deletion (reverse=${reverse})`, async () => {
+    test(`${mode}: a column inserted after a one-column table's only column survives a deletion listed after it (reverse=${reverse})`, async () => {
       const bytes = (
         await ensureParaIds(
           new Uint8Array(
@@ -811,25 +811,63 @@ for (const mode of ["direct", "tracked-changes"] as const)
       }
       // Direct, only the source column goes. Tracked, the session asks for
       // the table's pending review to be resolved first and leaves the
-      // table, the inserted column included, standing.
+      // table, the inserted column included, standing. Listed first, the
+      // deletion takes the table: a column put in it afterwards finds no
+      // table, or, tracked, goes with the table once accepted.
+      const gone = ["Lead paragraph.", "Tail paragraph."];
+      const expected = {
+        direct: {
+          insertedFirst: {
+            applied: ["delete", "insert"],
+            skipped: [],
+            texts: ["Lead paragraph.", "Added", "A1", "Tail paragraph."],
+          },
+          deletedFirst: {
+            applied: ["delete"],
+            skipped: [{ id: "insert", reason: "missingBlock" }],
+            texts: gone,
+          },
+        },
+        "tracked-changes": {
+          insertedFirst: {
+            applied: ["insert"],
+            skipped: [{ id: "delete", reason: "pendingTableChange" }],
+            texts: [
+              "Lead paragraph.",
+              "Only",
+              "Added",
+              "B1",
+              "A1",
+              "Tail paragraph.",
+            ],
+          },
+          deletedFirst: {
+            applied: ["delete", "insert"],
+            skipped: [],
+            texts: gone,
+          },
+        },
+      };
       expect(outcomes).toEqual([
-        mode === "direct"
-          ? {
-              applied: ["delete", "insert"],
-              skipped: [],
-              texts: ["Lead paragraph.", "Added", "A1", "Tail paragraph."],
-            }
-          : {
-              applied: ["insert"],
-              skipped: [{ id: "delete", reason: "pendingTableChange" }],
-              texts: [
-                "Lead paragraph.",
-                "Only",
-                "Added",
-                "B1",
-                "A1",
-                "Tail paragraph.",
-              ],
-            },
+        expected[mode][reverse ? "deletedFirst" : "insertedFirst"],
       ]);
+      const reader = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
+      const cell =
+        reader.snapshot().blocks.find(({ text }) => text === "B1") ??
+        panic("A fixture cell is missing");
+      const listed: FolioDocumentOperation[] = [
+        {
+          id: "insert",
+          type: "insertTableColumn",
+          blockId: cell.id,
+          position: "after",
+          cellTexts: ["Added", "A1"],
+        },
+        { id: "delete", type: "deleteTableColumn", blockId: cell.id },
+      ];
+      await expectBatchEqualsReplay({
+        bytes,
+        mode,
+        operations: reverse ? listed.toReversed() : listed,
+      });
     });
