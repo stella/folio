@@ -28,7 +28,7 @@ import {
   storyBody,
 } from "./blocks";
 import { validateOpsDocument } from "./contract";
-import { joinReceiver } from "./deletedBreakReceiver";
+import { joinReceiver, receiverTakesBlock } from "./deletedBreakReceiver";
 import type { DocumentEdit, DocumentEditEffects } from "./edits";
 import { structurallyEqual } from "./equality";
 import { firstSurvivorFields } from "./firstSurvivor";
@@ -263,6 +263,8 @@ type DeletedBreakTakeoverOptions = {
   index: number;
   blocks: readonly Paragraph[];
   revision: RevisionStamp | undefined;
+  /** The insertion is the destination of a move. */
+  move: true | undefined;
 };
 
 type DeletedBreakTakeover = {
@@ -274,29 +276,31 @@ type DeletedBreakTakeover = {
   receiver: Paragraph;
 };
 
-/** A mark's pending deletion, and the mark without it. */
+/** A mark's pending deletion or move away, and the mark without it. */
 const liftedDeletion = (mark: ParagraphMarkChange | undefined) => {
   if (mark?.deletion !== undefined) {
     const { deletion, ...added } = mark;
     const { takenFrom: _takenFrom, ...held } = deletion;
-    return held.kind === undefined
-      ? { deletion: held, mark: added, cut: {} }
-      : undefined;
+    return { deletion: held, mark: added, cut: {} };
   }
   if (
-    mark?.kind !== "del" ||
+    (mark?.kind !== "del" && mark?.kind !== "moveFrom") ||
     mark.joinsPastTables !== undefined ||
     mark.awaitsFollower !== undefined ||
     mark.handsOverProperties !== undefined
   )
     return undefined;
-  const { info, alsoRecorded, resolutionJoin, splitDate } = mark;
+  const { kind, info, alsoRecorded, resolutionJoin, splitDate } = mark;
   // Records of one removal are deletions; any other says more than the
   // deletion a new mark can hold.
-  if (alsoRecorded?.some(({ kind }) => kind !== "del") === true)
+  if (alsoRecorded?.some((record) => record.kind !== "del") === true)
     return undefined;
   return {
-    deletion: { info, ...(alsoRecorded === undefined ? {} : { alsoRecorded }) },
+    deletion: {
+      info,
+      ...(kind === "moveFrom" ? { kind } : {}),
+      ...(alsoRecorded === undefined ? {} : { alsoRecorded }),
+    },
     mark: undefined,
     cut: {
       ...(resolutionJoin === undefined ? {} : { resolutionJoin }),
@@ -340,6 +344,7 @@ const deletedBreakTakeover = ({
   index,
   blocks,
   revision,
+  move,
 }: DeletedBreakTakeoverOptions): Result<
   DeletedBreakTakeover | undefined,
   DocumentOpRefusal
@@ -367,13 +372,7 @@ const deletedBreakTakeover = ({
     at = next;
     if (block.pPrMark === undefined || !markGoes(block)) final = block;
   }
-  const shown = getParagraphPropertySnapshot(final);
-  const pending = final.propertyChanges?.at(0);
-  if (
-    pending !== undefined &&
-    (final.propertyChanges?.length !== 1 ||
-      !sameParagraphProperties(shown, getParagraphPropertySnapshot(anchor)))
-  )
+  if (!receiverTakesBlock(final, anchor))
     return Result.err(
       new DocumentOpRefusal({
         opType: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
@@ -403,14 +402,17 @@ const deletedBreakTakeover = ({
   for (const paragraph of blocks) {
     let content = paragraph.content;
     if (revision !== undefined) {
-      const wrapped = insertedContent({ paragraph, revision, move: undefined });
+      const wrapped = insertedContent({ paragraph, revision, move });
       if (wrapped.isErr()) return Result.err(wrapped.error);
       content = wrapped.value;
     }
     const mark: ParagraphMarkChange | undefined =
       revision === undefined
         ? undefined
-        : { kind: "ins", info: stampInfo(revision) };
+        : {
+            kind: move === true ? "moveTo" : "ins",
+            info: stampInfo(revision),
+          };
     if (paragraph !== last)
       added.push({
         ...paragraph,
@@ -423,7 +425,7 @@ const deletedBreakTakeover = ({
         content,
         pPrMark:
           mark === undefined
-            ? { ...lifted.deletion, kind: "del" }
+            ? { ...lifted.deletion, kind: lifted.deletion.kind ?? "del" }
             : { ...mark, deletion },
       });
   }
@@ -1317,19 +1319,17 @@ export const insertBlocks = ({
     return insertSectionBreaks({ document, op, applyOps });
   // Use the following paragraph as the unchanged boundary whenever possible.
   const list = blockListAt(body.content, location.list);
-  const words =
-    op.move === true
-      ? undefined
-      : joinedWordsAt(
-          list,
-          op.at.type === "after" ? location.index : location.index - 1,
-        );
+  const words = joinedWordsAt(
+    list,
+    op.at.type === "after" ? location.index : location.index - 1,
+  );
   if (words !== undefined) {
     const takeover = deletedBreakTakeover({
       list,
       index: words,
       blocks: op.blocks.map(canonicalizeInsertedParagraph),
       revision: op.revision,
+      move: op.move,
     });
     if (takeover.isErr()) return Result.err(takeover.error);
     if (takeover.value !== undefined)

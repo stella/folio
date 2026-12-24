@@ -435,7 +435,7 @@ export const bindListedOperation = ({
       });
       const start = clean.text.indexOf(effective.find);
       if (start < 0) return skipped(operation.id, "missingFind");
-      if (clean.text.indexOf(effective.find, start + 1) >= 0)
+      if (clean.text.includes(effective.find, start + 1))
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.find.length;
       return boundEntryFromSpan({
@@ -498,7 +498,7 @@ export const bindListedOperation = ({
       });
       const start = clean.text.indexOf(effective.quote);
       if (start < 0) return skipped(operation.id, "missingFind");
-      if (clean.text.indexOf(effective.quote, start + 1) >= 0)
+      if (clean.text.includes(effective.quote, start + 1))
         return skipped(operation.id, "ambiguousFind");
       const end = start + effective.quote.length;
       return boundEntryFromSpan({
@@ -558,8 +558,7 @@ export const bindListedOperation = ({
         return skipped(
           operation.id,
           "unsupportedBlock",
-          "The target block is not inside a table.",
-          INVALID_REQUEST,
+          "The block is not in a table.",
         );
       }
       return {
@@ -578,8 +577,7 @@ export const bindListedOperation = ({
         return skipped(
           operation.id,
           "unsupportedBlock",
-          "The target block is not inside a table.",
-          INVALID_REQUEST,
+          "The block is not in a table.",
         );
       }
       if (effective.rowCount === undefined) {

@@ -1929,7 +1929,7 @@ const projectChangedBlocks = (
     ),
     inline,
     // Committed edits align eagerly; unpublished drafts align on first read.
-    deferInline: deferInline === true,
+    deferInline,
   };
   const window: ProjectedBlock[] = [];
   for (let index = start; index < newEnd; index += 1) {

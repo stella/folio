@@ -108,6 +108,7 @@ export { mapTocBookmarkPosition } from "./tocIntent";
 export { packageResourcesOpOf, referencedStyleIdsOf } from "./packageResources";
 export { combineEditEffects, combineEdits } from "./edits";
 export { reviewFieldsOf } from "./review";
+export { receiverTakesBlock } from "./deletedBreakReceiver";
 export { paragraphVisibleTextRuns } from "./pendingJoins";
 export { revisionInfosIn } from "./revisionInfo";
 export {

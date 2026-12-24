@@ -22,6 +22,26 @@ import {
 } from "./review";
 import { DOCUMENT_OP_TYPES, type SetParagraphReviewOp } from "./types";
 
+/**
+ * Whether a block can go between `words` and `final`, the paragraph their
+ * deleted break runs into, by taking that break over: standing apart again,
+ * the words would lose a pending property change only `final` holds.
+ */
+export const receiverTakesBlock = (
+  final: Paragraph,
+  words: Paragraph,
+): boolean => {
+  const changes = final.propertyChanges?.length ?? 0;
+  return (
+    changes === 0 ||
+    (changes === 1 &&
+      sameParagraphProperties(
+        getParagraphPropertySnapshot(final),
+        getParagraphPropertySnapshot(words),
+      ))
+  );
+};
+
 type JoinReceiverOptions = {
   /** The paragraph a deleted break runs into. */
   final: Paragraph;

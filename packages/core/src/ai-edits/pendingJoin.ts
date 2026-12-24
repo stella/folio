@@ -437,12 +437,13 @@ const insertionBeforeWordlessJoin = (
  * `paragraphPos` into a mark that keeps none, as deleting a container's last
  * paragraph leaves it. A block put among those paragraphs goes right after
  * this one and takes over its deleted break, so accepting runs no words into
- * the block. Null where no such join runs through, or where a paragraph after
- * this place in the join keeps words.
+ * the block. `survivor` is the paragraph holding that mark. Null where no such
+ * join runs through, or where a paragraph after this place in the join keeps
+ * words.
  */
 export const wordsJoinedIntoNone = (
   options: PendingJoinBoundsOptions,
-): number | null => {
+): { words: number; survivor: number } | null => {
   const { doc, paragraphPos } = options;
   const paragraph = doc.nodeAt(paragraphPos);
   if (paragraph?.type.name !== "paragraph" || keepsWords(options)) return null;
@@ -459,7 +460,7 @@ export const wordsJoinedIntoNone = (
     previous = joinedFromBefore(doc, previous)
   )
     if (keepsWords({ ...options, paragraphPos: previous })) words = previous;
-  return words !== null && words < paragraphPos ? words : null;
+  return words !== null && words < paragraphPos ? { words, survivor } : null;
 };
 
 /** Where a paragraph put after one whose break is pending removal goes. */

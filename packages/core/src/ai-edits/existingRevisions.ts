@@ -85,6 +85,10 @@ export const createExistingRevisionGuard = ({
         );
       case "unclaimed":
         return false;
+      default: {
+        const unreachable: never = claim;
+        return unreachable;
+      }
     }
   };
 };

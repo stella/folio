@@ -273,5 +273,9 @@ export const editClaim = ({
             : foldedBlankCellRanges(doc, { tablePosition, rectangle: merge }),
       };
     }
+    default: {
+      const unreachable: never = item;
+      return unreachable;
+    }
   }
 };

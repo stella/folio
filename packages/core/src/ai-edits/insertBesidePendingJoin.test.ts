@@ -345,18 +345,9 @@ describe("insertions on both sides of a pending join", () => {
     });
 });
 
-// The canonical session puts it after the final paragraph, whose mark holds
-// the pending formatting change the deletion recorded: moving that change
-// onto a new final paragraph is refused by that pending change.
-const FINAL_MARK_REFUSAL = {
-  reason: "pendingParagraphPropertyChange",
-  message:
-    "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.",
-} as const;
-
 describe("an insertion after a paragraph whose break a final deletion retires", () => {
   for (const session of SESSIONS)
-    test(`stays beside it: the emptied final paragraph has no words to join (${session})`, async () => {
+    test(`stays beside it and takes the retired break over (${session})`, async () => {
       const reviewer = await open(session);
       const blocks = reviewer.snapshot().blocks;
       const [item, last] = [blocks.at(1), blocks.at(-1)];
@@ -369,7 +360,6 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
           mode: "tracked-changes",
         },
       );
-      const before = reviewer.snapshot();
       const { skipped } = reviewer.applyOperations(
         [
           {
@@ -381,16 +371,16 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
         ],
         { undefinedReferences: "refuse", mode: "tracked-changes" },
       );
-      if (session === "canonical") {
-        expect(skipped).toEqual([
-          expect.objectContaining({ id: "after", ...FINAL_MARK_REFUSAL }),
-        ]);
-        expect(reviewer.snapshot()).toEqual(before);
-        return;
-      }
       expect(skipped).toEqual([]);
-      const texts = reviewer.snapshot().blocks.map(({ text }) => text);
-      expect(texts.indexOf("After.")).toBe(texts.indexOf(item.text) + 1);
+      const texts = blocks.map(({ text }) => text);
+      const rejected = reviewer.fork();
+      rejected.rejectAll();
+      expect(rejected.snapshot().blocks.map(({ text }) => text)).toEqual(texts);
+      reviewer.acceptAll();
+      expect(reviewer.snapshot().blocks.map(({ text }) => text)).toEqual([
+        ...texts.slice(0, -1),
+        "After.",
+      ]);
     });
 });
 

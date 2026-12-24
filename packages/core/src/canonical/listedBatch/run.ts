@@ -272,7 +272,14 @@ export const runListedBatch = ({
     }
 
     let translatedOperation = translated.operation;
-    if (listStart !== undefined) {
+    if (translated.atListStart === true) {
+      const blockId = blockIdOfOperation(translatedOperation);
+      const held =
+        liveProjection.paragraph(blockId) ??
+        panic("A list start names no paragraph", { blockId });
+      const $held = liveProjection.doc.resolve(held.start - 1);
+      listStart = { blockId, position: $held.start() };
+    } else if (listStart !== undefined) {
       const restated = restateAtListStart({
         operation:
           batch.operations[entryIndex] ??

@@ -349,7 +349,7 @@ export const verifyTrackedOperations = ({
         operation.moveId === undefined,
     ),
     ...(sourceRanges === undefined ? {} : { sourceRanges }),
-    acceptedCommentIds: review.acceptedCommentIds,
+    acceptedCommentIds: (side) => review.acceptedCommentIds(side),
   });
   const createdCommentIds = new Set(
     applied.flatMap(({ commentId }) =>

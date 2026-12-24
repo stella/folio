@@ -19,6 +19,10 @@ import type {
   TableRow,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
+import {
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
+} from "../model/tableCellVerticalMerge";
 import { gridSpanInColumns } from "../model/tableGridLimits";
 import { tableReviewGeometry } from "../model/tableReviewGeometry";
 import { storyBody } from "./blocks";
@@ -72,7 +76,8 @@ export type LivePointAddress = {
 export type LiveGapAddress = {
   side: "before" | "after";
   blockId: string;
-  target: "paragraph" | "table";
+  /** `listStart`: before everything in the list that holds `blockId`. */
+  target: "paragraph" | "table" | "listStart";
 };
 
 export type TableStructureBinding = {
@@ -329,11 +334,11 @@ const findLiveTableInDocument = (
   paraId: string,
 ): Table | undefined => {
   const targetKey = idKey(paraId);
-  const body = storyBody(document, story);
-  if (body !== undefined) {
-    const found = locateTableContainingParagraph(body.content, targetKey);
-    if (found !== undefined) return found;
-  }
+  const inBody = locateTableContainingParagraph(
+    storyBody(document, story).content,
+    targetKey,
+  );
+  if (inBody !== undefined) return inBody;
   for (const box of textBoxStoriesIn(document, story)) {
     const boxBody = findStoryBody(document, box);
     if (boxBody !== undefined) {
@@ -345,21 +350,9 @@ const findLiveTableInDocument = (
 };
 
 const opTargetStory = (op: DocumentOp): OpStory | undefined => {
-  if ("story" in op && op.story !== undefined) return op.story;
-  if (
-    "at" in op &&
-    typeof op.at === "object" &&
-    op.at !== null &&
-    "story" in op.at
-  )
-    return op.at.story;
-  if (
-    "from" in op &&
-    typeof op.from === "object" &&
-    op.from !== null &&
-    "story" in op.from
-  )
-    return op.from.story;
+  if ("story" in op) return op.story;
+  if ("at" in op && "story" in op.at) return op.at.story;
+  if ("from" in op && "story" in op.from) return op.from.story;
   return undefined;
 };
 
@@ -501,10 +494,11 @@ export class BatchAddressTranslator {
   ): BatchAddressTranslator {
     const translator = new BatchAddressTranslator(story);
     const filter = options?.isAddressableParagraph;
-    const body = storyBody(document, story);
-    if (body !== undefined) {
-      translator.registerContainer("root", body.content, filter);
-    }
+    translator.registerContainer(
+      "root",
+      storyBody(document, story).content,
+      filter,
+    );
     for (const [index, box] of textBoxStoriesIn(document, story).entries()) {
       const boxBody = findStoryBody(document, box);
       if (boxBody !== undefined) {
@@ -625,7 +619,8 @@ export class BatchAddressTranslator {
       // A continuation cell can hold words of its own. Where the projection
       // shows them they are addressed like any others.
       if (
-        cell.formatting?.vMerge !== "continue" ||
+        tableCellVerticalMerge(cell.formatting?.vMerge) !==
+          TABLE_CELL_VERTICAL_MERGES.CONTINUE ||
         isAddressableParagraph !== undefined
       ) {
         this.registerContainer(
@@ -789,16 +784,19 @@ export class BatchAddressTranslator {
         ? undefined
         : { side, blockId: representative.id, target: "table" };
     }
-    // For a block wrapper (e.g. content control), `before` anchors at its first
-    // paragraph and `after` at its last paragraph so an insertion after the
-    // wrapper lands past all of its paragraphs rather than inside after the first.
-    const representative = this.paragraphOfBlock(
-      block,
-      side === "before" ? "first" : "last",
-    );
-    return representative === undefined
+    // A paragraph names a place inside its content control, so the place
+    // beside the control is named from its other neighbour.
+    const list = this.containers.get(block.containerKey) ?? [];
+    const at = list.indexOf(block) + (side === "before" ? -1 : 1);
+    const neighbour = at < 0 ? undefined : list[at];
+    if (neighbour !== undefined)
+      return neighbour.kind === "wrapper" || this.isNestedTable(neighbour)
+        ? undefined
+        : this.gapAddressOf(neighbour, side === "before" ? "after" : "before");
+    const held = list.find(({ kind }) => kind === "paragraph");
+    return side === "after" || held?.kind !== "paragraph"
       ? undefined
-      : { side, blockId: representative.id, target: "paragraph" };
+      : { side, blockId: held.id, target: "listStart" };
   }
 
   private resolveInsertionSlot(at: TableInsertionPoint):
@@ -1710,7 +1708,10 @@ export class BatchAddressTranslator {
           nextCells.push(createdCell);
           this.cellByKey.set(cellKey, createdCell);
           this.cellByContainerKey.set(cellContainerKey, createdCell);
-          if (liveCell.formatting?.vMerge !== "continue") {
+          if (
+            tableCellVerticalMerge(liveCell.formatting?.vMerge) !==
+            TABLE_CELL_VERTICAL_MERGES.CONTINUE
+          ) {
             this.registerContainer(cellContainerKey, liveCell.content);
           } else {
             this.containers.set(cellContainerKey, []);

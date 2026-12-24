@@ -59,6 +59,7 @@ import {
   paragraphsThroughTextBoxes,
   paragraphVisibleTextRuns,
   pendingSuggestionIdsIn,
+  receiverTakesBlock,
   type RecordedRevisionIds,
   revisionSpan,
   type RunPropsPatch,
@@ -1017,9 +1018,42 @@ const positionAfter = (paragraph: ProjectedParagraph, doc: PMNode): number =>
 
 type PlaceAfterOptions = Omit<BesidePendingJoinOptions, "side">;
 
+type TakesBlockAfterOptions = {
+  words: ProjectedParagraph;
+  /** The paragraph their break runs into, which keeps none. */
+  survivor: number;
+  projection: CanonicalProjection;
+  noteReferences: NoteReferenceLabels;
+};
+
+/**
+ * Whether a block put after `words` can take over the break they lose
+ * (`receiverTakesBlock`). Where the join runs on into a table, it cannot.
+ */
+const takesBlockAfter = ({
+  words,
+  survivor,
+  projection,
+  noteReferences,
+}: TakesBlockAfterOptions): boolean => {
+  const { doc } = projection;
+  const final =
+    projection.paragraphStartingAt(survivor) ??
+    panic("A pending join lost its paragraph.");
+  return (
+    receiverTakesBlock(final.source, words.source) &&
+    !joinStopsAtTableAfter({
+      insertedBlock: "paragraph",
+      doc,
+      paragraphPos: positionAfter(final, doc),
+      noteReferences,
+    })
+  );
+};
+
 /**
  * Where a paragraph put after `paragraph` goes (`insertionAfterPendingBreak`):
- * right after it, or after the paragraph its pending join leaves, in every
+ * right after it, or after the paragraph its pending join leaves with words, in every
  * mode, so a suggestion lands where the same tracked insertion does.
  */
 const placeAfter = ({
@@ -1036,6 +1070,17 @@ const placeAfter = ({
     case "afterParagraph":
       return besideAsItStands(paragraph);
     case "afterJoin": {
+      // The block takes over the break the words lose (`pastWordlessJoin`).
+      if (
+        rule.keepsWords &&
+        takesBlockAfter({
+          words: paragraph,
+          survivor: rule.survivor,
+          projection,
+          noteReferences,
+        })
+      )
+        return besideAsItStands(paragraph);
       const end =
         projection.paragraphStartingAt(rule.survivor) ??
         panic("A pending join lost its paragraph.");
@@ -1188,6 +1233,15 @@ const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
   markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
   !paragraphContentOf(paragraph, "accepted");
 
+/** Whether `paragraph` goes whole and a content control follows it. */
+const goesWholeBeforeControl = (
+  paragraph: ProjectedParagraph,
+  projection: CanonicalProjection,
+): boolean =>
+  goesWholeOnAcceptance(paragraph.node) &&
+  projection.doc.nodeAt(positionAfter(paragraph, projection.doc))?.type.name ===
+    "blockSdt";
+
 /**
  * Where an insertion beside `paragraph` goes, read as the joined paragraph a
  * pending join makes of it in the document the batch read
@@ -1225,27 +1279,43 @@ const besidePendingJoin = ({
 };
 
 /**
- * The paragraph a block put before `paragraph` goes after, where words run
+ * The paragraph a block put beside `paragraph` goes after, where words run
  * through it into a mark that keeps none (`wordsJoinedIntoNone`).
  */
 const pastWordlessJoin = ({
   paragraph,
   projection,
   noteReferences,
-}: PlaceAfterOptions): ProjectedParagraph | undefined => {
-  const position = wordsJoinedIntoNone({
+  side,
+}: BesidePendingJoinOptions): ProjectedParagraph | undefined => {
+  const join = wordsJoinedIntoNone({
     doc: projection.doc,
     paragraphPos: paragraph.start - 1,
     noteReferences,
   });
-  return position === null
-    ? undefined
-    : (projection.paragraphStartingAt(position) ??
-        panic("A pending join lost its paragraph."));
+  if (join === null) return undefined;
+  const words =
+    projection.paragraphStartingAt(join.words) ??
+    panic("A pending join lost its paragraph.");
+  // After the join's end, a block takes the mark kept there, unless that holds
+  // a pending property change: then it goes after the words, as before them.
+  const survivor =
+    projection.paragraphStartingAt(join.survivor) ??
+    panic("A pending join lost its paragraph.");
+  return side === "before" ||
+    ((survivor.source.propertyChanges?.length ?? 0) > 0 &&
+      takesBlockAfter({
+        words,
+        survivor: join.survivor,
+        projection,
+        noteReferences,
+      }))
+    ? words
+    : undefined;
 };
 
 /**
- * Whose properties a block put before `named` copies where it goes after
+ * Whose properties a block put beside `named` copies where it goes after
  * `place` (`pastWordlessJoin`): `named` as it stands, which holds the
  * properties of the words joined into it. A block put there earlier gave it
  * its own, so past pending insertions it is the paragraph before them.
@@ -4398,9 +4468,7 @@ export class CanonicalPublicOperations {
               skip: {
                 id: originalOperation.id,
                 reason: failure.reason,
-                ...(failure.message === undefined
-                  ? {}
-                  : { message: failure.message }),
+                message: failure.message,
               },
               ...(failure.refusal === undefined
                 ? {}
@@ -4689,9 +4757,8 @@ export class CanonicalPublicOperations {
                   if (
                     op.blocks.some(
                       (b) =>
-                        b.type === "paragraph" &&
-                        (b.formatting?.numPr !== undefined ||
-                          b.formatting?.styleId !== undefined),
+                        b.formatting?.numPr !== undefined ||
+                        b.formatting?.styleId !== undefined,
                     )
                   ) {
                     return true;
@@ -5205,7 +5272,6 @@ export class CanonicalPublicOperations {
     // break the block deletion retires, as one at a time once they are gone.
     if (
       after === null &&
-      !isMove &&
       followsParagraphPastGoneTables({
         doc,
         position: joinStart - 1,
@@ -5510,19 +5576,27 @@ export class CanonicalPublicOperations {
       // where `insertionAfterPendingBreak` puts it, and one put before a
       // paragraph goes before the join it is part of, in every mode: a
       // suggestion lands where the same tracked insertion does, so
-      // accepting it leaves what the direct edit does.
+      // accepting it leaves what the direct edit does. One put after a
+      // paragraph going whole before a content control goes before it: that
+      // paragraph's mark has no paragraph after it to run into.
       const placing = { paragraph, projection, noteReferences };
+      const side =
+        operation.type === "insertBeforeBlock" ||
+        goesWholeBeforeControl(paragraph, projection)
+          ? "before"
+          : "after";
       const pastJoin =
-        operation.type === "insertBeforeBlock" &&
-        (staysInCell ||
-          findOutermostTableBoundary(projection.doc, paragraph.start - 1) ===
-            null)
-          ? pastWordlessJoin(placing)
+        staysInCell ||
+        findOutermostTableBoundary(projection.doc, paragraph.start - 1) === null
+          ? pastWordlessJoin({ ...placing, side })
           : undefined;
-      const insertion: BlockInsertion =
-        pastJoin === undefined
-          ? operation
-          : { ...operation, type: "insertAfterBlock" };
+      const insertion: BlockInsertion = {
+        ...operation,
+        type:
+          pastJoin === undefined && side === "before"
+            ? "insertBeforeBlock"
+            : "insertAfterBlock",
+      };
       let placed: BesidePendingJoin;
       if (pastJoin !== undefined)
         placed = {
@@ -5533,9 +5607,8 @@ export class CanonicalPublicOperations {
             projection,
           ),
         };
-      else if (operation.type === "insertAfterBlock")
-        placed = placeAfter(placing);
-      else placed = besidePendingJoin({ ...placing, side: "before" });
+      else if (side === "after") placed = placeAfter(placing);
+      else placed = besidePendingJoin({ ...placing, side });
       // A block the join would run into the words before it, or into a
       // table after it, waits for the join to be resolved.
       const gap =

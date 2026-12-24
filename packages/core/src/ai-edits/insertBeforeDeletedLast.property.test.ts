@@ -292,15 +292,18 @@ test("blocks put beside deleted last paragraphs stay paragraphs of their own", a
           calls === "together"
             ? [insertions]
             : insertions.map((insertion) => [insertion]);
-        for (const operations of batches)
+        let firstPrecedesAnchor = false;
+        for (const [index, operations] of batches.entries()) {
           for (const [id, reason] of send(reviewer, container, operations, mode)
             .refused)
             refused.set(id, reason);
-        // Right after a last paragraph that keeps its mark, a block takes that
-        // mark over, which a pending change of its properties holds back.
-        if (side === "before") expect([...refused]).toEqual([]);
-        for (const reason of refused.values())
-          expect(reason).toBe("pendingParagraphPropertyChange");
+          if (index > 0) continue;
+          const { blocks } = snapshotOf(reviewer, container);
+          firstPrecedesAnchor =
+            blocks.findIndex(({ text }) => text === INSERTED[0]) <
+            blocks.findIndex(({ id }) => id === blockId);
+        }
+        expect([...refused]).toEqual([]);
 
         const rejected = reviewer.fork();
         rejected.rejectAll();
@@ -314,18 +317,15 @@ test("blocks put beside deleted last paragraphs stay paragraphs of their own", a
           ).toEqual(original);
 
         reviewer.acceptAll();
-        // Sent alone, each goes right after its anchor, ahead of the earlier.
+        // Sent alone, each goes right after its anchor, ahead of the earlier,
+        // unless the earlier one had to go before the anchor.
         const landed =
-          side === "after" && calls === "one each"
+          side === "after" && calls === "one each" && !firstPrecedesAnchor
             ? INSERTED.toReversed()
             : INSERTED;
         const at = without.indexOf(`Clause ${kept - 1}.`) + 1;
         expect(readTexts(reviewer, container)).toEqual(
-          without.toSpliced(
-            at,
-            0,
-            ...landed.filter((text) => !refused.has(text)),
-          ),
+          without.toSpliced(at, 0, ...landed),
         );
       },
     ),

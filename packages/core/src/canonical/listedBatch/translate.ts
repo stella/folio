@@ -34,6 +34,8 @@ export type TranslateResult =
        * `insertTableColumn`, computed by `BatchAddressTranslator` (batch rule "Tables").
        */
       resolvedColumnIndex?: number;
+      /** The insertion goes to the start of the list its anchor stands in. */
+      atListStart?: true;
     }
   | { status: "skipped"; reason: FolioAIEditSkipReason; message?: string };
 
@@ -176,6 +178,7 @@ export const translateBoundOperation = ({
         return { status: "skipped", reason: moved.status };
       return {
         status: "ok",
+        ...(moved.address.target === "listStart" ? { atListStart: true } : {}),
         operation:
           moved.address.side === "after"
             ? {
@@ -205,9 +208,10 @@ export const translateBoundOperation = ({
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };
-      // An insertTable anchored in a cell always goes beside the outermost table (types.ts), so moved.address.target is intentionally unused.
+      // An insertTable anchored in a cell always goes beside the outermost table (types.ts), so a table target needs no telling.
       return {
         status: "ok",
+        ...(moved.address.target === "listStart" ? { atListStart: true } : {}),
         operation: {
           ...operation,
           position: moved.address.side,

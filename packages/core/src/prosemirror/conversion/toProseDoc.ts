@@ -1322,7 +1322,9 @@ const convertStoryBlocks = ({
         return [convertBlockMoveRangeBoundary(block)];
       default: {
         const unsupported: never = block;
-        panic(`Unsupported block content: ${JSON.stringify(unsupported)}`);
+        return panic(
+          `Unsupported block content: ${JSON.stringify(unsupported)}`,
+        );
       }
     }
   };
