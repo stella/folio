@@ -335,6 +335,16 @@ const examples: [Case][] = [
       ],
     },
   ],
+  // A join the first block ends, with words after the second's place in it.
+  [
+    {
+      states: ["joined", "deleted", "kept", "deleted"],
+      insertions: [
+        { side: "before", anchor: 3 },
+        { side: "before", anchor: 1 },
+      ],
+    },
+  ],
   // One gap with nothing pending: the batch keeps its own order there.
   [
     {
