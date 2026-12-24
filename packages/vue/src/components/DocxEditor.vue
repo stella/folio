@@ -768,14 +768,11 @@ provideFolioUI(props.components);
 const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
-const reportToHost = useHostReport(props);
+const reportToHost = useHostReport();
 
 /** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
-  reportToHost("onChange", {
-    emit: () => emit("change", doc),
-    call: (listener) => listener(doc),
-  });
+  reportToHost("change", [doc], () => emit("change", doc));
   emit("update:document", doc);
 }
 
@@ -785,10 +782,7 @@ function reportEditorError(error: Error): void {
   // The user reads the catalog's message; the error goes to onError.
   if (CanonicalSessionRefusalError.is(error))
     showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
-  reportToHost("onError", {
-    emit: () => emit("error", error),
-    call: (listener) => listener(error),
-  });
+  reportToHost("error", [error], () => emit("error", error));
 }
 
 const editorMode = ref<EditorMode>(props.mode);
@@ -1404,10 +1398,9 @@ const commentManagement = useCommentManagement({
   commentsFromRoom: () => props.collaboration !== undefined,
   canonicalTick: stateTick,
   onCommentsChange: (next) =>
-    reportToHost("onCommentsChange", {
-      emit: () => emit("comments-change", next),
-      call: (listener) => listener(next),
-    }),
+    reportToHost("comments-change", [next], () =>
+      emit("comments-change", next),
+    ),
   reLayout,
   readOnly: () => readOnly.value,
   onReadOnlyEditAttempt: reportReadonlyEditAttempt,
@@ -1813,10 +1806,7 @@ function setEditorMode(mode: EditorMode): void {
     return;
   }
   editorMode.value = mode;
-  reportToHost("onModeChange", {
-    emit: () => emit("mode-change", mode),
-    call: (listener) => listener(mode),
-  });
+  reportToHost("mode-change", [mode], () => emit("mode-change", mode));
 }
 
 function handleMenuAction(action: string): void {
@@ -2120,10 +2110,9 @@ const documentSearch = useFindReplace({
   readOnly,
   onReadonlyEditAttempt: reportReadonlyEditAttempt,
   onResultChange: (result) =>
-    reportToHost("onFindResultChange", {
-      emit: () => emit("find-result-change", result),
-      call: (listener) => listener(result),
-    }),
+    reportToHost("find-result-change", [result], () =>
+      emit("find-result-change", result),
+    ),
 });
 watch(layout, () => {
   if (documentSearch.searchText.value) documentSearch.scheduleSearch();
