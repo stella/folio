@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { SHAPE_TYPE_VALUES } from "../../../types/documentEnumValues";
 import { schema } from "../../schema";
-import { parseTextBoxWordArt } from "./TextBoxExtension";
+import { parseTextBoxShapeType, parseTextBoxWordArt } from "./TextBoxExtension";
 
 describe("TextBoxExtension toDOM border", () => {
   const styleOf = (attrs: Record<string, unknown>): string => {
@@ -62,6 +63,30 @@ describe("TextBoxExtension toDOM border", () => {
       expect(styleOf({ verticalAlign })).not.toContain("justify-content:");
     },
   );
+});
+
+test("a copied text box carries its preset geometry", () => {
+  const geometryAdjustments = '[{"name":"adj","formula":"val 5000"}]';
+  const node = schema.node(
+    "textBox",
+    { shapeType: "roundRect", geometryAdjustments },
+    [schema.node("paragraph")],
+  );
+  expect(node.type.spec.toDOM?.(node)).toEqual([
+    "div",
+    expect.objectContaining({
+      "data-shape-type": "roundRect",
+      "data-geometry-adjustments": geometryAdjustments,
+    }),
+    0,
+  ]);
+});
+
+test("a pasted text box takes every preset, and not the model's name for a text box", () => {
+  for (const value of SHAPE_TYPE_VALUES)
+    expect(parseTextBoxShapeType(value)).toBe(
+      value === "textBox" ? undefined : value,
+    );
 });
 
 describe("TextBoxExtension WordArt DOM attrs", () => {

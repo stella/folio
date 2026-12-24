@@ -54,6 +54,7 @@ import { ShadingProperties } from '@stll/docx-core/model';
 import { ShapeFill } from '@stll/docx-core/model';
 import { ShapeOutline } from '@stll/docx-core/model';
 import { ShapeTextBody } from '@stll/docx-core/model';
+import { ShapeType } from '@stll/docx-core/model';
 import { SpacingExplicit } from '@stll/docx-core/model';
 import { TableBorders } from '@stll/docx-core/model';
 import { TableCell } from '@stll/docx-core/model';

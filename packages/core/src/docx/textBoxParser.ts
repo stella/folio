@@ -54,7 +54,9 @@ import {
 import { parseNonVisualDrawingNames } from "./nonVisualDrawingProps";
 import type { NumberingMap } from "./numberingParser";
 import type { ParseContext } from "./parseContext";
+import { narrowEnum, ShapeTypeSchema } from "./parserEnums";
 import type { PreviewLedger } from "./previewBudget";
+import { parseGeometryAdjustments } from "./shapeParser";
 import type { StyleMap } from "./styleParser";
 import {
   findChildByLocalName,
@@ -464,6 +466,7 @@ export function parseTextBox(
   if (outline) {
     textBox.outline = outline;
   }
+  Object.assign(textBox, parseTextBoxGeometry(spPr ?? null));
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
   }
@@ -593,6 +596,7 @@ export function parseTextBoxFromShape(
   if (outline) {
     textBox.outline = outline;
   }
+  Object.assign(textBox, parseTextBoxGeometry(spPr ?? null));
   if (bodyProps.margins) {
     textBox.margins = bodyProps.margins;
   }
@@ -677,6 +681,30 @@ export function isFloatingTextBox(textBox: TextBox): boolean {
 export function hasTextBoxFill(textBox: TextBox): boolean {
   return textBox.fill !== undefined && textBox.fill.type !== "none";
 }
+
+/** The preset geometry of a text box, absent for a plain rectangle. */
+const parseTextBoxGeometry = (
+  spPr: XmlElement | null,
+): Pick<TextBox, "shapeType" | "geometryAdjustments"> => {
+  const preset = findChildByLocalName(spPr, "prstGeom");
+  const shapeType = narrowEnum(
+    getAttribute(preset, null, "prst"),
+    ShapeTypeSchema,
+  );
+  // `textBox` is the model's own name for a text box, not a preset.
+  if (
+    shapeType === undefined ||
+    shapeType === "rect" ||
+    shapeType === "textBox"
+  ) {
+    return {};
+  }
+  const geometryAdjustments = parseGeometryAdjustments(spPr);
+  return {
+    shapeType,
+    ...(geometryAdjustments === undefined ? {} : { geometryAdjustments }),
+  };
+};
 
 /**
  * Check if text box has outline

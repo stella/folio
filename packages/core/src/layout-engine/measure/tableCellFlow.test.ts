@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_TEXTBOX_MARGINS } from "../types";
 import type {
   ImageRun,
   ParagraphBlock,
@@ -76,6 +77,8 @@ const textBoxMeasure: TextBoxMeasure = {
   kind: "textBox",
   width: 20,
   height: 20,
+  cornerRadius: 0,
+  contentInsets: DEFAULT_TEXTBOX_MARGINS,
   innerMeasures: [],
 };
 

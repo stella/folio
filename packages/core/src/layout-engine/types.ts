@@ -16,7 +16,9 @@ import type {
   SdtProperties,
   SdtType,
   SectionStart,
+  ShapeGeometryAdjustment,
   ShapeTextBody,
+  ShapeType,
   TableCellFormatting,
   TableWidthType,
   UnderlineStyle,
@@ -1116,6 +1118,10 @@ export type TextBoxBlock = {
   outlineColor?: string;
   /** Outline dash style, or `"none"` for an explicit no-outline. */
   outlineStyle?: OutlineStyleAttr;
+  /** DrawingML preset geometry (e.g. `roundRect`) when not a plain rectangle. */
+  shapeType?: Exclude<ShapeType, "textBox">;
+  /** DrawingML preset geometry adjustment values (`a:avLst/a:gd`). */
+  geometryAdjustments?: ShapeGeometryAdjustment[];
   /** DrawingML rotation and/or flips, serialized as CSS transform functions. */
   transform?: string;
   /** Internal padding */
@@ -1367,6 +1373,10 @@ export type TextBoxMeasure = {
   kind: "textBox";
   width: number;
   height: number;
+  /** Corner radius of the box in px, 0 for square corners. */
+  cornerRadius: number;
+  /** Distance from each edge to the content the lines were measured with. */
+  contentInsets: { top: number; right: number; bottom: number; left: number };
   /** Pre-measured inner content (avoids re-measuring during render) */
   innerMeasures: (ParagraphMeasure | TableMeasure)[];
 };

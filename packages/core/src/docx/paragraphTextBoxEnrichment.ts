@@ -473,6 +473,12 @@ const groupTextBoxShape = (
   const shape: Shape = {
     type: "shape",
     shapeType: "textBox",
+    ...(textBox?.shapeType !== undefined
+      ? { presetGeometry: textBox.shapeType }
+      : {}),
+    ...(textBox?.geometryAdjustments !== undefined
+      ? { geometryAdjustments: textBox.geometryAdjustments }
+      : {}),
     size,
     ...(textBox?.name !== undefined ? { name: textBox.name } : {}),
     ...(textBox?.alt !== undefined ? { alt: textBox.alt } : {}),
@@ -680,6 +686,12 @@ const enrichTextBoxRuns = ({
       const shape: Shape = {
         type: "shape",
         shapeType: "textBox",
+        ...(textBox.shapeType !== undefined
+          ? { presetGeometry: textBox.shapeType }
+          : {}),
+        ...(textBox.geometryAdjustments !== undefined
+          ? { geometryAdjustments: textBox.geometryAdjustments }
+          : {}),
         size: textBox.size,
         ...(textBox.name !== undefined ? { name: textBox.name } : {}),
         ...(textBox.alt !== undefined ? { alt: textBox.alt } : {}),

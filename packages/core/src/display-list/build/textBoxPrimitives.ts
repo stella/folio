@@ -7,7 +7,6 @@
 
 import { nestedTableMeasure } from "../../layout-engine/measure/tableFragmentRows";
 import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
-import { DEFAULT_TEXTBOX_MARGINS } from "../../layout-engine/types";
 import type {
   TextBoxBlock,
   TextBoxFragment,
@@ -210,7 +209,20 @@ const paintUnrotatedTextBoxFragment = ({
     }
   }
 
-  const margins = block.margins ?? DEFAULT_TEXTBOX_MARGINS;
+  const paintsFrame = primitives.some(
+    (primitive) =>
+      primitive.kind === "rect" &&
+      ((primitive.fill?.a ?? 0) > 0 || (primitive.stroke?.color.a ?? 0) > 0),
+  );
+  if (measure.cornerRadius > 0 && paintsFrame) {
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textBoxRoundedCorners,
+      pageIndex: context.pageIndex,
+      detail: "rounded text box corners paint square",
+    });
+  }
+
+  const margins = measure.contentInsets;
   // The measurer wrapped against `width - margins`, ignoring the outline, so
   // paint must use the same width or the text would rewrap.
   const innerWidthPx = fragment.width - margins.left - margins.right;

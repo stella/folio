@@ -676,6 +676,7 @@ export type DisplayUnsupportedConstruct =
   | "headerFooterContent"
   | "textBoxVerticalAlign"
   | "textBoxGradientFill"
+  | "textBoxRoundedCorners"
   | "fragmentKind"
   | "missingBlock"
   | "measureMismatch";

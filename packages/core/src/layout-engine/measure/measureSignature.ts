@@ -122,7 +122,10 @@ function appendMeasure(measure: Measure, parts: string[]): void {
       appendRows(measure, 0, measure.rows.length, parts);
       return;
     case "textBox":
-      parts.push(`x${measure.width},${measure.height}`);
+      parts.push(
+        `x${measure.width},${measure.height},${measure.cornerRadius}`,
+        `${measure.contentInsets.top},${measure.contentInsets.right},${measure.contentInsets.bottom},${measure.contentInsets.left}`,
+      );
       for (const inner of measure.innerMeasures) {
         appendMeasure(inner, parts);
       }

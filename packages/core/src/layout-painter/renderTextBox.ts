@@ -15,7 +15,6 @@ import {
   type NestedTablePlacedMeasure,
 } from "../layout-engine/measure/tableFragmentRows";
 import { layoutTextBoxContent } from "../layout-engine/measure/textBoxParagraphLayout";
-import { DEFAULT_TEXTBOX_MARGINS } from "../layout-engine/types";
 import type {
   TableBlock,
   TextBoxBlock,
@@ -191,8 +190,12 @@ export function renderTextBoxFragment(
     containerEl.style.border = `${block.outlineWidth}px ${cssBorderStyleForDash(outlineDash)} ${color}`;
   }
 
+  if (measure.cornerRadius > 0) {
+    containerEl.style.borderRadius = `${measure.cornerRadius}px`;
+  }
+
   // Internal padding
-  const margins = block.margins ?? DEFAULT_TEXTBOX_MARGINS;
+  const margins = measure.contentInsets;
   containerEl.style.padding = `${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px`;
   // Distributed and justified anchors need line-level placement, including
   // wrapped lines and multi-paragraph content. Preserve them for round trips,

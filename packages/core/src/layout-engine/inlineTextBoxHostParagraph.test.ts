@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { DEFAULT_TEXTBOX_MARGINS } from "./types";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -62,6 +63,8 @@ const boxMeasure: TextBoxMeasure = {
   kind: "textBox",
   width: 200,
   height: 100,
+  cornerRadius: 0,
+  contentInsets: DEFAULT_TEXTBOX_MARGINS,
   innerMeasures: [],
 };
 

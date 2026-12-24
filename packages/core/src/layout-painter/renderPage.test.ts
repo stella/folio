@@ -4,6 +4,7 @@ import { withFakeTextMeasure as withFakeCanvasTextMeasure } from "../layout-engi
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
 import { DEFAULT_FONT_FAMILY } from "../layout-engine/measure/measureHelpers";
+import { DEFAULT_TEXTBOX_MARGINS } from "../layout-engine/types";
 import type {
   FieldRun,
   HeaderFooterContent,
@@ -593,7 +594,14 @@ function headerFooterTextContent(text: string): HeaderFooterContent {
 }
 
 function textBoxMeasure(width: number, height: number): TextBoxMeasure {
-  return { kind: "textBox", width, height, innerMeasures: [] };
+  return {
+    kind: "textBox",
+    width,
+    height,
+    cornerRadius: 0,
+    contentInsets: DEFAULT_TEXTBOX_MARGINS,
+    innerMeasures: [],
+  };
 }
 
 describe("render page fingerprint", () => {
@@ -887,6 +895,8 @@ describe("floating text box render zones", () => {
         kind: "textBox",
         width: 300,
         height: 80,
+        cornerRadius: 0,
+        contentInsets: DEFAULT_TEXTBOX_MARGINS,
         innerMeasures: [],
       };
       const rendered = renderPage(

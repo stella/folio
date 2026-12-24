@@ -7417,9 +7417,14 @@ function convertPMTextBox(
   }
 
   // Build shape with text body
+  const geometryAdjustments = parseShapeGeometryAdjustments(
+    attrs.geometryAdjustments,
+  );
   const shape: Shape = {
     type: "shape",
     shapeType: "textBox",
+    ...(attrs.shapeType ? { presetGeometry: attrs.shapeType } : {}),
+    ...(geometryAdjustments === undefined ? {} : { geometryAdjustments }),
     size: {
       width: attrs.width
         ? emuFromPixels(attrs.width, "width", authoredEmu, emuToPixels)
