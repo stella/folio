@@ -23,6 +23,7 @@ import type {
   Paragraph,
   ParagraphContent,
   Run,
+  SimpleField,
 } from "../types/document";
 import { createFreshRenderRig } from "./__tests__/freshRenderHarness";
 
@@ -71,7 +72,7 @@ const hidden = (value: string): Run => ({
 const revision = { id: 900, author: "A", date: "2026-01-01T00:00:00Z" };
 
 /** A field no update computes, over saved result runs of its own. */
-const savedField = (...content: Run[]): ParagraphContent => ({
+const savedField = (...content: SimpleField["content"]): ParagraphContent => ({
   type: "simpleField",
   instruction: "QUOTE x",
   fieldType: "UNKNOWN",
@@ -741,6 +742,16 @@ describe("REF fields", () => {
       [CACHED, CACHED, CACHED],
     ],
     [
+      "two bookmarks with a reference to each other, one of them closed outside its text box",
+      {
+        paragraphs: [{ pieces: [reference(OTHER)], level: undefined }],
+        endEdge: "outside",
+        home: "textBox",
+        other: TARGET,
+      },
+      ["other words cached", CACHED, CACHED],
+    ],
+    [
       "a bookmark that opens before the table it stands in",
       { home: "cell", startEdge: "outside" },
       ["one of"],
@@ -817,7 +828,9 @@ describe("REF fields", () => {
     content: [item],
   });
 
-  test.each<[name: string, content: ParagraphContent[][], shown: string]>([
+  test.each<
+    [name: string, content: ParagraphContent[][], shown: string | string[]]
+  >([
     [
       "a text box before the start in the same paragraph",
       [
@@ -853,6 +866,23 @@ describe("REF fields", () => {
       CACHED,
     ],
     ["a formula that reads the bookmark", [bookmarkOver(formula)], CACHED],
+    [
+      "a bookmark closed in a field, with a reference to one that reads it",
+      [
+        [
+          { type: "bookmarkStart", id: 7, name: "Unclosed" },
+          referenceTo(`REF ${TARGET}`),
+          savedField(run("5"), { type: "bookmarkEnd", id: 7 }),
+        ],
+        [
+          { type: "bookmarkStart", id: 8, name: TARGET },
+          run("x "),
+          referenceTo("REF Unclosed"),
+          { type: "bookmarkEnd", id: 8 },
+        ],
+      ],
+      ["x cached", CACHED, "x cached"],
+    ],
   ])("%s: the page and two updates agree", (_name, paragraphs, shown) => {
     withFakeTextMeasure(() => {
       const document: Document = {
@@ -873,13 +903,14 @@ describe("REF fields", () => {
           },
         },
       };
+      const results = [shown].flat();
       const once = updated(document);
       const twice = updated(once);
       expect({
         page: paintedReferences(document),
         first: savedReferences(once),
         second: savedReferences(twice),
-      }).toEqual({ page: [shown], first: [shown], second: [shown] });
+      }).toEqual({ page: results, first: results, second: results });
       const savedFields = ({ package: { document: body } }: Document) =>
         body.content.flatMap((block) =>
           block.type === "paragraph"

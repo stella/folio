@@ -823,19 +823,19 @@ function collectBookmarks(
 
   const bookmarks = new Map<string, BookmarkInfo>();
   const texts: [name: string, text: BookmarkedText][] = [];
-  const repeatable = new Set<string>();
   for (const entry of starts) {
     const { id, info, text, paragraph, closed } = entry;
     const key = bookmarkKey(info.name);
     if (bookmarks.has(key)) continue;
     bookmarks.set(key, info);
-    // A start no end answers is kept as a bookmark of its whole paragraph.
-    const covered = closed || strayEnds.has(id) ? text : paragraph;
+    // A start no end answers is kept as a bookmark of its whole paragraph. One
+    // whose end stands where it closes no range covers nothing known.
+    const unanswered = strayEnds.has(id) ? undefined : paragraph;
+    const covered = closed ? text : unanswered;
     if (!covered) continue;
     const finished = covered.finish();
     info.text = finished.joined;
     texts.push([info.name, finished]);
-    if (closed || covered === paragraph) repeatable.add(key);
   }
   const readingThemselves = bookmarksReadingThemselves(texts);
   for (const key of readingThemselves) {
@@ -844,9 +844,9 @@ function collectBookmarks(
   }
   const referenceTexts = new Map<string, string>();
   for (const [name, { reference }] of texts) {
-    const key = bookmarkKey(name);
-    if (reference === undefined) continue;
-    if (!repeatable.has(key) || readingThemselves.has(key)) continue;
+    if (reference === undefined || readingThemselves.has(bookmarkKey(name))) {
+      continue;
+    }
     referenceTexts.set(name, reference);
   }
   return { bookmarks, referenceTexts };
