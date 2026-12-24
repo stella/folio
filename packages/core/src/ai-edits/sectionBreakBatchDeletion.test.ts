@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A batch that deletes a paragraph ending a section right before a table or a
  * content control, among its other edits there. The paragraph's mark keeps
@@ -8,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
+import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -183,6 +185,89 @@ const operationOf = (
   }
 };
 
+type DirectReplayOptions = {
+  bytes: ArrayBuffer | Uint8Array;
+  operations: FolioAIEditOperation[];
+};
+
+const directReplayOf = async ({ bytes, operations }: DirectReplayOptions) => {
+  const { batchResult, batchReviewer } = await expectBatchEqualsReplay({
+    bytes,
+    mode: "direct",
+    operations,
+    author: "Reviewer",
+  });
+  expect(batchResult.skipped).toEqual([]);
+  return batchReviewer;
+};
+
+/**
+ * Whether an insertion goes to the place of a deleted paragraph where nothing
+ * but the content control is left beside it. The batch still addresses that
+ * place; a separate call has no block to name it by, as one beside the
+ * control's own paragraph stands inside the control.
+ */
+const noCallNamesThePlace = (
+  { follower, opening }: Shape,
+  edits: readonly Edit[],
+): boolean => {
+  if (follower !== "content control" || opening === "a table") return false;
+  const standing = new Set<Named>(
+    opening === "nothing" ? ["ending"] : ["first", "second", "ending"],
+  );
+  for (const edit of edits) {
+    if (edit.type !== "delete") return standing.size === 0;
+    standing.delete(edit.block);
+  }
+  return false;
+};
+
+type PlaceBesideTableOptions = {
+  shape: Shape;
+  edits: readonly Edit[];
+  bytes: ArrayBuffer | Uint8Array;
+};
+
+/**
+ * The same edits before a table, whose place a call names by the table, leave
+ * the same blocks but for the one that follows.
+ */
+const expectPlaceBesideTable = async ({
+  shape,
+  edits,
+  bytes,
+}: PlaceBesideTableOptions) => {
+  const besideTable = await fixture({ ...shape, follower: "table" });
+  const reference = await open(besideTable);
+  const expected = await directReplayOf({
+    bytes: besideTable,
+    operations: edits.map((edit, index) => operationOf(reference, edit, index)),
+  });
+  const reviewer = await open(bytes);
+  const original = project(reviewer);
+  const { applied, skipped, undoHandle } = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: edits.map((edit, index) =>
+        operationOf(reviewer, edit, index),
+      ),
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  expect(skipped).toEqual([]);
+  expect(applied).toHaveLength(edits.length);
+  const follower = original.at(-2);
+  expect(project(reviewer)).toEqual(
+    project(expected).with(-2, follower ?? panic("A block follows.")),
+  );
+  if (undoHandle === null) panic("An applied batch can be undone.");
+  const result = reviewer.fork();
+  expect(reviewer.undoDocumentOperations(undoHandle).status).toBe("undone");
+  expect(project(reviewer)).toEqual(original);
+  return result;
+};
+
 const textOf = (value: unknown): string => {
   if (typeof value !== "object" || value === null) return "";
   if ("type" in value && value.type === "text" && "text" in value)
@@ -297,14 +382,9 @@ for (const follower of FOLLOWERS)
               );
 
               // Every order matches single-call replay in every mode.
-              const directReplay = await expectBatchEqualsReplay({
-                bytes,
-                mode: "direct",
-                operations,
-                author: "Reviewer",
-              });
-              expect(directReplay.batchResult.skipped).toEqual([]);
-              const directly = directReplay.batchReviewer;
+              const directly = noCallNamesThePlace(shape, edits)
+                ? await expectPlaceBesideTable({ shape, edits, bytes })
+                : await directReplayOf({ bytes, operations });
               const direct = project(directly);
 
               // Check whether `ending` goes whole in direct mode (no surviving
