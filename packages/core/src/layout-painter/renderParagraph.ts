@@ -1070,13 +1070,85 @@ function applyWhitespaceUnderline(element: HTMLElement, run: TextRun): void {
   applyContinuousUnderline(element, run.underline);
 }
 
+/** More than a leader of the thinnest dots needs across the widest page. */
+const MAX_LEADER_CHARACTERS = 1000;
+/** Characters measured together, so that kerning between them counts too. */
+const LEADER_SAMPLE_LENGTH = 16;
+
+type TabLeaderTextOptions = {
+  leader: TabWidthResult["leader"];
+  run: TabRun;
+  /** The width of the tab the leader fills. */
+  spanPx: number;
+  measureText: ReturnType<typeof createTextMeasurer>;
+};
+
 /**
- * Number of leader characters to fill the tab's inner span. The inner span
- * uses `overflow: hidden` so excess characters are clipped invisibly; we just
- * need enough to span the widest realistic tab stop at the thinnest leader
- * (a dot at small font sizes). 1000 covers wide-landscape pages with ~2px dots.
+ * The leader characters that cover `spanPx`, and one more: the inner span
+ * clips what stands past the tab, and a leader one character too long still
+ * meets the tab's end where the browser sets it slightly narrower than it
+ * measures.
  */
-const LEADER_FILL_COUNT = 1000;
+function tabLeaderText({
+  leader,
+  run,
+  spanPx,
+  measureText,
+}: TabLeaderTextOptions): string | undefined {
+  const leaderChar = leader === undefined ? null : getLeaderChar(leader);
+  if (leaderChar === null) {
+    return undefined;
+  }
+  // The size `applyRunStyles` paints, a raised tab's smaller one included.
+  // Script faces are written on text runs only, and the scale transforms the
+  // finished box.
+  const { fontSize } = buildRunFontStyle(
+    run,
+    DEFAULT_FONT_FAMILY,
+    DEFAULT_FONT_SIZE,
+  );
+  const samplePx = measureText(
+    leaderChar.repeat(LEADER_SAMPLE_LENGTH),
+    fontSize,
+    run.fontFamily ?? DEFAULT_FONT_FAMILY,
+    {
+      ...(run.embeddedFontFamilyMap
+        ? { embeddedFontFamilyMap: run.embeddedFontFamilyMap }
+        : {}),
+      ...(run.documentFontFacts
+        ? { documentFontFacts: run.documentFontFacts }
+        : {}),
+      ...(run.alternateFontFamily === undefined
+        ? {}
+        : { alternateFontFamily: run.alternateFontFamily }),
+      ...(run.bold === undefined ? {} : { bold: run.bold }),
+      ...(run.italic === undefined ? {} : { italic: run.italic }),
+      kerning:
+        getRunFontKerningMode(run, DEFAULT_FONT_SIZE) ===
+        FONT_KERNING_MODE.enabled,
+    },
+  );
+  // CSS letter spacing follows every character, the last one included.
+  const advancePx = samplePx / LEADER_SAMPLE_LENGTH + (run.letterSpacing ?? 0);
+  // Characters that do not advance all stand on the first one.
+  if (advancePx <= 0) {
+    return leaderChar;
+  }
+  return leaderChar.repeat(
+    Math.min(
+      MAX_LEADER_CHARACTERS,
+      Math.ceil(Math.max(0, spanPx) / advancePx) + 1,
+    ),
+  );
+}
+
+type RenderTabRunOptions = {
+  run: TabRun;
+  doc: Document;
+  /** The tab's width, or `flex` for one that fills what the line leaves. */
+  width: number | "flex";
+  leaderText?: string | undefined;
+};
 
 /**
  * Render a tab run with calculated width.
@@ -1090,25 +1162,29 @@ const LEADER_FILL_COUNT = 1000;
  * to the surrounding text and lets the right-tab flex anchor compute a stable
  * height for the line.
  */
-function renderTabRun(
-  run: TabRun,
-  doc: Document,
-  width: number,
-  leader?: string,
-): HTMLElement {
+function renderTabRun({
+  run,
+  doc,
+  width,
+  leaderText,
+}: RenderTabRunOptions): HTMLElement {
   const span = doc.createElement("span");
   span.className = `${PARAGRAPH_CLASS_NAMES.run} ${PARAGRAPH_CLASS_NAMES.tab}`;
 
   span.style.display = "inline-block";
-  span.style.width = `${width}px`;
+  if (width === "flex") {
+    span.style.flex = "1 1 0";
+    span.style.minWidth = "0";
+    span.style.width = "auto";
+  } else {
+    span.style.width = `${width}px`;
+  }
   applyRunStyles(span, run);
   applyTabUnderline(span, run);
 
   applyPmPositions(span, run.pmStart, run.pmEnd);
 
-  const leaderChar = leader && leader !== "none" ? getLeaderChar(leader) : null;
-
-  if (leaderChar) {
+  if (leaderText !== undefined) {
     // Outer span holds a zero-width space so its baseline aligns with the
     // surrounding text. Inner absolutely-positioned span carries the dots
     // and clips horizontally; keeping `overflow: hidden` off the outer
@@ -1124,7 +1200,10 @@ function renderTabRun(
     inner.style.bottom = "0";
     inner.style.overflow = "hidden";
     inner.style.whiteSpace = "nowrap";
-    inner.textContent = leaderChar.repeat(LEADER_FILL_COUNT);
+    // The line's first-line indent is inherited, and would shift the leader
+    // against its tab.
+    inner.style.textIndent = "0";
+    inner.textContent = leaderText;
     span.append(inner);
   } else {
     // No leader: a single nbsp carries the line-height for layout.
@@ -1777,7 +1856,7 @@ function renderRun({
   if (isTabRun(run)) {
     // Tab runs should be handled by renderLine with proper width calculation
     // This is a fallback for cases where tab context isn't available
-    return renderTabRun(run, doc, 48); // Default 0.5 inch tab
+    return renderTabRun({ run, doc, width: 48 }); // Default 0.5 inch tab
   }
   if (isImageRun(run)) {
     return renderImageRun({
@@ -2637,7 +2716,14 @@ function createTextMeasurer(
         fontPrefixParts.push(DOCX_BOLD_FONT_WEIGHT);
       }
       fontPrefixParts.push(`${(size * 96) / 72}px`);
-      return `${fontPrefixParts.join(" ")} ${resolveFontFamily(family, { alternateFontName: alternateFamily, embeddedFontFamilyMap: style.embeddedFontFamilyMap, documentFontFacts: style.documentFontFacts }).cssFallback}`;
+      // `getResolvedData` also records the family as measured, so that a face
+      // of it loading later is heard.
+      const { cssFallback } = getResolvedData(family, {
+        alternateFontFamily: alternateFamily,
+        embeddedFontFamilyMap: style.embeddedFontFamilyMap,
+        documentFontFacts: style.documentFontFacts,
+      });
+      return `${fontPrefixParts.join(" ")} ${cssFallback}`;
     };
     const baseFont = fontString(
       fontFamily,
@@ -3339,10 +3425,19 @@ export function renderLine(
 
         // The tab flex-grows to fill the remaining line space; the leader
         // inside is absolutely positioned and clips to the tab's box.
-        const tabEl = renderTabRun(run, doc, 0, tabResult.leader);
-        tabEl.style.flex = "1 1 0";
-        tabEl.style.minWidth = "0";
-        tabEl.style.width = "auto";
+        const tabEl = renderTabRun({
+          run,
+          doc,
+          width: "flex",
+          leaderText: tabLeaderText({
+            leader: tabResult.leader,
+            run,
+            // The browser gives the tab what the text after it leaves, so
+            // that text's measured width does not shorten the leader.
+            spanPx: lineRightEdgeX - currentX,
+            measureText,
+          }),
+        });
         lineEl.append(tabEl);
 
         // Re-apply the first-line indent on the first child now that we know
@@ -3471,7 +3566,17 @@ export function renderLine(
         );
       }
 
-      const tabEl = renderTabRun(run, doc, tabWidth, tabResult.leader);
+      const tabEl = renderTabRun({
+        run,
+        doc,
+        width: tabWidth,
+        leaderText: tabLeaderText({
+          leader: tabResult.leader,
+          run,
+          spanPx: tabWidth,
+          measureText,
+        }),
+      });
       lineEl.append(tabEl);
 
       // Update X position

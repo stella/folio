@@ -174,6 +174,11 @@ class FakeElement {
     this.attributes.set(name, value);
   }
 
+  /** No editor scroll root stands around these containers. */
+  closest(): null {
+    return null;
+  }
+
   dispatchEvent(_event: Event): boolean {
     return true;
   }
@@ -625,6 +630,44 @@ describe("runLayoutPipeline", () => {
         expect(state.doc.toJSON()).toEqual(authored);
       }
     }
+  });
+
+  test("a changed font set repaints the pages on screen in their shells", () => {
+    const state = EditorState.create({
+      doc: schema.node(
+        "doc",
+        null,
+        Array.from({ length: 12 }, () =>
+          schema.node("paragraph", null, [schema.text("Body")]),
+        ),
+      ),
+    });
+    const container = fakeDocument.createElement("div");
+    let fontSet = "fallback";
+    const deps = makeDeps(createLayoutSession(), {
+      // One line to a page, so that the pages are virtualized.
+      pageSize: { ...PAGE_SIZE, h: MARGINS.top + MARGINS.bottom + 20 },
+      painter: new LayoutPainter(),
+      pagesContainer: asContainer(container),
+      readFontSetSignature: () => fontSet,
+    });
+    const paint = () => {
+      runLayoutPipeline(deps, state, { reason: "font-ready" });
+      expect(layoutErrors).toEqual([]);
+      return container.children.map((shell) => [shell, shell.children.at(0)]);
+    };
+
+    const painted = paint();
+    expect(painted.length).toBeGreaterThanOrEqual(8);
+    const [[shell, content] = panic("Expected a page")] = painted;
+    expect(content).toBeDefined();
+    const [[sameShell, sameContent] = panic("Expected a page")] = paint();
+    expect(sameShell === shell && sameContent === content).toBe(true);
+    fontSet = "loaded";
+    const [[keptShell, newContent] = panic("Expected a page")] = paint();
+    expect(keptShell === shell).toBe(true);
+    expect(newContent).toBeDefined();
+    expect(newContent === content).toBe(false);
   });
 
   test("commits the session memory and returns a painted outcome on success", () => {

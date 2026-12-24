@@ -890,10 +890,7 @@ describe("renderTabRun leader rendering", () => {
     expect(inner?.style["position"]).toBe("absolute");
     expect(inner?.style["overflow"]).toBe("hidden");
     expect(inner?.style["whiteSpace"]).toBe("nowrap");
-    // Leader is repeated to fill the box; the exact count is an implementation
-    // detail (LEADER_FILL_COUNT). What matters is that it's many dots, not one.
-    const innerText = inner?.textContent ?? "";
-    expect(innerText.length).toBeGreaterThan(100);
-    expect(innerText.startsWith(".")).toBe(true);
+    // From the 7px text before the tab to the line's end, and one more.
+    expect(inner?.textContent).toBe(".".repeat(Math.ceil((600 - 7) / 7) + 1));
   });
 });
