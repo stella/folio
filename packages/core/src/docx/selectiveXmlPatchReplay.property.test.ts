@@ -26,7 +26,7 @@ import * as streamingXml from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
-  propertyConfig,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import type { BlockContent, Document, Paragraph } from "../types/document";
@@ -54,11 +54,19 @@ const NAMESPACES = {
   v: "urn:schemas-microsoft-com:vml",
 } as const;
 
+type Trap =
+  | "none"
+  | "cell"
+  | "paragraph"
+  | "paragraphEnd"
+  | "cdata"
+  | "instruction"
+  | "attribute";
 type ParagraphSpec = {
   paraId: string | undefined;
   text: string;
-  /** A comment inside the paragraph that a literal tag scan reads as a tag. */
-  trap: "none" | "cell" | "paragraph";
+  /** Text that spells a tag, in a comment or elsewhere no tag can be. */
+  trap: Trap;
 };
 type BlockSpec =
   | ({ kind: "paragraph" } & ParagraphSpec)
@@ -78,11 +86,15 @@ type PartSpec = {
 };
 
 const paragraphXml = (value: ParagraphSpec, inner = ""): string =>
-  `<w:p${value.paraId === undefined ? "" : ` w14:paraId="${value.paraId}"`}>` +
+  `<w:p${value.trap === "attribute" ? ' w:rsidR="a/>b"' : ""}${value.paraId === undefined ? "" : ` w14:paraId="${value.paraId}"`}>` +
   {
     none: "",
     cell: "<!-- <w:tc> -->",
     paragraph: "<!-- <w:p> -->",
+    paragraphEnd: "<!-- </w:p> -->",
+    cdata: "<w:r><w:t><![CDATA[</w:p><w:tc>]]></w:t></w:r>",
+    instruction: "<?note </w:txbxContent></w:p>?>",
+    attribute: "",
   }[value.trap] +
   inner +
   `<w:r><w:t>${value.text}</w:t></w:r></w:p>`;
@@ -151,69 +163,96 @@ const GAPS = [
   "<!-- <w:p> -->",
 ] as const;
 
-const paragraphSpecArb: fc.Arbitrary<ParagraphSpec> = fc.record({
-  paraId: fc.option(fc.constantFrom(...PARA_IDS), { nil: undefined }),
-  text: fc.constantFrom(...TEXTS),
-  trap: fc.constantFrom("none" as const, "none" as const, "cell", "paragraph"),
-});
+const paragraphSpecOf = (
+  trap: fc.Arbitrary<Trap>,
+): fc.Arbitrary<ParagraphSpec> =>
+  fc.record({
+    paraId: fc.option(fc.constantFrom(...PARA_IDS), { nil: undefined }),
+    text: fc.constantFrom(...TEXTS),
+    trap,
+  });
 const paraIdArb = fc.option(fc.constantFrom(...PARA_IDS), { nil: undefined });
-const blockSpecArb: fc.Arbitrary<BlockSpec> = fc.oneof(
-  {
-    weight: 5,
-    arbitrary: paragraphSpecArb.map((value) => ({
-      kind: "paragraph" as const,
-      ...value,
-    })),
-  },
-  {
-    weight: 1,
-    arbitrary: fc
-      .array(fc.array(paragraphSpecArb, { minLength: 1, maxLength: 2 }), {
-        minLength: 1,
-        maxLength: 2,
-      })
-      .map((cells) => ({ kind: "table" as const, cells })),
-  },
-  {
-    weight: 1,
-    arbitrary: fc
-      .array(paragraphSpecArb, { minLength: 1, maxLength: 2 })
-      .map((paragraphs) => ({ kind: "sdt" as const, paragraphs })),
-  },
-  {
-    weight: 1,
-    arbitrary: fc
-      .integer({ min: 1, max: 3 })
-      .map((id) => ({ kind: "bookmark" as const, id })),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      kind: fc.constant("textBox" as const),
-      paraId: paraIdArb,
-      inner: paragraphSpecArb,
-    }),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      kind: fc.constant("alternate" as const),
-      paraId: paraIdArb,
-      choice: paragraphSpecArb,
-      fallback: paragraphSpecArb,
-    }),
-  },
+const blockSpecOf = (
+  paragraphSpecArb: fc.Arbitrary<ParagraphSpec>,
+): fc.Arbitrary<BlockSpec> =>
+  fc.oneof(
+    {
+      weight: 5,
+      arbitrary: paragraphSpecArb.map((value) => ({
+        kind: "paragraph" as const,
+        ...value,
+      })),
+    },
+    {
+      weight: 1,
+      arbitrary: fc
+        .array(fc.array(paragraphSpecArb, { minLength: 1, maxLength: 2 }), {
+          minLength: 1,
+          maxLength: 2,
+        })
+        .map((cells) => ({ kind: "table" as const, cells })),
+    },
+    {
+      weight: 1,
+      arbitrary: fc
+        .array(paragraphSpecArb, { minLength: 1, maxLength: 2 })
+        .map((paragraphs) => ({ kind: "sdt" as const, paragraphs })),
+    },
+    {
+      weight: 1,
+      arbitrary: fc
+        .integer({ min: 1, max: 3 })
+        .map((id) => ({ kind: "bookmark" as const, id })),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        kind: fc.constant("textBox" as const),
+        paraId: paraIdArb,
+        inner: paragraphSpecArb,
+      }),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        kind: fc.constant("alternate" as const),
+        paraId: paraIdArb,
+        choice: paragraphSpecArb,
+        fallback: paragraphSpecArb,
+      }),
+    },
+  );
+const partSpecOf = (trap: fc.Arbitrary<Trap>): fc.Arbitrary<PartSpec> =>
+  fc.record({
+    blocks: fc.array(
+      fc.record({
+        gap: fc.constantFrom(...GAPS),
+        block: blockSpecOf(paragraphSpecOf(trap)),
+      }),
+      { minLength: 1, maxLength: 7 },
+    ),
+    sectionProperties: fc.boolean(),
+  });
+
+/** Comments that spell an opening tag. */
+const partSpecArb = partSpecOf(
+  fc.constantFrom("none" as const, "none" as const, "cell", "paragraph"),
 );
-const partSpecArb: fc.Arbitrary<PartSpec> = fc.record({
-  blocks: fc.array(
-    fc.record({ gap: fc.constantFrom(...GAPS), block: blockSpecArb }),
-    { minLength: 1, maxLength: 7 },
+/** Every place that can spell a tag and holds none. */
+const trappedPartSpecArb = partSpecOf(
+  fc.constantFrom(
+    "none" as const,
+    "paragraph",
+    "paragraphEnd",
+    "cdata",
+    "instruction",
+    "attribute",
   ),
-  sectionProperties: fc.boolean(),
-});
+);
 
 type Edit =
   | { kind: "text"; at: number; text: string }
+  | { kind: "boxText"; at: number; text: string }
   | { kind: "insert"; at: number; paraId: string | undefined }
   | { kind: "delete"; at: number }
   | { kind: "move"; from: number; to: number }
@@ -262,6 +301,12 @@ const editArb: fc.Arbitrary<Edit> = fc.oneof(
   },
 );
 
+const boxTextArb: fc.Arbitrary<Edit> = fc.record({
+  kind: fc.constant("boxText" as const),
+  at: fc.nat(8),
+  text: fc.constantFrom(...TEXTS, "edited"),
+});
+
 const textRuns = (text: string): Paragraph["content"] => [
   { type: "run", content: [{ type: "text", text }] },
 ];
@@ -284,6 +329,17 @@ const editedParagraph = (block: BlockContent): Paragraph | undefined => {
       return undefined;
   }
 };
+
+/** The paragraphs in the text boxes a body paragraph's runs draw. */
+const boxedParagraphs = (block: BlockContent): Paragraph[] =>
+  block.type === "paragraph"
+    ? block.content
+        .flatMap((item) => (item.type === "run" ? item.content : []))
+        .flatMap((item) =>
+          item.type === "shape" ? (item.shape.textBody?.content ?? []) : [],
+        )
+        .filter((inner) => inner.type === "paragraph")
+    : [];
 
 /** Every paragraph id the model holds, nested ones included. */
 const modelParaIds = (content: readonly BlockContent[]): string[] =>
@@ -317,6 +373,14 @@ const applyEdit = (document: Document, edit: Edit): string[] => {
       paragraph.content = textRuns(edit.text);
       // The editor mints a key for a paragraph the source wrote without one.
       paragraph.paraId ??= `7E0000${(edit.at % 16).toString(16).toUpperCase()}0`;
+      return [paragraph.paraId];
+    }
+    case "boxText": {
+      const boxed = content.flatMap(boxedParagraphs);
+      const paragraph = boxed[edit.at % Math.max(1, boxed.length)];
+      if (!paragraph) return [];
+      paragraph.content = textRuns(edit.text);
+      paragraph.paraId ??= `7E0001${(edit.at % 16).toString(16).toUpperCase()}0`;
       return [paragraph.paraId];
     }
     case "insert":
@@ -395,6 +459,8 @@ const expectSameRouting = (
   }
   const routed = buildPatchedDocumentXml(source, part, new Set(changed));
   expect(routed).toBe(wholePartScanRouting(source, part.xml, new Set(changed)));
+  if (routed !== null)
+    expect(streamingXml.parseStreamingXml(routed).status).toBe("parsed");
   return routed;
 };
 
@@ -423,38 +489,54 @@ const countWholePartReads = <T>(
 };
 
 describe("routing a replayed document part", () => {
+  const stepsOf = (edit: fc.Arbitrary<Edit>) =>
+    fc.array(fc.record({ edit, extra: fc.array(fc.nat(), { maxLength: 3 }) }), {
+      minLength: 1,
+      maxLength: 5,
+    });
+  const expectChainRouting = async (
+    spec: PartSpec,
+    steps: readonly { edit: Edit; extra: readonly number[] }[],
+  ): Promise<void> => {
+    const document = await openPart(writePart(spec));
+    const source = sourceOf(document);
+    const changed = new Set<string>();
+    for (const { edit, extra } of steps) {
+      for (const id of applyEdit(document, edit)) changed.add(id);
+      // Ids the editor did not report: unedited, repeated, absent, minted.
+      const candidates = [
+        ...modelParaIds(document.package.document.content),
+        ...PARA_IDS,
+        "7FFFFFFF",
+      ];
+      for (const pick of extra) {
+        const id = candidates[pick % candidates.length];
+        if (id !== undefined) changed.add(id);
+      }
+      expectSameRouting(source, canonicalPart(document, source), changed);
+    }
+  };
+
   test("writes the bytes of the routing that scans the serialized part whole, over edit chains", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        partSpecArb,
-        fc.array(
-          fc.record({
-            edit: editArb,
-            extra: fc.array(fc.nat(), { maxLength: 3 }),
-          }),
-          { minLength: 1, maxLength: 5 },
-        ),
-        async (spec, steps) => {
-          const document = await openPart(writePart(spec));
-          const source = sourceOf(document);
-          const changed = new Set<string>();
-          for (const { edit, extra } of steps) {
-            for (const id of applyEdit(document, edit)) changed.add(id);
-            // Ids the editor did not report: unedited, repeated, absent, minted.
-            const candidates = [
-              ...modelParaIds(document.package.document.content),
-              ...PARA_IDS,
-              "7FFFFFFF",
-            ];
-            for (const pick of extra) {
-              const id = candidates[pick % candidates.length];
-              if (id !== undefined) changed.add(id);
-            }
-            expectSameRouting(source, canonicalPart(document, source), changed);
-          }
-        },
+    await assertProperty(
+      fc.asyncProperty(partSpecArb, stepsOf(editArb), (spec, steps) =>
+        expectChainRouting(spec, steps),
       ),
-      propertyConfig({ numRuns: 150 }),
+      {
+        id: "writes the bytes of the routing that scans the serialized part whole, over edit chains",
+        numRuns: 150,
+      },
+    );
+  });
+
+  test("routes parts that spell tags in comments, text and attribute values", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        trappedPartSpecArb,
+        stepsOf(fc.oneof(editArb, boxTextArb)),
+        (spec, steps) => expectChainRouting(spec, steps),
+      ),
+      { id: "routing reads no tag where XML has none", numRuns: 150 },
     );
   });
 
@@ -554,7 +636,8 @@ describe("routing a replayed document part", () => {
         { kind: "text", at: 0, text: "edited" },
         { kind: "text", at: 1, text: "edited" },
       ],
-      fromReplay: false,
+      fromReplay: true,
+      routes: true,
     },
     {
       name: "a paragraph whose own comment reads as an open paragraph",
@@ -563,7 +646,8 @@ describe("routing a replayed document part", () => {
         paragraph("other", "1A2B3C02"),
       ]),
       edits: [{ kind: "text", at: 0, text: "edited" }],
-      fromReplay: false,
+      fromReplay: true,
+      routes: true,
     },
     {
       name: "a paragraph after a gap comment that reads as an open paragraph",
@@ -572,7 +656,8 @@ describe("routing a replayed document part", () => {
         "<!-- <w:p> -->",
       ),
       edits: [{ kind: "text", at: 1, text: "edited" }],
-      fromReplay: false,
+      fromReplay: true,
+      routes: true,
     },
     {
       name: "an inserted paragraph",
@@ -597,7 +682,45 @@ describe("routing a replayed document part", () => {
     },
   ];
 
-  for (const fixed of FIXED_CASES) {
+  const TRAPS = [
+    "cell",
+    "paragraph",
+    "paragraphEnd",
+    "cdata",
+    "instruction",
+    "attribute",
+  ] as const satisfies readonly Trap[];
+  const TRAPPED_CASES: readonly FixedCase[] = TRAPS.flatMap(
+    (trap): FixedCase[] => [
+      {
+        name: `a paragraph that spells a tag (${trap})`,
+        part: part([
+          paragraph("same", "1A2B3C01"),
+          paragraph("other", "1A2B3C02", trap),
+          paragraph("third", "1A2B3C03"),
+        ]),
+        edits: [{ kind: "text", at: 1, text: "edited" }],
+        fromReplay: true,
+        routes: true,
+      },
+      {
+        name: `a text box paragraph that spells a tag (${trap})`,
+        part: part([
+          {
+            kind: "textBox",
+            paraId: "1A2B3C01",
+            inner: { paraId: "1A2B3C02", text: "box", trap },
+          },
+          paragraph("third", "1A2B3C03"),
+        ]),
+        edits: [{ kind: "boxText", at: 0, text: "edited" }],
+        fromReplay: true,
+        routes: true,
+      },
+    ],
+  );
+
+  for (const fixed of [...FIXED_CASES, ...TRAPPED_CASES]) {
     test(`routes ${fixed.name} with the same bytes`, async () => {
       const document = await openPart(writePart(fixed.part));
       const source = sourceOf(document);
@@ -609,18 +732,17 @@ describe("routing a replayed document part", () => {
       expect(serialized.replay !== undefined).toBe(
         fixed.name !== "section properties beside a paragraph",
       );
-      const { value: routed, ...serializedReads } = countWholePartReads(
-        [serialized.xml],
-        () => expectSameRouting(source, serialized, changed),
-      );
+      const routed = expectSameRouting(source, serialized, changed);
       if (fixed.routes !== undefined)
         expect(routed !== null).toBe(fixed.routes);
-      // The oracle scans the serialized part (and parses it, when it gets
-      // that far); the routing reads it again only when the replay cannot
-      // stand in for it.
-      const reads = fixed.fromReplay ? 1 : 2;
-      expect(serializedReads.scans).toBe(reads);
-      if (routed !== null) expect(serializedReads.parses).toBe(reads);
+      // The routing reads the serialized part whole only when the replay
+      // cannot stand in for it, and parses it only when it gets that far.
+      const reads = countWholePartReads([serialized.xml], () =>
+        buildPatchedDocumentXml(source, serialized, changed),
+      );
+      const whole = fixed.fromReplay ? 0 : 1;
+      expect(reads.scans).toBe(whole);
+      if (routed !== null) expect(reads.parses).toBe(whole);
     });
   }
 });

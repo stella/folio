@@ -26,12 +26,15 @@ import {
 import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
+  closeTagLength,
   hasCanonicalWordprocessingPrefixes,
   matchCloseTag,
   matchOpenTag,
+  opaqueRegionEnd,
   PARAGRAPH_SCAN_NAMES,
   resolveSelectiveScanPrefixes,
   splicesAsCanonical,
+  tagEnd as endOfTag,
 } from "./wordprocessingPrefixes";
 import {
   cloneElement,
@@ -228,7 +231,8 @@ type ParagraphScan = {
  * stretch of one entered with its containers already open. The scan reads a
  * tag only from its own `<` onwards and keeps no other state than
  * {@link ParagraphScanState}, so two scans in the same state over the same
- * text read it the same way.
+ * text read it the same way. Comments, CDATA sections and processing
+ * instructions are passed over whole: a tag spelled in one is no element.
  */
 const scanParagraphElements = (
   xml: string,
@@ -271,9 +275,20 @@ const scanParagraphElements = (
     }
     recordUntil(tagStart, pos);
 
-    if (xml.startsWith("</w:p>", tagStart)) {
+    const opaqueEnd = opaqueRegionEnd(xml, tagStart);
+    if (opaqueEnd === -1) {
+      stopped = true;
+      break;
+    }
+    if (opaqueEnd !== undefined) {
+      pos = opaqueEnd;
+      continue;
+    }
+
+    const closeParagraph = closeTagLength(xml, tagStart, "</w:p");
+    if (closeParagraph !== -1) {
       const slot = open.pop();
-      const end = tagStart + "</w:p>".length;
+      const end = tagStart + closeParagraph;
       const paragraph = slot === undefined ? undefined : paragraphs[slot];
       if (paragraph) {
         paragraph.end = end;
@@ -290,15 +305,15 @@ const scanParagraphElements = (
         continue scan;
       }
       if (matchOpenTag(xml, tagStart, prefixes, name) !== -1) {
-        const tagEnd = xml.indexOf(">", tagStart);
+        const tagEnd = endOfTag(xml, tagStart);
         if (tagEnd === -1) {
           stopped = true;
           break scan;
         }
-        if (xml[tagEnd - 1] !== "/") {
+        if (xml[tagEnd - 2] !== "/") {
           depth[key] += 1;
         }
-        pos = tagEnd + 1;
+        pos = tagEnd;
         continue scan;
       }
     }
@@ -311,12 +326,12 @@ const scanParagraphElements = (
       continue;
     }
 
-    const tagEnd = xml.indexOf(">", tagStart);
+    const tagEnd = endOfTag(xml, tagStart);
     if (tagEnd === -1) {
       stopped = true;
       break;
     }
-    const openTag = xml.slice(tagStart, tagEnd + 1);
+    const openTag = xml.slice(tagStart, tagEnd);
     const paraId =
       /\bw14:paraId\s*=\s*(?<quote>["'])(?<id>[^"']+)\k<quote>/u.exec(openTag)
         ?.groups?.["id"];
@@ -327,14 +342,14 @@ const scanParagraphElements = (
       tableDepth: depth.tableCell,
     };
 
-    if (xml[tagEnd - 1] === "/") {
+    if (xml[tagEnd - 2] === "/") {
       // Self-closing <w:p ... /> — resolved immediately, never pushed.
-      paragraphs.push({ start: tagStart, end: tagEnd + 1, paraId, container });
+      paragraphs.push({ start: tagStart, end: tagEnd, paraId, container });
     } else {
       open.push(paragraphs.length);
       paragraphs.push({ start: tagStart, end: tagStart, paraId, container });
     }
-    pos = tagEnd + 1;
+    pos = tagEnd;
   }
 
   if (!stopped) recordUntil(Infinity, pos);
@@ -426,12 +441,12 @@ const withoutMintedIds = (
   paragraphXml: string,
   sourceOpenTag: string,
 ): string => {
-  const tagEnd = paragraphXml.indexOf(">");
+  const tagEnd = endOfTag(paragraphXml, 0);
   if (tagEnd === -1) {
     return paragraphXml;
   }
   const openTag = paragraphXml
-    .slice(0, tagEnd + 1)
+    .slice(0, tagEnd)
     .replace(MINTED_PARA_ID_ATTRIBUTE, (attribute, name: string) => {
       const sourceAttribute = new RegExp(
         `\\bw14:${name}\\s*=\\s*(["'])[^"']*\\1`,
@@ -439,7 +454,7 @@ const withoutMintedIds = (
       );
       return sourceAttribute.test(sourceOpenTag) ? attribute : "";
     });
-  return openTag + paragraphXml.slice(tagEnd + 1);
+  return openTag + paragraphXml.slice(tagEnd);
 };
 
 /** Where each changed paragraph's re-serialized XML goes, or why it cannot. */
@@ -1243,6 +1258,7 @@ function scanElementRange(
   closeTag: string,
 ): { start: number; end: number } | null {
   const afterOpenIndex = openLiteral.length;
+  const closeLiteral = closeTag.slice(0, -1);
   let pos = start;
   let depth = 0;
   while (pos < xml.length) {
@@ -1250,35 +1266,69 @@ function scanElementRange(
     if (tagStart === -1) {
       break;
     }
+    const opaqueEnd = opaqueRegionEnd(xml, tagStart);
+    if (opaqueEnd === -1) {
+      break;
+    }
+    if (opaqueEnd !== undefined) {
+      pos = opaqueEnd;
+      continue;
+    }
     if (xml.startsWith(openLiteral, tagStart)) {
       if (!isXmlNameBoundary(xml[tagStart + afterOpenIndex])) {
         pos = tagStart + 1;
         continue;
       }
-      const tagEnd = xml.indexOf(">", tagStart);
+      const tagEnd = endOfTag(xml, tagStart);
       if (tagEnd === -1) {
         break;
       }
-      if (xml[tagEnd - 1] === "/") {
+      if (xml[tagEnd - 2] === "/") {
         if (depth === 0) {
-          return { start, end: tagEnd + 1 };
+          return { start, end: tagEnd };
         }
       } else {
         depth++;
       }
-      pos = tagEnd + 1;
-    } else if (xml.startsWith(closeTag, tagStart)) {
-      depth--;
-      if (depth === 0) {
-        return { start, end: tagStart + closeTag.length };
-      }
-      pos = tagStart + closeTag.length;
-    } else {
-      pos = tagStart + 1;
+      pos = tagEnd;
+      continue;
     }
+    const closeLength = closeTagLength(xml, tagStart, closeLiteral);
+    if (closeLength === -1) {
+      pos = tagStart + 1;
+      continue;
+    }
+    depth--;
+    if (depth === 0) {
+      return { start, end: tagStart + closeLength };
+    }
+    pos = tagStart + closeLength;
   }
   return null;
 }
+
+/** The offset of the next `<openLiteral …>` tag at or after `from`, or -1. */
+const nextOpenTag = (
+  xml: string,
+  from: number,
+  openLiteral: string,
+): number => {
+  let pos = from;
+  while (pos < xml.length) {
+    const start = xml.indexOf("<", pos);
+    if (start === -1) return -1;
+    const opaqueEnd = opaqueRegionEnd(xml, start);
+    if (opaqueEnd === -1) return -1;
+    if (
+      opaqueEnd === undefined &&
+      xml.startsWith(openLiteral, start) &&
+      isXmlNameBoundary(xml[start + openLiteral.length])
+    )
+      return start;
+    pos = opaqueEnd ?? start + 1;
+  }
+  return -1;
+};
 
 /**
  * Find the exact start/end offsets of the element `<openLiteral … idAttr="id">`,
@@ -1501,13 +1551,9 @@ const paragraphRanges = (
   const closeTag = `</${paragraphName}>`;
   let pos = 0;
   while (pos < xml.length) {
-    const start = xml.indexOf(openLiteral, pos);
+    const start = nextOpenTag(xml, pos, openLiteral);
     if (start === -1) {
       break;
-    }
-    if (!isXmlNameBoundary(xml[start + openLiteral.length])) {
-      pos = start + 1;
-      continue;
     }
     const range = scanElementRange(xml, start, openLiteral, closeTag);
     if (!range) {
@@ -1915,18 +1961,10 @@ function findFirstElement(
   openLiteral: string,
   closeTag: string,
 ): { start: number; end: number } | null {
-  let pos = 0;
-  while (pos < xml.length) {
-    const idx = xml.indexOf(openLiteral, pos);
-    if (idx === -1) {
-      return null;
-    }
-    if (isXmlNameBoundary(xml[idx + openLiteral.length])) {
-      return scanElementRange(xml, idx, openLiteral, closeTag);
-    }
-    pos = idx + 1;
-  }
-  return null;
+  const start = nextOpenTag(xml, 0, openLiteral);
+  return start === -1
+    ? null
+    : scanElementRange(xml, start, openLiteral, closeTag);
 }
 
 /**
