@@ -302,7 +302,6 @@ export function createPaginator(options: PaginatorOptions): {
       freshColumnHeight?: number;
     }): PageState;
   };
-  isAtFollowingColumnTop: (state: PageState) => boolean;
   isAtFreshColumnRegion: () => boolean;
   /**
    * Whether the cursor is at the top of a page, or of a following column as
@@ -1304,8 +1303,6 @@ export function createPaginator(options: PaginatorOptions): {
     fits: (height: number): boolean => fits(height),
     /** Ensure height fits, advancing if needed. */
     ensureFits,
-    /** Check if `state` stands at the top of a column after the first. */
-    isAtFollowingColumnTop,
     isAtFreshColumnRegion: (): boolean => {
       const state = getCurrentState();
       return isAtFreshColumnRegion(state);

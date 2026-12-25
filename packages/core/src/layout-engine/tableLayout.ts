@@ -287,7 +287,7 @@ export function layoutTable({
   // `addFragment` leaves the larger of that and the previous block's space.
   // It leaves none at the top of a following column.
   const spaceAbove = (rowIndex: number, state: PageState): number =>
-    paginator.isAtFollowingColumnTop(state)
+    state.columnIndex > 0 && paginator.isAtFreshColumnRegion()
       ? 0
       : Math.max(bandSkipAbove(rowIndex, state), state.trailingSpacing);
   if (
