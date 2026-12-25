@@ -1,8 +1,9 @@
 /** What a save and a reopen make of the less common edits of a bound control. */
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
-import type { EditorIntent } from "@stll/docx-core/ops";
+import type { EditorIntent, OpStory } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
@@ -16,6 +17,8 @@ import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
+import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -27,21 +30,65 @@ const BLOCK = "10000001";
 const run = (text: string, properties = "") =>
   `<w:r>${properties}<w:t xml:space="preserve">${text}</w:t></w:r>`;
 
-const control = (id: number, content: string, properties = "") =>
-  `<w:sdt><w:sdtPr><w:id w:val="${String(id)}"/>${properties}<w:dataBinding w:prefixMappings="xmlns:p='urn:contract'" w:xpath="/p:deal/p:party" w:storeItemID="${STORE}"/><w:text/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+type ControlOptions = { xpath?: string; kind?: string };
+
+/** A bound control; `undefined` for one without a `w:id`. */
+const control = (
+  id: number | undefined,
+  content: string,
+  properties = "",
+  { xpath = "/p:deal/p:party", kind = "<w:text/>" }: ControlOptions = {},
+) =>
+  `<w:sdt><w:sdtPr>${id === undefined ? "" : `<w:id w:val="${String(id)}"/>`}${properties}<w:dataBinding w:prefixMappings="xmlns:p='urn:contract'" w:xpath="${xpath}" w:storeItemID="${STORE}"/>${kind}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
 
 /** Two controls on one node, the first holding `content`. */
 const packageWith = async (
   content: string,
   { value = "alpha beta", properties = "" } = {},
-): Promise<ArrayBuffer> => {
+): Promise<ArrayBuffer> =>
+  packageOf({
+    body: `${paragraph(BLOCK, `${run("L")}${control(40, content, properties)}${run("R")}`)}${paragraph("10000002", control(41, run(value)))}`,
+    store: `<deal xmlns="urn:contract"><party>${value}</party></deal>`,
+  });
+
+const paragraph = (id: string, content: string) =>
+  `<w:p w14:paraId="${id}">${content}</w:p>`;
+
+type PackageParts = { body: string; store?: string; notes?: string };
+
+const packageOf = async ({
+  body,
+  store = `<deal xmlns="urn:contract"><party>alpha beta</party></deal>`,
+  notes,
+}: PackageParts): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
+  const relationship = (id: string, type: string, target: string) =>
+    `<Relationship Id="${id}" Type="${OFFICE}/relationships/${type}" Target="${target}"/>`;
+  const relationships = (inner: string) =>
+    `<Relationships xmlns="${RELS}">${inner}</Relationships>`;
   const link = (type: string, target: string) =>
-    `<Relationships xmlns="${RELS}"><Relationship Id="rId1" Type="${OFFICE}/relationships/${type}" Target="${target}"/></Relationships>`;
+    relationships(relationship("rId1", type, target));
+  const namespaces = `xmlns:w="${WORD}" xmlns:w14="${W14}"`;
   zip.set(
     "word/_rels/document.xml.rels",
-    link("customXml", "../customXml/item1.xml"),
+    relationships(
+      `${relationship("rId1", "customXml", "../customXml/item1.xml")}${notes === undefined ? "" : relationship("rId2", "footnotes", "footnotes.xml")}`,
+    ),
   );
+  if (notes !== undefined) {
+    const types = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
+    zip.set(
+      "[Content_Types].xml",
+      types.replace(
+        "</Types>",
+        '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>',
+      ),
+    );
+    zip.set(
+      "word/footnotes.xml",
+      `<w:footnotes ${namespaces}><w:footnote w:id="1">${notes}</w:footnote></w:footnotes>`,
+    );
+  }
   zip.set(
     "customXml/_rels/item1.xml.rels",
     link("customXmlProps", "itemProps1.xml"),
@@ -50,48 +97,96 @@ const packageWith = async (
     "customXml/itemProps1.xml",
     `<d:datastoreItem xmlns:d="${OFFICE}/customXml" d:itemID="${STORE}"/>`,
   );
-  zip.set(
-    "customXml/item1.xml",
-    `<deal xmlns="urn:contract"><party>${value}</party></deal>`,
-  );
+  zip.set("customXml/item1.xml", store);
   zip.set(
     "word/document.xml",
-    `<w:document xmlns:w="${WORD}" xmlns:w14="${W14}"><w:body><w:p w14:paraId="${BLOCK}">${run("L")}${control(40, content, properties)}${run("R")}</w:p><w:p w14:paraId="10000002">${control(41, run(value), "")}</w:p></w:body></w:document>`,
+    `<w:document ${namespaces}><w:body>${body}</w:body></w:document>`,
   );
   return (await zip.generate({ compression: "store" })).buffer;
 };
 
 const readBack = async (buffer: ArrayBuffer) => {
-  const store = await (
-    await ZipArchive.read(buffer)
-  )
-    .entry("customXml/item1.xml")
-    ?.text();
+  const zip = await ZipArchive.read(buffer);
+  const partText = async (path: string) =>
+    (await zip.entry(path)?.text()) ?? "";
+  const store = await partText("customXml/item1.xml");
   const reopened = await FolioDocxReviewer.fromBuffer(buffer);
   return {
-    value: /<party>(.*)<\/party>|<party\/>/u.exec(store ?? "")?.[1] ?? "",
+    value: /<party>(.*)<\/party>|<party\/>/u.exec(store)?.[1] ?? "",
+    store,
+    body: await partText("word/document.xml"),
+    notes: await partText("word/footnotes.xml"),
     text: reopened.getContent().map(({ text }) => text),
     document: await parseDocx(buffer, { preloadFonts: false }),
   };
 };
 
-const at = (offset: number) =>
-  ({ story: "main", blockId: BLOCK, offset }) as const;
+const NOTE = { kind: "footnote", id: 1 } as const;
+
+const at = (offset: number, blockId = BLOCK) =>
+  ({ story: "main", blockId, offset }) as const;
+
+type TypeOptions = {
+  from: number;
+  to?: number;
+  text: string;
+  blockId?: string;
+  inside?: { start: true; end: true };
+};
+
+const typing = ({
+  from,
+  to = from,
+  text,
+  blockId = BLOCK,
+  inside,
+}: TypeOptions): EditorIntent => ({
+  type: "replaceText",
+  from: at(from, blockId),
+  to: at(to, blockId),
+  text,
+  ...(inside && { inside }),
+});
+
+const boundDiagnostics = ({
+  diagnostics,
+}: {
+  diagnostics: readonly { type: string }[];
+}) =>
+  diagnostics
+    .map((diagnostic) => diagnostic.type)
+    .filter((name) => name.startsWith("boundControl"));
+
+type Edit = EditorIntent | ((opened: Document) => EditorIntent) | "undo";
 
 const editAndSave = async (
   source: ArrayBuffer,
-  intents: readonly EditorIntent[],
+  edits: readonly Edit[],
+  story: OpStory = "main",
 ) => {
   const session = createCanonicalSession(
     await parseDocx(source, { preloadFonts: false }),
   ).unwrap();
-  let state = EditorState.create({ schema, doc: session.projection.doc });
-  for (const intent of intents)
+  let state = EditorState.create({
+    schema,
+    doc: session.projectStory(story).unwrap().doc,
+  });
+  const openedDocument = readModel(session.document);
+  for (const edit of edits) {
+    const prepared =
+      edit === "undo"
+        ? session.prepareUndo(state, story)
+        : session.prepareIntent(
+            state,
+            typeof edit === "function" ? edit(openedDocument) : edit,
+          );
     ({ state } = publishCanonicalProjection({
       session,
       state,
-      commit: session.prepareIntent(state, intent).unwrap(),
+      commit: prepared.unwrap(),
     }).unwrap());
+    session.breakUndoGroup();
+  }
   const { buffer, diagnostics } = await serializeCanonicalSave({
     snapshot: session.captureSaveSnapshot(),
   });
@@ -136,8 +231,8 @@ describe("a bound control", () => {
       [{ type: "replaceText", from: at(3), to: at(3), text: "n" }],
     );
     expect(saved.text).toEqual(["Lalnpha betaR", "alnpha beta"]);
-    const [paragraph] = saved.document.package.document.content;
-    expect(JSON.stringify(paragraph)).toContain(
+    const [first] = saved.document.package.document.content;
+    expect(JSON.stringify(first)).toContain(
       '"content":[{"type":"text","text":"beta"}],"formatting":{"bold":true}',
     );
   });
@@ -197,5 +292,253 @@ describe("a bound control", () => {
       "alpha new beta",
       ["Lalpha new betaR", "alpha new beta"],
     ]);
+  });
+
+  const PROMPT = "<w:showingPlcHdr/>";
+  const EMPTY = `<deal xmlns="urn:contract"><party/></deal>`;
+  const inside = { start: true, end: true } as const;
+
+  test.each([
+    ["inline", paragraph(BLOCK, control(40, run("Click here"), PROMPT))],
+    ["block", control(40, paragraph(BLOCK, run("Click here")), PROMPT)],
+  ])("filled in (%s) holds a value, not a prompt", async (_, filled) => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${filled}${paragraph("10000002", control(41, run("Click here"), PROMPT))}${paragraph("10000003", control(42, run("Click here"), PROMPT, { xpath: "/p:deal" }))}`,
+        store: EMPTY,
+      }),
+      [typing({ from: 0, to: 10, text: "Seller", inside })],
+    );
+    expect([saved.value, saved.text]).toEqual([
+      "Seller",
+      ["Seller", "Seller", "Click here"],
+    ]);
+    // The one left is the third control, on another node.
+    expect(saved.body.split("showingPlcHdr")).toHaveLength(2);
+    expect(boundDiagnostics(saved)).toEqual([]);
+  });
+
+  test("showing a prompt stays as it is beside an edit", async () => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, `${run("L")}${control(40, run("Click here"), PROMPT)}`)}`,
+        store: EMPTY,
+      }),
+      [typing({ from: 0, text: "n" })],
+    );
+    expect(saved.store).toBe(EMPTY);
+    expect(saved.text).toEqual(["nLClick here"]);
+    expect(saved.body).toContain("<w:showingPlcHdr/>");
+  });
+
+  /** Pastes the first paragraph's control, as opened, into another. */
+  const pasteControl: Edit = (opened) => {
+    const [first] = opened.package.document.content;
+    const held =
+      first?.type === "paragraph"
+        ? first.content.find((item) => item.type === "inlineSdt")
+        : undefined;
+    if (held?.type !== "inlineSdt") return panic("Expected a control.");
+    return {
+      type: "replaceFragment",
+      from: at(0, "10000003"),
+      to: at(0, "10000003"),
+      paragraphs: [
+        {
+          type: "paragraph",
+          paraId: "10000009",
+          content: [structuredClone(held)],
+        },
+      ],
+      openStart: 1,
+      openEnd: 1,
+    };
+  };
+
+  test.each([
+    ["on its own", ""],
+    ["beside a twin", paragraph("10000002", control(41, run("alpha beta")))],
+  ])("cut and pasted (%s) still writes its store", async (_, twin) => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, `${run("L")}${control(40, run("alpha beta"))}${run("R")}`)}${twin}${paragraph("10000003", run("Z"))}`,
+      }),
+      [
+        typing({ from: 1, to: 11, text: "" }),
+        pasteControl,
+        typing({ from: 2, text: "N", blockId: "10000003" }),
+      ],
+    );
+    expect(saved.value).toBe("alNpha beta");
+    expect(saved.text).toEqual([
+      "LR",
+      ...(twin === "" ? [] : ["alNpha beta"]),
+      "alNpha betaZ",
+    ]);
+    expect(boundDiagnostics(saved)).toEqual([]);
+  });
+
+  test("removed after an edit leaves its value to the others", async () => {
+    const saved = await editAndSave(await packageWith(run("alpha beta")), [
+      typing({ from: 3, text: "N" }),
+      typing({ from: 0, to: 13, text: "" }),
+    ]);
+    expect([saved.value, saved.text]).toEqual([
+      "alNpha beta",
+      ["", "alNpha beta"],
+    ]);
+  });
+
+  test("cut after an edit keeps its value when pasting it back is undone", async () => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, `${run("L")}${control(40, run("alpha beta"))}${run("R")}`)}${paragraph("10000002", control(41, run("alpha beta")))}${paragraph("10000003", run("Z"))}`,
+      }),
+      [
+        typing({ from: 1, to: 11, text: "" }),
+        pasteControl,
+        typing({ from: 2, text: "N", blockId: "10000003" }),
+        typing({ from: 0, to: 11, text: "", blockId: "10000003" }),
+        pasteControl,
+        "undo",
+      ],
+    );
+    expect([saved.value, saved.text]).toEqual([
+      "alNpha beta",
+      ["LR", "alNpha beta", "Z"],
+    ]);
+  });
+
+  test("without an id writes its store, whichever of two in a line it is", async () => {
+    const line = `${control(undefined, run("one"))}${run("-")}${control(undefined, run("one"))}`;
+    const source = await packageOf({
+      body: `${paragraph(BLOCK, line)}${paragraph("10000002", control(undefined, run("one")))}`,
+      store: `<deal xmlns="urn:contract"><party>one</party></deal>`,
+    });
+    const edited = await editAndSave(source, [typing({ from: 5, text: "N" })]);
+    expect([edited.value, edited.text]).toEqual([
+      "oNne",
+      ["oNne-oNne", "oNne"],
+    ]);
+    const removed = await editAndSave(source, [
+      typing({ from: 1, text: "N" }),
+      typing({ from: 0, to: 5, text: "" }),
+    ]);
+    expect([removed.value, removed.text]).toEqual(["oNne", ["oNne", "oNne"]]);
+  });
+
+  test("with a pending change keeps it beside another's new value", async () => {
+    const pending = `${run("alpha ")}<w:del w:id="8" w:author="A"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id="7" w:author="A">${run("beta")}</w:ins>`;
+    const source = await packageOf({
+      body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${paragraph("10000002", control(41, pending))}`,
+    });
+    const saved = await editAndSave(source, [typing({ from: 2, text: "N" })]);
+    expect(saved.value).toBe("alNpha beta");
+    expect(saved.body).toContain(pending);
+    expect(boundDiagnostics(saved)).toEqual(["boundControlUnmatched"]);
+  });
+
+  test("in a footnote is filled on open, writes its store and follows it", async () => {
+    const parts = {
+      body: paragraph(
+        BLOCK,
+        `${control(40, run("alpha beta"))}<w:r><w:footnoteReference w:id="1"/></w:r>`,
+      ),
+      notes: paragraph("20000001", control(41, run("stale"))),
+    };
+    const source = await packageOf(parts);
+    const inBody = await editAndSave(source, [typing({ from: 2, text: "N" })]);
+    expect(inBody.value).toBe("alNpha beta");
+    expect(inBody.notes).toContain("alNpha beta");
+    const inNote = await editAndSave(
+      source,
+      [
+        {
+          type: "replaceText",
+          from: { story: NOTE, blockId: "20000001", offset: 2 },
+          to: { story: NOTE, blockId: "20000001", offset: 2 },
+          text: "M",
+        },
+      ],
+      NOTE,
+    );
+    expect(inNote.value).toBe("alMpha beta");
+    expect(inNote.body).toContain("alMpha beta");
+  });
+
+  test("names elements and attributes in any script", async () => {
+    const source = await packageOf({
+      body: `${paragraph(BLOCK, control(40, run("aa"), "", { xpath: "/p:smlouva/p:částka" }))}${paragraph("10000002", control(41, run("bb"), "", { xpath: "/p:smlouva/p:částka/@měna" }))}`,
+      store: `<smlouva xmlns="urn:contract"><částka měna="bb">aa</částka></smlouva>`,
+    });
+    const saved = await editAndSave(source, [
+      typing({ from: 1, text: "1" }),
+      typing({ from: 1, text: "2", blockId: "10000002" }),
+    ]);
+    expect(saved.store).toBe(
+      `<smlouva xmlns="urn:contract"><částka měna="b2b">a1a</částka></smlouva>`,
+    );
+  });
+
+  const table = (row: string) =>
+    `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>${row}</w:tbl>${paragraph("10000002", control(41, run("alpha beta")))}`;
+  const cell = (id: string, text: string) =>
+    `<w:tc><w:tcPr/>${paragraph(id, run(text))}</w:tc>`;
+
+  test("around a table cell is filled on open, writes its store and follows it", async () => {
+    const source = await packageOf({
+      body: table(
+        `<w:tr>${control(40, cell(BLOCK, "stale"))}${cell("10000003", "x")}</w:tr>`,
+      ),
+    });
+    const edited = await editAndSave(source, [typing({ from: 2, text: "N" })]);
+    expect([edited.value, edited.text]).toEqual([
+      "alNpha beta",
+      ["alNpha beta", "x", "alNpha beta"],
+    ]);
+    const twin = await editAndSave(source, [
+      typing({ from: 2, text: "M", blockId: "10000002" }),
+    ]);
+    expect(twin.text).toEqual(["alMpha beta", "x", "alMpha beta"]);
+  });
+
+  test.each([
+    [
+      "around a table row",
+      table(
+        control(
+          40,
+          `<w:tr>${cell(BLOCK, "alpha beta")}${cell("10000003", "x")}</w:tr>`,
+        ),
+      ),
+    ],
+    [
+      "around several table cells",
+      table(
+        `<w:tr>${control(40, `${cell(BLOCK, "alpha beta")}${cell("10000003", "x")}`)}</w:tr>`,
+      ),
+    ],
+    [
+      "on a path that picks by value",
+      paragraph(
+        BLOCK,
+        control(40, run("alpha beta"), "", {
+          xpath: "/p:deal/p:party[.='alpha beta']",
+        }),
+      ),
+    ],
+    [
+      "that is a drop-down list",
+      paragraph(
+        BLOCK,
+        control(40, run("alpha beta"), "", { kind: "<w:dropDownList/>" }),
+      ),
+    ],
+  ])("%s writes nothing and says so", async (_, body) => {
+    const source = await packageOf({ body });
+    const saved = await editAndSave(source, [typing({ from: 2, text: "N" })]);
+    expect(saved.value).toBe("alpha beta");
+    expect(saved.text[0]).toBe("alNpha beta");
+    expect(boundDiagnostics(saved)).toEqual(["boundControlUnwritten"]);
   });
 });
