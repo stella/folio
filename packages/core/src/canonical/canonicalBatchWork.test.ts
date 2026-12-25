@@ -13,7 +13,7 @@ import { createEmptyDocument } from "../utils/createDocument";
 /** An operation and the comments its receipt says it retired. */
 type RetiredComments = [
   operationId: string,
-  commentIds: (string | undefined)[] | undefined,
+  commentIds: readonly (number | undefined)[] | undefined,
 ];
 
 const structuralSaveWork = async (reviewer: FolioDocxReviewer) => {
@@ -298,6 +298,7 @@ test("a replacement names the comment it takes out where earlier ones moved or r
       const { applied, skipped } = batched.applyOperations([grow, taking], {
         undefinedReferences: "refuse",
         mode: "tracked-changes",
+        snapshot: batched.snapshot(),
       });
       expect(skipped).toEqual([]);
       expect<RetiredComments[]>(
