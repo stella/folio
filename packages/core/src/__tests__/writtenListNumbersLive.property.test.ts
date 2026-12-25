@@ -24,6 +24,7 @@ import {
   toggleNumberedList,
 } from "../prosemirror/commands/paragraph";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
+import { clearFormatting } from "../prosemirror/extensions/marks/markUtils";
 import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
 import { getDocumentStyleResolver } from "../prosemirror/plugins/documentStyles";
 import type { Document } from "../types/document";
@@ -32,6 +33,7 @@ import {
   createHarnessState,
   findTextblock,
   HeadlessEditorView,
+  textblocks,
 } from "./editorHarness";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
@@ -67,6 +69,7 @@ type Item = {
   numbered: boolean;
   mark: string | undefined;
   styleId: string;
+  text?: string;
 };
 
 const after = (items: readonly Item[], edit: Step): Item[] =>
@@ -95,13 +98,13 @@ const packageOf = ({ format, defaults, style, items }: PackageOptions) =>
   buildRawPackage({
     body: `${items
       .map(
-        ({ numbered, mark, styleId }, index) =>
+        ({ numbered, mark, styleId, text }, index) =>
           `<w:p><w:pPr><w:pStyle w:val="${styleId}"/>${
             numbered
               ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
               : ""
           }<w:rPr>${lang(mark)}</w:rPr></w:pPr>` +
-          `<w:bookmarkStart w:id="${index}" w:name="_Item${index}"/><w:r><w:t>${TEXTS[index]}</w:t></w:r><w:bookmarkEnd w:id="${index}"/></w:p>`,
+          `<w:bookmarkStart w:id="${index}" w:name="_Item${index}"/>${text === "" ? "" : `<w:r><w:t>${text ?? TEXTS[index]}</w:t></w:r>`}<w:bookmarkEnd w:id="${index}"/></w:p>`,
       )
       .join("")}<w:p>${items
       .map(
@@ -258,6 +261,55 @@ test("a list number a language writes follows a list command, its mark and its s
     ),
     {
       id: "a list number a language writes follows a list command, its mark and its style at once",
+    },
+  );
+});
+
+test("an empty list paragraph keeps the number its style's language writes when its formatting is cleared", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      fc.record({
+        format: fc.constantFrom<Format>("cardinalText", "ordinalText"),
+        defaults: language,
+        style: language,
+        mark: language,
+        styleId: fc.constantFrom("Normal", "Article"),
+      }),
+      async ({ format, defaults, style, mark, styleId }) => {
+        const bytes = await packageOf({
+          format,
+          defaults,
+          style,
+          items: [
+            { numbered: true, mark: undefined, styleId: "Normal" },
+            { numbered: true, mark, styleId, text: "" },
+            { numbered: true, mark: undefined, styleId: "Normal" },
+          ],
+        });
+        const base = await parseDocx(new Uint8Array(bytes).buffer);
+        const view = new HeadlessEditorView(
+          createHarnessState(base, "editing"),
+        );
+        const empty = textblocks(view.state.doc).at(1);
+        if (empty === undefined) throw new Error("Expected three paragraphs");
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, empty.pos + 1),
+          ),
+        );
+        expect(view.execute(clearFormatting)).toBe(true);
+
+        const read = (styleId === "Article" ? style : undefined) ?? defaults;
+        const text = `Article ${read?.startsWith("en") === true ? WORDS[format][1] : "2"}`;
+        const { page, model } = shown(view, base);
+        expect({ page: page.at(1), model: model.at(1) }).toEqual({
+          page: text,
+          model: text,
+        });
+      },
+    ),
+    {
+      id: "an empty list paragraph keeps the number its style's language writes when its formatting is cleared",
     },
   );
 });
