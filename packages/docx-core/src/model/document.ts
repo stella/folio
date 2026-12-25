@@ -39,6 +39,7 @@ export {
   tableGridIsOversized,
 } from "./tableGridLimits";
 export {
+  defaultSectionProperties,
   sectionBreaks,
   sectionGroups,
   updateSectionBreaks,

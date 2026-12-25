@@ -13,6 +13,7 @@ import type {
   Section,
 } from "../../model/document";
 import { paragraphNumberingReference } from "../../model/paragraphNumbering";
+import { defaultSectionProperties } from "../../model/sectionGroups";
 import { serializeDocumentToDocx } from "../../serialize/docx";
 import { ZipArchive } from "../../zip/archive";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
@@ -640,7 +641,8 @@ test("generated section boundary changes preserve exact map presence through wir
   );
 });
 
-test("section reconstruction refuses unresolved parts and missing canonical properties atomically", () => {
+/** A body of one paragraph that ends its only section, stating none itself. */
+const bodyEndingAtBreak = () => {
   const boundary: Paragraph = {
     ...paragraph,
     sectionProperties: { pageWidth: 10_000 },
@@ -655,39 +657,59 @@ test("section reconstruction refuses unresolved parts and missing canonical prop
       },
     },
   };
-  for (const properties of [
-    undefined,
+  return { boundary, original };
+};
+
+/** The paragraph's alignment set, then the paragraph replaced as a whole. */
+const replaceBoundary = (
+  original: Document,
+  boundary: Paragraph,
+  replacement: Paragraph,
+) =>
+  applyDocumentOps(original, [
     {
-      pageWidth: 11_000,
-      headerReferences: [{ type: "default" as const, rId: "rIdMissing" }],
+      type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+      story: "main",
+      blockId: "00000001",
+      patch: { alignment: "end" },
     },
-  ]) {
-    const replacement: Paragraph = {
-      ...paragraph,
-      ...(properties === undefined ? {} : { sectionProperties: properties }),
-    };
-    const result = applyDocumentOps(original, [
-      {
-        type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
-        story: "main",
-        blockId: "00000001",
-        patch: { alignment: "end" },
-      },
-      {
-        type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
-        story: "main",
-        expected: [{ ...boundary, formatting: { alignment: "end" } }],
-        blocks: [replacement],
-        sectionBoundaries: SECTION_BOUNDARY_POLICIES.REPLACE,
-      },
-    ]);
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) expect(result.error.reason).toBe("sectionBoundary");
-    expect(original.package.document.content.at(0)).toBe(boundary);
-    expect(original.package.document.sections?.at(0)?.properties).toBe(
-      boundary.sectionProperties,
-    );
-  }
+    {
+      type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+      story: "main",
+      expected: [{ ...boundary, formatting: { alignment: "end" } }],
+      blocks: [replacement],
+      sectionBoundaries: SECTION_BOUNDARY_POLICIES.REPLACE,
+    },
+  ]);
+
+test("section reconstruction refuses unresolved parts atomically", () => {
+  const { boundary, original } = bodyEndingAtBreak();
+  const result = replaceBoundary(original, boundary, {
+    ...paragraph,
+    sectionProperties: {
+      pageWidth: 11_000,
+      headerReferences: [{ type: "default", rId: "rIdMissing" }],
+    },
+  });
+  expect(result.isErr()).toBe(true);
+  if (result.isErr()) expect(result.error.reason).toBe("sectionBoundary");
+  expect(original.package.document.content.at(0)).toBe(boundary);
+  expect(original.package.document.sections?.at(0)?.properties).toBe(
+    boundary.sectionProperties,
+  );
+});
+
+test("a body left without a stated section reads as the default one and undoes", () => {
+  const { boundary, original } = bodyEndingAtBreak();
+  const applied = replaceBoundary(original, boundary, paragraph).unwrap();
+  const { document: body } = applied.document.package;
+  expect(body.sections?.map(({ properties }) => properties)).toEqual([
+    defaultSectionProperties(),
+  ]);
+  // Only the view states it: the body is saved without a section.
+  expect(body.finalSectionProperties).toBeUndefined();
+  const undone = applyDocumentOps(applied.document, applied.inverse).unwrap();
+  expect(undone.document.package).toEqual(original.package);
 });
 
 test("same-count replacements rebuild changed section properties and stale snapshots refuse", () => {

@@ -288,6 +288,22 @@ export function ensureWatermarkHeaderCoverage(
     additions.at(-1) ?? [],
   );
 
+  // The view the layout reads: section `i` is slot `i`, and the final section
+  // is absent from it when no block follows the last break.
+  const newSections = body.sections?.map((section, index) => {
+    const refs = additions[index] ?? [];
+    if (refs.length === 0) return section;
+    const next = { ...section, properties: withRefs(section.properties, refs) };
+    if (section.headers !== undefined) {
+      next.headers = new Map(section.headers);
+      for (const { type, rId } of refs) {
+        const header = headers.get(rId);
+        if (header !== undefined) next.headers.set(type, header);
+      }
+    }
+    return next;
+  });
+
   return {
     ...doc,
     package: {
@@ -296,6 +312,7 @@ export function ensureWatermarkHeaderCoverage(
       document: {
         ...body,
         content: newContent,
+        ...(newSections === undefined ? {} : { sections: newSections }),
         finalSectionProperties: newFinal,
       },
     },

@@ -339,6 +339,9 @@ export type DeepReadonly<Value> = Value extends (...args: never[]) => unknown ? 
 export const DEFAULT_TAB_STOP_TWIPS = 720;
 
 // @public
+export const defaultSectionProperties: () => SectionProperties;
+
+// @public
 export type Deletion = WritableRecord & {
     type: "deletion";
     resolutionJoins?: TrackedResolutionJoins;

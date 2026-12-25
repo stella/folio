@@ -28,6 +28,28 @@ export type SectionGroup = WritableRecord & {
   end: SectionEnd;
 };
 
+/**
+ * The page setup of a section the package states none for: US Letter with
+ * margins of one inch, as the parser reads a body without a `w:sectPr`.
+ */
+export const defaultSectionProperties = (): SectionProperties => ({
+  pageWidth: 12_240,
+  pageHeight: 15_840,
+  orientation: "portrait",
+  marginTop: 1440,
+  marginBottom: 1440,
+  marginLeft: 1440,
+  marginRight: 1440,
+  headerDistance: 720,
+  footerDistance: 720,
+  gutter: 0,
+  columnCount: 1,
+  columnSpace: 720,
+  equalWidth: true,
+  sectionStart: "nextPage",
+  verticalAlign: "top",
+});
+
 type StoryBlock = Exclude<BlockContent, BlockSdt | BlockCustomXml>;
 
 /**

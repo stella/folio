@@ -8,11 +8,14 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { defaultSectionProperties } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   INHERIT_RUN_PROPS,
+  resolvedDocumentView,
+  REVISION_DECISIONS,
   storyParagraphs,
   validateOpsDocument,
 } from "@stll/docx-core/ops";
@@ -357,3 +360,44 @@ test(
   },
   propertyTestTimeout(60_000),
 );
+
+test("a body that ends at a break in a container, without a section of its own, takes edits", async () => {
+  const breakId = "10000002";
+  const paragraph = (paraId: string, properties: string, runs: string) =>
+    `<w:p xmlns:w14="${W14}" w14:paraId="${paraId}" w14:textId="77777777">${properties}${runs}</w:p>`;
+  const bytes = await buildRawPackage({
+    body:
+      paragraph("10000001", "", "<w:r><w:t>First</w:t></w:r>") +
+      '<w:sdt><w:sdtPr><w:id w:val="1"/></w:sdtPr><w:sdtContent>' +
+      paragraph(
+        breakId,
+        '<w:pPr><w:sectPr><w:pgSz w:w="9000" w:h="15840"/></w:sectPr></w:pPr>',
+        '<w:ins w:id="5" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>new</w:t></w:r></w:ins>',
+      ) +
+      "</w:sdtContent></w:sdt>",
+    styles: null,
+  });
+  const document = await parse(bytes);
+  expect(document.package.document.finalSectionProperties).toBeUndefined();
+  expect(widthsOf(document.package.document)).toEqual([600]);
+
+  const applied = applyDocumentOps(document, [
+    {
+      type: DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
+      endpoint: { type: "paragraph", blockId: breakId },
+      properties: { type: "omitted" },
+    },
+  ]).unwrap();
+  // What is left is the section of a body that states none, as it reopens.
+  expect(
+    applied.document.package.document.sections?.map(
+      ({ properties }) => properties,
+    ),
+  ).toEqual([defaultSectionProperties()]);
+  const undone = applyDocumentOps(applied.document, applied.inverse).unwrap();
+  expect(undone.document.package).toEqual(document.package);
+
+  const resolved = resolvedDocumentView(document, REVISION_DECISIONS.ACCEPT);
+  expect(resolved.unresolved).toEqual([]);
+  expect(widthsOf(resolved.document.package.document)).toEqual([600]);
+});

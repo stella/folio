@@ -6,14 +6,23 @@
 import { expect, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
+import { sectionBreaks } from "@stll/docx-core/model";
+
 import { assertExactModel } from "../../../../test/exactModel";
 import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
+import { buildSections } from "../docx/documentParser";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/paragraphPropertySource";
 import { schema } from "../prosemirror/schema";
-import type { Document, HeaderFooter } from "../types/document";
+import type {
+  BlockContent,
+  Document,
+  HeaderFooter,
+  Paragraph,
+} from "../types/document";
+import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 import { getDocumentWatermark } from "../watermark/index";
 import { watermarkOperations } from "./canonicalWatermark";
@@ -70,6 +79,47 @@ test("a watermark set through the session covers every header and undoes", () =>
   ]);
   for (const { rId } of references)
     expect(after.package.headers?.get(rId)?.watermark).toEqual(WATERMARK);
+  publishCanonicalProjection({
+    session,
+    state,
+    commit: session.prepareUndo(state).unwrap(),
+  }).unwrap();
+  assertExactModel(session.document, before);
+});
+
+test("a watermark reaches a section that ends inside a content control", () => {
+  const document = titled();
+  const { document: body } = document.package;
+  const paragraph: Paragraph = {
+    type: "paragraph",
+    paraId: "0000B001",
+    content: [],
+    sectionProperties: { pageWidth: 12_240, pageHeight: 15_840 },
+  };
+  const control: BlockContent = {
+    type: "blockSdt",
+    properties: { sdtType: "richText" },
+    content: [paragraph],
+  };
+  body.content = [control, ...body.content];
+  body.sections = buildSections(body.content, body.finalSectionProperties);
+
+  const { session, state, before } = apply(document, WATERMARK);
+  const { package: marked } = readModel(session.document);
+  expect(marked.document.sections).toHaveLength(2);
+  // The view the layout reads states the header its paragraph now names.
+  const breaks = sectionBreaks(marked.document.content);
+  expect(marked.document.sections?.at(0)?.properties).toEqual(
+    breaks.at(0)?.properties,
+  );
+  for (const { properties } of marked.document.sections ?? []) {
+    const reference = properties.headerReferences?.find(
+      ({ type }) => type === "default",
+    );
+    expect(marked.headers?.get(reference?.rId ?? "none")?.watermark).toEqual(
+      WATERMARK,
+    );
+  }
   publishCanonicalProjection({
     session,
     state,

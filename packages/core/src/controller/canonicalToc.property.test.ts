@@ -10,6 +10,7 @@ import {
   OP_STORIES,
   REVISION_DECISIONS,
   type RevisionDecision,
+  storyParagraphs,
 } from "@stll/docx-core/ops";
 
 import {
@@ -572,4 +573,57 @@ test("TOC after undo never reuses retired paragraph identities", () => {
       id: "TOC after undo never reuses retired paragraph identities",
     },
   );
+});
+
+test("a TOC takes its width from the section it is put in", () => {
+  const model = fixture(0, false, 11_906);
+  const { document: body } = model.package;
+  const [first, second, third] = body.content;
+  if (first === undefined || second === undefined || third === undefined)
+    return panic("Missing TOC fixture blocks");
+  // The first section ends inside a content control, the second in the body.
+  body.content = [
+    {
+      type: "blockSdt",
+      properties: { sdtType: "richText" },
+      content: [first, second],
+    },
+    third,
+  ];
+  body.finalSectionProperties = {
+    pageWidth: 16_838,
+    marginLeft: 1440,
+    marginRight: 1440,
+  };
+  for (const { blockId, position } of [
+    { blockId: "12345678", position: 11_906 - 3000 },
+    { blockId: "23456789", position: 11_906 - 3000 },
+    { blockId: "3456789A", position: 16_838 - 2880 },
+  ]) {
+    const session = createCanonicalSession(structuredClone(model)).unwrap();
+    let state = EditorState.create({ schema, doc: session.projection.doc });
+    const at = session.projection
+      .positionAt({ story: "main", blockId, offset: 0 })
+      .unwrap();
+    state = state.apply(
+      state.tr.setSelection(TextSelection.create(state.doc, at)),
+    );
+    const command = singletonManager.requireCommand("generateTOC")({
+      title: "Contents",
+    });
+    command(state);
+    const intents =
+      getCanonicalCommandIntents(command, state) ??
+      panic("Missing TOC descriptor");
+    publishCanonicalProjection({
+      session,
+      state,
+      commit: prepareCanonicalCommands(session, state, intents).unwrap(),
+    }).unwrap();
+    const tabs = storyParagraphs(readModel(session.document).package.document)
+      .flatMap(({ paragraph }) => paragraph.formatting?.tabs ?? [])
+      .map((tab) => tab.position);
+    expect(tabs).toContain(position);
+    expect(new Set(tabs).size).toBe(1);
+  }
 });

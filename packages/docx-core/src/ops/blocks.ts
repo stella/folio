@@ -31,7 +31,11 @@ import type {
   SdtProperties,
   Section,
 } from "../model/document";
-import { sectionBreaks, sectionGroups } from "../model/sectionGroups";
+import {
+  defaultSectionProperties,
+  sectionBreaks,
+  sectionGroups,
+} from "../model/sectionGroups";
 import { structurallyEqual } from "./equality";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "./refusal";
 import {
@@ -574,7 +578,10 @@ export const rebuildSections = ({
   const nextGroups = sectionGroups(content);
   for (const [index, { content: group, end }] of nextGroups.entries()) {
     let matching = finalSection;
-    let properties = body.finalSectionProperties ?? finalSection?.properties;
+    let properties =
+      body.finalSectionProperties ??
+      finalSection?.properties ??
+      defaultSectionProperties();
     if (end.type === "paragraph") {
       properties = end.properties;
       matching =
@@ -585,8 +592,6 @@ export const rebuildSections = ({
     // A split can move an existing endpoint to a fresh paragraph without changing its section.
     if (matching === undefined && nextGroups.length === previousGroups.length)
       matching = previous.at(index);
-    if (properties === undefined)
-      return sectionFailure("A rebuilt section has no canonical properties.");
     if (
       matching !== undefined &&
       structurallyEqual(matching.properties, properties)

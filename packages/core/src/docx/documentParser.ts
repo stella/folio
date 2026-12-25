@@ -13,7 +13,11 @@
 
 import { panic } from "better-result";
 
-import { sectionBreaks, sectionGroups } from "@stll/docx-core/model";
+import {
+  defaultSectionProperties,
+  sectionBreaks,
+  sectionGroups,
+} from "@stll/docx-core/model";
 
 import type {
   BlockContent,
@@ -34,10 +38,7 @@ import type { NumberingMap } from "./numberingParser";
 import { getParagraphText } from "./paragraphParser";
 import type { ParseContext } from "./parseContext";
 import { type PreviewLedger, standalonePreviewLedger } from "./previewBudget";
-import {
-  getDefaultSectionProperties,
-  parseSectionProperties,
-} from "./sectionParser";
+import { parseSectionProperties } from "./sectionParser";
 import type { StyleMap } from "./styleParser";
 import { parseThemeColorAttribute } from "./themeColorAttribute";
 import { captureVerbatimXml } from "./verbatimCapture";
@@ -189,7 +190,7 @@ export function buildSections(
     properties:
       group.end.type === "paragraph"
         ? group.end.properties
-        : (finalSectPr ?? getDefaultSectionProperties()),
+        : (finalSectPr ?? defaultSectionProperties()),
     content: group.content,
   }));
 }

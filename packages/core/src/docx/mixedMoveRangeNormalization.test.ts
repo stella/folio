@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
+import { defaultSectionProperties } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { propertyTestTimeout } from "../../../../test/property-testing";
@@ -22,7 +23,6 @@ import {
 } from "./paragraphTraversal";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
-import { getDefaultSectionProperties } from "./sectionParser";
 import { normalizeTrackedMoveRanges } from "./trackedMoveRangeNormalization";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -201,11 +201,11 @@ describe("mixed block and inline move range normalization", () => {
       ],
     } satisfies Paragraph;
     const survivor = { type: "paragraph", content: [] } satisfies Paragraph;
-    const finalSectionProperties = getDefaultSectionProperties();
+    const finalSectionProperties = defaultSectionProperties();
     const sectionEnd = {
       type: "paragraph",
       content: [],
-      sectionProperties: getDefaultSectionProperties(),
+      sectionProperties: defaultSectionProperties(),
     } satisfies Paragraph;
     const content: BlockContent[] = [
       { type: "moveFromRangeEnd", id: 8 },
