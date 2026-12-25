@@ -127,7 +127,7 @@ const checkCase = async ({ container, tableFirst }: Case) => {
     const accepted = await apply("tracked-changes", [operations], true);
     expect(batch.blocks).toEqual(accepted.blocks);
   } else {
-    // Under listed-order execution (batch contract §3.1/§3.3), `deletion`
+    // Under listed-order execution (batch rules "Paragraph identity" and "Gaps"), `deletion`
     // runs first on the final paragraph (`deletedFinalHoldsPrevious`), then
     // `table` lands in the hole after the renamed predecessor.
     const oneAtATime = await apply("direct", [[deletion], [table]]);

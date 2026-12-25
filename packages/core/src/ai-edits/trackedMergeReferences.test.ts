@@ -384,7 +384,7 @@ onEachEngine(
               expect(reviewer.getContent().at(0)?.text).toBe(
                 `${original.at(0)?.text} `,
               );
-              // Under listed-order execution (batch contract §1), the remaining
+              // Under listed-order execution (batch rule "The rule"), the remaining
               // accepted merges (when `count > 1`) carry `properties` onto the
               // surviving second paragraph; with `count === 1`, it keeps its
               // original properties.

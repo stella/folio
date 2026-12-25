@@ -242,7 +242,7 @@ describe("resolving inserted paragraphs after an inserted table", () => {
       apply({ reviewer: tracked, mode: "tracked-changes", operations });
       const pending = content(tracked);
       if (followingParagraphs > 0) {
-        // Under listed-order execution (batch contract §3.3), `insertTable`
+        // Under listed-order execution (batch rule "Gaps"), `insertTable`
         // after the final paragraph leaves a trailing empty paragraph after
         // the table, and the following list items land right after the table.
         expect(pending.map(({ kind }): string => kind)).toEqual([

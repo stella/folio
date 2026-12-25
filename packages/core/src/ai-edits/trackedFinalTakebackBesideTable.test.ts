@@ -115,7 +115,7 @@ const ORDERS: Case["order"][] = [
 const cases: Case[] = (["paragraph", "table"] as const).flatMap((before) =>
   (["beforeAdded", "afterAnchor"] as const).flatMap((table) =>
     ORDERS.filter(
-      // Under listed-order execution (batch contract §1), deleting both
+      // Under listed-order execution (batch rule "The rule"), deleting both
       // `anchor` and `added` before `table` (when a paragraph precedes
       // `anchor`) leaves `anchor`'s break pending deletion when `table` runs,
       // matching single calls in listed order.

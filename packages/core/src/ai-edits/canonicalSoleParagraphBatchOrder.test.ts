@@ -23,7 +23,7 @@ const insert: FolioDocumentOperation = {
   text: "Before.",
 };
 
-// Under listed-order execution (batch contract §1), `[insert, remove]` puts
+// Under listed-order execution (batch rule "The rule"), `[insert, remove]` puts
 // "Before." ahead of the sole paragraph and then removes the sole paragraph,
 // leaving `["Before."]`. `[remove, insert]` empties the sole paragraph first
 // and then puts "Before." ahead of it, leaving `["Before.", ""]`.

@@ -236,7 +236,7 @@ const expectedOf = async (setup: Case) => {
   const blank = new Set(
     inOrder.accepted.flatMap(({ id, text }) => (text === "" ? [id] : [])),
   );
-  // Under batch contract §3.3, insertions beside different anchors in the same
+  // Under batch rule "Gaps", insertions beside different anchors in the same
   // gap place `after` before `before` (matching single calls in listed order).
   const orderedIndices = [0, 1].toSorted(
     (a, b) =>
@@ -398,7 +398,7 @@ test(
         fc.pre(inOrder.skipped.length === 0);
         const batch = await after(setup, [[0, 1]]);
         expect(batch.skipped).toEqual([]);
-        // Under listed-order execution (batch contract §3.3):
+        // Under listed-order execution (batch rule "Gaps"):
         // - Two `insertAfter` on the same anchor stay in listed order
         //   (`I0`, `I1`), whereas naive single calls to the same anchor put
         //   `I1` before `I0`.

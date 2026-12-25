@@ -334,7 +334,7 @@ describe("a join applied directly", () => {
                 .flat()
                 .map(({ id }) => id),
             );
-            // Under listed-order execution (batch contract §3.1), each receipt
+            // Under listed-order execution (batch rule "Paragraph identity"), each receipt
             // reports the identity its own operation leaves; a block modified
             // by an earlier operation may be retired by a later operation in
             // the same batch.

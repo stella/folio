@@ -464,7 +464,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
           two = tableIndex("Two");
         expect(one).toBe(3);
         expect(two).toBe(one + 1);
-        // Under batch contract §3.3, `insertAfter(Left)` lands right after
+        // Under batch rule "Gaps", `insertAfter(Left)` lands right after
         // `Left`, before `insertBefore(Right)` regardless of input order.
         expect(content.slice(1, one).map(({ type }) => type)).toEqual([
           "paragraph",

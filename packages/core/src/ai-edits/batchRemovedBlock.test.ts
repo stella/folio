@@ -63,7 +63,7 @@ describe("a batch that removes a block and then formats it", () => {
       { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
-    // Under listed-order execution (batch contract §3.1), `delete` removes
+    // Under listed-order execution (batch rule "Paragraph identity"), `delete` removes
     // the paragraph first, so `center` is skipped with `missingBlock` and
     // leaves the next paragraph untouched.
     expect(result.applied.map(({ id }) => id)).toEqual(["delete"]);
@@ -202,7 +202,7 @@ describe("a batch that removes a block and then formats it", () => {
       },
     );
 
-    // Under listed-order execution (batch contract §1), `delete-content` on
+    // Under listed-order execution (batch rule "The rule"), `delete-content` on
     // the final carrier runs first, leaving `merge-into-carrier` with a
     // pending paragraph-mark deletion and `format-carrier` applying to the
     // carrier.

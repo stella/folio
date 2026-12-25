@@ -598,7 +598,7 @@ describe.each(SESSIONS)("%s session", (session) => {
     if (directApplied.size > 0) {
       // (a) Every value an applied operation supplied landed, unless a later
       // applied operation in listed order removed the table or overwrote that
-      // block (batch contract §1).
+      // block (batch rule "The rule").
       const text = directReading.texts.join("\n");
       const appliedOps = direct.planned.filter(({ operation }) =>
         directApplied.has(operation.id),

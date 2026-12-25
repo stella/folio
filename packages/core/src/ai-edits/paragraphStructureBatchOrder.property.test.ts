@@ -432,7 +432,7 @@ describe("a batch of paragraph-structure operations", () => {
 
 describe("a merge whose merged paragraph a later merge of the batch joins on", () => {
   test("tracked: is refused, as it is after that merge alone", async () => {
-    // Under listed-order execution (batch contract §1), listing `merge(1)`
+    // Under listed-order execution (batch rule "The rule"), listing `merge(1)`
     // before `merge(0)` runs `merge(1)` first and refuses `merge(0)` with
     // `pendingParagraphPropertyChange`, matching single calls in listed order.
     const operations = [

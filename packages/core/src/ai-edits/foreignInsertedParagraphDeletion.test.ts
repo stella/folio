@@ -126,7 +126,7 @@ test("insertions around a fully deleted pending insertion share one gap", async 
     );
     expect(result.applied).toHaveLength(2);
     expect(result.skipped).toEqual([]);
-    // Under batch contract §3.3, `insertAfterBlock(First)` lands right after
+    // Under batch rule "Gaps", `insertAfterBlock(First)` lands right after
     // `First`, ahead of `insertBeforeBlock(Final)`.
     expect(texts(reviewer.toResolvedDocument("accept"))).toEqual([
       "First",

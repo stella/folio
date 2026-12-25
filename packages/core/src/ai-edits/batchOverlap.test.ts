@@ -142,7 +142,7 @@ describe("an operation inside a block another operation of the batch deletes", (
         { id: "delete", type: "deleteBlock", blockId },
       ]);
 
-      // Under listed-order execution (batch contract §1), `replace` runs then
+      // Under listed-order execution (batch rule "The rule"), `replace` runs then
       // `delete` runs on the same block, matching single calls in listed order.
       expect(result.applied.map(({ id }) => id)).toEqual(["replace", "delete"]);
       expect(result.skipped).toEqual([]);
@@ -170,7 +170,7 @@ describe("an operation inside a block another operation of the batch deletes", (
         },
       ]);
 
-      // Under batch contract §3.2, `delete` removes the block's characters so
+      // Under batch rule "Ranges and offsets", `delete` removes the block's characters so
       // `replace` is skipped with `removedContent` and never edits the next
       // paragraph.
       expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([

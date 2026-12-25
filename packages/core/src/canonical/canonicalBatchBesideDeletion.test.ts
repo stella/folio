@@ -197,7 +197,7 @@ test("a paragraph inserted after a heading lands right after it and copies its s
     },
   );
   expect(result.skipped).toEqual([]);
-  // Under batch contract §3.3, `insertAfterBlock(heading)` lands right after
+  // Under batch rule "Gaps", `insertAfterBlock(heading)` lands right after
   // `heading`, ahead of `insertBeforeBlock(body)`.
   expect(
     reviewer

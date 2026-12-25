@@ -357,7 +357,7 @@ const deletion = (id: string, block: number): FolioDocumentOperation => ({
 
 describe("a direct batch beside a deletion run", () => {
   test("applies tables put after a merged and deleted paragraph in listed order", async () => {
-    // Under batch contract §3.3, an insertion after a paragraph a join retired
+    // Under batch rule "Gaps", an insertion after a paragraph a join retired
     // restates beside the joined paragraph (and through its deletion hole), so
     // all four operations apply in listed order.
     const operations = [

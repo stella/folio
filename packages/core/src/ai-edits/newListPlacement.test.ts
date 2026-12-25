@@ -373,7 +373,7 @@ describe("new-list placement", () => {
           mergedParagraphProperties: { numbering: { kind: "none" } },
         },
       ]);
-      // Under listed-order execution (batch contract §1), `bullets` runs then
+      // Under listed-order execution (batch rule "The rule"), `bullets` runs then
       // `merge` runs on the same paragraph (matching single calls).
       expect(result.applied.map(({ id }) => id)).toEqual(["bullets", "merge"]);
       expect(result.skipped).toEqual([]);
@@ -399,7 +399,7 @@ describe("new-list placement", () => {
         properties: { numbering: { kind: "none" } },
       },
     ]);
-    // Under listed-order execution (batch contract §1), `merge` gives the
+    // Under listed-order execution (batch rule "The rule"), `merge` gives the
     // joined paragraph a pending property change, so `next` is refused with
     // `pendingParagraphPropertyChange` (matching single calls).
     expect(result.skipped).toEqual([

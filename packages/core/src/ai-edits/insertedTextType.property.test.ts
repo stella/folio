@@ -661,7 +661,7 @@ test(
               ...insertion.stated,
             },
           ];
-          // Under listed-order execution (batch contract §1), the strike
+          // Under listed-order execution (batch rule "The rule"), the strike
           // runs before the insertion regardless of side, so both copy `words`.
           const copied = words;
           // A control showing its placeholder shows a prompt, not words.

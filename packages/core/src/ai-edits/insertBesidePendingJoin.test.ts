@@ -1013,7 +1013,7 @@ describe("a block after a paragraph that joins one the batch splits", () => {
               const first = accepted.findIndex(
                 (text) => text === "Inserted clause." || text === "Term",
               );
-              // Under listed-order execution (batch contract §1), when `split`
+              // Under listed-order execution (batch rule "The rule"), when `split`
               // runs before `insert`, `insert` lands after the first half of
               // the split; when `insert` runs first, it lands after the whole
               // joined paragraph.
@@ -1160,7 +1160,7 @@ describe("a block after a pending join whose paragraph the batch splits, inside 
         ).toEqual([]);
         return reviewer.getComments().map(({ anchoredText }) => anchoredText);
       };
-      // Under listed-order execution (batch contract §1), `split` runs before
+      // Under listed-order execution (batch rule "The rule"), `split` runs before
       // `insertTable`: inserting after `item` lands after the split's second
       // half (outside the comment), while inserting after `heading` lands
       // after the split's first half (inside the comment).
@@ -1238,7 +1238,7 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
       const direct = await beforeFinal("direct", session);
       const tracked = await beforeFinal("tracked-changes", session);
       tracked.acceptAll();
-      // Under listed-order execution (batch contract §3.3), `insertTable`
+      // Under listed-order execution (batch rule "Gaps"), `insertTable`
       // after the final paragraph leaves a trailing empty paragraph before
       // `insertAfterBlock` lands right after the table.
       const directTexts = ["Alpha.", "Bravo.", "Cell", "After.", ""];

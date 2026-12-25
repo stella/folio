@@ -105,7 +105,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
               } as const);
         const operations: FolioDocumentOperation[] =
           order === "split-first" ? [split, edit] : [edit, split];
-        // Under listed-order execution (batch contract §3.2):
+        // Under listed-order execution (batch rule "Ranges and offsets"):
         // - two splits (`second-split`) both translate and apply in either order;
         // - an overlapping replace/split conflicts when split runs first, or
         //   when direct replace runs first (tracked replace leaves the split
@@ -229,7 +229,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
           },
           { undefinedReferences: "refuse" },
         );
-        // Under batch contract §3.2, when `edit` runs before `comment` and
+        // Under batch rule "Ranges and offsets", when `edit` runs before `comment` and
         // `format` (`reverse=true`), replacing "Alpha" removes characters
         // inside their bound range so both annotations are skipped with
         // `removedContent`.
@@ -746,7 +746,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
           texts: final.getContent().map(({ text }) => text),
         });
       }
-      // Under listed-order execution (batch contract §3.1/§3.3):
+      // Under listed-order execution (batch rules "Paragraph identity" and "Gaps"):
       // - `[insert, merge]` inserts "New." after Alpha, then merges Alpha into
       //   "New." -> `["Alpha.New.", "Bravo.", "Charlie."]`.
       // - `[merge, insert]` merges Alpha into Bravo, then inserts "New." after

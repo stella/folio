@@ -846,7 +846,7 @@ describe("resolving every suggestion headlessly", () => {
       },
       { snapshot: trackedReopened.snapshot(), undefinedReferences: "refuse" },
     );
-    // Under listed-order execution (batch contract §1), `replace` runs then
+    // Under listed-order execution (batch rule "The rule"), `replace` runs then
     // `delete` runs on the same heading (matching single calls).
     expect(result.applied.map(({ id }) => id)).toEqual(["replace", "delete"]);
     expect(result.skipped).toEqual([]);

@@ -734,7 +734,7 @@ describe("blocks put on either side of blocks accepting removes whole", () => {
               });
               const texts = textsOf(direct);
               expect(texts).not.toContain("Removed clause.");
-              // Under batch contract §3.3, insertions beside different anchors
+              // Under batch rule "Gaps", insertions beside different anchors
               // keep the order single calls give them: `after` lands right
               // after `Opening clause.` and `before` right before `Closing
               // clause.`, regardless of input order.
@@ -876,7 +876,7 @@ describe("a paragraph put before a block the batch restyles, past blocks accepti
     };
 
     test(`takes the same properties as with nothing between them (${session})`, async () => {
-      // Under listed-order execution (batch contract §1), `restyle` runs before
+      // Under listed-order execution (batch rule "The rule"), `restyle` runs before
       // `insert`, so the inserted paragraph copies the restyled `Heading2`.
       const plain = await inserted([]);
       expect(plain).toEqual({ kind: "heading", styleId: "Heading2" });

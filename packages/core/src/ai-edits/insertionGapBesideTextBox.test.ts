@@ -168,7 +168,7 @@ describe("blocks put after a paragraph that holds text boxes", () => {
           const named = insertions
             .map(({ side, kind }) => `${side} ${kind}`)
             .join(", ");
-          // Under batch contract §3.3, insertions after Host land right after
+          // Under batch rule "Gaps", insertions after Host land right after
           // Host (in listed order) and insertions before Next land right before
           // Next (in listed order).
           const afterHostLabels = insertions.flatMap(({ side }, index) =>

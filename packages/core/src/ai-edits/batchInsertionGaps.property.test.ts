@@ -745,7 +745,7 @@ test.each(["tracked-changes", "direct"] as const)(
     );
     expect(result.skipped).toEqual([]);
     reviewer.acceptAll();
-    // Under batch contract §3.3, `insertAfter(P2)` lands right after `P2`
+    // Under batch rule "Gaps", `insertAfter(P2)` lands right after `P2`
     // (joined into `P3`), and `insertAfter(P3)` lands right after `P3`, ahead
     // of `I0` (matching single calls in listed order).
     expect(
