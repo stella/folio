@@ -178,6 +178,7 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   // Step 14 is refused for the paragraph a merge listed before it removed
   // (missingBlock).
   "long-saved-xml-unicode-split.json": [1, 11, 14, 18],
+  "long-saved-xml-unicode-split-not-atomic.json": [1, 11, 18],
   // Recorded from the fuzzer: after the first batch is resolved, the single
   // accept and comment reply find nothing to act on; the table batch at the
   // end is what the flow guards.
