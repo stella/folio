@@ -70,6 +70,7 @@ import {
   type TableCell,
   type TableMeasure,
   type TableRow,
+  type TableRowMeasure,
 } from "./types";
 
 type UnsafeBreakRange = {
