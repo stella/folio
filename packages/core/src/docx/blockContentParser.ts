@@ -29,6 +29,7 @@ import {
   withPreservedChildren,
 } from "./containerChildren";
 import { withCustomXmlMarkupRevisions } from "./customXmlMarkupRevisions";
+import type { StyleLanguage } from "./languageCounters";
 import {
   computeListMarker,
   type ComputeListMarkerOptions,
@@ -73,6 +74,7 @@ type ParseBlockContentOptions = {
 type BlockContentScope = ParseBlockContentOptions & { previews: PreviewLedger };
 
 type ParseBlockContentState = {
+  styleLanguage: StyleLanguage;
   listCounters: Map<number, number[]>;
   abstractCounters: Map<number, number[]>;
   startedLevels: Set<number>;
@@ -182,6 +184,7 @@ export const parseBlockContent = (
   options?: ParseBlockContentOptions,
 ): BlockContent[] =>
   parseBlockContentWithState(parent, styles, theme, numbering, rels, media, {
+    styleLanguage: (styleId) => numbering?.styleLanguage?.(styleId),
     listCounters: new Map(),
     abstractCounters: new Map(),
     startedLevels: new Set(),
@@ -410,6 +413,7 @@ export const BLOCK_CONTENT_HANDLERS: {
       listCounters: state.listCounters,
       abstractCounters: state.abstractCounters,
       startedLevels: state.startedLevels,
+      styleLanguage: state.styleLanguage,
     });
     modelled.push(paragraph);
   },
@@ -443,6 +447,7 @@ export const BLOCK_CONTENT_HANDLERS: {
       listCounters: state.listCounters,
       abstractCounters: state.abstractCounters,
       startedLevels: state.startedLevels,
+      styleLanguage: state.styleLanguage,
     });
     modelled.push(table);
     return undefined;
