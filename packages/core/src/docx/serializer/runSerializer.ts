@@ -963,7 +963,8 @@ function serializeGeometryAdjustments(shape: ShapeContent["shape"]): string {
  */
 function serializeShapeContent(content: ShapeContent): string {
   const shape = content.shape;
-  const { width: cx = 0, height: cy = 0 } = shape.size;
+  const cx = shape.size.width;
+  const cy = shape.size.height;
   const isTextBox = shape.shapeType === "textBox";
   const isFloating = shape.wrap && shape.wrap.type !== "inline";
   const docPrId = getUniqueId(shape.id);
@@ -991,14 +992,8 @@ function serializeShapeContent(content: ShapeContent): string {
     "</a:xfrm>",
     `<a:prstGeom prst="${shape.shapeType === "textBox" ? (shape.presetGeometry ?? "rect") : shape.shapeType}">${serializeGeometryAdjustments(shape)}</a:prstGeom>`,
     serializeFill(shape.fill),
-    // A style kept beside an outline that states none would draw its own line.
-    shape.outline === undefined &&
-    shape.style !== undefined &&
-    shape.style.line === undefined
-      ? "<a:ln><a:noFill/></a:ln>"
-      : serializeOutline(shape.outline),
+    serializeOutline(shape.outline),
     "</wps:spPr>",
-    shape.style?.rawXml ?? "",
   ].join("");
 
   // Build text body if present

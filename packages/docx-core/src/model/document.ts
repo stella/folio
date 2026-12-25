@@ -387,8 +387,6 @@ export type {
   ShapeGeometryAdjustment,
   ShapeFill,
   ShapeOutline,
-  ShapeSize,
-  ShapeStyle,
   ShapeStyleLine,
   LinePreview,
   ShapeTextBody,

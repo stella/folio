@@ -717,12 +717,6 @@ export type ImageSize = WritableRecord & {
   height: number;
 };
 
-/** A shape's size in EMU. A key is absent when the drawing states none; `0` is stated. */
-export type ShapeSize = WritableRecord & {
-  width?: number;
-  height?: number;
-};
-
 /**
  * The four wrap insets, in EMU. Tri-state per key: absent is the element having
  * stated none, which OOXML reads as zero only once no other carrier states one.
@@ -1326,12 +1320,6 @@ export type ShapeStyleLine = WritableRecord & {
   color?: DrawingColorValue;
 };
 
-/** A shape's `wps:style`: `rawXml` is what a save writes, the rest is for painting. */
-export type ShapeStyle = WritableRecord & {
-  rawXml: string;
-  line?: ShapeStyleLine;
-};
-
 /**
  * A straight line kept as raw XML, as it is painted. Colors stay authored: the
  * theme resolves them where the line is laid out.
@@ -1437,7 +1425,7 @@ export type Shape = WritableRecord & {
    */
   shapeNames?: NonVisualDrawingNames;
   /** Size in EMUs */
-  size: ShapeSize;
+  size: ImageSize;
   /** Position for floating shapes */
   position?: ImagePosition;
   /** Wrap settings */
@@ -1448,8 +1436,6 @@ export type Shape = WritableRecord & {
   fill?: ShapeFill;
   /** Outline/stroke */
   outline?: ShapeOutline;
-  /** The theme style the shape refers to; see {@link ShapeStyle}. */
-  style?: ShapeStyle;
   /** Transform */
   transform?: ImageTransform;
   /** Text content inside the shape */

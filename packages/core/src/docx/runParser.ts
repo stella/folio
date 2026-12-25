@@ -85,11 +85,14 @@ import {
   retainsEmptyRunProperties,
 } from "./runPropertyPresence";
 import { parseShading } from "./shadingParser";
-import { captureShapeAlternateContent } from "./shapeAlternateContent";
+import {
+  captureShapeAlternateContent,
+  isSoleBranchChild,
+} from "./shapeAlternateContent";
 import {
   isStraightLineDrawing,
-  parseRawLineDrawing,
   parseShapeFromDrawing,
+  parseStraightLineDrawing,
   shouldPreserveRawShapeDrawing,
 } from "./shapeParser";
 import type { StyleMap } from "./styleParser";
@@ -1061,7 +1064,9 @@ const preserveOnlyDrawing = (
  *   `blockContentParser.enrichParagraphTextBoxes` can rebuild the shape
  *   with its inner paragraph content (it needs the style/numbering/theme
  *   context that is only available at the block parser level).
- * - `wps:wsp` without text body → generic shape; parsed via
+ * - `wps:wsp` that is a straight line without text → an image whose preview is
+ *   the line, over the preserved raw XML.
+ * - any other `wps:wsp` without text body → generic shape; parsed via
  *   `shapeParser.parseShapeFromDrawing` into a `ShapeContent`.
  * - anything the model cannot project (a group the rasterizer declines,
  *   a diagram, a shape with unmodeled properties) → preservation-only raw XML.
@@ -1122,14 +1127,15 @@ function parseDrawingContent(
       rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
     };
   }
+  const line = parseStraightLineDrawing(element);
+  if (line) {
+    return preserveOnlyDrawing(captureVerbatimXml(element), line);
+  }
   if (shouldPreserveRawShapeDrawing(element)) {
-    return preserveOnlyDrawing(
-      captureVerbatimXml(element),
-      parseRawLineDrawing(element) ?? undefined,
-    );
+    return preserveOnlyDrawing(captureVerbatimXml(element));
   }
 
-  // Generic shapes (rect/ellipse/line/arrow/...) come in here as wps:wsp
+  // Generic shapes (rect/ellipse/arrow/...) come in here as wps:wsp
   // with no text body. Text-box shapes are left for the block-content
   // post-pass; image drawings fall through to parseImage.
   const shape = parseShapeFromDrawing(element);
@@ -1445,8 +1451,11 @@ function parseRunContents(
               // Keep package-referenced drawings even when the browser cannot render
               // the media. The serializer must preserve the relationship reference.
               if (innerDrawing) {
+                // Beside other content the drawing keeps its own markup: each
+                // of them replaying the whole block would write it repeatedly.
                 if (
                   innerDrawing.type === "drawing" &&
+                  isSoleBranchChild(targetEl, innerChild) &&
                   (innerDrawing.rawXml !== undefined || !innerDrawing.image.src)
                 ) {
                   innerDrawing.rawXml = captureVerbatimXml(child);

@@ -49,7 +49,6 @@ import type {
   ShadingProperties,
   ShapeFill,
   ShapeOutline,
-  ShapeStyle,
   ShapeTextBody,
   ShapeType,
   TableBorders,
@@ -924,8 +923,6 @@ export type ShapeAttrs = {
   outlineHeadEnd?: NonNullable<ShapeOutline["headEnd"]>;
   /** Tail arrow/end marker */
   outlineTailEnd?: NonNullable<ShapeOutline["tailEnd"]>;
-  /** `wps:style`: the line it gives where the attributes above state none. */
-  shapeStyle?: ShapeStyle;
   /** CSS transform, derived from the authored transform below. */
   transform?: string;
   /** Authored `a:xfrm@rot` in degrees; `null` when the drawing states none. */

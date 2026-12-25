@@ -2024,7 +2024,6 @@ export const readShapeAttrs = (
     "shape.attrs.outlineTailEnd",
     issues,
   );
-  optionalShapeStyle(attrs, "shapeStyle", "shape.attrs.shapeStyle", issues);
   optionalString(attrs, "transform", "shape.attrs.transform", issues);
   optionalNumber(attrs, "docxRotation", "shape.attrs.docxRotation", issues);
   optionalBoolean(attrs, "docxFlipH", "shape.attrs.docxFlipH", issues);
@@ -5710,33 +5709,6 @@ const optionalWrapPolygon = (
 };
 
 /** A shape's or a text box's fill: the model's `ShapeFill`. */
-const optionalShapeStyle = (
-  attrs: Record<string, unknown>,
-  key: string,
-  path: string,
-  issues: ProseMirrorAttrIssue[],
-): void => {
-  const value = attrs[key];
-  if (value === undefined || value === null) {
-    return;
-  }
-  if (!isRecord(value)) {
-    issues.push({ path, message: "Expected an object." });
-    return;
-  }
-  requiredString(value, "rawXml", `${path}.rawXml`, issues);
-  const line = value["line"];
-  if (line === undefined) {
-    return;
-  }
-  if (!isRecord(line)) {
-    issues.push({ path: `${path}.line`, message: "Expected an object." });
-    return;
-  }
-  requiredNumber(line, "index", `${path}.line.index`, issues);
-  optionalDrawingColor(line, "color", `${path}.line.color`, issues);
-};
-
 const optionalShapeFill = (
   attrs: Record<string, unknown>,
   key: string,

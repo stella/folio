@@ -10,7 +10,7 @@ import { isStraightLine, NO_STYLE_LINE } from "../../docx/shapeParser";
 import type { DrawnLine, DrawnPreview } from "../../layout-engine/types";
 import { expectImageAttrs, expectShapeAttrs } from "../../prosemirror/attrs";
 import type { ImageAttrs, ShapeAttrs } from "../../prosemirror/schema/nodes";
-import { shapeLineFromAttrs } from "../../prosemirror/shapeLineAttrs";
+import { shapeOutlineFromAttrs } from "../../prosemirror/shapeOutlineAttrs";
 import type { LinePreview } from "../../types/document";
 import { resolveDrawingColor } from "../../utils/colorResolver";
 import { emuToStrokePixels } from "../../utils/units";
@@ -58,7 +58,7 @@ const drawnLine = (
 
 const lineAttrs = (attrs: ShapeAttrs): ImageAttrs => {
   const { _docxAuthoredEmu, ...placed } = attrs;
-  const { outline, style } = shapeLineFromAttrs(attrs);
+  const outline = shapeOutlineFromAttrs(attrs);
   return {
     ...placed,
     src: "",
@@ -67,7 +67,6 @@ const lineAttrs = (attrs: ShapeAttrs): ImageAttrs => {
     preview: {
       kind: "line",
       ...(outline === undefined ? {} : { outline }),
-      ...(style?.line === undefined ? {} : { styleLine: style.line }),
     },
   };
 };

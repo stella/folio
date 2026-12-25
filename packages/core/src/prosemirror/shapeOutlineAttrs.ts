@@ -1,11 +1,11 @@
 /**
- * The line of a shape node: what a save writes and a page paints are read from
- * the same attributes here.
+ * The outline of a shape node: what a save writes and a page paints are read
+ * from the same attributes here.
  */
 
 import type { PresetLineDashVal } from "@stll/docx-core/model";
 
-import type { ShapeOutline, ShapeStyle } from "../types/document";
+import type { ShapeOutline } from "../types/document";
 import { presetDashForOutlineAttr } from "../types/documentEnumValues";
 import { emuToStrokePixels, pixelsToEmu } from "../utils/units";
 import type { AuthoredEmuAttrs, ShapeAttrs } from "./schema/nodes";
@@ -43,21 +43,15 @@ export function normalizeShapeOutlineDash(
   return dash === undefined || dash === "none" ? undefined : dash;
 }
 
-type ShapeLine = {
-  outline?: ShapeOutline;
-  style?: ShapeStyle;
-};
-
 /**
  * `outlineStyle: "none"` is the explicit "no outline" sentinel (see
- * OUTLINE_STYLE_ATTR_VALUES): it takes the outline and the line of the shape's
- * style away, even if other outline attributes linger on the node.
+ * OUTLINE_STYLE_ATTR_VALUES): there is no outline even if other outline
+ * attributes (a leftover color or width) linger on the node.
  */
-export const shapeLineFromAttrs = (attrs: ShapeAttrs): ShapeLine => {
-  const style = attrs.shapeStyle;
-  if (attrs.outlineStyle === "none") {
-    return style === undefined ? {} : { style: { rawXml: style.rawXml } };
-  }
+export const shapeOutlineFromAttrs = (
+  attrs: ShapeAttrs,
+): ShapeOutline | undefined => {
+  if (attrs.outlineStyle === "none") return undefined;
   const outline: ShapeOutline = {};
   if (attrs.outlineWidth !== undefined) {
     outline.width = emuFromPixels(
@@ -74,8 +68,5 @@ export const shapeLineFromAttrs = (attrs: ShapeAttrs): ShapeLine => {
   if (attrs.outlineHeadEnd) outline.headEnd = attrs.outlineHeadEnd;
   if (attrs.outlineTailEnd) outline.tailEnd = attrs.outlineTailEnd;
   if (attrs.outlineColor) outline.color = structuredClone(attrs.outlineColor);
-  return {
-    ...(Object.keys(outline).length === 0 ? {} : { outline }),
-    ...(style === undefined ? {} : { style: structuredClone(style) }),
-  };
+  return Object.keys(outline).length === 0 ? undefined : outline;
 };

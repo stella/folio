@@ -288,8 +288,8 @@ import { parseShapeGeometryAdjustments } from "../shapeGeometryAdjustments";
 import {
   emuFromPixels,
   normalizeShapeOutlineDash,
-  shapeLineFromAttrs,
-} from "../shapeLineAttrs";
+  shapeOutlineFromAttrs,
+} from "../shapeOutlineAttrs";
 import {
   type TableRowCell,
   tableRowCells,
@@ -6220,26 +6220,12 @@ function createShapeRun(node: PMNode): Run {
     type: "shape",
     shapeType: (attrs.shapeType || "rect") as Shape["shapeType"],
     size: {
-      ...(attrs.width === undefined
-        ? {}
-        : {
-            width: emuFromPixels(
-              attrs.width,
-              "width",
-              authoredEmu,
-              emuToPixels,
-            ),
-          }),
-      ...(attrs.height === undefined
-        ? {}
-        : {
-            height: emuFromPixels(
-              attrs.height,
-              "height",
-              authoredEmu,
-              emuToPixels,
-            ),
-          }),
+      width: attrs.width
+        ? emuFromPixels(attrs.width, "width", authoredEmu, emuToPixels)
+        : 0,
+      height: attrs.height
+        ? emuFromPixels(attrs.height, "height", authoredEmu, emuToPixels)
+        : 0,
     },
   };
   if (attrs.shapeId) {
@@ -6286,12 +6272,9 @@ function createShapeRun(node: PMNode): Run {
     shape.fill = structuredClone(attrs.fill);
   }
 
-  const { outline, style } = shapeLineFromAttrs(attrs);
+  const outline = shapeOutlineFromAttrs(attrs);
   if (outline !== undefined) {
     shape.outline = outline;
-  }
-  if (style !== undefined) {
-    shape.style = style;
   }
 
   const shapeContent = shapeContentFromNode({

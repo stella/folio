@@ -130,10 +130,7 @@ import type {
   Theme,
   WrapDistanceSlots,
 } from "../../types/document";
-import {
-  outlineAttrForDash,
-  type OutlineStyleAttr,
-} from "../../types/documentEnumValues";
+import { outlineAttrForDash } from "../../types/documentEnumValues";
 import type { DeepReadonly, OwnRecord } from "../../types/documentModel";
 import { cssBorderStyleForDash } from "../../utils/borderCss";
 import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
@@ -6089,18 +6086,16 @@ function convertHyperlink(
 function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   const shapeData: { size?: Partial<Shape["size"]> } = shape;
   const shapeSize = shapeData.size;
-  // `null` is "the drawing states none", apart from the schema's default size.
-  const sizePx = (emu: number | undefined): number | null =>
-    emu === undefined ? null : emuToPixels(emu);
+  // A straight line is flat or upright at a true zero.
+  const widthPx =
+    shapeSize?.width === undefined ? 100 : emuToPixels(shapeSize.width);
+  const heightPx =
+    shapeSize?.height === undefined ? 80 : emuToPixels(shapeSize.height);
   const shapeAttrs: { shapeType?: Shape["shapeType"] } = shape;
 
-  const { outline, style } = shape;
-  let outlineStyle: OutlineStyleAttr | undefined;
-  if (outline !== undefined) {
-    outlineStyle = outlineAttrForDash(outline.dash);
-  } else if (style?.line === undefined) {
-    outlineStyle = "none";
-  }
+  const { outline } = shape;
+  const outlineStyle =
+    outline === undefined ? "none" : outlineAttrForDash(outline.dash);
 
   const transformAttrs = authoredTransformAttrs(shape.transform);
 
@@ -6151,8 +6146,8 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
     wrapPolygon: copiedWrapPolygon(shape.wrap?.polygon),
     alt: shape.alt,
     title: shape.title,
-    width: sizePx(shapeSize?.width),
-    height: sizePx(shapeSize?.height),
+    width: widthPx,
+    height: heightPx,
     // The pixels above and the wrap insets below are lossy; `fromProseDoc`
     // writes these back while the pixels still project from them.
     _docxAuthoredEmu: authoredEmuAttrs({
@@ -6172,8 +6167,6 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
     outlineJoin: outline?.join,
     outlineHeadEnd: outline?.headEnd,
     outlineTailEnd: outline?.tailEnd,
-    // Copy: ProseMirror keeps object-valued attrs by reference.
-    shapeStyle: style === undefined ? undefined : structuredClone(style),
     ...transformAttrs,
     displayMode,
     cssFloat,
@@ -6506,7 +6499,7 @@ function extractTextBoxes(
 function textBoxFromShape(shape: Shape, textBody: ShapeTextBody): TextBox {
   const textBox: TextBox = {
     type: "textBox",
-    size: { width: shape.size.width ?? 0, height: shape.size.height ?? 0 },
+    size: shape.size,
     content: textBody.content,
   };
   if (shape.id) {
