@@ -185,6 +185,32 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   // after each step leave that edit out, so there both tables land and the
   // last step deletes the paragraph between them.
   "issue-4630-pending-deletion-before-table.json": [1],
+  // Atomic batches of #4619 and #4463 refused whole because one operation
+  // cannot apply after the ones listed before it, as no separate call could.
+  // Each has the same flow beside it without `atomic` (`*-not-atomic.json`),
+  // where the others apply.
+  // A block after the last paragraph, whose properties the batch has changed
+  // as a pending change (pendingParagraphPropertyChange).
+  "issue-4619-093c13f93f8dbada.json": [0],
+  "issue-4619-247f34cfd0e984a2.json": [0],
+  "issue-4619-ba47d067a061ee5d.json": [0],
+  // A property change on a paragraph the batch has as a pending join
+  // (pendingParagraphPropertyChange).
+  "issue-4619-0b52b6743527150e.json": [0],
+  "issue-4619-721b5d5b99b08a73.json": [1],
+  "issue-4619-8eaab276c6a912e1.json": [0],
+  // A paragraph the author had pending as an insertion goes at once when
+  // deleted, so no paragraph is left to start the list on (missingBlock).
+  "issue-4619-76fb56d20098f5e3.json": [1],
+  // The deletion of the last paragraph already takes the break the merge
+  // asks for (noopOperation).
+  "issue-4619-995bc2a6e6638a5e.json": [0],
+  "merge-across-deleted-paragraph-into-inserted-table-4463.json": [0],
+  // A table after a paragraph whose break is pending deletion
+  // (pendingParagraphMarkDeletion).
+  "issue-4619-d5a17a4c7cb1c5b7.json": [1],
+  // The paragraph is pending deletion already (noopOperation).
+  "issue-4619-f8213d9a6224283e.json": [3],
 };
 
 /**

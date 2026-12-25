@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after a paragraph realigned before it, without `atomic` [ba47d067a061ee5d]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1870196602,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 542584065,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "29821FD2",
+          "properties": {
+            "alignment": "center"
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "29821FD2",
+          "text": "Clause",
+          "styleId": "Heading2"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1870196602; atomic turned off"
+}
