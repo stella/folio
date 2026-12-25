@@ -632,31 +632,31 @@ const measureStepEffects = (
  * operations applied earlier in the same batch.
  */
 export class BatchAddressTranslator {
-  private readonly story: OpStory;
-  private readonly containers = new Map<string, TrackedBlock[]>();
-  private readonly blockByKey = new Map<string, TrackedBlock>();
-  private readonly paragraphByKey = new Map<string, TrackedParagraph>();
-  private readonly paragraphByLiveId = new Map<string, TrackedParagraph>();
-  private readonly tableByKey = new Map<string, TrackedTable>();
-  private readonly wrapperByContainer = new Map<string, TrackedWrapper>();
+  readonly #story: OpStory;
+  readonly #containers = new Map<string, TrackedBlock[]>();
+  readonly #blockByKey = new Map<string, TrackedBlock>();
+  readonly #paragraphByKey = new Map<string, TrackedParagraph>();
+  readonly #paragraphByLiveId = new Map<string, TrackedParagraph>();
+  readonly #tableByKey = new Map<string, TrackedTable>();
+  readonly #wrapperByContainer = new Map<string, TrackedWrapper>();
   /** Snapshot paragraphs no operation can address (keys). */
-  private readonly unaddressable = new Set<string>();
-  private readonly rowByKey = new Map<string, TrackedRow>();
-  private readonly goneRow = new Map<string, GoneRow>();
-  private readonly putAfterRow = new Map<string, string[]>();
-  private readonly colByKey = new Map<string, TrackedColumn>();
-  private readonly goneCol = new Map<string, GoneColumn>();
-  private readonly putAfterCol = new Map<string, string[]>();
-  private readonly cellByKey = new Map<string, TrackedCell>();
-  private readonly cellByContainerKey = new Map<string, TrackedCell>();
-  private readonly gone = new Map<string, GoneBlock>();
-  private readonly putAfter = new Map<string, string[]>();
-  private readonly opsLog: RecordedOp[] = [];
-  private readonly opsByBlock = new Map<string, number[]>();
-  private nextSyntheticKey = 0;
+  readonly #unaddressable = new Set<string>();
+  readonly #rowByKey = new Map<string, TrackedRow>();
+  readonly #goneRow = new Map<string, GoneRow>();
+  readonly #putAfterRow = new Map<string, string[]>();
+  readonly #colByKey = new Map<string, TrackedColumn>();
+  readonly #goneCol = new Map<string, GoneColumn>();
+  readonly #putAfterCol = new Map<string, string[]>();
+  readonly #cellByKey = new Map<string, TrackedCell>();
+  readonly #cellByContainerKey = new Map<string, TrackedCell>();
+  readonly #gone = new Map<string, GoneBlock>();
+  readonly #putAfter = new Map<string, string[]>();
+  readonly #opsLog: RecordedOp[] = [];
+  readonly #opsByBlock = new Map<string, number[]>();
+  #nextSyntheticKey = 0;
 
   private constructor(story: OpStory) {
-    this.story = story;
+    this.#story = story;
   }
 
   static fromDocument(
@@ -666,31 +666,35 @@ export class BatchAddressTranslator {
   ): BatchAddressTranslator {
     const translator = new BatchAddressTranslator(story);
     const filter = options?.isAddressableParagraph;
-    translator.registerContainer(
+    translator.#registerContainer(
       "root",
       storyBody(document, story).content,
       filter,
     );
     for (const [index, content] of textBoxContentsIn(document, story).entries())
-      translator.registerContainer(`textBox:${String(index)}`, content, filter);
+      translator.#registerContainer(
+        `textBox:${String(index)}`,
+        content,
+        filter,
+      );
     return translator;
   }
 
-  private freshSyntheticKey(prefix: string): string {
-    const id = this.nextSyntheticKey;
-    this.nextSyntheticKey += 1;
+  #freshSyntheticKey(prefix: string): string {
+    const id = this.#nextSyntheticKey;
+    this.#nextSyntheticKey += 1;
     return `${prefix}:${String(id)}`;
   }
 
-  private registerContainer(
+  #registerContainer(
     containerKey: string,
     blocks: readonly BlockContent[],
     isAddressableParagraph?: (id: string) => boolean,
   ): void {
     const list: TrackedBlock[] = [];
-    this.containers.set(containerKey, list);
+    this.#containers.set(containerKey, list);
     for (const block of blocks) {
-      const tracked = this.registerBlock(
+      const tracked = this.#registerBlock(
         block,
         containerKey,
         isAddressableParagraph,
@@ -699,7 +703,7 @@ export class BatchAddressTranslator {
     }
   }
 
-  private registerBlock(
+  #registerBlock(
     block: BlockContent,
     containerKey: string,
     isAddressableParagraph?: (id: string) => boolean,
@@ -710,24 +714,24 @@ export class BatchAddressTranslator {
         isAddressableParagraph !== undefined &&
         !isAddressableParagraph(block.paraId)
       ) {
-        this.unaddressable.add(idKey(block.paraId));
+        this.#unaddressable.add(idKey(block.paraId));
       }
-      if (this.unaddressable.has(idKey(block.paraId))) return undefined;
+      if (this.#unaddressable.has(idKey(block.paraId))) return undefined;
       const entry: TrackedParagraph = {
         kind: "paragraph",
         key: idKey(block.paraId),
         id: block.paraId,
         containerKey,
       };
-      this.blockByKey.set(entry.key, entry);
-      this.paragraphByKey.set(entry.key, entry);
-      this.paragraphByLiveId.set(idKey(entry.id), entry);
+      this.#blockByKey.set(entry.key, entry);
+      this.#paragraphByKey.set(entry.key, entry);
+      this.#paragraphByLiveId.set(idKey(entry.id), entry);
       return entry;
     }
     if (block.type === "table")
-      return this.registerTable(block, containerKey, isAddressableParagraph);
+      return this.#registerTable(block, containerKey, isAddressableParagraph);
     if (block.type === "blockSdt" || block.type === "blockCustomXml") {
-      const key = this.freshSyntheticKey("wrap");
+      const key = this.#freshSyntheticKey("wrap");
       const childContainerKey = `${key}/content`;
       const entry: TrackedWrapper = {
         kind: "wrapper",
@@ -735,9 +739,9 @@ export class BatchAddressTranslator {
         childContainerKey,
         containerKey,
       };
-      this.blockByKey.set(key, entry);
-      this.wrapperByContainer.set(childContainerKey, entry);
-      this.registerContainer(
+      this.#blockByKey.set(key, entry);
+      this.#wrapperByContainer.set(childContainerKey, entry);
+      this.#registerContainer(
         childContainerKey,
         block.content,
         isAddressableParagraph,
@@ -747,26 +751,26 @@ export class BatchAddressTranslator {
     return undefined;
   }
 
-  private registerTableRow(
+  #registerTableRow(
     table: TrackedTable,
     { cells: placed }: PlacedRow,
     isAddressableParagraph?: (id: string) => boolean,
   ): TrackedRow {
-    const rowKey = this.freshSyntheticKey("row");
+    const rowKey = this.#freshSyntheticKey("row");
     const cells: TrackedCell[] = [];
     const trackedRow: TrackedRow = {
       key: rowKey,
       tableKey: table.key,
       cells,
     };
-    this.rowByKey.set(rowKey, trackedRow);
+    this.#rowByKey.set(rowKey, trackedRow);
     for (const { cell, column: col, span } of placed) {
       const colStartKey =
         table.columns[col]?.key ??
         table.columns.at(-1)?.key ??
-        this.freshSyntheticKey("col");
+        this.#freshSyntheticKey("col");
       const colEndKey = table.columns[col + span - 1]?.key ?? colStartKey;
-      const cellKey = this.freshSyntheticKey("cell");
+      const cellKey = this.#freshSyntheticKey("cell");
       const cellContainerKey = `${table.key}:${cellKey}`;
       const trackedCell: TrackedCell = {
         key: cellKey,
@@ -778,8 +782,8 @@ export class BatchAddressTranslator {
       };
       cells.push(trackedCell);
       table.cellContainerKeys.push(cellContainerKey);
-      this.cellByKey.set(cellKey, trackedCell);
-      this.cellByContainerKey.set(cellContainerKey, trackedCell);
+      this.#cellByKey.set(cellKey, trackedCell);
+      this.#cellByContainerKey.set(cellContainerKey, trackedCell);
       // A continuation cell can hold words of its own. Where the projection
       // shows them they are addressed like any others.
       if (
@@ -787,33 +791,33 @@ export class BatchAddressTranslator {
           TABLE_CELL_VERTICAL_MERGES.CONTINUE ||
         isAddressableParagraph !== undefined
       ) {
-        this.registerContainer(
+        this.#registerContainer(
           cellContainerKey,
           cell.content,
           isAddressableParagraph,
         );
       } else {
-        this.containers.set(cellContainerKey, []);
+        this.#containers.set(cellContainerKey, []);
       }
     }
     return trackedRow;
   }
 
-  private registerTable(
+  #registerTable(
     table: Table,
     containerKey: string,
     isAddressableParagraph?: (id: string) => boolean,
   ): TrackedTable {
-    const key = this.freshSyntheticKey("tbl");
+    const key = this.#freshSyntheticKey("tbl");
     const { rows, columnCount } = placedTable(table);
     const columns: TrackedColumn[] = [];
     for (let c = 0; c < columnCount; c += 1) {
       const col: TrackedColumn = {
-        key: this.freshSyntheticKey("col"),
+        key: this.#freshSyntheticKey("col"),
         tableKey: key,
       };
       columns.push(col);
-      this.colByKey.set(col.key, col);
+      this.#colByKey.set(col.key, col);
     }
     const entry: TrackedTable = {
       kind: "table",
@@ -823,48 +827,48 @@ export class BatchAddressTranslator {
       columns,
       containerKey,
     };
-    this.blockByKey.set(key, entry);
-    this.tableByKey.set(key, entry);
+    this.#blockByKey.set(key, entry);
+    this.#tableByKey.set(key, entry);
     for (const row of rows) {
       entry.rows.push(
-        this.registerTableRow(entry, row, isAddressableParagraph),
+        this.#registerTableRow(entry, row, isAddressableParagraph),
       );
     }
     return entry;
   }
 
   /** The table cell a container belongs to, through any block wrappers. */
-  private enclosingCellOf(containerKey: string): TrackedCell | undefined {
+  #enclosingCellOf(containerKey: string): TrackedCell | undefined {
     let key = containerKey;
     for (;;) {
-      const cell = this.cellByContainerKey.get(key);
+      const cell = this.#cellByContainerKey.get(key);
       if (cell !== undefined) return cell;
-      const wrapper = this.wrapperByContainer.get(key);
+      const wrapper = this.#wrapperByContainer.get(key);
       if (wrapper === undefined) return undefined;
       key = wrapper.containerKey;
     }
   }
 
-  private enclosingTableOf(containerKey: string): TrackedTable | undefined {
-    const cell = this.enclosingCellOf(containerKey);
-    return cell === undefined ? undefined : this.tableByKey.get(cell.tableKey);
+  #enclosingTableOf(containerKey: string): TrackedTable | undefined {
+    const cell = this.#enclosingCellOf(containerKey);
+    return cell === undefined ? undefined : this.#tableByKey.get(cell.tableKey);
   }
 
   /**
    * The tracked block a live block is, whichever container it stood in: the
    * one that holds a paragraph of it at the same nesting depth.
    */
-  private trackedBlockOf(block: BlockContent): TrackedBlock | undefined {
+  #trackedBlockOf(block: BlockContent): TrackedBlock | undefined {
     for (const { id, depth } of paraIdsInBlock(block)) {
-      let tracked: TrackedBlock | undefined = this.paragraphByLiveId.get(
+      let tracked: TrackedBlock | undefined = this.#paragraphByLiveId.get(
         idKey(id),
       );
       for (let level = 0; level < depth && tracked !== undefined; level += 1) {
-        const cell = this.cellByContainerKey.get(tracked.containerKey);
+        const cell = this.#cellByContainerKey.get(tracked.containerKey);
         tracked =
           cell === undefined
-            ? this.wrapperByContainer.get(tracked.containerKey)
-            : this.tableByKey.get(cell.tableKey);
+            ? this.#wrapperByContainer.get(tracked.containerKey)
+            : this.#tableByKey.get(cell.tableKey);
       }
       if (tracked !== undefined) return tracked;
     }
@@ -875,35 +879,33 @@ export class BatchAddressTranslator {
    * The first paragraph that names this container's own table structure: one
    * in a nested table names that table instead.
    */
-  private ownParagraphIn(containerKey: string): TrackedParagraph | undefined {
-    for (const block of this.containers.get(containerKey) ?? []) {
+  #ownParagraphIn(containerKey: string): TrackedParagraph | undefined {
+    for (const block of this.#containers.get(containerKey) ?? []) {
       if (block.kind === "paragraph") return block;
       if (block.kind !== "wrapper") continue;
-      const found = this.ownParagraphIn(block.childContainerKey);
+      const found = this.#ownParagraphIn(block.childContainerKey);
       if (found !== undefined) return found;
     }
     return undefined;
   }
 
-  private ownParagraphOfTable(
-    table: TrackedTable,
-  ): TrackedParagraph | undefined {
+  #ownParagraphOfTable(table: TrackedTable): TrackedParagraph | undefined {
     for (const row of table.rows) {
-      const found = this.paragraphInRow(row);
+      const found = this.#paragraphInRow(row);
       if (found !== undefined) return found;
     }
     return undefined;
   }
 
-  private boundaryParagraphIn(
+  #boundaryParagraphIn(
     containerKey: string,
     edge: "first" | "last",
   ): TrackedParagraph | undefined {
-    const list = this.containers.get(containerKey);
+    const list = this.#containers.get(containerKey);
     if (list === undefined) return undefined;
     if (edge === "first") {
       for (const block of list) {
-        const found = this.paragraphOfBlock(block, "first");
+        const found = this.#paragraphOfBlock(block, "first");
         if (found !== undefined) return found;
       }
       return undefined;
@@ -911,13 +913,13 @@ export class BatchAddressTranslator {
     for (let i = list.length - 1; i >= 0; i -= 1) {
       const block = list[i];
       if (block === undefined) continue;
-      const found = this.paragraphOfBlock(block, "last");
+      const found = this.#paragraphOfBlock(block, "last");
       if (found !== undefined) return found;
     }
     return undefined;
   }
 
-  private paragraphOfBlock(
+  #paragraphOfBlock(
     block: TrackedBlock,
     edge: "first" | "last",
   ): TrackedParagraph | undefined {
@@ -928,54 +930,54 @@ export class BatchAddressTranslator {
           ? block.cellContainerKeys
           : [...block.cellContainerKeys].reverse();
       for (const cellKey of keys) {
-        const found = this.boundaryParagraphIn(cellKey, edge);
+        const found = this.#boundaryParagraphIn(cellKey, edge);
         if (found !== undefined) return found;
       }
       return undefined;
     }
-    return this.boundaryParagraphIn(block.childContainerKey, edge);
+    return this.#boundaryParagraphIn(block.childContainerKey, edge);
   }
 
-  private gapAddressOf(
+  #gapAddressOf(
     block: TrackedBlock,
     side: "before" | "after",
   ): LiveGapAddress | undefined {
     if (block.kind === "paragraph")
       return { side, blockId: block.id, target: "paragraph" };
     if (block.kind === "table") {
-      const representative = this.paragraphOfBlock(block, "first");
+      const representative = this.#paragraphOfBlock(block, "first");
       return representative === undefined
         ? undefined
         : { side, blockId: representative.id, target: "table" };
     }
     // A paragraph names a place inside its content control, so the place
     // beside the control is named from its other neighbour.
-    const list = this.containers.get(block.containerKey) ?? [];
+    const list = this.#containers.get(block.containerKey) ?? [];
     const at = list.indexOf(block) + (side === "before" ? -1 : 1);
     const neighbour = at < 0 ? undefined : list[at];
     if (neighbour !== undefined)
-      return neighbour.kind === "wrapper" || this.isNestedTable(neighbour)
+      return neighbour.kind === "wrapper" || this.#isNestedTable(neighbour)
         ? undefined
-        : this.gapAddressOf(neighbour, side === "before" ? "after" : "before");
+        : this.#gapAddressOf(neighbour, side === "before" ? "after" : "before");
     const held = list.find(({ kind }) => kind === "paragraph");
     return side === "after" || held?.kind !== "paragraph"
       ? undefined
       : { side, blockId: held.id, target: "listStart" };
   }
 
-  private resolveInsertionSlot(at: TableInsertionPoint):
+  #resolveInsertionSlot(at: TableInsertionPoint):
     | {
         list: TrackedBlock[];
         containerKey: string;
         insertAt: number;
       }
     | undefined {
-    const anchor = this.paragraphByLiveId.get(idKey(at.blockId));
+    const anchor = this.#paragraphByLiveId.get(idKey(at.blockId));
     if (anchor === undefined) return undefined;
     switch (at.type) {
       case "before":
       case "after": {
-        const list = this.containers.get(anchor.containerKey);
+        const list = this.#containers.get(anchor.containerKey);
         if (list === undefined) return undefined;
         const idx = list.indexOf(anchor);
         if (idx < 0) return undefined;
@@ -987,9 +989,9 @@ export class BatchAddressTranslator {
       }
       case "beforeTable":
       case "afterTable": {
-        const table = this.enclosingTableOf(anchor.containerKey);
+        const table = this.#enclosingTableOf(anchor.containerKey);
         if (table === undefined) return undefined;
-        const list = this.containers.get(table.containerKey);
+        const list = this.#containers.get(table.containerKey);
         if (list === undefined) return undefined;
         const idx = list.indexOf(table);
         if (idx < 0) return undefined;
@@ -1000,7 +1002,7 @@ export class BatchAddressTranslator {
         };
       }
       case "containerStart": {
-        const list = this.containers.get(anchor.containerKey);
+        const list = this.#containers.get(anchor.containerKey);
         if (list === undefined) return undefined;
         return {
           list,
@@ -1015,9 +1017,9 @@ export class BatchAddressTranslator {
     }
   }
 
-  private indexStepForBlock(blockKey: string, stepIdx: number): void {
-    const list = this.opsByBlock.get(blockKey);
-    if (list === undefined) this.opsByBlock.set(blockKey, [stepIdx]);
+  #indexStepForBlock(blockKey: string, stepIdx: number): void {
+    const list = this.#opsByBlock.get(blockKey);
+    if (list === undefined) this.#opsByBlock.set(blockKey, [stepIdx]);
     else if (list.at(-1) !== stepIdx) list.push(stepIdx);
   }
 
@@ -1037,32 +1039,32 @@ export class BatchAddressTranslator {
     const effects =
       step.effects ??
       (before !== undefined
-        ? measureStepEffects(before, this.story, ops)
+        ? measureStepEffects(before, this.#story, ops)
         : undefined);
     const removedReferences =
       before === undefined
         ? undefined
-        : removedReferencesOf(before, this.story, ops);
-    const startIdx = this.opsLog.length;
+        : removedReferencesOf(before, this.#story, ops);
+    const startIdx = this.#opsLog.length;
     for (const [index, op] of ops.entries()) {
       const targetStory = opTargetStory(op);
-      if (targetStory !== undefined && !sameStory(targetStory, this.story))
+      if (targetStory !== undefined && !sameStory(targetStory, this.#story))
         continue;
       const effect = effects?.at(index);
-      const stepIdx = this.opsLog.length;
+      const stepIdx = this.#opsLog.length;
       const references = removedReferences?.get(index);
       const recorded: RecordedOp = {
         op,
         effect,
         ...(references === undefined ? {} : { removedReferences: references }),
       };
-      this.opsLog.push(recorded);
+      this.#opsLog.push(recorded);
       for (const key of references?.keys() ?? [])
-        this.indexStepForBlock(key, stepIdx);
+        this.#indexStepForBlock(key, stepIdx);
       for (const key of opBlockKeys(op, effect)) {
-        this.indexStepForBlock(key, stepIdx);
+        this.#indexStepForBlock(key, stepIdx);
       }
-      this.applyIdentityEffect(op, effect, recorded, stepIdx, {
+      this.#applyIdentityEffect(op, effect, recorded, stepIdx, {
         ...(before === undefined ? {} : { before }),
         ...(after === undefined ? {} : { after }),
         ...(hasLiveParagraph === undefined ? {} : { hasLiveParagraph }),
@@ -1080,8 +1082,8 @@ export class BatchAddressTranslator {
     // id it deletes so points and ranges hit one uniform rule.
     if (paragraphIdentity?.type === "deletedFinalHoldsPrevious") {
       const deletedFinal = new Set([idKey(paragraphIdentity.blockId)]);
-      for (let i = startIdx; i < this.opsLog.length; i += 1) {
-        const entry = this.opsLog[i];
+      for (let i = startIdx; i < this.#opsLog.length; i += 1) {
+        const entry = this.#opsLog[i];
         if (entry !== undefined && entry.deletedLiveIds === undefined) {
           entry.deletedLiveIds = deletedFinal;
         }
@@ -1089,7 +1091,7 @@ export class BatchAddressTranslator {
     }
   }
 
-  private applyIdentityEffect(
+  #applyIdentityEffect(
     op: DocumentOp,
     effect: SequencedOpEffect | undefined,
     recorded: RecordedOp,
@@ -1109,42 +1111,42 @@ export class BatchAddressTranslator {
     switch (op.type) {
       case DOCUMENT_OP_TYPES.DELETE_BLOCKS: {
         if (op.revision !== undefined) {
-          this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
+          this.#reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
           return;
         }
         const identity = meta.paragraphIdentity;
         if (identity?.type === "deletedFinalHoldsPrevious") {
-          const deletedFinal = this.paragraphByLiveId.get(
+          const deletedFinal = this.#paragraphByLiveId.get(
             idKey(identity.blockId),
           );
-          const retired = this.paragraphByLiveId.get(
+          const retired = this.#paragraphByLiveId.get(
             idKey(identity.retiredBlockId),
           );
           if (deletedFinal !== undefined && retired !== undefined) {
             const deletedLive = new Set<string>([idKey(deletedFinal.id)]);
-            this.removeBlock(deletedFinal);
+            this.#removeBlock(deletedFinal);
             const retiredOldKey = idKey(retired.id);
             recorded.deletedLiveIds = deletedLive;
             recorded.renamedLiveBlock = {
               fromKey: retiredOldKey,
               toId: identity.blockId,
             };
-            this.indexStepForBlock(retiredOldKey, stepIdx);
-            this.indexStepForBlock(idKey(deletedFinal.id), stepIdx);
-            this.paragraphByLiveId.delete(retiredOldKey);
+            this.#indexStepForBlock(retiredOldKey, stepIdx);
+            this.#indexStepForBlock(idKey(deletedFinal.id), stepIdx);
+            this.#paragraphByLiveId.delete(retiredOldKey);
             retired.id = identity.blockId;
-            this.paragraphByLiveId.set(idKey(retired.id), retired);
+            this.#paragraphByLiveId.set(idKey(retired.id), retired);
             return;
           }
         }
         const selected = op.blockIds
-          .map((id) => this.paragraphByLiveId.get(idKey(id)))
+          .map((id) => this.#paragraphByLiveId.get(idKey(id)))
           .filter((p): p is TrackedParagraph => p !== undefined);
         if (selected.length === 0) return;
         const first = selected.at(0);
         const last = selected.at(-1);
         if (first === undefined || last === undefined) return;
-        const list = this.containers.get(first.containerKey);
+        const list = this.#containers.get(first.containerKey);
         if (list === undefined) return;
         const firstIdx = list.indexOf(first);
         const lastIdx = list.indexOf(last);
@@ -1159,15 +1161,15 @@ export class BatchAddressTranslator {
             const deletedLive = new Set<string>();
             for (const target of selected) {
               deletedLive.add(idKey(target.id));
-              this.removeBlock(target);
+              this.#removeBlock(target);
             }
             const prevOldKey = idKey(prev.id);
             recorded.deletedLiveIds = deletedLive;
             recorded.renamedLiveBlock = { fromKey: prevOldKey, toId: last.id };
-            this.indexStepForBlock(prevOldKey, stepIdx);
-            this.paragraphByLiveId.delete(prevOldKey);
+            this.#indexStepForBlock(prevOldKey, stepIdx);
+            this.#paragraphByLiveId.delete(prevOldKey);
             prev.id = last.id;
-            this.paragraphByLiveId.set(idKey(prev.id), prev);
+            this.#paragraphByLiveId.set(idKey(prev.id), prev);
             return;
           }
           // No preceding paragraph: every selected paragraph except the last
@@ -1175,7 +1177,7 @@ export class BatchAddressTranslator {
           const deletedLive = new Set<string>();
           for (const target of selected.slice(0, -1)) {
             deletedLive.add(idKey(target.id));
-            this.removeBlock(target);
+            this.#removeBlock(target);
           }
           if (deletedLive.size > 0) recorded.deletedLiveIds = deletedLive;
           const emptied =
@@ -1193,29 +1195,29 @@ export class BatchAddressTranslator {
         const deletedLive = new Set<string>();
         for (const target of selected) {
           deletedLive.add(idKey(target.id));
-          this.removeBlock(target);
+          this.#removeBlock(target);
         }
         recorded.deletedLiveIds = deletedLive;
         return;
       }
       case DOCUMENT_OP_TYPES.DELETE_TABLE: {
         if (op.revision !== undefined) return;
-        const cellPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const cellPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (cellPara === undefined) return;
-        const table = this.enclosingTableOf(cellPara.containerKey);
+        const table = this.#enclosingTableOf(cellPara.containerKey);
         if (table === undefined) return;
-        const deletedLive = this.removeTable(table);
-        for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+        const deletedLive = this.#removeTable(table);
+        for (const key of deletedLive) this.#indexStepForBlock(key, stepIdx);
         recorded.deletedLiveIds = deletedLive;
         return;
       }
       case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
         if (op.revision !== undefined) {
-          this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
+          this.#reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
           return;
         }
-        const first = this.paragraphByLiveId.get(idKey(op.blockId));
-        const second = this.paragraphByLiveId.get(idKey(op.nextBlockId));
+        const first = this.#paragraphByLiveId.get(idKey(op.blockId));
+        const second = this.#paragraphByLiveId.get(idKey(op.nextBlockId));
         if (first === undefined || second === undefined) return;
         const identity = meta.paragraphIdentity;
         if (
@@ -1225,21 +1227,21 @@ export class BatchAddressTranslator {
         ) {
           // Final paragraph C is deleted; previous paragraph B takes live id C.
           recorded.deletedLiveIds = new Set([idKey(second.id)]);
-          this.removeBlock(second);
-          this.paragraphByLiveId.delete(idKey(first.id));
+          this.#removeBlock(second);
+          this.#paragraphByLiveId.delete(idKey(first.id));
           first.id = identity.blockId;
-          this.paragraphByLiveId.set(idKey(first.id), first);
+          this.#paragraphByLiveId.set(idKey(first.id), first);
           return;
         }
         const survivor = op.survivor === SPLIT_HALVES.FIRST ? first : second;
         const retired = op.survivor === SPLIT_HALVES.FIRST ? second : first;
-        this.joinParagraph(retired, survivor);
+        this.#joinParagraph(retired, survivor);
         return;
       }
       case DOCUMENT_OP_TYPES.SPLIT_BLOCK: {
-        const split = this.paragraphByLiveId.get(idKey(op.at.blockId));
+        const split = this.#paragraphByLiveId.get(idKey(op.at.blockId));
         if (split === undefined) return;
-        const list = this.containers.get(split.containerKey);
+        const list = this.#containers.get(split.containerKey);
         if (list === undefined) return;
         const at = list.indexOf(split);
         if (at < 0) return;
@@ -1256,34 +1258,34 @@ export class BatchAddressTranslator {
         };
         const insertAt = half === SPLIT_HALVES.FIRST ? at : at + 1;
         list.splice(insertAt, 0, created);
-        this.blockByKey.set(created.key, created);
-        this.paragraphByKey.set(created.key, created);
-        this.paragraphByLiveId.set(idKey(created.id), created);
+        this.#blockByKey.set(created.key, created);
+        this.#paragraphByKey.set(created.key, created);
+        this.#paragraphByLiveId.set(idKey(created.id), created);
         if (half === SPLIT_HALVES.SECOND) {
-          this.prependPutAfter(split.key, [created.key]);
+          this.#prependPutAfter(split.key, [created.key]);
         }
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_BLOCKS: {
-        const slot = this.resolveInsertionSlot(op.at);
+        const slot = this.#resolveInsertionSlot(op.at);
         if (slot === undefined) return;
         const added: TrackedBlock[] = [];
         for (const block of op.blocks) {
-          const tracked = this.registerBlock(block, slot.containerKey);
+          const tracked = this.#registerBlock(block, slot.containerKey);
           if (tracked !== undefined) added.push(tracked);
         }
         if (added.length === 0) return;
         slot.list.splice(slot.insertAt, 0, ...added);
         if (meta.insertedAfterSnapshotId !== undefined) {
           const anchorKey = idKey(meta.insertedAfterSnapshotId);
-          const anchorPara = this.paragraphByKey.get(anchorKey);
+          const anchorPara = this.#paragraphByKey.get(anchorKey);
           // At a deleted last paragraph the block can go before its anchor:
           // then it is no block put right after it.
           const standsBeforeAnchor =
             anchorPara !== undefined &&
             slot.list.indexOf(anchorPara) > slot.insertAt;
           if (!standsBeforeAnchor) {
-            this.recordPutAfter(
+            this.#recordPutAfter(
               anchorKey,
               added.map(({ key }) => key),
             );
@@ -1292,12 +1294,14 @@ export class BatchAddressTranslator {
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_TABLE: {
-        const slot = this.resolveInsertionSlot(op.at);
+        const slot = this.#resolveInsertionSlot(op.at);
         if (slot === undefined) return;
-        const table = this.registerTable(op.table, slot.containerKey);
+        const table = this.#registerTable(op.table, slot.containerKey);
         slot.list.splice(slot.insertAt, 0, table);
         if (meta.insertedAfterSnapshotId !== undefined) {
-          this.recordPutAfter(idKey(meta.insertedAfterSnapshotId), [table.key]);
+          this.#recordPutAfter(idKey(meta.insertedAfterSnapshotId), [
+            table.key,
+          ]);
         }
         return;
       }
@@ -1335,19 +1339,19 @@ export class BatchAddressTranslator {
       case DOCUMENT_OP_TYPES.REPLACE_INLINE:
         return;
       case DOCUMENT_OP_TYPES.RESOLVE_REVISION: {
-        this.reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
+        this.#reconcileRemovedParagraphs(op, effect, meta, recorded, stepIdx);
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_ROW: {
-        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const anchorPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (anchorPara === undefined) return;
-        const table = this.enclosingTableOf(anchorPara.containerKey);
+        const table = this.#enclosingTableOf(anchorPara.containerKey);
         if (table === undefined) return;
         const liveTable =
           meta.after === undefined
             ? undefined
-            : findLiveTableInDocument(meta.after, this.story, op.blockId);
-        const newRow = this.registerTableRow(
+            : findLiveTableInDocument(meta.after, this.#story, op.blockId);
+        const newRow = this.#registerTableRow(
           table,
           (liveTable === undefined
             ? undefined
@@ -1355,11 +1359,11 @@ export class BatchAddressTranslator {
         );
         const at = Math.max(0, Math.min(op.at, table.rows.length));
         table.rows.splice(at, 0, newRow);
-        this.rebuildTableCellContainerKeys(table);
+        this.#rebuildTableCellContainerKeys(table);
         if (meta.insertedAfterRowKey !== undefined) {
-          const existing = this.putAfterRow.get(meta.insertedAfterRowKey);
+          const existing = this.#putAfterRow.get(meta.insertedAfterRowKey);
           if (existing === undefined) {
-            this.putAfterRow.set(meta.insertedAfterRowKey, [newRow.key]);
+            this.#putAfterRow.set(meta.insertedAfterRowKey, [newRow.key]);
           } else {
             existing.push(newRow.key);
           }
@@ -1367,11 +1371,11 @@ export class BatchAddressTranslator {
         return;
       }
       case DOCUMENT_OP_TYPES.DELETE_ROW: {
-        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const anchorPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (anchorPara === undefined) return;
-        const anchorCell = this.enclosingCellOf(anchorPara.containerKey);
+        const anchorCell = this.#enclosingCellOf(anchorPara.containerKey);
         if (anchorCell === undefined) return;
-        const table = this.tableByKey.get(anchorCell.tableKey);
+        const table = this.#tableByKey.get(anchorCell.tableKey);
         if (table === undefined) return;
         if (op.revision !== undefined) {
           // Tracked row deletion normally leaves the row in place; if a
@@ -1380,7 +1384,7 @@ export class BatchAddressTranslator {
           const liveTable =
             meta.after === undefined
               ? undefined
-              : this.liveTableOf(table, meta.after, op.blockId);
+              : this.#liveTableOf(table, meta.after, op.blockId);
           if (
             liveTable !== undefined &&
             liveTable.rows.length === table.rows.length
@@ -1388,8 +1392,9 @@ export class BatchAddressTranslator {
             return;
           }
           if (liveTable === undefined) {
-            const deletedLive = this.removeTable(table);
-            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            const deletedLive = this.#removeTable(table);
+            for (const key of deletedLive)
+              this.#indexStepForBlock(key, stepIdx);
             recorded.deletedLiveIds = deletedLive;
             return;
           }
@@ -1397,26 +1402,26 @@ export class BatchAddressTranslator {
         const rowIdx = table.rows.findIndex((r) => r.key === anchorCell.rowKey);
         if (rowIdx < 0) return;
         if (table.rows.length <= 1) {
-          const deletedLive = this.removeTable(table);
-          for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+          const deletedLive = this.#removeTable(table);
+          for (const key of deletedLive) this.#indexStepForBlock(key, stepIdx);
           recorded.deletedLiveIds = deletedLive;
           return;
         }
         const row = table.rows[rowIdx]!;
-        this.goneRow.set(row.key, {
+        this.#goneRow.set(row.key, {
           tableKey: table.key,
           before: table.rows[rowIdx - 1]?.key,
           after: table.rows[rowIdx + 1]?.key,
         });
         table.rows.splice(rowIdx, 1);
-        this.rowByKey.delete(row.key);
-        const survivingPara = this.ownParagraphOfTable(table);
+        this.#rowByKey.delete(row.key);
+        const survivingPara = this.#ownParagraphOfTable(table);
         if (survivingPara !== undefined && meta.after !== undefined) {
           // Deleting a row that starts a vertical merge promotes its cell
           // (and any nested table inside it) down into the next row. Passing
           // `row.cells` to `syncTableCellsFromAfter` keeps promoted cells with
           // their original keys and removes the cells that actually vanished.
-          this.syncTableCellsFromAfter(
+          this.#syncTableCellsFromAfter(
             table,
             survivingPara.id,
             meta.after,
@@ -1427,43 +1432,44 @@ export class BatchAddressTranslator {
         } else {
           const deletedLive = new Set<string>();
           for (const cell of row.cells) {
-            for (const id of this.removeCell(cell)) deletedLive.add(id);
+            for (const id of this.#removeCell(cell)) deletedLive.add(id);
           }
-          this.rebuildTableCellContainerKeys(table);
+          this.#rebuildTableCellContainerKeys(table);
           if (deletedLive.size > 0) {
-            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            for (const key of deletedLive)
+              this.#indexStepForBlock(key, stepIdx);
             recorded.deletedLiveIds = deletedLive;
           }
         }
         return;
       }
       case DOCUMENT_OP_TYPES.INSERT_COLUMN: {
-        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const anchorPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (anchorPara === undefined) return;
-        const table = this.enclosingTableOf(anchorPara.containerKey);
+        const table = this.#enclosingTableOf(anchorPara.containerKey);
         if (table === undefined) return;
         const count = Math.max(1, op.count ?? 1);
         const at = Math.max(0, Math.min(op.column, table.columns.length));
         const addedCols: TrackedColumn[] = [];
         for (let i = 0; i < count; i += 1) {
           const col: TrackedColumn = {
-            key: this.freshSyntheticKey("col"),
+            key: this.#freshSyntheticKey("col"),
             tableKey: table.key,
           };
           addedCols.push(col);
-          this.colByKey.set(col.key, col);
+          this.#colByKey.set(col.key, col);
         }
         table.columns.splice(at, 0, ...addedCols);
         if (meta.insertedAfterColKey !== undefined) {
           const keys = addedCols.map((c) => c.key);
-          const existing = this.putAfterCol.get(meta.insertedAfterColKey);
+          const existing = this.#putAfterCol.get(meta.insertedAfterColKey);
           if (existing === undefined) {
-            this.putAfterCol.set(meta.insertedAfterColKey, keys);
+            this.#putAfterCol.set(meta.insertedAfterColKey, keys);
           } else {
             existing.push(...keys);
           }
         }
-        this.syncTableCellsFromAfter(
+        this.#syncTableCellsFromAfter(
           table,
           op.blockId,
           meta.after,
@@ -1473,16 +1479,16 @@ export class BatchAddressTranslator {
         return;
       }
       case DOCUMENT_OP_TYPES.DELETE_COLUMN: {
-        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const anchorPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (anchorPara === undefined) return;
-        const table = this.enclosingTableOf(anchorPara.containerKey);
+        const table = this.#enclosingTableOf(anchorPara.containerKey);
         if (table === undefined) return;
         const count = Math.max(1, op.count ?? 1);
         if (op.revision !== undefined) {
           const liveTable =
             meta.after === undefined
               ? undefined
-              : this.liveTableOf(table, meta.after, op.blockId);
+              : this.#liveTableOf(table, meta.after, op.blockId);
           if (
             liveTable !== undefined &&
             placedTable(liveTable).columnCount === table.columns.length
@@ -1490,15 +1496,16 @@ export class BatchAddressTranslator {
             return;
           }
           if (liveTable === undefined) {
-            const deletedLive = this.removeTable(table);
-            for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+            const deletedLive = this.#removeTable(table);
+            for (const key of deletedLive)
+              this.#indexStepForBlock(key, stepIdx);
             recorded.deletedLiveIds = deletedLive;
             return;
           }
         }
         if (table.columns.length <= count) {
-          const deletedLive = this.removeTable(table);
-          for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+          const deletedLive = this.#removeTable(table);
+          for (const key of deletedLive) this.#indexStepForBlock(key, stepIdx);
           recorded.deletedLiveIds = deletedLive;
           return;
         }
@@ -1510,15 +1517,15 @@ export class BatchAddressTranslator {
         const beforeKey = table.columns[start - 1]?.key;
         const afterKey = table.columns[start + count]?.key;
         for (const col of removed) {
-          this.goneCol.set(col.key, {
+          this.#goneCol.set(col.key, {
             tableKey: table.key,
             before: beforeKey,
             after: afterKey,
           });
-          this.colByKey.delete(col.key);
+          this.#colByKey.delete(col.key);
         }
         table.columns.splice(start, count);
-        this.syncTableCellsFromAfter(
+        this.#syncTableCellsFromAfter(
           table,
           op.blockId,
           meta.after,
@@ -1532,11 +1539,11 @@ export class BatchAddressTranslator {
       case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
       case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
       case DOCUMENT_OP_TYPES.SET_TABLE: {
-        const anchorPara = this.paragraphByLiveId.get(idKey(op.blockId));
+        const anchorPara = this.#paragraphByLiveId.get(idKey(op.blockId));
         if (anchorPara === undefined) return;
-        const table = this.enclosingTableOf(anchorPara.containerKey);
+        const table = this.#enclosingTableOf(anchorPara.containerKey);
         if (table === undefined) return;
-        this.syncTableCellsFromAfter(
+        this.#syncTableCellsFromAfter(
           table,
           op.blockId,
           meta.after,
@@ -1559,7 +1566,7 @@ export class BatchAddressTranslator {
     }
   }
 
-  private reconcileRemovedParagraphs(
+  #reconcileRemovedParagraphs(
     op: DocumentOp,
     effect: SequencedOpEffect | undefined,
     meta: Pick<
@@ -1582,7 +1589,7 @@ export class BatchAddressTranslator {
       meta.hasLiveParagraph ??
       (meta.after !== undefined
         ? (id: string) =>
-            locateParagraphThroughTextBoxes(meta.after!, this.story, id) !==
+            locateParagraphThroughTextBoxes(meta.after!, this.#story, id) !==
             undefined
         : undefined);
     if (isLive === undefined) return;
@@ -1604,9 +1611,9 @@ export class BatchAddressTranslator {
     // immediate neighbor of the targeted paragraph.
     if (op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION) {
       for (const key of [...candidateKeys]) {
-        const para = this.paragraphByLiveId.get(key);
+        const para = this.#paragraphByLiveId.get(key);
         if (para === undefined) continue;
-        const list = this.containers.get(para.containerKey);
+        const list = this.#containers.get(para.containerKey);
         if (list === undefined) continue;
         const at = list.indexOf(para);
         const prev = at > 0 ? list[at - 1] : undefined;
@@ -1617,7 +1624,7 @@ export class BatchAddressTranslator {
     }
     const removed: TrackedParagraph[] = [];
     for (const key of candidateKeys) {
-      const para = this.paragraphByLiveId.get(key);
+      const para = this.#paragraphByLiveId.get(key);
       if (para !== undefined && !isLive(para.id)) removed.push(para);
     }
     if (removed.length === 0) return;
@@ -1632,7 +1639,7 @@ export class BatchAddressTranslator {
       const lengthIn = (document: Document) => {
         const located = locateParagraphThroughTextBoxes(
           document,
-          this.story,
+          this.#story,
           identity.blockId,
         );
         return located === undefined
@@ -1643,7 +1650,7 @@ export class BatchAddressTranslator {
       if (own !== undefined && joined !== undefined) {
         const key = idKey(identity.blockId);
         recorded.prefixedLiveBlock = { key, length: joined - own };
-        this.indexStepForBlock(key, stepIdx);
+        this.#indexStepForBlock(key, stepIdx);
       }
     }
     const deletedLive = new Set<string>();
@@ -1655,98 +1662,98 @@ export class BatchAddressTranslator {
       if (para === retired) continue;
       const liveKey = idKey(para.id);
       deletedLive.add(liveKey);
-      this.indexStepForBlock(liveKey, stepIdx);
-      this.removeBlock(para);
+      this.#indexStepForBlock(liveKey, stepIdx);
+      this.#removeBlock(para);
     }
     if (
       retired !== undefined &&
       identity?.type === "deletedFinalHoldsPrevious"
     ) {
-      const surviving = this.paragraphByLiveId.get(idKey(identity.blockId));
+      const surviving = this.#paragraphByLiveId.get(idKey(identity.blockId));
       if (surviving !== undefined) {
         deletedLive.add(idKey(surviving.id));
-        this.removeBlock(surviving);
+        this.#removeBlock(surviving);
         const retiredOldKey = idKey(retired.id);
         recorded.deletedLiveIds = deletedLive;
         recorded.renamedLiveBlock = {
           fromKey: retiredOldKey,
           toId: identity.blockId,
         };
-        this.indexStepForBlock(retiredOldKey, stepIdx);
-        this.indexStepForBlock(idKey(surviving.id), stepIdx);
-        this.paragraphByLiveId.delete(retiredOldKey);
+        this.#indexStepForBlock(retiredOldKey, stepIdx);
+        this.#indexStepForBlock(idKey(surviving.id), stepIdx);
+        this.#paragraphByLiveId.delete(retiredOldKey);
         retired.id = identity.blockId;
-        this.paragraphByLiveId.set(idKey(retired.id), retired);
+        this.#paragraphByLiveId.set(idKey(retired.id), retired);
         return;
       }
       // If `surviving` was already removed above, retire `retired` too.
       const retiredKey = idKey(retired.id);
       deletedLive.add(retiredKey);
-      this.indexStepForBlock(retiredKey, stepIdx);
-      this.removeBlock(retired);
+      this.#indexStepForBlock(retiredKey, stepIdx);
+      this.#removeBlock(retired);
     }
     recorded.deletedLiveIds = deletedLive;
   }
 
-  private removeBlock(block: TrackedBlock): void {
-    const list = this.containers.get(block.containerKey);
+  #removeBlock(block: TrackedBlock): void {
+    const list = this.#containers.get(block.containerKey);
     if (list === undefined) return;
     const at = list.indexOf(block);
     if (at < 0) return;
-    this.gone.set(block.key, {
+    this.#gone.set(block.key, {
       type: "deleted",
       containerKey: block.containerKey,
       before: list[at - 1]?.key,
       after: list[at + 1]?.key,
     });
     list.splice(at, 1);
-    this.blockByKey.delete(block.key);
+    this.#blockByKey.delete(block.key);
     if (block.kind === "paragraph") {
-      this.paragraphByKey.delete(block.key);
-      this.paragraphByLiveId.delete(idKey(block.id));
+      this.#paragraphByKey.delete(block.key);
+      this.#paragraphByLiveId.delete(idKey(block.id));
     }
   }
 
-  private moveBlock(block: TrackedBlock, containerKey: string): void {
+  #moveBlock(block: TrackedBlock, containerKey: string): void {
     if (block.containerKey === containerKey) return;
-    const from = this.containers.get(block.containerKey);
+    const from = this.#containers.get(block.containerKey);
     const at = from?.indexOf(block) ?? -1;
     if (at >= 0) from?.splice(at, 1);
     block.containerKey = containerKey;
-    this.containers.get(containerKey)?.push(block);
+    this.#containers.get(containerKey)?.push(block);
   }
 
-  private rebuildTableCellContainerKeys(table: TrackedTable): void {
+  #rebuildTableCellContainerKeys(table: TrackedTable): void {
     table.cellContainerKeys = table.rows.flatMap((row) =>
       row.cells.map((cell) => cell.containerKey),
     );
   }
 
   /** Remove a block and everything in it; the live paragraph keys that went. */
-  private removeBlockWhole(block: TrackedBlock): Set<string> {
-    if (block.kind === "table") return this.removeTable(block);
+  #removeBlockWhole(block: TrackedBlock): Set<string> {
+    if (block.kind === "table") return this.#removeTable(block);
     if (block.kind === "paragraph") {
-      this.removeBlock(block);
+      this.#removeBlock(block);
       return new Set([idKey(block.id)]);
     }
     const deletedLive = new Set<string>();
     for (const child of [
-      ...(this.containers.get(block.childContainerKey) ?? []),
+      ...(this.#containers.get(block.childContainerKey) ?? []),
     ])
-      for (const id of this.removeBlockWhole(child)) deletedLive.add(id);
-    this.removeBlock(block);
-    this.containers.delete(block.childContainerKey);
-    this.wrapperByContainer.delete(block.childContainerKey);
+      for (const id of this.#removeBlockWhole(child)) deletedLive.add(id);
+    this.#removeBlock(block);
+    this.#containers.delete(block.childContainerKey);
+    this.#wrapperByContainer.delete(block.childContainerKey);
     return deletedLive;
   }
 
-  private removeCell(cell: TrackedCell): Set<string> {
+  #removeCell(cell: TrackedCell): Set<string> {
     const deletedLive = new Set<string>();
-    for (const child of [...(this.containers.get(cell.containerKey) ?? [])])
-      for (const id of this.removeBlockWhole(child)) deletedLive.add(id);
-    this.containers.delete(cell.containerKey);
-    this.cellByContainerKey.delete(cell.containerKey);
-    this.cellByKey.delete(cell.key);
+    for (const child of [...(this.#containers.get(cell.containerKey) ?? [])])
+      for (const id of this.#removeBlockWhole(child)) deletedLive.add(id);
+    this.#containers.delete(cell.containerKey);
+    this.#cellByContainerKey.delete(cell.containerKey);
+    this.#cellByKey.delete(cell.key);
     return deletedLive;
   }
 
@@ -1754,23 +1761,23 @@ export class BatchAddressTranslator {
    * The table in `after`, found by the paragraph the operation named or, once
    * that left with its row or column, by any other the table holds.
    */
-  private liveTableOf(
+  #liveTableOf(
     table: TrackedTable,
     after: Document,
     hintBlockId: string,
   ): Table | undefined {
-    const named = findLiveTableInDocument(after, this.story, hintBlockId);
+    const named = findLiveTableInDocument(after, this.#story, hintBlockId);
     if (named !== undefined) return named;
     for (const cell of table.rows.flatMap(({ cells }) => cells)) {
-      const para = this.ownParagraphIn(cell.containerKey);
+      const para = this.#ownParagraphIn(cell.containerKey);
       if (para === undefined) continue;
-      const found = findLiveTableInDocument(after, this.story, para.id);
+      const found = findLiveTableInDocument(after, this.#story, para.id);
       if (found !== undefined) return found;
     }
     return undefined;
   }
 
-  private syncTableCellsFromAfter(
+  #syncTableCellsFromAfter(
     table: TrackedTable,
     hintBlockId: string,
     after: Document | undefined,
@@ -1779,7 +1786,7 @@ export class BatchAddressTranslator {
     extraOldCells: readonly TrackedCell[] = [],
   ): void {
     if (after === undefined) return;
-    const liveTable = this.liveTableOf(table, after, hintBlockId);
+    const liveTable = this.#liveTableOf(table, after, hintBlockId);
     if (liveTable === undefined) return;
 
     const oldCells = new Set<TrackedCell>([
@@ -1790,11 +1797,11 @@ export class BatchAddressTranslator {
     // A live cell is the tracked cell whose blocks it still holds.
     const trackedCellOf = (liveCell: TableCell): TrackedCell | undefined => {
       for (const block of liveCell.content) {
-        const tracked = this.trackedBlockOf(block);
+        const tracked = this.#trackedBlockOf(block);
         const cell =
           tracked === undefined
             ? undefined
-            : this.cellByContainerKey.get(tracked.containerKey);
+            : this.#cellByContainerKey.get(tracked.containerKey);
         if (cell !== undefined && oldCells.has(cell) && !keptCells.has(cell))
           return cell;
       }
@@ -1805,11 +1812,11 @@ export class BatchAddressTranslator {
     const live = placedTable(liveTable);
     while (table.columns.length < live.columnCount) {
       const col: TrackedColumn = {
-        key: this.freshSyntheticKey("col"),
+        key: this.#freshSyntheticKey("col"),
         tableKey: table.key,
       };
       table.columns.push(col);
-      this.colByKey.set(col.key, col);
+      this.#colByKey.set(col.key, col);
     }
 
     const oldRows = [...table.rows];
@@ -1826,7 +1833,9 @@ export class BatchAddressTranslator {
       for (const { cell: liveCell } of liveCells) {
         const oldCell = trackedCellOf(liveCell);
         const candidate =
-          oldCell === undefined ? undefined : this.rowByKey.get(oldCell.rowKey);
+          oldCell === undefined
+            ? undefined
+            : this.#rowByKey.get(oldCell.rowKey);
         if (candidate !== undefined && !keptRows.has(candidate)) {
           trackedRow = candidate;
           break;
@@ -1838,11 +1847,11 @@ export class BatchAddressTranslator {
           trackedRow = positional;
         } else {
           trackedRow = {
-            key: this.freshSyntheticKey("row"),
+            key: this.#freshSyntheticKey("row"),
             tableKey: table.key,
             cells: [],
           };
-          this.rowByKey.set(trackedRow.key, trackedRow);
+          this.#rowByKey.set(trackedRow.key, trackedRow);
         }
       }
       keptRows.add(trackedRow);
@@ -1852,7 +1861,7 @@ export class BatchAddressTranslator {
         const colStartKey =
           table.columns[col]?.key ??
           table.columns.at(-1)?.key ??
-          this.freshSyntheticKey("col");
+          this.#freshSyntheticKey("col");
         const colEndKey = table.columns[col + span - 1]?.key ?? colStartKey;
         const matched = trackedCellOf(liveCell);
         if (matched !== undefined) {
@@ -1865,18 +1874,18 @@ export class BatchAddressTranslator {
           // merge moved in from an absorbed cell; only a new one registers.
           const blocks: TrackedBlock[] = [];
           for (const block of liveCell.content) {
-            const existing = this.trackedBlockOf(block);
+            const existing = this.#trackedBlockOf(block);
             if (existing !== undefined) {
-              this.moveBlock(existing, matched.containerKey);
+              this.#moveBlock(existing, matched.containerKey);
               blocks.push(existing);
               continue;
             }
-            const added = this.registerBlock(block, matched.containerKey);
+            const added = this.#registerBlock(block, matched.containerKey);
             if (added !== undefined) blocks.push(added);
           }
           blocksByCell.set(matched, blocks);
         } else {
-          const cellKey = this.freshSyntheticKey("cell");
+          const cellKey = this.#freshSyntheticKey("cell");
           const cellContainerKey = `${table.key}:${cellKey}`;
           const createdCell: TrackedCell = {
             key: cellKey,
@@ -1887,15 +1896,15 @@ export class BatchAddressTranslator {
             colEndKey,
           };
           nextCells.push(createdCell);
-          this.cellByKey.set(cellKey, createdCell);
-          this.cellByContainerKey.set(cellContainerKey, createdCell);
+          this.#cellByKey.set(cellKey, createdCell);
+          this.#cellByContainerKey.set(cellContainerKey, createdCell);
           if (
             tableCellVerticalMerge(liveCell.formatting?.vMerge) !==
             TABLE_CELL_VERTICAL_MERGES.CONTINUE
           ) {
-            this.registerContainer(cellContainerKey, liveCell.content);
+            this.#registerContainer(cellContainerKey, liveCell.content);
           } else {
-            this.containers.set(cellContainerKey, []);
+            this.#containers.set(cellContainerKey, []);
           }
         }
       }
@@ -1908,12 +1917,12 @@ export class BatchAddressTranslator {
     for (let i = 0; i < oldRows.length; i += 1) {
       const oldRow = oldRows[i]!;
       if (keptRows.has(oldRow)) continue;
-      this.goneRow.set(oldRow.key, {
+      this.#goneRow.set(oldRow.key, {
         tableKey: table.key,
         before: oldRows[i - 1]?.key,
         after: oldRows[i + 1]?.key,
       });
-      this.rowByKey.delete(oldRow.key);
+      this.#rowByKey.delete(oldRow.key);
     }
     table.rows = nextRows;
 
@@ -1924,63 +1933,60 @@ export class BatchAddressTranslator {
       if (kept !== undefined) {
         const standing = new Set(kept);
         for (const block of [
-          ...(this.containers.get(oldCell.containerKey) ?? []),
+          ...(this.#containers.get(oldCell.containerKey) ?? []),
         ]) {
           if (standing.has(block)) continue;
-          for (const id of this.removeBlockWhole(block)) deletedLive.add(id);
+          for (const id of this.#removeBlockWhole(block)) deletedLive.add(id);
         }
-        this.containers.set(oldCell.containerKey, kept);
+        this.#containers.set(oldCell.containerKey, kept);
         continue;
       }
-      for (const id of this.removeCell(oldCell)) deletedLive.add(id);
+      for (const id of this.#removeCell(oldCell)) deletedLive.add(id);
     }
-    this.rebuildTableCellContainerKeys(table);
+    this.#rebuildTableCellContainerKeys(table);
     if (deletedLive.size > 0) {
-      for (const key of deletedLive) this.indexStepForBlock(key, stepIdx);
+      for (const key of deletedLive) this.#indexStepForBlock(key, stepIdx);
       recorded.deletedLiveIds = deletedLive;
     }
   }
 
-  private removeTable(table: TrackedTable): Set<string> {
+  #removeTable(table: TrackedTable): Set<string> {
     const deletedLive = new Set<string>();
-    this.removeBlock(table);
-    this.tableByKey.delete(table.key);
+    this.#removeBlock(table);
+    this.#tableByKey.delete(table.key);
     for (const row of table.rows) {
-      this.rowByKey.delete(row.key);
+      this.#rowByKey.delete(row.key);
       for (const cell of row.cells) {
-        for (const id of this.removeCell(cell)) deletedLive.add(id);
+        for (const id of this.#removeCell(cell)) deletedLive.add(id);
       }
     }
     for (const col of table.columns) {
-      this.colByKey.delete(col.key);
+      this.#colByKey.delete(col.key);
     }
     return deletedLive;
   }
 
-  private joinParagraph(
-    retired: TrackedParagraph,
-    survivor: TrackedParagraph,
-  ): void {
-    const list = this.containers.get(retired.containerKey);
+  #joinParagraph(retired: TrackedParagraph, survivor: TrackedParagraph): void {
+    const list = this.#containers.get(retired.containerKey);
     if (list !== undefined) {
       const at = list.indexOf(retired);
       if (at >= 0) list.splice(at, 1);
     }
-    this.gone.set(retired.key, { type: "joined", into: survivor.key });
-    this.blockByKey.delete(retired.key);
-    this.paragraphByKey.delete(retired.key);
-    this.paragraphByLiveId.delete(idKey(retired.id));
+    this.#gone.set(retired.key, { type: "joined", into: survivor.key });
+    this.#blockByKey.delete(retired.key);
+    this.#paragraphByKey.delete(retired.key);
+    this.#paragraphByLiveId.delete(idKey(retired.id));
   }
 
-  private recordPutAfter(anchorKey: string, keys: readonly string[]): void {
-    const existing = this.putAfter.get(anchorKey);
-    if (existing === undefined) this.putAfter.set(anchorKey, [...keys]);
+  #recordPutAfter(anchorKey: string, keys: readonly string[]): void {
+    const existing = this.#putAfter.get(anchorKey);
+    if (existing === undefined) this.#putAfter.set(anchorKey, [...keys]);
     else existing.push(...keys);
   }
 
-  private prependPutAfter(anchorKey: string, keys: readonly string[]): void {
-    const existing = this.putAfter.get(anchorKey);
-    if (existing === undefined) this.putAfter.set(anchorKey, [...keys]);
+  #prependPutAfter(anchorKey: string, keys: readonly string[]): void {
+    const existing = this.#putAfter.get(anchorKey);
+    if (existing === undefined) this.#putAfter.set(anchorKey, [...keys]);
     else existing.unshift(...keys);
   }
 
@@ -1992,17 +1998,17 @@ export class BatchAddressTranslator {
   bindTableStructure(
     snapshotBlockId: string,
   ): TableStructureBinding | undefined {
-    const para = this.paragraphByKey.get(idKey(snapshotBlockId));
+    const para = this.#paragraphByKey.get(idKey(snapshotBlockId));
     if (para === undefined) return undefined;
-    const cell = this.enclosingCellOf(para.containerKey);
+    const cell = this.#enclosingCellOf(para.containerKey);
     if (cell === undefined) return undefined;
     let outermostTableKey = cell.tableKey;
     for (;;) {
-      const table = this.tableByKey.get(outermostTableKey);
+      const table = this.#tableByKey.get(outermostTableKey);
       const outer =
         table === undefined
           ? undefined
-          : this.enclosingTableOf(table.containerKey);
+          : this.#enclosingTableOf(table.containerKey);
       if (outer === undefined) break;
       outermostTableKey = outer.key;
     }
@@ -2018,16 +2024,16 @@ export class BatchAddressTranslator {
 
   /** Translate a snapshot table binding to any surviving paragraph in it. */
   translateTable(tableKey: string): TranslationResult<LiveBlockAddress> {
-    const table = this.tableByKey.get(tableKey);
+    const table = this.#tableByKey.get(tableKey);
     if (table === undefined) return { status: "missingBlock" };
-    const para = this.ownParagraphOfTable(table);
+    const para = this.#ownParagraphOfTable(table);
     if (para === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { blockId: para.id } };
   }
 
-  private paragraphInRow(row: TrackedRow): TrackedParagraph | undefined {
+  #paragraphInRow(row: TrackedRow): TrackedParagraph | undefined {
     for (const cell of row.cells) {
-      const para = this.ownParagraphIn(cell.containerKey);
+      const para = this.#ownParagraphIn(cell.containerKey);
       if (para !== undefined) return para;
     }
     return undefined;
@@ -2038,10 +2044,10 @@ export class BatchAddressTranslator {
     tableKey: string,
     rowKey: string,
   ): TranslationResult<LiveBlockAddress> {
-    if (!this.tableByKey.has(tableKey)) return { status: "missingBlock" };
-    const row = this.rowByKey.get(rowKey);
+    if (!this.#tableByKey.has(tableKey)) return { status: "missingBlock" };
+    const row = this.#rowByKey.get(rowKey);
     if (row === undefined) return { status: "missingBlock" };
-    const para = this.paragraphInRow(row);
+    const para = this.#paragraphInRow(row);
     if (para === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { blockId: para.id } };
   }
@@ -2055,68 +2061,68 @@ export class BatchAddressTranslator {
     rowKey: string,
     side: "before" | "after",
   ): TranslationResult<LiveTableRowGapAddress> {
-    const table = this.tableByKey.get(tableKey);
+    const table = this.#tableByKey.get(tableKey);
     if (table === undefined || table.rows.length === 0) {
       return { status: "missingBlock" };
     }
-    if (side === "before") return this.rowGapBefore(table, rowKey);
-    const put = this.putAfterRow.get(rowKey) ?? [];
+    if (side === "before") return this.#rowGapBefore(table, rowKey);
+    const put = this.#putAfterRow.get(rowKey) ?? [];
     let lastStanding: string | undefined;
     for (const candidate of put) {
-      if (this.rowByKey.has(candidate)) lastStanding = candidate;
+      if (this.#rowByKey.has(candidate)) lastStanding = candidate;
     }
     const target = lastStanding ?? put.at(-1) ?? rowKey;
-    return this.rowGapAfter(table, target);
+    return this.#rowGapAfter(table, target);
   }
 
-  private rowGapAfter(
+  #rowGapAfter(
     table: TrackedTable,
     rowKey: string,
   ): TranslationResult<LiveTableRowGapAddress> {
-    const standing = this.rowByKey.get(rowKey);
+    const standing = this.#rowByKey.get(rowKey);
     if (standing !== undefined) {
-      const para = this.paragraphInRow(standing);
+      const para = this.#paragraphInRow(standing);
       if (para !== undefined) {
         return { status: "ok", address: { side: "after", blockId: para.id } };
       }
     }
-    const gone = this.goneRow.get(rowKey);
+    const gone = this.#goneRow.get(rowKey);
     if (gone === undefined) return { status: "missingBlock" };
-    if (gone.before !== undefined) return this.rowGapAfter(table, gone.before);
+    if (gone.before !== undefined) return this.#rowGapAfter(table, gone.before);
     const first = table.rows.at(0);
-    const para = first === undefined ? undefined : this.paragraphInRow(first);
+    const para = first === undefined ? undefined : this.#paragraphInRow(first);
     if (para === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { side: "before", blockId: para.id } };
   }
 
-  private rowGapBefore(
+  #rowGapBefore(
     table: TrackedTable,
     rowKey: string,
   ): TranslationResult<LiveTableRowGapAddress> {
-    const standing = this.rowByKey.get(rowKey);
+    const standing = this.#rowByKey.get(rowKey);
     if (standing !== undefined) {
-      const para = this.paragraphInRow(standing);
+      const para = this.#paragraphInRow(standing);
       if (para !== undefined) {
         return { status: "ok", address: { side: "before", blockId: para.id } };
       }
     }
-    const gone = this.goneRow.get(rowKey);
+    const gone = this.#goneRow.get(rowKey);
     if (gone === undefined) return { status: "missingBlock" };
-    if (gone.after !== undefined) return this.rowGapBefore(table, gone.after);
+    if (gone.after !== undefined) return this.#rowGapBefore(table, gone.after);
     const last = table.rows.at(-1);
-    const para = last === undefined ? undefined : this.paragraphInRow(last);
+    const para = last === undefined ? undefined : this.#paragraphInRow(last);
     if (para === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { side: "after", blockId: para.id } };
   }
 
-  private paragraphForColumn(
+  #paragraphForColumn(
     table: TrackedTable,
     colKey: string,
   ): TrackedParagraph | undefined {
     for (const row of table.rows) {
       for (const cell of row.cells) {
         if (cell.colStartKey === colKey) {
-          const para = this.ownParagraphIn(cell.containerKey);
+          const para = this.#ownParagraphIn(cell.containerKey);
           if (para !== undefined) return para;
         }
       }
@@ -2132,13 +2138,13 @@ export class BatchAddressTranslator {
             (c) => c.key === cell.colEndKey,
           );
           if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
-            const para = this.ownParagraphIn(cell.containerKey);
+            const para = this.#ownParagraphIn(cell.containerKey);
             if (para !== undefined) return para;
           }
         }
       }
     }
-    return this.ownParagraphOfTable(table);
+    return this.#ownParagraphOfTable(table);
   }
 
   /** Translate a snapshot column binding to its live grid index (batch rule "Tables"). */
@@ -2146,11 +2152,11 @@ export class BatchAddressTranslator {
     tableKey: string,
     colKey: string,
   ): TranslationResult<LiveTableColumnAddress> {
-    const table = this.tableByKey.get(tableKey);
+    const table = this.#tableByKey.get(tableKey);
     if (table === undefined) return { status: "missingBlock" };
     const colIndex = table.columns.findIndex((c) => c.key === colKey);
     if (colIndex < 0) return { status: "missingBlock" };
-    const para = this.paragraphForColumn(table, colKey);
+    const para = this.#paragraphForColumn(table, colKey);
     if (para === undefined) return { status: "missingBlock" };
     return {
       status: "ok",
@@ -2167,46 +2173,43 @@ export class BatchAddressTranslator {
     colKey: string,
     side: "before" | "after",
   ): TranslationResult<LiveTableColumnAddress> {
-    const table = this.tableByKey.get(tableKey);
+    const table = this.#tableByKey.get(tableKey);
     if (table === undefined || table.columns.length === 0) {
       return { status: "missingBlock" };
     }
-    const para = this.ownParagraphOfTable(table);
+    const para = this.#ownParagraphOfTable(table);
     if (para === undefined) return { status: "missingBlock" };
     if (side === "before") {
-      const idx = this.colGapBefore(table, colKey);
+      const idx = this.#colGapBefore(table, colKey);
       if (idx === undefined) return { status: "missingBlock" };
       return { status: "ok", address: { blockId: para.id, columnIndex: idx } };
     }
-    const put = this.putAfterCol.get(colKey) ?? [];
+    const put = this.#putAfterCol.get(colKey) ?? [];
     let lastStanding: string | undefined;
     for (const candidate of put) {
-      if (this.colByKey.has(candidate)) lastStanding = candidate;
+      if (this.#colByKey.has(candidate)) lastStanding = candidate;
     }
     const target = lastStanding ?? put.at(-1) ?? colKey;
-    const idx = this.colGapAfter(table, target);
+    const idx = this.#colGapAfter(table, target);
     if (idx === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { blockId: para.id, columnIndex: idx } };
   }
 
-  private colGapAfter(table: TrackedTable, colKey: string): number | undefined {
+  #colGapAfter(table: TrackedTable, colKey: string): number | undefined {
     const idx = table.columns.findIndex((c) => c.key === colKey);
     if (idx >= 0) return idx + 1;
-    const gone = this.goneCol.get(colKey);
+    const gone = this.#goneCol.get(colKey);
     if (gone === undefined) return undefined;
-    if (gone.before !== undefined) return this.colGapAfter(table, gone.before);
+    if (gone.before !== undefined) return this.#colGapAfter(table, gone.before);
     return 0;
   }
 
-  private colGapBefore(
-    table: TrackedTable,
-    colKey: string,
-  ): number | undefined {
+  #colGapBefore(table: TrackedTable, colKey: string): number | undefined {
     const idx = table.columns.findIndex((c) => c.key === colKey);
     if (idx >= 0) return idx;
-    const gone = this.goneCol.get(colKey);
+    const gone = this.#goneCol.get(colKey);
     if (gone === undefined) return undefined;
-    if (gone.after !== undefined) return this.colGapBefore(table, gone.after);
+    if (gone.after !== undefined) return this.#colGapBefore(table, gone.after);
     return table.columns.length;
   }
 
@@ -2215,17 +2218,17 @@ export class BatchAddressTranslator {
     tableKey: string,
     cellKey: string,
   ): TranslationResult<LiveBlockAddress> {
-    if (!this.tableByKey.has(tableKey)) return { status: "missingBlock" };
-    const cell = this.cellByKey.get(cellKey);
+    if (!this.#tableByKey.has(tableKey)) return { status: "missingBlock" };
+    const cell = this.#cellByKey.get(cellKey);
     if (cell === undefined) return { status: "missingBlock" };
-    const para = this.ownParagraphIn(cell.containerKey);
+    const para = this.#ownParagraphIn(cell.containerKey);
     if (para === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { blockId: para.id } };
   }
 
   /** Translate a snapshot block id to its current live block id (batch rule "Paragraph identity"). */
   translateBlock(snapshotBlockId: string): TranslationResult<LiveBlockAddress> {
-    const standing = this.paragraphByKey.get(idKey(snapshotBlockId));
+    const standing = this.#paragraphByKey.get(idKey(snapshotBlockId));
     if (standing === undefined) return { status: "missingBlock" };
     return { status: "ok", address: { blockId: standing.id } };
   }
@@ -2254,7 +2257,7 @@ export class BatchAddressTranslator {
       };
     }
     let current: TextRange = {
-      story: this.story,
+      story: this.#story,
       blockId: snapshotBlockId,
       from: start,
       to: end,
@@ -2262,12 +2265,13 @@ export class BatchAddressTranslator {
     let cursor = -1;
     for (;;) {
       const currentKey = idKey(current.blockId);
-      const indices = this.opsByBlock.get(currentKey);
+      const indices = this.#opsByBlock.get(currentKey);
       if (indices === undefined) break;
       const nextIdx = firstGreater(indices, cursor);
       if (nextIdx < 0) break;
       const entry =
-        this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
+        this.#opsLog[nextIdx] ??
+        panic("Missing recorded batch op", { nextIdx });
       if (
         entry.deletedLiveIds?.has(currentKey) ||
         entry.emptiedLiveBlock?.key === currentKey
@@ -2330,7 +2334,7 @@ export class BatchAddressTranslator {
     zeroWidthBefore?: number,
   ): TranslationResult<LivePointAddress> {
     let point: TextPosition = {
-      story: this.story,
+      story: this.#story,
       blockId: snapshotBlockId,
       offset,
       ...(zeroWidthBefore === undefined ? {} : { zeroWidthBefore }),
@@ -2338,12 +2342,13 @@ export class BatchAddressTranslator {
     let cursor = -1;
     for (;;) {
       const currentKey = idKey(point.blockId);
-      const indices = this.opsByBlock.get(currentKey);
+      const indices = this.#opsByBlock.get(currentKey);
       if (indices === undefined) break;
       const nextIdx = firstGreater(indices, cursor);
       if (nextIdx < 0) break;
       const entry =
-        this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
+        this.#opsLog[nextIdx] ??
+        panic("Missing recorded batch op", { nextIdx });
       if (entry.deletedLiveIds?.has(currentKey))
         return { status: "missingBlock" };
       if (entry.emptiedLiveBlock?.key === currentKey) {
@@ -2426,53 +2431,53 @@ export class BatchAddressTranslator {
     const named = idKey(snapshotBlockId);
     const key =
       besideTableKey !== undefined &&
-      !this.blockByKey.has(named) &&
-      this.gone.get(named)?.type !== "joined"
+      !this.#blockByKey.has(named) &&
+      this.#gone.get(named)?.type !== "joined"
         ? besideTableKey
         : named;
-    if (side === "before") return this.gapBefore(key, opensComment);
-    const put = this.putAfter.get(named) ?? [];
+    if (side === "before") return this.#gapBefore(key, opensComment);
+    const put = this.#putAfter.get(named) ?? [];
     let lastStanding: TrackedBlock | undefined;
     for (const candidateKey of put) {
-      const standing = this.blockByKey.get(candidateKey);
+      const standing = this.#blockByKey.get(candidateKey);
       if (standing !== undefined) lastStanding = standing;
     }
     const targetKey = lastStanding?.key ?? put.at(-1) ?? key;
-    return this.gapAfter(targetKey);
+    return this.#gapAfter(targetKey);
   }
 
-  private isNestedTable(block: TrackedBlock): boolean {
+  #isNestedTable(block: TrackedBlock): boolean {
     return (
       block.kind === "table" &&
-      this.enclosingCellOf(block.containerKey) !== undefined
+      this.#enclosingCellOf(block.containerKey) !== undefined
     );
   }
 
-  private gapAfter(key: string): TranslationResult<LiveGapAddress> {
-    const standing = this.blockByKey.get(key);
+  #gapAfter(key: string): TranslationResult<LiveGapAddress> {
+    const standing = this.#blockByKey.get(key);
     if (standing !== undefined) {
-      const address = this.gapAddressOf(standing, "after");
+      const address = this.#gapAddressOf(standing, "after");
       return address === undefined
         ? { status: "missingBlock" }
         : { status: "ok", address };
     }
-    const gone = this.gone.get(key);
+    const gone = this.#gone.get(key);
     if (gone === undefined) return { status: "missingBlock" };
-    if (gone.type === "joined") return this.gapAfter(gone.into);
+    if (gone.type === "joined") return this.#gapAfter(gone.into);
     if (gone.before !== undefined) {
-      const beforeBlock = this.blockByKey.get(gone.before);
+      const beforeBlock = this.#blockByKey.get(gone.before);
       if (
         beforeBlock !== undefined &&
-        this.isNestedTable(beforeBlock) &&
+        this.#isNestedTable(beforeBlock) &&
         gone.after !== undefined
       ) {
-        return this.gapBefore(gone.after);
+        return this.#gapBefore(gone.after);
       }
-      return this.gapAfter(gone.before);
+      return this.#gapAfter(gone.before);
     }
-    const first = this.containers.get(gone.containerKey)?.at(0);
+    const first = this.#containers.get(gone.containerKey)?.at(0);
     if (first === undefined) return { status: "missingBlock" };
-    const address = this.gapAddressOf(first, "before");
+    const address = this.#gapAddressOf(first, "before");
     return address === undefined
       ? { status: "missingBlock" }
       : { status: "ok", address };
@@ -2483,53 +2488,53 @@ export class BatchAddressTranslator {
    * from the block before them: a block put before a paragraph that is gone
    * was put before the comment that paragraph, or the table, opens.
    */
-  private gapBeforeCommentOn(
+  #gapBeforeCommentOn(
     table: TrackedBlock,
     opensComment: (blockId: string) => boolean,
   ): LiveGapAddress | undefined {
-    const first = this.paragraphOfBlock(table, "first");
+    const first = this.#paragraphOfBlock(table, "first");
     if (first === undefined || !opensComment(first.id)) return undefined;
-    const list = this.containers.get(table.containerKey) ?? [];
+    const list = this.#containers.get(table.containerKey) ?? [];
     const previous = list[list.indexOf(table) - 1];
     return previous === undefined
       ? undefined
-      : this.gapAddressOf(previous, "after");
+      : this.#gapAddressOf(previous, "after");
   }
 
-  private gapBefore(
+  #gapBefore(
     key: string,
     opensComment: (blockId: string) => boolean = () => false,
   ): TranslationResult<LiveGapAddress> {
-    const standing = this.blockByKey.get(key);
+    const standing = this.#blockByKey.get(key);
     if (standing !== undefined) {
-      const address = this.gapAddressOf(standing, "before");
+      const address = this.#gapAddressOf(standing, "before");
       return address === undefined
         ? { status: "missingBlock" }
         : { status: "ok", address };
     }
-    const gone = this.gone.get(key);
+    const gone = this.#gone.get(key);
     if (gone === undefined) return { status: "missingBlock" };
-    if (gone.type === "joined") return this.gapBefore(gone.into, opensComment);
+    if (gone.type === "joined") return this.#gapBefore(gone.into, opensComment);
     if (gone.after !== undefined) {
-      const afterBlock = this.blockByKey.get(gone.after);
+      const afterBlock = this.#blockByKey.get(gone.after);
       if (
         afterBlock !== undefined &&
-        this.isNestedTable(afterBlock) &&
+        this.#isNestedTable(afterBlock) &&
         gone.before !== undefined
       ) {
-        return this.gapAfter(gone.before);
+        return this.#gapAfter(gone.before);
       }
       const outside =
         afterBlock?.kind === "table"
-          ? this.gapBeforeCommentOn(afterBlock, opensComment)
+          ? this.#gapBeforeCommentOn(afterBlock, opensComment)
           : undefined;
       return outside === undefined
-        ? this.gapBefore(gone.after, opensComment)
+        ? this.#gapBefore(gone.after, opensComment)
         : { status: "ok", address: outside };
     }
-    const last = this.containers.get(gone.containerKey)?.at(-1);
+    const last = this.#containers.get(gone.containerKey)?.at(-1);
     if (last === undefined) return { status: "missingBlock" };
-    const address = this.gapAddressOf(last, "after");
+    const address = this.#gapAddressOf(last, "after");
     return address === undefined
       ? { status: "missingBlock" }
       : { status: "ok", address };
