@@ -25,6 +25,7 @@ import {
   getChildElements,
   getLocalName,
   getTextContent,
+  parseBooleanElement,
   parseXmlDocument,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
@@ -219,7 +220,8 @@ const elementsOf = (root: XmlElement): XmlElement[] => {
   const pending = [root];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     elements.push(node);
-    pending.push(...getChildElements(node).toReversed());
+    for (const child of getChildElements(node).toReversed())
+      pending.push(child);
   }
   return elements;
 };
@@ -413,7 +415,7 @@ export const createBoundControlRefresh = (
       // What a pending tracked change holds is a reviewer's to keep.
       const element = node;
       if (TRACKED_CHANGES.some((name) => isWord(element, name))) continue;
-      pending.push(...getChildElements(node));
+      for (const child of getChildElements(node)) pending.push(child);
       if (!isWord(node, "sdt")) continue;
       const properties = findWordprocessingChild(node, "sdtPr");
       const bindingElement = findWordprocessingChild(properties, "dataBinding");
@@ -424,7 +426,8 @@ export const createBoundControlRefresh = (
       if (!texts) continue;
       const value = resolve(binding)?.value;
       if (value === undefined) continue;
-      const placeholder = findWordprocessingChild(properties, "showingPlcHdr");
+      const mark = findWordprocessingChild(properties, "showingPlcHdr");
+      const placeholder = parseBooleanElement(mark) ? mark : undefined;
       const shown = placeholder ? "" : texts.map(getTextContent).join("");
       if (shown === value) continue;
       if (placeholder) markFilled(node, placeholder);

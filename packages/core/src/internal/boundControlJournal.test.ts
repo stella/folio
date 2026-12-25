@@ -73,3 +73,32 @@ test("an undo after another's edit reads no more documents for a long history", 
   expect(long.reads).toBe(undoAfterAnothersEdit(4).reads);
   expect(new Set(long.times)).toEqual(new Set([399, 401]));
 });
+
+test("a control no edit of the session is left in keeps what another typed", () => {
+  const base = createEmptyDocument();
+  const showing = (text: string): Document => ({
+    ...base,
+    package: {
+      ...base.package,
+      document: {
+        ...base.package.document,
+        content: [controlShowing(0, text)],
+      },
+    },
+  });
+  const [opened, typed, crossed, undone] = [
+    showing("alpha"),
+    showing("aXlpha"),
+    showing("aXlphYa"),
+    showing("alphYa"),
+  ] as const;
+  const journal = new BoundControlJournal();
+  journal.record(opened, typed, "opened");
+  journal.record(typed, crossed, "remote");
+  journal.record(crossed, undone, "undo");
+  const { records } = journal.capture() ?? panic("Expected changes.");
+  // Counted as another's edit of the text it opened with, so a save writes it.
+  expect([...records.values()]).toMatchObject([
+    { base: "alpha", at: 2, isTouched: true },
+  ]);
+});

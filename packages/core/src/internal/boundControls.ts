@@ -120,7 +120,7 @@ const controlsAround = <Item extends TableRow | TableCell>(
         controls.push(control);
       }
       control.records.push(item);
-      control.content.blocks.push(...blocksOf(item));
+      for (const block of blocksOf(item)) control.content.blocks.push(block);
       for (const carrier of item.carrierStack ?? [])
         if (
           carrier.type === "sdt" &&

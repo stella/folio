@@ -310,7 +310,7 @@ export const saveBoundControls = async ({
     if (isMarked === undefined) return false;
     return isMarked
       ? !showsPrompt(control, recordOf(control).prompt)
-      : changes.records.has(control.key);
+      : recordOf(control).isTouched;
   };
   let written = document;
   let unmatched = 0;
@@ -347,7 +347,8 @@ export const saveBoundControls = async ({
         for (const properties of control.properties)
           delete properties.showingPlaceholder;
       if (isRewritten)
-        filledParagraphs.push(...paragraphIdsOf(control.paragraphs));
+        for (const id of paragraphIdsOf(control.paragraphs))
+          filledParagraphs.push(id);
     }
   }
   const holds = ([, { content }]: [string, HeaderFooter]) =>

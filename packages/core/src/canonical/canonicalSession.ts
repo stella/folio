@@ -4779,6 +4779,23 @@ class CanonicalSession {
     });
   }
 
+  /** The document after each of a commit's batches but the last. */
+  private documentsBetween(
+    batches: CanonicalBatches,
+    remote: StageOptions["remote"],
+  ): Document[] {
+    const documents: Document[] = [];
+    let document = this.currentDocument;
+    for (const [index, ops] of batches.slice(0, -1).entries()) {
+      const kind = remote?.[index]?.kind ?? CLIENT_BATCH_KINDS.EDIT;
+      ({ document } = this.requireMutationOps()
+        .applyClientBatches(document, [{ kind, ops }])
+        .unwrap());
+      documents.push(document);
+    }
+    return documents;
+  }
+
   private stage({
     state,
     batches,
@@ -5082,6 +5099,9 @@ class CanonicalSession {
           this.currentDocument,
           applied.value.document,
           history,
+          batches.length > 1
+            ? () => this.documentsBetween(batches, remote)
+            : undefined,
         );
         this.currentDocument = applied.value.document;
         packageParagraphIdIndex(this.currentDocument.package);

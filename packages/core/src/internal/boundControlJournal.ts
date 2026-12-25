@@ -76,8 +76,8 @@ const changesBetween = (before: Document, after: Document): ChangedBlocks => {
     const to = later[index] ?? [];
     if (from === to) continue;
     const changed = changedBlocks(from, to);
-    changes.before.push(...changed.before);
-    changes.after.push(...changed.after);
+    for (const block of changed.before) changes.before.push(block);
+    for (const block of changed.after) changes.after.push(block);
   }
   return changes;
 };
@@ -188,8 +188,25 @@ const isTakenBy = (
   return false;
 };
 
+type RecordEntry = {
+  type: "record";
+  value: BoundControlRecord;
+  binding: string;
+  shown: string;
+};
+
+const recordEntry = (
+  control: BoundControl,
+  value: BoundControlRecord,
+): RecordEntry => ({
+  type: "record",
+  value,
+  binding: control.binding,
+  shown: shownTextOf(control),
+});
+
 type Entry =
-  | { type: "record"; value: BoundControlRecord }
+  | RecordEntry
   | { type: "removed"; value: RemovedBoundControl }
   | { type: "cut"; value: Cut }
   /** A text a piece holds or held: a copy of a piece is one as well. */
@@ -199,10 +216,23 @@ const pieceTextKey = (binding: string, text: string) =>
   `=${canonicalJson([binding, text])}`;
 
 /** What one undo step of the session did to the entries, by their key. */
-type Step = Map<
-  string,
-  { before: Entry | undefined; after: Entry | undefined }
->;
+type Step = {
+  entries: Map<string, { before: Entry | undefined; after: Entry | undefined }>;
+  /** How many edits of others there were when it was made or last taken. */
+  remoteEdits: number;
+};
+
+const holdsControls = ({ before, after }: ChangedBlocks): boolean =>
+  [...before, ...after].some((block) => controlsOfBlock(block).length > 0);
+
+/** Add what `next` did to the step it goes on. */
+const join = (step: Step, next: Step): void => {
+  for (const [key, change] of next.entries)
+    step.entries.set(key, {
+      before: (step.entries.get(key) ?? change).before,
+      after: change.after,
+    });
+};
 
 export class BoundControlJournal {
   /** Records by the key of their control; what was removed or cut by a number. */
@@ -214,6 +244,7 @@ export class BoundControlJournal {
   private changes: number;
   /** How many controls have a record or had one. */
   private controls: number;
+  private remoteEdits = 0;
 
   /** A journal for a session, going on from another's. */
   constructor(from?: BoundControlJournal) {
@@ -229,7 +260,7 @@ export class BoundControlJournal {
     const entry = this.entries.get(key);
     if (entry?.type === "record") return entry.value;
     const value = this.newRecord(control);
-    this.entries.set(key, { type: "record", value });
+    this.entries.set(key, recordEntry(control, value));
     return value;
   }
 
@@ -239,20 +270,25 @@ export class BoundControlJournal {
   }
 
   private write(entries: ReadonlyMap<string, Entry | undefined>): Step {
-    const step: Step = new Map();
+    const step: Step = { entries: new Map(), remoteEdits: this.remoteEdits };
     for (const [key, after] of entries) {
-      step.set(key, { before: this.entries.get(key), after });
+      step.entries.set(key, { before: this.entries.get(key), after });
       if (after === undefined) this.entries.delete(key);
       else this.entries.set(key, after);
     }
     return step;
   }
 
-  /** Record one published commit, and what it did to the session's history. */
+  /**
+   * Record one published commit, and what it did to the session's history. One
+   * of several batches gives the documents between them, so that the text its
+   * later batch changed is the later one.
+   */
   record(
     before: Document,
     after: Document,
     history: "opened" | "joined" | "undo" | "redo" | "remote",
+    documentsBetween?: () => readonly Document[],
   ): void {
     if (history === "undo" || history === "redo") {
       const isUndo = history === "undo";
@@ -260,23 +296,30 @@ export class BoundControlJournal {
         ? [this.past, this.undone]
         : [this.undone, this.past];
       const step = from.pop();
-      if (step !== undefined) to.push(this.takeBack(step));
+      if (step !== undefined) to.push(this.takeBack(step, before, after));
       return;
     }
-    const step = this.write(this.changesOf(before, after));
+    const step: Step = { entries: new Map(), remoteEdits: this.remoteEdits };
+    // Worked out only for a commit that reaches a bound control.
+    const between =
+      documentsBetween !== undefined &&
+      holdsControls(changesBetween(before, after))
+        ? documentsBetween()
+        : [];
+    let from = before;
+    for (const to of [...between, after]) {
+      join(step, this.write(this.changesOf(from, to)));
+      from = to;
+    }
     // Another's edit is no step of this session.
-    if (history === "remote") return;
+    if (history === "remote") {
+      this.remoteEdits += 1;
+      return;
+    }
     this.undone.length = 0;
     const open = history === "joined" ? this.past.at(-1) : undefined;
-    if (open === undefined) {
-      this.past.push(step);
-      return;
-    }
-    for (const [key, change] of step)
-      open.set(key, {
-        before: (open.get(key) ?? change).before,
-        after: change.after,
-      });
+    if (open === undefined) this.past.push(step);
+    else join(open, step);
   }
 
   /** Forget the oldest steps, as the session does. */
@@ -286,28 +329,55 @@ export class BoundControlJournal {
   }
 
   /** Take a step back, giving the one that takes this back again. */
-  private takeBack(step: Step): Step {
+  private takeBack(step: Step, before: Document, after: Document): Step {
     const entries = new Map<string, Entry | undefined>();
-    const nameOf = ({ control, at }: BoundControlRecord) =>
-      `${String(control)} ${String(at)}`;
-    let keys: Map<string, string> | undefined;
-    for (const [key, { before, after }] of step) {
-      if (this.entries.get(key) === after) {
-        entries.set(key, before);
-        continue;
+    if (step.remoteEdits === this.remoteEdits) {
+      for (const [key, change] of step.entries) entries.set(key, change.before);
+      return this.write(entries);
+    }
+    // Another's edit since can have given any control another key: the document
+    // tells where each one is, and the step what its record was.
+    const were = new Map<number | undefined, RecordEntry>();
+    const became = new Map<number | undefined, RecordEntry>();
+    for (const [key, change] of step.entries) {
+      if (change.before?.type === "record")
+        were.set(change.before.value.control, change.before);
+      if (change.after?.type === "record")
+        became.set(change.after.value.control, change.after);
+      if (!key.startsWith("#") && this.entries.get(key) === change.after)
+        entries.set(key, change.before);
+    }
+    const back = [...were.values()].filter(
+      ({ value }) => !became.has(value.control),
+    );
+    const changed = changesBetween(before, after);
+    const earlier = controlsOf(changed.before);
+    const later = controlsOf(changed.after);
+    const paired = pairedControls(earlier, later);
+    const records = new Map(
+      earlier.map((control) => [control, this.recordOf(control)] as const),
+    );
+    for (const { key } of earlier) entries.set(`#${key}`, undefined);
+    for (const control of later) {
+      const from = paired.get(control);
+      const record = from && records.get(from);
+      const was = were.get(record?.control);
+      const now = became.get(record?.control);
+      let value = record;
+      if (record === undefined || (now !== undefined && was === undefined)) {
+        const at = back.findIndex(
+          ({ binding, shown }) =>
+            binding === control.binding && shown === shownTextOf(control),
+        );
+        value = at === -1 ? undefined : back.splice(at, 1)[0]?.value;
       }
-      // Another's edit has touched the control since, or given it another key.
-      // One whose text it changed keeps what that edit wrote.
-      if (after?.type !== "record") continue;
-      keys ??= new Map(
-        [...this.entries].flatMap(([standing, entry]) =>
-          entry.type === "record"
-            ? [[nameOf(entry.value), standing] as const]
-            : [],
-        ),
+      // One whose text another changed since keeps what that edit wrote.
+      else if (was !== undefined && now?.value.at === record.at)
+        ({ value } = was);
+      entries.set(
+        `#${control.key}`,
+        recordEntry(control, value ?? this.newRecord(control)),
       );
-      const now = keys.get(nameOf(after.value));
-      if (now !== undefined) entries.set(now, before);
     }
     return this.write(entries);
   }
@@ -368,16 +438,19 @@ export class BoundControlJournal {
         });
       }
       if (from.key !== control.key) entries.set(`#${from.key}`, undefined);
-      kept.set(`#${control.key}`, {
-        type: "record",
-        value: isSame
-          ? record
-          : {
-              ...record,
-              isTouched: true,
-              at: now === was ? record.at : this.changes,
-            },
-      });
+      kept.set(
+        `#${control.key}`,
+        recordEntry(
+          control,
+          isSame
+            ? record
+            : {
+                ...record,
+                isTouched: true,
+                at: now === was ? record.at : this.changes,
+              },
+        ),
+      );
     }
     // Read only here: an edit that adds no control need not go through them.
     const standing =
@@ -401,7 +474,7 @@ export class BoundControlJournal {
       const [back] = at === -1 ? [] : removed.splice(at, 1);
       if (back !== undefined) {
         entries.set(back.key, undefined);
-        kept.set(`#${key}`, { type: "record", value: back.value.record });
+        kept.set(`#${key}`, recordEntry(control, back.value.record));
         continue;
       }
       const own = this.newRecord(control);
@@ -424,15 +497,15 @@ export class BoundControlJournal {
             (cut.after !== "" || alike(after, "") !== undefined),
         );
       if (isPiece) entries.set(pieceText, { type: "pieceText" });
-      kept.set(`#${key}`, {
-        type: "record",
-        value: {
+      kept.set(
+        `#${key}`,
+        recordEntry(control, {
           ...own,
           prompt,
           base: boundControlText(control, prompt),
           added: isPiece ? "piece" : "copy",
-        },
-      });
+        }),
+      );
     }
     // A move can give a control the key another one had.
     for (const [key, entry] of kept) entries.set(key, entry);

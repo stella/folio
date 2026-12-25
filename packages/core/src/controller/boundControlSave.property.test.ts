@@ -12,6 +12,7 @@ import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 import {
   type ClientChangeBatch,
   DOCUMENT_OP_SCHEMA_VERSION,
+  type DocumentOp,
   type EditorIntent,
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -716,7 +717,8 @@ const twinStepArb = fc.oneof(
     weight: 5,
     arbitrary: fc.record({
       // "foreign" pastes, beside it, one showing a text no control here had.
-      kind: fc.constantFrom("half", "bold", "foreign"),
+      // "drop" deletes one control and leaves the others of its paragraph.
+      kind: fc.constantFrom("half", "bold", "foreign", "drop", "drop"),
       control: fc.nat({ max: 9 }),
     }),
   },
@@ -736,7 +738,16 @@ const twinStepArb = fc.oneof(
     arbitrary: fc.record({
       kind: fc.constantFrom("remote", "remote", "remote", "replace"),
       control: fc.nat({ max: 9 }),
-      where: fc.constantFrom("control", "text", "beside"),
+      where: fc.constantFrom("control", "text", "beside", "remove", "move"),
+    }),
+  },
+  {
+    // Two edits a fork made in turn, taken over as one step.
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("batches"),
+      control: fc.nat({ max: 9 }),
+      last: fc.nat({ max: 9 }),
     }),
   },
   {
@@ -768,11 +779,21 @@ const twinStepArb = fc.oneof(
     arbitrary: fc.record({ kind: fc.constant("replay") }),
   },
   {
+    // The same, once the control after this one was typed in and this one was
+    // deleted, and another's edit then reached the first.
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant("swept"),
+      control: fc.nat({ max: 5 }),
+      where: fc.constantFrom("beside", "beside", "remove", "move"),
+    }),
+  },
+  {
     weight: 4,
     arbitrary: fc.record({
       kind: fc.constant("crossed"),
       control: fc.nat({ max: 9 }),
-      where: fc.constantFrom("control", "text", "beside"),
+      where: fc.constantFrom("control", "text", "beside", "remove", "move"),
     }),
   },
 );
@@ -785,8 +806,11 @@ const make = {
     kind: "type" | "suggest" = "type",
   ) => ({ kind, control, text }) as const,
   keys: (control: number) => ({ kind: "keys", control, text: "QQQ" }) as const,
-  remote: (control: number, where: "control" | "text" | "beside" = "control") =>
-    ({ kind: "remote", control, where }) as const,
+  remote: (
+    control: number,
+    where: "control" | "text" | "beside" | "remove" | "move" = "control",
+  ) => ({ kind: "remote", control, where }) as const,
+  drop: (control: number) => ({ kind: "drop", control }) as const,
   half: (control: number) => ({ kind: "half", control }) as const,
   foreign: (control: number) => ({ kind: "foreign", control }) as const,
   bold: (control: number) => ({ kind: "bold", control }) as const,
@@ -1065,38 +1089,48 @@ const checkTwins = async (
     });
     const state = EditorState.create({ schema, doc: other.projection.doc });
     const added = newTwin(twin.node, `else${String(names)}`);
-    const offset = where === "control" ? start + 1 : 0;
+    const whole = {
+      from: at(paraId, start),
+      to: at(paraId, start + lengthOf(item.content)),
+    };
+    const landing =
+      paragraphs().findLast((paragraph) => paragraph.paraId !== paraId) ??
+      panic("Expected another paragraph.");
+    const typed = at(paraId, where === "control" ? start + 1 : 0);
+    const typing = {
+      type: "replaceText",
+      from: typed,
+      to: typed,
+      text: "R",
+    } as const;
+    const intents = {
+      control: typing,
+      text: typing,
+      beside: {
+        type: "replaceFragment",
+        from: at(paraId, 0),
+        to: at(paraId, 0),
+        ...fragment([
+          {
+            ...item,
+            content: [
+              { type: "run", content: [{ type: "text", text: added.text }] },
+            ],
+          },
+        ]),
+      },
+      remove: { type: "replaceText", ...whole, text: "" },
+      move: {
+        type: "moveFragment",
+        ...whole,
+        target: at(landing.paraId, 0),
+        ...fragment([item]),
+      },
+    } as const satisfies Record<typeof where, EditorIntent>;
     publishCanonicalProjection({
       session: other,
       state,
-      commit: other
-        .prepareIntent(
-          state,
-          where === "beside"
-            ? {
-                type: "replaceFragment",
-                from: at(paraId, 0),
-                to: at(paraId, 0),
-                ...fragment([
-                  {
-                    ...item,
-                    content: [
-                      {
-                        type: "run",
-                        content: [{ type: "text", text: added.text }],
-                      },
-                    ],
-                  },
-                ]),
-              }
-            : {
-                type: "replaceText",
-                from: at(paraId, offset),
-                to: at(paraId, offset),
-                text: "R",
-              },
-        )
-        .unwrap(),
+      commit: other.prepareIntent(state, intents[where]).unwrap(),
     }).unwrap();
     publish((shown) =>
       session.prepareRemote(shown, {
@@ -1105,6 +1139,21 @@ const checkTwins = async (
       }),
     );
     edits += 1;
+    if (where === "remove" || where === "move") {
+      const shown = structuredClone(twin);
+      for (const held of [model, ...past, ...undone])
+        for (const place of held.places.values()) {
+          const [taken] = place.splice(
+            place.findIndex(({ name }) => name === shown.name) >>> 0,
+            1,
+          );
+          if (taken === undefined) continue;
+          if (where === "remove") held.deleted.push(structuredClone(shown));
+          else held.places.get(landing.paraId)?.unshift(taken);
+          break;
+        }
+      return;
+    }
     const [text] = paragraphs().flatMap(({ paraId: host, content }) => {
       const index = model.places.get(host)?.indexOf(twin) ?? -1;
       const held = content.filter(isBoundTwin)[index];
@@ -1151,11 +1200,14 @@ const checkTwins = async (
       session.completeSaveBaseline(snapshot.version, reopened);
   };
   for (const step of steps.flatMap((each) =>
-    each.kind === "replay" || each.kind === "crossed"
+    each.kind === "replay" || each.kind === "crossed" || each.kind === "swept"
       ? [
-          ...(each.kind === "crossed"
-            ? [make.remote(each.control, each.where)]
+          ...(each.kind === "swept"
+            ? [make.type(each.control + 1, "N"), make.drop(each.control)]
             : []),
+          ...(each.kind === "replay"
+            ? []
+            : [make.remote(each.control, each.where)]),
           ...[make.undo, make.redo].flatMap((again) =>
             Array.from({ length: steps.length }, () => again),
           ),
@@ -1224,6 +1276,45 @@ const checkTwins = async (
       if (place === undefined || twin === undefined) continue;
       const { paraId, item, start } = place;
       const length = lengthOf(item.content);
+      if (step.kind === "batches") {
+        const last = step.last % places.length;
+        const wasLast = twinsInOrder()[last] ?? panic("Expected one.");
+        if (twin.isPending || wasLast.isPending) continue;
+        const other = session.fork().unwrap();
+        const batches: (readonly DocumentOp[])[] = [];
+        other.onCommitted((committed) => {
+          for (const { ops } of committed.batches) batches.push(ops);
+        });
+        for (const [typedIn, text] of [
+          [index, "N"],
+          [last, "M"],
+        ] as const) {
+          const spot = places[typedIn] ?? panic("Expected one.");
+          const isShifted =
+            text === "M" && spot.paraId === paraId && spot.start > start;
+          const position = at(spot.paraId, spot.start + (isShifted ? 2 : 1));
+          const state = EditorState.create({
+            schema,
+            doc: other.projection.doc,
+          });
+          publishCanonicalProjection({
+            session: other,
+            state,
+            commit: other
+              .prepareIntent(state, {
+                type: "replaceText",
+                from: position,
+                to: position,
+                text,
+              })
+              .unwrap(),
+          }).unwrap();
+        }
+        edit((state) => session.prepareBatches(state, batches));
+        const edited = twinsInOrder()[last] ?? panic("Expected one.");
+        edited.at += 0.5;
+        continue;
+      }
       if (step.kind === "remote" || step.kind === "replace") {
         remotely(step, { paraId, item, start, twin });
         continue;
@@ -1233,7 +1324,17 @@ const checkTwins = async (
         from: at(paraId, start + (step.kind === "half" ? 2 : 0)),
         to: at(paraId, start + length),
       };
-      if (step.kind === "keys")
+      if (step.kind === "drop")
+        intend({ type: "replaceText", ...range, text: "" }, (next) => {
+          const held = next.places.get(paraId) ?? [];
+          next.deleted.push(
+            ...held.splice(
+              held.findIndex(({ name }) => name === twin.name),
+              1,
+            ),
+          );
+        });
+      else if (step.kind === "keys")
         edit(
           [...step.text].map((text, typed) => (state) => {
             const position = session.projection
@@ -1459,6 +1560,69 @@ test.each([
 ] satisfies [string, TwinStep[]][])("%s", async (_, taken) => {
   for (const id of ["missing", "stated"] as const)
     await checkTwins([[0], [0], [1]], taken, id);
+});
+
+/** Each on two twins in one paragraph, a third and an empty paragraph. */
+test.each([
+  [
+    "a control put back beside a new one leaves the others their order",
+    [
+      make.type(1, "Q"),
+      make.type(2, "M"),
+      make.type(1, "N"),
+      make.drop(0),
+      make.remote(0, "beside"),
+      make.undo,
+    ],
+  ],
+  [
+    "a control put back beside a new one leaves a piece its text",
+    [
+      make.half(2),
+      make.at("paste", 0, 2),
+      make.type(3, "Q"),
+      make.at("copy", 1),
+      make.at("paste", 0, 2),
+      make.drop(3),
+      make.remote(3, "beside"),
+      make.undo,
+    ],
+  ],
+  [
+    "a control another removed since stays removed when the edit is undone",
+    [make.type(1, "Q"), make.keys(0), make.remote(0, "remove"), make.undo],
+  ],
+  [
+    "a control put back where another removed its neighbour keeps its text",
+    [
+      make.type(0, "Q"),
+      make.type(1, "M"),
+      make.drop(0),
+      make.remote(0, "remove"),
+      make.undo,
+    ],
+  ],
+  [
+    "a control put back where another moved its neighbour keeps its text",
+    [
+      make.type(1, "Q"),
+      make.type(0, "M"),
+      make.drop(0),
+      make.remote(0, "move"),
+      make.undo,
+    ],
+  ],
+  [
+    "the last of a fork's edits taken over together is the one written",
+    [{ kind: "batches", control: 1, last: 0 }],
+  ],
+  [
+    "a control nobody edited keeps what another types in it",
+    [make.type(0, "N"), make.remote(0), make.undo],
+  ],
+] satisfies [string, TwinStep[]][])("%s", async (_, taken) => {
+  for (const id of ["missing", "stated"] as const)
+    await checkTwins([[0, 0], [0]], taken, id);
 });
 
 test("suggestions rejected in one paragraph leave each control its own text", async () => {
