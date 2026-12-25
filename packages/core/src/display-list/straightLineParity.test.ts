@@ -435,6 +435,30 @@ const expectedEnds = ({
   return { from: turned(from, turn), to: turned(to, turn) };
 };
 
+type StrokeCase = {
+  name: string;
+  outline: string;
+  stroke: Pick<PaintedLine, "color" | "thickness" | "dash">;
+};
+
+const STROKE_CASES: readonly StrokeCase[] = [
+  {
+    name: "the shape's own line wins over its style",
+    outline: `<a:ln w="28575">${RED}<a:prstDash val="sysDot"/></a:ln>`,
+    stroke: { color: "192,0,0,1", thickness: 3, dash: [3, 3] },
+  },
+  {
+    name: "a style gives width, dash and color",
+    outline: "",
+    stroke: { color: "31,111,181,1", thickness: 2, dash: [6, 4] },
+  },
+  {
+    name: "a style gives what the shape's own line leaves open",
+    outline: '<a:ln w="9525"/>',
+    stroke: { color: "31,111,181,1", thickness: 1, dash: [3, 2] },
+  },
+];
+
 describe("a straight line on both painters", () => {
   test.each(["behind", "inFront", "square", "topAndBottom"] as const)(
     "a %s line of the body runs across its box",
@@ -508,23 +532,7 @@ describe("a straight line on both painters", () => {
     },
   );
 
-  test.each([
-    {
-      name: "the shape's own line wins over its style",
-      outline: `<a:ln w="28575">${RED}<a:prstDash val="sysDot"/></a:ln>`,
-      stroke: { color: "192,0,0,1", thickness: 3, dash: [3, 3] },
-    },
-    {
-      name: "a style gives width, dash and color",
-      outline: "",
-      stroke: { color: "31,111,181,1", thickness: 2, dash: [6, 4] },
-    },
-    {
-      name: "a style gives what the shape's own line leaves open",
-      outline: '<a:ln w="9525"/>',
-      stroke: { color: "31,111,181,1", thickness: 1, dash: [3, 2] },
-    },
-  ])("$name", async ({ outline, stroke }) => {
+  test.each(STROKE_CASES)("$name", async ({ outline, stroke }) => {
     const { displayList, pagePainter } = await paint(
       lineDrawing({
         widthPx: 100,

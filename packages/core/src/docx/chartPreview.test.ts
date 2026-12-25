@@ -374,16 +374,18 @@ describe("chart previews", () => {
       series(Array.from({ length: 100 }, () => index + 1)),
     ).join("");
     expect(
-      preview(chart("barChart", `<c:barDir val="col"/>${manySeries}`))?.preview
-        ?.shapes.length,
+      describedPreview(
+        preview(chart("barChart", `<c:barDir val="col"/>${manySeries}`)),
+      )?.shapes.length,
     ).toBe(MAX_PREVIEW_SHAPES);
   });
 
   test("recognises the strict chart namespace", () => {
     const strict = "http://purl.oclc.org/ooxml/drawingml/chart";
     expect(
-      preview(chart("lineChart", series([1, 2]), strict), strict)?.preview
-        ?.shapes.length,
+      describedPreview(
+        preview(chart("lineChart", series([1, 2]), strict), strict),
+      )?.shapes.length,
     ).toBe(1);
   });
 
