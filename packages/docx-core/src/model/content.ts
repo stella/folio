@@ -717,6 +717,12 @@ export type ImageSize = WritableRecord & {
   height: number;
 };
 
+/** A shape's size in EMU. A key is absent when the drawing states none; `0` is stated. */
+export type ShapeSize = WritableRecord & {
+  width?: number;
+  height?: number;
+};
+
 /**
  * The four wrap insets, in EMU. Tri-state per key: absent is the element having
  * stated none, which OOXML reads as zero only once no other carrier states one.
@@ -969,7 +975,7 @@ export type Image = WritableRecord & {
    * record would churn every consumer. A drawing with neither is the existing
    * "nothing to paint" case and stays valid.
    */
-  preview?: PreviewDescriptor;
+  preview?: PreviewDescriptor | LinePreview;
   /** Image MIME type */
   mimeType?: string;
   /** Original filename */
@@ -1312,6 +1318,30 @@ export type ShapeOutline = WritableRecord & {
   };
 };
 
+/** What `a:lnRef` gives a line that does not state it itself (`a:ln`). */
+export type ShapeStyleLine = WritableRecord & {
+  /** `@idx`: the theme's line style, from 1; `0` is no line. */
+  index: number;
+  /** Absent also where the shape's own `a:ln` states what fills the line. */
+  color?: DrawingColorValue;
+};
+
+/** A shape's `wps:style`: `rawXml` is what a save writes, the rest is for painting. */
+export type ShapeStyle = WritableRecord & {
+  rawXml: string;
+  line?: ShapeStyleLine;
+};
+
+/**
+ * A straight line kept as raw XML, as it is painted. Colors stay authored: the
+ * theme resolves them where the line is laid out.
+ */
+export type LinePreview = WritableRecord & {
+  kind: "line";
+  outline?: ShapeOutline;
+  styleLine?: ShapeStyleLine;
+};
+
 /**
  * Text body inside a shape
  */
@@ -1407,7 +1437,7 @@ export type Shape = WritableRecord & {
    */
   shapeNames?: NonVisualDrawingNames;
   /** Size in EMUs */
-  size: ImageSize;
+  size: ShapeSize;
   /** Position for floating shapes */
   position?: ImagePosition;
   /** Wrap settings */
@@ -1418,6 +1448,8 @@ export type Shape = WritableRecord & {
   fill?: ShapeFill;
   /** Outline/stroke */
   outline?: ShapeOutline;
+  /** The theme style the shape refers to; see {@link ShapeStyle}. */
+  style?: ShapeStyle;
   /** Transform */
   transform?: ImageTransform;
   /** Text content inside the shape */

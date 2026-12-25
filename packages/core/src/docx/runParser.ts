@@ -87,6 +87,7 @@ import {
 import { parseShading } from "./shadingParser";
 import { captureShapeAlternateContent } from "./shapeAlternateContent";
 import {
+  parseRawLineDrawing,
   parseShapeFromDrawing,
   shouldPreserveRawShapeDrawing,
 } from "./shapeParser";
@@ -1036,13 +1037,16 @@ function parseInstrText(element: XmlElement): InstrTextContent {
  * `classifyDrawingSafety` and the serializer on the replay path instead of
  * regenerating DrawingML from the placeholder.
  */
-const preserveOnlyDrawing = (rawXml: string): DrawingContent => ({
-  type: "drawing",
-  image: {
+const preserveOnlyDrawing = (
+  rawXml: string,
+  image: Image = {
     type: "image",
     size: { width: 0, height: 0 },
     wrap: { type: "inline" },
   },
+): DrawingContent => ({
+  type: "drawing",
+  image,
   rawXml,
   rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
 });
@@ -1118,7 +1122,10 @@ function parseDrawingContent(
     };
   }
   if (shouldPreserveRawShapeDrawing(element)) {
-    return preserveOnlyDrawing(captureVerbatimXml(element));
+    return preserveOnlyDrawing(
+      captureVerbatimXml(element),
+      parseRawLineDrawing(element) ?? undefined,
+    );
   }
 
   // Generic shapes (rect/ellipse/line/arrow/...) come in here as wps:wsp

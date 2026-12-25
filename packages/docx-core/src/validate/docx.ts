@@ -1043,10 +1043,11 @@ const validateShape = (
 };
 
 const validateNonNegativeSize = (
-  value: number,
+  value: number | undefined,
   path: string,
   ctx: ValidationContext,
 ): void => {
+  if (value === undefined) return;
   if (value < 0) {
     addError(ctx, path, "Size must be zero or greater.");
     return;

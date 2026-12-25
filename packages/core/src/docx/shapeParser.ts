@@ -28,7 +28,7 @@
 
 import type {
   ColorValue,
-  ImageSize,
+  Image,
   ImageTransform,
   Shape,
   ShapeFill,
@@ -76,18 +76,27 @@ function parseShapeFill(spPr: XmlElement | null): ShapeFill | undefined {
 // TRANSFORM (a:xfrm)
 // ---------------------------------------------------------------------------
 
+const shapeSize = (
+  width: number | undefined,
+  height: number | undefined,
+): ShapeSize => ({
+  ...(width === undefined ? {} : { width }),
+  ...(height === undefined ? {} : { height }),
+});
+
 function parseTransform(xfrm: XmlElement | null): {
-  size: ImageSize;
+  size: ShapeSize;
   transform?: ImageTransform;
 } {
   if (!xfrm) {
-    return { size: { width: 0, height: 0 } };
+    return { size: {} };
   }
 
   const ext = findChildByLocalName(xfrm, "ext");
-  const cx = parseNumericAttribute(ext, null, "cx") ?? 0;
-  const cy = parseNumericAttribute(ext, null, "cy") ?? 0;
-  const size: ImageSize = { width: cx, height: cy };
+  const size = shapeSize(
+    parseNumericAttribute(ext, null, "cx"),
+    parseNumericAttribute(ext, null, "cy"),
+  );
 
   const rotation = rotToDegrees(getAttribute(xfrm, null, "rot"));
   // Authored, not truthy: `flipH="0"` is the default, and "the author said no
@@ -273,6 +282,29 @@ const shapeNeedsRawPreservation = (spPr: XmlElement | null): boolean =>
 // MAIN ENTRY POINTS
 // ---------------------------------------------------------------------------
 
+/**
+ * `wps:style`, whose `a:lnRef` draws a line the shape's own `a:ln` leaves open.
+ * A shape that states what fills its line, or that it has none, keeps that.
+ */
+const parseShapeStyle = (wsp: XmlElement): ShapeStyle | undefined => {
+  const element = findChildByLocalName(wsp, "style");
+  if (!element) return undefined;
+  const style: ShapeStyle = { rawXml: captureVerbatimXml(element) };
+  const ln = findChildByLocalName(findChildByLocalName(wsp, "spPr"), "ln");
+  const reference = findChildByLocalName(element, "lnRef");
+  const index = parseNumericAttribute(reference, null, "idx");
+  if (index === undefined || findChildByLocalName(ln, "noFill")) return style;
+  const statesFill = ["solidFill", "gradFill", "pattFill"].some(
+    (fill) => findChildByLocalName(ln, fill) !== null,
+  );
+  const color =
+    statesFill || !reference ? undefined : parseColorElement(reference);
+  return {
+    ...style,
+    line: { index, ...(color === undefined ? {} : { color }) },
+  };
+};
+
 /** `a:noFill`: the shape paints nothing inside its outline. */
 export const statesNoFill = (
   fill: DeepReadonly<ShapeFill> | undefined,
@@ -316,6 +348,10 @@ export function parseShape(node: XmlElement): Shape {
   if (outline !== undefined) {
     shape.outline = outline;
   }
+  const style = parseShapeStyle(node);
+  if (style !== undefined) {
+    shape.style = style;
+  }
   if (transform !== undefined) {
     shape.transform = transform;
   }
@@ -329,6 +365,53 @@ export function parseShape(node: XmlElement): Shape {
  * `textBoxParser.parseTextBox`).
  */
 export function parseShapeFromDrawing(drawingEl: XmlElement): Shape | null {
+  const found = findDrawnShape(drawingEl);
+  return found === null || found.keepsRawXml ? null : readDrawnShape(found);
+}
+
+/** The preset geometries that are one straight line across their box. */
+const STRAIGHT_LINES: ReadonlySet<string> = new Set<ShapeType>([
+  "line",
+  "straightConnector1",
+]);
+
+export const isStraightLine = (shapeType: string | undefined): boolean =>
+  shapeType !== undefined && STRAIGHT_LINES.has(shapeType);
+
+/**
+ * Where and how a straight line kept as raw XML is painted. The XML stays what
+ * a save writes.
+ */
+export const parseRawLineDrawing = (drawingEl: XmlElement): Image | null => {
+  const found = findDrawnShape(drawingEl);
+  if (found === null) return null;
+  const shape = readDrawnShape(found);
+  if (!isStraightLine(shape.shapeType)) return null;
+  const { outline, style, size, wrap, position, anchor, transform } = shape;
+  return {
+    type: "image",
+    preview: {
+      kind: "line",
+      ...(outline === undefined ? {} : { outline }),
+      ...(style?.line === undefined ? {} : { styleLine: style.line }),
+    },
+    size: { width: size.width ?? 0, height: size.height ?? 0 },
+    wrap: wrap ?? { type: "inline" },
+    ...(position === undefined ? {} : { position }),
+    ...(anchor === undefined ? {} : { anchor }),
+    ...(transform === undefined ? {} : { transform }),
+  };
+};
+
+type DrawnShape = {
+  container: XmlElement;
+  isAnchor: boolean;
+  wsp: XmlElement;
+  keepsRawXml: boolean;
+};
+
+/** The `wps:wsp` without text that a `w:drawing` holds. */
+const findDrawnShape = (drawingEl: XmlElement): DrawnShape | null => {
   const inline = findChildByLocalName(drawingEl, "inline");
   const anchor = findChildByLocalName(drawingEl, "anchor");
   const container = inline ?? anchor;
@@ -354,11 +437,15 @@ export function parseShapeFromDrawing(drawingEl: XmlElement): Shape | null {
     return null;
   }
 
-  const spPr = findChildByLocalName(wsp, "spPr");
-  if (shapeNeedsRawPreservation(spPr)) {
-    return null;
-  }
+  return {
+    container,
+    isAnchor: container === anchor,
+    wsp,
+    keepsRawXml: shapeNeedsRawPreservation(findChildByLocalName(wsp, "spPr")),
+  };
+};
 
+const readDrawnShape = ({ container, isAnchor, wsp }: DrawnShape): Shape => {
   const shape = parseShape(wsp);
 
   // The container's wp:extent supersedes spPr's a:ext when both exist.
@@ -368,18 +455,17 @@ export function parseShapeFromDrawing(drawingEl: XmlElement): Shape | null {
   if (extent) {
     const outerWidth = parseNumericAttribute(extent, null, "cx");
     const outerHeight = parseNumericAttribute(extent, null, "cy");
-    const cx =
-      outerWidth !== undefined && (outerWidth > 0 || shape.size.width === 0)
+    const { width, height } = shape.size;
+    shape.size = shapeSize(
+      outerWidth !== undefined && (outerWidth > 0 || !width)
         ? outerWidth
-        : shape.size.width;
-    const cy =
-      outerHeight !== undefined && (outerHeight > 0 || shape.size.height === 0)
+        : width,
+      outerHeight !== undefined && (outerHeight > 0 || !height)
         ? outerHeight
-        : shape.size.height;
-    shape.size = { width: cx, height: cy };
+        : height,
+    );
   }
 
-  const isAnchor = container === anchor;
   if (isAnchor) {
     const position = parseAnchorPosition(container);
     if (position) {
@@ -423,22 +509,7 @@ export function parseShapeFromDrawing(drawingEl: XmlElement): Shape | null {
   }
 
   return shape;
-}
+};
 
-export function shouldPreserveRawShapeDrawing(drawingEl: XmlElement): boolean {
-  const inline = findChildByLocalName(drawingEl, "inline");
-  const anchor = findChildByLocalName(drawingEl, "anchor");
-  const container = inline ?? anchor;
-  if (!container) {
-    return false;
-  }
-  const graphic = findChildByLocalName(container, "graphic");
-  const graphicData = graphic
-    ? findChildByLocalName(graphic, "graphicData")
-    : null;
-  const wsp = graphicData ? findChildByLocalName(graphicData, "wsp") : null;
-  if (!wsp || findChildByLocalName(wsp, "txbx") !== null) {
-    return false;
-  }
-  return shapeNeedsRawPreservation(findChildByLocalName(wsp, "spPr"));
-}
+export const shouldPreserveRawShapeDrawing = (drawingEl: XmlElement): boolean =>
+  findDrawnShape(drawingEl)?.keepsRawXml === true;
