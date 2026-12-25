@@ -22,7 +22,7 @@ const DEFAULT_LINE_WIDTH_EMU = 9525;
 type LineColorSource = Pick<ToFlowBlocksOptions, "theme" | "clrSchemeMapping">;
 
 /** What the shape states of its line itself wins; its style gives the rest. */
-const drawnLine = (
+export const drawnLine = (
   { outline, styleLine }: LinePreview,
   { theme, clrSchemeMapping }: LineColorSource,
 ): DrawnLine => {

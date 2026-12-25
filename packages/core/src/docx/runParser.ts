@@ -90,6 +90,7 @@ import {
   isSoleBranchChild,
 } from "./shapeAlternateContent";
 import {
+  isModeledStraightLine,
   isStraightLineDrawing,
   parseShapeFromDrawing,
   parseStraightLineDrawing,
@@ -1130,15 +1131,9 @@ function parseDrawingContent(
     };
   }
   // A line is an editable shape where an untouched save writes back the block
-  // it came in and the shape model holds all it paints; a theme line its style
-  // names is not in that model.
+  // it came in and the shape model holds all it paints.
   const line = parseStraightLineDrawing(element);
-  const isEditableLine =
-    replaysUntilEdited &&
-    line?.preview?.kind === "line" &&
-    line.preview.styleLine === undefined &&
-    !shouldPreserveRawShapeDrawing(element);
-  if (line && !isEditableLine) {
+  if (line && !(replaysUntilEdited && isModeledStraightLine(element))) {
     return preserveOnlyDrawing(captureVerbatimXml(element), line);
   }
   if (shouldPreserveRawShapeDrawing(element)) {

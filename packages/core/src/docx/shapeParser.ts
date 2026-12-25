@@ -388,6 +388,36 @@ const parseStyleLine = (wsp: XmlElement): ShapeStyleLine | undefined => {
 };
 
 /**
+ * The one color a line's own fill paints in: a gradient's first stop and a
+ * pattern's foreground stand for the whole fill.
+ */
+const lineFillColor = (ln: XmlElement | null): ColorValue | undefined => {
+  const pattern = findChildByLocalName(ln, "pattFill");
+  if (pattern) {
+    return parseColorElement(findChildByLocalName(pattern, "fgClr"));
+  }
+  const fill = parseFill(ln);
+  return fill?.color ?? fill?.gradient?.stops.at(0)?.color;
+};
+
+/**
+ * Whether the shape model holds all a straight line paints: no line of the
+ * theme's, and no fill of its own but a solid one.
+ */
+export const isModeledStraightLine = (drawingEl: XmlElement): boolean => {
+  const wsp = findDrawnShape(drawingEl)?.wsp;
+  if (wsp === undefined || shouldPreserveRawShapeDrawing(drawingEl)) {
+    return false;
+  }
+  const ln = findChildByLocalName(findChildByLocalName(wsp, "spPr"), "ln");
+  return (
+    parseStyleLine(wsp) === undefined &&
+    findChildByLocalName(ln, "gradFill") === null &&
+    findChildByLocalName(ln, "pattFill") === null
+  );
+};
+
+/**
  * Where and how the straight line a `w:drawing` holds is painted, or `null`
  * for another drawing. The drawing's XML stays what a save writes.
  */
@@ -415,7 +445,15 @@ export const parseStraightLineDrawing = (
   if (shape.outline !== undefined && image.preview?.kind === "line") {
     // The drawing's XML holds the element already.
     const { rawXml: _rawXml, ...outline } = shape.outline;
-    image.preview.outline = outline;
+    const ln = findChildByLocalName(
+      findChildByLocalName(found.wsp, "spPr"),
+      "ln",
+    );
+    const color = outline.color ?? lineFillColor(ln);
+    image.preview.outline = {
+      ...outline,
+      ...(color === undefined ? {} : { color }),
+    };
   }
   if (shape.position !== undefined) {
     image.position = shape.position;

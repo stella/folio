@@ -138,6 +138,27 @@ describe("reading a straight line without text", () => {
     });
   });
 
+  test.each([
+    {
+      name: "a gradient",
+      fill: '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="00AA00"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000AA"/></a:gs></a:gsLst></a:gradFill>',
+    },
+    {
+      name: "a pattern",
+      fill: '<a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="00AA00"/></a:fgClr><a:bgClr><a:srgbClr val="0000AA"/></a:bgClr></a:pattFill>',
+    },
+  ])("with $name paints its first color", async ({ fill }) => {
+    for (const style of ["", STYLE]) {
+      const { image } = await lineOf(
+        alternateContent(drawing({ outline: `<a:ln>${fill}</a:ln>`, style })),
+      );
+      expect(image.preview).toMatchObject({
+        kind: "line",
+        outline: { color: { rgb: "00AA00" } },
+      });
+    }
+  });
+
   test("with no fill has no stroke to paint", async () => {
     const { image } = await lineOf(
       drawing({ outline: "<a:ln><a:noFill/></a:ln>" }),
