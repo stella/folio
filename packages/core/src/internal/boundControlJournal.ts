@@ -82,31 +82,42 @@ const changesBetween = (before: Document, after: Document): ChangedBlocks => {
   return changes;
 };
 
-const countBy = (labels: readonly string[]): Map<string, number> => {
-  const counts = new Map<string, number>();
-  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return counts;
-};
-
 /**
  * What tells a control across an edit, the surest first: its record, its place
- * and text, its paragraph and text, and its paragraph where that holds as many
- * as before. A move changes how many, and can give a control another one's
- * `w:id`: then its text tells, and only after that its `w:id` or, for one
- * without, its paragraph and its order in the document.
+ * and text, its text in a paragraph that holds the same texts as before, and
+ * its paragraph where that holds as many as before. A move changes how many,
+ * and can give a control another one's `w:id`: then its text tells, and only
+ * after that its `w:id` or, for one without, its paragraph and its order in
+ * the document.
  */
 const labelsOf = (controls: readonly BoundControl[]) => {
   const hostOf = ({ signature, paragraphs }: BoundControl) =>
     canonicalJson([signature, paragraphs.at(0)?.paraId?.toUpperCase()]);
-  const inHost = countBy(controls.map(hostOf));
+  const textsByHost = new Map<string, string[]>();
+  for (const control of controls) {
+    const host = hostOf(control);
+    const texts = textsByHost.get(host);
+    if (texts === undefined) textsByHost.set(host, [shownTextOf(control)]);
+    else texts.push(shownTextOf(control));
+  }
+  const held = new Map(
+    [...textsByHost].map(([host, texts]) => [
+      host,
+      { count: String(texts.length), texts: canonicalJson(texts.toSorted()) },
+    ]),
+  );
   return [
     ({ records }: BoundControl) => records[0],
     (control: BoundControl) => `${control.key} ${shownTextOf(control)}`,
-    (control: BoundControl) => `${hostOf(control)} ${shownTextOf(control)}`,
     (control: BoundControl) => {
       const host = hostOf(control);
-      return `${host} ${String(inHost.get(host))} ${control.hasId ? control.key : ""}`;
+      return `${host} ${held.get(host)?.texts} ${shownTextOf(control)}`;
     },
+    (control: BoundControl) => {
+      const host = hostOf(control);
+      return `${host} ${held.get(host)?.count} ${control.hasId ? control.key : ""}`;
+    },
+    (control: BoundControl) => `${hostOf(control)} ${shownTextOf(control)}`,
     (control: BoundControl) => `${control.signature} ${shownTextOf(control)}`,
     (control: BoundControl) => (control.hasId ? control.key : hostOf(control)),
     ({ hasId, signature }: BoundControl) => (hasId ? undefined : signature),

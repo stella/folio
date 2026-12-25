@@ -692,6 +692,8 @@ test("an edit of a bound control in the editor is saved to its store and every c
   );
 });
 
+const FOREIGN_VALUE = "other";
+
 /** Paragraphs of twins alike in tag and binding, by the node each is bound to. */
 const twinsArb = fc.array(
   fc.array(placeArb(2), { minLength: 1, maxLength: 2 }),
@@ -707,16 +709,26 @@ const twinStepArb = fc.oneof(
     }),
   },
   {
-    weight: 3,
+    weight: 5,
     arbitrary: fc.record({
-      kind: fc.constantFrom("half", "bold"),
+      // "foreign" pastes, beside it, one showing a text no control here had.
+      kind: fc.constantFrom("half", "bold", "foreign"),
       control: fc.nat({ max: 9 }),
     }),
   },
   {
     weight: 8,
     arbitrary: fc.record({
-      kind: fc.constantFrom("drag", "cut", "copy", "paste", "paste", "delete"),
+      kind: fc.constantFrom(
+        "drag",
+        "cut",
+        "copy",
+        "duplicate",
+        "duplicate",
+        "paste",
+        "paste",
+        "delete",
+      ),
       from: fc.nat({ max: 9 }),
       to: fc.nat({ max: 9 }),
     }),
@@ -727,8 +739,28 @@ const twinStepArb = fc.oneof(
       kind: fc.constantFrom("undo", "undo", "redo", "accept", "reject", "save"),
     }),
   },
+  {
+    // Everything undone, then redone.
+    weight: 3,
+    arbitrary: fc.record({ kind: fc.constant("replay") }),
+  },
 );
 type TwinStep = ReturnType<typeof twinStepArb.generate>["value"];
+
+const make = {
+  type: (
+    control: number,
+    text: "N" | "M" | "Q",
+    kind: "type" | "suggest" = "type",
+  ) => ({ kind, control, text }) as const,
+  half: (control: number) => ({ kind: "half", control }) as const,
+  foreign: (control: number) => ({ kind: "foreign", control }) as const,
+  bold: (control: number) => ({ kind: "bold", control }) as const,
+  at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
+    ({ kind, from, to }) as const,
+  undo: { kind: "undo" },
+  redo: { kind: "redo" },
+} as const;
 
 /** The text of inline content with tracked changes shown as made. */
 const textIn = (content: readonly ParagraphContent[]): string =>
@@ -988,7 +1020,13 @@ const checkTwins = async (
     if (session.beginSaveBaseline(snapshot.version))
       session.completeSaveBaseline(snapshot.version, reopened);
   };
-  for (const step of steps) {
+  for (const step of steps.flatMap((each) =>
+    each.kind === "replay"
+      ? [make.undo, make.redo].flatMap((again) =>
+          Array.from({ length: steps.length }, () => again),
+        )
+      : each,
+  )) {
     session.setMode(
       step.kind === "suggest"
         ? { type: "suggesting", author: "Reviewer" }
@@ -1055,9 +1093,9 @@ const checkTwins = async (
       };
       if (step.kind === "bold")
         intend({ type: "formatRun", ...range, patch: { bold: true } });
-      else if (step.kind === "half") {
+      else if (step.kind === "half" || step.kind === "foreign") {
         if (length < 4) continue;
-        const text = twin.text.slice(2);
+        const text = step.kind === "half" ? twin.text.slice(2) : FOREIGN_VALUE;
         clipboard = {
           content: [
             {
@@ -1067,6 +1105,10 @@ const checkTwins = async (
           ],
           twins: [{ ...twin, text }],
         };
+        if (step.kind === "foreign") {
+          paste(paraId);
+          continue;
+        }
         intend({ type: "replaceText", ...range, text: "" }, ({ pieces }) =>
           pieces.add(pieceKey({ node: twin.node, text })),
         );
@@ -1117,12 +1159,12 @@ const checkTwins = async (
         content: source.content,
         twins: structuredClone(held),
       };
-    if (step.kind !== "copy")
+    if (step.kind !== "copy" && step.kind !== "duplicate")
       intend(
         { type: "replaceText", ...range, text: "" },
         remove(source.paraId),
       );
-    if (step.kind === "cut") paste(target.paraId);
+    if (step.kind === "cut" || step.kind === "duplicate") paste(target.paraId);
   }
   await check();
 };
@@ -1142,21 +1184,7 @@ test(TWINS_PROPERTY, async () => {
   );
 });
 
-const make = {
-  type: (
-    control: number,
-    text: "N" | "M" | "Q",
-    kind: "type" | "suggest" = "type",
-  ) => ({ kind, control, text }) as const,
-  half: (control: number) => ({ kind: "half", control }) as const,
-  bold: (control: number) => ({ kind: "bold", control }) as const,
-  at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
-    ({ kind, from, to }) as const,
-  undo: { kind: "undo" },
-  redo: { kind: "redo" },
-} as const;
-
-/** Each on two paragraphs of one twin, before an empty third. */
+/** Each on two paragraphs of one twin unless it states others, before an empty one. */
 test.each([
   [
     "redone edits keep their order",
@@ -1165,8 +1193,7 @@ test.each([
       make.at("paste", 0, 2),
       make.type(2, "N"),
       make.type(0, "M"),
-      ...Array.from({ length: 3 }, () => make.undo),
-      ...Array.from({ length: 3 }, () => make.redo),
+      { kind: "replay" },
     ],
   ],
   [
@@ -1176,6 +1203,20 @@ test.each([
       make.type(0, "M", "suggest"),
       make.type(1, "M"),
       { kind: "reject" },
+    ],
+  ],
+  [
+    "suggestions rejected in one paragraph leave each control its own text",
+    [
+      make.type(2, "N", "suggest"),
+      make.type(3, "M", "suggest"),
+      make.type(2, "M"),
+      make.half(0),
+      { kind: "reject" },
+    ],
+    [
+      [0, 0],
+      [0, 0],
     ],
   ],
   [
@@ -1191,16 +1232,7 @@ test.each([
     "a piece keeps its text when its source is deleted",
     [make.half(0), make.at("paste", 0, 2), make.at("delete", 0)],
   ],
-  [
-    "a formatted copy states nothing",
-    [
-      make.at("copy", 0),
-      make.type(0, "N"),
-      make.type(1, "M"),
-      make.at("paste", 0, 2),
-      make.bold(2),
-    ],
-  ],
+  ["a formatted copy states nothing", [make.foreign(0), make.bold(0)]],
   [
     "the last control left, a copy, keeps what it shows",
     [
@@ -1211,10 +1243,13 @@ test.each([
       make.at("delete", 1),
     ],
   ],
-] satisfies [string, TwinStep[]][])("%s", async (_, taken) => {
-  for (const id of ["missing", "stated"] as const)
-    await checkTwins([[0], [0]], taken, id);
-});
+] satisfies [string, TwinStep[], number[][]?][])(
+  "%s",
+  async (_, taken, twins = [[0], [0]]) => {
+    for (const id of ["missing", "stated"] as const)
+      await checkTwins(twins, taken, id);
+  },
+);
 
 const operationArb = fc.record({
   control: fc.nat(),
