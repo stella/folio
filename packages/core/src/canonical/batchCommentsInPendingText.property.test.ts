@@ -162,3 +162,26 @@ test("a batch over pending text equals its operations one at a time", async () =
     },
   );
 });
+
+test("a range that names other words is stale in a batch, as on its own", async () => {
+  const bytes = await createPendingDocument();
+  const range = {
+    ...rangeOver(0, 3),
+    selectedTextHash: hashFolioAIBlockText("Any"),
+  };
+  for (const mode of ["tracked-changes", "direct", "suggested"] as const)
+    await expectBatchEqualsReplay({
+      bytes,
+      operations: [
+        { id: "op-1", type: "commentOnRange", range, comment: { text: "?" } },
+        { id: "op-2", type: "replaceRange", range, replace: "new" },
+        {
+          id: "op-3",
+          type: "formatRange",
+          range: rangeOver(4, 9),
+          formatting: { italic: true },
+        },
+      ],
+      mode,
+    });
+});

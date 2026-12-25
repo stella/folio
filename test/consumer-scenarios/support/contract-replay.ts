@@ -350,7 +350,9 @@ const bindOperation = (
       if (
         startOffset < 0 ||
         endOffset > block.text.length ||
-        startOffset > endOffset
+        startOffset > endOffset ||
+        hashFolioAIBlockText(block.text.slice(startOffset, endOffset)) !==
+          operation.range.selectedTextHash
       ) {
         return { operation, snapshotBlockId, preSkip: "staleRange" };
       }
