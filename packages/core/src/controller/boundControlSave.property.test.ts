@@ -1184,7 +1184,7 @@ test(TWINS_PROPERTY, async () => {
   );
 });
 
-/** Each on two paragraphs of one twin unless it states others, before an empty one. */
+/** Each on two paragraphs of one twin, before an empty third. */
 test.each([
   [
     "redone edits keep their order",
@@ -1203,20 +1203,6 @@ test.each([
       make.type(0, "M", "suggest"),
       make.type(1, "M"),
       { kind: "reject" },
-    ],
-  ],
-  [
-    "suggestions rejected in one paragraph leave each control its own text",
-    [
-      make.type(2, "N", "suggest"),
-      make.type(3, "M", "suggest"),
-      make.type(2, "M"),
-      make.half(0),
-      { kind: "reject" },
-    ],
-    [
-      [0, 0],
-      [0, 0],
     ],
   ],
   [
@@ -1243,13 +1229,28 @@ test.each([
       make.at("delete", 1),
     ],
   ],
-] satisfies [string, TwinStep[], number[][]?][])(
-  "%s",
-  async (_, taken, twins = [[0], [0]]) => {
-    for (const id of ["missing", "stated"] as const)
-      await checkTwins(twins, taken, id);
-  },
-);
+] satisfies [string, TwinStep[]][])("%s", async (_, taken) => {
+  for (const id of ["missing", "stated"] as const)
+    await checkTwins([[0], [0]], taken, id);
+});
+
+test("suggestions rejected in one paragraph leave each control its own text", async () => {
+  for (const id of ["missing", "stated"] as const)
+    await checkTwins(
+      [
+        [0, 0],
+        [0, 0],
+      ],
+      [
+        make.type(2, "N", "suggest"),
+        make.type(3, "M", "suggest"),
+        make.type(2, "M"),
+        make.half(0),
+        { kind: "reject" },
+      ],
+      id,
+    );
+});
 
 const operationArb = fc.record({
   control: fc.nat(),
