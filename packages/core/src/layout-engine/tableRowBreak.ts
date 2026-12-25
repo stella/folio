@@ -1328,6 +1328,10 @@ export type CellBreaks = {
   readonly lines: readonly LineBand[];
   /** The offsets no line of the cell crosses: line, row and block ends. */
   readonly offsets: readonly number[];
+};
+
+/** A cell's breaks, and where its content and the box holding it end. */
+export type BandCellBreaks = CellBreaks & {
   /** The end of its last line, atomic block or nested table. */
   readonly contentBottom: number;
   /** The bottom of its content box, above its padding and bottom border. */
@@ -1342,7 +1346,7 @@ export function bandCellBreaks(
   table: TableGeometrySource,
   fromRow: number,
   toRow = fromRow + 1,
-): CellBreaks[][] {
+): BandCellBreaks[][] {
   return bandCellGeometries(table, fromRow, toRow).map((cells) =>
     cells.map(({ unsafeRanges, bottoms, contentBottom, innerBottom }) => {
       const lines = mergeBreakRanges(unsafeRanges);
@@ -1486,7 +1490,7 @@ type EmptyRestOptions = {
   readonly rows: readonly TableBandRow[];
   readonly measured: readonly TableRowMeasure[];
   /** The breaks of each cell, by row then cell (`bandCellBreaks`). */
-  readonly cells: readonly (readonly CellBreaks[])[];
+  readonly cells: readonly (readonly BandCellBreaks[])[];
   /** Where each of `cells` starts (`bandCellStarts`). */
   readonly starts: readonly (readonly number[])[];
   readonly cut: number;
