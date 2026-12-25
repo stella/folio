@@ -8,6 +8,8 @@ import {
   NO_PARAGRAPH_NUMBERING,
   paragraphNumberingReference,
   resolveParagraphNumbering,
+  sectionBreaks,
+  updateSectionBreaks,
 } from "@stll/docx-core/model";
 import {
   type CellPatch,
@@ -40,7 +42,11 @@ import {
   numberingLevelUsesBulletMarker,
 } from "../docx/numberingParser";
 import { cloneParagraphWithoutPropertySource } from "../docx/paragraphPropertySource";
-import { visitDocxParagraphs } from "../docx/paragraphTraversal";
+import {
+  BLOCK_TREE_DESCENT,
+  visitBlockTreeRecords,
+  visitDocxParagraphs,
+} from "../docx/paragraphTraversal";
 import type { CanonicalCommandIntent } from "../prosemirror/canonicalCommands";
 import { canonicalCellSelectionRanges } from "../prosemirror/canonicalSelectionRange";
 import { listRequestsForMarker } from "../prosemirror/listAutoformatMarkers";
@@ -67,8 +73,10 @@ import {
 import type {
   BlockContent,
   Document,
+  DocumentBody,
   ListLevel,
   Paragraph,
+  SectionProperties,
 } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { maxOf } from "../utils/extremes";
@@ -81,6 +89,48 @@ import { tableStylePlan } from "./canonicalTableStyles";
 
 const DEFAULT_TOC_PAGE_WIDTH_TWIPS = 12240;
 const DEFAULT_TOC_MARGIN_TWIPS = 1440;
+
+/** Whether a paragraph is the one named, or draws it in a text box. */
+const holdsParagraph = (paragraph: Paragraph, blockId: string): boolean => {
+  const key = idKey(blockId);
+  let isHeld = false;
+  visitBlockTreeRecords([paragraph], (record) => {
+    isHeld ||=
+      record.type === "paragraph" &&
+      record.paraId !== undefined &&
+      idKey(record.paraId) === key;
+    return isHeld ? BLOCK_TREE_DESCENT.prune : BLOCK_TREE_DESCENT.descend;
+  });
+  return isHeld;
+};
+
+/**
+ * The page setup of the section a paragraph stands in: that of the first break
+ * at or after it. The body's own covers what follows the last break, and the
+ * other stories, which stand in no section of their own.
+ */
+const sectionPropertiesAt = (
+  body: DocumentBody,
+  { story, blockId }: { story: OpStory; blockId: string },
+): SectionProperties | undefined => {
+  if (story !== OP_STORIES.MAIN) return body.finalSectionProperties;
+  const breaks = new Map(
+    sectionBreaks(body.content).map(({ paragraph, properties }) => [
+      paragraph,
+      properties,
+    ]),
+  );
+  let isReached = false;
+  let found: SectionProperties | undefined;
+  visitBlockTreeRecords(body.content, (record) => {
+    if (found !== undefined) return BLOCK_TREE_DESCENT.prune;
+    if (record.type !== "paragraph") return BLOCK_TREE_DESCENT.descend;
+    isReached ||= holdsParagraph(record, blockId);
+    if (isReached) found = breaks.get(record);
+    return BLOCK_TREE_DESCENT.prune;
+  });
+  return found ?? body.finalSectionProperties;
+};
 
 /** The section endpoint a paragraph holds now, distinguishing an explicit `undefined` from an absent key. */
 const currentSectionEndpoint = (paragraph: Paragraph) => {
@@ -638,14 +688,13 @@ export const prepareCanonicalCommands = (
         before: body,
         after: {
           ...body,
-          content: body.content.map((block) => {
+          content: updateSectionBreaks(body.content, ({ paragraph }) => {
             if (
-              block.type !== "paragraph" ||
-              block.paraId === undefined ||
-              !removed.has(idKey(block.paraId))
+              paragraph.paraId === undefined ||
+              !removed.has(idKey(paragraph.paraId))
             )
-              return block;
-            const { sectionProperties: _removed, ...unsectioned } = block;
+              return paragraph;
+            const { sectionProperties: _removed, ...unsectioned } = paragraph;
             return unsectioned;
           }),
         },
@@ -747,15 +796,10 @@ export const prepareCanonicalCommands = (
         const titleStyleId = styles.styleIdForBuiltInName(
           BUILT_IN_STYLE_NAME.tocHeading,
         );
-        const section = readModel(
-          session.document,
-        ).package.document.content.find(
-          (item) =>
-            item.type === "paragraph" &&
-            (item.sectionProperties?.pageWidth ?? 0) > 0,
+        const properties = sectionPropertiesAt(
+          readModel(session.document).package.document,
+          at.value,
         );
-        const properties =
-          section?.type === "paragraph" ? section.sectionProperties : undefined;
         intents.push({
           type: "generateTOC",
           at: at.value,

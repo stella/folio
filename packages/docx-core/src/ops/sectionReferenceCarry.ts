@@ -17,6 +17,7 @@ import type {
   HeaderReference,
   SectionProperties,
 } from "../model/document";
+import { sectionBreaks } from "../model/sectionGroups";
 import { structurallyEqual } from "./equality";
 import { idKey } from "./ids";
 import {
@@ -61,19 +62,16 @@ const referencesOf = (
 
 /** Every section endpoint of the body, in document order, the final last. */
 const endpointsOf = (body: DocumentBody): Endpoint[] => {
-  const endpoints: Endpoint[] = [];
-  for (const block of body.content) {
-    if (block.type !== "paragraph" || block.sectionProperties === undefined)
-      continue;
-    endpoints.push({
+  const endpoints = sectionBreaks(body.content).map(
+    ({ paragraph, properties }): Endpoint => ({
       endpoint:
-        block.paraId === undefined
+        paragraph.paraId === undefined
           ? undefined
-          : { type: "paragraph", blockId: block.paraId },
-      properties: block.sectionProperties,
-      state: { type: "present", value: block.sectionProperties },
-    });
-  }
+          : { type: "paragraph", blockId: paragraph.paraId },
+      properties,
+      state: { type: "present", value: properties },
+    }),
+  );
   const final = body.finalSectionProperties;
   let state: SectionPropertiesState = { type: "omitted" };
   if (final !== undefined) state = { type: "present", value: final };

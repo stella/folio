@@ -1,4 +1,5 @@
 /** Adapter command boundaries allocate identities; journaled operations remain deterministic. */
+import { sectionBreaks } from "@stll/docx-core/model";
 import { DOCUMENT_OP_TYPES } from "@stll/docx-core/ops";
 import type {
   CreateHeaderFooterOp,
@@ -29,10 +30,7 @@ export type {
 } from "@stll/docx-core/ops";
 
 export const canonicalFinalSectionIndex = (document: Document): number =>
-  document.package.document.content.filter(
-    (block) =>
-      block.type === "paragraph" && block.sectionProperties !== undefined,
-  ).length;
+  sectionBreaks(document.package.document.content).length;
 
 export const withCanonicalParagraphIds = (
   content: BlockContent[],
@@ -118,12 +116,11 @@ export const removeCanonicalHeaderFooterOperations = ({
   position,
   rId,
 }: RemoveCanonicalHeaderFooterOptions): RemoveHeaderFooterOp[] => {
-  const properties: SectionProperties[] = [];
-  for (const block of document.package.document.content) {
-    if (block.type === "paragraph" && block.sectionProperties)
-      properties.push(block.sectionProperties);
-  }
-  properties.push(document.package.document.finalSectionProperties ?? {});
+  const { content, finalSectionProperties } = document.package.document;
+  const properties: SectionProperties[] = [
+    ...sectionBreaks(content).map((sectionBreak) => sectionBreak.properties),
+    finalSectionProperties ?? {},
+  ];
   const operations: RemoveHeaderFooterOp[] = [];
   for (const [sectionIndex, section] of properties.entries()) {
     const references =

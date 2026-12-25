@@ -38,6 +38,13 @@ export {
   WORD_MAX_TABLE_COLUMNS,
   tableGridIsOversized,
 } from "./tableGridLimits";
+export {
+  defaultSectionProperties,
+  sectionBreaks,
+  sectionGroups,
+  updateSectionBreaks,
+} from "./sectionGroups";
+export type { SectionBreak, SectionEnd, SectionGroup } from "./sectionGroups";
 export { isTableGeometryChange } from "./tableGeometryChange";
 export { tableFormattingForNewRecord } from "./tablePropertySource";
 export {

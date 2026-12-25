@@ -45,7 +45,7 @@
     {
       "seed": -51161644,
       "path": "17:0:0:0:0:0:0:0:0:0:5:4:4:4:4:4:4:4:5:5:5:5:5:5:5:5:5:5:5:5:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:0:5:5:5:5:5:5:5:8:1:4:4:4:4:4:3:4:3:1:13:9:9:9",
-      "digest": "4b183f35",
+      "digest": "6d7b1306",
       "note": "#2905: a paragraph suggested before a block content control ending the body goes whole when rejected, so the saved document is the original and the suggestion restages with the same id.",
       "date": "2026-11-22"
     },

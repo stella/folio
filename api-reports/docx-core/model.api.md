@@ -339,6 +339,9 @@ export type DeepReadonly<Value> = Value extends (...args: never[]) => unknown ? 
 export const DEFAULT_TAB_STOP_TWIPS = 720;
 
 // @public
+export const defaultSectionProperties: () => SectionProperties;
+
+// @public
 export type Deletion = WritableRecord & {
     type: "deletion";
     resolutionJoins?: TrackedResolutionJoins;
@@ -1948,6 +1951,31 @@ export type Section = WritableRecord & {
 };
 
 // @public
+export type SectionBreak = WritableRecord & {
+    paragraph: Paragraph;
+    properties: SectionProperties;
+};
+
+// @public
+export const sectionBreaks: (content: readonly BlockContent[]) => SectionBreak[];
+
+// @public
+export type SectionEnd = (WritableRecord & {
+    type: "paragraph";
+} & SectionBreak) | (WritableRecord & {
+    type: "body";
+});
+
+// @public
+export type SectionGroup = WritableRecord & {
+    content: BlockContent[];
+    end: SectionEnd;
+};
+
+// @public
+export const sectionGroups: (content: readonly BlockContent[]) => SectionGroup[];
+
+// @public
 export type SectionProperties = WritableRecord & {
     pageWidth?: number;
     pageHeight?: number;
@@ -2775,6 +2803,9 @@ export type UnrecognisedThemeColor = WritableRecord & {
     readonly kind: "unrecognised";
     readonly raw: string;
 };
+
+// @public
+export const updateSectionBreaks: (content: readonly BlockContent[], update: SectionBreakUpdate) => BlockContent[];
 
 // @public
 export type VerticalAlign = "top" | "center" | "both" | "bottom";
