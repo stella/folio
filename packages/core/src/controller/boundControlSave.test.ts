@@ -54,7 +54,12 @@ const packageWith = async (
 const paragraph = (id: string, content: string) =>
   `<w:p w14:paraId="${id}">${content}</w:p>`;
 
-type PackageParts = { body: string; store?: string; notes?: string };
+type NoteKind = "footnote" | "endnote";
+type PackageParts = {
+  body: string;
+  store?: string;
+  notes?: { kind: NoteKind; content: string };
+};
 
 const packageOf = async ({
   body,
@@ -72,7 +77,7 @@ const packageOf = async ({
   zip.set(
     "word/_rels/document.xml.rels",
     relationships(
-      `${relationship("rId1", "customXml", "../customXml/item1.xml")}${notes === undefined ? "" : relationship("rId2", "footnotes", "footnotes.xml")}`,
+      `${relationship("rId1", "customXml", "../customXml/item1.xml")}${notes === undefined ? "" : relationship("rId2", `${notes.kind}s`, `${notes.kind}s.xml`)}`,
     ),
   );
   if (notes !== undefined) {
@@ -81,12 +86,12 @@ const packageOf = async ({
       "[Content_Types].xml",
       types.replace(
         "</Types>",
-        '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>',
+        `<Override PartName="/word/${notes.kind}s.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${notes.kind}s+xml"/></Types>`,
       ),
     );
     zip.set(
-      "word/footnotes.xml",
-      `<w:footnotes ${namespaces}><w:footnote w:id="1">${notes}</w:footnote></w:footnotes>`,
+      `word/${notes.kind}s.xml`,
+      `<w:${notes.kind}s ${namespaces}><w:${notes.kind} w:id="1">${notes.content}</w:${notes.kind}></w:${notes.kind}s>`,
     );
   }
   zip.set(
@@ -115,13 +120,11 @@ const readBack = async (buffer: ArrayBuffer) => {
     value: /<party>(.*)<\/party>|<party\/>/u.exec(store)?.[1] ?? "",
     store,
     body: await partText("word/document.xml"),
-    notes: await partText("word/footnotes.xml"),
+    notes: `${await partText("word/footnotes.xml")}${await partText("word/endnotes.xml")}`,
     text: reopened.getContent().map(({ text }) => text),
     document: await parseDocx(buffer, { preloadFonts: false }),
   };
 };
-
-const NOTE = { kind: "footnote", id: 1 } as const;
 
 const at = (offset: number, blockId = BLOCK) =>
   ({ story: "main", blockId, offset }) as const;
@@ -159,11 +162,7 @@ const boundDiagnostics = ({
 
 type Edit = EditorIntent | ((opened: Document) => EditorIntent) | "undo";
 
-const editAndSave = async (
-  source: ArrayBuffer,
-  edits: readonly Edit[],
-  story: OpStory = "main",
-) => {
+const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
   const session = createCanonicalSession(
     await parseDocx(source, { preloadFonts: false }),
   ).unwrap();
@@ -172,7 +171,7 @@ const editAndSave = async (
     doc: session.projectStory(story).unwrap().doc,
   });
   const openedDocument = readModel(session.document);
-  for (const edit of edits) {
+  const applyEdit = (edit: Edit) => {
     const prepared =
       edit === "undo"
         ? session.prepareUndo(state, story)
@@ -186,11 +185,27 @@ const editAndSave = async (
       commit: prepared.unwrap(),
     }).unwrap());
     session.breakUndoGroup();
-  }
-  const { buffer, diagnostics } = await serializeCanonicalSave({
-    snapshot: session.captureSaveSnapshot(),
-  });
-  return { ...(await readBack(buffer)), diagnostics };
+  };
+  return {
+    edit: applyEdit,
+    document: () => readModel(session.document),
+    save: async () => {
+      const { buffer, diagnostics } = await serializeCanonicalSave({
+        snapshot: session.captureSaveSnapshot(),
+      });
+      return { ...(await readBack(buffer)), diagnostics };
+    },
+  };
+};
+
+const editAndSave = async (
+  source: ArrayBuffer,
+  edits: readonly Edit[],
+  story: OpStory = "main",
+) => {
+  const session = await openSession(source, story);
+  for (const edit of edits) session.edit(edit);
+  return session.save();
 };
 
 const controlCount = (value: unknown) =>
@@ -331,29 +346,35 @@ describe("a bound control", () => {
     expect(saved.body).toContain("<w:showingPlcHdr/>");
   });
 
-  /** Pastes the first paragraph's control, as opened, into another. */
-  const pasteControl: Edit = (opened) => {
-    const [first] = opened.package.document.content;
-    const held =
-      first?.type === "paragraph"
-        ? first.content.find((item) => item.type === "inlineSdt")
-        : undefined;
-    if (held?.type !== "inlineSdt") return panic("Expected a control.");
-    return {
-      type: "replaceFragment",
-      from: at(0, "10000003"),
-      to: at(0, "10000003"),
-      paragraphs: [
-        {
-          type: "paragraph",
-          paraId: "10000009",
-          content: [structuredClone(held)],
-        },
-      ],
-      openStart: 1,
-      openEnd: 1,
+  /** Pastes the first paragraph's control, as opened or with `text`, into another. */
+  const pasteControlShowing =
+    (text?: string): Edit =>
+    (opened) => {
+      const [first] = opened.package.document.content;
+      const held =
+        first?.type === "paragraph"
+          ? first.content.find((item) => item.type === "inlineSdt")
+          : undefined;
+      if (held?.type !== "inlineSdt") return panic("Expected a control.");
+      const pasted = structuredClone(held);
+      if (text !== undefined)
+        pasted.content = [{ type: "run", content: [{ type: "text", text }] }];
+      return {
+        type: "replaceFragment",
+        from: at(0, "10000003"),
+        to: at(0, "10000003"),
+        paragraphs: [
+          {
+            type: "paragraph",
+            paraId: "10000009",
+            content: [pasted],
+          },
+        ],
+        openStart: 1,
+        openEnd: 1,
+      };
     };
-  };
+  const pasteControl = pasteControlShowing();
 
   test.each([
     ["on its own", ""],
@@ -377,6 +398,99 @@ describe("a bound control", () => {
     ]);
     expect(boundDiagnostics(saved)).toEqual([]);
   });
+
+  test("copied, edited and pasted takes the edit, as an unedited control does", async () => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${paragraph("10000003", run("Z"))}`,
+      }),
+      [typing({ from: 2, text: "N" }), pasteControl],
+    );
+    expect([saved.value, saved.text]).toEqual([
+      "alNpha beta",
+      ["alNpha beta", "alNpha betaZ"],
+    ]);
+    expect(boundDiagnostics(saved)).toEqual([]);
+  });
+
+  test("pasted with a text of its own beside another shows their value until it is edited", async () => {
+    const paste = pasteControlShowing("other");
+    const source = await packageOf({
+      body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${paragraph("10000003", run("Z"))}`,
+    });
+    const left = await editAndSave(source, [paste]);
+    expect([left.value, left.text]).toEqual([
+      "alpha beta",
+      ["alpha beta", "alpha betaZ"],
+    ]);
+    expect(boundDiagnostics(left)).toEqual([]);
+    const edited = await editAndSave(source, [
+      paste,
+      typing({ from: 2, text: "N", blockId: "10000003" }),
+    ]);
+    expect([edited.value, edited.text]).toEqual([
+      "otNher",
+      ["otNher", "otNherZ"],
+    ]);
+  });
+
+  test("cut in two steps keeps the text of both pieces", async () => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${paragraph("10000003", run("Z"))}`,
+      }),
+      [typing({ from: 6, to: 10, text: "" }), pasteControlShowing("beta")],
+    );
+    expect([saved.value, saved.text]).toEqual(["alpha ", ["alpha ", "betaZ"]]);
+    expect(boundDiagnostics(saved)).toEqual(["boundControlUnbound"]);
+  });
+
+  test("filled in with the prompt of another holds that text as its value", async () => {
+    const saved = await editAndSave(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(40, run("Click here"), PROMPT))}${paragraph("10000002", control(41, run("None"), PROMPT, { xpath: "/p:deal/p:note" }))}`,
+        store: `<deal xmlns="urn:contract"><party/><note/></deal>`,
+      }),
+      [typing({ from: 0, to: 10, text: "None", inside })],
+    );
+    expect(saved.store).toBe(
+      `<deal xmlns="urn:contract"><party>None</party><note/></deal>`,
+    );
+    expect(saved.body.split("showingPlcHdr")).toHaveLength(2);
+  });
+
+  test.each([
+    ["first below the second", BLOCK, "10000003"],
+    ["second above the first", "10000002", BLOCK],
+  ])(
+    "without an id dragged (%s) leaves the later edit standing",
+    async (_, from, to) => {
+      const line = `${run("L")}${control(undefined, run("alpha beta"))}${run("R")}`;
+      const session = await openSession(
+        await packageOf({
+          body: `${paragraph(BLOCK, line)}${paragraph("10000002", line)}${paragraph("10000003", run("Z"))}`,
+        }),
+      );
+      session.edit(typing({ from: 3, text: "N" }));
+      session.edit(typing({ from: 3, text: "M", blockId: "10000002" }));
+      const dragged = session
+        .document()
+        .package.document.content.find(
+          (block) => block.type === "paragraph" && block.paraId === from,
+        );
+      if (dragged?.type !== "paragraph") return panic("Expected a paragraph.");
+      session.edit({
+        type: "moveFragment",
+        from: at(0, from),
+        to: at(13, from),
+        target: at(0, to),
+        paragraphs: [structuredClone(dragged)],
+        openStart: 1,
+        openEnd: 1,
+      });
+      expect((await session.save()).value).toBe("alMpha beta");
+    },
+  );
 
   test("removed after an edit leaves its value to the others", async () => {
     const saved = await editAndSave(await packageWith(run("alpha beta")), [
@@ -438,33 +552,42 @@ describe("a bound control", () => {
     expect(boundDiagnostics(saved)).toEqual(["boundControlUnmatched"]);
   });
 
-  test("in a footnote is filled on open, writes its store and follows it", async () => {
-    const parts = {
-      body: paragraph(
-        BLOCK,
-        `${control(40, run("alpha beta"))}<w:r><w:footnoteReference w:id="1"/></w:r>`,
-      ),
-      notes: paragraph("20000001", control(41, run("stale"))),
-    };
-    const source = await packageOf(parts);
-    const inBody = await editAndSave(source, [typing({ from: 2, text: "N" })]);
-    expect(inBody.value).toBe("alNpha beta");
-    expect(inBody.notes).toContain("alNpha beta");
-    const inNote = await editAndSave(
-      source,
-      [
-        {
-          type: "replaceText",
-          from: { story: NOTE, blockId: "20000001", offset: 2 },
-          to: { story: NOTE, blockId: "20000001", offset: 2 },
-          text: "M",
+  test.each(["footnote", "endnote"] as const)(
+    "in a %s is filled on open, writes its store and follows it",
+    async (kind) => {
+      const note = { kind, id: 1 } as const;
+      const parts = {
+        body: paragraph(
+          BLOCK,
+          `${control(40, run("alpha beta"))}<w:r><w:${kind}Reference w:id="1"/></w:r>`,
+        ),
+        notes: {
+          kind,
+          content: paragraph("20000001", control(41, run("stale"))),
         },
-      ],
-      NOTE,
-    );
-    expect(inNote.value).toBe("alMpha beta");
-    expect(inNote.body).toContain("alMpha beta");
-  });
+      };
+      const source = await packageOf(parts);
+      const inBody = await editAndSave(source, [
+        typing({ from: 2, text: "N" }),
+      ]);
+      expect(inBody.value).toBe("alNpha beta");
+      expect(inBody.notes).toContain("alNpha beta");
+      const inNote = await editAndSave(
+        source,
+        [
+          {
+            type: "replaceText",
+            from: { story: note, blockId: "20000001", offset: 2 },
+            to: { story: note, blockId: "20000001", offset: 2 },
+            text: "M",
+          },
+        ],
+        note,
+      );
+      expect(inNote.value).toBe("alMpha beta");
+      expect(inNote.body).toContain("alMpha beta");
+    },
+  );
 
   test("names elements and attributes in any script", async () => {
     const source = await packageOf({

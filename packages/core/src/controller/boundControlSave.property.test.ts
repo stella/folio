@@ -4,7 +4,7 @@
  * writes it to the node and to every other control bound to it.
  */
 import { panic } from "better-result";
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
@@ -26,7 +26,7 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
 } from "../document-operations";
-import { serializeCanonicalSave } from "../docx/canonicalSave";
+import * as canonicalSave from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
@@ -111,6 +111,15 @@ const sourceStores = ({ values }: GeneratedPackage): string[][] =>
     store.map((value, node) => NODES[node]?.spell(value) ?? ""),
   );
 
+/** What every node holds in the documents of twins. */
+const TWIN_VALUE = "alpha";
+
+const bindingXml = (store: number, node: number) =>
+  `<w:dataBinding w:prefixMappings="${PREFIXES}" w:xpath="${NODES[node]?.xpath ?? ""}" w:storeItemID="${STORE_IDS[store] ?? ""}"/><w:text/>`;
+
+const twinXml = (node: number, id: number | undefined) =>
+  `<w:sdt><w:sdtPr><w:tag w:val="twin"/>${id === undefined ? "" : `<w:id w:val="${String(id)}"/>`}${bindingXml(0, node)}</w:sdtPr><w:sdtContent><w:r><w:t>${TWIN_VALUE}</w:t></w:r></w:sdtContent></w:sdt>`;
+
 const controlXml = (
   { store, node, shown, runs, place, id }: GeneratedControl,
   index: number,
@@ -135,14 +144,13 @@ const controlXml = (
   const paragraph = (inner: string) =>
     `<w:p w14:paraId="1000000${String(index + 1)}">${inner}</w:p>`;
   const control = (inner: string) =>
-    `<w:sdt><w:sdtPr><w:tag w:val="${String(index)}"/>${id === "stated" ? `<w:id w:val="${String(index + 40)}"/>` : ""}${shown === "prompt" ? "<w:showingPlcHdr/>" : ""}<w:dataBinding w:prefixMappings="${PREFIXES}" w:xpath="${NODES[node]?.xpath ?? ""}" w:storeItemID="${STORE_IDS[store] ?? ""}"/><w:text/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+    `<w:sdt><w:sdtPr><w:tag w:val="${String(index)}"/>${id === "stated" ? `<w:id w:val="${String(index + 40)}"/>` : ""}${shown === "prompt" ? "<w:showingPlcHdr/>" : ""}${bindingXml(store, node)}</w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
   return place === "block"
     ? control(paragraph(content))
     : paragraph(`${run("L")}${control(content)}${run("R")}`);
 };
 
-const buildPackage = async (generated: GeneratedPackage) => {
-  const zip = await ZipArchive.read(await createEmptyDocx());
+const buildPackage = (generated: GeneratedPackage): Promise<ArrayBuffer> => {
   const controls = generated.controls.map((control, index) => ({
     place: control.place,
     xml: controlXml(
@@ -153,9 +161,25 @@ const buildPackage = async (generated: GeneratedPackage) => {
   }));
   const inHeader = controls.filter(({ place }) => place === "header");
   const inBody = controls.filter(({ place }) => place !== "header");
-  const namespaces = `xmlns:w="${WORD}" xmlns:w14="${W14}" xmlns:r="${OFFICE}/relationships"`;
   const xmlOf = (parts: typeof controls) =>
     parts.map(({ xml }) => xml).join("");
+  return packageOf({
+    values: sourceStores(generated),
+    body: xmlOf(inBody),
+    header: xmlOf(inHeader),
+  });
+};
+
+type PackageParts = {
+  /** The values of each store, as it spells them. */
+  values: readonly RawValues[];
+  body: string;
+  header: string;
+};
+
+const packageOf = async ({ values, body, header }: PackageParts) => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  const namespaces = `xmlns:w="${WORD}" xmlns:w14="${W14}" xmlns:r="${OFFICE}/relationships"`;
   const relationship = (id: string, type: string, target: string) =>
     `<Relationship Id="${id}" Type="${OFFICE}/relationships/${type}" Target="${target}"/>`;
   const relationships = (inner: string) =>
@@ -168,10 +192,7 @@ const buildPackage = async (generated: GeneratedPackage) => {
   );
   for (const [index, id] of STORE_IDS.entries()) {
     const number = String(index + 1);
-    zip.set(
-      `customXml/item${number}.xml`,
-      storeXml(sourceStores(generated)[index] ?? []),
-    );
+    zip.set(`customXml/item${number}.xml`, storeXml(values[index] ?? []));
     zip.set(
       `customXml/_rels/item${number}.xml.rels`,
       relationships(
@@ -195,11 +216,11 @@ const buildPackage = async (generated: GeneratedPackage) => {
   );
   zip.set(
     "word/header1.xml",
-    `<w:hdr ${namespaces}>${xmlOf(inHeader)}<w:p w14:paraId="20000001"/></w:hdr>`,
+    `<w:hdr ${namespaces}>${header}<w:p w14:paraId="20000001"/></w:hdr>`,
   );
   zip.set(
     "word/document.xml",
-    `<w:document ${namespaces}><w:body>${xmlOf(inBody)}<w:p w14:paraId="20000002"/><w:sectPr><w:headerReference w:type="default" r:id="rId3"/></w:sectPr></w:body></w:document>`,
+    `<w:document ${namespaces}><w:body>${body}<w:p w14:paraId="20000002"/><w:sectPr><w:headerReference w:type="default" r:id="rId3"/></w:sectPr></w:body></w:document>`,
   );
   return (await zip.generate({ compression: "store" })).buffer;
 };
@@ -377,6 +398,15 @@ const savedState = async (buffer: ArrayBuffer) => {
       .map((tag) => [tag, reopened.get(tag)]),
   };
 };
+
+const boundDiagnostics = ({
+  diagnostics,
+}: {
+  diagnostics: readonly { type: string }[];
+}): string[] =>
+  diagnostics
+    .map(({ type }) => type)
+    .filter((type) => type.startsWith("boundControl"));
 
 const stepArb = fc.oneof(
   {
@@ -627,7 +657,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
             continue;
           }
           const snapshot = session.captureSaveSnapshot();
-          const saved = await serializeCanonicalSave({
+          const saved = await canonicalSave.serializeCanonicalSave({
             snapshot,
             ...("mode" in step && step.mode === "full"
               ? { options: { mode: FOLIO_DOCX_SERIALIZATION_MODE.full } }
@@ -636,9 +666,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
           });
           expect({
             ...(await savedState(saved.buffer)),
-            diagnostics: saved.diagnostics
-              .map(({ type }): string => type)
-              .filter((type) => type.startsWith("boundControl")),
+            diagnostics: boundDiagnostics(saved),
           }).toEqual(
             expectedSave({
               generated,
@@ -660,6 +688,285 @@ test("an edit of a bound control in the editor is saved to its store and every c
     {
       id: "an edit of a bound control in the editor is saved to its store and every control on the node",
       numRuns: 40,
+    },
+  );
+});
+
+/** Paragraphs of twins alike in tag and binding, by the node each is bound to. */
+const twinsArb = fc.array(
+  fc.array(placeArb(2), { minLength: 1, maxLength: 2 }),
+  {
+    minLength: 2,
+    maxLength: 3,
+  },
+);
+const twinStepArb = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant("type"),
+      control: fc.nat(),
+      text: fc.constantFrom("N", "M", "Q"),
+    }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constantFrom("drag", "cut", "copy", "paste"),
+      from: fc.nat(),
+      to: fc.nat(),
+    }),
+  },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
+);
+type TwinStep = ReturnType<typeof twinStepArb.generate>["value"];
+
+/**
+ * Runs the steps on a document of twins and saves it. The model of what must
+ * be saved follows each control through the steps by itself.
+ */
+const editTwins = async (
+  twins: readonly (readonly number[])[],
+  steps: readonly TwinStep[],
+  id: "stated" | "missing",
+) => {
+  const values = STORE_IDS.map(() => NODES.map(() => TWIN_VALUE));
+  let count = 0;
+  const body = twins
+    .map((nodes, index) => {
+      const controls = nodes.map((node) => {
+        count += 1;
+        return twinXml(node, id === "stated" ? count : undefined);
+      });
+      return `<w:p w14:paraId="1000000${String(index + 1)}">${controls.join("<w:r><w:t>-</w:t></w:r>")}</w:p>`;
+    })
+    .join("");
+  const session = createCanonicalSession(
+    await parseDocx(await packageOf({ values, body, header: "" }), {
+      preloadFonts: false,
+    }),
+  ).unwrap();
+  const publish = (
+    prepare: (
+      state: EditorState,
+    ) => ReturnType<CanonicalSession["prepareIntent"]>,
+  ) => {
+    const state = EditorState.create({
+      schema,
+      doc: session.projectStory("main").unwrap().doc,
+    });
+    publishCanonicalProjection({
+      session,
+      state,
+      commit: prepare(state).unwrap(),
+    }).unwrap();
+    session.breakUndoGroup();
+  };
+  const edit = (intent: EditorIntent) =>
+    publish((state) => session.prepareIntent(state, intent));
+  const paragraphs = () =>
+    blocksOf(session, "main").flatMap((block) =>
+      block.type === "paragraph"
+        ? {
+            type: block.type,
+            paraId: block.paraId ?? panic("Expected an id."),
+            content: block.content,
+          }
+        : [],
+    );
+  const at = (blockId: string, offset: number) =>
+    ({ story: "main", blockId, offset }) as const;
+
+  /** The controls of each paragraph, and the edits of each node, latest last. */
+  type Model = {
+    places: Map<string, Twin[]>;
+    edits: { twin: number; node: number; text: string }[];
+  };
+  type Twin = { twin: number; node: number; text: string };
+  let made = 0;
+  const twin = (node: number, text: string): Twin => {
+    made += 1;
+    return { twin: made, node, text };
+  };
+  let model: Model = {
+    places: new Map([
+      ...twins.map(
+        (nodes, index) =>
+          [
+            `1000000${String(index + 1)}`,
+            nodes.map((node) => twin(node, TWIN_VALUE)),
+          ] as const,
+      ),
+      [landingOf("main"), []] as const,
+    ]),
+    edits: [],
+  };
+  const past: Model[] = [];
+  let clipboard: { paragraph: Paragraph; twins: Twin[] } | undefined;
+  let pastes = 0;
+  const fragment = (paragraph: Paragraph) => {
+    pastes += 1;
+    return {
+      paragraphs: [
+        {
+          ...structuredClone(paragraph),
+          paraId: `3000${String(pastes).padStart(4, "0")}`,
+        },
+      ],
+      openStart: 1,
+      openEnd: 1,
+    } as const;
+  };
+  const pick = (index: number) => {
+    const all = paragraphs();
+    return all[index % all.length] ?? panic("Expected a paragraph.");
+  };
+  for (const step of steps) {
+    const next = structuredClone(model);
+    const twinsOf = (blockId: string) =>
+      next.places.get(blockId) ?? panic("Expected a known paragraph.");
+    if (step.kind === "undo") {
+      const last = past.pop();
+      if (last === undefined) continue;
+      publish((state) => session.prepareUndo(state, "main"));
+      model = last;
+      continue;
+    }
+    if (step.kind === "type") {
+      const places = paragraphs().flatMap(({ paraId, content }) =>
+        content.flatMap((item, index) =>
+          item.type === "inlineSdt"
+            ? { paraId, offset: lengthOf(content.slice(0, index)) + 1 }
+            : [],
+        ),
+      );
+      const index = step.control % Math.max(1, places.length);
+      const place = places[index];
+      if (place === undefined) continue;
+      const position = at(place.paraId, place.offset);
+      const typed =
+        paragraphs().flatMap(({ paraId }) => twinsOf(paraId))[index] ??
+        panic("Expected a known control.");
+      edit({
+        type: "replaceText",
+        from: position,
+        to: position,
+        text: step.text,
+      });
+      typed.text = `${typed.text.slice(0, 1)}${step.text}${typed.text.slice(1)}`;
+      next.edits.push({ ...typed });
+    } else {
+      const source = pick(step.from);
+      const target = pick(step.to);
+      const length = lengthOf(source.content);
+      if (step.kind === "copy") {
+        if (twinsOf(source.paraId).length > 0)
+          clipboard = {
+            paragraph: structuredClone(source),
+            twins: structuredClone(twinsOf(source.paraId)),
+          };
+        continue;
+      }
+      const start = at(target.paraId, 0);
+      if (step.kind === "paste") {
+        if (clipboard === undefined) continue;
+        edit({
+          type: "replaceFragment",
+          from: start,
+          to: start,
+          ...fragment(clipboard.paragraph),
+        });
+        twinsOf(target.paraId).unshift(
+          ...clipboard.twins.map(({ node, text }) => twin(node, text)),
+        );
+      } else {
+        const moved = twinsOf(source.paraId);
+        if (source.paraId === target.paraId || moved.length === 0) continue;
+        const range = {
+          from: at(source.paraId, 0),
+          to: at(source.paraId, length),
+        };
+        if (step.kind === "drag")
+          edit({
+            type: "moveFragment",
+            ...range,
+            target: start,
+            ...fragment(source),
+          });
+        else {
+          edit({ type: "replaceText", ...range, text: "" });
+          past.push(model);
+          model = structuredClone(next);
+          model.places.set(source.paraId, []);
+          edit({
+            type: "replaceFragment",
+            from: start,
+            to: start,
+            ...fragment(source),
+          });
+        }
+        next.places.set(source.paraId, []);
+        twinsOf(target.paraId).unshift(...moved);
+      }
+    }
+    past.push(model);
+    model = next;
+  }
+  const saved = await canonicalSave.serializeCanonicalSave({
+    snapshot: session.captureSaveSnapshot(),
+    featureFlags: { selectiveSave: true },
+  });
+  const zip = await ZipArchive.read(saved.buffer);
+  const winners = new Map(model.edits.map(({ node, text }) => [node, text]));
+  const valueOf = (node: number) => winners.get(node) ?? TWIN_VALUE;
+  const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
+  return {
+    saved: {
+      store: await zip.entry("customXml/item1.xml")?.text(),
+      controls: reopened.package.document.content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content.flatMap((item) =>
+              item.type === "inlineSdt" ? textIn(item.content) : [],
+            )
+          : [],
+      ),
+      diagnostics: boundDiagnostics(saved),
+    },
+    expected: {
+      store: storeXml(
+        NODES.map((_, node) => (node < 2 ? valueOf(node) : TWIN_VALUE)),
+      ),
+      controls: paragraphs().flatMap(({ paraId }) =>
+        (model.places.get(paraId) ?? []).map(({ node }) => valueOf(node)),
+      ),
+      diagnostics: [],
+    },
+  };
+};
+
+const textIn = (content: readonly ParagraphContent[]): string =>
+  content
+    .flatMap((item) =>
+      item.type === "run"
+        ? item.content.map((child) => (child.type === "text" ? child.text : ""))
+        : [],
+    )
+    .join("");
+
+test("of twins alike in tag and binding the one edited last is saved, wherever they are moved", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      twinsArb,
+      fc.array(twinStepArb, { minLength: 2, maxLength: 8 }),
+      fc.constantFrom("missing", "stated"),
+      async (twins, steps, id) => {
+        const { saved, expected } = await editTwins(twins, steps, id);
+        expect(saved).toEqual(expected);
+      },
+    ),
+    {
+      id: "of twins alike in tag and binding the one edited last is saved, wherever they are moved",
+      numRuns: 60,
     },
   );
 });
@@ -725,7 +1032,7 @@ test("an operation on a bound control is saved to its store and every control on
         for (const tag of pending) now.set(tag, opened.get(tag)?.at(0) ?? "");
       const isJudged = step.next === "acceptAll" || step.next === "rejectAll";
       expect(control.place).not.toBe("header");
-      const { stores, controls } = expectedSave({
+      const expected = expectedSave({
         generated,
         opened,
         now,
@@ -733,10 +1040,27 @@ test("an operation on a bound control is saved to its store and every control on
         pending: isJudged ? new Set() : pending,
         order: [String(index), ...pending],
       });
-      expect(await savedState(await reviewer.toBuffer())).toEqual({
-        stores,
-        controls,
+      // The reviewer returns no diagnostics, so they are read off its save.
+      const { serializeCanonicalSave } = canonicalSave;
+      const diagnostics: string[][] = [];
+      const save = spyOn(
+        canonicalSave,
+        "serializeCanonicalSave",
+      ).mockImplementation(async (options) => {
+        const saved = await serializeCanonicalSave(options);
+        diagnostics.push(boundDiagnostics(saved));
+        return saved;
       });
+      try {
+        const buffer = await reviewer.toBuffer();
+        expect(diagnostics).toEqual([expected.diagnostics]);
+        expect(await savedState(buffer)).toEqual({
+          stores: expected.stores,
+          controls: expected.controls,
+        });
+      } finally {
+        save.mockRestore();
+      }
     }),
     {
       id: "an operation on a bound control is saved to its store and every control on the node",
