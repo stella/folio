@@ -23,6 +23,8 @@ const ROMAN_PAIRS = [
 ] as const;
 
 const LATIN_LOWER_SEQUENCE = [..."abcdefghijklmnopqrstuvwxyz"];
+/** Reference marks (§17.18.59): one sign, written once more on each pass. */
+const REFERENCE_MARK_SEQUENCE = ["*", "†", "‡", "§"];
 const ARABIC_ALPHA_SEQUENCE = [..."أبتثجحخدذرزسشصضطظعغفقكلمنهوي"];
 const ARABIC_ABJAD_SEQUENCE = [..."أبجدهوزحطيكلمنسعفصقرشتثخذضظغ"];
 const ZERO_WIDTH_NON_JOINER = "\u200c";
@@ -110,7 +112,6 @@ export const formatOoxmlCounter = (
     case "cardinalText":
     case "ordinalText":
     case "hex":
-    case "chicago":
     case "ideographDigital":
     case "japaneseCounting":
     case "aiueo":
@@ -172,6 +173,10 @@ export const formatOoxmlCounter = (
       return padDecimal(value, 4);
     case "decimalZero5":
       return padDecimal(value, 5);
+    case "chicago":
+      return (
+        toRepeatedSequence(value, REFERENCE_MARK_SEQUENCE) || String(value)
+      );
     case "upperRoman":
       return toRoman(value);
     case "lowerRoman":

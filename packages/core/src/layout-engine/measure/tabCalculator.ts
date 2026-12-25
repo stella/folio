@@ -118,8 +118,8 @@ export function computeTabStops(context: TabContext): TabStop[] {
       : DEFAULT_TAB_INTERVAL_TWIPS;
 
   // Clear stops suppress matching inherited/default positions but are not
-  // themselves destinations. Bar stops draw a vertical rule without advancing
-  // the pen (§17.18.84) — they are neither landing places nor grid suppressors.
+  // themselves destinations. A bar stop draws a vertical rule and holds no tab
+  // (§17.18.84): it is neither a landing place nor a grid suppressor.
   const validExplicitStops = explicitStops.filter(
     (stop) => stop.val !== "clear" && stop.val !== "bar",
   );
@@ -136,20 +136,18 @@ export function computeTabStops(context: TabContext): TabStop[] {
     maxExplicit = Math.max(maxExplicit, stop.pos);
   }
 
-  // Build result starting with explicit stops (including bar marks for paint).
-  const stops = explicitStops.filter((stop) => stop.val !== "clear");
+  const stops = [...validExplicitStops];
 
-  // For hanging indent paragraphs (where leftIndent > 0 and no explicit stops before it),
-  // add the leftIndent position as an implicit tab stop.
-  // This is standard Word behavior: tabs jump to the left margin for alignment.
-  const hasLeftIndentClear = clearPositions.some(
-    (p) => Math.abs(p - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS,
-  );
-  const addsImplicitLeftIndent =
+  // The left indent is a stop of its own, which only a hanging first line can
+  // still have ahead of it. Neither an own stop before it nor a clear at it
+  // takes it away.
+  if (
     leftIndent > 0 &&
-    !hasLeftIndentClear &&
-    !validExplicitStops.some((stop) => stop.pos <= leftIndent);
-  if (addsImplicitLeftIndent) {
+    !validExplicitStops.some(
+      (stop) =>
+        Math.abs(stop.pos - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS,
+    )
+  ) {
     stops.push({
       val: "start",
       pos: leftIndent,
@@ -169,7 +167,7 @@ export function computeTabStops(context: TabContext): TabStop[] {
   while (pos < limitPos) {
     pos += tabInterval;
 
-    // Skip if there's already an explicit stop (including bar) at this position
+    // Skip if there's already a stop at this position
     let hasExplicitStop = false;
     for (const stop of stops) {
       if (Math.abs(stop.pos - pos) < TAB_STOP_MATCH_TOLERANCE_TWIPS) {
@@ -185,12 +183,7 @@ export function computeTabStops(context: TabContext): TabStop[] {
         break;
       }
     }
-    // Skip if at leftIndent only when the implicit stop was added above.
-    const isAtLeftIndent =
-      addsImplicitLeftIndent &&
-      Math.abs(pos - leftIndent) < TAB_STOP_MATCH_TOLERANCE_TWIPS;
-
-    if (!hasExplicitStop && !hasClearStop && !isAtLeftIndent) {
+    if (!hasExplicitStop && !hasClearStop) {
       stops.push({
         val: "start",
         pos,
@@ -285,13 +278,6 @@ export function calculateTabWidth(
     width -= following.followingWidth ?? 0;
   } else if (nextStop.val === "decimal") {
     width -= following.decimalPrefixWidth ?? following.followingWidth ?? 0;
-  } else if (nextStop.val === "bar") {
-    // Bar tabs have zero width but render a vertical line
-    return {
-      width: 0,
-      ...(nextStop.leader !== undefined ? { leader: nextStop.leader } : {}),
-      alignment: "bar",
-    };
   }
 
   // A positive sub-pixel advance is still a valid aligned stop. Fall back when

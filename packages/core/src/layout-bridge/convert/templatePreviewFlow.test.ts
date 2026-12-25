@@ -341,6 +341,30 @@ describe("applyTemplatePreviewToBlocks", () => {
     );
   });
 
+  test("gives a value's line breaks the font of the marker", () => {
+    const font = {
+      fontFamily: "Missing Serif",
+      alternateFontFamily: "Georgia",
+      fontSize: 14,
+      embeddedFontFamilyMap: new Map([["Missing Serif", "embedded-1"]]),
+    };
+    const source = paragraph("p1", 0, [textRun("{{terms}}", 1, font)]);
+    const [block] = applyTemplatePreviewToBlocks([source], {
+      entries: [{ from: 1, to: 10, value: "First.\n\nSecond." }],
+      hidden: [],
+      mode: "plain",
+    });
+
+    if (block?.kind !== "paragraph") {
+      throw new Error("expected paragraph");
+    }
+    const breaks = block.runs.filter((run) => run.kind === "lineBreak");
+    expect(breaks).toHaveLength(2);
+    for (const run of breaks) {
+      expect(run).toMatchObject(font);
+    }
+  });
+
   test("breaks a value's lines around line break runs", () => {
     const source = paragraph("p1", 0, [textRun("Intro {{terms}} end.", 1)]);
     const [block] = applyTemplatePreviewToBlocks([source], {

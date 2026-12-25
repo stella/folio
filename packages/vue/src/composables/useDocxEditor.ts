@@ -299,9 +299,8 @@ function buildFootnoteRenderItems(
         continue;
       }
       const content = footnoteContentMap.get(fnId);
-      const displayNum = content?.displayNumber ?? 0;
       items.push({
-        displayNumber: String(displayNum),
+        displayNumber: content?.displayNumber ?? "",
         noteId: fnId,
         text: getFootnoteText(fn),
         ...(content

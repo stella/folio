@@ -12,8 +12,6 @@ import { findHyphenationBreaks, findWordBreaks } from "./lineBreaks";
 import { trimLineEndWhitespace } from "./lineFitting";
 import { measureTextWidth } from "./measureProvider";
 import type { FontStyle } from "./measureTypes";
-import { openWordBreaks } from "./noBreakSpaceJoins";
-import type { NoBreakSpaceJoins } from "./noBreakSpaceJoins";
 import {
   fieldMeasureText,
   isFieldRun,
@@ -22,6 +20,7 @@ import {
   measureFieldWidth,
   runToFontStyle,
 } from "./paragraphMeasureShared";
+import type { RunWordBreaks } from "./runWordBreaks";
 
 // A single run has no following boundary, independent of style or language.
 const NO_GLUE = Object.freeze([0]);
@@ -37,7 +36,7 @@ const NO_FOLLOWING_TEXT = Object.freeze([undefined]);
 export function computeTrailingGlueWidths(
   block: ParagraphBlock,
   fieldValues: FieldTextValues,
-  joins?: NoBreakSpaceJoins,
+  runWordBreaks: RunWordBreaks,
 ): readonly number[] {
   const runs = block.runs;
   if (runs.length === 1) return NO_GLUE;
@@ -51,7 +50,9 @@ export function computeTrailingGlueWidths(
       }
       widths[index] =
         measureFieldWidth(nextRun, text) +
-        (isSpaceOrTab(text.at(-1)) ? 0 : (widths[index + 1] ?? 0));
+        (runWordBreaks[index + 1]?.includes(text.length) === true
+          ? 0
+          : (widths[index + 1] ?? 0));
       continue;
     }
     if (!nextRun || !isTextRun(nextRun)) {
@@ -63,30 +64,19 @@ export function computeTrailingGlueWidths(
       widths[index] = widths[index + 1] ?? 0;
       continue;
     }
-    // A leading space ends the glued text, unless it joins a no-break space.
-    if (isSpaceOrTab(text.at(0)) && joins?.closed(index + 1, 1) !== true) {
+    const style = runToFontStyle(nextRun);
+    const firstBreak = runWordBreaks[index + 1]?.at(0);
+    const following = firstBreak === undefined ? (widths[index + 1] ?? 0) : 0;
+    // Spaces are glued only where more glued text follows them.
+    const leading =
+      following > 0 ? text : trimLineEndWhitespace(text.slice(0, firstBreak));
+    if (leading === "") {
       continue;
     }
-
-    const style = runToFontStyle(nextRun);
-    const breaks = openWordBreaks(
-      findWordBreaks(
-        text,
-        resolveEffectiveLineBreakPolicy({ attrs: block.attrs, run: nextRun })
-          .provider,
-      ),
-      joins,
-      index + 1,
-    );
-    const firstBreak = breaks.at(0);
-    const leading =
-      firstBreak === undefined
-        ? text
-        : trimLineEndWhitespace(text.slice(0, firstBreak));
     widths[index] =
       automaticRunGap(runs[index], nextRun) +
       measureTextWidth(leading, style) +
-      (firstBreak === undefined ? (widths[index + 1] ?? 0) : 0);
+      following;
   }
   return widths;
 }

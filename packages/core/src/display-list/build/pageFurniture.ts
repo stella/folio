@@ -152,7 +152,7 @@ export const paintFootnoteArea = ({
     page.footnoteWindows?.find((candidate) => candidate.noteId === noteId);
   const items: FootnoteRenderItem[] = bodies.map(({ noteId, content }) => ({
     noteId,
-    displayNumber: String(content?.displayNumber ?? noteId),
+    displayNumber: content?.displayNumber ?? String(noteId),
     ...(content === undefined
       ? {}
       : {
@@ -247,7 +247,7 @@ export const paintFootnoteArea = ({
                 right: page.size.w - page.margins.right,
               },
             },
-            label: `footnote ${content.displayNumber}`,
+            label: `footnote ${content.displayNumber || String(noteId)}`,
           });
         };
         if (!noteWindow) {

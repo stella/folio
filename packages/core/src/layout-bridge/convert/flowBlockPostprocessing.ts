@@ -303,6 +303,12 @@ export function mergeRunInParagraphs(blocks: FlowBlock[]): FlowBlock[] {
       } else {
         delete mergedAttrs.runInWithNext;
       }
+      // The merged paragraph ends in the second paragraph's mark.
+      if (b.attrs?.paragraphMarkFont) {
+        mergedAttrs.paragraphMarkFont = b.attrs.paragraphMarkFont;
+      } else {
+        delete mergedAttrs.paragraphMarkFont;
+      }
       const merged: ParagraphBlock = {
         ...a,
         runs: [...a.runs, ...b.runs],

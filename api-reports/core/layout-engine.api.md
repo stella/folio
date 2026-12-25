@@ -244,7 +244,7 @@ export const FOOTNOTE_SEPARATOR_HEIGHT = 12;
 // @public (undocumented)
 export type FootnoteContent = {
     id: number;
-    displayNumber: number;
+    displayNumber: string;
     blocks: FlowBlock[];
     measures: Measure[];
     height: number;
@@ -544,7 +544,7 @@ export type LayoutOptions = {
 };
 
 // @public
-export type LineBreakRun = {
+export type LineBreakRun = RunFormatting & {
     kind: "lineBreak";
     clear?: "none" | "left" | "right" | "all";
     pmStart?: number;
@@ -769,7 +769,7 @@ export type ParagraphAttrs = {
             characters: string;
         };
         useLegacyEthiopicAmharicRules?: boolean;
-        noBreakSpaceJoinsSpaces?: boolean;
+        noBreakSpaceJoins?: "spaces" | "spacesAndDashes";
     };
     outlineLevel?: OutlineLevel;
     spacing?: ParagraphSpacing;
@@ -822,6 +822,11 @@ export type ParagraphAttrs = {
     };
     formattingRevision?: true;
     listMarkerSecondSlotOffsetTwips?: number;
+    paragraphMarkFont?: {
+        fontSize?: number;
+        fontFamily?: string;
+        alternateFontFamily?: string;
+    };
     defaultFontSize?: number;
     defaultFontFamily?: string;
     defaultAlternateFontFamily?: string;
@@ -975,6 +980,7 @@ export type RunFormatting = {
     hyperlink?: HyperlinkInfo;
     footnoteRefId?: number;
     endnoteRefId?: number;
+    noteMarkSource?: "custom";
     commentIds?: number[];
     isInsertion?: boolean;
     isDeletion?: boolean;

@@ -1,0 +1,12 @@
+{
+  "writes the bytes of the routing that scans the serialized part whole, over edit chains": [
+    {
+      "seed": -1052541717,
+      "path": "113:6:5:5:5:8:8:10:11:12:12:12:12:12:9:9:9:9:9:10:10:10:12:11:0:6:6:11:11:10:10:10",
+      "digest": "ad2e5190",
+      "counterexample": "[{\"blocks\":[{\"gap\":\"\",\"block\":{\"kind\":\"paragraph\",\"paraId\":undefined,\"text\":\"same\",\"trap\":\"none\"}},{\"gap\":\"\",\"block\":{\"kind\":\"sdt\",\"paragraphs\":[{\"paraId\":undefined,\"text\":\"same\",\"trap\":\"paragraph\"},{\"paraId\":undefined,\"text\":\"same\",\"trap\":\"none\"}]}},{\"gap\":\"\",\"block\":{\"kind\":\"alternate\",\"paraId\":undefined,\"choice\":{\"paraId\":undefined,\"text\":\"same\",\"trap\":\"none\"},\"fallback\":{\"paraId\":undefined,\"text\":\"same\",\"trap\":\"paragraph\"}}}],\"sectionProperties\":false},[{\"edit\":{\"kind\":\"insert\",\"at\":0,\"paraId\":undefined},\"extra\":[]},{\"edit\":{\"kind\":\"text\",\"at\":6,\"text\":\"same\"},\"extra\":[]},{\"edit\":{\"kind\":\"delete\",\"at\":0},\"extra\":[]}]]",
+      "note": "#4994: a paragraph tag spelled in a comment is no paragraph of the part",
+      "date": "2026-12-24"
+    }
+  ]
+}

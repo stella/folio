@@ -1,14 +1,18 @@
 /**
- * The selective save's paragraph routing as it read the serialized part:
- * scanned and parsed whole on every save, even when the canonical block
- * replay had written it as the source part with a few blocks replaced. Kept
- * only as the oracle for selectiveXmlPatchReplay.property.test.ts, which
- * checks that routing a replayed part from the regions it replaced writes the
- * same bytes.
+ * The selective save's paragraph routing with every paragraph of both parts
+ * read from the XML reader's elements, the serialized part whole even when the
+ * canonical block replay had written it as the source part with a few blocks
+ * replaced. Kept only as the oracle for selectiveXmlPatchReplay.property.test.ts,
+ * which checks that routing by a literal tag scan, and from the regions a
+ * replay replaced, writes the same bytes.
  */
+import {
+  getXmlSourceRange,
+  parseStreamingXmlWithSourceRanges,
+} from "@stll/docx-core/xml";
+
 import { resolveParagraphIdentities } from "../paraIdAttribute";
 import {
-  isXmlNameBoundary,
   type ParagraphContainer,
   type ScannedParagraph,
   spliceSupportsRootNamespaces,
@@ -16,119 +20,64 @@ import {
   type XmlSplice,
 } from "../selectiveXmlPatch";
 import {
-  matchCloseTag,
-  matchOpenTag,
   PARAGRAPH_SCAN_NAMES,
   resolveSelectiveScanPrefixes,
   splicesAsCanonical,
 } from "../wordprocessingPrefixes";
+import { getChildElements, type XmlElement } from "../xmlParser";
 
-type TrackedContainerKey =
-  "fallback" | "alternateContent" | "textBox" | "tableCell";
+/** The part's root, read by the XML reader with each element's source range. */
+const readRoot = (xml: string): XmlElement => {
+  const read = parseStreamingXmlWithSourceRanges(xml);
+  const root =
+    read.status === "parsed" ? getChildElements(read.value).at(0) : undefined;
+  if (!root) throw new Error("The part does not read as XML.");
+  return root;
+};
 
 /**
- * Every `<w:p>` element of `xml`, in the document order of its opening tags,
- * with the `w14:paraId` that tag carries and the containers around it.
- *
- * Document order is what makes the array an ordinal space: within one story
- * (see {@link ParagraphContainer}), the *n*th paragraph of the source part and
- * the *n*th paragraph of the model's serialization name the same paragraph,
- * which is the only way to address a paragraph the producer gave no id. A
- * `<w:p>` nested inside another (inside `mc:AlternateContent`, a text box) is
- * one entry of its own, exactly as {@link countParagraphElements} counts it.
- * An unterminated paragraph keeps `end === start`: it occupies its ordinal but
- * no splice can be built from it.
+ * Every `<w:p>` element of `xml` in document order, with the `w14:paraId` its
+ * open tag carries and the containers around it. They come from the XML
+ * reader's elements, so nothing a comment, a CDATA section or an attribute
+ * value spells is one of them.
  */
 function scanParagraphs(xml: string): ScannedParagraph[] {
   const resolution = resolveSelectiveScanPrefixes(xml);
   const mcPrefixes =
     resolution.type === "resolved" ? resolution.prefixes.mc : ["mc"];
+  const named = (localName: string): ReadonlySet<string> =>
+    new Set(mcPrefixes.map((prefix) => `${prefix}:${localName}`));
+  const fallback = named("Fallback");
+  const alternateContent = named("AlternateContent");
   const paragraphs: ScannedParagraph[] = [];
-  const open: number[] = [];
-  const depth: Record<TrackedContainerKey, number> = {
-    fallback: 0,
-    alternateContent: 0,
-    textBox: 0,
-    tableCell: 0,
-  };
-  const containers = [
-    { key: "fallback", prefixes: mcPrefixes, name: "Fallback" },
-    { key: "alternateContent", prefixes: mcPrefixes, name: "AlternateContent" },
-    { key: "textBox", prefixes: ["w"], name: "txbxContent" },
-    { key: "tableCell", prefixes: ["w"], name: "tc" },
-  ] as const;
-  let pos = 0;
-
-  scan: while (pos < xml.length) {
-    const tagStart = xml.indexOf("<", pos);
-    if (tagStart === -1) {
-      break;
+  const visit = (element: XmlElement, container: ParagraphContainer): void => {
+    const name = element.name ?? "";
+    if (name === "w:p") {
+      const range = getXmlSourceRange(element);
+      if (!range) throw new Error("A read element has a source range.");
+      const paraId = element.attributes?.["w14:paraId"];
+      paragraphs.push({
+        start: range.start,
+        end: range.end,
+        paraId: paraId === undefined ? undefined : String(paraId),
+        container,
+      });
     }
-
-    if (xml.startsWith("</w:p>", tagStart)) {
-      const slot = open.pop();
-      const end = tagStart + "</w:p>".length;
-      const paragraph = slot === undefined ? undefined : paragraphs[slot];
-      if (paragraph) {
-        paragraph.end = end;
-      }
-      pos = end;
-      continue;
-    }
-
-    for (const { key, prefixes, name } of containers) {
-      const closeLength = matchCloseTag(xml, tagStart, prefixes, name);
-      if (closeLength !== -1) {
-        depth[key] = Math.max(0, depth[key] - 1);
-        pos = tagStart + closeLength;
-        continue scan;
-      }
-      if (matchOpenTag(xml, tagStart, prefixes, name) !== -1) {
-        const tagEnd = xml.indexOf(">", tagStart);
-        if (tagEnd === -1) {
-          break scan;
-        }
-        if (xml[tagEnd - 1] !== "/") {
-          depth[key] += 1;
-        }
-        pos = tagEnd + 1;
-        continue scan;
-      }
-    }
-
-    if (
-      !xml.startsWith("<w:p", tagStart) ||
-      !isXmlNameBoundary(xml[tagStart + 4])
-    ) {
-      pos = tagStart + 1;
-      continue;
-    }
-
-    const tagEnd = xml.indexOf(">", tagStart);
-    if (tagEnd === -1) {
-      break;
-    }
-    const openTag = xml.slice(tagStart, tagEnd + 1);
-    const paraId =
-      /\bw14:paraId\s*=\s*(?<quote>["'])(?<id>[^"']+)\k<quote>/u.exec(openTag)
-        ?.groups?.["id"];
-    const container: ParagraphContainer = {
-      inFallback: depth.fallback > 0,
-      inAlternateContent: depth.alternateContent > 0,
-      textBoxDepth: depth.textBox,
-      tableDepth: depth.tableCell,
+    const inside: ParagraphContainer = {
+      inFallback: container.inFallback || fallback.has(name),
+      inAlternateContent:
+        container.inAlternateContent || alternateContent.has(name),
+      textBoxDepth: container.textBoxDepth + (name === "w:txbxContent" ? 1 : 0),
+      tableDepth: container.tableDepth + (name === "w:tc" ? 1 : 0),
     };
-
-    if (xml[tagEnd - 1] === "/") {
-      // Self-closing <w:p ... /> — resolved immediately, never pushed.
-      paragraphs.push({ start: tagStart, end: tagEnd + 1, paraId, container });
-    } else {
-      open.push(paragraphs.length);
-      paragraphs.push({ start: tagStart, end: tagStart, paraId, container });
-    }
-    pos = tagEnd + 1;
-  }
-
+    for (const child of getChildElements(element)) visit(child, inside);
+  };
+  visit(readRoot(xml), {
+    inFallback: false,
+    inAlternateContent: false,
+    textBoxDepth: 0,
+    tableDepth: 0,
+  });
   return paragraphs;
 }
 

@@ -20,7 +20,6 @@
 
 import { panic } from "better-result";
 
-import { formatOoxmlCounter } from "../../docx/ooxmlCounterFormatter";
 import { calculateColumnWidths } from "../../layout-engine/paginator";
 import {
   type ResolvedFlowBlock,
@@ -44,72 +43,19 @@ import type {
   BlockContent,
   Endnote,
   EndnotePosition,
-  EndnoteProperties,
   SectionProperties,
 } from "../../types/document";
 import type { NoteStoryKey } from "../../types/editor-story";
 import { getColumns } from "../sectionColumns";
 import {
   collectEndnoteRefs,
-  computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
   convertNoteStoryToFlowBlocks,
   type MeasureBlocksFn,
   measureNoteStory,
   noteStoryBlocks,
 } from "./footnoteLayout";
-
-type EndnoteNumberingInput = {
-  blocks: readonly FlowBlock[];
-  endnotes: readonly Endnote[] | undefined;
-  sections: readonly (SectionProperties | undefined)[];
-  defaults: EndnoteProperties | undefined;
-};
-
-/** Use the referring section's settings even when a later section displays the note. */
-export function resolveEndnoteNumbering({
-  blocks,
-  endnotes,
-  sections,
-  defaults,
-}: EndnoteNumberingInput) {
-  const displayTexts = new Map<number, string>();
-  if (!endnotes?.length) {
-    return { displayNumbers: new Map<number, number>(), displayTexts };
-  }
-
-  const referenceSections = firstReferenceSections(blocks);
-  const displayNumbers = computeNoteDisplayNumbers(endnotes, [
-    ...referenceSections.keys(),
-  ]);
-  let activeSection: number | undefined;
-  let nextNumber = 1;
-  for (const noteId of displayNumbers.keys()) {
-    const section =
-      referenceSections.get(noteId) ??
-      panic("Missing endnote reference section");
-    const properties = sections[section]?.endnotePr;
-    const start = properties?.numStart ?? defaults?.numStart ?? 1;
-    const restart = properties?.numRestart ?? defaults?.numRestart;
-    if (
-      activeSection === undefined ||
-      (section !== activeSection && restart === "eachSect")
-    ) {
-      nextNumber = start;
-    }
-    activeSection = section;
-    displayNumbers.set(noteId, nextNumber);
-    displayTexts.set(
-      noteId,
-      formatOoxmlCounter(
-        nextNumber,
-        properties?.numFmt ?? defaults?.numFmt ?? "lowerRoman",
-      ),
-    );
-    nextNumber += 1;
-  }
-  return { displayNumbers, displayTexts };
-}
+import type { NoteLabels } from "./noteNumbering";
 
 /** A story an endnote area stacks: its separator, or one of its notes. */
 type AreaStory = {
@@ -139,10 +85,8 @@ export type PrepareEndnoteAreasInput = {
   /** The body's top-level flow blocks, markers already renumbered. */
   blocks: readonly FlowBlock[];
   endnotes: readonly Endnote[] | undefined;
-  /** Endnote `w:id` → reference-order number, as the body markers show it. */
-  displayNumbers: ReadonlyMap<number, number>;
-  /** Endnote `w:id` → the formatted number the body marker shows. */
-  displayTexts: ReadonlyMap<number, string>;
+  /** The labels the body markers show, in reference order. */
+  labels: NoteLabels;
   position: EndnotePosition;
   /**
    * Section properties by section index: `w:noEndnote`, and the column width
@@ -187,15 +131,15 @@ export function prepareEndnoteAreas(
       notesById.set(note.id, note);
     }
   }
-  if (notesById.size === 0 || input.displayNumbers.size === 0) {
+  if (notesById.size === 0 || input.labels.size === 0) {
     return undefined;
   }
 
   const finalSection = countSectionBreaks(input.blocks);
   const referenceSection = firstReferenceSections(input.blocks);
-  // `displayNumbers` is in reference order, which is the order notes appear in.
+  // `labels` is in reference order, which is the order notes appear in.
   const notesBySection = new Map<number, number[]>();
-  for (const noteId of input.displayNumbers.keys()) {
+  for (const noteId of input.labels.keys()) {
     if (!notesById.has(noteId)) {
       continue;
     }
@@ -242,12 +186,11 @@ export function prepareEndnoteAreas(
     const stories: AreaStory[] = [{ note: undefined, blocks: separator }];
     for (const noteId of noteIds) {
       const note = notesById.get(noteId)!; // SAFETY: filtered above
+      const label =
+        input.labels.get(noteId) ?? panic("A placed endnote has a label");
       stories.push({
         note: { kind: "endnote", noteId },
-        blocks: noteStoryBlocks(note, input.displayNumbers.get(noteId) ?? 0, {
-          ...input.options,
-          displayText: input.displayTexts.get(noteId) ?? String(noteId),
-        }),
+        blocks: noteStoryBlocks(note, label, input.options),
       });
     }
     // The area's spacing resolves across its stories, as the painter reads

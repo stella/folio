@@ -45,6 +45,7 @@ import { resolveShadingFill } from "../../utils/formatToStyle";
 import { resolveTextScalePercent } from "../../utils/horizontalScale";
 import { halfPointsToPixels, halfPointsToPoints } from "../../utils/units";
 import { twipsToPixels } from "./flowConversionShared";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
 import { applyRunFormattingOverrides } from "./runFormattingMerge";
 import {
   isAutomaticTextColorValue,
@@ -407,6 +408,9 @@ export function extractRunFormatting(
           formatting.endnoteRefId = id;
         } else {
           formatting.footnoteRefId = id;
+        }
+        if (attrs.customMarkFollows === true) {
+          formatting.noteMarkSource = NOTE_MARK_SOURCE.custom;
         }
         break;
       }

@@ -1,0 +1,5 @@
+{
+  "reason": "Where a line breaks, how high it is and which mark a note shows are decided while pages are laid out, and the first layout runs as a document opens.",
+  "react": { "minified": 5200, "gzip": 2300 },
+  "vue": { "minified": 5200, "gzip": 2300 }
+}

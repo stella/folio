@@ -47,6 +47,34 @@ describe("toFlowBlocks table indent compatibility", () => {
     expect(block?.indentCompatibility).toEqual({ type: "legacy" });
   });
 
+  test("keeps the policy off a table nested in a cell", () => {
+    const inner = tableDoc(null).firstChild;
+    if (!inner) {
+      throw new Error("Expected a nested table");
+    }
+    const outer = schema.node("doc", null, [
+      schema.node("table", { columnWidths: [5000] }, [
+        schema.node("tableRow", null, [
+          schema.node("tableCell", { borders: null }, [
+            inner,
+            schema.node("paragraph"),
+          ]),
+        ]),
+      ]),
+    ]);
+    const block = toFlowBlocks(outer, {
+      tableIndentCompatibility: { type: "legacy" },
+    }).find((b) => b.kind === "table");
+    const nested = block?.rows
+      .at(0)
+      ?.cells.at(0)
+      ?.blocks.find((b) => b.kind === "table");
+
+    expect(block?.indentCompatibility).toEqual({ type: "legacy" });
+    expect(nested).toBeDefined();
+    expect(nested?.indentCompatibility).toBeUndefined();
+  });
+
   test("leaves the policy unset when the document uses border-edge indents", () => {
     expect(firstTable(tableDoc(null)).indentCompatibility).toBeUndefined();
   });

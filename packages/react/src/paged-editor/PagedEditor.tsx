@@ -1498,11 +1498,10 @@ function buildFootnoteRenderItems(
       }
 
       const content = footnoteContentMap.get(fnId);
-      const displayNum = content?.displayNumber ?? 0;
       const text = getFootnoteText(fn);
 
       items.push({
-        displayNumber: String(displayNum),
+        displayNumber: content?.displayNumber ?? "",
         noteId: fnId,
         text,
         ...(content

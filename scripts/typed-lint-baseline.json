@@ -874,9 +874,6 @@
   "packages/core/src/internal/prosemirrorAttrBoundary.ts": {
     "typescript(consistent-return) afa68dc1f730976e": 1
   },
-  "packages/core/src/layout-bridge/convert/endnoteLayout.ts": {
-    "typescript(strict-boolean-expressions) 0f02684a8ef6aa76": 1
-  },
   "packages/core/src/layout-bridge/convert/flowBlockPostprocessing.ts": {
     "typescript(no-unnecessary-type-assertion) 9d2e00e0040b164c": 1,
     "typescript(no-unnecessary-type-assertion) da65bf0bee5c8d6a": 1,

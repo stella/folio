@@ -34,21 +34,6 @@ const markCharacterStyleFormatting = (
   return styleResolver.getRunStyleOwnProperties(styleId);
 };
 
-/** The mark's own properties: its `w:rStyle` character style under its direct `w:rPr`. */
-export const resolveParagraphMarkOwnFormatting = (
-  mark: DeepReadonly<TextFormatting> | undefined,
-  styleResolver: RunStyleResolver,
-): DeepReadonly<TextFormatting> | undefined => {
-  const characterStyle = markCharacterStyleFormatting(mark, styleResolver);
-  if (characterStyle === undefined) {
-    return mark;
-  }
-  return cascadeStyleTextFormatting([
-    { formatting: characterStyle, type: "style" },
-    { formatting: mark, type: "direct" },
-  ]).formatting;
-};
-
 /** The paragraph mark's fully resolved run properties. */
 export const resolveParagraphMarkFormatting = (
   pmAttrs: PMParagraphAttrs,

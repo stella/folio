@@ -1188,9 +1188,9 @@ describe("runLayoutPipeline", () => {
     ]);
 
     // The footnote area numbering comes from the same map as the body markers.
-    expect(capturedContentMap?.get(5)?.displayNumber).toBe(1);
-    expect(capturedContentMap?.get(2)?.displayNumber).toBe(2);
-    expect(capturedContentMap?.get(9)?.displayNumber).toBe(3);
+    expect(capturedContentMap?.get(5)?.displayNumber).toBe("1");
+    expect(capturedContentMap?.get(2)?.displayNumber).toBe("2");
+    expect(capturedContentMap?.get(9)?.displayNumber).toBe("3");
     expect(capturedContentMap?.has(1)).toBe(false);
     expect(layoutErrors).toHaveLength(0);
   });
@@ -2008,7 +2008,7 @@ describe("runLayoutPipeline", () => {
     });
     expect(firstParagraph?.attrs?.lineBreakRules).toEqual({
       useLegacyEthiopicAmharicRules: true,
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spaces",
     });
     expect(firstParagraph?.attrs?.automaticHyphenation).toEqual({
       enabled: true,
@@ -2027,7 +2027,7 @@ describe("runLayoutPipeline", () => {
     });
     expect(capturedHfOptions?.lineBreakRules).toEqual({
       useLegacyEthiopicAmharicRules: true,
-      noBreakSpaceJoinsSpaces: true,
+      noBreakSpaceJoins: "spaces",
     });
     expect(capturedHfOptions?.automaticHyphenation).toEqual({
       enabled: true,

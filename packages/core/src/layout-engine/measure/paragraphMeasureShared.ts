@@ -13,6 +13,7 @@ import type {
   MathRun,
   MeasuredFieldText,
   MeasuredLine,
+  ParagraphAttrs,
   ParagraphBlock,
   Run,
   TabRun,
@@ -28,6 +29,7 @@ import {
 } from "./measureHelpers";
 import { getFontMetrics, measureTextWidth } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
+import { resolveParagraphMarkFont } from "./paragraphMarkFont";
 
 // Default values - match OOXML spec defaults
 export const DEFAULT_FONT_SIZE = 11; // 11pt (Word 2007+ default)
@@ -135,12 +137,6 @@ export type LineState = {
   justificationPaint?: NonNullable<MeasuredLine["justificationPaint"]>;
   maxFontSize: number;
   maxFontMetrics: FontMetrics | null;
-  /**
-   * Largest tab font on the line. Tabs are whitespace: their font sizes the
-   * line only when no other run on it does (a line of nothing but tabs).
-   */
-  maxTabFontSize: number;
-  maxTabFontMetrics: FontMetrics | null;
   /** Maximum inline image height in pixels (already in px, not points) */
   maxImageHeightPx: number;
   /** Baseline bounds for inline pictures when one has an authored offset. */
@@ -171,7 +167,7 @@ export type LineState = {
  * (FieldRun page numbers, etc.) consistent with TextRun handling.
  */
 export function runToFontStyle(
-  run: TextRun | TabRun | FieldRun | MathRun,
+  run: TextRun | TabRun | FieldRun | MathRun | LineBreakRun,
 ): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 }
@@ -282,3 +278,104 @@ export function isBlockLayoutImageRun(run: ImageRun): boolean {
 export function isSpaceOrTab(char: string | undefined): boolean {
   return char === " " || char === "\t";
 }
+
+type RunFont = {
+  fontSize: number;
+  fontFamily: string;
+  alternateFontFamily?: string | undefined;
+};
+
+/** A run's font properties, with what the block says about its fonts. */
+const fontIn = (
+  attrs: ParagraphAttrs | undefined,
+  { alternateFontFamily, ...font }: RunFont,
+): Omit<TextRun, "kind" | "text"> => ({
+  ...font,
+  ...(alternateFontFamily === undefined ? {} : { alternateFontFamily }),
+  ...(attrs?.embeddedFontFamilyMap === undefined
+    ? {}
+    : { embeddedFontFamilyMap: attrs.embeddedFontFamilyMap }),
+  ...(attrs?.documentFontFacts === undefined
+    ? {}
+    : { documentFontFacts: attrs.documentFontFacts }),
+});
+
+const runInFont = (
+  attrs: ParagraphAttrs | undefined,
+  font: RunFont,
+): TextRun => ({ kind: "text", text: "", ...fontIn(attrs, font) });
+
+const defaultFont = (attrs: ParagraphAttrs | undefined): RunFont => ({
+  fontSize: attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,
+  fontFamily: attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY,
+  alternateFontFamily: attrs?.defaultAlternateFontFamily,
+});
+
+/** An empty run in the default font of the paragraph's runs. */
+export const defaultFontRun = (attrs: ParagraphAttrs | undefined): TextRun =>
+  runInFont(attrs, defaultFont(attrs));
+
+/** A break in its own font, with the paragraph's default for what it leaves out. */
+const breakInFont = (
+  attrs: ParagraphAttrs | undefined,
+  run: LineBreakRun,
+): LineBreakRun => {
+  const base = defaultFont(attrs);
+  // The default face's alternate belongs to that face alone.
+  const font =
+    run.fontFamily === undefined
+      ? base
+      : { fontSize: base.fontSize, fontFamily: run.fontFamily };
+  return { ...fontIn(attrs, font), ...run };
+};
+
+type BlankLineFont = {
+  /** What sizes the line. */
+  source: "break" | "mark" | "blank";
+  run: TextRun | TabRun | LineBreakRun;
+};
+
+/**
+ * The font that sizes a line that holds only tabs and breaking spaces:
+ * the break that ends it, the paragraph mark on the last line or, where a
+ * wrap ends it, its largest tab or space.
+ */
+export const blankLineFont = (
+  { runs, attrs }: Pick<ParagraphBlock, "runs" | "attrs">,
+  {
+    fromRun,
+    fromChar,
+    toRun,
+    toChar,
+  }: Pick<LineState, "fromRun" | "fromChar" | "toRun" | "toChar">,
+): BlankLineFont => {
+  const ending = runs[toRun];
+  if (ending !== undefined && isLineBreakRun(ending)) {
+    return { source: "break", run: breakInFont(attrs, ending) };
+  }
+  // The one line of a paragraph without visible text spans no characters.
+  const isOnlyLine = fromRun === toRun && fromChar === toChar;
+  const isLastLine =
+    ending === undefined ||
+    (toRun === runs.length - 1 &&
+      (!isTextRun(ending) || toChar >= ending.text.length));
+  if (isOnlyLine || isLastLine) {
+    return {
+      source: "mark",
+      run: runInFont(attrs, resolveParagraphMarkFont(attrs)),
+    };
+  }
+  let largest: TextRun | TabRun | undefined;
+  for (let index = fromRun; index <= toRun; index += 1) {
+    const run = runs[index];
+    if (
+      run !== undefined &&
+      (isTabRun(run) || isTextRun(run)) &&
+      run.fontSize !== undefined &&
+      run.fontSize > (largest?.fontSize ?? 0)
+    ) {
+      largest = run;
+    }
+  }
+  return { source: "blank", run: largest ?? defaultFontRun(attrs) };
+};

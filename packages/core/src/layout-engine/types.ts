@@ -191,6 +191,11 @@ export type RunFormatting = {
   footnoteRefId?: number;
   /** Endnote reference ID (if this run contains an endnote reference) */
   endnoteRefId?: number;
+  /**
+   * Set on a note reference whose sign is the text after it
+   * (`w:customMarkFollows`); absent when the reference shows the note's number.
+   */
+  noteMarkSource?: "custom";
   /** Comment IDs if this run is within a comment range */
   commentIds?: number[];
   /** Whether this run is a tracked insertion */
@@ -378,9 +383,10 @@ export type ImageRun = {
 };
 
 /**
- * A line break run.
+ * A line break run. Its formatting sizes the line it ends when nothing else
+ * on that line has a height.
  */
-export type LineBreakRun = {
+export type LineBreakRun = RunFormatting & {
   kind: "lineBreak";
   /** Text-wrapping break clearance (`w:br/@w:clear`, ECMA-376 §17.3.3.1). */
   clear?: "none" | "left" | "right" | "all";
@@ -586,10 +592,11 @@ export type ParagraphAttrs = {
     noLineBreaksAfter?: { language?: string; characters: string };
     useLegacyEthiopicAmharicRules?: boolean;
     /**
-     * Spaces touching a no-break space offer no line break
-     * (`compatibilityMode` 14 and later; see `noBreakSpaceJoins.ts`).
+     * What offers no line break beside a no-break space, by
+     * `compatibilityMode` (see `noBreakSpaceJoins.ts`): `spaces` from mode 14
+     * on, hyphens and dashes before it too from mode 15 on.
      */
-    noBreakSpaceJoinsSpaces?: boolean;
+    noBreakSpaceJoins?: "spaces" | "spacesAndDashes";
   };
   /** The stated OOXML outline level (`w:outlineLvl`), heading or body text. */
   outlineLevel?: OutlineLevel;
@@ -701,7 +708,18 @@ export type ParagraphAttrs = {
    * marker column.
    */
   listMarkerSecondSlotOffsetTwips?: number;
-  // Default font for empty paragraphs (from style's rPr / pPr/rPr)
+  /**
+   * The paragraph mark's own resolved font, apart from the default font of the
+   * body runs: it sizes an empty paragraph and a blank last line.
+   */
+  paragraphMarkFont?: {
+    /** In points. */
+    fontSize?: number;
+    fontFamily?: string;
+    /** OOXML alternate-name fallback for `fontFamily`. */
+    alternateFontFamily?: string;
+  };
+  // Default font of the paragraph's runs (from the style cascade)
   defaultFontSize?: number; // in points
   defaultFontFamily?: string;
   /** OOXML alternate-name fallback for `defaultFontFamily`. */
@@ -1676,8 +1694,8 @@ export type FootnoteWindow = {
 export type FootnoteContent = {
   /** Footnote ID. */
   id: number;
-  /** Display number (e.g. 1, 2, 3). */
-  displayNumber: number;
+  /** The reference mark the body shows, empty for a note with a sign of its own. */
+  displayNumber: string;
   /** FlowBlocks for rendering the footnote content. */
   blocks: FlowBlock[];
   /** Measurements for the blocks. */

@@ -64,8 +64,8 @@ const isWhitespace = (character: string | undefined): boolean =>
   character === "\n" ||
   character === "\r";
 
-/** End offset (exclusive) of the tag opening at `start`, skipping quoted values. */
-const tagEnd = (xml: string, start: number): number => {
+/** End offset (exclusive) of the tag opening at `start`, skipping quoted values, or -1. */
+export const tagEnd = (xml: string, start: number): number => {
   let quote: string | null = null;
   for (let index = start + 1; index < xml.length; index += 1) {
     const character = xml[index];
@@ -104,26 +104,42 @@ const OPAQUE_REGIONS = [
   { open: "<?", close: "?>" },
 ] as const;
 
+/**
+ * End offset (exclusive) of the comment, CDATA section or processing
+ * instruction opening at `start`, whose text is no markup: -1 when it is never
+ * closed, `undefined` when none opens there. A scan that reads tags literally
+ * asks this at every `<`, so a tag spelled inside one is never an element.
+ */
+export const opaqueRegionEnd = (
+  xml: string,
+  start: number,
+): number | undefined => {
+  const next = xml[start + 1];
+  if (next !== "!" && next !== "?") return undefined;
+  for (const { open, close } of OPAQUE_REGIONS) {
+    if (!xml.startsWith(open, start)) continue;
+    const closeStart = xml.indexOf(close, start + open.length);
+    return closeStart === -1 ? -1 : closeStart + close.length;
+  }
+  return undefined;
+};
+
 type TagVisitor = (tag: string, isRoot: boolean) => void;
 
 /** Visit every start tag of `xml` that declares a namespace, root first. */
 const visitDeclaringStartTags = (xml: string, visit: TagVisitor): boolean => {
   let seenRoot = false;
   let pos = 0;
-  scan: while (pos < xml.length) {
+  while (pos < xml.length) {
     const start = xml.indexOf("<", pos);
     if (start === -1) {
       break;
     }
-    for (const { open, close } of OPAQUE_REGIONS) {
-      if (xml.startsWith(open, start)) {
-        const closeStart = xml.indexOf(close, start + open.length);
-        if (closeStart === -1) {
-          return false;
-        }
-        pos = closeStart + close.length;
-        continue scan;
-      }
+    const opaqueEnd = opaqueRegionEnd(xml, start);
+    if (opaqueEnd === -1) return false;
+    if (opaqueEnd !== undefined) {
+      pos = opaqueEnd;
+      continue;
     }
     const next = xml[start + 1];
     if (next === "!" || next === "/") {
@@ -434,6 +450,28 @@ export const matchOpenTag = (
   return -1;
 };
 
+/**
+ * The length of the tag at `start` that closes what `closeTag` (`</w:p>`)
+ * does, or -1. White space may stand before its `>`.
+ */
+export const closeTagLength = (
+  xml: string,
+  start: number,
+  closeTag: string,
+): number => {
+  if (xml.startsWith(closeTag, start)) return closeTag.length;
+  const nameEnd = start + closeTag.length - 1;
+  if (
+    xml[start + 1] !== "/" ||
+    !isWhitespace(xml[nameEnd]) ||
+    !closeTag.startsWith(xml.slice(start, nameEnd))
+  )
+    return -1;
+  let end = nameEnd;
+  while (isWhitespace(xml[end])) end += 1;
+  return xml[end] === ">" ? end + 1 - start : -1;
+};
+
 /** The length of the close tag of `localName` under one of `prefixes` at `start`, or -1. */
 export const matchCloseTag = (
   xml: string,
@@ -442,10 +480,12 @@ export const matchCloseTag = (
   localName: string,
 ): number => {
   for (const prefix of prefixes) {
-    const literal = closeTagLiteral(prefix, localName);
-    if (xml.startsWith(literal, start)) {
-      return literal.length;
-    }
+    const length = closeTagLength(
+      xml,
+      start,
+      closeTagLiteral(prefix, localName),
+    );
+    if (length !== -1) return length;
   }
   return -1;
 };

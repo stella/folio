@@ -66,6 +66,8 @@ function paragraphFragmentAttrs(
     delete attrs.keepNext;
     delete attrs.runInWithNext;
     delete attrs.listParagraphMarkFontSize;
+    // The mark stands after the last break.
+    delete attrs.paragraphMarkFont;
     if (attrs.spacing) {
       delete attrs.spacing.after;
     }

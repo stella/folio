@@ -162,7 +162,7 @@ const footnoteContent = (id: number, text: string): FootnoteContent => {
   const measure = measures.at(0);
   return {
     id,
-    displayNumber: id,
+    displayNumber: String(id),
     blocks,
     measures,
     height: measure?.kind === "paragraph" ? measure.totalHeight : 0,
@@ -443,7 +443,7 @@ describe("footnote bodies", () => {
         footnoteContentById: new Map([
           [
             FOOTNOTE_ID,
-            { id: FOOTNOTE_ID, displayNumber: 1, blocks, measures, height },
+            { id: FOOTNOTE_ID, displayNumber: "1", blocks, measures, height },
           ],
         ]),
       });
@@ -601,7 +601,7 @@ describe("footnote bodies", () => {
       );
       const note: FootnoteContent = {
         id: FOOTNOTE_ID,
-        displayNumber: 1,
+        displayNumber: "1",
         blocks: noteBlocks,
         measures: noteMeasures,
         height: noteHeight,
@@ -750,7 +750,7 @@ describe("footnote bodies", () => {
       const noteMeasure = noteMeasures.at(0);
       const note: FootnoteContent = {
         id: FOOTNOTE_ID,
-        displayNumber: 1,
+        displayNumber: "1",
         blocks: noteBlocks,
         measures: noteMeasures,
         height: noteMeasure?.kind === "paragraph" ? noteMeasure.totalHeight : 0,
@@ -833,7 +833,7 @@ describe("footnote bodies", () => {
       const noteMeasure = noteMeasures.at(0);
       const note: FootnoteContent = {
         id: FOOTNOTE_ID,
-        displayNumber: 1,
+        displayNumber: "1",
         blocks: noteBlocks,
         measures: noteMeasures,
         height: noteMeasure?.kind === "table" ? noteMeasure.totalHeight : 0,

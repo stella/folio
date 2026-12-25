@@ -7,8 +7,15 @@ import {
   convertFootnoteToContent,
   convertNoteStoryToFlowBlocks,
 } from "./footnoteLayout";
+import type { NoteLabel } from "./noteNumbering";
+import { NOTE_MARK_SOURCE } from "./noteReferences";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+const automaticLabel = (text: string): NoteLabel => ({
+  source: NOTE_MARK_SOURCE.automatic,
+  text,
+});
 
 function footnoteFromParagraphXml(paragraphXml: string) {
   const footnote = parseFootnotes(
@@ -23,7 +30,7 @@ function footnoteFromParagraphXml(paragraphXml: string) {
 function convert(paragraphXml: string, displayNumber: number): FlowBlock[] {
   return convertFootnoteToContent(
     footnoteFromParagraphXml(paragraphXml),
-    displayNumber,
+    automaticLabel(String(displayNumber)),
     400,
     {
       measureBlocks: (blocks) =>
@@ -176,7 +183,12 @@ for (const kind of ["footnote", "endnote"] as const) {
           return [];
         },
       };
-      const content = convertFootnoteToContent(note, 1, 400, options);
+      const content = convertFootnoteToContent(
+        note,
+        automaticLabel("1"),
+        400,
+        options,
+      );
       expect(visibleText(firstParagraphRuns(content.blocks))).toBe(
         markupView === "original" ? "1 basedeleted" : "1 baseinserted",
       );
