@@ -639,9 +639,18 @@ class ReplayModel {
     this.containers.set("root", root);
     const tablesByIndex = new Map<number, TableEntry>();
     const tableBlocksByIndex = new Map<number, FolioAIBlock[]>();
-    let lastOuterCellContainer: string | undefined;
+    // A cell ends with a paragraph of its own, so the table's next paragraph
+    // after a nested table names the cell that holds it.
+    const cellAround = (at: number, outerTableIndex: number) => {
+      const next = blocks
+        .slice(at)
+        .find(({ table }) => table?.tableIndex === outerTableIndex);
+      return next === undefined
+        ? undefined
+        : containerOf(next, textBoxByParaId);
+    };
 
-    for (const block of blocks) {
+    for (const [at, block] of blocks.entries()) {
       if (block.kind === "diagnostic") continue;
       const key = idKey(block.id);
       this.snapshotText.set(key, block.text);
@@ -659,23 +668,20 @@ class ReplayModel {
       this.byKey.set(key, para);
       this.paraByLiveId.set(key, para);
       if (block.table === undefined) {
-        lastOuterCellContainer = undefined;
         const hostList = this.containers.get(container) ?? [];
         hostList.push(para);
         this.containers.set(container, hostList);
       } else {
-        const isNested =
-          block.table.outerTableIndex !== undefined &&
-          block.table.tableIndex !== block.table.outerTableIndex;
+        const { outerTableIndex, tableIndex } = block.table;
         let tbl = tablesByIndex.get(block.table.tableIndex);
         if (tbl === undefined) {
           const tKey = `tbl:${String(this.nextTableKey++)}`;
           const textBoxHost = textBoxPrefixOf(block, textBoxByParaId);
           const defaultHost = textBoxHost === "" ? "root" : textBoxHost;
           const hostContainer =
-            isNested && lastOuterCellContainer !== undefined
-              ? lastOuterCellContainer
-              : defaultHost;
+            outerTableIndex === undefined || outerTableIndex === tableIndex
+              ? defaultHost
+              : (cellAround(at, outerTableIndex) ?? defaultHost);
           tbl = {
             kind: "table",
             key: tKey,
@@ -692,7 +698,6 @@ class ReplayModel {
           hostList.push(tbl);
           this.containers.set(hostContainer, hostList);
         }
-        if (!isNested) lastOuterCellContainer = container;
         tbl.cellKeys.push(key);
         tableBlocksByIndex.get(block.table.tableIndex)!.push(block);
         const cellList = this.containers.get(container) ?? [];
@@ -704,7 +709,7 @@ class ReplayModel {
       this.initTableGrid(
         tbl,
         tableBlocksByIndex.get(tableIndex) ?? [],
-        textBoxByParaId,
+        (block) => containerOf(block, textBoxByParaId),
       );
     }
   }
@@ -712,7 +717,7 @@ class ReplayModel {
   private initTableGrid(
     tbl: TableEntry,
     blocks: readonly FolioAIBlock[],
-    textBoxByParaId?: ReadonlyMap<string, string>,
+    cellContainerOf: (block: FolioAIBlock) => string,
   ): void {
     let maxRow = -1;
     let maxCol = 0;
@@ -742,7 +747,7 @@ class ReplayModel {
     const seenCells = new Set<string>();
     for (const b of blocks) {
       if (b.table === undefined) continue;
-      const container = containerOf(b, textBoxByParaId);
+      const container = cellContainerOf(b);
       if (seenCells.has(container)) continue;
       seenCells.add(container);
       const row = tbl.rows[b.table.rowIndex];
@@ -1659,9 +1664,12 @@ class ReplayModel {
         if (tableBlocks.length > 0) {
           const tKey = `tbl:${String(this.nextTableKey++)}`;
           const cellKeys: string[] = [];
+          // Another table may have been read at this one's place.
+          const cellContainerOf = (block: FolioAIBlock) =>
+            `${tKey}/${containerOf(block)}`;
           for (const cb of tableBlocks) {
             const cKey = idKey(cb.id);
-            const cContainer = containerOf(cb);
+            const cContainer = cellContainerOf(cb);
             const cPara: ParagraphEntry = {
               kind: "paragraph",
               key: cKey,
@@ -1686,7 +1694,7 @@ class ReplayModel {
           };
           this.byKey.set(tKey, tbl);
           this.tableByKey.set(tKey, tbl);
-          this.initTableGrid(tbl, tableBlocks);
+          this.initTableGrid(tbl, tableBlocks, cellContainerOf);
           insertedEntries.push(tbl);
           addedKeys.push(tKey);
         }

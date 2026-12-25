@@ -10,6 +10,12 @@ import * as parser from "../docx/xmlParser";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { createEmptyDocument } from "../utils/createDocument";
 
+/** An operation and the comments its receipt says it retired. */
+type RetiredComments = [
+  operationId: string,
+  commentIds: (string | undefined)[] | undefined,
+];
+
 const structuralSaveWork = async (reviewer: FolioDocxReviewer) => {
   const parses = spyOn(parser, "parseXmlDocument");
   const fragments = spyOn(capture, "isSafeCapturedXmlDocument");
@@ -227,7 +233,7 @@ test("a batch of replacements around one comment is checked as a whole, once", a
       );
       expect(skipped).toEqual([]);
       expect(applied).toHaveLength(count);
-      expect(
+      expect<RetiredComments[]>(
         applied.flatMap(({ id, retiredCommentIds }) =>
           retiredCommentIds === undefined ? [] : [[id, retiredCommentIds]],
         ),
@@ -294,7 +300,7 @@ test("a replacement names the comment it takes out where earlier ones moved or r
         mode: "tracked-changes",
       });
       expect(skipped).toEqual([]);
-      expect(
+      expect<RetiredComments[]>(
         applied.map(({ id, retiredCommentIds }) => [id, retiredCommentIds]),
       ).toEqual([
         ["grow", undefined],

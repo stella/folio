@@ -6,6 +6,14 @@
       "digest": "9a8d99bd",
       "note": "A cell's deleted paragraph with paragraphs put before and after it and a table put before it: blocks put beside a cell's paragraph land beside its table, in both modes.",
       "date": "2026-11-26"
+    },
+    {
+      "seed": 334563218,
+      "path": "21:1:1:1:3:4",
+      "digest": "27a8fef6",
+      "counterexample": "[{\"container\":\"cell\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":false,\"pendingJoin\":\"none\",\"earlier\":[],\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"target\":\"anchor\"},{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"anchor\"}],\"deletionAt\":0}]",
+      "note": "A table and a paragraph put before a cell's deleted last paragraph: the replay filed the new table's cell with the cell that was read at its place, and named the paragraph's gap in the wrong one.",
+      "date": "2026-12-25"
     }
   ],
   "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted": [

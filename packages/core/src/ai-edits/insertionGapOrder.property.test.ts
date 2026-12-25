@@ -1037,7 +1037,9 @@ const createOrderProperty = (tally: Tally) =>
     const read = reviewed.looks.filter(
       ({ expected }) => expected !== undefined,
     );
-    expect(read.map(({ label: name, reads }) => ({ name, reads }))).toEqual(
+    expect<{ name: string; reads: ReadLook | undefined }[]>(
+      read.map(({ label: name, reads }) => ({ name, reads })),
+    ).toEqual(
       read.map(({ label: name, expected }) => ({ name, reads: expected })),
     );
     tally.checked += 1;

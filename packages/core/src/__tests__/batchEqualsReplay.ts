@@ -229,9 +229,9 @@ export const expectBatchEqualsReplay = async ({
       ({ reason }) => reason !== "atomicBatchRejected",
     );
     expect(named).not.toEqual([]);
-    expect(named.map(({ id, reason }) => ({ id, reason }))).toEqual(
-      named.map(({ id }) => ({ id, reason: reasonAlone.get(id) })),
-    );
+    expect<{ id: string; reason: string | undefined }[]>(
+      named.map(({ id, reason }) => ({ id, reason })),
+    ).toEqual(named.map(({ id }) => ({ id, reason: reasonAlone.get(id) })));
     expect(
       normalizeDocumentForComparison(batchReviewer.toDocument(), baseline),
     ).toEqual(normalizeDocumentForComparison(initialDocument, baseline));
