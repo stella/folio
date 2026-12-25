@@ -4,16 +4,15 @@
  * control bound to that node; a control it left alone writes nothing.
  *
  * A binding opening does not resolve is written nowhere: such a control keeps
- * its own content, which is what the next open shows.
+ * its own content, which is what the next open shows, and the save counts it.
  */
 import { readDocxZip } from "@stll/docx-core/zip";
 
 import type {
-  BlockSdt,
   Document,
   HeaderFooter,
-  InlineSdt,
   Paragraph,
+  ParagraphContent,
   Run,
   RunContent,
 } from "../types/document";
@@ -26,8 +25,10 @@ import {
   boundControlText,
   characterOf,
   DATA_BINDING,
-  paragraphsOf,
+  isShown,
+  linesOf,
   shownRunsOf,
+  showsPrompt,
 } from "./boundControls";
 import {
   type BoundNode,
@@ -37,6 +38,10 @@ import {
   storeWithValue,
 } from "./boundControlValues";
 import { cloneDocumentWithParagraphPropertySources } from "./paragraphPropertySource";
+import {
+  visitDirectParagraphRuns,
+  visitInlineContentSlotsInContent,
+} from "./paragraphTraversal";
 import { parseRelationships } from "./relsParser";
 import { withoutPreservedSdtChild } from "./sdtProperties";
 import { parseXmlDocument } from "./xmlParser";
@@ -47,21 +52,45 @@ const paragraphIdsOf = (paragraphs: readonly Paragraph[]): string[] =>
   paragraphs.flatMap(({ paraId }) => paraId ?? []);
 
 /** Whether opening fills the control from its store when the two disagree. */
-const isFilledOnOpen = (control: BlockSdt | InlineSdt): boolean => {
-  const [block] = control.content;
-  const own = control.type === "inlineSdt" ? control.content : [];
-  const content =
-    control.content.length === 1 && block?.type === "paragraph"
-      ? block.content
-      : own;
+const isFilledOnOpen = ({ content, suggestion }: BoundControl): boolean => {
+  if (suggestion !== undefined) return false;
+  const [block, ...others] = content.type === "block" ? content.blocks : [];
+  const own = content.type === "inline" ? content.items : [];
+  const items =
+    others.length === 0 && block?.type === "paragraph" ? block.content : own;
   return (
-    content.length > 0 &&
-    content.every(
+    items.length > 0 &&
+    items.every(
       (item) =>
         item.type === "run" &&
         item.content.every(({ type }) => type === "text"),
     )
   );
+};
+
+/** Whether an item is a run of no text, which no one sees. */
+const isEmptyRun = (item: ParagraphContent): boolean =>
+  item.type === "run" &&
+  item.content.every((child) => child.type === "text" && child.text === "");
+
+/** Whether a control holds, or is, a tracked change no one has judged. */
+const hasPendingChange = (control: BoundControl): boolean => {
+  let isPending = control.suggestion !== undefined;
+  visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
+    if (
+      (item.type === "insertion" ||
+        item.type === "deletion" ||
+        item.type === "moveFrom" ||
+        item.type === "moveTo") &&
+      !item.content.every(isEmptyRun)
+    )
+      isPending = true;
+    visitDirectParagraphRuns(item, ({ propertyChanges }) => {
+      if (propertyChanges !== undefined && propertyChanges.length > 0)
+        isPending = true;
+    });
+  });
+  return isPending;
 };
 
 export type BoundControlSave = {
@@ -75,6 +104,8 @@ export type BoundControlSave = {
    */
   reachedParagraphs: readonly string[];
   reachedHeaderFooters: ReadonlySet<string>;
+  /** Those of either list that stand in a footnote or an endnote. */
+  noteParagraphs: ReadonlySet<string>;
   /** The text of each store part the changes reach, by its lower-case path. */
   stores: ReadonlyMap<string, string>;
   /**
@@ -86,6 +117,8 @@ export type BoundControlSave = {
   unmatched: number;
   /** Controls written without their binding, each holding text of its own. */
   unbound: number;
+  /** Edited controls whose value no store takes. */
+  unwritten: number;
 };
 
 const resolverOf = async (source: ArrayBuffer) => {
@@ -115,25 +148,29 @@ const runContentOf = (text: string): RunContent[] =>
 /**
  * Show `value` in a control of a document no one else holds: its first run
  * takes the text, and markers and pictures stay where they stand. Whether it
- * could: a control of several paragraphs, or of none, has no one place for it.
+ * could: a control of several paragraphs, or of none, has no one place for it,
+ * and one with a pending tracked change keeps what a reviewer has yet to judge.
  */
-const fill = (control: BlockSdt | InlineSdt, value: string): boolean => {
-  const lines = shownRunsOf(control);
-  const [runs] = lines;
-  if (lines.length !== 1 || runs === undefined) return false;
+const fill = (control: BoundControl, value: string): boolean => {
+  const [line, ...others] = linesOf(control);
+  if (
+    control.access === "unsupported" ||
+    line === undefined ||
+    others.length > 0 ||
+    hasPendingChange(control)
+  )
+    return false;
+  const runs = shownRunsOf(control).flat();
   const [first] = runs;
   if (first === undefined) {
-    if (value === "") return true;
     const run: Run = { type: "run", content: runContentOf(value) };
-    if (control.type === "inlineSdt") control.content.push(run);
-    else paragraphsOf(control.content).at(0)?.content.push(run);
+    line.push(run);
   }
   for (const run of runs)
     run.content = [
       ...(run === first ? runContentOf(value) : []),
       ...run.content.filter((item) => characterOf(item) === undefined),
     ];
-  delete control.properties.showingPlaceholder;
   return true;
 };
 
@@ -148,7 +185,7 @@ export const saveBoundControls = async ({
   document,
   changes,
   source,
-}: SaveBoundControlsOptions): Promise<BoundControlSave | undefined> => {
+}: SaveBoundControlsOptions): Promise<BoundControlSave> => {
   const resolve = await resolverOf(source);
   const nodes = new Map<string, BoundNode | undefined>();
   const nodeOf = (xml: string) => {
@@ -159,47 +196,71 @@ export const saveBoundControls = async ({
     }
     return nodes.get(xml);
   };
+  const { prompts, firstKeys } = changes;
+  const changedBindings = new Set(changes.changedBindings);
   const reached = new Map<string, BoundNode>();
-  for (const binding of changes.changedBindings) {
+  for (const binding of changedBindings) {
     const node = nodeOf(binding);
     if (node !== undefined) reached.set(node.key, node);
   }
-  if (reached.size === 0) return undefined;
 
   const isReached = (control: BoundControl) => {
     const node = nodeOf(control.binding);
-    return node !== undefined && reached.has(node.key);
+    return (
+      isShown(control) &&
+      (changedBindings.has(control.binding) ||
+        (node !== undefined && reached.has(node.key)))
+    );
   };
   const bound = (from: Document) =>
     boundControlStories(from).flatMap(boundControlsIn).filter(isReached);
   const controls = bound(document);
+  const textOf = (control: BoundControl) => boundControlText(control, prompts);
+  const firstKeyOf = ({ key }: BoundControl) => firstKeys.get(key) ?? key;
 
   const openedControls = new Map(
-    bound(changes.opened).map(({ id, control }) => [id, control]),
+    bound(changes.opened).map((control) => [control.key, control]),
   );
-  const isChanged = ({ id, control, binding }: BoundControl) => {
-    const text = boundControlText(control);
-    const opened = openedControls.get(id);
-    if (opened === undefined) return changes.changedAt.has(id);
+  const isChanged = (control: BoundControl) => {
+    const key = firstKeyOf(control);
+    const node = nodeOf(control.binding);
+    const text = textOf(control);
+    // Resolving a change or removing a marker can leave plain text the next
+    // open would fill from a store that never agreed with it.
+    const isRefilled =
+      node !== undefined && text !== node.value && isFilledOnOpen(control);
+    const opened = openedControls.get(key);
+    if (opened === undefined)
+      return (
+        isRefilled ||
+        (changes.changedAt.has(key) && text !== changes.addedTexts.get(key))
+      );
     return (
-      text !== boundControlText(opened) ||
-      // Resolving a change or removing a marker can leave plain text the next
-      // open would fill from a store that never agreed with it.
-      (text !== nodeOf(binding)?.value &&
-        isFilledOnOpen(control) &&
+      text !== textOf(opened) ||
+      (isRefilled &&
         canonicalJson(control.content) !== canonicalJson(opened.content))
     );
   };
   const values = new Map<string, { node: BoundNode; value: string }>();
-  const changedAt = ({ id }: BoundControl) => changes.changedAt.get(id) ?? 0;
-  for (const control of controls
-    .filter(
-      (candidate) => !changes.cut.has(candidate.id) && isChanged(candidate),
-    )
-    .toSorted((left, right) => changedAt(left) - changedAt(right))) {
-    const node = nodeOf(control.binding);
-    if (node !== undefined)
-      values.set(node.key, { node, value: boundControlText(control.control) });
+  let unwritten = 0;
+  const edits = [
+    ...controls
+      .filter(
+        (control) =>
+          !changes.cut.has(firstKeyOf(control)) && isChanged(control),
+      )
+      .map((control) => ({
+        binding: control.binding,
+        access: control.access,
+        text: textOf(control),
+        at: changes.changedAt.get(firstKeyOf(control)) ?? 0,
+      })),
+    ...changes.removed,
+  ].toSorted((left, right) => left.at - right.at);
+  for (const { binding, access, text } of edits) {
+    const node = nodeOf(binding);
+    if (node === undefined || access === "unsupported") unwritten += 1;
+    else values.set(node.key, { node, value: text });
   }
 
   const stores = new Map<string, string>();
@@ -224,41 +285,67 @@ export const saveBoundControls = async ({
       isWritten: changed !== undefined,
     };
   };
-  const holdsOwnText = (control: BoundControl) =>
-    changes.cut.has(control.id) &&
-    boundControlText(control.control) !== savedValue(control).value;
+  const isCut = (control: BoundControl) => changes.cut.has(firstKeyOf(control));
+  const holdsOwnText = (control: BoundControl) => {
+    const { value } = savedValue(control);
+    return isCut(control) && value !== undefined && textOf(control) !== value;
+  };
   const disagrees = (control: BoundControl) => {
     const { value, isWritten } = savedValue(control);
-    return isWritten && boundControlText(control.control) !== value;
+    return isWritten && textOf(control) !== value;
+  };
+  /**
+   * Whether its part marks it as showing a prompt an edit has replaced. The
+   * mark is off in the model where opening filled the control in.
+   */
+  const isFilledIn = (control: BoundControl) => {
+    const isMarked = control.properties[0].showingPlaceholder;
+    if (isMarked === undefined) return false;
+    if (isMarked) return !showsPrompt(control, prompts);
+    const opened = openedControls.get(firstKeyOf(control));
+    return opened === undefined || textOf(control) !== textOf(opened);
   };
   let written = document;
   let unmatched = 0;
   let unbound = 0;
   const filledParagraphs: string[] = [];
-  if (controls.some((control) => holdsOwnText(control) || disagrees(control))) {
+  if (
+    controls.some(
+      (control) =>
+        holdsOwnText(control) || disagrees(control) || isFilledIn(control),
+    )
+  ) {
     written = cloneDocumentWithParagraphPropertySources(document);
-    for (const entry of bound(written)) {
-      const { control, paragraphs } = entry;
-      if (holdsOwnText(entry)) {
-        const { properties } = control;
-        const preserved = withoutPreservedSdtChild(
-          properties.preserved,
-          DATA_BINDING,
-        );
-        if (preserved === undefined) delete properties.preserved;
-        else properties.preserved = preserved;
+    for (const control of bound(written)) {
+      let hasValue = isFilledIn(control);
+      let isRewritten = hasValue;
+      if (holdsOwnText(control)) {
+        for (const properties of control.properties) {
+          const preserved = withoutPreservedSdtChild(
+            properties.preserved,
+            DATA_BINDING,
+          );
+          if (preserved === undefined) delete properties.preserved;
+          else properties.preserved = preserved;
+        }
         unbound += 1;
-      } else if (!disagrees(entry)) continue;
-      else if (!fill(control, savedValue(entry).value ?? "")) {
-        unmatched += 1;
-        continue;
+        isRewritten = true;
+      } else if (disagrees(control)) {
+        if (fill(control, savedValue(control).value ?? "")) {
+          hasValue = true;
+          isRewritten = true;
+        } else unmatched += 1;
       }
-      filledParagraphs.push(...paragraphIdsOf(paragraphs));
+      if (hasValue)
+        for (const properties of control.properties)
+          delete properties.showingPlaceholder;
+      if (isRewritten)
+        filledParagraphs.push(...paragraphIdsOf(control.paragraphs));
     }
   }
   const holds = ([, { content }]: [string, HeaderFooter]) =>
     boundControlsIn(content).some(isReached);
-  const { headers, footers } = document.package;
+  const { headers, footers, footnotes, endnotes } = document.package;
   return {
     document: written,
     filledParagraphs,
@@ -268,14 +355,23 @@ export const saveBoundControls = async ({
     reachedHeaderFooters: new Set(
       [...(headers ?? []), ...(footers ?? [])].filter(holds).map(([id]) => id),
     ),
+    noteParagraphs: new Set(
+      [...(footnotes ?? []), ...(endnotes ?? [])].flatMap(({ content }) =>
+        boundControlsIn(content)
+          .filter(isReached)
+          .flatMap(({ paragraphs }) => paragraphIdsOf(paragraphs)),
+      ),
+    ),
     stores,
     changesBlockControl: controls.some(
-      ({ id, control: { type, properties } }) =>
-        type === "blockSdt" &&
-        (properties.showingPlaceholder === true || changes.cut.has(id)),
+      (control) =>
+        control.content.type === "block" &&
+        (control.properties[0].showingPlaceholder !== undefined ||
+          isCut(control)),
     ),
     unmatched,
     unbound,
+    unwritten,
   };
 };
 

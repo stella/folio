@@ -717,6 +717,7 @@ export async function parseDocxWithPreviewBudget(
           parseContext,
           previews.ledger,
           unnamedIds,
+          refreshBoundControls,
         ),
       );
       footnotes = notes.footnotes;
@@ -1694,6 +1695,7 @@ function parseNotesContent(
   context: ParseContext,
   previews: PreviewLedger,
   unnamedIds: PackageUnnamedParagraphIds,
+  refreshBoundControls: ((story: XmlElement) => void) | undefined,
 ): {
   footnotes: Footnote[];
   separators: NoteSeparatorStories;
@@ -1718,6 +1720,7 @@ function parseNotesContent(
     context.scoped({ part: "word/footnotes.xml" }),
     previews,
     unnamedPartParagraphIds(unnamedIds, "word/footnotes.xml"),
+    refreshBoundControls,
   );
 
   const endnoteMap = parseEndnotes(
@@ -1730,6 +1733,7 @@ function parseNotesContent(
     context.scoped({ part: "word/endnotes.xml" }),
     previews,
     unnamedPartParagraphIds(unnamedIds, "word/endnotes.xml"),
+    refreshBoundControls,
   );
 
   // Separator and continuation notes never reach the editable notes. The

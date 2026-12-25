@@ -301,6 +301,10 @@ export const serializeCanonicalSave = async ({
     (snapshot.saveBaseline === undefined
       ? bound?.filledParagraphs
       : bound?.reachedParagraphs) ?? [];
+  const isNoteParagraph = (id: string) =>
+    bound?.noteParagraphs.has(id) === true;
+  for (const id of boundParagraphs)
+    if (isNoteParagraph(id)) changedNoteParaIds.add(id);
   const useSelective =
     flags.selectiveSave && options?.mode !== FOLIO_DOCX_SERIALIZATION_MODE.full;
   let selectiveBuffer: ArrayBuffer | null = null;
@@ -364,24 +368,26 @@ export const serializeCanonicalSave = async ({
   if (
     snapshot.saveBaseline !== undefined &&
     source !== undefined &&
-    noteChanges.touched.length > 0
+    (noteChanges.touched.length > 0 || boundParagraphs.some(isNoteParagraph))
   )
     buffer = await withNotePartsFromSource({
       document: written,
       source,
       saved: buffer,
-      changedNoteParaIds: new Set(noteChanges.changedSinceSource),
+      changedNoteParaIds: new Set([
+        ...noteChanges.changedSinceSource,
+        ...(bound?.filledParagraphs.filter(isNoteParagraph) ?? []),
+      ]),
     });
   if (bound !== undefined) {
     const { withBoundStores } = await import("./boundControlSave");
     buffer = await withBoundStores(buffer, bound.stores);
-    if (bound.unmatched > 0)
-      onDiagnostic({
-        type: "boundControlUnmatched",
-        part: "word/document.xml",
-      });
-    if (bound.unbound > 0)
-      onDiagnostic({ type: "boundControlUnbound", part: "word/document.xml" });
+    for (const [type, count] of [
+      ["boundControlUnmatched", bound.unmatched],
+      ["boundControlUnbound", bound.unbound],
+      ["boundControlUnwritten", bound.unwritten],
+    ] as const)
+      if (count > 0) onDiagnostic({ type, part: "word/document.xml" });
   }
   let tripwireResult = null;
   if (flags.selectiveSaveTripwire && fullBuffer) {

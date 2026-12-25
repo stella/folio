@@ -352,12 +352,20 @@ const isWord = (node: XmlElement, name: string) =>
 
 /**
  * The text elements of a control a store may fill: plain runs of text, in the
- * line or in one paragraph. Anything else a control holds (a change, a
- * marker, a break) is content its store does not state, so it stays.
+ * line, in one paragraph or in the one paragraph of a table cell. Anything
+ * else a control holds (a change, a marker, a break) is content its store does
+ * not state, so it stays.
  */
 const fillableTexts = (control: XmlElement): XmlElement[] | undefined => {
-  const content = findWordprocessingChild(control, "sdtContent");
-  const children = getChildElements(content);
+  const inside = findWordprocessingChild(control, "sdtContent");
+  const [cell, ...others] = getChildElements(inside);
+  const content =
+    cell !== undefined && others.length === 0 && isWord(cell, "tc")
+      ? cell
+      : inside;
+  const children = getChildElements(content).filter(
+    (el) => !isWord(el, "tcPr"),
+  );
   const paragraph = findWordprocessingChild(content, "p");
   if (paragraph && children.length !== 1) return undefined;
   const runs = paragraph
@@ -372,6 +380,24 @@ const fillableTexts = (control: XmlElement): XmlElement[] | undefined => {
     : undefined;
 };
 
+const TRACKED_CHANGES = ["ins", "moveTo", "del", "moveFrom"];
+
+/**
+ * Take the mark of a prompt off a control its store fills. A control of whole
+ * paragraphs keeps it, turned off: its paragraphs can be written without it,
+ * so a save has to see that its part still marks it.
+ */
+const markFilled = (control: XmlElement, placeholder: XmlElement): void => {
+  const properties = findWordprocessingChild(control, "sdtPr");
+  const content = findWordprocessingChild(control, "sdtContent");
+  const isInline = getChildElements(content).every((el) => isWord(el, "r"));
+  if (properties?.elements)
+    properties.elements = properties.elements.flatMap((child) => {
+      if (child !== placeholder) return [child];
+      return isInline ? [] : [{ ...child, attributes: { "w:val": "0" } }];
+    });
+};
+
 /**
  * Gives each bound plain text control of a story the value its store holds.
  * A control already showing it keeps its runs, with their formatting.
@@ -384,12 +410,16 @@ export const createBoundControlRefresh = (
   return (story) => {
     const pending = [story];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      // What a pending tracked change holds is a reviewer's to keep.
+      const element = node;
+      if (TRACKED_CHANGES.some((name) => isWord(element, name))) continue;
       pending.push(...getChildElements(node));
       if (!isWord(node, "sdt")) continue;
       const properties = findWordprocessingChild(node, "sdtPr");
-      const element = findWordprocessingChild(properties, "dataBinding");
-      if (!element || !findWordprocessingChild(properties, "text")) continue;
-      const binding = controlBindingOf(element);
+      const bindingElement = findWordprocessingChild(properties, "dataBinding");
+      if (!bindingElement || !findWordprocessingChild(properties, "text"))
+        continue;
+      const binding = controlBindingOf(bindingElement);
       const texts = binding && fillableTexts(node);
       if (!texts) continue;
       const value = resolve(binding)?.value;
@@ -397,10 +427,7 @@ export const createBoundControlRefresh = (
       const placeholder = findWordprocessingChild(properties, "showingPlcHdr");
       const shown = placeholder ? "" : texts.map(getTextContent).join("");
       if (shown === value) continue;
-      if (placeholder && properties?.elements)
-        properties.elements = properties.elements.filter(
-          (child) => child !== placeholder,
-        );
+      if (placeholder) markFilled(node, placeholder);
       for (const [i, text] of texts.entries())
         text.elements = [{ type: "text", text: i === 0 ? value : "" }];
     }

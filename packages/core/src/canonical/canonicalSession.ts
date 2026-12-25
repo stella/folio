@@ -2523,8 +2523,8 @@ class CanonicalSession {
   private readonly touchedSinceOpen: Set<string>;
   /** The document as the session opened it, which note parts are written against. */
   private readonly openedDocument: Document;
-  /** The session's changes to controls bound to a store, when the package has one. */
-  private readonly boundControls: BoundControlJournal | undefined;
+  /** The session's changes to controls bound to a store. */
+  private readonly boundControls: BoundControlJournal;
   private saveStructure: CanonicalSaveSnapshot["structure"];
   /**
    * The package a save wrote, parsed, once it is the baseline later saves
@@ -2649,7 +2649,7 @@ class CanonicalSession {
       saveSource?.referencedHeaderFootersAtOpen ??
       referencedHeaderFooters(document);
     this.openedDocument = saveSource?.openedDocument ?? document;
-    this.boundControls = BoundControlJournal.open(
+    this.boundControls = new BoundControlJournal(
       this.openedDocument,
       saveSource?.boundControls,
     );
@@ -2963,7 +2963,7 @@ class CanonicalSession {
     );
     const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
-    const boundControls = this.boundControls?.capture();
+    const boundControls = this.boundControls.capture();
     this.capturedIds = { version: this.currentVersion, blockIds };
     return {
       document,
@@ -5080,7 +5080,7 @@ class CanonicalSession {
             findStoryBody(applied.value.document, kept.head.story) === undefined
           )
             this.storySelections.delete(key);
-        this.boundControls?.record(
+        this.boundControls.record(
           this.currentDocument,
           applied.value.document,
           origin,
