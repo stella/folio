@@ -213,7 +213,19 @@ type TrackedCell = {
   containerKey: string;
   colStartKey: string;
   colEndKey: string;
+  /** Whether it continues a vertical merge: its paragraphs may not be shown. */
+  continuesMerge: boolean;
 };
+
+const continuesVerticalMerge = ({ formatting }: TableCell): boolean =>
+  tableCellVerticalMerge(formatting?.vMerge) ===
+  TABLE_CELL_VERTICAL_MERGES.CONTINUE;
+
+/** `cells`, those a merge covers last: a paragraph in one may not be shown. */
+const shownCellsFirst = (cells: readonly TrackedCell[]): TrackedCell[] => [
+  ...cells.filter(({ continuesMerge }) => !continuesMerge),
+  ...cells.filter(({ continuesMerge }) => continuesMerge),
+];
 
 type TrackedRow = {
   key: string;
@@ -779,6 +791,7 @@ export class BatchAddressTranslator {
         containerKey: cellContainerKey,
         colStartKey,
         colEndKey,
+        continuesMerge: continuesVerticalMerge(cell),
       };
       cells.push(trackedCell);
       table.cellContainerKeys.push(cellContainerKey);
@@ -786,11 +799,7 @@ export class BatchAddressTranslator {
       this.#cellByContainerKey.set(cellContainerKey, trackedCell);
       // A continuation cell can hold words of its own. Where the projection
       // shows them they are addressed like any others.
-      if (
-        tableCellVerticalMerge(cell.formatting?.vMerge) !==
-          TABLE_CELL_VERTICAL_MERGES.CONTINUE ||
-        isAddressableParagraph !== undefined
-      ) {
+      if (!trackedCell.continuesMerge || isAddressableParagraph !== undefined) {
         this.#registerContainer(
           cellContainerKey,
           cell.content,
@@ -1869,6 +1878,7 @@ export class BatchAddressTranslator {
           matched.rowKey = trackedRow.key;
           matched.colStartKey = colStartKey;
           matched.colEndKey = colEndKey;
+          matched.continuesMerge = continuesVerticalMerge(liveCell);
           nextCells.push(matched);
           // Every block of the surviving cell keeps its identity, also one a
           // merge moved in from an absorbed cell; only a new one registers.
@@ -1894,14 +1904,12 @@ export class BatchAddressTranslator {
             containerKey: cellContainerKey,
             colStartKey,
             colEndKey,
+            continuesMerge: continuesVerticalMerge(liveCell),
           };
           nextCells.push(createdCell);
           this.#cellByKey.set(cellKey, createdCell);
           this.#cellByContainerKey.set(cellContainerKey, createdCell);
-          if (
-            tableCellVerticalMerge(liveCell.formatting?.vMerge) !==
-            TABLE_CELL_VERTICAL_MERGES.CONTINUE
-          ) {
+          if (!createdCell.continuesMerge) {
             this.#registerContainer(cellContainerKey, liveCell.content);
           } else {
             this.#containers.set(cellContainerKey, []);
@@ -2032,7 +2040,7 @@ export class BatchAddressTranslator {
   }
 
   #paragraphInRow(row: TrackedRow): TrackedParagraph | undefined {
-    for (const cell of row.cells) {
+    for (const cell of shownCellsFirst(row.cells)) {
       const para = this.#ownParagraphIn(cell.containerKey);
       if (para !== undefined) return para;
     }
@@ -2119,28 +2127,23 @@ export class BatchAddressTranslator {
     table: TrackedTable,
     colKey: string,
   ): TrackedParagraph | undefined {
-    for (const row of table.rows) {
-      for (const cell of row.cells) {
-        if (cell.colStartKey === colKey) {
-          const para = this.#ownParagraphIn(cell.containerKey);
-          if (para !== undefined) return para;
-        }
+    const cells = shownCellsFirst(table.rows.flatMap((row) => row.cells));
+    for (const cell of cells) {
+      if (cell.colStartKey === colKey) {
+        const para = this.#ownParagraphIn(cell.containerKey);
+        if (para !== undefined) return para;
       }
     }
     const colIndex = table.columns.findIndex((c) => c.key === colKey);
     if (colIndex >= 0) {
-      for (const row of table.rows) {
-        for (const cell of row.cells) {
-          const startIdx = table.columns.findIndex(
-            (c) => c.key === cell.colStartKey,
-          );
-          const endIdx = table.columns.findIndex(
-            (c) => c.key === cell.colEndKey,
-          );
-          if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
-            const para = this.#ownParagraphIn(cell.containerKey);
-            if (para !== undefined) return para;
-          }
+      for (const cell of cells) {
+        const startIdx = table.columns.findIndex(
+          (c) => c.key === cell.colStartKey,
+        );
+        const endIdx = table.columns.findIndex((c) => c.key === cell.colEndKey);
+        if (startIdx >= 0 && startIdx <= colIndex && colIndex <= endIdx) {
+          const para = this.#ownParagraphIn(cell.containerKey);
+          if (para !== undefined) return para;
         }
       }
     }

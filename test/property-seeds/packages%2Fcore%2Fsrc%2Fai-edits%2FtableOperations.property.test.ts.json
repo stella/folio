@@ -307,6 +307,14 @@
       "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n5\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"deleteTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1090895001,\"other\":1496913286,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined}]]",
       "note": "A merge is refused tracked while a deleted row it would cut still stands, and applied directly.",
       "date": "2026-12-24"
+    },
+    {
+      "seed": 703614156,
+      "path": "52:3:3:15:13:34:23:29:24:25:25:25:26:29:24:24:24:24:24:24:24:24",
+      "digest": "bd6caac4",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":1,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n6\"}]},[{\"anchor\":627267373,\"other\":99365864,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1656905087,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A row added before one whose empty first cell a merge listed before it covered: the row is named through a cell of its own, not the paragraph the merge hid.",
+      "date": "2026-12-25"
     }
   ],
   "keep merges whole across mixed batches on nested merged tables": [
