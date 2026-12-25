@@ -12,10 +12,11 @@ Not covered, each reported by a save diagnostic:
 - `boundControlUnmatched`: a control with a pending tracked change, or of several paragraphs, that keeps its own content while another control's edit changed the shared value.
 - `boundControlUnbound`: a piece split off a control that stays, written without the binding so that it keeps its text, wherever it is moved or copied. If it is the last control on its value it keeps the binding, and a save writes its text.
 
-Three things to know about tracked changes and prompts:
+Four things to know:
 
 - Accepting or rejecting an older suggestion in a control is an edit of that control, made when it is judged. The text it leaves can replace a value typed since in another control.
 - A prompt filled in while suggesting, saved, and rejected after the document is opened again comes back as ordinary text, no longer marked as a prompt.
 - While a control is still marked as showing its prompt, text equal to that prompt counts as no value. The prompt of another control is a value like any other.
+- When two people in one room edit controls on the same value at the same moment, or one of them undoes such an edit, the files each of them saves can hold different values.
 
 Bound controls in comments are not read, and controls open in the editor show a shared value only once the document is saved and opened again.

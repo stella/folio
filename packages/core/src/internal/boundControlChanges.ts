@@ -2,6 +2,8 @@
 
 /** What a session knows of a control one of its edits touched. */
 export type BoundControlRecord = {
+  /** Tells the control for as long as the session goes on, whatever its key. */
+  control?: number;
   /** The text it holds while no edit gave it another. */
   base: string;
   /** When its text last changed: of two controls on one node, the later wins. */

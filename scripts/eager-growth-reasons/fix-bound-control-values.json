@@ -1,5 +1,5 @@
 {
   "reason": "A session records on every edit which bound content control changed last, and follows one that is moved, copied, removed or has no id, so that part loads with the editor. Finding and writing the store nodes loads with a save.",
-  "react": { "minified": 9000, "gzip": 4300 },
-  "vue": { "minified": 9000, "gzip": 3850 }
+  "react": { "minified": 9500, "gzip": 4450 },
+  "vue": { "minified": 9500, "gzip": 4000 }
 }

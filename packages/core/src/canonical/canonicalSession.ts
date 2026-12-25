@@ -4527,6 +4527,7 @@ class CanonicalSession {
 
   private reportHistoryDrop(drop: CanonicalHistoryDrop): void {
     if (drop.undo === 0 && drop.redo === 0) return;
+    this.boundControls.dropSteps(drop);
     for (const listener of this.historyDropListeners) listener(drop);
   }
 
@@ -5080,7 +5081,7 @@ class CanonicalSession {
         this.boundControls.record(
           this.currentDocument,
           applied.value.document,
-          origin,
+          history,
         );
         this.currentDocument = applied.value.document;
         packageParagraphIdIndex(this.currentDocument.package);
