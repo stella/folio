@@ -695,42 +695,118 @@ test("an edit of a bound control in the editor is saved to its store and every c
 /** Paragraphs of twins alike in tag and binding, by the node each is bound to. */
 const twinsArb = fc.array(
   fc.array(placeArb(2), { minLength: 1, maxLength: 2 }),
-  {
-    minLength: 2,
-    maxLength: 3,
-  },
+  { minLength: 2, maxLength: 3 },
 );
 const twinStepArb = fc.oneof(
   {
-    weight: 4,
+    weight: 5,
     arbitrary: fc.record({
-      kind: fc.constant("type"),
-      control: fc.nat(),
+      kind: fc.constantFrom("type", "suggest"),
+      control: fc.nat({ max: 9 }),
       text: fc.constantFrom("N", "M", "Q"),
     }),
   },
   {
-    weight: 4,
+    weight: 3,
     arbitrary: fc.record({
-      kind: fc.constantFrom("drag", "cut", "copy", "paste"),
-      from: fc.nat(),
-      to: fc.nat(),
+      kind: fc.constantFrom("half", "bold"),
+      control: fc.nat({ max: 9 }),
     }),
   },
-  { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
+  {
+    weight: 8,
+    arbitrary: fc.record({
+      kind: fc.constantFrom("drag", "cut", "copy", "paste", "paste", "delete"),
+      from: fc.nat({ max: 9 }),
+      to: fc.nat({ max: 9 }),
+    }),
+  },
+  {
+    weight: 5,
+    arbitrary: fc.record({
+      kind: fc.constantFrom("undo", "undo", "redo", "accept", "reject", "save"),
+    }),
+  },
 );
 type TwinStep = ReturnType<typeof twinStepArb.generate>["value"];
 
+/** The text of inline content with tracked changes shown as made. */
+const textIn = (content: readonly ParagraphContent[]): string =>
+  content
+    .map((item) => {
+      if (item.type === "run")
+        return item.content
+          .map((child) => (child.type === "text" ? child.text : ""))
+          .join("");
+      return item.type === "insertion" ? textIn(item.content) : "";
+    })
+    .join("");
+
+/** What the steps did to one control, going by the steps alone. */
+type Twin = {
+  node: number;
+  text: string;
+  /** The text it came with. */
+  base: string;
+  /** When its text last changed. */
+  at: number;
+  isPending: boolean;
+  /** How a paste put it there, unless it moved. */
+  pasted?: "copy" | "piece";
+};
+type TwinModel = {
+  /** The controls of each paragraph. */
+  places: Map<string, Twin[]>;
+  deleted: Twin[];
+  /** Each text a piece holds or held since it was cut, by {@link pieceKey}. */
+  pieces: Set<string>;
+};
+const pieceKey = ({ node, text }: Pick<Twin, "node" | "text">) =>
+  `${String(node)} ${text}`;
+
+const isBoundTwin = (item: ParagraphContent): item is InlineSdt =>
+  item.type === "inlineSdt";
+
+/** What a save must write for the model, and what the file must show. */
+const expectedTwins = (twins: readonly Twin[], deleted: readonly Twin[]) => {
+  const saved = new Map<number, string>();
+  for (const { node, text, base, pasted } of [...twins, ...deleted].toSorted(
+    (left, right) => left.at - right.at,
+  ))
+    if (pasted !== "piece" && text !== base) saved.set(node, text);
+  for (const [index, { node, text, pasted }] of twins.entries())
+    if (
+      pasted !== undefined &&
+      twins.every((other, at) => at === index || other.node !== node)
+    )
+      saved.set(node, text);
+  const diagnostics = new Set<string>();
+  const controls = twins.map(({ node, text, pasted, isPending }) => {
+    const value = saved.get(node) ?? (pasted === undefined ? text : TWIN_VALUE);
+    if (text === value) return { text, isBound: true };
+    if (pasted === "piece") {
+      diagnostics.add("boundControlUnbound");
+      return { text, isBound: false };
+    }
+    if (isPending) diagnostics.add("boundControlUnmatched");
+    return { text: isPending ? text : value, isBound: true };
+  });
+  return {
+    store: storeXml(NODES.map((_, node) => saved.get(node) ?? TWIN_VALUE)),
+    controls,
+    diagnostics: [...diagnostics].toSorted(),
+  };
+};
+
 /**
- * Runs the steps on a document of twins and saves it. The model of what must
- * be saved follows each control through the steps by itself.
+ * Runs the steps on a document of twins, holding every save, and one at the
+ * end, against a model that follows each control through the steps by itself.
  */
-const editTwins = async (
+const checkTwins = async (
   twins: readonly (readonly number[])[],
   steps: readonly TwinStep[],
   id: "stated" | "missing",
 ) => {
-  const values = STORE_IDS.map(() => NODES.map(() => TWIN_VALUE));
   let count = 0;
   const body = twins
     .map((nodes, index) => {
@@ -741,6 +817,7 @@ const editTwins = async (
       return `<w:p w14:paraId="1000000${String(index + 1)}">${controls.join("<w:r><w:t>-</w:t></w:r>")}</w:p>`;
     })
     .join("");
+  const values = STORE_IDS.map(() => NODES.map(() => TWIN_VALUE));
   const session = createCanonicalSession(
     await parseDocx(await packageOf({ values, body, header: "" }), {
       preloadFonts: false,
@@ -750,20 +827,22 @@ const editTwins = async (
     prepare: (
       state: EditorState,
     ) => ReturnType<CanonicalSession["prepareIntent"]>,
-  ) => {
+  ): boolean => {
     const state = EditorState.create({
       schema,
       doc: session.projectStory("main").unwrap().doc,
     });
+    const prepared = prepare(state);
+    // Text already bold can be made bold again, which is no edit.
+    if (prepared.isErr() && prepared.error.reason === "noChange") return false;
     publishCanonicalProjection({
       session,
       state,
-      commit: prepare(state).unwrap(),
+      commit: prepared.unwrap(),
     }).unwrap();
     session.breakUndoGroup();
+    return true;
   };
-  const edit = (intent: EditorIntent) =>
-    publish((state) => session.prepareIntent(state, intent));
   const paragraphs = () =>
     blocksOf(session, "main").flatMap((block) =>
       block.type === "paragraph"
@@ -776,199 +855,365 @@ const editTwins = async (
     );
   const at = (blockId: string, offset: number) =>
     ({ story: "main", blockId, offset }) as const;
+  const newTwin = (node: number): Twin => ({
+    node,
+    text: TWIN_VALUE,
+    base: TWIN_VALUE,
+    at: 0,
+    isPending: false,
+  });
 
-  /** The controls of each paragraph, and the edits of each node, latest last. */
-  type Model = {
-    places: Map<string, Twin[]>;
-    edits: { twin: number; node: number; text: string }[];
-  };
-  type Twin = { twin: number; node: number; text: string };
-  let made = 0;
-  const twin = (node: number, text: string): Twin => {
-    made += 1;
-    return { twin: made, node, text };
-  };
-  let model: Model = {
+  let model: TwinModel = {
     places: new Map([
       ...twins.map(
         (nodes, index) =>
-          [
-            `1000000${String(index + 1)}`,
-            nodes.map((node) => twin(node, TWIN_VALUE)),
-          ] as const,
+          [`1000000${String(index + 1)}`, nodes.map(newTwin)] as const,
       ),
       [landingOf("main"), []] as const,
     ]),
-    edits: [],
+    deleted: [],
+    pieces: new Set(),
   };
-  const past: Model[] = [];
-  let clipboard: { paragraph: Paragraph; twins: Twin[] } | undefined;
+  const past: TwinModel[] = [];
+  const undone: TwinModel[] = [];
+  let edits = 0;
+  /** Makes an edit, and `move` its move of the model's controls. */
+  const edit = (
+    prepare: Parameters<typeof publish>[0],
+    move: (next: TwinModel) => unknown = () => undefined,
+  ) => {
+    if (!publish(prepare)) return;
+    past.push(model);
+    undone.length = 0;
+    edits += 1;
+    model = structuredClone(model);
+    move(model);
+    for (const { paraId, content } of paragraphs()) {
+      const known = model.places.get(paraId) ?? [];
+      const shown = content.filter(isBoundTwin);
+      expect(shown).toHaveLength(known.length);
+      for (const [index, twin] of known.entries()) {
+        const held = shown[index]?.content ?? [];
+        const text = textIn(held);
+        if (text !== twin.text) twin.at = edits;
+        twin.text = text;
+        if (twin.pasted === "piece") model.pieces.add(pieceKey(twin));
+        twin.isPending = held.some(
+          ({ type }) => type === "insertion" || type === "deletion",
+        );
+      }
+    }
+  };
+  const intend = (intent: EditorIntent, move?: (next: TwinModel) => unknown) =>
+    edit((state) => session.prepareIntent(state, intent), move);
+  const remove = (blockId: string) => (next: TwinModel) => {
+    next.deleted.push(...(next.places.get(blockId) ?? []));
+    next.places.set(blockId, []);
+  };
   let pastes = 0;
-  const fragment = (paragraph: Paragraph) => {
+  const fragment = (content: readonly ParagraphContent[]) => {
     pastes += 1;
     return {
       paragraphs: [
         {
-          ...structuredClone(paragraph),
+          type: "paragraph",
           paraId: `3000${String(pastes).padStart(4, "0")}`,
+          content: structuredClone([...content]),
         },
       ],
       openStart: 1,
       openEnd: 1,
     } as const;
   };
-  const pick = (index: number) => {
-    const all = paragraphs();
-    return all[index % all.length] ?? panic("Expected a paragraph.");
+  let clipboard:
+    { content: readonly ParagraphContent[]; twins: Twin[] } | undefined;
+  const paste = (blockId: string) => {
+    if (clipboard === undefined) return;
+    const { content, twins: pasted } = clipboard;
+    intend(
+      {
+        type: "replaceFragment",
+        from: at(blockId, 0),
+        to: at(blockId, 0),
+        ...fragment(content),
+      },
+      (next) => {
+        const landed = pasted.map((twin): Twin => {
+          // One that shows what a deleted one showed is that one, moved.
+          const index = next.deleted.findLastIndex(
+            ({ node, text }) => node === twin.node && text === twin.text,
+          );
+          const [moved] = index === -1 ? [] : next.deleted.splice(index, 1);
+          return (
+            moved ?? {
+              node: twin.node,
+              text: twin.text,
+              base: twin.text,
+              at: 0,
+              isPending: twin.isPending,
+              pasted: next.pieces.has(pieceKey(twin)) ? "piece" : "copy",
+            }
+          );
+        });
+        next.places.get(blockId)?.unshift(...landed);
+      },
+    );
+  };
+  const twinsInOrder = () =>
+    paragraphs().flatMap(({ paraId }) => model.places.get(paraId) ?? []);
+  const check = async () => {
+    const snapshot = session.captureSaveSnapshot();
+    const saved = await canonicalSave.serializeCanonicalSave({
+      snapshot,
+      featureFlags: { selectiveSave: true },
+    });
+    const zip = await ZipArchive.read(saved.buffer);
+    const reopened = await parseDocx(saved.buffer.slice(0), {
+      preloadFonts: false,
+    });
+    expect({
+      store: await zip.entry("customXml/item1.xml")?.text(),
+      controls: reopened.package.document.content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content
+              .filter(isBoundTwin)
+              .map(({ content, properties }) => ({
+                text: textIn(content),
+                isBound: JSON.stringify(properties).includes("dataBinding"),
+              }))
+          : [],
+      ),
+      diagnostics: boundDiagnostics(saved).toSorted(),
+    }).toEqual(expectedTwins(twinsInOrder(), model.deleted));
+    if (session.beginSaveBaseline(snapshot.version))
+      session.completeSaveBaseline(snapshot.version, reopened);
   };
   for (const step of steps) {
-    const next = structuredClone(model);
-    const twinsOf = (blockId: string) =>
-      next.places.get(blockId) ?? panic("Expected a known paragraph.");
-    if (step.kind === "undo") {
-      const last = past.pop();
-      if (last === undefined) continue;
-      publish((state) => session.prepareUndo(state, "main"));
-      model = last;
+    session.setMode(
+      step.kind === "suggest"
+        ? { type: "suggesting", author: "Reviewer" }
+        : { type: "editing" },
+    );
+    if (step.kind === "save") {
+      await check();
       continue;
     }
-    if (step.kind === "type") {
+    if (step.kind === "undo" || step.kind === "redo") {
+      const isUndo = step.kind === "undo";
+      const [from, to] = isUndo ? [past, undone] : [undone, past];
+      const restored = from.pop();
+      if (restored === undefined) continue;
+      publish((state) =>
+        isUndo
+          ? session.prepareUndo(state, "main")
+          : session.prepareRedo(state, "main"),
+      );
+      to.push(model);
+      model = restored;
+      continue;
+    }
+    if (step.kind === "accept" || step.kind === "reject") {
+      const resolution = step.kind;
+      const revisionIds = paragraphs().flatMap(({ content }) =>
+        content
+          .filter(isBoundTwin)
+          .flatMap((control) =>
+            control.content.flatMap((item) =>
+              item.type === "insertion" || item.type === "deletion"
+                ? item.info.id
+                : [],
+            ),
+          ),
+      );
+      if (revisionIds.length > 0)
+        edit((state) =>
+          session.prepareResolve(state, {
+            revisionIds,
+            resolution,
+          }),
+        );
+      continue;
+    }
+    if ("control" in step) {
       const places = paragraphs().flatMap(({ paraId, content }) =>
         content.flatMap((item, index) =>
-          item.type === "inlineSdt"
-            ? { paraId, offset: lengthOf(content.slice(0, index)) + 1 }
+          isBoundTwin(item)
+            ? { paraId, item, start: lengthOf(content.slice(0, index)) }
             : [],
         ),
       );
       const index = step.control % Math.max(1, places.length);
       const place = places[index];
-      if (place === undefined) continue;
-      const position = at(place.paraId, place.offset);
-      const typed =
-        paragraphs().flatMap(({ paraId }) => twinsOf(paraId))[index] ??
-        panic("Expected a known control.");
-      edit({
-        type: "replaceText",
-        from: position,
-        to: position,
-        text: step.text,
-      });
-      typed.text = `${typed.text.slice(0, 1)}${step.text}${typed.text.slice(1)}`;
-      next.edits.push({ ...typed });
-    } else {
-      const source = pick(step.from);
-      const target = pick(step.to);
-      const length = lengthOf(source.content);
-      if (step.kind === "copy") {
-        if (twinsOf(source.paraId).length > 0)
-          clipboard = {
-            paragraph: structuredClone(source),
-            twins: structuredClone(twinsOf(source.paraId)),
-          };
-        continue;
-      }
-      const start = at(target.paraId, 0);
-      if (step.kind === "paste") {
-        if (clipboard === undefined) continue;
-        edit({
-          type: "replaceFragment",
-          from: start,
-          to: start,
-          ...fragment(clipboard.paragraph),
-        });
-        twinsOf(target.paraId).unshift(
-          ...clipboard.twins.map(({ node, text }) => twin(node, text)),
+      const twin = twinsInOrder()[index];
+      if (place === undefined || twin === undefined) continue;
+      const { paraId, item, start } = place;
+      const length = lengthOf(item.content);
+      if (length < 2 || (twin.isPending && step.kind !== "type")) continue;
+      const range = {
+        from: at(paraId, start + (step.kind === "half" ? 2 : 0)),
+        to: at(paraId, start + length),
+      };
+      if (step.kind === "bold")
+        intend({ type: "formatRun", ...range, patch: { bold: true } });
+      else if (step.kind === "half") {
+        if (length < 4) continue;
+        const text = twin.text.slice(2);
+        clipboard = {
+          content: [
+            {
+              ...item,
+              content: [{ type: "run", content: [{ type: "text", text }] }],
+            },
+          ],
+          twins: [{ ...twin, text }],
+        };
+        intend({ type: "replaceText", ...range, text: "" }, ({ pieces }) =>
+          pieces.add(pieceKey({ node: twin.node, text })),
         );
       } else {
-        const moved = twinsOf(source.paraId);
-        if (source.paraId === target.paraId || moved.length === 0) continue;
-        const range = {
-          from: at(source.paraId, 0),
-          to: at(source.paraId, length),
-        };
-        if (step.kind === "drag")
-          edit({
-            type: "moveFragment",
-            ...range,
-            target: start,
-            ...fragment(source),
-          });
-        else {
-          edit({ type: "replaceText", ...range, text: "" });
-          past.push(model);
-          model = structuredClone(next);
-          model.places.set(source.paraId, []);
-          edit({
-            type: "replaceFragment",
-            from: start,
-            to: start,
-            ...fragment(source),
-          });
-        }
-        next.places.set(source.paraId, []);
-        twinsOf(target.paraId).unshift(...moved);
+        const position = at(paraId, start + 1);
+        intend({
+          type: "replaceText",
+          from: position,
+          to: position,
+          text: "text" in step ? step.text : "",
+        });
       }
+      continue;
     }
-    past.push(model);
-    model = next;
+    if (!("from" in step)) continue;
+    const all = paragraphs();
+    const source = all[step.from % all.length] ?? panic("Expected one.");
+    const target = all[step.to % all.length] ?? panic("Expected one.");
+    if (step.kind === "paste") {
+      paste(target.paraId);
+      continue;
+    }
+    const held = model.places.get(source.paraId) ?? [];
+    if (held.length === 0 || held.some(({ isPending }) => isPending)) continue;
+    const range = {
+      from: at(source.paraId, 0),
+      to: at(source.paraId, lengthOf(source.content)),
+    };
+    if (step.kind === "drag") {
+      if (source === target) continue;
+      intend(
+        {
+          type: "moveFragment",
+          ...range,
+          target: at(target.paraId, 0),
+          ...fragment(source.content),
+        },
+        ({ places }) => {
+          const moved = places.get(source.paraId) ?? [];
+          places.set(source.paraId, []);
+          places.get(target.paraId)?.unshift(...moved);
+        },
+      );
+      continue;
+    }
+    if (step.kind !== "delete")
+      clipboard = {
+        content: source.content,
+        twins: structuredClone(held),
+      };
+    if (step.kind !== "copy")
+      intend(
+        { type: "replaceText", ...range, text: "" },
+        remove(source.paraId),
+      );
+    if (step.kind === "cut") paste(target.paraId);
   }
-  const saved = await canonicalSave.serializeCanonicalSave({
-    snapshot: session.captureSaveSnapshot(),
-    featureFlags: { selectiveSave: true },
-  });
-  const zip = await ZipArchive.read(saved.buffer);
-  const winners = new Map(model.edits.map(({ node, text }) => [node, text]));
-  const valueOf = (node: number) => winners.get(node) ?? TWIN_VALUE;
-  const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
-  return {
-    saved: {
-      store: await zip.entry("customXml/item1.xml")?.text(),
-      controls: reopened.package.document.content.flatMap((block) =>
-        block.type === "paragraph"
-          ? block.content.flatMap((item) =>
-              item.type === "inlineSdt" ? textIn(item.content) : [],
-            )
-          : [],
-      ),
-      diagnostics: boundDiagnostics(saved),
-    },
-    expected: {
-      store: storeXml(
-        NODES.map((_, node) => (node < 2 ? valueOf(node) : TWIN_VALUE)),
-      ),
-      controls: paragraphs().flatMap(({ paraId }) =>
-        (model.places.get(paraId) ?? []).map(({ node }) => valueOf(node)),
-      ),
-      diagnostics: [],
-    },
-  };
+  await check();
 };
 
-const textIn = (content: readonly ParagraphContent[]): string =>
-  content
-    .flatMap((item) =>
-      item.type === "run"
-        ? item.content.map((child) => (child.type === "text" ? child.text : ""))
-        : [],
-    )
-    .join("");
+const TWINS_PROPERTY =
+  "of twins alike in tag and binding a save writes what was typed last and loses no text";
 
-test("of twins alike in tag and binding the one edited last is saved, wherever they are moved", async () => {
+test(TWINS_PROPERTY, async () => {
   await assertProperty(
     fc.asyncProperty(
       twinsArb,
-      fc.array(twinStepArb, { minLength: 2, maxLength: 8 }),
+      fc.array(twinStepArb, { minLength: 2, maxLength: 12 }),
       fc.constantFrom("missing", "stated"),
-      async (twins, steps, id) => {
-        const { saved, expected } = await editTwins(twins, steps, id);
-        expect(saved).toEqual(expected);
-      },
+      checkTwins,
     ),
-    {
-      id: "of twins alike in tag and binding the one edited last is saved, wherever they are moved",
-      numRuns: 60,
-    },
+    { id: TWINS_PROPERTY, numRuns: 100 },
   );
+});
+
+const make = {
+  type: (
+    control: number,
+    text: "N" | "M" | "Q",
+    kind: "type" | "suggest" = "type",
+  ) => ({ kind, control, text }) as const,
+  half: (control: number) => ({ kind: "half", control }) as const,
+  bold: (control: number) => ({ kind: "bold", control }) as const,
+  at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
+    ({ kind, from, to }) as const,
+  undo: { kind: "undo" },
+  redo: { kind: "redo" },
+} as const;
+
+/** Each on two paragraphs of one twin, before an empty third. */
+test.each([
+  [
+    "redone edits keep their order",
+    [
+      make.at("copy", 0),
+      make.at("paste", 0, 2),
+      make.type(2, "N"),
+      make.type(0, "M"),
+      ...Array.from({ length: 3 }, () => make.undo),
+      ...Array.from({ length: 3 }, () => make.redo),
+    ],
+  ],
+  [
+    "suggestions rejected together leave each control its own text",
+    [
+      make.type(1, "N", "suggest"),
+      make.type(0, "M", "suggest"),
+      make.type(1, "M"),
+      { kind: "reject" },
+    ],
+  ],
+  [
+    "a piece typed in and moved again keeps its text",
+    [
+      make.half(0),
+      make.at("paste", 0, 2),
+      make.type(2, "Q"),
+      make.at("cut", 2, 1),
+    ],
+  ],
+  [
+    "a piece keeps its text when its source is deleted",
+    [make.half(0), make.at("paste", 0, 2), make.at("delete", 0)],
+  ],
+  [
+    "a formatted copy states nothing",
+    [
+      make.at("copy", 0),
+      make.type(0, "N"),
+      make.type(1, "M"),
+      make.at("paste", 0, 2),
+      make.bold(2),
+    ],
+  ],
+  [
+    "the last control left, a copy, keeps what it shows",
+    [
+      make.at("copy", 0),
+      make.type(0, "N"),
+      make.at("paste", 0, 2),
+      make.at("delete", 0),
+      make.at("delete", 1),
+    ],
+  ],
+] satisfies [string, TwinStep[]][])("%s", async (_, taken) => {
+  for (const id of ["missing", "stated"] as const)
+    await checkTwins([[0], [0]], taken, id);
 });
 
 const operationArb = fc.record({
