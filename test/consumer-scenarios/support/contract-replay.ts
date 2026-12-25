@@ -408,6 +408,10 @@ const containerOf = (
   return prefix === "" ? cell : `${prefix}/${cell}`;
 };
 
+/** Whether a cell holds `entry`: a call names only the table around a nested one. */
+const standsInCell = ({ container }: { container: string }): boolean =>
+  container.includes("tbl:");
+
 const visibleLength = ({ characters }: ParagraphEntry): number =>
   characters.filter(({ deleted }) => !deleted).length;
 
@@ -1278,7 +1282,7 @@ class ReplayModel {
         return this.outsideControl(beforeEntry, "after");
       if (
         beforeEntry?.kind === "table" &&
-        beforeEntry.container !== "root" &&
+        standsInCell(beforeEntry) &&
         gone.after !== undefined
       ) {
         return this.before(gone.after);
@@ -1309,7 +1313,7 @@ class ReplayModel {
         return this.outsideControl(afterEntry, "before");
       if (
         afterEntry?.kind === "table" &&
-        afterEntry.container !== "root" &&
+        standsInCell(afterEntry) &&
         gone.before !== undefined
       ) {
         return this.after(gone.before);
@@ -1643,7 +1647,7 @@ class ReplayModel {
             sent.type === "insertAfterBlock") &&
             sent.tablePlacement === "besideTable");
         const anchorIsInCell =
-          anchorPara !== undefined && anchorPara.container.includes("tbl:");
+          anchorPara !== undefined && standsInCell(anchorPara);
         const anchorContainer =
           besideTable && anchorIsInCell
             ? (this.enclosingTableOf(anchorPara.key)?.container ?? "root")

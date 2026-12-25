@@ -14,6 +14,14 @@
       "counterexample": "[{\"container\":\"cell\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":false,\"pendingJoin\":\"none\",\"earlier\":[],\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"target\":\"anchor\"},{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"anchor\"}],\"deletionAt\":0}]",
       "note": "A table and a paragraph put before a cell's deleted last paragraph: the replay filed the new table's cell with the cell that was read at its place, and named the paragraph's gap in the wrong one.",
       "date": "2026-12-25"
+    },
+    {
+      "seed": -622257487,
+      "path": "283:2:3:4",
+      "digest": "293a5474",
+      "counterexample": "[{\"container\":\"textBox\",\"before\":\"paragraph\",\"after\":\"table\",\"tableAfterPrevious\":false,\"pendingJoin\":\"previous\",\"earlier\":[],\"insertions\":[{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"anchor\"}],\"deletionAt\":0}]",
+      "note": "A paragraph put before a text box's deleted paragraph with a table after it: the replay took the table for one inside a cell, which no call can name, and named the gap from the other side.",
+      "date": "2026-12-26"
     }
   ],
   "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted": [
