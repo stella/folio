@@ -215,13 +215,19 @@ export const saveBoundControls = async ({
   const bound = (from: Document) =>
     boundControlStories(from).flatMap(boundControlsIn).filter(isReached);
   const controls = bound(document);
-  const textOf = (control: BoundControl) => boundControlText(control, prompts);
   const firstKeyOf = ({ key }: BoundControl) => firstKeys.get(key) ?? key;
+  const promptOf = (control: BoundControl) => prompts.get(firstKeyOf(control));
+  const textOf = (control: BoundControl) =>
+    boundControlText(control, promptOf(control));
+  /** Whether a control pasted beside others on its node is as it came. */
+  const isPasted = (control: BoundControl) =>
+    changes.pasted.get(firstKeyOf(control)) === canonicalJson(control.content);
 
   const openedControls = new Map(
     bound(changes.opened).map((control) => [control.key, control]),
   );
   const isChanged = (control: BoundControl) => {
+    if (isPasted(control)) return false;
     const key = firstKeyOf(control);
     const node = nodeOf(control.binding);
     const text = textOf(control);
@@ -292,7 +298,11 @@ export const saveBoundControls = async ({
   };
   const disagrees = (control: BoundControl) => {
     const { value, isWritten } = savedValue(control);
-    return isWritten && textOf(control) !== value;
+    return (
+      (isWritten || isPasted(control)) &&
+      value !== undefined &&
+      textOf(control) !== value
+    );
   };
   /**
    * Whether its part marks it as showing a prompt an edit has replaced. The
@@ -301,7 +311,7 @@ export const saveBoundControls = async ({
   const isFilledIn = (control: BoundControl) => {
     const isMarked = control.properties[0].showingPlaceholder;
     if (isMarked === undefined) return false;
-    if (isMarked) return !showsPrompt(control, prompts);
+    if (isMarked) return !showsPrompt(control, promptOf(control));
     const opened = openedControls.get(firstKeyOf(control));
     return opened === undefined || textOf(control) !== textOf(opened);
   };

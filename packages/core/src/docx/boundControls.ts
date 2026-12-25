@@ -34,12 +34,14 @@ export type BoundControl = {
    * or for a control without one its place, see {@link signature}.
    */
   key: string;
+  /** Whether the key is its `w:id`. */
+  hasId: boolean;
   /**
-   * For a control without a `w:id`, what it states that an edit does not
-   * change. Its key adds the paragraph it starts in and its place among the
+   * What the control states that an edit does not change. The key of one
+   * without a `w:id` adds the paragraph it starts in and its place among the
    * controls there that state the same.
    */
-  signature?: string;
+  signature: string;
   /** The model records whose change is a change of the control. */
   records: readonly object[];
   /** Each copy of its properties the model holds. */
@@ -157,8 +159,11 @@ export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
       )
     )
       return;
+    const signature = canonicalJson([type, tag, binding]);
     const control = {
       ...found,
+      signature,
+      hasId: id !== undefined,
       binding,
       paragraphs,
       access:
@@ -170,11 +175,10 @@ export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
       controls.push({ ...control, key: String(id) });
       return;
     }
-    const signature = canonicalJson([type, tag, binding]);
     const host = `${signature} ${found.suggestion === "deletion" ? "deleted " : ""}${paragraphs.at(0)?.paraId?.toUpperCase() ?? ""}`;
     const place = places.get(host) ?? 0;
     places.set(host, place + 1);
-    controls.push({ ...control, signature, key: `${host} ${String(place)}` });
+    controls.push({ ...control, key: `${host} ${String(place)}` });
   };
   visitDocxContentSlots({ documentBody: { content: blocks } }, (slot) => {
     if (slot.type !== "block") return;
@@ -307,14 +311,14 @@ export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
 
 /**
  * Whether a control still shows a prompt (`w:showingPlcHdr`). An edit leaves
- * the mark where it was, so it counts only beside a prompt's own text.
+ * the mark where it was, so it counts only beside the control's own `prompt`.
  */
 export const showsPrompt = (
   control: Pick<BoundControl, "content" | "properties">,
-  prompts: ReadonlySet<string>,
+  prompt: string | undefined,
 ): boolean =>
   control.properties[0].showingPlaceholder === true &&
-  prompts.has(shownTextOf(control));
+  shownTextOf(control) === prompt;
 
 /**
  * The value a control states: its text with tracked changes shown as made, as
@@ -322,18 +326,18 @@ export const showsPrompt = (
  */
 export const boundControlText = (
   control: Pick<BoundControl, "content" | "properties">,
-  prompts: ReadonlySet<string>,
-): string => (showsPrompt(control, prompts) ? "" : shownTextOf(control));
+  prompt: string | undefined,
+): string => (showsPrompt(control, prompt) ? "" : shownTextOf(control));
 
 /** What a session's edits mean for its bound controls. */
 export type BoundControlChanges = {
   /** The document as opened, to tell a changed control. */
   opened: Document;
-  /** The texts that are prompts where a control is marked as showing one. */
-  prompts: ReadonlySet<string>;
+  /** The prompt each control marked as showing one came with, by first key. */
+  prompts: ReadonlyMap<string, string>;
   /**
-   * The key a control had when the session first saw it, by its key now. Only
-   * a control without a `w:id` changes its key.
+   * The key a control had when the session first saw it, by its key now:
+   * a move can give it another key.
    */
   firstKeys: ReadonlyMap<string, string>;
   /** When each control last changed: of two controls on one node, the later wins. */
@@ -352,4 +356,9 @@ export type BoundControlChanges = {
    * holds one value, so the save writes these as controls without a binding.
    */
   cut: ReadonlySet<string>;
+  /**
+   * The content each control pasted beside others on its node came with. While
+   * it holds that, it states nothing of its own and shows their value.
+   */
+  pasted: ReadonlyMap<string, string>;
 };

@@ -13,6 +13,7 @@ import {
   shownTextOf,
 } from "../docx/boundControls";
 import type { BlockContent, Document } from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
 import type { CanonicalOrigin } from "./canonicalSession";
 
 const NO_CONTROLS: readonly BoundControl[] = [];
@@ -87,46 +88,90 @@ const changesBetween = (before: Document, after: Document): ChangedBlocks => {
 /** A control and the key it had when the session first saw it. */
 type KnownControl = BoundControl & { firstKey: string };
 
-/**
- * Pairs the controls without a `w:id` of one signature across an edit, in
- * document order: which of `more` each of `fewer` is. Where the edit added or
- * removed some, the text each shows tells which stayed.
- */
-const placesIn = (
-  fewer: readonly BoundControl[],
-  more: readonly BoundControl[],
-): number[] => {
-  const extra = more.length - fewer.length;
-  if (extra === 0) return fewer.map((_, index) => index);
-  let next = 0;
-  return fewer.map((control, index) => {
-    const text = shownTextOf(control);
-    const place = more
-      .slice(next, index + extra + 1)
-      .findIndex((other) => shownTextOf(other) === text);
-    const found = next + Math.max(place, 0);
-    next = found + 1;
-    return found;
-  });
+const countBy = (labels: readonly string[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return counts;
 };
 
-const bySignature = <Control extends BoundControl>(
-  controls: readonly Control[],
-): Map<string, Control[]> => {
-  const groups = new Map<string, Control[]>();
-  for (const control of controls) {
-    if (control.signature === undefined) continue;
-    const group = groups.get(control.signature);
-    if (group === undefined) groups.set(control.signature, [control]);
-    else group.push(control);
-  }
-  return groups;
+/**
+ * What tells a control across an edit, the surest first: its record, its place
+ * and text, its paragraph and text. A move can give a control another one's
+ * `w:id`, so its text comes before that; one without a `w:id` is told by its
+ * paragraph where that holds as many as before, its text, its paragraph and,
+ * last, the order in the document.
+ */
+const labelsOf = (controls: readonly BoundControl[]) => {
+  const hostOf = ({ signature, paragraphs }: BoundControl) =>
+    canonicalJson([signature, paragraphs.at(0)?.paraId?.toUpperCase()]);
+  const inHost = countBy(controls.map(hostOf));
+  return [
+    ({ records }: BoundControl) => records[0],
+    (control: BoundControl) => `${control.key} ${shownTextOf(control)}`,
+    (control: BoundControl) => `${hostOf(control)} ${shownTextOf(control)}`,
+    (control: BoundControl) => {
+      const host = hostOf(control);
+      return control.hasId ? undefined : `${host} ${String(inHost.get(host))}`;
+    },
+    (control: BoundControl) => `${control.signature} ${shownTextOf(control)}`,
+    (control: BoundControl) => (control.hasId ? control.key : hostOf(control)),
+    ({ hasId, signature }: BoundControl) => (hasId ? undefined : signature),
+  ];
 };
+
+/** Which control of `earlier` each one of `later` is. */
+const pairedControls = (
+  earlier: readonly KnownControl[],
+  later: readonly BoundControl[],
+): Map<BoundControl, KnownControl> => {
+  const paired = new Map<BoundControl, KnownControl>();
+  const labelsBefore = labelsOf(earlier);
+  let left = [...earlier];
+  let open = [...later];
+  for (const [index, labelOf] of labelsOf(later).entries()) {
+    if (left.length === 0 || open.length === 0) break;
+    const labelBefore = labelsBefore[index] ?? labelOf;
+    const alike = new Map<unknown, KnownControl[]>();
+    for (const control of left) {
+      const label = labelBefore(control);
+      if (label === undefined) continue;
+      const known = alike.get(label);
+      if (known === undefined) alike.set(label, [control]);
+      else known.push(control);
+    }
+    for (const control of open) {
+      const from = alike.get(labelOf(control))?.shift();
+      if (from !== undefined) paired.set(control, from);
+    }
+    const taken = new Set(paired.values());
+    left = left.filter((control) => !taken.has(control));
+    open = open.filter((control) => !paired.has(control));
+  }
+  return paired;
+};
+
+/**
+ * Whether `text` is a piece an edit took out of a control that held `before`
+ * and kept `after`.
+ */
+const isPieceOf = (text: string, before: string, after: string): boolean =>
+  text !== "" &&
+  after !== "" &&
+  text.length + after.length <= before.length &&
+  ((before.startsWith(after) && before.endsWith(text)) ||
+    (before.startsWith(text) && before.endsWith(after)) ||
+    before
+      .split(text)
+      .some(
+        (_, at, parts) =>
+          at > 0 &&
+          parts.slice(0, at).join(text) + parts.slice(at).join(text) === after,
+      ));
 
 type RemovedControl = Pick<
   BoundControl,
   "binding" | "access" | "suggestion"
-> & { text: string };
+> & { key: string; text: string };
 
 type JournalState = {
   changes: number;
@@ -138,22 +183,24 @@ type JournalState = {
   addedTexts: Map<string, string>;
   /**
    * What each control showed at each edit that removed it, with `null` for
-   * one that put it back: a control pasted after a cut can have its old id.
-   * An undo takes the last off again.
+   * one that put it back. An undo takes the last off again.
    */
   removals: Map<string, (RemovedControl | null)[]>;
   cut: Set<string>;
   /** The first key of each control whose key is another one now. */
   firstKeys: Map<string, string>;
-  /** Prompts that came with controls added since the document was opened. */
-  addedPrompts: Set<string>;
+  /** The prompt of each control added since that is marked as showing one. */
+  addedPrompts: Map<string, string>;
+  /** What each control pasted beside others on its node came with. */
+  pasted: Map<string, string>;
 };
 
 export class BoundControlJournal {
   private readonly opened: Document;
   private readonly state: JournalState;
   private known:
-    { texts: ReadonlyMap<string, string>; prompts: Set<string> } | undefined;
+    | { texts: ReadonlyMap<string, string>; prompts: Map<string, string> }
+    | undefined;
 
   /** A journal for a session on `opened`, going on from another's. */
   constructor(opened: Document, from?: BoundControlJournal) {
@@ -169,31 +216,45 @@ export class BoundControlJournal {
           removals: new Map(),
           cut: new Set(),
           firstKeys: new Map(),
-          addedPrompts: new Set(),
+          addedPrompts: new Map(),
+          pasted: new Map(),
         };
   }
 
-  /** The value of each control as opened, and every prompt, read once needed. */
+  /** The value of each control as opened, and its prompt, read once needed. */
   private openedTexts() {
     if (this.known === undefined) {
       const controls = controlsInStories(this.opened);
-      const prompts = new Set([
+      const prompts = new Map([
         ...controls
           .filter(({ properties }) => properties[0].showingPlaceholder)
-          .map(shownTextOf),
+          .map((control) => [control.key, shownTextOf(control)] as const),
         ...this.state.addedPrompts,
       ]);
       this.known = {
         texts: new Map(
           controls.map((control) => [
             control.key,
-            boundControlText(control, prompts),
+            boundControlText(control, prompts.get(control.key)),
           ]),
         ),
         prompts,
       };
     }
     return this.known;
+  }
+
+  /** The value a control states now. */
+  private textOf(control: KnownControl): string {
+    const { prompts } = this.openedTexts();
+    const shown = shownTextOf(control);
+    // A control in a tracked deletion has a key of its own.
+    const prompt =
+      prompts.get(control.firstKey) ??
+      (!isShown(control) && [...prompts.values()].includes(shown)
+        ? shown
+        : undefined);
+    return boundControlText(control, prompt);
   }
 
   private withFirstKeys(
@@ -206,46 +267,60 @@ export class BoundControlJournal {
     }));
   }
 
-  /** The first key of each control an edit left, following those without a `w:id`. */
-  private followed(
-    stood: () => readonly KnownControl[],
-    earlier: readonly KnownControl[],
-    later: readonly BoundControl[],
-  ): KnownControl[] {
+  private isKnown(firstKey: string): boolean {
+    const { texts, addedTexts, cut } = this.state;
+    return (
+      this.openedTexts().texts.has(firstKey) ||
+      texts.has(firstKey) ||
+      addedTexts.has(firstKey) ||
+      cut.has(firstKey)
+    );
+  }
+
+  /** Each control an edit left with its first key, or a new one for a new control. */
+  private followed({
+    before,
+    stood,
+    earlier,
+    later,
+    origin,
+  }: {
+    before: Document;
+    stood: () => readonly KnownControl[];
+    earlier: readonly KnownControl[];
+    later: readonly BoundControl[];
+    origin: CanonicalOrigin;
+  }): KnownControl[] {
     const { firstKeys } = this.state;
-    const earlierAlike = bySignature(earlier);
-    const found = new Map<BoundControl, string>();
+    const paired = pairedControls(earlier, later);
     let taken: Set<string> | undefined;
-    for (const [signature, alike] of bySignature(later)) {
-      const known = earlierAlike.get(signature) ?? [];
-      if (known.length < alike.length)
-        for (const [index, place] of placesIn(known, alike).entries()) {
-          const control = alike[place];
-          const from = known[index];
-          if (control && from) found.set(control, from.firstKey);
-        }
-      else
-        for (const [index, place] of placesIn(alike, known).entries()) {
-          const control = alike[index];
-          const from = known[place];
-          if (control && from) found.set(control, from.firstKey);
-        }
-      for (const control of alike) {
-        if (found.has(control)) continue;
-        taken ??= new Set(stood().map(({ firstKey }) => firstKey));
-        let firstKey = firstKeys.get(control.key) ?? control.key;
-        while (taken.has(firstKey)) firstKey += "+";
-        taken.add(firstKey);
-        found.set(control, firstKey);
-      }
-    }
-    for (const [{ key }, firstKey] of found)
+    const followed = later.map((control) => {
+      const { key, binding } = control;
+      const from = paired.get(control);
+      if (from !== undefined) return { ...control, firstKey: from.firstKey };
+      taken ??= new Set(stood().map(({ firstKey }) => firstKey));
+      const removed =
+        origin === "undo"
+          ? this.removed().find(([, other]) => other.key === key)
+          : undefined;
+      let firstKey = removed?.[0] ?? firstKeys.get(key) ?? key;
+      // A control pasted later can have the `w:id` of one no longer there.
+      const isBack =
+        origin === "undo" ||
+        deletedControlsIn(before).some(
+          (other) =>
+            other.binding === binding &&
+            shownTextOf(other) === shownTextOf(control),
+        );
+      while (taken.has(firstKey) || (!isBack && this.isKnown(firstKey)))
+        firstKey += "+";
+      taken.add(firstKey);
+      return { ...control, firstKey };
+    });
+    for (const { key, firstKey } of followed)
       if (key === firstKey) firstKeys.delete(key);
       else firstKeys.set(key, firstKey);
-    return later.map((control) => ({
-      ...control,
-      firstKey: found.get(control) ?? control.key,
-    }));
+    return followed;
   }
 
   /** Record what one committed edit changed. */
@@ -258,26 +333,24 @@ export class BoundControlJournal {
     const keysBefore = new Map(state.firstKeys);
     const stood = () =>
       this.withFirstKeys(controlsInStories(before), keysBefore);
-    const later = this.followed(stood, earlier, found);
+    const later = this.followed({
+      before,
+      stood,
+      earlier,
+      later: found,
+      origin,
+    });
     const { bindings } = state;
-    const { prompts } = this.openedTexts();
     const priors = new Map(
       earlier.map((control) => [control.firstKey, control]),
     );
     const left = new Set(later.map(({ firstKey }) => firstKey));
+    const added: KnownControl[] = [];
     for (const control of later) {
       const { firstKey } = control;
       const prior = priors.get(firstKey);
       if (prior === undefined) {
-        this.recordAdded({
-          control,
-          before,
-          stood,
-          after,
-          origin,
-          priors,
-          later,
-        });
+        added.push(control);
         continue;
       }
       if (
@@ -288,13 +361,16 @@ export class BoundControlJournal {
       bindings.set(firstKey, control.binding);
       this.recordText({
         firstKey,
-        from: boundControlText(prior, prompts),
-        to: boundControlText(control, prompts),
+        from: this.textOf(prior),
+        to: this.textOf(control),
         origin,
       });
     }
+    // What the edit left of a control tells a piece of it.
+    for (const control of added)
+      this.recordAdded({ control, before, stood, after, origin });
     for (const control of earlier) {
-      const { firstKey, binding, access, suggestion } = control;
+      const { firstKey, key, binding, access, suggestion } = control;
       if (left.has(firstKey)) continue;
       // An undo takes back what added a control, and its value with it.
       if (origin === "undo") {
@@ -302,9 +378,10 @@ export class BoundControlJournal {
         continue;
       }
       this.recordRemoval(firstKey, {
+        key,
         binding,
         access,
-        text: boundControlText(control, prompts),
+        text: this.textOf(control),
         ...(suggestion && { suggestion }),
       });
     }
@@ -362,8 +439,6 @@ export class BoundControlJournal {
     stood,
     after,
     origin,
-    priors,
-    later,
   }: {
     control: KnownControl;
     before: Document;
@@ -371,67 +446,79 @@ export class BoundControlJournal {
     stood: () => readonly KnownControl[];
     after: Document;
     origin: CanonicalOrigin;
-    priors: ReadonlyMap<string, KnownControl>;
-    later: readonly KnownControl[];
   }): void {
     const { state } = this;
-    const { removals, cut, bindings, addedTexts } = state;
-    const { texts: openedTexts, prompts } = this.openedTexts();
+    const { removals, cut, bindings, addedTexts, texts } = state;
+    const { prompts } = this.openedTexts();
     const { firstKey, binding } = control;
-    const text = boundControlText(control, prompts);
-    const isKnown =
-      openedTexts.has(firstKey) ||
-      state.texts.has(firstKey) ||
-      addedTexts.has(firstKey) ||
-      cut.has(firstKey);
-    if (isKnown) {
+    if (this.isKnown(firstKey)) {
       const from = removals.get(firstKey)?.at(-1)?.text;
       if (origin === "undo") removals.get(firstKey)?.pop();
       else this.recordRemoval(firstKey, null);
       if (from !== undefined)
-        this.recordText({ firstKey, from, to: text, origin });
+        this.recordText({ firstKey, from, to: this.textOf(control), origin });
       return;
     }
     const isTwin = (other: KnownControl) =>
       other.binding === binding && other.firstKey !== firstKey;
     const twins = stood().filter(isTwin);
-    const isCopy = [...twins, ...deletedControlsIn(before)].some(
-      (other) =>
-        other.binding === binding && boundControlText(other, prompts) === text,
+    const moved = this.removed().filter(
+      ([, other]) => other.binding === binding,
     );
-    const isMoved = this.removed().some(
-      ([, other]) => other.binding === binding && other.text === text,
+    if (control.properties[0].showingPlaceholder === true) {
+      // A copy of a control filled in over its prompt is still marked.
+      const shown = shownTextOf(control);
+      const source =
+        twins.find((twin) => this.textOf(twin) === shown)?.firstKey ??
+        moved.find(([, { text }]) => text === shown)?.[0];
+      const prompt = source === undefined ? shown : prompts.get(source);
+      if (prompt !== undefined) {
+        state.addedPrompts.set(firstKey, prompt);
+        prompts.set(firstKey, prompt);
+      }
+    }
+    const text = this.textOf(control);
+    const isCopy = [
+      ...twins,
+      ...this.withFirstKeys(deletedControlsIn(before)).filter(isTwin),
+    ].some((other) => this.textOf(other) === text);
+    const sources = moved.filter(([, other]) => other.text === text);
+    const isMoved = sources.length > 0;
+    const left = new Set(
+      this.withFirstKeys(controlsInStories(after)).map(
+        ({ firstKey: key }) => key,
+      ),
     );
-    const isSplit = later.some((other) => {
-      const prior = priors.get(other.firstKey);
+    const staying = twins.filter((twin) => left.has(twin.firstKey));
+    const isPiece = staying.some((twin) => {
+      const held = [...(texts.get(twin.firstKey) ?? [])];
       return (
-        isTwin(other) &&
-        prior !== undefined &&
-        boundControlText(prior, prompts) !== boundControlText(other, prompts)
+        held.every(([whole]) => whole !== text) &&
+        held.some(([whole, at]) =>
+          held.some(
+            ([rest, later]) => later > at && isPieceOf(text, whole, rest),
+          ),
+        )
       );
     });
-    // A copy, or a control whose deletion was rejected, shows what its source
-    // shows, and a moved control what it showed before; a piece of a control
-    // that stays does not.
-    if (isCopy || (isMoved && !isSplit)) {
-      addedTexts.set(firstKey, text);
-      return;
-    }
-    const standing = new Set(
-      this.withFirstKeys(controlsInStories(after))
-        .filter(isTwin)
-        .map(({ firstKey: key }) => key),
-    );
-    if (twins.some((other) => standing.has(other.firstKey))) {
+    if (isPiece && !isCopy) {
       cut.add(firstKey);
       bindings.set(firstKey, binding);
       return;
     }
-    if (control.properties[0].showingPlaceholder === true) {
-      const prompt = shownTextOf(control);
-      state.addedPrompts.add(prompt);
-      prompts.add(prompt);
-      addedTexts.set(firstKey, "");
+    // Beside others on its node, a control pasted whole states nothing new,
+    // and a save fills it as it does them.
+    if (
+      staying.length > 0 &&
+      (!isMoved || sources.some(([key]) => state.pasted.has(key)))
+    ) {
+      state.pasted.set(firstKey, canonicalJson(control.content));
+      if (!isCopy) bindings.set(firstKey, binding);
+    }
+    // A control whose deletion was rejected shows what it showed, and a moved
+    // one what it showed before.
+    if (isCopy || isMoved || staying.length > 0 || prompts.has(firstKey)) {
+      addedTexts.set(firstKey, text);
       return;
     }
     bindings.set(firstKey, binding);
@@ -440,12 +527,13 @@ export class BoundControlJournal {
 
   /** What a save writes for the changes recorded, or `undefined` for none. */
   capture(): BoundControlChanges | undefined {
-    const { changedAt, bindings, addedTexts, cut, firstKeys } = this.state;
+    const { changedAt, bindings, addedTexts, cut, firstKeys, pasted } =
+      this.state;
     if (bindings.size === 0) return undefined;
     const { texts, prompts } = this.openedTexts();
     return {
       opened: this.opened,
-      prompts: new Set(prompts),
+      prompts: new Map(prompts),
       firstKeys: new Map(firstKeys),
       changedAt: new Map(changedAt),
       addedTexts: new Map(addedTexts),
@@ -460,6 +548,7 @@ export class BoundControlJournal {
             : [{ binding, access, text, at: changedAt.get(key) ?? 0 }],
       ),
       cut: new Set(cut),
+      pasted: new Map(pasted),
     };
   }
 }
