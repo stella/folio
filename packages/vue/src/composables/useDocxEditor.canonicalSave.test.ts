@@ -1,9 +1,9 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
 // PM keymaps capture the host platform at import time. Keep the DOM fixture on
 // that same platform when another test has already imported the editor schema.
 const hostPlatform = typeof navigator === "undefined" ? "" : navigator.platform;
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 Object.defineProperty(navigator, "platform", {
   configurable: true,
   value: hostPlatform,
@@ -76,7 +76,7 @@ const { useKeyboardShortcuts } = await import("./useKeyboardShortcuts");
 
 // The save oracle exercises the composable's real hidden manager and serialization,
 // rather than rebuilding the expected document from its PM projection.
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 test.each(["buffer", "model", "dispose"] as const)(
   "a pending byte load cannot publish a document or error after %s",

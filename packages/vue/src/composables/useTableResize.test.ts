@@ -1,8 +1,8 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -10,6 +10,8 @@ import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { requireNodeType } from "../../../../test/schemaTypes";
 import { useTableResize } from "./useTableResize";
+
+afterAll(releaseDom);
 
 const resizedRowHeight = (height: number, pointerDelta: number): number => {
   const paragraph = requireNodeType(schema, "paragraph").create(
