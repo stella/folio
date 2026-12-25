@@ -171,6 +171,88 @@ const translateToLiveCleanRange = ({
   };
 };
 
+type SnapshotSpansOptions = Pick<
+  TranslateBoundOperationOptions,
+  "entry" | "translator" | "liveProjection"
+> & {
+  /** Positions in the document the operation met. */
+  spans: readonly { from: number; to: number }[];
+  snapshotProjection: CanonicalProjection;
+};
+
+/**
+ * Where the snapshot's words that `spans` hold stood in the snapshot. Words
+ * the batch itself put there stood nowhere.
+ */
+export const snapshotSpansOf = ({
+  spans,
+  entry: { snapshotBlockId, logicalRange },
+  translator,
+  liveProjection,
+  snapshotProjection,
+}: SnapshotSpansOptions): readonly { from: number; to: number }[] => {
+  const source = snapshotProjection.paragraph(snapshotBlockId);
+  const moved = translator.translateBlock(snapshotBlockId);
+  if (source === undefined || moved.status !== "ok" || spans.length === 0)
+    return [];
+  const live = liveProjection.paragraph(moved.address.blockId);
+  if (live === undefined) return [];
+  if (translator.isUntouched(snapshotBlockId)) {
+    const shift = source.start - live.start;
+    return spans.map(({ from, to }) => ({
+      from: from + shift,
+      to: to + shift,
+    }));
+  }
+  const liveOffsets = spans.map(({ from, to }) => ({
+    from: live.gaps.offsetOf(from - live.start),
+    to: live.gaps.offsetOf(to - live.start),
+  }));
+  const spanOf = (from: number, to: number) => {
+    const first = source.gaps.at(from)?.at(0);
+    const last = source.gaps.at(to)?.at(-1);
+    return first === undefined || last === undefined
+      ? []
+      : [
+          {
+            from: source.start + first.position,
+            to: source.start + last.position,
+          },
+        ];
+  };
+  if (logicalRange !== undefined) {
+    // The words of a range stand together, so one shift moves them all.
+    const range = translator.translateRange(
+      snapshotBlockId,
+      logicalRange.from.offset,
+      logicalRange.to.offset,
+    );
+    if (range.status !== "ok") return [];
+    const shift = logicalRange.from.offset - range.address.start;
+    return liveOffsets.flatMap(({ from, to }) =>
+      spanOf(from + shift, to + shift),
+    );
+  }
+  // A replacement of a whole block the batch already changed: its words may
+  // stand apart, so each is followed alone.
+  const words: { from: number; to: number }[] = [];
+  for (let offset = 0; offset < source.text.length; offset += 1) {
+    const word = translator.translateRange(snapshotBlockId, offset, offset + 1);
+    if (
+      word.status !== "ok" ||
+      word.address.blockId !== live.blockId ||
+      !liveOffsets.some(
+        ({ from, to }) => from <= word.address.start && word.address.end <= to,
+      )
+    )
+      continue;
+    const previous = words.at(-1);
+    if (previous?.to === offset) previous.to = offset + 1;
+    else words.push({ from: offset, to: offset + 1 });
+  }
+  return words.flatMap(({ from, to }) => spanOf(from, to));
+};
+
 /** Translate one snapshot-bound operation into a live single-call operation. */
 export const translateBoundOperation = ({
   entry,

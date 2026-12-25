@@ -2233,6 +2233,11 @@ export class BatchAddressTranslator {
     return { status: "ok", address: { blockId: standing.id } };
   }
 
+  /** Whether no operation of the batch has touched a snapshot paragraph. */
+  isUntouched(snapshotBlockId: string): boolean {
+    return !this.#opsByBlock.has(idKey(snapshotBlockId));
+  }
+
   /**
    * Translate a snapshot range `[start, end)` to its current live range
    * (batch rule "Ranges and offsets"). Non-empty ranges survive iff every character still stands,

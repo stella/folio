@@ -255,6 +255,7 @@ import type {
   CanonicalCommit,
   CanonicalProjection,
   CanonicalSession,
+  CanonicalSessionError,
 } from "./canonicalSession";
 import { verifyTrackedOperations } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
@@ -269,6 +270,7 @@ import {
   runListedBatch,
   type RunListedBatchOptions,
   type RunListedBatchResult,
+  type StepRefusal,
 } from "./listedBatch/run";
 import { indentationAsRead, spacingSidesAsRead } from "./paragraphPatchAsRead";
 import { replacementRunSources } from "./replacementRunSources";
@@ -521,6 +523,16 @@ const stagingRefusalReason = (
   if (ground.condition === CANONICAL_CONDITION.stale) return "staleRange";
   return "unsupportedBlock";
 };
+
+const sessionRefusal = ({
+  reason,
+  ground,
+  message,
+}: CanonicalSessionError): StepRefusal => ({
+  reason: stagingRefusalReason(reason, ground),
+  message,
+  ...(reason === "noChange" ? {} : { ground }),
+});
 
 export type CanonicalPublicOperationOptions = Omit<
   ApplyFolioDocumentOperationsOptions,
@@ -4227,7 +4239,7 @@ export class CanonicalPublicOperations {
 
     const executeListed = (
       listed: FolioDocumentOperationBatch,
-      verifyStepFidelity: RunListedBatchOptions["verifyStepFidelity"],
+      verifyStep: RunListedBatchOptions["verifyStep"],
     ) => {
       // One allowance for a whole run of the batch, new for each run: a run
       // that is discarded leaves the next one as finely cut as the first.
@@ -4244,6 +4256,7 @@ export class CanonicalPublicOperations {
         snapshotProjection,
         snapshotAnchors: options.snapshot.anchors,
         suggestedSupportedTypes: CANONICAL_SUGGESTED_OPERATION_TYPES,
+        sessionRefusal,
         checkUndefinedReference: (operation) => {
           const referenceSet = references();
           const headings =
@@ -4260,7 +4273,7 @@ export class CanonicalPublicOperations {
             undefinedReferences: options.undefinedReferences,
           });
         },
-        ...(verifyStepFidelity === undefined ? {} : { verifyStepFidelity }),
+        ...(verifyStep === undefined ? {} : { verifyStep }),
         checkAuthorIssue: (operation) =>
           (batch.mode === "direct"
             ? undefined
@@ -4862,7 +4875,7 @@ export class CanonicalPublicOperations {
      */
     const executeMoves = (
       moves: ReadonlySet<string>,
-      verifyStepFidelity?: RunListedBatchOptions["verifyStepFidelity"],
+      verifyStep?: RunListedBatchOptions["verifyStep"],
     ): ExecutedListedBatch => {
       const listed = {
         ...batch,
@@ -4873,13 +4886,20 @@ export class CanonicalPublicOperations {
             : withoutMove(operation);
         }),
       };
-      const run = executeListed(
-        { ...listed, operations: inRunningOrder(listed.operations) },
-        verifyStepFidelity,
-      );
+      const running = {
+        ...listed,
+        operations: inRunningOrder(listed.operations),
+      };
+      const run = executeListed(running, verifyStep);
+      // A refused atomic batch leaves nothing applied, so which halves apply is
+      // read from the same operations without the all-or-nothing rule.
+      const { appliedById } =
+        listed.atomic === true && moves.size > 0 && run.skipped.length > 0
+          ? executeListed({ ...running, atomic: false }, verifyStep)
+          : run;
       const appliedMoves = listed.operations.flatMap((operation) => {
         const moveId = blockMoveId(operation);
-        return moveId !== undefined && run.appliedById.has(operation.id)
+        return moveId !== undefined && appliedById.has(operation.id)
           ? [moveId]
           : [];
       });
@@ -4890,12 +4910,55 @@ export class CanonicalPublicOperations {
       );
       return whole.size === moves.size
         ? { listed, moves, run }
-        : executeMoves(whole, verifyStepFidelity);
+        : executeMoves(whole, verifyStep);
     };
+
+    /** Why a separate call would refuse one operation of the batch. */
+    const refusalOfStep =
+      (
+        failed: "staging" | "fidelity",
+      ): NonNullable<RunListedBatchOptions["verifyStep"]> =>
+      ({
+        beforeDocument,
+        beforeProjection,
+        afterDocument,
+        afterProjection,
+        operation,
+        entry,
+        deletionSpans,
+        batches,
+      }) => {
+        if (failed === "staging") {
+          const staged = snapshotProjection
+            .selectionAt(state)
+            .andThen((selection) =>
+              operationStaging.prepareBatches(state, batches, selection),
+            );
+          if (staged.isErr()) return sessionRefusal(staged.error);
+        }
+        if (batch.mode === "direct" || batch.mode === "suggested") return null;
+        const verdict = verifyTrackedOperations({
+          story,
+          admission: lockAdmission,
+          before: {
+            document: beforeDocument,
+            projection: beforeProjection.doc,
+          },
+          after: { document: afterDocument, projection: afterProjection.doc },
+          applied: [entry],
+          operations: [operation],
+          ...(deletionSpans === undefined
+            ? {}
+            : { sourceRanges: new Map([[operation.id, deletionSpans]]) }),
+        });
+        return verdict.type === "refused"
+          ? { reason: "invalidResult", message: verdict.message }
+          : null;
+      };
 
     const commitRun = (
       { listed, moves, run }: ExecutedListedBatch,
-      allowFidelityRetry: boolean,
+      allowRetry: boolean,
     ): FolioDocumentOperationResult => {
       const runNormalizations = [
         ...run.normalizations,
@@ -4941,49 +5004,10 @@ export class CanonicalPublicOperations {
         },
         getState: this.options.getState,
         snapshotState: this.options.snapshotState,
-        ...(allowFidelityRetry
+        ...(allowRetry
           ? {
-              retryWithPerStepFidelity: () =>
-                commitRun(
-                  executeMoves(
-                    moves,
-                    ({
-                      beforeDocument,
-                      beforeProjection,
-                      afterDocument,
-                      afterProjection,
-                      operation,
-                      entry,
-                      deletionSpans,
-                    }) => {
-                      const verdict = verifyTrackedOperations({
-                        story,
-                        admission: lockAdmission,
-                        before: {
-                          document: beforeDocument,
-                          projection: beforeProjection.doc,
-                        },
-                        after: {
-                          document: afterDocument,
-                          projection: afterProjection.doc,
-                        },
-                        applied: [entry],
-                        operations: [operation],
-                        ...(deletionSpans === undefined
-                          ? {}
-                          : {
-                              sourceRanges: new Map([
-                                [operation.id, deletionSpans],
-                              ]),
-                            }),
-                      });
-                      return verdict.type === "refused"
-                        ? verdict.message
-                        : null;
-                    },
-                  ),
-                  false,
-                ),
+              retryStepwise: (failed) =>
+                commitRun(executeMoves(moves, refusalOfStep(failed)), false),
             }
           : {}),
       });

@@ -25,6 +25,7 @@ import type { Document } from "../../types/document";
 import type {
   CanonicalProjection,
   CanonicalSession,
+  CanonicalSessionError,
   CanonicalStagedBatch,
 } from "../canonicalSession";
 import { BatchAddressTranslator, type BatchAppliedIdentity } from "./address";
@@ -38,6 +39,7 @@ import {
 } from "./bind";
 import {
   type ResolvedLiveCleanRange,
+  snapshotSpansOf,
   translateBoundOperation,
 } from "./translate";
 
@@ -100,7 +102,10 @@ export type RunListedBatchOptions = {
   holdsParagraph: BindListedOperationOptions["holdsParagraph"];
   initialNextRevisionId: number;
   applyOne: ApplyOneListedOperation;
-  verifyStepFidelity?: (args: {
+  /** How a result the session cannot show or stage refuses an operation. */
+  sessionRefusal: (error: CanonicalSessionError) => StepRefusal;
+  /** Why a separate call would refuse the step, checked after each one. */
+  verifyStep?: (args: {
     beforeDocument: Document;
     beforeProjection: CanonicalProjection;
     afterDocument: Document;
@@ -108,15 +113,23 @@ export type RunListedBatchOptions = {
     operation: FolioDocumentOperation;
     entry: FolioDocumentOperationResult["applied"][number];
     deletionSpans?: readonly { from: number; to: number }[];
-  }) => string | null;
+    /** What the batch applied so far, this step included. */
+    batches: readonly CanonicalStagedBatch[];
+  }) => StepRefusal | null;
+};
+
+export type StepRefusal = {
+  reason: FolioAIEditSkipReason;
+  message: string;
+  ground?: CanonicalRefusalGround;
 };
 
 export type RunListedBatchResult = {
-  disposition: "normal" | "refused";
   skipped: FolioAIEditSkippedOperation[];
   refusals: Map<string, CanonicalRefusalGround>;
   normalizations: FolioAIEditNormalization[];
   appliedById: Map<string, FolioDocumentOperationResult["applied"][number]>;
+  /** The words each tracked replacement deletes, by their snapshot positions. */
   deletionSpansById: Map<string, readonly { from: number; to: number }[]>;
   batches: CanonicalStagedBatch[];
   reuseStaging: boolean;
@@ -157,7 +170,8 @@ export const runListedBatch = ({
   holdsParagraph,
   initialNextRevisionId,
   applyOne,
-  verifyStepFidelity,
+  sessionRefusal,
+  verifyStep,
 }: RunListedBatchOptions): RunListedBatchResult => {
   const skipped: FolioAIEditSkippedOperation[] = [];
   const refusals = new Map<string, CanonicalRefusalGround>();
@@ -226,7 +240,6 @@ export const runListedBatch = ({
   if (batch.atomic && skipped.length > 0) {
     skipAllRemaining(batch, skipped, "atomicBatchRejected");
     return {
-      disposition: "normal",
       skipped,
       refusals,
       normalizations,
@@ -322,96 +335,77 @@ export const runListedBatch = ({
       continue;
     }
 
-    let verifiedNextProjection: CanonicalProjection | undefined;
-    if (verifyStepFidelity !== undefined) {
-      const checkedProjection = session.projectDraft(
+    const nonEmptyStepBatches = outcome.stepBatches.filter(
+      (stepBatch) => stepBatch.length > 0,
+    );
+    const isLastEntry = entryIndex + 1 === boundEntries.length;
+    const shouldNormalizeAfter =
+      outcome.listNormalized === true && !isLastEntry;
+    const stagedStep = nonEmptyStepBatches.map(
+      (ops, index): CanonicalStagedBatch =>
+        shouldNormalizeAfter && index === nonEmptyStepBatches.length - 1
+          ? { ops, normalizeAfter: true }
+          : { ops },
+    );
+    let stepRefusal: StepRefusal | null = null;
+    let nextProjection: CanonicalProjection | undefined;
+    // The last operation's result is projected when the batch is staged.
+    if (verifyStep !== undefined || !isLastEntry) {
+      const projected = session.projectDraft(
         outcome.nextDocument,
         story,
         liveProjection,
       );
-      if (checkedProjection.isErr()) {
-        skipped.push({
-          id: operation.id,
-          reason: "invalidResult",
-          message: checkedProjection.error.message,
-        });
-        if (batch.atomic) break;
-        continue;
+      if (projected.isErr()) stepRefusal = sessionRefusal(projected.error);
+      else {
+        nextProjection = projected.value;
+        stepRefusal =
+          verifyStep?.({
+            beforeDocument: document,
+            beforeProjection: liveProjection,
+            afterDocument: outcome.nextDocument,
+            afterProjection: nextProjection,
+            operation,
+            entry: outcome.entry,
+            ...(outcome.deletionSpans === undefined
+              ? {}
+              : { deletionSpans: outcome.deletionSpans }),
+            batches: [...batches, ...stagedStep],
+          }) ?? null;
       }
-      const fidelityError = verifyStepFidelity({
-        beforeDocument: document,
-        beforeProjection: liveProjection,
-        afterDocument: outcome.nextDocument,
-        afterProjection: checkedProjection.value,
-        operation,
-        entry: outcome.entry,
-        ...(outcome.deletionSpans === undefined
-          ? {}
-          : { deletionSpans: outcome.deletionSpans }),
-      });
-      if (fidelityError !== null) {
-        skipped.push({
-          id: operation.id,
-          reason: "invalidResult",
-          message: fidelityError,
-        });
-        if (batch.atomic) break;
-        continue;
-      }
-      verifiedNextProjection = checkedProjection.value;
+    }
+    if (stepRefusal !== null) {
+      const { reason, message, ground } = stepRefusal;
+      skipped.push({ id: operation.id, reason, message });
+      if (ground !== undefined) refusals.set(operation.id, ground);
+      // The refused step may stand in the shared staging already.
+      reuseStaging = false;
+      if (batch.atomic) break;
+      continue;
     }
 
     for (const id of outcome.blockIds) liveReservedBlockIds.add(id);
     const prevDocument = document;
     document = outcome.nextDocument;
-    const nonEmptyStepBatches = outcome.stepBatches.filter(
-      (stepBatch) => stepBatch.length > 0,
-    );
-    const shouldNormalizeAfter =
-      outcome.listNormalized === true && entryIndex + 1 < boundEntries.length;
-    for (const [stepIdx, stepOps] of nonEmptyStepBatches.entries()) {
-      const isLast = stepIdx === nonEmptyStepBatches.length - 1;
-      batches.push({
-        ops: stepOps,
-        ...(isLast && shouldNormalizeAfter
-          ? { normalizeAfter: true as const }
-          : {}),
-      });
-    }
+    batches.push(...stagedStep);
     if (reuseStaging) reuseStaging = outcome.stagedVerified;
     nextRevisionId = Math.max(nextRevisionId, outcome.nextRevisionId);
     normalizations.push(...outcome.normalizations);
     if (outcome.deletionSpans !== undefined)
-      deletionSpansById.set(operation.id, outcome.deletionSpans);
+      deletionSpansById.set(
+        operation.id,
+        snapshotSpansOf({
+          spans: outcome.deletionSpans,
+          entry,
+          translator,
+          liveProjection,
+          snapshotProjection,
+        }),
+      );
     appliedById.set(operation.id, outcome.entry);
 
-    if (entryIndex + 1 < boundEntries.length) {
-      const nextProjection =
-        verifiedNextProjection !== undefined
-          ? { isErr: () => false as const, value: verifiedNextProjection }
-          : session.projectDraft(document, story, liveProjection);
-      if (nextProjection.isErr()) {
-        // Every operation gets a result: clear applied and skip all unskipped ops.
-        appliedById.clear();
-        skipAllRemaining(
-          batch,
-          skipped,
-          "invalidResult",
-          nextProjection.error.message,
-        );
-        return {
-          disposition: "refused",
-          skipped,
-          refusals,
-          normalizations,
-          appliedById,
-          deletionSpansById,
-          batches: [],
-          reuseStaging: false,
-          nextRevisionId,
-        };
-      }
-      liveProjection = nextProjection.value;
+    if (nextProjection !== undefined && !isLastEntry) {
+      liveProjection = nextProjection;
       const projectionAfter = liveProjection;
       translator.record({
         ops: outcome.flatOps,
@@ -461,7 +455,6 @@ export const runListedBatch = ({
   }
 
   return {
-    disposition: "normal",
     skipped,
     refusals,
     normalizations,

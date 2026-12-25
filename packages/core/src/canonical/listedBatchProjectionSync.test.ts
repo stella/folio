@@ -157,7 +157,7 @@ describe("listed-order projection freshness across long pending-deletion runs", 
     expect(texts).toEqual(["Alpha", "Cell", "NewCell", "Charlie"]);
   });
 
-  test("invalid final projection refuses the whole batch with nothing committed even when intermediate drafts skip validation", async () => {
+  test("a projection no operation leaves valid refuses each of them, and drafts skip validation", async () => {
     const doc: Document = {
       package: {
         document: {
@@ -211,8 +211,9 @@ describe("listed-order projection freshness across long pending-deletion runs", 
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
-      // Intermediate drafts did not call validation; only the final staging did.
-      expect(validationCalls).toBe(1);
+      // Drafts did not call validation: the batch did once, and then each
+      // operation did, as a call of its own does.
+      expect(validationCalls).toBe(4);
       expect(result.applied).toEqual([]);
       expect(result.skipped).toHaveLength(3);
       // Nothing was committed.

@@ -78,7 +78,13 @@ export type CommitListedBatchOptions = {
   snapshotState: (
     state: EditorState,
   ) => Parameters<typeof changedFolioParagraphs>[0]["after"];
-  retryWithPerStepFidelity?: () => FolioDocumentOperationResult;
+  /**
+   * Run the batch again checking each operation as a separate call would be,
+   * for one that fails as a whole. Absent once that has been done.
+   */
+  retryStepwise?: (
+    failed: "staging" | "fidelity",
+  ) => FolioDocumentOperationResult;
 };
 
 /** Stage, verify, and publish one listed-order batch as a single transaction. */
@@ -100,10 +106,9 @@ export const commitListedBatch = ({
   registerUndoHandle,
   getState,
   snapshotState,
-  retryWithPerStepFidelity,
+  retryStepwise,
 }: CommitListedBatchOptions): FolioDocumentOperationResult => {
   const {
-    disposition,
     skipped,
     refusals,
     appliedById,
@@ -113,16 +118,6 @@ export const commitListedBatch = ({
     nextRevisionId,
   } = run;
 
-  if (disposition === "refused") {
-    return buildResult({
-      applied: [],
-      skipped,
-      refusals,
-      undoHandle: null,
-      nextRevisionId,
-      disposition: "refused",
-    });
-  }
   if (batch.atomic && skipped.length > 0) {
     return buildResult({
       applied: [],
@@ -152,6 +147,9 @@ export const commitListedBatch = ({
         : operationStaging.prepareBatches(state, batches, selection),
     );
   if (prepared.isErr()) {
+    // Separate calls keep the operations before the one that cannot stand.
+    if (retryStepwise !== undefined && appliedById.size > 1)
+      return retryStepwise("staging");
     const { reason, ground, message } = prepared.error;
     const skipReason = stagingRefusalReason(reason, ground);
     for (const { id } of appliedById.values()) {
@@ -167,7 +165,12 @@ export const commitListedBatch = ({
     });
   }
 
-  if (batch.mode !== "direct" && batch.mode !== "suggested") {
+  // A stepwise run has judged, and recorded the comments of, each operation.
+  if (
+    batch.mode !== "direct" &&
+    batch.mode !== "suggested" &&
+    retryStepwise !== undefined
+  ) {
     const trackedOperations = [...appliedById.values()];
     const verdict = verifyTrackedOperations({
       story,
@@ -181,12 +184,8 @@ export const commitListedBatch = ({
       operations: batch.operations,
       sourceRanges: deletionSpansById,
     });
-    if (
-      retryWithPerStepFidelity !== undefined &&
-      trackedOperations.length > 1 &&
-      verdict.type !== "kept"
-    )
-      return retryWithPerStepFidelity();
+    if (trackedOperations.length > 1 && verdict.type !== "kept")
+      return retryStepwise("fidelity");
     if (verdict.type === "refused") {
       const { message } = verdict;
       for (const { id } of trackedOperations)

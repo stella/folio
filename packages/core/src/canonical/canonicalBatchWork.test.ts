@@ -182,3 +182,134 @@ test("tracked deletion batches keep per-operation story walk work independent of
   // walks must not scale quadratically (stay well below 2x of linear 5x).
   expect(large).toBeLessThanOrEqual(6 * Math.max(small, 24));
 });
+
+test("a batch of replacements around one comment is checked as a whole, once", async () => {
+  const work = async (count: number) => {
+    const bytes = await createDocx(
+      fromMarkdown(
+        Array.from(
+          { length: count },
+          (_, index) => `Clause ${String(index)}. The supplier shall deliver.`,
+        ).join("\n\n"),
+      ),
+    );
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      session: "canonical",
+    });
+    const commented = reviewer.snapshot().blocks.at(count / 2);
+    if (commented === undefined) throw new Error("Expected a middle paragraph");
+    const { applied: comments } = reviewer.applyOperations(
+      [
+        {
+          id: "comment",
+          type: "commentOnBlock",
+          blockId: commented.id,
+          quote: "supplier",
+          comment: { text: "Which one?" },
+        },
+      ],
+      { undefinedReferences: "refuse", mode: "direct" },
+    );
+    const snapshot = reviewer.snapshot();
+    const apply = spyOn(nativeOps, "applyDocumentOps");
+    try {
+      const { applied, skipped } = reviewer.applyOperations(
+        // The paragraph before the comment grows, so the comment's words stand
+        // elsewhere when the batch reaches them.
+        snapshot.blocks.map(({ id }) => ({
+          id,
+          type: "replaceInBlock" as const,
+          blockId: id,
+          find: "supplier",
+          replace: "vendor firm",
+        })),
+        { undefinedReferences: "refuse", mode: "tracked-changes", snapshot },
+      );
+      expect(skipped).toEqual([]);
+      expect(applied).toHaveLength(count);
+      expect(
+        applied.flatMap(({ id, retiredCommentIds }) =>
+          retiredCommentIds === undefined ? [] : [[id, retiredCommentIds]],
+        ),
+      ).toEqual([[commented.id, [comments.at(0)?.commentId]]]);
+      return apply.mock.calls
+        .flatMap(([, ops]) => ops)
+        .filter(
+          ({ type }) => type === nativeOps.DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        ).length;
+    } finally {
+      apply.mockRestore();
+    }
+  };
+  const small = await work(8);
+  expect(small).toBeGreaterThan(0);
+  expect(await work(32)).toBe(small);
+});
+
+test("a replacement names the comment it takes out where earlier ones moved or rewrote its paragraph", async () => {
+  const bytes = await createDocx(
+    fromMarkdown("The supplier shall deliver goods.\n\nClosing words."),
+  );
+  const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+    session: "canonical",
+  });
+  const blockId = reviewer.snapshot().blocks.at(0)?.id;
+  if (blockId === undefined) throw new Error("Expected a paragraph");
+  const { applied: comments } = reviewer.applyOperations(
+    [
+      {
+        id: "comment",
+        type: "commentOnBlock",
+        blockId,
+        quote: "deliver",
+        comment: { text: "When?" },
+      },
+    ],
+    { undefinedReferences: "refuse", mode: "direct" },
+  );
+  const commentId = comments.at(0)?.commentId;
+  if (commentId === undefined) throw new Error("Expected a comment");
+  const grow = {
+    id: "grow",
+    type: "replaceInBlock",
+    blockId,
+    find: "supplier",
+    replace: "vendor and its agents",
+  } as const;
+  for (const taking of [
+    {
+      id: "take",
+      type: "replaceInBlock",
+      blockId,
+      find: "deliver",
+      replace: "ship",
+    },
+    { id: "take", type: "replaceBlock", blockId, text: "Nothing is due." },
+  ] as const) {
+    const batched = reviewer.fork();
+    const apply = spyOn(nativeOps, "applyDocumentOps");
+    try {
+      const { applied, skipped } = batched.applyOperations([grow, taking], {
+        undefinedReferences: "refuse",
+        mode: "tracked-changes",
+      });
+      expect(skipped).toEqual([]);
+      expect(
+        applied.map(({ id, retiredCommentIds }) => [id, retiredCommentIds]),
+      ).toEqual([
+        ["grow", undefined],
+        ["take", [commentId]],
+      ]);
+      // Accepted once and rejected once: no operation was checked alone.
+      expect(
+        apply.mock.calls.filter(([, ops]) =>
+          ops.some(
+            ({ type }) => type === nativeOps.DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          ),
+        ).length,
+      ).toBeLessThanOrEqual(4);
+    } finally {
+      apply.mockRestore();
+    }
+  }
+});
