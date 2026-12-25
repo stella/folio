@@ -1282,7 +1282,7 @@ describe("toMarkdown — clean preset for skills", () => {
     // Word's join keeps the first paragraph's properties and concatenates the
     // runs; "annotate" mode (default) leaves both paragraphs intact.
     expect(md([first, para([run(" world")])], clean)).toBe("Hello world");
-    expect(md([first, para([run(" world")])])).toBe("Hello\n\n world");
+    expect(md([first, para([run(" world")])])).toBe("Hello\n\n&#32;world");
   });
 
   test("the merged paragraph is the next one, with its properties", () => {

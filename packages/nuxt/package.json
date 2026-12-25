@@ -62,8 +62,8 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.3",
-    "vue": "^3.5.47"
+    "prosemirror-view": "^1.44.4",
+    "vue": "^3.5.48"
   },
   "peerDependencies": {
     "prosemirror-commands": "^1.7.1",

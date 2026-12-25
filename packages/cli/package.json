@@ -51,12 +51,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
-    "@stll/agent-input": "0.6.3",
+    "@stll/agent-input": "0.7.4",
     "@stll/docx-core": "workspace:^",
     "@stll/folio-agents": "workspace:^",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@stll/fuzzy-search": "1.4.2",
+    "@stll/fuzzy-search": "1.4.5",
     "better-result": "3.0.1"
   },
   "devDependencies": {

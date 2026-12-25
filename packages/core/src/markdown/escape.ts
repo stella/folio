@@ -74,14 +74,10 @@ const protectLineBlanks = (text: string): string => {
   lines.forEach((line, index) => {
     const last = index === lines.length - 1;
     const leading = /^[ \t]*/u.exec(line)?.[0] ?? "";
-    // Two spaces reach a bullet's content column. A lone space on the first
-    // line can stay literal, and a blank-only paragraph stays blank.
+    // A reader strips a paragraph's literal leading blanks, however few. A
+    // blank-only paragraph stays blank.
     const start =
-      index > 0 ||
-      (leading.length < line.length &&
-        (leading.includes("\t") || leading.length >= 2))
-        ? leading.length
-        : 0;
+      index > 0 || leading.length < line.length ? leading.length : 0;
     const end = last
       ? line.length
       : line.length - (/[ \t]*$/u.exec(line)?.[0].length ?? 0);
