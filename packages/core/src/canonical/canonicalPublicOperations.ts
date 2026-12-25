@@ -4683,7 +4683,7 @@ export class CanonicalPublicOperations {
             if (batchLease === undefined)
               for (const op of commented.value.ops)
                 for (const offered of ("newIds" in op
-                  ? op.newIds?.revision
+                  ? op.newIds.revision
                   : undefined) ?? [])
                   if (packageHoldsRevisionId(nextDocument.package, offered))
                     pastCommentIds = Math.max(pastCommentIds, offered + 1);
