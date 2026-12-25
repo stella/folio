@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "title": "#4578: an insertion after a heading of the same batch copies it as a separate call does [f09b263d8bec0f8b]",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "directNumbered",
