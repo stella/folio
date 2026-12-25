@@ -294,6 +294,10 @@ export type ToProseDocOptions = {
    * cache's salt.
    */
   textBoxGroupSalt?: string;
+};
+
+/** What a canonical projection asks for besides. */
+export type ProjectionOptions = ToProseDocOptions & {
   /**
    * Whether to validate the resulting ProseMirror document. Defaults to `true`.
    * Intermediate unpublished drafts inside a batch pass `false`; the final
@@ -1398,6 +1402,14 @@ export function toProseDoc(
   document: Document,
   options?: ToProseDocOptions,
 ): PMNode {
+  return projectProseDoc(document, options);
+}
+
+/** `toProseDoc`, for a projection that may be a draft. */
+export function projectProseDoc(
+  document: Document,
+  options?: ProjectionOptions,
+): PMNode {
   const paragraphs = document.package.document.content;
 
   // Default to the document's own styles (symmetric with `theme` below) so a
@@ -1511,7 +1523,7 @@ export type PatchProseDocWindowOptions = {
   rangedCommentIds: ReadonlySet<number>;
   openBefore: readonly number[];
   followingOpenBefore: readonly number[] | undefined;
-  options: ToProseDocOptions;
+  options: ProjectionOptions;
 };
 
 /**
