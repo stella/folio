@@ -175,7 +175,9 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   // The original recorded flow starts by accepting a change before any exists.
   "tracked-final-retirement-spacing.json": [0],
   // These three recorded accept-one steps have no pending suggestion to accept.
-  "long-saved-xml-unicode-split.json": [1, 11, 18],
+  // Step 14 is refused for the paragraph a merge listed before it removed
+  // (missingBlock).
+  "long-saved-xml-unicode-split.json": [1, 11, 14, 18],
   // Recorded from the fuzzer: after the first batch is resolved, the single
   // accept and comment reply find nothing to act on; the table batch at the
   // end is what the flow guards.
@@ -185,6 +187,28 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   // after each step leave that edit out, so there both tables land and the
   // last step deletes the paragraph between them.
   "issue-4630-pending-deletion-before-table.json": [1],
+  // Atomic batches recorded before a batch gave what separate calls give, now
+  // refused whole for the operation a separate call refuses too. Each has a
+  // form beside it that applies (`*-not-atomic.json`).
+  // The comment names words the replacement before it removed (removedContent).
+  "issue-1350-replace-over-deleted-commented-text.json": [0],
+  "issue-1842-comment-on-split-note-tail.json": [0],
+  "issue-3510-b7cce28fa47e0dae.json": [0],
+  // A second block goes after a story's last paragraph, whose properties the
+  // first one left pending (pendingParagraphPropertyChange). The later steps
+  // name what the refused batch would have added.
+  "issue-1738-228d94596056a516.json": [0, 1],
+  "issue-1817-insert-beside-a-join-into-a-deleted-list-item.json": [0, 1],
+  "suggested-endnote-list-deletion-authored-formatting-4510.json": [0, 1],
+  // Not atomic: the same refusal leaves one paragraph fewer, so the last step
+  // finds other words. `issue-1762-reject-deletion-inside-one-inserted-paragraph.json`
+  // adds that paragraph alone, and acts in every step.
+  "issue-1762-reject-deletion-inside-an-inserted-paragraph.json": [7],
+  // The paragraph's deletion, or its join, is pending already (noopOperation).
+  "issue-4050-emptied-survivor-gap.json": [1],
+  "issue-4121-no-separator-with-nothing-after.json": [1],
+  // Properties of a paragraph the batch deleted (pendingParagraphMarkDeletion).
+  "issue-4430-moved-insertion-ordered-at-target.json": [0],
   // Atomic batches of #4619 and #4463 refused whole because one operation
   // cannot apply after the ones listed before it, as no separate call could.
   // Each has the same flow beside it without `atomic` (`*-not-atomic.json`),
