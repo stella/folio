@@ -13,6 +13,8 @@ import {
 import {
   mintRelationshipId,
   numberingInstanceResolves,
+  sectionBreaks,
+  updateSectionBreaks,
 } from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
@@ -2797,12 +2799,12 @@ async function materializeNewHeaderFooterParts(
         const body = doc.package.document;
         doc.package.document = {
           ...body,
-          content: body.content.map((block) =>
-            block.type === "paragraph" && block.sectionProperties !== undefined
-              ? cloneParagraphWithPropertySource(block, {
-                  sectionProperties: structuredClone(block.sectionProperties),
-                })
-              : block,
+          content: updateSectionBreaks(
+            body.content,
+            ({ paragraph, properties }) =>
+              cloneParagraphWithPropertySource(paragraph, {
+                sectionProperties: structuredClone(properties),
+              }),
           ),
           ...(body.finalSectionProperties === undefined
             ? {}
@@ -2812,16 +2814,16 @@ async function materializeNewHeaderFooterParts(
                 ),
               }),
         };
-        for (const block of doc.package.document.content) {
-          if (block.type === "paragraph") {
-            remapRefs(
-              isHeader
-                ? block.sectionProperties?.headerReferences
-                : block.sectionProperties?.footerReferences,
-              rId,
-              effectiveRId,
-            );
-          }
+        for (const { properties } of sectionBreaks(
+          doc.package.document.content,
+        )) {
+          remapRefs(
+            isHeader
+              ? properties.headerReferences
+              : properties.footerReferences,
+            rId,
+            effectiveRId,
+          );
         }
         const finalProps = doc.package.document.finalSectionProperties;
         remapRefs(

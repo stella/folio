@@ -658,6 +658,7 @@ const assertSparseReaders = async ({
     listCounters: new Map<number, number[]>(),
     abstractCounters: new Map<number, number[]>(),
     startedLevels: new Set<number>(),
+    styleLanguage: () => undefined,
   };
   const reader = streams();
   const next = createListLabelCounter(reader);

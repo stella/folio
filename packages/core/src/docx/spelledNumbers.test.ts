@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { englishCardinal, englishOrdinal } from "../spelledNumbers";
+import { englishCardinal, englishOrdinal } from "./spelledNumbers";
 
 describe("counters written out in English", () => {
   test("cardinals capitalise the first word and join tens and units by a hyphen", () => {

@@ -103,6 +103,7 @@ import {
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
+import type { LaidOutFlow } from "@stll/folio-core/fields/flowPlaces";
 import { FontFaceLifecycle } from "@stll/folio-core/fonts/FontFaceLifecycle";
 import {
   convertHeaderFooterPmDocToContent,
@@ -1771,6 +1772,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       frameScaleRef.current = { zoom, pageEndGutter };
     }, [zoom, pageEndGutter]);
     const layoutRef = useRef<Layout | null>(null);
+    const laidOutFlowRef = useRef<LaidOutFlow | null>(null);
     const layoutDocumentRef = useRef(documentIdentity);
     const blocksRef = useRef<FlowBlock[]>([]);
     const measuresRef = useRef<Measure[]>([]);
@@ -2488,6 +2490,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             }
             // Publish before emitting so subscribers read the completed layout.
             layoutRef.current = outcome.layout;
+            // One pass's parts together: a pass that ends early replaces only
+            // the blocks or measures read above.
+            laidOutFlowRef.current =
+              outcome.blocks && outcome.measures
+                ? {
+                    layout: outcome.layout,
+                    blocks: outcome.blocks,
+                    measures: outcome.measures,
+                  }
+                : null;
             layoutDocumentRef.current = documentIdentity;
             laidOutLayoutInputSignatureRef.current = layoutInputSignature;
             if (documentIdentity === documentIdentityRef.current)
@@ -3737,7 +3749,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       () => layoutSessionRef.current.embeddedFontFamilyMap,
       [],
     );
-    const readCurrentLayout = useCallback(() => layoutRef.current, []);
+    /** The finished pass of the document the editor holds, never a replaced one's. */
+    const readLaidOutFlow = useCallback(() => {
+      finishOpening();
+      return layoutDocumentRef.current === documentIdentityRef.current
+        ? laidOutFlowRef.current
+        : null;
+    }, [finishOpening]);
 
     /**
      * Handle a transaction on a persistent hidden HF EditorView.
@@ -7016,7 +7034,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           onTransaction={handleTransaction}
           onCanonicalCompositionLayout={layoutCanonicalComposition}
           getEmbeddedFontFamilyMap={readEmbeddedFontFamilyMap}
-          getLayout={readCurrentLayout}
+          getLaidOutFlow={readLaidOutFlow}
           onSelectionChange={handleSelectionChange}
           onRemoteSelectionsChange={setRemoteSelections}
           onEditorViewReady={handleEditorViewReady}

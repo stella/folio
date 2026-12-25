@@ -49,8 +49,8 @@ import {
   type HiddenEditorTransactionUpdate,
   type HiddenProseMirrorRemoteSelection,
 } from "@stll/folio-core/controller/hiddenEditorManager";
+import type { LaidOutFlow } from "@stll/folio-core/fields/flowPlaces";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
-import type { Layout } from "@stll/folio-core/layout-engine/types";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
 import type { CanonicalRefusalGround } from "@stll/folio-core/types/canonicalCapabilities";
@@ -108,8 +108,8 @@ export type HiddenProseMirrorProps = {
   onCanonicalCompositionLayout?: () => void;
   /** The embedded-font families the painter resolves runs with. */
   getEmbeddedFontFamilyMap?: () => ReadonlyMap<string, string> | undefined;
-  /** Latest paginated layout for page-dependent field updates. */
-  getLayout?: () => Layout | null;
+  /** Latest finished layout for page-dependent field updates. */
+  getLaidOutFlow?: () => LaidOutFlow | null;
   /** Fields whose display text the host derives. */
   derivedFields?: FolioDerivedFields | undefined;
   /** Callback when selection changes */
@@ -235,7 +235,7 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
     onTransaction,
     onCanonicalCompositionLayout,
     getEmbeddedFontFamilyMap,
-    getLayout,
+    getLaidOutFlow,
     onSelectionChange,
     externalPlugins = EMPTY_EXTERNAL_PLUGINS,
     anonymizationTerms,
@@ -282,7 +282,7 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
   const onTransactionRef = useRef(onTransaction);
   const onCanonicalCompositionLayoutRef = useRef(onCanonicalCompositionLayout);
   const getEmbeddedFontFamilyMapRef = useRef(getEmbeddedFontFamilyMap);
-  const getLayoutRef = useRef(getLayout);
+  const getLaidOutFlowRef = useRef(getLaidOutFlow);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onEditorViewReadyRef = useRef(onEditorViewReady);
   const onCanonicalHistoryRef = useRef(onCanonicalHistory);
@@ -317,7 +317,7 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
     onTransactionRef.current = onTransaction;
     onCanonicalCompositionLayoutRef.current = onCanonicalCompositionLayout;
     getEmbeddedFontFamilyMapRef.current = getEmbeddedFontFamilyMap;
-    getLayoutRef.current = getLayout;
+    getLaidOutFlowRef.current = getLaidOutFlow;
     onSelectionChangeRef.current = onSelectionChange;
     onEditorViewReadyRef.current = onEditorViewReady;
     onCanonicalHistoryRef.current = onCanonicalHistory;
@@ -366,7 +366,7 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
         onCanonicalCompositionLayout: () =>
           onCanonicalCompositionLayoutRef.current?.(),
         getEmbeddedFontFamilyMap: () => getEmbeddedFontFamilyMapRef.current?.(),
-        getLayout: () => getLayoutRef.current?.() ?? null,
+        getLaidOutFlow: () => getLaidOutFlowRef.current?.() ?? null,
         onSelectionChange: (state) => onSelectionChangeRef.current?.(state),
         onKeyDown: (view, event) =>
           onKeyDownRef.current?.(view, event) ?? false,

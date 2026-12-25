@@ -7,48 +7,18 @@ import type { BlockContent, Document } from "../model/document";
 import {
   blockListAt,
   type ParagraphLocation,
-  rebuildSections,
   sameBlockList,
   storyParagraphs,
   updateBlockList,
+  withStoryContent,
 } from "./blocks";
 import { idKey } from "./ids";
 import { cloneModel } from "./modelClone";
-import { documentStories, findStoryBody, replaceStoryBody } from "./stories";
+import { documentStories, findStoryBody } from "./stories";
 import type { CommentBoundaryAnchor, OpStory } from "./types";
 
 type BlockList = ParagraphLocation["list"];
 
-/**
- * The document with a story's blocks replaced, its section view rebuilt
- * around them, or undefined when the view cannot be. A marker between
- * blocks bounds no section, so its going or coming keeps every boundary.
- */
-const withStoryContent = (
-  document: Document,
-  story: OpStory,
-  content: readonly BlockContent[],
-): Document | undefined => {
-  const body = findStoryBody(document, story);
-  if (body === undefined) return undefined;
-  if (body.sections === undefined)
-    return replaceStoryBody({
-      document,
-      story,
-      body: { ...body, content: [...content] },
-    });
-  const sections = rebuildSections({
-    document,
-    content,
-    previous: body.sections,
-  });
-  if (sections.isErr()) return undefined;
-  return replaceStoryBody({
-    document,
-    story,
-    body: { ...body, content: [...content], sections: sections.value },
-  });
-};
 type BoundaryNode = CommentBoundaryAnchor["node"];
 
 const isBoundary = (block: BlockContent): block is BoundaryNode =>

@@ -108,6 +108,7 @@ import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
 import type { TripwireResult } from "@stll/folio-core/docx/selectiveSaveTripwire";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
+import type { LaidOutFlow } from "@stll/folio-core/fields/flowPlaces";
 import type {
   ConvertHeaderFooterOptions,
   HeaderFooterMetrics,
@@ -825,9 +826,20 @@ export function useDocxEditor(
 
   // ---- Layout pipeline ----------------------------------------------------
 
+  /** The parts of one finished pass, which field updates read together. */
+  let laidOutFlow: LaidOutFlow | null = null;
+
   function applyOutcome(outcome: LayoutOutcome): void {
     if (outcome.layout) {
       layout.value = outcome.layout;
+      laidOutFlow =
+        outcome.blocks && outcome.measures
+          ? {
+              layout: outcome.layout,
+              blocks: outcome.blocks,
+              measures: outcome.measures,
+            }
+          : null;
     }
     if (outcome.blocks) {
       blocks.value = outcome.blocks;
@@ -1090,7 +1102,8 @@ export function useDocxEditor(
     },
     getDocumentIdentity: () => String(loadSequence),
     getDocumentContext: () => docModel.value,
-    getLayout: () => layout.value,
+    getLaidOutFlow: () =>
+      laidOutFlow?.layout === layout.value ? laidOutFlow : null,
     onTransaction: handleTransaction,
     onCanonicalCompositionLayout: layoutCanonicalComposition,
     getEmbeddedFontFamilyMap: () => session.embeddedFontFamilyMap,

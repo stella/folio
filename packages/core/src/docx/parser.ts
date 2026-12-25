@@ -33,6 +33,10 @@ import { orphanRootCommentIds, readerCapturesOf } from "@stll/docx-core/ops";
 import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 
+import {
+  createStyleResolver,
+  styleLanguageOf,
+} from "../prosemirror/styles/styleResolver";
 import type {
   BlockContent,
   Document,
@@ -115,6 +119,7 @@ import {
   refreshHeaderFooterVerbatimFingerprint,
 } from "./headerFooterVerbatim";
 import { diagnoseImportedIdCollisions } from "./importedIdCollisions";
+import type { StyleLanguage } from "./languageCounters";
 import { extractMetafileRaster } from "./metafileRaster";
 import {
   DocxModelValidationError,
@@ -487,6 +492,17 @@ const readPackageXml = async (raw: RawDocxContent, context: ParseContext) => {
   return { customXml, unnamedIds, heldParaIds, documentTree };
 };
 
+/** {@link styleLanguageOf} the styles part, resolved when a list number asks. */
+const lazyStyleLanguage = (
+  definitions: StyleDefinitions | undefined,
+): StyleLanguage => {
+  let ofStyle: StyleLanguage | undefined;
+  return (styleId) => {
+    ofStyle ??= styleLanguageOf(createStyleResolver(definitions));
+    return ofStyle(styleId);
+  };
+};
+
 /**
  * {@link parseDocx}, charging the package's previews against `previewBudget`
  * in place of the default per-kind allowances.
@@ -607,9 +623,10 @@ export async function parseDocxWithPreviewBudget(
     // STAGE 5: Parse numbering (30-35%)
     // ========================================================================
     onProgress("Parsing numbering...", 30);
-    const numbering = timeStage("numbering", () =>
-      parseNumbering(raw.numberingXml),
-    );
+    const numbering = timeStage("numbering", () => ({
+      ...parseNumbering(raw.numberingXml),
+      styleLanguage: lazyStyleLanguage(styleDefinitions),
+    }));
     const fontTable = timeStage("fontTable", () =>
       parseFontTable(raw.fontTableXml),
     );

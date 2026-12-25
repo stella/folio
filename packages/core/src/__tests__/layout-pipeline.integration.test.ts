@@ -13,6 +13,7 @@ import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { itemAt } from "../../../../test/itemAt";
 import { parseDocumentBody } from "../docx/documentParser";
 import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
+import { createFlowPlaces } from "../fields/flowPlaces";
 import { resolveFieldValues } from "../fields/resolveFieldValues";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import {
@@ -201,9 +202,7 @@ describe("Layout Engine - Page Production", () => {
         }),
       );
       const resolved = resolveFieldValues({
-        blocks,
-        measures,
-        pages: layout.pages,
+        places: createFlowPlaces({ blocks, measures, pages: layout.pages }),
         shared: {
           totalPages: layout.pages.length,
           bookmarkPages: new Map(),

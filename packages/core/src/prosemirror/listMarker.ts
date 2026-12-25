@@ -1,3 +1,4 @@
+import { markLanguage } from "../docx/languageCounters";
 import { resolveListTemplate } from "../docx/listTemplate";
 
 export {
@@ -48,6 +49,8 @@ export type AdvancedListMarker = {
   counterAttrs: ParagraphAttrs;
   counterState: ListCounterState;
   stream: ListCounterStream;
+  /** The language of the paragraph mark. */
+  language: string | undefined;
 };
 
 export type VisibleListMarker = {
@@ -221,16 +224,20 @@ export function advanceVisibleListMarker(
   streams: ListCounterStreams,
 ): VisibleListMarker {
   const advances: AdvancedListMarker[] = [];
+  // The mark of a paragraph that was a list before a pending change is the
+  // mark it has now: a former list states no language of its own.
+  const language = paragraphMarkLanguage(attrs);
   const advance = (
     counterAttrs: ParagraphAttrs,
     stream: ListCounterStream,
   ): AdvancedListMarker => {
     const counterState = streams[stream];
     const advanced = {
-      marker: advanceListMarker(counterAttrs, counterState),
+      marker: advanceListMarker(counterAttrs, counterState, language),
       counterAttrs,
       counterState,
       stream,
+      language,
     };
     advances.push(advanced);
     return advanced;
@@ -337,9 +344,17 @@ export function listMarkerMayTouchCounters(attrs: ParagraphAttrs): boolean {
   return !attrs.listIsBullet;
 }
 
+/** The language a list number of the paragraph is written in. */
+const paragraphMarkLanguage = (attrs: ParagraphAttrs): string | undefined =>
+  markLanguage(
+    attrs._originalFormatting?.runProperties,
+    () => attrs.defaultTextFormatting?.language?.val,
+  );
+
 export function advanceListMarker(
   attrs: ParagraphAttrs,
   state: ListCounterState,
+  language: string | undefined = paragraphMarkLanguage(attrs),
 ): string | null {
   // An invisible parent still starts a new group of subordinate clauses.
   const renders = hasListRendering(attrs);
@@ -370,6 +385,7 @@ export function advanceListMarker(
           counters,
           levelFormats: attrs.listLevelNumFmts,
           forceDecimal: attrs.listIsLegal,
+          language: () => language,
         });
       }
     }
@@ -451,6 +467,7 @@ export function advanceListMarker(
       counters,
       levelFormats,
       forceDecimal: attrs.listIsLegal,
+      language: () => language,
     });
     return foldedMarkerSuffix === undefined
       ? marker

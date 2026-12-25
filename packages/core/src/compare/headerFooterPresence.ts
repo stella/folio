@@ -1,4 +1,4 @@
-import { statesNoBorder } from "@stll/docx-core/model";
+import { sectionBreaks, statesNoBorder } from "@stll/docx-core/model";
 
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 /**
@@ -116,12 +116,11 @@ const earlierSectionStates = (
   document: Document,
   { kind, type }: HeaderFooterSlot,
 ): boolean =>
-  document.package.document.content.some(
-    (block) =>
-      block.type === "paragraph" &&
+  sectionBreaks(document.package.document.content).some(
+    ({ properties }) =>
       (kind === "header"
-        ? block.sectionProperties?.headerReferences
-        : block.sectionProperties?.footerReferences
+        ? properties.headerReferences
+        : properties.footerReferences
       )?.some((reference) => reference.type === type) === true,
   );
 

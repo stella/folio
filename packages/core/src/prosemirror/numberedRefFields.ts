@@ -1,10 +1,13 @@
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
+import { languageCounter } from "../docx/languageCounters";
 import { bookmarkKey, tokenizeInstruction } from "../fields/referenceText";
 import { subtreeHolds } from "../internal/subtreeHolds";
+import type { CounterFormat } from "../types/document";
 import { expectFieldAttrs, expectParagraphAttrs } from "./attrs";
 import { expectBookmarkBoundaryAttrs } from "./bookmarkBoundaryAttrs";
 import {
+  type AdvancedListMarker,
   advanceVisibleListMarker,
   createListCounterState,
   type ListCounterState,
@@ -133,13 +136,18 @@ const firstReferencedLevel = (template: string): number | null =>
     .toSorted((left, right) => left - right)
     .at(0) ?? null;
 
-const referencesSpelledLevel = (
+/** Whether a level counts in words the paragraph's language has no known form for. */
+const referencesUnspelledLevel = (
   template: string,
-  levelFormats: readonly (string | undefined)[] | undefined,
+  levelFormats: readonly (CounterFormat | undefined)[] | undefined,
+  language: string | undefined,
 ): boolean =>
   referencedLevels(template).some((level) => {
     const format = levelFormats?.[level];
-    return format === "cardinalText" || format === "ordinalText";
+    return (
+      (format === "cardinalText" || format === "ordinalText") &&
+      languageCounter(1, format, language) === null
+    );
   });
 
 function numberTargetForParagraph(
@@ -155,9 +163,7 @@ function numberTargetForParagraph(
   let visibleTarget: NumberedTarget | null = null;
   for (const advanced of resolution.advances) {
     const target = numberTargetForAdvancedMarker(
-      advanced.counterAttrs,
-      advanced.marker,
-      advanced.counterState,
+      advanced,
       contextStreams[advanced.stream],
     );
     if (
@@ -171,9 +177,12 @@ function numberTargetForParagraph(
 }
 
 function numberTargetForAdvancedMarker(
-  attrs: ReturnType<typeof expectParagraphAttrs>,
-  resolvedMarker: string | null,
-  state: ListCounterState,
+  {
+    counterAttrs: attrs,
+    marker: resolvedMarker,
+    counterState: state,
+    language,
+  }: AdvancedListMarker,
   contexts: NumberingContexts,
 ): NumberedTarget | null {
   const numbering = effectiveParagraphNumberingReference(
@@ -214,11 +223,12 @@ function numberTargetForAdvancedMarker(
     ...(abstractContexts ?? []),
   ];
   const firstLevel = firstReferencedLevel(template);
-  // Counters written out in words are not spelled here, only counted.
-  const spelledOut =
-    !attrs.listIsLegal && referencesSpelledLevel(template, levelFormats);
+  // Counters in words of a language without known ones are only counted.
+  const unspelled =
+    !attrs.listIsLegal &&
+    referencesUnspelledLevel(template, levelFormats, language);
   let renderedFull: RenderedNumber | null;
-  if (spelledOut) {
+  if (unspelled) {
     renderedFull = null;
   } else if (level === 0 || firstLevel === 0) {
     renderedFull = renderedMarker;
@@ -241,7 +251,7 @@ function numberTargetForAdvancedMarker(
     contexts.byAbstractNumId.set(attrs.listAbstractNumId, [...ownContexts]);
   }
 
-  if (spelledOut) return null;
+  if (unspelled) return null;
   const path =
     counters?.length === level + 1 &&
     counters.every(Number.isFinite) &&
@@ -517,37 +527,38 @@ export function resolveNumberedRefFields(
   );
 }
 
-export type NumberedReference = {
+export type ParagraphField = {
   instruction: string;
-  /** The number the field asks for; undefined when it cannot be derived. */
+  position: number;
+  /** The number a numbered REF asks for; undefined when it cannot be derived. */
   number: string | undefined;
 };
 
 /**
- * Each paragraph's fields in order, with the number a numbered REF field asks
- * for: what updating the field writes. Unlike painting, an update does not
- * depend on the cached result agreeing with the number.
+ * Each paragraph's fields in order: where each stands, and the number a
+ * numbered REF field asks for, which updating the field writes. Unlike
+ * painting, an update does not depend on the cached result agreeing with it.
  */
-export function numberedReferencesByParagraph(
+export function fieldsByParagraph(
   doc: PMNode,
-): ReadonlyMap<string, readonly NumberedReference[]> {
+): ReadonlyMap<string, readonly ParagraphField[]> {
   const numbers = new Map(
     collectNumberedRefCandidates(doc, {}, (node) => !holdsField(node)).map(
       ({ node, value }) => [node, value],
     ),
   );
-  const byParagraph = new Map<string, NumberedReference[]>();
-  if (numbers.size === 0) return byParagraph;
-  doc.descendants((paragraph) => {
+  const byParagraph = new Map<string, ParagraphField[]>();
+  doc.descendants((paragraph, start) => {
     if (!holdsField(paragraph)) return false;
     if (paragraph.type.name !== "paragraph") return true;
     const { paraId } = expectParagraphAttrs(paragraph);
     if (!paraId) return false;
-    const fields: NumberedReference[] = [];
-    paragraph.descendants((node) => {
+    const fields: ParagraphField[] = [];
+    paragraph.descendants((node, offset) => {
       if (!isFieldNode(node)) return true;
       fields.push({
         instruction: expectFieldAttrs(node).instruction,
+        position: start + 1 + offset,
         number: numbers.get(node),
       });
       return false;
