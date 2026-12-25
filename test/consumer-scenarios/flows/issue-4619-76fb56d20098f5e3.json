@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "title": "#4619: a list started on a paragraph deleted before it [76fb56d20098f5e3]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 1401082169,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 9528435,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Delivery"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        },
+        {
+          "type": "splitBlock",
+          "blockId": "@1",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2337471224,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1401082169"
+}

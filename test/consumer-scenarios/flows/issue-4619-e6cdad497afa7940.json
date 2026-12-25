@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "#4619: two suggested insertions after a deleted paragraph and the one before it [e6cdad497afa7940]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1434858163,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 671149183,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Warranty"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Payment"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+insert+delete of f8cd4b28ffcdec82"
+}

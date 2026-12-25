@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after the words a repeated final deletion leaves [1f9f08cf63697a34]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1856127900,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 201233078,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 1209139630,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Party"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+unpin of 5dca78aacb2fb4fa"
+}

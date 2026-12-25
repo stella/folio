@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion with a list of its own after a paragraph respaced before it [c30a994553cf4950]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 1216671672,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3792802949,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "04D9A0FF",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Buyer",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1216671672; 85063a19893ccb03, 4b95e0c1e96f29f6 reduce to the same operations"
+}

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "#4619: a table after the start of a pending join, listed after a deletion past its end [b01289f735e991f3]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 421225036,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2676093042,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 3709583033,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from delete+splice of a9747ceb81e51bf8"
+}

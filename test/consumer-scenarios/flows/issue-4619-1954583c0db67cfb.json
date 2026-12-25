@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "title": "#4619: a suggested insertion after a paragraph whose next one the batch deletes [1954583c0db67cfb]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1088742275,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 960859881,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Goods"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from swap of 8100cd0d23f3c9e1"
+}

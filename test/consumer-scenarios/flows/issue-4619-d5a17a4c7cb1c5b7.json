@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "title": "#4619: a table after a pending join whose last paragraph the batch deletes [d5a17a4c7cb1c5b7]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1221936608,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2293784357,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3700840604,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice+splice of 02756524d62b3fff"
+}

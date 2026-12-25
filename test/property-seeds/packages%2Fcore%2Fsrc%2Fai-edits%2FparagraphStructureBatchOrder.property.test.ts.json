@@ -253,6 +253,14 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":3},{\"type\":\"delete\",\"block\":2}],\"steps\":[{__proto__:null,\"type\":\"delete\",\"block\":1},{\"type\":\"table\",\"block\":0,\"side\":\"after\"},{\"type\":\"table\",\"block\":4,\"side\":\"before\"},{__proto__:null,\"type\":\"table\",\"block\":1,\"side\":\"after\"}]}]",
       "note": "#4654: paragraph structure edits preserve the order of the surviving blocks.",
       "date": "2026-12-21"
+    },
+    {
+      "seed": -14352280,
+      "path": "34:3:2:3:2:2:2:3:3",
+      "digest": "3ef8fb71",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"split\",\"block\":2,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"split\",\"block\":3,\"first\":undefined,\"second\":undefined},{\"type\":\"merge\",\"block\":1,\"properties\":undefined},{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"merge\",\"block\":2,\"properties\":undefined}]}]",
+      "note": "#4654: a merge after a table and an earlier merge is answered as a call of its own beside a pending split",
+      "date": "2026-12-25"
     }
   ]
 }

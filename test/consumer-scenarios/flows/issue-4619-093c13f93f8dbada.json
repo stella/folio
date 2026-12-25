@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after a paragraph that starts a list before it [093c13f93f8dbada]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 707981948,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1964076988,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Agreement"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 707981948"
+}

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "#4619: a suggested insertion before a suggested paragraph the batch deletes [4186c8291e84e3c0]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1267743489,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 4072149,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Payment",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 60437046,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "@4"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@4",
+          "text": "Second"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1267743489"
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "title": "#4619: a split of a paragraph a pending join runs into, and a table after the join [7374ad98c5c79c4d]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1635688952,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2643595504,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 2515713110,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "483CD5EB",
+          "offset": 1
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1635688952"
+}

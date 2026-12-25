@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after a paragraph moved into a list before it [1ba81b8956d76ffd]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 24200913,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3423991451,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "79D25458",
+          "properties": {
+            "numbering": {
+              "kind": "reference",
+              "numId": 2,
+              "ilvl": 0
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "79D25458",
+          "text": "Invoice"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 24200913"
+}
