@@ -152,15 +152,26 @@ type ScalarNode = { element: XmlElement; attribute?: string; value: string };
 
 // Only scalar absolute paths with positional predicates. An unsupported
 // expression keeps its authored display rather than selecting a different node.
+//
+// A name is any run of characters XPath gives no other meaning: it is only
+// ever compared with the names of a store that was read as XML.
+const NAME = String.raw`[^\s:/@[\]()*'"=<>!|,$&+]+`;
+const PREFIX_MAPPING = new RegExp(
+  String.raw`xmlns:(${NAME})\s*=\s*(?:"([^"]+)"|'([^']+)')`,
+  "gu",
+);
+const STEP = new RegExp(
+  String.raw`^(@)?(?:(${NAME}):)?(${NAME})(?:\[([1-9]\d*)\])?$`,
+  "u",
+);
+
 const scalarNode = (
   root: XmlElement,
   { xpath, prefixMappings }: ControlBinding,
 ): ScalarNode | undefined => {
   if (!xpath.startsWith("/") || xpath.length > 4096) return undefined;
   const prefixes = new Map<string, string>();
-  for (const match of prefixMappings.matchAll(
-    /xmlns:([\w.-]+)\s*=\s*(?:"([^"]+)"|'([^']+)')/gu,
-  )) {
+  for (const match of prefixMappings.matchAll(PREFIX_MAPPING)) {
     const [, prefix, double, single] = match;
     if (prefix && (double || single))
       prefixes.set(prefix, double ?? single ?? "");
@@ -169,9 +180,7 @@ const scalarNode = (
   const steps = xpath.slice(1).split("/");
   for (const [i, step] of steps.entries()) {
     if (step === "text()" && i > 0 && i === steps.length - 1) break;
-    const parts = /^(@)?(?:([\w.-]+):)?([\w.-]+)(?:\[([1-9]\d*)\])?$/u.exec(
-      step,
-    );
+    const parts = STEP.exec(step);
     if (!parts) return undefined;
     const [, attribute, prefix, name, position] = parts;
     if (!name) return undefined;
