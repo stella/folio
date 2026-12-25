@@ -87,6 +87,7 @@ import {
 import { parseShading } from "./shadingParser";
 import { captureShapeAlternateContent } from "./shapeAlternateContent";
 import {
+  isStraightLineDrawing,
   parseRawLineDrawing,
   parseShapeFromDrawing,
   shouldPreserveRawShapeDrawing,
@@ -1339,11 +1340,14 @@ function parseRunContents(
           (el) => getLocalName(el.name) === "Fallback",
         );
         const contentsBeforeAlternate = contents.length;
-        const choiceTextBoxDrawing = choiceEl
+        // A text box is rebuilt as an editable shape and a straight line is
+        // painted from its own markup. Both write the whole block back, its
+        // Fallback included.
+        const choiceReadDrawing = choiceEl
           ? getChildElements(choiceEl).find(
               (element) =>
                 getLocalName(element.name) === "drawing" &&
-                isTextBoxDrawing(element),
+                (isTextBoxDrawing(element) || isStraightLineDrawing(element)),
             )
           : undefined;
 
@@ -1378,10 +1382,8 @@ function parseRunContents(
           }
         }
 
-        // A text box in the Choice is rebuilt as an editable shape that
-        // writes the whole block back, its Fallback included.
         const fallbackDrawing =
-          fallbackEl && !choiceTextBoxDrawing
+          fallbackEl && !choiceReadDrawing
             ? getChildElements(fallbackEl).find(
                 (el) => getLocalName(el.name) === "drawing",
               )
@@ -1412,7 +1414,7 @@ function parseRunContents(
             )
           : undefined;
         const fallbackVml =
-          fallbackPict && !choiceTextBoxDrawing
+          fallbackPict && !choiceReadDrawing
             ? parseVmlImageContent(
                 fallbackPict,
                 rels,

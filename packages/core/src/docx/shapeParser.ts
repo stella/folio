@@ -32,18 +32,23 @@ import type {
   ImageTransform,
   Shape,
   ShapeFill,
+  ShapeSize,
+  ShapeStyle,
+  ShapeType,
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { parseDrawingAnchor } from "./drawingAnchor";
 import {
   parseAnchorPosition,
   parseAnchorWrap,
+  parseColorElement,
   parseFill,
   parseInlineWrap,
   parseOutline,
 } from "./drawingUtils";
 import { parseNonVisualDrawingNames } from "./nonVisualDrawingProps";
 import { narrowEnum, ShapeTypeSchema } from "./parserEnums";
+import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findAllDeep,
   findChildByLocalName,
@@ -282,6 +287,9 @@ const shapeNeedsRawPreservation = (spPr: XmlElement | null): boolean =>
 // MAIN ENTRY POINTS
 // ---------------------------------------------------------------------------
 
+/** The `a:lnRef@idx` that refers to no line of the theme. */
+export const NO_STYLE_LINE = 0;
+
 /**
  * `wps:style`, whose `a:lnRef` draws a line the shape's own `a:ln` leaves open.
  * A shape that states what fills its line, or that it has none, keeps that.
@@ -297,6 +305,8 @@ const parseShapeStyle = (wsp: XmlElement): ShapeStyle | undefined => {
   const statesFill = ["solidFill", "gradFill", "pattFill"].some(
     (fill) => findChildByLocalName(ln, fill) !== null,
   );
+  // "No line" of the style's says nothing about a line the shape fills itself.
+  if (statesFill && index === NO_STYLE_LINE) return style;
   const color =
     statesFill || !reference ? undefined : parseColorElement(reference);
   return {
@@ -377,6 +387,14 @@ const STRAIGHT_LINES: ReadonlySet<string> = new Set<ShapeType>([
 
 export const isStraightLine = (shapeType: string | undefined): boolean =>
   shapeType !== undefined && STRAIGHT_LINES.has(shapeType);
+
+/** Whether a `w:drawing` holds a straight line and no text. */
+export const isStraightLineDrawing = (drawingEl: XmlElement): boolean => {
+  const found = findDrawnShape(drawingEl);
+  if (found === null) return false;
+  const spPr = findChildByLocalName(found.wsp, "spPr");
+  return isStraightLine(parseShapeType(spPr));
+};
 
 /**
  * Where and how a straight line kept as raw XML is painted. The XML stays what

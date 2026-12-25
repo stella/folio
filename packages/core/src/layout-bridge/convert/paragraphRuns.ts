@@ -23,7 +23,6 @@ import type {
 import {
   expectFieldAttrs,
   expectHardBreakAttrs,
-  expectImageAttrs,
   expectMathAttrs,
   expectParagraphAttrs,
   expectPreservedXmlAttrs,
@@ -50,6 +49,7 @@ import {
   mergeRunFormatting,
 } from "./runFormattingMerge";
 import { extractRunFormatting } from "./runMarkFormatting";
+import { laidOutImageAttrs } from "./straightLine";
 import { paragraphRunDefaults } from "./textFormattingConversion";
 
 /**
@@ -415,11 +415,12 @@ export function paragraphToRuns(
       runs.push(run);
       return;
     }
-    if (child.type.name === "image") {
-      const attrs = expectImageAttrs(child);
+    if (child.type.name === "image" || child.type.name === "shape") {
+      const attrs = laidOutImageAttrs(child, _options);
       if (
-        !hasPaintableImageSource(attrs) &&
-        !hasRelationshipBackedImageBox(attrs)
+        attrs === undefined ||
+        (!hasPaintableImageSource(attrs) &&
+          !hasRelationshipBackedImageBox(attrs))
       ) {
         // Unsupported DrawingML shapes can survive the parser as image nodes
         // without a relationship target or authored extent. They have no

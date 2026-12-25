@@ -20,6 +20,7 @@ import type {
   FieldType,
   FoldedListNumber,
   Hyperlink,
+  Image,
   ImageDocPrLink,
   ImageFrameLocks,
   ImagePosition,
@@ -40,7 +41,6 @@ import type {
   PositionedMoveRangeMarker,
   PreservedAttribute,
   PreservedMarkup,
-  PreviewDescriptor,
   Run,
   SdtEndProperties,
   SdtProperties,
@@ -49,6 +49,7 @@ import type {
   ShadingProperties,
   ShapeFill,
   ShapeOutline,
+  ShapeStyle,
   ShapeTextBody,
   ShapeType,
   TableBorders,
@@ -568,7 +569,7 @@ export type ImageAttrs = {
    * A state saved before this existed carries the raster in `src` and still
    * paints from it, so nothing stored needs migrating.
    */
-  preview?: PreviewDescriptor;
+  preview?: NonNullable<Image["preview"]>;
   docPrName?: string;
   pictureNames?: NonVisualDrawingNames;
   alt?: string;
@@ -923,6 +924,8 @@ export type ShapeAttrs = {
   outlineHeadEnd?: NonNullable<ShapeOutline["headEnd"]>;
   /** Tail arrow/end marker */
   outlineTailEnd?: NonNullable<ShapeOutline["tailEnd"]>;
+  /** `wps:style`: the line it gives where the attributes above state none. */
+  shapeStyle?: ShapeStyle;
   /** CSS transform, derived from the authored transform below. */
   transform?: string;
   /** Authored `a:xfrm@rot` in degrees; `null` when the drawing states none. */

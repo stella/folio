@@ -10,6 +10,8 @@
  * - Colors can be srgbClr, sysClr, or schemeClr
  */
 
+import { presetLineDashFrom } from "@stll/docx-core/model";
+
 import type {
   RecordField,
   Theme,

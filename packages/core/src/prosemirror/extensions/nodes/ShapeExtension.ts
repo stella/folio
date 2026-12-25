@@ -617,6 +617,7 @@ export const ShapeExtension: (
       outlineJoin: { default: null },
       outlineHeadEnd: { default: null },
       outlineTailEnd: { default: null },
+      shapeStyle: { default: null },
       transform: { default: null },
       // The authored `a:xfrm`, tri-state: `null` is "the drawing states
       // none", which the CSS string above cannot tell from `rot="0"`.

@@ -91,6 +91,8 @@ import type {
   EffectExtentSlots,
   Hyperlink,
   Image,
+  ImagePosition,
+  ImageWrap,
   InlineSdt,
   InlineWrapper,
   Insertion,
@@ -128,7 +130,10 @@ import type {
   Theme,
   WrapDistanceSlots,
 } from "../../types/document";
-import { outlineAttrForDash } from "../../types/documentEnumValues";
+import {
+  outlineAttrForDash,
+  type OutlineStyleAttr,
+} from "../../types/documentEnumValues";
 import type { DeepReadonly, OwnRecord } from "../../types/documentModel";
 import { cssBorderStyleForDash } from "../../utils/borderCss";
 import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
@@ -5636,6 +5641,49 @@ const wrapDistanceEmu = (
   distRight: wrap?.distR,
 });
 
+type WrapPlacement = {
+  displayMode: "inline" | "block" | "float";
+  cssFloat: "left" | "right" | "none";
+};
+
+/**
+ * How a drawing's wrap places it: in the text, on its own line, or lifted out
+ * of the flow, and on which side text passes it.
+ */
+const wrapPlacement = (
+  { type, wrapText }: ImageWrap,
+  horizontalAlignment: ImagePosition["horizontal"]["alignment"] | undefined,
+): WrapPlacement => {
+  switch (type) {
+    case "inline":
+      return { displayMode: "inline", cssFloat: "none" };
+    case "topAndBottom":
+      return { displayMode: "block", cssFloat: "none" };
+    // Painted by a page-level layer at absolute coordinates, so lifted out of
+    // the flow although no text wraps around it.
+    case "behind":
+    case "inFront":
+      return { displayMode: "float", cssFloat: "none" };
+    // `wrapText` names the side the text is on: the drawing takes the other.
+    // Without a side, the drawing's alignment picks it.
+    case "square":
+    case "tight":
+    case "through": {
+      if (wrapText === "left") {
+        return { displayMode: "float", cssFloat: "right" };
+      }
+      if (wrapText === "right") {
+        return { displayMode: "float", cssFloat: "left" };
+      }
+      return horizontalAlignment === "left" || horizontalAlignment === "right"
+        ? { displayMode: "float", cssFloat: horizontalAlignment }
+        : { displayMode: "block", cssFloat: "none" };
+    }
+    default:
+      return type satisfies never;
+  }
+};
+
 function convertImage({
   image,
   rawXml,
@@ -5647,73 +5695,23 @@ function convertImage({
   // Convert EMU to pixels for proper sizing
   const imageData: { size?: PartialImageSize } = image;
   const imageSize = imageData.size;
-  const widthPx = imageSize?.width ? emuToPixels(imageSize.width) : undefined;
-  const heightPx = imageSize?.height
-    ? emuToPixels(imageSize.height)
-    : undefined;
+  // A picture that states no size is parsed at zero and takes the box its bytes
+  // have. A preview has no other size, and a straight line is flat or upright
+  // at a true zero.
+  const sizePx = (emu: number | undefined): number | undefined =>
+    emu === undefined || (emu === 0 && image.preview === undefined)
+      ? undefined
+      : emuToPixels(emu);
+  const widthPx = sizePx(imageSize?.width);
+  const heightPx = sizePx(imageSize?.height);
 
-  // Determine wrap type and float direction
   const wrapType = image.wrap.type;
   const wrapText = image.wrap.wrapText;
   const imagePosition: PartialImagePosition | undefined = image.position;
-  const hAlign = imagePosition?.horizontal?.alignment;
-
-  // Determine CSS float based on wrap settings
-  // In DOCX: wrapText='left' means "text flows on the left" → image is on right → float: right
-  //          wrapText='right' means "text flows on the right" → image is on left → float: left
-  let cssFloat: "left" | "right" | "none" | undefined;
-
-  if (wrapType === "inline") {
-    cssFloat = "none"; // Inline images don't float
-  } else if (wrapType === "topAndBottom") {
-    cssFloat = "none"; // Block images don't float
-  } else if (
-    wrapType === "square" ||
-    wrapType === "tight" ||
-    wrapType === "through"
-  ) {
-    // These wrap types support text wrapping around the image
-    if (wrapText === "left") {
-      cssFloat = "right"; // Text on left → image floats right
-    } else if (wrapText === "right") {
-      cssFloat = "left"; // Text on right → image floats left
-    } else {
-      // bothSides, largest, or any other wrapText value:
-      // use horizontal alignment to determine float
-      if (hAlign === "left") {
-        cssFloat = "left";
-      } else if (hAlign === "right") {
-        cssFloat = "right";
-      } else {
-        cssFloat = "none"; // Center or no alignment → block
-      }
-    }
-  } else {
-    // Behind, inFront, etc. - positioned images, no float
-    cssFloat = "none";
-  }
-
-  // Determine display mode for CSS.
-  //
-  // - inline           → inline run, participates in flow
-  // - topAndBottom     → block image, takes its own line
-  // - behind / inFront → float (anchored at absolute coords; the page-level
-  //   layer paints them, so they must be lifted out of the paragraph flow
-  //   even though they don't carve a text-wrap exclusion zone)
-  // - square / tight / through with cssFloat → float
-  // - everything else (centered etc.) → block
-  let displayMode: "inline" | "block" | "float";
-  if (wrapType === "inline") {
-    displayMode = "inline";
-  } else if (wrapType === "topAndBottom") {
-    displayMode = "block";
-  } else if (wrapType === "behind" || wrapType === "inFront") {
-    displayMode = "float";
-  } else if (cssFloat !== "none") {
-    displayMode = "float";
-  } else {
-    displayMode = "block";
-  }
+  const { displayMode, cssFloat } = wrapPlacement(
+    image.wrap,
+    imagePosition?.horizontal?.alignment,
+  );
 
   const transformAttrs = authoredTransformAttrs(image.transform);
 
@@ -6091,39 +6089,26 @@ function convertHyperlink(
 function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
   const shapeData: { size?: Partial<Shape["size"]> } = shape;
   const shapeSize = shapeData.size;
-  const widthPx = shapeSize?.width ? emuToPixels(shapeSize.width) : 100;
-  const heightPx = shapeSize?.height ? emuToPixels(shapeSize.height) : 80;
+  // `null` is "the drawing states none", apart from the schema's default size.
+  const sizePx = (emu: number | undefined): number | null =>
+    emu === undefined ? null : emuToPixels(emu);
   const shapeAttrs: { shapeType?: Shape["shapeType"] } = shape;
 
-  let outlineWidth: number | undefined;
-  let outlineStyle: string | undefined = "none";
-  let outlineCap: NonNullable<Shape["outline"]>["cap"] | undefined;
-  let outlineJoin: NonNullable<Shape["outline"]>["join"] | undefined;
-  let outlineHeadEnd: NonNullable<Shape["outline"]>["headEnd"] | undefined;
-  let outlineTailEnd: NonNullable<Shape["outline"]>["tailEnd"] | undefined;
-  if (shape.outline) {
-    if (shape.outline.width) {
-      outlineWidth = emuToStrokePixels(shape.outline.width);
-    }
-    outlineStyle = outlineAttrForDash(shape.outline.dash);
-    outlineCap = shape.outline.cap;
-    outlineJoin = shape.outline.join;
-    outlineHeadEnd = shape.outline.headEnd;
-    outlineTailEnd = shape.outline.tailEnd;
-  } else {
-    outlineWidth = 0;
+  const { outline, style } = shape;
+  let outlineStyle: OutlineStyleAttr | undefined;
+  if (outline !== undefined) {
+    outlineStyle = outlineAttrForDash(outline.dash);
+  } else if (style?.line === undefined) {
+    outlineStyle = "none";
   }
 
   const transformAttrs = authoredTransformAttrs(shape.transform);
 
-  const wrapType = shape.wrap?.type ?? "inline";
-  const displayMode = wrapType === "inline" ? "inline" : "float";
-  let cssFloat: "left" | "right" | "none" = "none";
-  if (shape.wrap?.wrapText === "left") {
-    cssFloat = "right";
-  } else if (shape.wrap?.wrapText === "right") {
-    cssFloat = "left";
-  }
+  const wrap: ImageWrap = shape.wrap ?? { type: "inline" };
+  const { displayMode, cssFloat } = wrapPlacement(
+    wrap,
+    shape.position?.horizontal.alignment,
+  );
 
   let position: ImagePositionAttrs | undefined;
   if (shape.position) {
@@ -6166,8 +6151,8 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
     wrapPolygon: copiedWrapPolygon(shape.wrap?.polygon),
     alt: shape.alt,
     title: shape.title,
-    width: widthPx,
-    height: heightPx,
+    width: sizePx(shapeSize?.width),
+    height: sizePx(shapeSize?.height),
     // The pixels above and the wrap insets below are lossy; `fromProseDoc`
     // writes these back while the pixels still project from them.
     _docxAuthoredEmu: authoredEmuAttrs({
@@ -6177,17 +6162,22 @@ function convertShape(shape: Shape, runFormatting?: TextFormatting): PMNode {
       ...wrapDistanceEmu(shape.wrap),
     }),
     fill: copiedDrawingPaint(shape.fill),
-    outlineWidth,
-    outlineColor: copiedDrawingPaint(shape.outline?.color),
+    outlineWidth:
+      outline?.width === undefined
+        ? undefined
+        : emuToStrokePixels(outline.width),
+    outlineColor: copiedDrawingPaint(outline?.color),
     outlineStyle,
-    outlineCap,
-    outlineJoin,
-    outlineHeadEnd,
-    outlineTailEnd,
+    outlineCap: outline?.cap,
+    outlineJoin: outline?.join,
+    outlineHeadEnd: outline?.headEnd,
+    outlineTailEnd: outline?.tailEnd,
+    // Copy: ProseMirror keeps object-valued attrs by reference.
+    shapeStyle: style === undefined ? undefined : structuredClone(style),
     ...transformAttrs,
     displayMode,
     cssFloat,
-    wrapType,
+    wrapType: wrap.type,
     wrapText: shape.wrap?.wrapText,
     distTop:
       shape.wrap?.distT !== undefined
@@ -6516,7 +6506,7 @@ function extractTextBoxes(
 function textBoxFromShape(shape: Shape, textBody: ShapeTextBody): TextBox {
   const textBox: TextBox = {
     type: "textBox",
-    size: shape.size,
+    size: { width: shape.size.width ?? 0, height: shape.size.height ?? 0 },
     content: textBody.content,
   };
   if (shape.id) {

@@ -11,7 +11,11 @@ import { Result } from "better-result";
  */
 
 import type { ImageBlock, ImageFragment } from "../../layout-engine/types";
-import { parseRotationDegrees } from "../../utils/rotationBoundingBox";
+import {
+  hasHorizontalFlip,
+  hasVerticalFlip,
+  parseRotationDegrees,
+} from "../../utils/rotationBoundingBox";
 import { sanitizeImageSrc } from "../../utils/sanitizeImageSrc";
 import {
   base64ToBytes,
@@ -479,8 +483,8 @@ const paintBitmap = ({
 };
 
 /**
- * The primitives one picture draws: the bitmap or the drawn preview (rotated
- * and/or washed as the source asks) followed by its border. Empty when the
+ * The primitives one picture draws: the bitmap or the drawn preview (rotated,
+ * flipped and/or washed as the source asks) followed by its border. Empty when the
  * bytes are unusable, with the reason already reported.
  */
 export const paintImage = ({
@@ -501,16 +505,20 @@ export const paintImage = ({
 
   if (drawn.length > 0) {
     const degrees = parseRotationDegrees(source.transform);
-    if (degrees === 0) {
+    const flipH = hasHorizontalFlip(source.transform);
+    const flipV = hasVerticalFlip(source.transform);
+    if (degrees === 0 && !flipH && !flipV) {
       primitives.push(...drawn);
     } else {
-      // Word rotates a picture about its geometric centre, and so does the CSS
+      // Word turns a picture about its geometric centre, and so does the CSS
       // the painter emits (`transform-origin: center center`).
       primitives.push({
         kind: "rotateGroup",
         degrees,
         originXPx: rect.xPx + rect.widthPx / 2,
         originYPx: rect.yPx + rect.heightPx / 2,
+        ...(flipH ? { scaleX: -1 } : {}),
+        ...(flipV ? { scaleY: -1 } : {}),
         children: drawn,
         regions: [],
       });

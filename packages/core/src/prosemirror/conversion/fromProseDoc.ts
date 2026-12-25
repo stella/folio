@@ -47,8 +47,6 @@ import {
 
 export { marksToTextFormatting } from "../runFormattingFromMarks";
 
-import type { PresetLineDashVal } from "@stll/docx-core/model";
-
 import { joinBookmarkRangesAcrossParagraphs } from "../../docx/bookmarkRangeJoin";
 import { joinCommentRangesAcrossParagraphs } from "../../docx/commentRangeJoin";
 import { completeCommentReferences } from "../../docx/commentReferenceCompletion";
@@ -169,15 +167,12 @@ import type {
   TextFormatting,
   TrackedChangeInfo,
 } from "../../types/document";
-import {
-  normalizeShapeTextAnchor,
-  presetDashForOutlineAttr,
-} from "../../types/documentEnumValues";
+import { normalizeShapeTextAnchor } from "../../types/documentEnumValues";
 import { type DeepReadonly, writableCopy } from "../../types/documentModel";
 import { presetDashForCssBorderStyle } from "../../utils/borderCss";
 import { canonicalJson } from "../../utils/canonicalJson";
 import { mergeTextFormatting } from "../../utils/textFormattingMerge";
-import { emuToPixels, emuToStrokePixels, pixelsToEmu } from "../../utils/units";
+import { emuToPixels, emuToStrokePixels } from "../../utils/units";
 import {
   editedAlternateContent,
   unchangedAlternateContentXml,
@@ -291,6 +286,11 @@ import type {
 } from "../schema/nodes";
 import { parseShapeGeometryAdjustments } from "../shapeGeometryAdjustments";
 import {
+  emuFromPixels,
+  normalizeShapeOutlineDash,
+  shapeLineFromAttrs,
+} from "../shapeLineAttrs";
+import {
   type TableRowCell,
   tableRowCells,
   type VerticalMerge,
@@ -313,20 +313,6 @@ import {
   sdtPropertiesFromAttrs,
   sdtPropertiesMatchAttrs,
 } from "./sdtAttrs";
-
-/**
- * The dash an `outlineStyle` attribute names.
- *
- * `"none"` is the explicit no-outline sentinel rather than a dash, so it
- * returns undefined here: the serializer's no-outline guard drops the `<a:ln>`
- * before this is called.
- */
-function normalizeShapeOutlineDash(
-  style: string | undefined,
-): PresetLineDashVal | undefined {
-  const dash = presetDashForOutlineAttr(style);
-  return dash === undefined || dash === "none" ? undefined : dash;
-}
 
 function imagePositionFromAttrs(
   attrs: ImagePositionAttrs | undefined,
@@ -359,25 +345,6 @@ function imagePositionFromAttrs(
 
   return { horizontal, vertical };
 }
-
-/**
- * The EMUs behind one pixel attribute of a drawing.
- *
- * `toProseDoc` carries the authored EMU beside every pixel value it derived,
- * because EMU → px → EMU does not land back on the same number. While the
- * pixel attribute still projects from the authored EMU nothing has moved it,
- * so the document gets its own value back; once an editor command has, the
- * pixel attribute is the truth and converts.
- */
-const emuFromPixels = <Key extends string>(
-  px: number,
-  key: Key,
-  authored: AuthoredEmuAttrs<Key> | undefined,
-  project: (emu: number) => number,
-): number => {
-  const emu = authored?.[key];
-  return emu !== undefined && project(emu) === px ? emu : pixelsToEmu(px);
-};
 
 /** The attributes every drawing's wrap insets and polygon live in. */
 type WrapDistanceSource = {
@@ -6253,12 +6220,26 @@ function createShapeRun(node: PMNode): Run {
     type: "shape",
     shapeType: (attrs.shapeType || "rect") as Shape["shapeType"],
     size: {
-      width: attrs.width
-        ? emuFromPixels(attrs.width, "width", authoredEmu, emuToPixels)
-        : 0,
-      height: attrs.height
-        ? emuFromPixels(attrs.height, "height", authoredEmu, emuToPixels)
-        : 0,
+      ...(attrs.width === undefined
+        ? {}
+        : {
+            width: emuFromPixels(
+              attrs.width,
+              "width",
+              authoredEmu,
+              emuToPixels,
+            ),
+          }),
+      ...(attrs.height === undefined
+        ? {}
+        : {
+            height: emuFromPixels(
+              attrs.height,
+              "height",
+              authoredEmu,
+              emuToPixels,
+            ),
+          }),
     },
   };
   if (attrs.shapeId) {
@@ -6305,51 +6286,12 @@ function createShapeRun(node: PMNode): Run {
     shape.fill = structuredClone(attrs.fill);
   }
 
-  // Outline. `outlineStyle === "none"` is the explicit "no outline" sentinel
-  // (see OUTLINE_STYLE_ATTR_VALUES): suppress the `<a:ln>` element entirely so a
-  // border-free shape round-trips border-free, even if other outline attrs (a
-  // leftover colour/width) linger on the node.
-  if (
-    attrs.outlineStyle !== "none" &&
-    ((attrs.outlineWidth !== undefined && attrs.outlineWidth > 0) ||
-      attrs.outlineColor ||
-      attrs.outlineStyle ||
-      attrs.outlineCap ||
-      attrs.outlineJoin ||
-      attrs.outlineHeadEnd ||
-      attrs.outlineTailEnd)
-  ) {
-    const shapeOutline: ShapeOutline = {};
-    if (attrs.outlineWidth !== undefined && attrs.outlineWidth > 0) {
-      shapeOutline.width = emuFromPixels(
-        attrs.outlineWidth,
-        "outlineWidth",
-        authoredEmu,
-        emuToStrokePixels,
-      );
-    }
-    if (attrs.outlineStyle) {
-      const dash = normalizeShapeOutlineDash(attrs.outlineStyle);
-      if (dash !== undefined) {
-        shapeOutline.dash = dash;
-      }
-    }
-    if (attrs.outlineCap) {
-      shapeOutline.cap = attrs.outlineCap;
-    }
-    if (attrs.outlineJoin) {
-      shapeOutline.join = attrs.outlineJoin;
-    }
-    if (attrs.outlineHeadEnd) {
-      shapeOutline.headEnd = attrs.outlineHeadEnd;
-    }
-    if (attrs.outlineTailEnd) {
-      shapeOutline.tailEnd = attrs.outlineTailEnd;
-    }
-    if (attrs.outlineColor) {
-      shapeOutline.color = structuredClone(attrs.outlineColor);
-    }
-    shape.outline = shapeOutline;
+  const { outline, style } = shapeLineFromAttrs(attrs);
+  if (outline !== undefined) {
+    shape.outline = outline;
+  }
+  if (style !== undefined) {
+    shape.style = style;
   }
 
   const shapeContent = shapeContentFromNode({
