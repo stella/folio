@@ -1662,41 +1662,9 @@ class ReplayModel {
         const addedKeys: string[] = [];
 
         if (tableBlocks.length > 0) {
-          const tKey = `tbl:${String(this.nextTableKey++)}`;
-          const cellKeys: string[] = [];
-          // Another table may have been read at this one's place.
-          const cellContainerOf = (block: FolioAIBlock) =>
-            `${tKey}/${containerOf(block)}`;
-          for (const cb of tableBlocks) {
-            const cKey = idKey(cb.id);
-            const cContainer = cellContainerOf(cb);
-            const cPara: ParagraphEntry = {
-              kind: "paragraph",
-              key: cKey,
-              id: cb.id,
-              container: cContainer,
-              characters: written(cb.text.length),
-            };
-            cellKeys.push(cKey);
-            this.byKey.set(cKey, cPara);
-            this.paraByLiveId.set(cKey, cPara);
-            const cellList = this.containers.get(cContainer) ?? [];
-            cellList.push(cPara);
-            this.containers.set(cContainer, cellList);
-          }
-          const tbl: TableEntry = {
-            kind: "table",
-            key: tKey,
-            container: anchorContainer,
-            cellKeys,
-            rows: [],
-            columns: [],
-          };
-          this.byKey.set(tKey, tbl);
-          this.tableByKey.set(tKey, tbl);
-          this.initTableGrid(tbl, tableBlocks, cellContainerOf);
+          const tbl = this.addTable(tableBlocks, anchorContainer);
           insertedEntries.push(tbl);
-          addedKeys.push(tKey);
+          addedKeys.push(tbl.key);
         }
 
         const anchorAfterIdx =
@@ -2132,6 +2100,77 @@ class ReplayModel {
     this.syncTableCellsFromAfter({ tbl, liveTableBlocks, after });
   }
 
+  /** Follow a table the document gained in `container`, cells and all. */
+  private addTable(
+    blocks: readonly FolioAIBlock[],
+    container: string,
+  ): TableEntry {
+    const key = `tbl:${String(this.nextTableKey++)}`;
+    // Another table may have been read at this one's place.
+    const cellContainerOf = (block: FolioAIBlock) =>
+      `${key}/${containerOf(block)}`;
+    for (const block of blocks) {
+      const paragraph: ParagraphEntry = {
+        kind: "paragraph",
+        key: idKey(block.id),
+        id: block.id,
+        container: cellContainerOf(block),
+        characters: written(block.text.length),
+      };
+      this.byKey.set(paragraph.key, paragraph);
+      this.paraByLiveId.set(paragraph.key, paragraph);
+      const cell = this.containers.get(paragraph.container) ?? [];
+      cell.push(paragraph);
+      this.containers.set(paragraph.container, cell);
+    }
+    const table: TableEntry = {
+      kind: "table",
+      key,
+      container,
+      cellKeys: blocks.map(({ id }) => idKey(id)),
+      rows: [],
+      columns: [],
+    };
+    this.byKey.set(key, table);
+    this.tableByKey.set(key, table);
+    this.initTableGrid(table, blocks, cellContainerOf);
+    return table;
+  }
+
+  /**
+   * Follow the nested tables a call copied: a tracked merge leaves each cell
+   * as it stands and writes all they hold into the merged one.
+   */
+  private addCopiedNestedTables(after: readonly FolioAIBlock[]): void {
+    const copies = new Map<number, FolioAIBlock[]>();
+    const followed = new Set<number>();
+    for (const block of after) {
+      const { table } = block;
+      if (table === undefined || table.tableIndex === table.outerTableIndex)
+        continue;
+      if (this.paraByLiveId.has(idKey(block.id)))
+        followed.add(table.tableIndex);
+      copies.set(table.tableIndex, [
+        ...(copies.get(table.tableIndex) ?? []),
+        block,
+      ]);
+    }
+    for (const [tableIndex, blocks] of copies) {
+      const last = blocks.at(-1);
+      if (followed.has(tableIndex) || last === undefined) continue;
+      const next = after
+        .slice(after.indexOf(last) + 1)
+        .find(({ table }) => table?.tableIndex === last.table?.outerTableIndex);
+      const host =
+        next === undefined ? undefined : this.paraByLiveId.get(idKey(next.id));
+      if (host === undefined)
+        return panic("The replay lost the cell around a copied table");
+      const copy = this.addTable(blocks, host.container);
+      const cell = this.containers.get(host.container) ?? [];
+      cell.splice(cell.indexOf(host), 0, copy);
+    }
+  }
+
   /**
    * Move each nested table the document still holds to the cell it now stands
    * in: a cell ends with a paragraph, so that is the cell of the outer
@@ -2388,6 +2427,7 @@ class ReplayModel {
       }
       this.removeTableCellEntry(oldCell);
     }
+    this.addCopiedNestedTables(after);
     this.rebuildTableCellKeys(tbl);
   }
 
