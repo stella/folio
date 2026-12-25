@@ -2405,12 +2405,14 @@ export class BatchAddressTranslator {
    * Translate a snapshot block-insertion gap to its live anchor (batch rule
    * "Gaps"). `besideTableKey` names the table an insertion goes beside through
    * a paragraph in it: the gap stays beside that table once the paragraph is
-   * gone.
+   * gone. `opensComment` tells whether a comment starts right before the table
+   * that holds a live paragraph.
    */
   translateGap(
     snapshotBlockId: string,
     side: "before" | "after",
     besideTableKey?: string,
+    opensComment: (blockId: string) => boolean = () => false,
   ): TranslationResult<LiveGapAddress> {
     const named = idKey(snapshotBlockId);
     const key =
@@ -2419,7 +2421,7 @@ export class BatchAddressTranslator {
       this.gone.get(named)?.type !== "joined"
         ? besideTableKey
         : named;
-    if (side === "before") return this.gapBefore(key);
+    if (side === "before") return this.gapBefore(key, opensComment);
     const put = this.putAfter.get(named) ?? [];
     let lastStanding: TrackedBlock | undefined;
     for (const candidateKey of put) {
@@ -2467,7 +2469,28 @@ export class BatchAddressTranslator {
       : { status: "ok", address };
   }
 
-  private gapBefore(key: string): TranslationResult<LiveGapAddress> {
+  /**
+   * The place before the comment starts that stand right before `table`, named
+   * from the block before them: a block put before a paragraph that is gone
+   * was put before the comment that paragraph, or the table, opens.
+   */
+  private gapBeforeCommentOn(
+    table: TrackedBlock,
+    opensComment: (blockId: string) => boolean,
+  ): LiveGapAddress | undefined {
+    const first = this.paragraphOfBlock(table, "first");
+    if (first === undefined || !opensComment(first.id)) return undefined;
+    const list = this.containers.get(table.containerKey) ?? [];
+    const previous = list[list.indexOf(table) - 1];
+    return previous === undefined
+      ? undefined
+      : this.gapAddressOf(previous, "after");
+  }
+
+  private gapBefore(
+    key: string,
+    opensComment: (blockId: string) => boolean = () => false,
+  ): TranslationResult<LiveGapAddress> {
     const standing = this.blockByKey.get(key);
     if (standing !== undefined) {
       const address = this.gapAddressOf(standing, "before");
@@ -2477,7 +2500,7 @@ export class BatchAddressTranslator {
     }
     const gone = this.gone.get(key);
     if (gone === undefined) return { status: "missingBlock" };
-    if (gone.type === "joined") return this.gapBefore(gone.into);
+    if (gone.type === "joined") return this.gapBefore(gone.into, opensComment);
     if (gone.after !== undefined) {
       const afterBlock = this.blockByKey.get(gone.after);
       if (
@@ -2487,7 +2510,13 @@ export class BatchAddressTranslator {
       ) {
         return this.gapAfter(gone.before);
       }
-      return this.gapBefore(gone.after);
+      const outside =
+        afterBlock?.kind === "table"
+          ? this.gapBeforeCommentOn(afterBlock, opensComment)
+          : undefined;
+      return outside === undefined
+        ? this.gapBefore(gone.after, opensComment)
+        : { status: "ok", address: outside };
     }
     const last = this.containers.get(gone.containerKey)?.at(-1);
     if (last === undefined) return { status: "missingBlock" };

@@ -51,26 +51,23 @@ test("deferred new lists are allocated only at will-apply boundaries", async () 
   ).text();
   const loop = between(
     source,
-    "for (const executionGroup of executionGroups)",
+    "for (const item of resolved) {",
     "removeRowsWithoutCellsAfterBatch(tr, emptiedRows)",
   );
-  const beforeSingletonSwitch = between(
+  const beforeOperationSwitch = between(
     loop,
-    "for (const executionGroup of executionGroups)",
+    "for (const item of resolved) {",
     "switch (item.operation.type)",
   );
-  expect(
-    beforeSingletonSwitch.indexOf('reason: "pendingParagraphPropertyChange"'),
-  ).toBeLessThan(beforeSingletonSwitch.indexOf('status: "willApply"'));
-  expect(beforeSingletonSwitch).toContain('reason: "unsupportedMode"');
-  // A suggested insertion whose live anchor is pending deletion is filtered
-  // out of its execution group before any list is allocated.
-  expect(
-    beforeSingletonSwitch.indexOf('reason: "pendingDeletion"'),
-  ).toBeGreaterThanOrEqual(0);
-  expect(
-    beforeSingletonSwitch.indexOf('reason: "pendingDeletion"'),
-  ).toBeLessThan(beforeSingletonSwitch.indexOf('status: "willApply"'));
+  // Every refusal read before an operation is planned comes before any list is
+  // allocated, that of a suggested insertion beside a pending deletion too.
+  expect(beforeOperationSwitch).not.toContain('status: "willApply"');
+  for (const refusal of [
+    "pendingDeletion",
+    "pendingParagraphPropertyChange",
+    "unsupportedMode",
+  ])
+    expect(beforeOperationSwitch).toContain(`reason: "${refusal}"`);
 
   const allocationAfter = (
     caseName: string,

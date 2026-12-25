@@ -1044,7 +1044,7 @@ const targetsAsMet = ({
   const date = new Date().toISOString();
   replayInListedOrder({
     target: fork,
-    operations,
+    operations: operations as unknown as Batch["operations"],
     mode,
     ...(story.type === "main" ? {} : { story }),
     stampForIndex: (index) => ({ date, idSeed: 100_000 + 1000 * index }),

@@ -91,7 +91,9 @@ the comment stays.
   after B;
 - before B: right before B;
 - where B is gone: the place it left, reached from the block before it (for
-  "after") or the block after it (for "before"), inside the same container.
+  "after") or the block after it (for "before"), inside the same container. A
+  comment that starts right before a table stays after a block put before a
+  paragraph that stood there.
 
 A block that goes beside a table (`insertTable`, `insertSignatureTable`,
 `tablePlacement: "besideTable"`) names the table through a paragraph in it, and

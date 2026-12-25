@@ -9,6 +9,10 @@ import { buildCleanBlockText } from "../../ai-edits/clean-text";
 import type { NoteReferenceLabels } from "../../ai-edits/note-references";
 import type { FolioAIEditSkipReason } from "../../ai-edits/types";
 import type { FolioDocumentOperation } from "../../document-operations";
+import {
+  isCommentRangeBoundaryNode,
+  readCommentRangeBoundaryMarker,
+} from "../../prosemirror/commentRangeBoundaryAttrs";
 import type { CanonicalProjection } from "../canonicalSession";
 import type { BatchAddressTranslator } from "./address";
 import type { BoundListedOperation } from "./bind";
@@ -57,6 +61,28 @@ export type TranslateBoundOperationOptions = {
   translator: BatchAddressTranslator;
   liveProjection: CanonicalProjection;
   getLiveNoteReferences: () => NoteReferenceLabels;
+};
+
+/** Whether a comment starts right before the outermost table round a block. */
+const opensCommentBeforeTable = (
+  projection: CanonicalProjection,
+  blockId: string,
+): boolean => {
+  const held = projection.paragraph(blockId);
+  if (held === undefined) return false;
+  const $held = projection.doc.resolve(held.start);
+  for (let depth = 1; depth <= $held.depth; depth += 1) {
+    if ($held.node(depth).type.name !== "table") continue;
+    const parent = $held.node(depth - 1);
+    for (let index = $held.index(depth - 1) - 1; index >= 0; index -= 1) {
+      const node = parent.child(index);
+      if (!isCommentRangeBoundaryNode(node)) return false;
+      const marker = readCommentRangeBoundaryMarker(node.attrs["marker"]);
+      if (marker?.type === "commentRangeStart") return true;
+    }
+    return false;
+  }
+  return false;
 };
 
 type TranslatedCleanRange =
@@ -172,6 +198,7 @@ export const translateBoundOperation = ({
         snapshotBlockId,
         operation.type === "insertAfterBlock" ? "after" : "before",
         entry.tableBinding?.outermostTableKey,
+        (blockId) => opensCommentBeforeTable(liveProjection, blockId),
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };
@@ -204,6 +231,7 @@ export const translateBoundOperation = ({
         snapshotBlockId,
         operation.position === "before" ? "before" : "after",
         entry.tableBinding?.outermostTableKey,
+        (blockId) => opensCommentBeforeTable(liveProjection, blockId),
       );
       if (moved.status !== "ok")
         return { status: "skipped", reason: moved.status };

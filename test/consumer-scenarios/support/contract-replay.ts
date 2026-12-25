@@ -59,7 +59,8 @@ export type ReplayTarget = {
 };
 
 /** An operation as a caller lists it, a table written as text included. */
-type ListedOperation = FolioDocumentOperationBatchInput["operations"][number];
+export type ListedOperation =
+  FolioDocumentOperationBatchInput["operations"][number];
 
 type ParagraphIdentity = NonNullable<
   FolioDocumentOperationResult["applied"][number]["paragraphIdentity"]
@@ -272,6 +273,40 @@ const collectContentControls = (doc: unknown): Map<string, string> => {
   };
   walk(doc, undefined);
   return byParaId;
+};
+
+/** The paragraphs of each table a comment starts right before. */
+const collectCommentedTables = (doc: unknown): Set<string> => {
+  const inside = new Set<string>();
+  const walk = (node: unknown, commented: boolean): void => {
+    if (node === null || typeof node !== "object") return;
+    if (node instanceof Map) {
+      for (const item of node.values()) walk(item, commented);
+      return;
+    }
+    if (Array.isArray(node)) {
+      let opened = false;
+      for (const item of node) {
+        const type: unknown =
+          typeof item === "object" && item !== null && "type" in item
+            ? item.type
+            : undefined;
+        if (type === "commentRangeStart") opened = true;
+        else if (type !== "commentRangeEnd") {
+          walk(item, commented || (opened && type === "table"));
+          opened = false;
+        }
+      }
+      return;
+    }
+    if (commented && "paraId" in node && typeof node.paraId === "string")
+      inside.add(idKey(node.paraId));
+    for (const [key, value] of Object.entries(node))
+      if (key !== "originalBuffer" && key !== "readerCaptures")
+        walk(value, commented);
+  };
+  walk(doc, false);
+  return inside;
 };
 
 const textBoxPrefixOf = (
@@ -519,6 +554,7 @@ class ReplayModel {
 
   /** The innermost content control that holds each paragraph now. */
   private controls: ReadonlyMap<string, string> = new Map();
+  private commentedTables: ReadonlySet<string> = new Set();
 
   constructor(
     blocks: readonly FolioAIBlock[],
@@ -1105,6 +1141,11 @@ class ReplayModel {
     this.controls = collectContentControls(doc);
   }
 
+  /** Read which tables a comment starts right before, as they are now. */
+  readCommentedTables(doc: unknown): void {
+    this.commentedTables = collectCommentedTables(doc);
+  }
+
   private controlOf(entry: TrackedEntry): string | undefined {
     return entry.kind === "paragraph"
       ? this.controls.get(idKey(entry.id))
@@ -1184,6 +1225,21 @@ class ReplayModel {
         gone.before !== undefined
       ) {
         return this.after(gone.before);
+      }
+      // What was put before the paragraph stood before the comment that opens
+      // there; named from the table, it would go inside.
+      const first =
+        afterEntry?.kind === "table"
+          ? this.byKey.get(afterEntry.cellKeys.at(0) ?? "")
+          : undefined;
+      if (
+        afterEntry !== undefined &&
+        first?.kind === "paragraph" &&
+        this.commentedTables.has(idKey(first.id))
+      ) {
+        const list = this.containers.get(afterEntry.container) ?? [];
+        const previous = list[list.indexOf(afterEntry) - 1];
+        if (previous !== undefined) return this.gapAddressOf(previous, "after");
       }
       return this.before(gone.after);
     }
@@ -2635,9 +2691,12 @@ export const stampsOfBatch = ({ after, result }: BatchStampsOptions) => {
   const date =
     after.getChanges().find((change) => revisions.has(change.id))?.date ??
     new Date().toISOString();
+  const { nextRevisionId } = result;
+  if (nextRevisionId === undefined)
+    throw new Error("The batch does not report the next revision id");
   return (index: number): RevisionStamp => ({
     date,
-    idSeed: result.nextRevisionId + 1000 * (index + 1),
+    idSeed: nextRevisionId + 1000 * (index + 1),
   });
 };
 
@@ -2756,6 +2815,8 @@ export const replayInListedOrder = <Reading>({
     target.toDocument !== undefined &&
     collectContentControls(target.toDocument().package).size > 0;
   const readControls = () => {
+    if (target.toDocument !== undefined)
+      model.readCommentedTables(target.toDocument().package);
     if (holdsControls) model.readControls(target.toDocument?.().package);
   };
   readControls();

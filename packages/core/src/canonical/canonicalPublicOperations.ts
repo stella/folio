@@ -206,10 +206,6 @@ import {
 } from "../prosemirror/attrs";
 import { tableAnchor } from "../prosemirror/canonicalTableCommands";
 import {
-  isCommentRangeBoundaryNode,
-  readCommentRangeBoundaryMarker,
-} from "../prosemirror/commentRangeBoundaryAttrs";
-import {
   standaloneTableRowsFromProseMirror,
   tableAttrsToFormatting,
 } from "../prosemirror/conversion/fromProseDoc";
@@ -949,9 +945,8 @@ const blockInsertionPlace = (
   const position = table[side];
   const walked = side === "before" ? atGapStart(position, position) : undefined;
   if (walked !== undefined) return walked;
-  const $beside = projection.doc.resolve(position);
   const neighbour = paragraphBeside(
-    side === "before" ? beforeCommentStarts($beside) : $beside,
+    projection.doc.resolve(position),
     side,
     projection,
   );
@@ -978,25 +973,6 @@ const blockInsertionPlace = (
     at: { type: side === "after" ? "afterTable" : "beforeTable", blockId },
     position,
   };
-};
-
-/**
- * A gap before a table without the comment starts standing right before the
- * table: the comments they open cover the table, and no block put before it.
- */
-const beforeCommentStarts = ($gap: ResolvedPos): ResolvedPos => {
-  let position = $gap.pos;
-  for (let index = $gap.index() - 1; index >= 0; index -= 1) {
-    const node = $gap.parent.child(index);
-    if (
-      !isCommentRangeBoundaryNode(node) ||
-      readCommentRangeBoundaryMarker(node.attrs["marker"])?.type !==
-        "commentRangeStart"
-    )
-      break;
-    position -= node.nodeSize;
-  }
-  return position === $gap.pos ? $gap : $gap.doc.resolve(position);
 };
 
 /** The block on `side` of a gap: before it, past the text boxes drawn in it. */
