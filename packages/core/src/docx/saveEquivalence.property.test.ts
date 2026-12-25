@@ -25,6 +25,7 @@
  * This is deliberately NOT the full corpus × unbounded runs.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
@@ -278,16 +279,6 @@ const documentXml = async (buffer: ArrayBuffer): Promise<string> => {
   return file.text();
 };
 
-const paragraphIds = (xml: string): string[] => {
-  const pattern = /w14:paraId="(?<paraId>[^"]+)"/gu;
-  const ids: string[] = [];
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    ids.push(match.groups?.["paraId"] ?? "");
-  }
-  return ids;
-};
-
 // Parts that selective save legitimately rewrites for a body-paragraph edit:
 // document.xml is patched, core.xml is date-stamped, comments.xml is
 // re-serialized when present, and headers/footers are re-serialized
@@ -461,8 +452,8 @@ describe("invariant 4: selective save keeps untouched bytes identical", () => {
       const originalXml = await documentXml(buffer);
 
       // Precompute the original bytes/slices once so each fast-check run only
-      // pays for the saved side (the ~1.6 MB document.xml re-scan is the cost
-      // driver, so the unedited-paragraph check samples a bounded 40 ids).
+      // pays for the saved side. Finding a paragraph scans the ~1.6 MB
+      // document.xml, so a run does it only for the paragraph it edited.
       const untouchedParts = originalZip
         .paths()
         .filter((part) => !isSelectiveRewritten(part));
@@ -472,14 +463,6 @@ describe("invariant 4: selective save keeps untouched bytes identical", () => {
           bytes: new Uint8Array(await originalZip.entry(part)!.arrayBuffer()),
         })),
       );
-      const sampledSlices = [...new Set(paragraphIds(originalXml))]
-        .flatMap((id) => {
-          const offsets = findParagraphOffsets(originalXml, id);
-          return offsets
-            ? [{ id, slice: originalXml.slice(offsets.start, offsets.end) }]
-            : [];
-        })
-        .slice(0, 40);
 
       await fc.assert(
         fc.asyncProperty(arbEditSpec, async (spec) => {
@@ -520,21 +503,24 @@ describe("invariant 4: selective save keeps untouched bytes identical", () => {
             expect(equal, `untouched part changed: ${part}`).toBe(true);
           }
 
-          // Every sampled UNEDITED paragraph keeps its exact original XML slice;
-          // the edited paragraph is the only one allowed to change.
+          // Only the edited paragraph's own XML may change: what stands before
+          // and after it, every other paragraph included, stays as it was.
           const savedXml = await savedZip.entry("word/document.xml")!.text();
-          for (const { id, slice } of sampledSlices) {
-            if (id === paraId) {
-              continue;
-            }
-            const after = findParagraphOffsets(savedXml, id);
-            if (after) {
-              expect(savedXml.slice(after.start, after.end)).toBe(slice);
-            }
-          }
-
-          // The edit itself did land in the edited paragraph.
-          expect(findParagraphOffsets(savedXml, paraId)).not.toBeNull();
+          const before =
+            findParagraphOffsets(originalXml, paraId) ??
+            panic("Expected the edited paragraph in the original");
+          const after =
+            findParagraphOffsets(savedXml, paraId) ??
+            panic("Expected the edited paragraph in the saved document");
+          expect(
+            savedXml.slice(0, after.start) ===
+              originalXml.slice(0, before.start),
+            "XML before the edited paragraph changed",
+          ).toBe(true);
+          expect(
+            savedXml.slice(after.end) === originalXml.slice(before.end),
+            "XML after the edited paragraph changed",
+          ).toBe(true);
         }),
         propertyConfig({ numRuns: 12, seed: SEED }),
       );
