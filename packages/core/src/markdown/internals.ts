@@ -12,6 +12,7 @@ import { createListLabelCounter } from "../prosemirror/listLabels";
 import {
   createStyleResolver,
   resolveStyleParagraphNumbering,
+  styleLanguageOf,
 } from "../prosemirror/styles/styleResolver";
 import type {
   NumberingDefinitions,
@@ -49,6 +50,7 @@ export function newContext(
         );
       return numbering.get(styleId);
     },
+    styleLanguage: styleLanguageOf(resolver),
     builtInStyles: createBuiltInStyleIndex(
       styles?.styles ?? [],
       styles?.docDefaults,

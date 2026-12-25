@@ -54,6 +54,7 @@ describe("custom numFmt inside mc:AlternateContent (#765)", () => {
   test("renders zero-padded markers through the lvlText template", () => {
     expect(
       resolveListTemplate({
+        language: () => undefined,
         template: "[%1]",
         counters: [1],
         levelFormats: ["decimalZero4"],
@@ -61,6 +62,7 @@ describe("custom numFmt inside mc:AlternateContent (#765)", () => {
     ).toBe("[0001]");
     expect(
       resolveListTemplate({
+        language: () => undefined,
         template: "[%1]",
         counters: [12],
         levelFormats: ["decimalZero4"],
@@ -68,6 +70,7 @@ describe("custom numFmt inside mc:AlternateContent (#765)", () => {
     ).toBe("[0012]");
     expect(
       resolveListTemplate({
+        language: () => undefined,
         template: "[%1]",
         counters: [12_345],
         levelFormats: ["decimalZero4"],

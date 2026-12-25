@@ -49,6 +49,7 @@ import {
   shadingToRunShadingAttrs,
 } from "../../conversion/runShadingMark";
 import { documentMarkType } from "../../documentSchema";
+import { getDocumentStyleResolver } from "../../plugins/documentStyleState";
 import { selectRunFormattingCarrierRepresentations } from "../../runFormattingInlineCarriers";
 import { RUN_FORMATTING_MARK_NAMES } from "../../runFormattingMarkNames";
 import { hasRunFormattingOverrideAttrs } from "../../runFormattingProvenance";
@@ -325,15 +326,21 @@ function saveStoredMarksToParagraph(
   }
 
   const attrs = expectParagraphAttrs(paragraph);
-  const defaultTextFormatting =
-    marks.length === 0 ? null : marksToTextFormatting(marks);
+  const authored = marks.length === 0 ? null : marksToTextFormatting(marks);
+  // A mark that states no language inherits its style's, which the paragraph's
+  // list number is written in.
+  const language =
+    authored?.language ??
+    getDocumentStyleResolver(state)?.resolveParagraphStyle(attrs.styleId)
+      .runFormatting?.language;
   return tr.setNodeMarkup($from.before(), undefined, {
     ...paragraph.attrs,
-    defaultTextFormatting,
+    defaultTextFormatting:
+      language === undefined ? authored : { ...authored, language },
     // This command authors the paragraph default, which the save path treats as inherited.
     _originalFormatting: {
       ...attrs._originalFormatting,
-      runProperties: defaultTextFormatting ?? undefined,
+      runProperties: authored ?? undefined,
     },
   });
 }
