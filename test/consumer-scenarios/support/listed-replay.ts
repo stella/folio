@@ -7,7 +7,7 @@ import {
   type FolioDocumentOperation,
 } from "@stll/folio-core/server";
 
-import { replayInListedOrder } from "./contract-replay.ts";
+import { replayInListedOrder, stampsOfBatch } from "./contract-replay.ts";
 import { openReviewer } from "./documents.ts";
 import { rowsOf } from "./oracle.ts";
 
@@ -50,6 +50,7 @@ export const compareWithReplay = async (
     target: inTurn,
     operations,
     mode,
+    stampForIndex: stampsOfBatch({ after: batched, result: batch }),
     read: () => undefined,
   });
   const reasons = new Map(batch.skipped.map(({ id, reason }) => [id, reason]));

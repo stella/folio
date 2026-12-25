@@ -2614,6 +2614,33 @@ export type ListedReplay<Reading> = {
   readings: Reading[];
 };
 
+type BatchStampsOptions = {
+  /** The document after the batch. */
+  after: {
+    getChanges(): readonly { id: number; date?: string | null }[];
+  };
+  result: Pick<FolioDocumentOperationResult, "applied" | "nextRevisionId">;
+};
+
+/**
+ * The stamps of the calls a batch stands for: its own date on each, as a
+ * batch has one. An edit may take over a pending record of its own author and
+ * date, so calls at other times could be answered otherwise. A batch that
+ * wrote no revision shows no date; its calls still share one.
+ */
+export const stampsOfBatch = ({ after, result }: BatchStampsOptions) => {
+  const revisions = new Set(
+    result.applied.flatMap(({ revisionIds }) => revisionIds ?? []),
+  );
+  const date =
+    after.getChanges().find((change) => revisions.has(change.id))?.date ??
+    new Date().toISOString();
+  return (index: number): RevisionStamp => ({
+    date,
+    idSeed: result.nextRevisionId + 1000 * (index + 1),
+  });
+};
+
 const applySingleCall = (
   target: ReplayTarget,
   options: {

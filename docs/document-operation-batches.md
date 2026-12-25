@@ -17,6 +17,10 @@ One limit counts per call: comparing long texts word by word. Past it, a
 replacement is marked as one deletion and one insertion instead of word by
 word. The operations of a batch share the limit in the order listed.
 
+A batch has one author and one date, so the calls it equals are calls that
+carry the same ones. A pending record can be taken over by an edit of its own
+author and date, where a later call would be refused.
+
 Ids allocated for revisions, comments, suggestions and new paragraphs may
 differ. A batch is one undo step and advances the document version once.
 

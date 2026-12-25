@@ -72,7 +72,7 @@ import {
   type FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
-import { replayInListedOrder } from "./contract-replay.ts";
+import { replayInListedOrder, stampsOfBatch } from "./contract-replay.ts";
 import { openReviewer } from "./documents.ts";
 import {
   projectCommentIdentities,
@@ -666,6 +666,7 @@ export const batchDifferences = async ({
     mode,
     ...(story.type === "main" ? {} : { story }),
     atomic: batch.atomic === true,
+    stampForIndex: stampsOfBatch({ after, result }),
     read: () => undefined,
   });
   const refusedWhole =
@@ -1018,6 +1019,49 @@ export const withoutHeldComments = <View extends { comments: string[] }>(
   ),
 });
 
+/** The live block an operation names at its turn, and how it reads. */
+type MetTarget = { blockId: string; reads: string };
+
+type MetTargetsOptions = {
+  reviewer: Reviewer;
+  mode: Mode;
+  story: Story;
+  operations: readonly AnyOperation[];
+};
+
+/** The block each operation names at its turn, and how it reads there. */
+const targetsAsMet = ({
+  reviewer,
+  mode,
+  story,
+  operations,
+}: MetTargetsOptions) => {
+  const met = new Map<string, MetTarget>();
+  // A lone operation meets the document as read.
+  if (operations.length < 2) return met;
+  const fork = cloneReviewer(reviewer);
+  let rows = rowsOf(fork, story);
+  const date = new Date().toISOString();
+  replayInListedOrder({
+    target: fork,
+    operations,
+    mode,
+    ...(story.type === "main" ? {} : { story }),
+    stampForIndex: (index) => ({ date, idSeed: 100_000 + 1000 * index }),
+    read: (_target, call) => {
+      if (call.status === "applied") {
+        const sent = call.sent as AnyOperation;
+        met.set(sent.id, {
+          blockId: blockIdOf(sent),
+          reads: replayTarget(rows, sent),
+        });
+      }
+      rows = rowsOf(fork, story);
+    },
+  });
+  return met;
+};
+
 /**
  * Replay one batch: tracked (and suggested) as sent, direct with only what
  * tracked applied. Whether tracked applied anything.
@@ -1030,7 +1074,9 @@ const replayInto = (
   const { story, operations } = entry;
   // An operation means the same in both documents only while what it names
   // reads the same in both: tracked, a merged paragraph reads apart from the
-  // next one until the join is accepted, directly it has joined already.
+  // next one until the join is accepted, directly it has joined already. That
+  // holds before the batch, and at each operation's turn within it, as the
+  // batch gives what its operations give one at a time.
   const targetsBefore = (reviewer: Reviewer) =>
     replayTargets({ reviewer, story, operations });
   const directTargets =
@@ -1045,6 +1091,31 @@ const replayInto = (
     comparingSuggested && shadows.suggested
       ? targetsBefore(shadows.suggested)
       : [];
+  const metIn = (reviewer: Reviewer, mode: Mode) =>
+    targetsAsMet({ reviewer, mode, story, operations });
+  const metDirectly =
+    shadows.parted === null
+      ? metIn(shadows.direct, "direct")
+      : new Map<string, MetTarget>();
+  const metTracked =
+    shadows.parted === null
+      ? metIn(shadows.tracked, "tracked-changes")
+      : new Map<string, MetTarget>();
+  const metSuggested =
+    comparingSuggested && shadows.suggested
+      ? metIn(shadows.suggested, "suggested")
+      : new Map<string, MetTarget>();
+  /** Whether the operation meets one block that reads otherwise there. */
+  const metOtherwise = (id: string, met: ReadonlyMap<string, MetTarget>) => {
+    const directly = metDirectly.get(id);
+    const there = met.get(id);
+    return (
+      directly !== undefined &&
+      there !== undefined &&
+      directly.blockId === there.blockId &&
+      directly.reads !== there.reads
+    );
+  };
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
@@ -1089,7 +1160,8 @@ const replayInto = (
     const differing = operations.filter(
       (operation, index) =>
         suggestedApplied.has(operation.id) &&
-        directTargets[index] !== suggestedTargets[index],
+        (directTargets[index] !== suggestedTargets[index] ||
+          metOtherwise(operation.id, metSuggested)),
     );
     if (otherwise.length > 0) {
       shadows.suggestedParted = {
@@ -1113,7 +1185,8 @@ const replayInto = (
     const differing = operations.filter(
       (operation, index) =>
         applied.has(operation.id) &&
-        directTargets[index] !== trackedTargets[index],
+        (directTargets[index] !== trackedTargets[index] ||
+          metOtherwise(operation.id, metTracked)),
     );
     if (differing.length > 0) {
       shadows.parted = {
