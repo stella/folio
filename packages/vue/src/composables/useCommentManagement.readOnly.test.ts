@@ -1,6 +1,6 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
@@ -16,9 +16,7 @@ const { createApp, defineComponent, h, nextTick, ref, shallowRef } =
   await import("vue");
 const { useCommentManagement } = await import("./useCommentManagement");
 
-afterAll(() => {
-  GlobalRegistrator.unregister();
-});
+afterAll(releaseDom);
 
 const THREAD: Comment = {
   id: 4,
@@ -40,7 +38,9 @@ type Harness = {
 
 const mountManagement = (readOnly: boolean): Harness => {
   const holder: { management: ReturnType<typeof useCommentManagement> | null } =
-    { management: null };
+    {
+      management: null,
+    };
   const state = { changes: [] as Comment[][], refusals: 0 };
   const container = document.createElement("div");
   const app = createApp(

@@ -1,6 +1,6 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -21,9 +21,9 @@ let restoreLetters = () => {};
 beforeAll(() => {
   restoreLetters = installEqualLetters();
 });
-afterAll(async () => {
+afterAll(() => {
   restoreLetters();
-  await GlobalRegistrator.unregister();
+  releaseDom();
 });
 
 const withEditor = async (

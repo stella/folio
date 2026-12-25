@@ -1,9 +1,9 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
 // PM keymaps capture the host platform at import time. Keep the DOM fixture on
 // that same platform when another test has already imported the editor schema.
 const hostPlatform = typeof navigator === "undefined" ? "" : navigator.platform;
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 Object.defineProperty(navigator, "platform", {
   configurable: true,
   value: hostPlatform,
@@ -24,7 +24,7 @@ const { useDocxEditor } = await import("./useDocxEditor");
 const { useDocxEditorRefApi } = await import("./useDocxEditorRefApi");
 const { useFindReplace } = await import("./useFindReplace");
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 const unused = (): never => panic("A reply reads no other ref option.");
 

@@ -1,6 +1,6 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
 import { panic } from "better-result";
 import { afterAll, expect, spyOn, test } from "bun:test";
@@ -53,7 +53,7 @@ const {
 } = await import("vue");
 const { useFindReplace } = await import("./useFindReplace");
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 // The previous adapter searched only the body and selected the result in PM.
 // Exercise host notifications and wraparound with a secondary story while
