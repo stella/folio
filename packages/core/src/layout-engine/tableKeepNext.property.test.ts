@@ -106,7 +106,14 @@ type RowSpec = {
   notes?: readonly NoteOnLine[];
   /** Whether a second cell carries `w:keepNext`, which ties nothing. */
   decoys?: boolean;
+  /** A stated least height, in lines. */
+  statedLines?: number | undefined;
+  /** Lines of a second cell merged over this row and the next. */
+  mergedLines?: number | undefined;
 };
+
+const linesHigh = ({ lines, statedLines = 0 }: RowSpec): number =>
+  Math.max(lines, statedLines);
 
 const decoy = (id: string) => paragraph(id, 1, { keepNext: true });
 
@@ -121,7 +128,14 @@ const table = (
       ...(spec.notes ? { notes: spec.notes } : {}),
     }),
   );
-  const heights = specs.map((spec) => (spec.hidden ? 0 : spec.lines * LINE));
+  const heights = specs.map((spec) =>
+    spec.hidden ? 0 : linesHigh(spec) * LINE,
+  );
+  const merged = specs.map(({ mergedLines }, row) =>
+    mergedLines === undefined
+      ? undefined
+      : paragraph(`${id}-${row}-m`, mergedLines),
+  );
   return {
     block: {
       kind: "table",
@@ -132,12 +146,25 @@ const table = (
         ...(spec.header ? { isHeader: true } : {}),
         ...(spec.cantSplit ? { cantSplit: true } : {}),
         ...(spec.hidden ? { hidden: true } : {}),
+        ...(spec.statedLines === undefined
+          ? {}
+          : { height: heights[row]!, heightRule: "atLeast" as const }),
         cells: [
           {
             id: `${id}-r${row}-c0`,
             blocks: [contents[row]!.block],
             padding: { top: 0, right: 0, bottom: 0, left: 0 },
           },
+          ...(merged[row]
+            ? [
+                {
+                  id: `${id}-r${row}-m`,
+                  rowSpan: 2,
+                  blocks: [merged[row].block],
+                  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                },
+              ]
+            : []),
           ...(spec.decoys
             ? [
                 {
@@ -157,12 +184,25 @@ const table = (
       totalHeight: heights.reduce((sum, height) => sum + height, 0),
       rows: specs.map((spec, row) => ({
         height: heights[row]!,
+        ...(spec.statedLines === undefined
+          ? {}
+          : { heightSource: "minimum" as const }),
         cells: [
           {
             width: 160,
             height: heights[row]!,
             blocks: [contents[row]!.measure],
           },
+          ...(merged[row]
+            ? [
+                {
+                  width: 160,
+                  height: merged[row].measure.totalHeight,
+                  rowSpan: 2,
+                  blocks: [merged[row].measure],
+                },
+              ]
+            : []),
           ...(spec.decoys
             ? [
                 {
@@ -452,6 +492,76 @@ describe("w:keepNext between table rows", () => {
       { ...OPTIONS, footnoteHeightById: new Map([[1, 50]]) },
     );
     expect(rowRanges(layout)[0]).toBe("1:0-1");
+  });
+
+  test("counts the note on the first line of a table below its heading", () => {
+    // Heading and line fit in 24px, the 22px of the note do not.
+    const layout = layoutOf(
+      [
+        paragraph("above", 10),
+        paragraph("heading", 1, { keepNext: true }),
+        table("t", [{ lines: 3, keepNext: false, note: 1 }]),
+      ],
+      { ...OPTIONS, footnoteHeightById: new Map([[1, NOTE]]) },
+    );
+    expect(pageIds(layout)).toEqual([["above"], ["heading", "t"]]);
+  });
+
+  test("keeps the whole header row a chain ends at beside its rows", () => {
+    const layout = layoutOf([
+      paragraph("above", 9),
+      table("t", [
+        { lines: 1, keepNext: true, header: true },
+        { lines: 3, keepNext: false, header: true },
+      ]),
+    ]);
+    expect(rowRanges(layout)).toEqual(["2:0-2"]);
+  });
+
+  test("keeps a heading with the whole header row below it", () => {
+    const layout = layoutOf([
+      paragraph("above", 9),
+      paragraph("heading", 1, { keepNext: true }),
+      table("t", [
+        { lines: 1, keepNext: true },
+        { lines: 3, keepNext: false, header: true },
+      ]),
+    ]);
+    expect(pageIds(layout)).toEqual([["above"], ["heading", "t"]]);
+  });
+
+  test("leaves a header group no page holds with its heading beside that heading", () => {
+    // The group and its note fit a page (198px), but not below the heading.
+    const layout = layoutOf(
+      [
+        paragraph("above", 9),
+        paragraph("heading", 1, { keepNext: true }),
+        table("t", [
+          { lines: 1, keepNext: false, header: true },
+          { lines: 10, keepNext: false, note: 1 },
+        ]),
+      ],
+      { ...OPTIONS, footnoteHeightById: new Map([[1, NOTE]]) },
+    );
+    // The header row, then the first lines of the row below it.
+    expect(pageIds(layout).slice(0, 2)).toEqual([
+      ["above"],
+      ["heading", "t", "t"],
+    ]);
+    expect(rowRanges(layout).slice(0, 2)).toEqual(["2:0-1", "2:1-2"]);
+  });
+
+  test("gives a first row the whole column after the one with the picture", () => {
+    const placed = table("t", [{ lines: 12, keepNext: false }]);
+    placed.measure.bandSkipBefore = 20;
+    const layout = layoutOf([paragraph("above", 12), placed], TWO_COLUMNS);
+    expect(
+      tableFragments(layout).map(({ page, fragment }) => [
+        page,
+        fragment.y,
+        fragment.height,
+      ]),
+    ).toEqual([[1, MARGIN, 12 * LINE]]);
   });
 
   test("reads each row a bounded number of times", () => {
@@ -925,6 +1035,39 @@ const REGIONS = {
 const reserveOf = (noteCount: number): number =>
   noteCount === 0 ? 0 : noteCount * NOTE + SEPARATOR;
 
+const columnsShareNotes = ({ columns }: LayoutOptions): boolean =>
+  (columns?.count ?? 1) > 1;
+
+type Region = { page: number; column: number; height: number };
+
+type HoldsAllNotesOptions = {
+  start: Region;
+  here: Region & { used: number };
+  height: number;
+  noteCount: number;
+};
+
+/**
+ * Whether the column a group of `height` starts in holds it beside every note
+ * its page may show. The columns of a page share its notes, so rows that go on
+ * in the next one take room from this one as well.
+ *
+ * The notes of the settled page cannot stand in for this bound: a group that
+ * broke leaves later rows, and their notes, to the next page, which it would
+ * have drawn onto its own had it stayed whole. Of the generated groups a
+ * region holds, more than nine in ten pass the bound and are checked.
+ */
+const holdsAllNotes = ({
+  start,
+  here,
+  height,
+  noteCount,
+}: HoldsAllNotesOptions): boolean => {
+  const above = start.page === here.page ? here.used : 0;
+  const content = start === here ? above + height : Math.max(above, height);
+  return content + reserveOf(noteCount) <= start.height;
+};
+
 describe("chains whose last row has notes", () => {
   test(
     "start where their rows, the last one's opening and the notes in both fit",
@@ -1037,13 +1180,21 @@ describe("chains whose last row has notes", () => {
             if (!fitsHere && !holds(next, 0, chainNotes)) return;
             // A note cited in the next column takes room from this one as well,
             // so the start is certain only where all of them leave room.
-            if (next.page === here.page) {
-              const tableNotes = specs.flatMap(({ notes = [] }) => notes);
-              const content = here.used + (fitsHere ? chainHeight : 0);
-              const reserve = reserveOf(notesAbove + tableNotes.length);
-              if (content + reserve > here.height) return;
+            const start = fitsHere ? here : next;
+            if (
+              columnsShareNotes(options) &&
+              !holdsAllNotes({
+                start,
+                here,
+                height: chainHeight,
+                noteCount:
+                  (start.page === 1 ? notesAbove : 0) +
+                  specs.flatMap(({ notes = [] }) => notes).length,
+              })
+            ) {
+              return;
             }
-            const { page, column } = fitsHere ? here : next;
+            const { page, column } = start;
             for (const row of specs.keys()) {
               const first = fragments.find(
                 ({ fragment }) =>
@@ -1063,5 +1214,351 @@ describe("chains whose last row has notes", () => {
       );
     },
     propertyTestTimeout(30_000),
+  );
+});
+
+/** The last band of a table: a row, or two that a merged cell ties. */
+const lastBandArb = fc.record({
+  lines: fc.integer({ min: 1, max: 9 }),
+  noteLines: fc.uniqueArray(fc.nat(8), { maxLength: 4 }),
+  cantSplit: fc.boolean(),
+  /** Lines the stated height adds below the text. */
+  statedExtra: fc.option(fc.nat(2), { nil: undefined, freq: 3 }),
+  header: fc.integer({ min: 0, max: 5 }).map((roll) => roll === 0),
+  mergedWith: fc.option(
+    fc.record({
+      lines: fc.integer({ min: 1, max: 3 }),
+      noteLines: fc.uniqueArray(fc.nat(2), { maxLength: 1 }),
+      mergedLines: fc.integer({ min: 1, max: 10 }),
+    }),
+    { nil: undefined, freq: 2 },
+  ),
+});
+
+describe("tables tied to what is above them", () => {
+  test(
+    "start where the heading, the tied rows, the last band's opening and their notes fit",
+    () => {
+      assertProperty(
+        fc.property(
+          fc.record({
+            regions: fc.constantFrom("nextColumn", "tallerPage", "shorterPage"),
+            aboveLines: fc.integer({ min: 1, max: 11 }),
+            heading: fc.boolean(),
+            headers: fc.array(fc.record({ hasNote: fc.boolean() }), {
+              maxLength: 2,
+            }),
+            tied: fc.array(
+              fc.record({
+                lines: fc.integer({ min: 1, max: 2 }),
+                hasNote: fc.boolean(),
+              }),
+              { maxLength: 3 },
+            ),
+            last: lastBandArb,
+          }),
+          ({ heading, headers, tied, last, ...input }) => {
+            const { placedAbove, options, here, next } = REGIONS[input.regions](
+              { aboveLines: input.aboveLines },
+            );
+            // Rows only a header group ties are not what this reads.
+            fc.pre(heading || tied.length > 0);
+            // A header row in the table's body repeats nowhere: it stays whole.
+            const lastIsHeader = last.header && headers.length === 0;
+            const notesOn = (
+              row: number,
+              lines: number,
+              noteLines: readonly number[],
+            ) =>
+              noteLines
+                .filter((line) => line < lines)
+                .map((line) => ({ line, id: 100 * (row + 1) + line }));
+            const { mergedWith } = last;
+            const opened: RowSpec[] = [
+              ...headers.map(({ hasNote }, row) => ({
+                lines: 1,
+                keepNext: false,
+                header: true,
+                notes: notesOn(row, 1, hasNote ? [0] : []),
+              })),
+              ...tied.map(({ lines, hasNote }, index) => ({
+                lines,
+                keepNext: true,
+                notes: notesOn(
+                  headers.length + index,
+                  lines,
+                  hasNote ? [0] : [],
+                ),
+              })),
+            ];
+            const lastRow: RowSpec = {
+              lines: last.lines,
+              keepNext: false,
+              cantSplit: last.cantSplit,
+              ...(last.statedExtra === undefined
+                ? {}
+                : { statedLines: last.lines + last.statedExtra }),
+              ...(lastIsHeader ? { header: true } : {}),
+              notes: notesOn(opened.length, last.lines, last.noteLines),
+            };
+            const band: RowSpec[] =
+              mergedWith === undefined
+                ? [lastRow]
+                : [
+                    {
+                      ...lastRow,
+                      mergedLines: Math.min(
+                        mergedWith.mergedLines,
+                        linesHigh(lastRow) + mergedWith.lines,
+                      ),
+                    },
+                    {
+                      lines: mergedWith.lines,
+                      keepNext: false,
+                      notes: notesOn(
+                        opened.length + 1,
+                        mergedWith.lines,
+                        mergedWith.noteLines,
+                      ),
+                    },
+                  ];
+            const specs = [...opened, ...band];
+            const rowTops = [0];
+            for (const spec of specs) {
+              rowTops.push(rowTops.at(-1)! + linesHigh(spec));
+            }
+            /** Every note of the table, by its line from the table's top. */
+            const tableNotes = specs.flatMap(({ notes = [] }, row) =>
+              notes.map(({ id, line }) => ({ id, line: rowTops[row]! + line })),
+            );
+            const layout = layoutOf(
+              [
+                ...placedAbove,
+                ...(heading
+                  ? [paragraph("heading", 1, { keepNext: true })]
+                  : []),
+                table("t", specs),
+              ],
+              {
+                ...options,
+                footnoteHeightById: new Map(
+                  [90, ...tableNotes.map(({ id }) => id)].map(
+                    (id) => [id, NOTE] as const,
+                  ),
+                ),
+              },
+            );
+
+            const bandLines = band.reduce(
+              (sum, spec) => sum + linesHigh(spec),
+              0,
+            );
+            const wholeRow =
+              mergedWith === undefined
+                ? last.cantSplit || last.statedExtra !== undefined
+                : last.cantSplit;
+            let openingLines = wholeRow ? linesHigh(lastRow) : 1;
+            if (lastIsHeader) openingLines = bandLines;
+            const linesAbove = rowTops[opened.length]!;
+            /** The least the table starts with, where its header group breaks. */
+            const leastLines = linesAbove + openingLines;
+            // A header group starts with the whole row below it on a page that
+            // holds both.
+            if (
+              headers.length > 0 &&
+              tied.length === 0 &&
+              (linesAbove + bandLines) * LINE <= BODY
+            ) {
+              openingLines = bandLines;
+            }
+            const tableLines = linesAbove + openingLines;
+            const heightOf = (lines: number) =>
+              (lines + (heading ? 1 : 0)) * LINE;
+            const groupHeight = heightOf(tableLines);
+            const notesAbove = input.regions === "tallerPage" ? 0 : 1;
+            const holds = (
+              { page, height }: { page: number; height: number },
+              used: number,
+              lines = tableLines,
+            ) =>
+              used +
+                heightOf(lines) +
+                reserveOf(
+                  (page === 1 ? notesAbove : 0) +
+                    tableNotes.filter(({ line }) => line < lines).length,
+                ) <=
+              height;
+
+            const placed = layout.pages.flatMap(({ number, fragments }) =>
+              fragments.map((fragment) => ({
+                page: number,
+                column: fragment.x < 200 ? 0 : 1,
+                fragment,
+              })),
+            );
+            const ofTable = placed.flatMap(({ fragment, ...at }) =>
+              fragment.kind === "table" ? [{ ...at, fragment }] : [],
+            );
+            /** The notes of the table's lines a page shows. */
+            const notesShown = (page: number) =>
+              ofTable
+                .filter((part) => part.page === page)
+                .flatMap(({ fragment: { fromRow, toRow, ...clip } }) => {
+                  const top = rowTops[fromRow]! * LINE;
+                  const from = top + (clip.topClip ?? 0);
+                  const to =
+                    clip.bottomClip === undefined
+                      ? rowTops[toRow]! * LINE
+                      : top + clip.bottomClip;
+                  return tableNotes
+                    .filter(
+                      ({ line }) =>
+                        line * LINE >= from && (line + 1) * LINE <= to,
+                    )
+                    .map(({ id }) => id);
+                });
+            for (const { number, footnoteIds = [] } of layout.pages) {
+              expect(
+                footnoteIds.filter((id) => id !== 90).toSorted((a, b) => a - b),
+              ).toEqual(notesShown(number).toSorted((a, b) => a - b));
+            }
+
+            const fitsHere = holds(here, here.used);
+            // Regions that both refuse the group take its parts one by one, but
+            // a heading stays with the least the table starts with.
+            if (!fitsHere && !holds(next, 0)) {
+              if (heading && tied.length === 0 && holds(next, 0, leastLines)) {
+                const regionOf = (id: string) => {
+                  const part = placed.find(
+                    ({ fragment }) => fragment.blockId === id,
+                  );
+                  return { page: part?.page, column: part?.column };
+                };
+                if (
+                  !columnsShareNotes(options) ||
+                  holdsAllNotes({
+                    start: next,
+                    here,
+                    height: heightOf(leastLines),
+                    noteCount:
+                      (next.page === 1 ? notesAbove : 0) + tableNotes.length,
+                  })
+                ) {
+                  expect(regionOf("heading")).toEqual(regionOf("t"));
+                }
+              }
+              return;
+            }
+            // A note cited in the next column takes room from this one as well,
+            // so the start is certain only where all of them leave room.
+            const start = fitsHere ? here : next;
+            if (
+              columnsShareNotes(options) &&
+              !holdsAllNotes({
+                start,
+                here,
+                height: groupHeight,
+                noteCount:
+                  (start.page === 1 ? notesAbove : 0) + tableNotes.length,
+              })
+            ) {
+              return;
+            }
+            const { page, column } = start;
+            const region = { page, column };
+            const startOf = (part: (typeof placed)[number] | undefined) => ({
+              page: part?.page,
+              column: part?.column,
+            });
+            if (heading) {
+              expect({
+                heading: startOf(
+                  placed.find(({ fragment }) => fragment.blockId === "heading"),
+                ),
+              }).toEqual({ heading: region });
+            }
+            for (let row = 0; row <= opened.length; row += 1) {
+              expect({
+                row,
+                ...startOf(
+                  ofTable.find(
+                    ({ fragment }) =>
+                      fragment.fromRow <= row && row < fragment.toRow,
+                  ),
+                ),
+              }).toEqual({ row, ...region });
+            }
+          },
+        ),
+        { id: "core.layout.table-start-below-heading", numRuns: 1000 },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+});
+
+describe("a table below a page-pinned picture", () => {
+  test(
+    "starts below the picture whether or not its first row breaks",
+    () => {
+      assertProperty(
+        fc.property(
+          fc.record({
+            aboveLines: fc.integer({ min: 0, max: 8 }),
+            skip: fc.integer({ min: 1, max: 60 }),
+            headers: fc.integer({ min: 0, max: 1 }),
+            lines: fc.array(fc.integer({ min: 1, max: 14 }), {
+              minLength: 1,
+              maxLength: 3,
+            }),
+            hasNote: fc.boolean(),
+            headerGroupStart: fc.constantFrom("keep-together", "allow-breaks"),
+          }),
+          ({ aboveLines, skip, headers, lines, hasNote, ...input }) => {
+            const placed = table("t", [
+              ...Array.from({ length: headers }, () => ({
+                lines: 1,
+                keepNext: false,
+                header: true,
+              })),
+              ...lines.map((count, row) => ({
+                lines: count,
+                keepNext: false,
+                note: hasNote && row === 0 ? 1 : undefined,
+              })),
+            ]);
+            placed.measure.bandSkipBefore = skip;
+            const layout = layoutOf(
+              [
+                ...(aboveLines > 0 ? [paragraph("above", aboveLines)] : []),
+                placed,
+              ],
+              {
+                ...OPTIONS,
+                tableHeaderGroupStart: input.headerGroupStart,
+                footnoteHeightById: new Map([[1, NOTE]]),
+              },
+            );
+            const pictureBottom = MARGIN + aboveLines * LINE + skip;
+            for (const { page, fragment } of tableFragments(layout)) {
+              if (page === 1) {
+                expect(fragment.y).toBeGreaterThanOrEqual(pictureBottom);
+              }
+              const notes = layout.pages[page - 1]?.footnoteIds ?? [];
+              expect(fragment.y + fragment.height).toBeLessThanOrEqual(
+                MARGIN + BODY - reserveOf(notes.length),
+              );
+            }
+            // The picture stays on its page, so a later one starts at its top.
+            const [first] = tableFragments(layout);
+            expect(first?.fragment.y).toBe(
+              first?.page === 1 ? pictureBottom : MARGIN,
+            );
+          },
+        ),
+        { id: "core.layout.table-below-pinned-picture", numRuns: 500 },
+      );
+    },
+    propertyTestTimeout(15_000),
   );
 });

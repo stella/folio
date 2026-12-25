@@ -11,7 +11,6 @@ import {
   tableBandNotes,
   tableBandOpeningHeight,
   tableGeometrySource,
-  tableKeepNextOpeningHeight,
 } from "./tableRowBreak";
 import type { TableGeometrySource, TableRowBreakInfo } from "./tableRowBreak";
 import { collectTableRowFootnoteIds } from "./tableRowFootnotes";
@@ -21,14 +20,10 @@ import type { FlowBlock, TableBlock, TableMeasure, TableRow } from "./types";
  * Rows `w:keepNext` ties together. The group ends at the opening of its last
  * band (see `tableBandOpeningHeight`): that much must start beside the rest.
  */
-export type TableKeepNextChain = {
+export type TableKeepNextChain = TableKeepNextExtent & {
   fromRow: number;
   /** First row of the band the chain ends at. */
   lastBandRow: number;
-  /** Height from the top of `fromRow` through the opening of the last band. */
-  height: number;
-  /** Notes cited within that height, each once. */
-  footnoteIds: number[];
 };
 
 /**
@@ -74,13 +69,64 @@ export const isKeepNextTable = (
   return shownRows.length > 0 && shownRows.every(rowKeepsWithNext);
 };
 
-type TableKeepNextChainsOptions = {
+/** What a `w:keepNext` group (§17.3.1.15) of blocks takes of a table. */
+export type TableKeepNextExtent = {
+  height: number;
+  /** Notes cited within that height, each once. */
+  footnoteIds: readonly number[];
+};
+
+type TableOpeningOptions = {
   block: TableBlock;
   measure: TableMeasure;
   info: TableRowBreakInfo;
+  footnoteHeightById: Map<number, number> | undefined;
+};
+
+/**
+ * Reads the table from the top of a row through the opening of a later band
+ * (see `tableBandOpeningHeight`), with the notes of the lines that shows.
+ */
+const openingExtents = ({
+  block,
+  measure,
+  info,
+  footnoteHeightById,
+}: TableOpeningOptions) => {
+  const notesOf = (from: number, to: number): number[] =>
+    block.rows
+      .slice(from, to)
+      .flatMap((row) => collectTableRowFootnoteIds(row, footnoteHeightById));
+  let geometry: TableGeometrySource | undefined;
+  const openingNotes = (bandRow: number, opening: number): number[] => {
+    const toRow = info.bandEnds[bandRow] ?? bandRow;
+    const ids = notesOf(bandRow, toRow);
+    if (ids.length === 0 || opening >= tableBandHeight(info, bandRow)) {
+      return ids;
+    }
+    geometry ??= tableGeometrySource(block, measure);
+    return tableBandNotes(geometry, bandRow, toRow, (id) => ids.includes(id))
+      .filter(({ line }) => line.bottom <= opening + BREAK_OFFSET_EPSILON)
+      .map(({ id }) => id);
+  };
+  return (fromRow: number, bandRow: number): TableKeepNextExtent => {
+    const opening = tableBandOpeningHeight(block, measure, info, bandRow);
+    return {
+      height:
+        (info.rowTops[bandRow] ?? 0) - (info.rowTops[fromRow] ?? 0) + opening,
+      footnoteIds: [
+        ...new Set([
+          ...notesOf(fromRow, bandRow),
+          ...openingNotes(bandRow, opening),
+        ]),
+      ],
+    };
+  };
+};
+
+type TableKeepNextChainsOptions = TableOpeningOptions & {
   /** Leading `w:tblHeader` rows. */
   headerRowCount: number;
-  footnoteHeightById: Map<number, number> | undefined;
 };
 
 /** Tied bands, by the first row of the first and of the last one. */
@@ -140,44 +186,15 @@ export function tableKeepNextChains({
   if (chains.length === 0) {
     return [];
   }
-  const notesOf = (from: number, to: number): number[] =>
-    block.rows
-      .slice(from, to)
-      .flatMap((row) => collectTableRowFootnoteIds(row, footnoteHeightById));
-  let geometry: TableGeometrySource | undefined;
-  /** The last band's notes on the lines its opening shows. */
-  const openingNotes = (
-    { lastBandRow, toRow }: TiedBands,
-    opening: number,
-  ): number[] => {
-    const ids = notesOf(lastBandRow, toRow);
-    if (ids.length === 0 || opening >= tableBandHeight(info, lastBandRow)) {
-      return ids;
-    }
-    geometry ??= tableGeometrySource(block, measure);
-    return tableBandNotes(geometry, lastBandRow, toRow, (id) =>
-      ids.includes(id),
-    )
-      .filter(({ line }) => line.bottom <= opening + BREAK_OFFSET_EPSILON)
-      .map(({ id }) => id);
-  };
-  return chains.map((bands) => {
-    const { fromRow, lastBandRow } = bands;
-    const opening = tableBandOpeningHeight(block, measure, info, lastBandRow);
-    return {
-      fromRow,
-      lastBandRow,
-      height:
-        (info.rowTops[lastBandRow] ?? 0) -
-        (info.rowTops[fromRow] ?? 0) +
-        opening,
-      footnoteIds: [
-        ...new Set([
-          ...notesOf(fromRow, lastBandRow),
-          ...openingNotes(bands, opening),
-        ]),
-      ],
-    };
+  const extentOf = openingExtents({
+    block,
+    measure,
+    info,
+    footnoteHeightById,
+  });
+  return chains.map(({ fromRow, lastBandRow }) => {
+    const { height, footnoteIds } = extentOf(fromRow, lastBandRow);
+    return { fromRow, lastBandRow, height, footnoteIds };
   });
 }
 
@@ -200,19 +217,68 @@ export const addedFootnoteHeight = ({
     .reduce((height, id) => height + (footnoteHeightById?.get(id) ?? 0), 0);
 };
 
-/** What a `w:keepNext` group (§17.3.1.15) of blocks takes of a table. */
-export type TableKeepNextExtent = {
-  height: number;
-  footnoteIds: readonly number[];
+type TableRowsExtentOptions = {
+  block: TableBlock;
+  info: TableRowBreakInfo;
+  footnoteHeightById: Map<number, number> | undefined;
+  toRow: number;
+};
+
+/** The table's rows above `toRow`, whole. */
+const tableRowsExtent = ({
+  block,
+  info,
+  footnoteHeightById,
+  toRow,
+}: TableRowsExtentOptions): TableKeepNextExtent => ({
+  height: info.rowTops[toRow] ?? 0,
+  footnoteIds: [
+    ...new Set(
+      block.rows
+        .slice(0, toRow)
+        .flatMap((row) => collectTableRowFootnoteIds(row, footnoteHeightById)),
+    ),
+  ],
+});
+
+type TableHeaderGroupOptions = Omit<TableRowsExtentOptions, "toRow"> & {
+  headerRowCount: number;
+  /** Body height of the page the table would start on. */
+  pageHeight: number;
+};
+
+/**
+ * What a table with leading header rows (§17.4.49) starts with where these stay
+ * together: the header rows, and the whole first body band when the page holds
+ * both.
+ */
+export const tableHeaderGroupExtent = ({
+  headerRowCount,
+  pageHeight,
+  ...table
+}: TableHeaderGroupOptions): TableKeepNextExtent | undefined => {
+  if (headerRowCount === 0) {
+    return undefined;
+  }
+  const bodyEnd = table.info.bandEnds[headerRowCount];
+  const withBody =
+    bodyEnd === undefined
+      ? undefined
+      : tableRowsExtent({ ...table, toRow: bodyEnd });
+  return withBody !== undefined && withBody.height <= pageHeight
+    ? withBody
+    : tableRowsExtent({ ...table, toRow: headerRowCount });
 };
 
 export type TableKeepNextExtents = {
   /** The table whole. */
   whole: TableKeepNextExtent;
-  /** The header rows and the opening of the first body band. */
-  openingHeight: number;
+  /** The header rows (§17.4.49) and the opening of the first body band. */
+  opening: TableKeepNextExtent;
   /** The chain the table opens with, when its first rows form one. */
   openingChain: TableKeepNextChain | undefined;
+  /** See {@link tableHeaderGroupExtent}. */
+  headerGroup: (pageHeight: number) => TableKeepNextExtent | undefined;
 };
 
 export const tableKeepNextExtents = (
@@ -231,18 +297,25 @@ export const tableKeepNextExtents = (
     footnoteHeightById,
   }).at(0);
   return {
-    whole: {
-      height: info.rowTops[block.rows.length] ?? 0,
-      footnoteIds: [
-        ...new Set(
-          block.rows.flatMap((row) =>
-            collectTableRowFootnoteIds(row, footnoteHeightById),
-          ),
-        ),
-      ],
-    },
-    openingHeight: tableKeepNextOpeningHeight(block, measure, info),
+    whole: tableRowsExtent({
+      block,
+      info,
+      footnoteHeightById,
+      toRow: block.rows.length,
+    }),
+    opening: openingExtents({ block, measure, info, footnoteHeightById })(
+      0,
+      headerRowCount,
+    ),
     openingChain:
       openingChain?.fromRow === firstShownRow ? openingChain : undefined,
+    headerGroup: (pageHeight) =>
+      tableHeaderGroupExtent({
+        block,
+        info,
+        footnoteHeightById,
+        headerRowCount,
+        pageHeight,
+      }),
   };
 };

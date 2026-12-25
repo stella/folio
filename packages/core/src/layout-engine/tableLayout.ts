@@ -32,6 +32,7 @@ import type { FlowRegion, PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   addedFootnoteHeight,
+  tableHeaderGroupExtent,
   type TableKeepNextChain,
   tableKeepNextChains,
 } from "./tableKeepNext";
@@ -50,6 +51,7 @@ import {
   perCellRowCut,
   snapOversizedRowBreak,
   snapRowBreak,
+  tableBandHasHeaderRow,
   tableBandHeight,
   tableBandNotes,
   tableBandRows,
@@ -278,45 +280,40 @@ export function layoutTable({
       ? breakInfo
       : openingBandBreakInfo(block, measure, opening);
   const opening = paginator.getCurrentState();
+  // Space above what the table places next: past a page-pinned band before its
+  // first row, on the page it was measured to clear.
+  const bandSkipAbove = (rowIndex: number, state: PageState): number =>
+    rowIndex === 0 ? bandSkipSpaceBefore(measure, state, opening.page) : 0;
+  // `addFragment` leaves the larger of that and the previous block's space.
+  // It leaves none at the top of a following column.
+  const spaceAbove = (rowIndex: number, state: PageState): number =>
+    state.columnIndex > 0 && paginator.isAtFreshColumnRegion()
+      ? 0
+      : Math.max(bandSkipAbove(rowIndex, state), state.trailingSpacing);
   if (
     headerGroupStart === "keep-together" &&
+    !startsWithBlockAbove &&
     headerRowCount > 0 &&
     opening.cursorY > opening.topMargin
   ) {
-    const firstBodyRow = rows[headerRowCount];
-    const firstBodyHeight = bandHeight(headerRowCount);
-    const canOpenWithBodyRow =
-      firstBodyRow !== undefined &&
-      headerRowsHeight + firstBodyHeight <=
-        opening.rawContentBottom - opening.topMargin;
-    const openingRowCount = canOpenWithBodyRow
-      ? bandEnd(headerRowCount)
-      : headerRowCount;
-    const groupHeight =
-      headerRowsHeight + (canOpenWithBodyRow ? firstBodyHeight : 0);
-    const seenNotes = new Set(opening.page.footnoteIds);
-    let noteHeight = 0;
-    for (const ids of rowFootnoteIds.slice(0, openingRowCount)) {
-      for (const id of ids) {
-        if (seenNotes.has(id)) {
-          continue;
-        }
-        seenNotes.add(id);
-        noteHeight += footnoteHeightById?.get(id) ?? 0;
-      }
-    }
-    const available =
-      paginator.getAvailableHeight() -
-      Math.max(
-        bandSkipSpaceBefore(measure, opening, opening.page),
-        opening.trailingSpacing,
-      );
+    const group = tableHeaderGroupExtent({
+      block,
+      info: breakInfo,
+      footnoteHeightById,
+      headerRowCount,
+      pageHeight: opening.rawContentBottom - opening.topMargin,
+    });
+    const available = paginator.getAvailableHeight() - spaceAbove(0, opening);
     const reserveGrowth = projectedFootnoteReserveGrowth(
       opening,
-      noteHeight,
+      addedFootnoteHeight({
+        ids: group?.footnoteIds ?? [],
+        placed: opening.page.footnoteIds ?? [],
+        footnoteHeightById,
+      }),
       paginator.footnoteSeparatorHeight,
     );
-    if (groupHeight + reserveGrowth > available) {
+    if (group && group.height + reserveGrowth > available) {
       // Advance once. A group taller than a full region then breaks between
       // its rows using the ordinary row flow.
       paginator.forceColumnBreak();
@@ -536,7 +533,7 @@ export function layoutTable({
       !row ||
       !sourceRow ||
       (!multiRow && sourceRow.heightRule === "exact") ||
-      block.rows.slice(rowIndex, end).some((bandRow) => bandRow.isHeader)
+      tableBandHasHeaderRow(block, breakInfo, rowIndex)
     ) {
       return false;
     }
@@ -581,7 +578,7 @@ export function layoutTable({
     const currentAvailableHeight =
       paginator.getAvailableHeight() -
       currentHeaderOverhead -
-      state.trailingSpacing;
+      spaceAbove(rowIndex, state);
     if (oversized || height > currentAvailableHeight) {
       return true;
     }
@@ -663,13 +660,6 @@ export function layoutTable({
     state: PageState,
     headerOverhead: number,
   ): boolean => {
-    const spaceAbove =
-      chain.fromRow === 0
-        ? Math.max(
-            bandSkipSpaceBefore(measure, state, opening.page),
-            state.trailingSpacing,
-          )
-        : state.trailingSpacing;
     return (
       openedChainHeight(
         chain,
@@ -692,7 +682,7 @@ export function layoutTable({
           }),
           paginator.footnoteSeparatorHeight,
         ) <=
-      paginator.getAvailableHeight() - spaceAbove
+      paginator.getAvailableHeight() - spaceAbove(chain.fromRow, state)
     );
   };
   const firstShownRow = block.rows.findIndex((row) => !row.hidden);
@@ -709,7 +699,7 @@ export function layoutTable({
     const rowAvailableHeight =
       paginator.getAvailableHeight() -
       rowHeaderOverhead -
-      rowState.trailingSpacing;
+      spaceAbove(currentRowIndex, rowState);
     const rowStartsFreshPage = regionIsFresh(rowState);
 
     const startingChain = keepNextChains.get(currentRowIndex);
@@ -886,7 +876,7 @@ export function layoutTable({
         const regionAvail =
           paginator.getAvailableHeight() -
           headerOverhead -
-          (consumed === 0 ? sliceState.trailingSpacing : 0);
+          (consumed === 0 ? spaceAbove(bandStart, sliceState) : 0);
         const cellBreaks = band.cellBreaks();
         const cellResume = {
           rows: band.rows,
@@ -1137,7 +1127,7 @@ export function layoutTable({
         const sliceResult = paginator.addFragment(
           sliceFragment,
           fragmentHeight,
-          0,
+          consumed === 0 ? bandSkipAbove(bandStart, sliceState) : 0,
           0,
         );
         sliceFragment.y = sliceResult.y;
@@ -1168,19 +1158,9 @@ export function layoutTable({
     const rawAvailableHeight = paginator.getAvailableHeight();
     const isFirstFragment = currentRowIndex === 0;
 
-    // Leading skip past a page-pinned band, applied only to the table's first
-    // fragment (a band sits on one page). eigenpal #694.
-    const bandSkip = isFirstFragment
-      ? bandSkipSpaceBefore(measure, state, opening.page)
-      : 0;
-
-    // Account for the space addFragment will consume before the fragment, which
-    // is max(spaceBefore, trailingSpacing). We pass bandSkip as spaceBefore, so
-    // the overhead is the larger of that and the previous block's trailing space.
-    const pendingSpacing = isFirstFragment
-      ? Math.max(bandSkip, state.trailingSpacing)
-      : 0;
-    const availableHeight = rawAvailableHeight - pendingSpacing;
+    const availableHeight =
+      rawAvailableHeight -
+      (isFirstFragment ? spaceAbove(currentRowIndex, state) : 0);
 
     const repeatYieldsToWholeRow =
       repeatsWithKeptGroup &&
@@ -1342,7 +1322,12 @@ export function layoutTable({
     if (fragmentFootnoteHeight > 0) {
       paginator.addFootnoteHeight(fragmentFootnoteHeight, fragmentFootnoteIds);
     }
-    const result = paginator.addFragment(fragment, fragmentHeight, bandSkip, 0);
+    const result = paginator.addFragment(
+      fragment,
+      fragmentHeight,
+      bandSkipAbove(fragment.fromRow, state),
+      0,
+    );
     fragment.y = result.y;
     fragment.x = desiredX;
 

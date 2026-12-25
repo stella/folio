@@ -1121,10 +1121,21 @@ export function countHeaderRows(block: TableBlock): number {
   return count;
 }
 
+/** Whether a header row stands in the band, which then never breaks. */
+export const tableBandHasHeaderRow = (
+  { rows }: TableBlock,
+  { bandEnds }: TableRowBreakInfo,
+  rowIndex: number,
+): boolean =>
+  rows
+    .slice(rowIndex, bandEnds[rowIndex] ?? rowIndex + 1)
+    .some(({ isHeader }) => isHeader === true);
+
 /**
  * Height of the band at `rowIndex` that must share a page with what is above
  * it. A band that may break across pages (no `w:cantSplit`, §17.4.6) needs
- * only its first line there; an unbreakable one needs all of it.
+ * only its first line there; an unbreakable one, as one with a header row
+ * is, needs all of it.
  */
 export function tableBandOpeningHeight(
   block: TableBlock,
@@ -1144,33 +1155,12 @@ export function tableBandOpeningHeight(
   const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
   const mayBreak =
     breakOffsets.length > 1 &&
+    !tableBandHasHeaderRow(block, info, rowIndex) &&
     (multiRow ||
       (sourceRow.cantSplit !== true &&
         sourceRow.heightRule !== "exact" &&
         row.heightSource !== "minimum"));
   return mayBreak ? firstBreak : tableBandHeight(info, rowIndex);
-}
-
-/**
- * Height of the start of a table that a preceding `w:keepNext` paragraph
- * (§17.3.1.15) must share a page with: the leading header rows (§17.4.49) and
- * the opening of the first body band ({@link tableBandOpeningHeight}).
- */
-export function tableKeepNextOpeningHeight(
-  block: TableBlock,
-  measure: TableMeasure,
-  info: TableRowBreakInfo,
-): number {
-  let height = 0;
-  let rowIndex = 0;
-  while (
-    rowIndex < measure.rows.length &&
-    block.rows[rowIndex]?.isHeader === true
-  ) {
-    height += measure.rows[rowIndex]?.height ?? 0;
-    rowIndex += 1;
-  }
-  return height + tableBandOpeningHeight(block, measure, info, rowIndex);
 }
 
 /** Build break geometry for a table from its block + measure. */
