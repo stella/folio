@@ -548,37 +548,38 @@ export function resolveNumberedRefFields(
   );
 }
 
-export type NumberedReference = {
+export type ParagraphField = {
   instruction: string;
-  /** The number the field asks for; undefined when it cannot be derived. */
+  position: number;
+  /** The number a numbered REF asks for; undefined when it cannot be derived. */
   number: string | undefined;
 };
 
 /**
- * Each paragraph's fields in order, with the number a numbered REF field asks
- * for: what updating the field writes. Unlike painting, an update does not
- * depend on the cached result agreeing with the number.
+ * Each paragraph's fields in order: where each stands, and the number a
+ * numbered REF field asks for, which updating the field writes. Unlike
+ * painting, an update does not depend on the cached result agreeing with it.
  */
-export function numberedReferencesByParagraph(
+export function fieldsByParagraph(
   doc: PMNode,
-): ReadonlyMap<string, readonly NumberedReference[]> {
+): ReadonlyMap<string, readonly ParagraphField[]> {
   const numbers = new Map(
     collectNumberedRefCandidates(doc, {}, (node) => !holdsField(node)).map(
       ({ node, value }) => [node, value],
     ),
   );
-  const byParagraph = new Map<string, NumberedReference[]>();
-  if (numbers.size === 0) return byParagraph;
-  doc.descendants((paragraph) => {
+  const byParagraph = new Map<string, ParagraphField[]>();
+  doc.descendants((paragraph, start) => {
     if (!holdsField(paragraph)) return false;
     if (paragraph.type.name !== "paragraph") return true;
     const { paraId } = expectParagraphAttrs(paragraph);
     if (!paraId) return false;
-    const fields: NumberedReference[] = [];
-    paragraph.descendants((node) => {
+    const fields: ParagraphField[] = [];
+    paragraph.descendants((node, offset) => {
       if (!isFieldNode(node)) return true;
       fields.push({
         instruction: expectFieldAttrs(node).instruction,
+        position: start + 1 + offset,
         number: numbers.get(node),
       });
       return false;

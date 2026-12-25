@@ -44,6 +44,7 @@ import { buildBookmarkPageMap } from "./fields/bookmarkPages";
 import { bookmarkRanges } from "./fields/bookmarkRanges";
 import { buildBookmarkText } from "./fields/bookmarkText";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fields/fieldClock";
+import { createFlowPlaces } from "./fields/flowPlaces";
 import {
   buildNotePlaces,
   buildStoryFieldValues,
@@ -973,8 +974,13 @@ export const layoutDocxHeadless = async (
           styles: document.package.styles,
         }));
       const seqValues = buildSeqValues(blocks);
+      const places = createFlowPlaces({
+        blocks,
+        measures: bodyMeasures,
+        pages: layout.pages,
+      });
       const inputs: StoryFieldInputs = {
-        bookmarkPages: buildBookmarkPageMap(layout.pages, blocks),
+        bookmarkPages: buildBookmarkPageMap(places),
         bookmarkText: buildBookmarkText(
           blocks,
           bookmarkRanges(projected.value),
@@ -992,9 +998,7 @@ export const layoutDocxHeadless = async (
         clock,
       };
       const body = resolveFieldValues({
-        blocks,
-        measures: bodyMeasures,
-        pages: layout.pages,
+        places,
         shared,
       });
       const notes: NoteFieldInputs = {

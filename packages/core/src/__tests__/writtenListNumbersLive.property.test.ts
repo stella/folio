@@ -25,7 +25,7 @@ import {
 } from "../prosemirror/commands/paragraph";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { clearFormatting } from "../prosemirror/extensions/marks/markUtils";
-import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
+import { fieldsByParagraph } from "../prosemirror/numberedRefFields";
 import { getDocumentStyleResolver } from "../prosemirror/plugins/documentStyles";
 import type { Document } from "../types/document";
 import { buildRawPackage } from "./documentShapes";
@@ -188,7 +188,7 @@ const shown = (view: HeadlessEditorView, base: Document) => {
     markdown: TEXTS.map((text) =>
       new RegExp(`Article \\S+(?= ${text})`, "u").exec(markdown)?.at(0),
     ),
-    references: [...numberedReferencesByParagraph(doc).values()]
+    references: [...fieldsByParagraph(doc).values()]
       .flat()
       .map(({ number }) => number),
   };

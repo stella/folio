@@ -8,7 +8,7 @@ import type { FieldFormulaPart } from "../layout-engine/types";
 import { localeDate, localeTime } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
-import { referenceText } from "./referenceText";
+import { bookmarkKey, referenceText } from "./referenceText";
 import { resolveRunningStyleReference } from "./runningStyleReferences";
 
 /** The `\@` date picture, or undefined. Unlike the general format switch, this
@@ -103,7 +103,7 @@ export function evaluateField(
         return fallback;
       }
       const page = parsed.argument
-        ? ctx.bookmarkPages.get(parsed.argument)
+        ? ctx.bookmarkPages.get(bookmarkKey(parsed.argument))
         : undefined;
       return page === undefined
         ? fallback

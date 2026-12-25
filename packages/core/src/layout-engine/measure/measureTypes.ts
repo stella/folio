@@ -161,7 +161,7 @@ export type TableCellGap = {
  * earlier slices of its band opened (their top edge bands stay reserved),
  * the gaps openings inserted into cells crossing a cut, and the rows whose
  * height that changes, as opened cells' top edge bands and merged cells
- * grow them. A table nested in a cell the cut crosses opens by the same
+ * grow them, or as the table's last row ends with its page. A table nested in a cell the cut crosses opens by the same
  * rule, in its own coordinates, by its block id.
  */
 export type TableFragmentOpening = {

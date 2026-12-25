@@ -13,6 +13,7 @@ import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { bookmarkRanges } from "../fields/bookmarkRanges";
 import { buildBookmarkText } from "../fields/bookmarkText";
 import { environmentFieldClock } from "../fields/fieldClock";
+import { createFlowPlaces } from "../fields/flowPlaces";
 import {
   buildNotePlaces,
   buildStoryFieldValues,
@@ -1182,6 +1183,13 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
     };
 
+    const bodyPlaces = () =>
+      createFlowPlaces({
+        blocks: bodyBlocks,
+        measures: newMeasures,
+        pages: newLayout.pages,
+      });
+
     const stabilizeFieldWidths = (): void => {
       if (incrementalResult) {
         return;
@@ -1190,17 +1198,16 @@ function runLayoutPipelineMeasured<THfPMs>(
       let previousFieldValues: FieldTextValues | null = null;
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(bodyBlocks);
+        const places = bodyPlaces();
         const bookmarkTextInputs =
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
         const resolved = resolveFieldValues({
-          blocks: bodyBlocks,
-          measures: newMeasures,
-          pages: newLayout.pages,
+          places,
           shared: {
             totalPages: newLayout.pages.length,
-            bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+            bookmarkPages: buildBookmarkPageMap(places),
             bookmarkText: buildBookmarkText(
               bodyBlocks,
               bookmarkRanges(state.doc),
@@ -1289,13 +1296,14 @@ function runLayoutPipelineMeasured<THfPMs>(
 
     const laidOutNoteFields = (): NoteFieldInputs => {
       const seqValues = buildSeqValues(bodyBlocks);
+      const places = bodyPlaces();
       return {
         places: buildNotePlaces(newLayout.pages, (blockId) =>
           endnoteAreas?.noteStoryByBlockId.get(String(blockId)),
         ),
         shared: {
           totalPages: newLayout.pages.length,
-          bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+          bookmarkPages: buildBookmarkPageMap(places),
           bookmarkText: buildBookmarkText(
             bodyBlocks,
             bookmarkRanges(state.doc),
@@ -1370,12 +1378,13 @@ function runLayoutPipelineMeasured<THfPMs>(
       }));
     const rebuildHeaderFooterForLayout = (): void => {
       const seqValues = buildSeqValues(bodyBlocks);
+      const places = bodyPlaces();
       const bookmarkTextInputs = {
         fieldValues: stabilizedFieldValues,
         seqValues,
       };
       const finalHfFieldInputs: StoryFieldInputs = {
-        bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+        bookmarkPages: buildBookmarkPageMap(places),
         bookmarkText: buildBookmarkText(
           bodyBlocks,
           bookmarkRanges(state.doc),

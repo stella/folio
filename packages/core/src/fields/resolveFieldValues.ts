@@ -8,37 +8,22 @@ import {
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import { collectFieldRuns } from "../layout-engine/fieldRuns";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
-import type { TableFragmentOpening } from "../layout-engine/measure/measureTypes";
 import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
-import {
-  tableFragmentMeasure,
-  type TableFragmentRowClip,
-  tableFragmentRowClips,
-} from "../layout-engine/measure/tableFragmentRows";
-import { isTextOutsideBand } from "../layout-engine/measure/tableVisibleBand";
-import {
-  type TableGeometrySource,
-  tableGeometrySource,
-  type TableRowFieldLine,
-  tableRowFieldLines,
-} from "../layout-engine/tableRowBreak";
 import type {
   BlockId,
   FieldFormulaPart,
   FieldRun,
   FieldTextValues,
   FlowBlock,
-  Measure,
   MeasuredFieldText,
   Page,
-  TableBlock,
 } from "../layout-engine/types";
-import type { NumberFormat } from "../types/document";
 import type { NoteStoryKey } from "../types/editor-story";
 import { maxOf } from "../utils/extremes";
 import { evaluateField } from "./evaluateField";
 import type { FieldClock } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
+import { type FieldPlace, type FlowPlaces, pagePlace } from "./flowPlaces";
 import { evaluateFieldFormula } from "./formulaField";
 import {
   runningStyleReferenceMeasureText,
@@ -61,20 +46,6 @@ export type StoryFieldInputs = Pick<
   "bookmarkPages" | "bookmarkText" | "seqValues" | "sectionPageCounts"
 > & { getRunningStyleReferences?: () => RunningStyleReferences };
 
-/** The page a field is painted on, once: in the body or in a note. */
-export type FieldPlace = {
-  readonly page: number;
-  readonly pageFormat?: NumberFormat;
-  readonly sectionIndex: number;
-};
-
-type FieldAnchor =
-  /** A run of a top-level paragraph: placed by the line that holds it. */
-  | { type: "line"; blockId: BlockId; runIndex: number; run: FieldRun }
-  /** A run inside a text box: placed with the box. */
-  | { type: "block"; blockId: BlockId; run: FieldRun }
-  | { type: "tableRow"; blockId: BlockId; rowIndex: number; run: FieldRun };
-
 /** A field placement could not find: its row's first page stands in. */
 export type UnplacedField = {
   readonly pmStart: number;
@@ -95,10 +66,8 @@ export type ResolvedFieldValues = {
 };
 
 export type ResolveFieldValuesOptions = {
-  readonly blocks: readonly FlowBlock[];
-  /** The measures `pages` were laid out from, one per block. */
-  readonly measures: readonly Measure[];
-  readonly pages: readonly Page[];
+  /** Where the finished layout places the body's paragraphs. */
+  readonly places: Pick<FlowPlaces, "of" | "paragraphs">;
   readonly shared: SharedFieldInputs;
 };
 
@@ -113,119 +82,47 @@ export type ResolveFieldValuesOptions = {
  * `measureBlocks({ fieldValues })` and lay out again until they settle.
  */
 export function resolveFieldValues({
-  blocks,
-  measures,
-  pages,
+  places,
   shared,
 }: ResolveFieldValuesOptions): ResolvedFieldValues {
-  if (measures.length !== blocks.length) {
-    panic(
-      `resolveFieldValues needs one measure per block (${String(blocks.length)} blocks, ${String(measures.length)} measures)`,
-    );
-  }
-  const measureById = new Map<BlockId, Measure>();
-  const tableById = new Map<BlockId, TableBlock>();
-  for (const [index, block] of blocks.entries()) {
-    // SAFETY: the lengths are equal, checked above.
-    measureById.set(block.id, measures[index]!);
-    if (block.kind === "table") {
-      tableById.set(block.id, block);
-    }
-  }
-  const fields: FieldAnchor[] = [];
-  for (const block of blocks) {
-    collectFieldAnchors(block, fields);
-  }
-  const blockPage = buildBlockPageMap(pages);
-  const linePages = buildParagraphLinePageMap(pages);
-  const tableRowShowings = fields.some(({ type }) => type === "tableRow")
-    ? buildTableRowShowings({ pages, measureById, tableById })
-    : NO_TABLE_ROW_SHOWINGS;
-  // Each fragment's opening places a row's lines in its own geometry, so
-  // the caches are per opening; fragments without one share the plain one.
-  const rowFieldLines = new Map<
-    TableFragmentOpening | undefined,
-    Map<string, ReadonlyMap<FieldRun, TableRowFieldLine>>
-  >();
-  const geometrySources = new Map<
-    TableFragmentOpening | undefined,
-    Map<BlockId, TableGeometrySource>
-  >();
-  const tableRowFieldLine = ({
-    tableId,
-    rowIndex,
-    run,
-    opening,
-  }: TableRowFieldLineQuery): TableRowFieldLine | undefined => {
-    const key = tableRowKey(tableId, rowIndex);
-    let openingLines = rowFieldLines.get(opening);
-    if (openingLines === undefined) {
-      openingLines = new Map();
-      rowFieldLines.set(opening, openingLines);
-    }
-    let lines = openingLines.get(key);
-    if (lines === undefined) {
-      const table = tableById.get(tableId);
-      const measure = measureById.get(tableId);
-      if (table && measure?.kind === "table") {
-        let sources = geometrySources.get(opening);
-        if (sources === undefined) {
-          sources = new Map();
-          geometrySources.set(opening, sources);
-        }
-        let source = sources.get(tableId);
-        if (source === undefined) {
-          source = tableGeometrySource(table, measure, opening);
-          sources.set(tableId, source);
-        }
-        lines = tableRowFieldLines(source, rowIndex);
-      } else {
-        lines = new Map();
-      }
-      openingLines.set(key, lines);
-    }
-    return lines.get(run);
-  };
   const values = new Map<number, MeasuredFieldText>();
   const unplaced: UnplacedField[] = [];
   let changed = false;
 
-  for (const field of fields) {
-    const { run } = field;
-    if (run.pmStart === undefined) {
-      continue;
-    }
-    const placement = resolveAnchorPlace(field, {
-      blockPage,
-      linePages,
-      tableRowShowings,
-      tableRowFieldLine,
-      measureById,
-    });
-    let measured: MeasuredFieldText;
-    switch (placement.kind) {
-      case "page":
-        measured = fixedFieldText(run, run.pmStart, placement.place, shared);
-        break;
-      case "repeated":
-        measured = repeatedFieldText(run, run.pmStart, {
-          places: placement.places,
-          shared,
-        });
-        break;
-      case "unplaced":
-        unplaced.push({ pmStart: run.pmStart, detail: placement.detail });
-        measured = fixedFieldText(run, run.pmStart, placement.place, shared);
-        break;
-      default:
-        placement satisfies never;
-        return panic("unhandled field placement");
-    }
-    values.set(run.pmStart, measured);
-    if (
-      !measuredFieldTextEqual(measured, measuredFieldText(run, NO_FIELD_VALUES))
-    ) {
-      changed = true;
+  for (const paragraph of places.paragraphs()) {
+    for (const run of paragraph.block.runs) {
+      if (run.kind !== "field" || run.pmStart === undefined) {
+        continue;
+      }
+      const placement = places.of(paragraph, run);
+      let measured: MeasuredFieldText;
+      switch (placement.kind) {
+        case "page":
+          measured = fixedFieldText(run, run.pmStart, placement.place, shared);
+          break;
+        case "repeated":
+          measured = repeatedFieldText(run, run.pmStart, {
+            places: placement.places,
+            shared,
+          });
+          break;
+        case "unplaced":
+          unplaced.push({ pmStart: run.pmStart, detail: placement.detail });
+          measured = fixedFieldText(run, run.pmStart, placement.place, shared);
+          break;
+        default:
+          placement satisfies never;
+          return panic("unhandled field placement");
+      }
+      values.set(run.pmStart, measured);
+      if (
+        !measuredFieldTextEqual(
+          measured,
+          measuredFieldText(run, NO_FIELD_VALUES),
+        )
+      ) {
+        changed = true;
+      }
     }
   }
 
@@ -385,14 +282,6 @@ export function buildNotePlaces(
 
 const noteKey = ({ kind, noteId }: NoteStoryKey): string =>
   `${kind}:${String(noteId)}`;
-
-const pagePlace = (page: Page): FieldPlace => ({
-  page: page.logicalNumber,
-  ...(page.logicalNumberFormat === undefined
-    ? {}
-    : { pageFormat: page.logicalNumberFormat }),
-  sectionIndex: page.sectionIndex ?? 0,
-});
 
 const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
@@ -622,316 +511,6 @@ export function fieldValuesEqual(
     }
   }
   return true;
-}
-
-/** First page (and its section) each top-level block lands on. */
-function buildBlockPageMap(pages: readonly Page[]): Map<BlockId, FieldPlace> {
-  const map = new Map<BlockId, FieldPlace>();
-  for (const page of pages) {
-    for (const fragment of page.fragments) {
-      if (!map.has(fragment.blockId)) {
-        map.set(fragment.blockId, pagePlace(page));
-      }
-    }
-  }
-  return map;
-}
-
-type LineRange = {
-  readonly fromLine: number;
-  readonly toLine: number;
-  readonly place: FieldPlace;
-};
-
-/** Each paragraph's line ranges, with the page each range is placed on. */
-function buildParagraphLinePageMap(
-  pages: readonly Page[],
-): Map<BlockId, LineRange[]> {
-  const map = new Map<BlockId, LineRange[]>();
-  for (const page of pages) {
-    for (const fragment of page.fragments) {
-      if (fragment.kind !== "paragraph") {
-        continue;
-      }
-      const ranges = map.get(fragment.blockId) ?? [];
-      ranges.push({
-        fromLine: fragment.fromLine,
-        toLine: fragment.toLine,
-        place: pagePlace(page),
-      });
-      map.set(fragment.blockId, ranges);
-    }
-  }
-  return map;
-}
-
-/** A page showing a table row itself, and the part of the row it shows. */
-type TableRowPart = {
-  readonly place: FieldPlace;
-  /** Undefined when the page shows the row whole. */
-  readonly clip: TableFragmentRowClip | undefined;
-  /** The opening of the band the part cuts, in whose geometry its clip lies. */
-  readonly opening: TableFragmentOpening | undefined;
-};
-
-type TableRowShowings = {
-  /** In page order. */
-  readonly parts: TableRowPart[];
-  /** Pages that repeat the row as a header row, in page order. */
-  readonly repeats: FieldPlace[];
-};
-
-const NO_TABLE_ROW_SHOWINGS: ReadonlyMap<string, TableRowShowings> = new Map();
-
-type BuildTableRowShowingsOptions = {
-  readonly pages: readonly Page[];
-  readonly measureById: ReadonlyMap<BlockId, Measure>;
-  readonly tableById: ReadonlyMap<BlockId, TableBlock>;
-};
-
-/** Every page showing each table row, itself or as a repeated header row. */
-function buildTableRowShowings({
-  pages,
-  measureById,
-  tableById,
-}: BuildTableRowShowingsOptions): Map<string, TableRowShowings> {
-  const map = new Map<string, TableRowShowings>();
-  const showingsOf = (blockId: BlockId, rowIndex: number): TableRowShowings => {
-    const key = tableRowKey(blockId, rowIndex);
-    let showings = map.get(key);
-    if (showings === undefined) {
-      showings = { parts: [], repeats: [] };
-      map.set(key, showings);
-    }
-    return showings;
-  };
-  for (const page of pages) {
-    for (const fragment of page.fragments) {
-      if (fragment.kind !== "table") {
-        continue;
-      }
-      const place = pagePlace(page);
-      for (
-        let rowIndex = 0;
-        rowIndex < (fragment.headerRowCount ?? 0);
-        rowIndex++
-      ) {
-        showingsOf(fragment.blockId, rowIndex).repeats.push(place);
-      }
-      const measure = measureById.get(fragment.blockId);
-      const block = tableById.get(fragment.blockId);
-      const clips =
-        measure?.kind === "table" && block !== undefined
-          ? tableFragmentRowClips(
-              fragment,
-              tableFragmentMeasure({ fragment, block, measure }),
-            )
-          : undefined;
-      for (
-        let rowIndex = fragment.fromRow;
-        rowIndex < fragment.toRow;
-        rowIndex++
-      ) {
-        showingsOf(fragment.blockId, rowIndex).parts.push({
-          place,
-          clip: clips?.[rowIndex - fragment.fromRow],
-          opening: fragment.opening,
-        });
-      }
-    }
-  }
-  return map;
-}
-
-/**
- * Whether a page paints the line: the display list's text test against the
- * page's part of the row, its cell's own part when the cut runs per cell.
- */
-const showsLine = (
-  { clip }: TableRowPart,
-  { cellIndex, text }: Extract<TableRowFieldLine, { kind: "line" }>,
-): boolean =>
-  clip === undefined ||
-  !isTextOutsideBand(clip.cells?.[cellIndex] ?? clip, text.top, text.bottom);
-
-function tableRowKey(blockId: BlockId, rowIndex: number): string {
-  return `${blockId}:${rowIndex}`;
-}
-
-type TableRowFieldLineQuery = {
-  readonly tableId: BlockId;
-  readonly rowIndex: number;
-  readonly run: FieldRun;
-  readonly opening: TableFragmentOpening | undefined;
-};
-
-type AnchorPlaces = {
-  readonly blockPage: ReadonlyMap<BlockId, FieldPlace>;
-  readonly linePages: ReadonlyMap<BlockId, readonly LineRange[]>;
-  readonly tableRowShowings: ReadonlyMap<string, TableRowShowings>;
-  readonly tableRowFieldLine: (
-    query: TableRowFieldLineQuery,
-  ) => TableRowFieldLine | undefined;
-  readonly measureById: ReadonlyMap<BlockId, Measure>;
-};
-
-/** Where a field is painted. */
-type AnchorPlacement =
-  /** On one page; absent for a block no page places, which reads page 1. */
-  | { readonly kind: "page"; readonly place: FieldPlace | undefined }
-  /** In a repeated header row: its own page first, then each repeat. */
-  | {
-      readonly kind: "repeated";
-      readonly places: readonly [FieldPlace, ...FieldPlace[]];
-    }
-  /** In a split row no part of which holds its line: the row's first page stands in. */
-  | {
-      readonly kind: "unplaced";
-      readonly place: FieldPlace;
-      readonly detail: string;
-    };
-
-function resolveAnchorPlace(
-  field: FieldAnchor,
-  {
-    blockPage,
-    linePages,
-    tableRowShowings,
-    tableRowFieldLine,
-    measureById,
-  }: AnchorPlaces,
-): AnchorPlacement {
-  switch (field.type) {
-    case "line": {
-      const measure = measureById.get(field.blockId);
-      const line =
-        measure?.kind === "paragraph"
-          ? measure.lines.findIndex(
-              ({ fromRun, toRun }) =>
-                fromRun <= field.runIndex && field.runIndex <= toRun,
-            )
-          : -1;
-      return {
-        kind: "page",
-        place:
-          linePages
-            .get(field.blockId)
-            ?.find(({ fromLine, toLine }) => fromLine <= line && line < toLine)
-            ?.place ?? blockPage.get(field.blockId),
-      };
-    }
-    case "block":
-      return { kind: "page", place: blockPage.get(field.blockId) };
-    case "tableRow":
-      return tableRowPlacement(field, {
-        showings: tableRowShowings.get(
-          tableRowKey(field.blockId, field.rowIndex),
-        ),
-        tableRowFieldLine,
-        fallback: blockPage.get(field.blockId),
-      });
-    default:
-      field satisfies never;
-      return panic("unhandled field anchor");
-  }
-}
-
-type TableRowPlacementInputs = Pick<AnchorPlaces, "tableRowFieldLine"> & {
-  readonly showings: TableRowShowings | undefined;
-  /** The table's first page, for a row no page shows. */
-  readonly fallback: FieldPlace | undefined;
-};
-
-function tableRowPlacement(
-  field: Extract<FieldAnchor, { type: "tableRow" }>,
-  { showings, tableRowFieldLine, fallback }: TableRowPlacementInputs,
-): AnchorPlacement {
-  const first = showings?.parts.at(0);
-  if (showings === undefined || first === undefined) {
-    return { kind: "page", place: fallback };
-  }
-  if (showings.repeats.length > 0) {
-    return { kind: "repeated", places: [first.place, ...showings.repeats] };
-  }
-  // A row on one page holds every line in it: no line walk.
-  if (showings.parts.length === 1) {
-    return { kind: "page", place: first.place };
-  }
-  // Only a band split between lines shows in parts; each part cuts the band
-  // in the geometry of its own opening, which may clip the line or not.
-  const parts = showings.parts.map((part) => ({
-    part,
-    line: tableRowFieldLine({
-      tableId: field.blockId,
-      rowIndex: field.rowIndex,
-      run: field.run,
-      opening: part.opening,
-    }),
-  }));
-  const shown = parts.find(
-    ({ part, line }) => line?.kind === "line" && showsLine(part, line),
-  );
-  if (shown !== undefined) {
-    return { kind: "page", place: shown.part.place };
-  }
-  const where = `row ${String(field.rowIndex)} of table ${String(field.blockId)}`;
-  if (parts.every(({ line }) => line === undefined)) {
-    return {
-      kind: "unplaced",
-      place: first.place,
-      detail: `${where} lays out no line for the field`,
-    };
-  }
-  // Clipped away where a part would show it, so painted on no page: it takes
-  // the row's first, as a field in a block no page places reads page 1.
-  if (parts.some(({ line }) => line?.kind === "clippedAway")) {
-    return { kind: "page", place: first.place };
-  }
-  return {
-    kind: "unplaced",
-    place: first.place,
-    detail: `no part of ${where} paints the field's line`,
-  };
-}
-
-function collectFieldAnchors(block: FlowBlock, out: FieldAnchor[]): void {
-  if (block.kind === "paragraph") {
-    for (const [runIndex, run] of block.runs.entries()) {
-      if (run.kind === "field") {
-        out.push({ type: "line", blockId: block.id, runIndex, run });
-      }
-    }
-    return;
-  }
-
-  if (block.kind === "table") {
-    for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex++) {
-      const row = block.rows[rowIndex];
-      if (!row) {
-        continue;
-      }
-      const runs: FieldRun[] = [];
-      for (const cell of row.cells) {
-        for (const child of cell.blocks) {
-          collectFieldRuns(child, runs);
-        }
-      }
-      for (const run of runs) {
-        out.push({ type: "tableRow", blockId: block.id, rowIndex, run });
-      }
-    }
-    return;
-  }
-
-  if (block.kind === "textBox") {
-    const runs: FieldRun[] = [];
-    for (const child of block.content) {
-      collectFieldRuns(child, runs);
-    }
-    for (const run of runs) {
-      out.push({ type: "block", blockId: block.id, run });
-    }
-  }
 }
 
 const measuredFieldTextEqual = (
