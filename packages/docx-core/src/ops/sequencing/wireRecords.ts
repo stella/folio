@@ -859,7 +859,7 @@ const paragraphMarkChangeShape = object({
           blockId: string,
           resolutionJoin: optional(natural),
           splitDate: optional(string),
-        } satisfies RecordFields<TakenBreakSource>),
+        } satisfies ModelFields<TakenBreakSource>),
       ),
     } satisfies RecordFields<ParagraphMarkDeletion>),
   ),

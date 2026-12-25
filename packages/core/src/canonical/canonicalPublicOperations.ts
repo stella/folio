@@ -18,6 +18,8 @@ import {
   MAX_REVISION_ID,
   paragraphNumberingReference,
   type Table,
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
 } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
@@ -2907,7 +2909,11 @@ const resolveTableStructure = ({
       const below = rows[index + 1];
       if (
         below?.structuralChange?.type === "tableRowDeletion" &&
-        below.cells.every(({ formatting }) => formatting?.vMerge === "continue")
+        below.cells.every(
+          ({ formatting }) =>
+            tableCellVerticalMerge(formatting?.vMerge) ===
+            TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+        )
       )
         return refusal("pendingTableChange");
       const {
