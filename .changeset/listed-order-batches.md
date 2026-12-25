@@ -12,4 +12,8 @@ The rules are in `docs/document-operation-batches.md`.
 
 A move is one `deleteBlock` and one insertion with the same `moveId`, and takes effect where the later of the two is listed.
 
-Breaking: `@stll/docx-core/ops` no longer exports the helpers that ordered a batch: `BATCH_ANNOTATION_KINDS`, `compareBatchOrder`, `contentRank`, `deletionRemovesBlock`, `finalBreakCarrier`, `groupInsertionRuns`, `orderAddressingBeforeRemoval`, `orderBatchOperations` and their types.
+Breaking: `@stll/docx-core/ops` no longer exports the helpers that ordered a batch: `BATCH_ANNOTATION_KINDS`, `compareBatchOrder`, `contentRank`, `deletionRemovesBlock`, `finalBreakCarrier`, `groupInsertionRuns`, `orderAddressingBeforeRemoval` and `orderBatchOperations`, and their types `BatchAnnotationKind`, `BatchBlockAccess`, `BatchOrderAddress`, `FinalBreakCandidate` and `FinalBreakCarrier`.
+
+It exports what following an address through applied operations needs instead: `operationTargets` (the paragraphs an operation names), `mapPositionOverOp` (where a text position stands after one operation) with its `SequencedOpEffect`, `inlineInsertionWidth` (the units an insertion at one point adds) and `receiverTakesBlock` (whether a block can take over a deleted paragraph's break).
+
+A pending paragraph deletion whose break a new block took over records where the break came from, in the new optional `ParagraphMarkDeletion.takenFrom` (type `TakenBreakSource`).
