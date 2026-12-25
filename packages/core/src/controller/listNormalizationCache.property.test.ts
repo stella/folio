@@ -108,6 +108,7 @@ const countersBeforeEach = (normalized: Document): string[] => {
     listCounters: new Map(),
     abstractCounters: new Map(),
     startedLevels: new Set(),
+    styleLanguage: () => undefined,
   };
   const sorted = <T extends readonly [number, unknown]>(entries: Iterable<T>) =>
     [...entries].toSorted(([left], [right]) => left - right);
