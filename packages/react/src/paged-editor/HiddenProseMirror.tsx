@@ -383,6 +383,7 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
           getInteractionContainerRef.current?.() ?? null,
       });
     }
+    managerRef.current.retireReplacedView();
   });
 
   // View creation and external state sync stay passive: ancestor layout

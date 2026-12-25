@@ -34,6 +34,7 @@ type Step =
   | { type: "loadA" }
   | { type: "reloadSame" }
   | { type: "loadB" }
+  | { type: "replaceThenKey"; char: string }
   | { type: "loadRefused" }
   | { type: "loadNull" }
   | { type: "toggleMode" }
@@ -50,6 +51,9 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.constant<Step>({ type: "loadA" }),
   fc.constant<Step>({ type: "reloadSame" }),
   fc.constant<Step>({ type: "loadB" }),
+  fc
+    .constantFrom("x", "y")
+    .map((char): Step => ({ type: "replaceThenKey", char })),
   fc.constant<Step>({ type: "loadRefused" }),
   fc.constant<Step>({ type: "loadNull" }),
   fc.constant<Step>({ type: "toggleMode" }),
@@ -320,6 +324,7 @@ describe("HiddenEditorManager deferred mount invariants (property)", () => {
                     currentDocLabel = "A";
                     docIdentity = `doc-a-${loadCounter}`;
                     manager.syncExternalDocument();
+                    expect(manager.getView()).toBeNull();
                     break;
                   }
                   case "reloadSame": {
@@ -345,6 +350,39 @@ describe("HiddenEditorManager deferred mount invariants (property)", () => {
                     currentDocLabel = "B";
                     docIdentity = `doc-b-${loadCounter}`;
                     manager.syncExternalDocument();
+                    expect(manager.getView()).toBeNull();
+                    break;
+                  }
+                  case "replaceThenKey": {
+                    // A key between the commit of a replacement and the sync
+                    // that prepares its session.
+                    const replaced = manager.getView();
+                    destroyed = false;
+                    destroyedAfterMount = false;
+                    loadCounter += 1;
+                    currentDoc = docB;
+                    currentDocLabel = "B";
+                    docIdentity = `doc-b-${loadCounter}`;
+                    manager.retireReplacedView();
+                    expect(manager.getView()).toBeNull();
+                    interactionTarget.dispatch("keydown");
+                    const mounted = manager.getView();
+                    if (replaced !== null) expect(mounted).not.toBeNull();
+                    if (mounted) {
+                      mounted.dom.dispatchEvent(
+                        new InputEvent("beforeinput", {
+                          inputType: "insertText",
+                          data: step.char,
+                          cancelable: true,
+                          bubbles: true,
+                        }),
+                      );
+                      expect(mounted.state.doc.textContent).toBe(
+                        `${step.char}Document Beta`,
+                      );
+                    }
+                    manager.syncExternalDocument();
+                    expect(manager.getView()).toBe(mounted);
                     break;
                   }
                   case "loadRefused": {

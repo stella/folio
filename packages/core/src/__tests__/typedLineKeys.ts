@@ -1,6 +1,7 @@
 /**
- * The line keys (Up, Down, Home, End) pressed right after a typed letter, for
- * both editors: each mounts itself and runs the same list here.
+ * The line keys (Up, Down, Home, End) pressed right after a typed letter or
+ * while a document opens, for both editors: each mounts itself and runs the
+ * same list here.
  */
 
 import { panic } from "better-result";
@@ -8,12 +9,16 @@ import { expect } from "bun:test";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { itemAt } from "../../../../test/itemAt";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
+import type { Document } from "../types/document";
+import { createEmptyDocument } from "../utils/createDocument";
 import {
   PAINTED_START_SELECTOR,
   readPaintedStart,
 } from "../utils/paintedPositions";
+import { tableFromSpec } from "./tableOperationDocument";
 
 const LETTER_WIDTH = 8;
 const LINE_SELECTOR = ".layout-page-content .layout-line";
@@ -263,4 +268,230 @@ export const checkLineKeysAfterLoad = async ({
   // The position the first document's last step left, one column in.
   await first.step(() => after.placeCaret([2, 2]));
   expect(await first.step(() => after.press("ArrowDown"))).toEqual([3, 2]);
+};
+
+const documentOfLines = (
+  lines: readonly string[],
+  options?: Parameters<typeof createEmptyDocument>[0],
+): Document => {
+  const document = createEmptyDocument(options);
+  document.package.document.content = lines.flatMap(
+    (line) =>
+      createEmptyDocument({ initialText: line }).package.document.content,
+  );
+  return document;
+};
+
+/** Where a document's opening stands when the key or the press arrives. */
+const OPENING_POINTS = ["fonts loading", "fonts loaded", "painted"] as const;
+
+const OPENING_KEYS = [
+  { key: "End", caret: [0, 2], lands: [0, 8] },
+  { key: "Home", caret: [2, 2], lands: [2, 0] },
+  { key: "ArrowDown", caret: [0, 3], lands: [1, 3] },
+  { key: "ArrowUp", caret: [2, 3], lands: [1, 3] },
+] as const satisfies { key: string; caret: Place; lands: Place }[];
+
+/** The preview of page 1 gives way to the pages within this time. */
+const OPENING_SETTLED_MS = 150;
+
+/**
+ * An API call can make a document's view before its pages are painted: the
+ * page container then shows the document it replaced. A key by line and a press
+ * act on the opened document's pages at every point of the opening, and no
+ * later pass replaces the pages they were read from.
+ */
+export const checkPagesWhileOpening = async ({
+  open,
+  holdFonts,
+  relayout,
+  pages,
+  step,
+}: Pick<LineKeyEditor, "pages" | "step"> & {
+  /** Make the next openings wait for `fonts` before their first layout. */
+  holdFonts: (fonts: Promise<boolean>) => void;
+  /** The host asks for a layout. */
+  relayout: () => void;
+  /** Load the document and resolve to the body view an API call makes. */
+  open: (document: Document) => Promise<EditorView>;
+}): Promise<void> => {
+  const pause = (ms: number) =>
+    step(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  const firstLine = () => pages.querySelector(LINE_SELECTOR);
+  const layouts = { completed: 0 };
+  globalThis.__folioLayoutInstrumentation = {
+    onLayoutComplete: () => {
+      layouts.completed += 1;
+    },
+  };
+  for (const point of OPENING_POINTS) {
+    for (const input of [...OPENING_KEYS, "press", "relayout"] as const) {
+      const fonts = Promise.withResolvers<boolean>();
+      holdFonts(fonts.promise);
+      const view = await open(
+        documentOfLines(["MMMMMMMM", "MMMM", "MMMMMMMM"]),
+      );
+      const { press, placeCaret, painted, current, redrawn } = lineKeyDriver({
+        view,
+        pages,
+        step,
+      });
+      if (point !== "fonts loading") fonts.resolve(true);
+      if (point === "painted") await redrawn();
+      const read = await step(() => {
+        if (input === "press") {
+          (firstLine() ?? pages.firstElementChild ?? pages).dispatchEvent(
+            new MouseEvent("pointerdown", { bubbles: true }),
+          );
+        } else if (input === "relayout") {
+          relayout();
+        } else {
+          placeCaret(input.caret);
+          expect({ point, key: input.key, place: press(input.key) }).toEqual({
+            point,
+            key: input.key,
+            place: input.lands,
+          });
+        }
+        expect({ point, painted: painted() }).toEqual({
+          point,
+          painted: current(),
+        });
+        return layouts.completed;
+      });
+      fonts.resolve(true);
+      await pause(OPENING_SETTLED_MS);
+      expect({ point, input, later: layouts.completed - read }).toEqual({
+        point,
+        input,
+        later: 0,
+      });
+      // The next document replaces pages of another length and page setup.
+      await open(documentOfLines(["MM"], { marginTop: 2880 }));
+      await pause(OPENING_SETTLED_MS);
+    }
+  }
+  globalThis.__folioLayoutInstrumentation = undefined;
+};
+
+const DEFAULT_MARGIN = { twips: 1440, painted: "96px" };
+const OTHER_MARGIN = { twips: 2880, painted: "192px" };
+
+/** Every paragraph has its id, so both editors take the document over at once. */
+const documentWithTable = (): Document => {
+  const document = documentOfLines(["MMMMMMMM"]);
+  const linesBelow = documentOfLines(["MM"]);
+  const table = tableFromSpec({
+    rows: 1,
+    columns: 1,
+    cells: [{ row: 0, column: 0, rowSpan: 1, columnSpan: 1, text: "" }],
+  });
+  const cell = itemAt(itemAt(table.rows, 0).cells, 0);
+  cell.content = createEmptyDocument({
+    initialText: "MM",
+  }).package.document.content.filter((block) => block.type === "paragraph");
+  document.package.document.content.push(
+    table,
+    ...linesBelow.package.document.content,
+  );
+  return document;
+};
+
+/** The same content, paragraph identifiers included, on other pages. */
+const withTopMargin = (document: Document, marginTop: number): Document => {
+  const copy = structuredClone(document);
+  copy.package.document.finalSectionProperties = {
+    ...copy.package.document.finalSectionProperties,
+    marginTop,
+  };
+  return copy;
+};
+
+/**
+ * A document that differs from the one it replaces in its page setup only, not
+ * in its content, still needs its own layout, and a press gets it at once. Until
+ * then a pointer over the pages of the replaced document takes no table
+ * position from them.
+ */
+export const checkPageSetupWhileOpening = async ({
+  focus,
+  holdFonts,
+  load,
+  surface,
+  step,
+}: Pick<LineKeyEditor, "step"> & {
+  /** The host focuses the editor, which makes the body view. */
+  focus: () => void;
+  /** Make the next openings wait for `fonts` before their first layout. */
+  holdFonts: (fonts: Promise<boolean>) => void;
+  /** Load the document without asking for its body view. */
+  load: (document: Document) => Promise<void>;
+  /** The element around the pages and the controls over them. */
+  surface: HTMLElement;
+}): Promise<void> => {
+  const settled = () =>
+    step(
+      () => new Promise((resolve) => setTimeout(resolve, OPENING_SETTLED_MS)),
+    );
+  const topMargin = () =>
+    surface.querySelector<HTMLElement>(".layout-page-content")?.style.top;
+  const insertRowShown = async () => {
+    await step(() =>
+      (
+        surface.querySelector(".layout-table-cell") ??
+        panic("Expected a painted table")
+      ).dispatchEvent(
+        new MouseEvent("mousemove", { bubbles: true, clientX: 0, clientY: 0 }),
+      ),
+    );
+    return surface.querySelector('button[aria-label^="Insert row"]') !== null;
+  };
+  const document = documentWithTable();
+  for (const input of ["press", "focus"] as const) {
+    // `focus` makes the view first, and the press comes after it.
+    holdFonts(Promise.resolve(true));
+    await load(withTopMargin(document, DEFAULT_MARGIN.twips));
+    await settled();
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: DEFAULT_MARGIN.painted,
+    });
+    expect(await insertRowShown()).toBe(true);
+
+    const fonts = Promise.withResolvers<boolean>();
+    holdFonts(fonts.promise);
+    await load(withTopMargin(document, OTHER_MARGIN.twips));
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: DEFAULT_MARGIN.painted,
+    });
+    expect({ input, insertRow: await insertRowShown() }).toEqual({
+      input,
+      insertRow: false,
+    });
+    if (input === "focus") {
+      await step(focus);
+      expect({ input, insertRow: await insertRowShown() }).toEqual({
+        input,
+        insertRow: false,
+      });
+    }
+    const atPress = await step(() => {
+      surface
+        .querySelector(LINE_SELECTOR)
+        ?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      return topMargin();
+    });
+    expect({ input, top: atPress }).toEqual({
+      input,
+      top: OTHER_MARGIN.painted,
+    });
+    fonts.resolve(true);
+    await settled();
+    expect({ input, top: topMargin() }).toEqual({
+      input,
+      top: OTHER_MARGIN.painted,
+    });
+    expect(await insertRowShown()).toBe(true);
+  }
 };

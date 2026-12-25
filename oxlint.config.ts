@@ -1023,6 +1023,7 @@ export default library({
     {
       files: [
         "packages/core/src/**/*.test.{ts,tsx}",
+        "packages/vue/src/**/*.test.ts",
         "test/__fixtures__/test-dom*.ts",
       ],
       rules: { "folio-test-dom/dom-lease-owner": "error" },

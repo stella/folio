@@ -1,9 +1,9 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
 // PM keymaps capture the host platform at import time. Keep the DOM fixture on
 // that same platform when another test has already imported the editor schema.
 const hostPlatform = typeof navigator === "undefined" ? "" : navigator.platform;
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 Object.defineProperty(navigator, "platform", {
   configurable: true,
   value: hostPlatform,
@@ -37,7 +37,7 @@ import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 const { useDocxEditor } = await import("./useDocxEditor");
 const { useViewportPages } = await import("./useViewportPages");
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 /** A deep copy of a whole document, as opposed to a copy of some content. */
 const isDocument = (value: unknown): boolean =>

@@ -1,6 +1,6 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
@@ -13,7 +13,7 @@ const { useDocxEditor } = await import("./useDocxEditor");
 
 // Earlier save coverage had no edit between serialization and completion. Vary
 // that sequence against the real composable and reopened DOCX output.
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 test("autocomplete callbacks bind before readiness and report teardown", async () => {
   const container = document.createElement("div");

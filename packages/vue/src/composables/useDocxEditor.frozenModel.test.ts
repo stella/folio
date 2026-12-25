@@ -8,12 +8,12 @@
  * same document unfrozen.
  */
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
 // PM keymaps capture the host platform at import time. Keep the DOM fixture on
 // that same platform when another test has already imported the editor schema.
 const hostPlatform = typeof navigator === "undefined" ? "" : navigator.platform;
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 Object.defineProperty(navigator, "platform", {
   configurable: true,
   value: hostPlatform,
@@ -46,7 +46,7 @@ const { useDocxEditor } = await import("./useDocxEditor");
 
 setDefaultTimeout(60_000);
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(releaseDom);
 
 const originalGetContext =
   Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext") ??

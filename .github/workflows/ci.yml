@@ -1364,6 +1364,20 @@ jobs:
       - name: Dependency smoke over every published tarball
         run: bun scripts/packaged-consumer-dependencies.ts --pack-dir test-results/package-tarballs
 
+      - name: List packed tarballs
+        id: tarballs
+        run: |
+          {
+            echo "paths<<TARBALLS"
+            find test-results/package-tarballs -name '*.tgz' | sort
+            echo "TARBALLS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check declared imports
+        uses: stella/.github/.github/actions/npm-declared-imports@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        with:
+          packages: ${{ steps.tarballs.outputs.paths }}
+
       # The check builds the change's base in a worktree, so the job checks
       # out full history. A pull request compares with its merge's first
       # parent and a merge group with the commit it is queued behind.

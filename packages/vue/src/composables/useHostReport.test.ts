@@ -1,6 +1,6 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 
-GlobalRegistrator.register();
+const releaseDom = acquireHarnessDom();
 
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
@@ -11,9 +11,7 @@ const { createApp, createVNode, defineComponent, h, nextTick, shallowRef } =
   await import("vue");
 const { useHostReport } = await import("./useHostReport");
 
-afterAll(() => {
-  GlobalRegistrator.unregister();
-});
+afterAll(releaseDom);
 
 type Listener = (message: string) => void;
 type Listeners = Record<string, Listener | Listener[] | undefined>;
