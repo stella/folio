@@ -285,10 +285,14 @@ export function layoutTable({
   const bandSkipAbove = (rowIndex: number, state: PageState): number =>
     rowIndex === 0 ? bandSkipSpaceBefore(measure, state, opening.page) : 0;
   // `addFragment` leaves the larger of that and the previous block's space.
+  // It leaves none at the top of a following column.
   const spaceAbove = (rowIndex: number, state: PageState): number =>
-    Math.max(bandSkipAbove(rowIndex, state), state.trailingSpacing);
+    paginator.isAtFollowingColumnTop(state)
+      ? 0
+      : Math.max(bandSkipAbove(rowIndex, state), state.trailingSpacing);
   if (
     headerGroupStart === "keep-together" &&
+    !startsWithBlockAbove &&
     headerRowCount > 0 &&
     opening.cursorY > opening.topMargin
   ) {

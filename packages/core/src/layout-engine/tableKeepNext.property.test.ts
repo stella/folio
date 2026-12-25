@@ -530,6 +530,40 @@ describe("w:keepNext between table rows", () => {
     expect(pageIds(layout)).toEqual([["above"], ["heading", "t"]]);
   });
 
+  test("leaves a header group no page holds with its heading beside that heading", () => {
+    // The group and its note fit a page (198px), but not below the heading.
+    const layout = layoutOf(
+      [
+        paragraph("above", 9),
+        paragraph("heading", 1, { keepNext: true }),
+        table("t", [
+          { lines: 1, keepNext: false, header: true },
+          { lines: 10, keepNext: false, note: 1 },
+        ]),
+      ],
+      { ...OPTIONS, footnoteHeightById: new Map([[1, NOTE]]) },
+    );
+    // The header row, then the first lines of the row below it.
+    expect(pageIds(layout).slice(0, 2)).toEqual([
+      ["above"],
+      ["heading", "t", "t"],
+    ]);
+    expect(rowRanges(layout).slice(0, 2)).toEqual(["2:0-1", "2:1-2"]);
+  });
+
+  test("gives a first row the whole column after the one with the picture", () => {
+    const placed = table("t", [{ lines: 12, keepNext: false }]);
+    placed.measure.bandSkipBefore = 20;
+    const layout = layoutOf([paragraph("above", 12), placed], TWO_COLUMNS);
+    expect(
+      tableFragments(layout).map(({ page, fragment }) => [
+        page,
+        fragment.y,
+        fragment.height,
+      ]),
+    ).toEqual([[1, MARGIN, 12 * LINE]]);
+  });
+
   test("reads each row a bounded number of times", () => {
     const rowCount = 1000;
     const readsWith = (keepNext: boolean) => {
@@ -1326,6 +1360,8 @@ describe("tables tied to what is above them", () => {
             let openingLines = wholeRow ? linesHigh(lastRow) : 1;
             if (lastIsHeader) openingLines = bandLines;
             const linesAbove = rowTops[opened.length]!;
+            /** The least the table starts with, where its header group breaks. */
+            const leastLines = linesAbove + openingLines;
             // A header group starts with the whole row below it on a page that
             // holds both.
             if (
@@ -1336,18 +1372,21 @@ describe("tables tied to what is above them", () => {
               openingLines = bandLines;
             }
             const tableLines = linesAbove + openingLines;
-            const groupHeight = (tableLines + (heading ? 1 : 0)) * LINE;
-            const groupNotes = tableNotes.filter(
-              ({ line }) => line < tableLines,
-            ).length;
+            const heightOf = (lines: number) =>
+              (lines + (heading ? 1 : 0)) * LINE;
+            const groupHeight = heightOf(tableLines);
             const notesAbove = input.regions === "tallerPage" ? 0 : 1;
             const holds = (
               { page, height }: { page: number; height: number },
               used: number,
+              lines = tableLines,
             ) =>
               used +
-                groupHeight +
-                reserveOf((page === 1 ? notesAbove : 0) + groupNotes) <=
+                heightOf(lines) +
+                reserveOf(
+                  (page === 1 ? notesAbove : 0) +
+                    tableNotes.filter(({ line }) => line < lines).length,
+                ) <=
               height;
 
             const placed = layout.pages.flatMap(({ number, fragments }) =>
@@ -1385,8 +1424,31 @@ describe("tables tied to what is above them", () => {
             }
 
             const fitsHere = holds(here, here.used);
-            // Regions that both refuse the group take its parts one by one.
-            if (!fitsHere && !holds(next, 0)) return;
+            // Regions that both refuse the group take its parts one by one, but
+            // a heading stays with the least the table starts with.
+            if (!fitsHere && !holds(next, 0)) {
+              if (heading && tied.length === 0 && holds(next, 0, leastLines)) {
+                const regionOf = (id: string) => {
+                  const part = placed.find(
+                    ({ fragment }) => fragment.blockId === id,
+                  );
+                  return { page: part?.page, column: part?.column };
+                };
+                if (
+                  !columnsShareNotes(options) ||
+                  holdsAllNotes({
+                    start: next,
+                    here,
+                    height: heightOf(leastLines),
+                    noteCount:
+                      (next.page === 1 ? notesAbove : 0) + tableNotes.length,
+                  })
+                ) {
+                  expect(regionOf("heading")).toEqual(regionOf("t"));
+                }
+              }
+              return;
+            }
             // A note cited in the next column takes room from this one as well,
             // so the start is certain only where all of them leave room.
             const start = fitsHere ? here : next;
