@@ -251,6 +251,14 @@ const stepArb: fc.Arbitrary<StepSpec> = fc.oneof(
   },
 );
 
+/** A comment on the first character of the range asked for. */
+const COMMENT_ON_FIRST_CHARACTER: [
+  steps: StepSpec[],
+  probeIdx: 5,
+  rawStart: number,
+  rawEnd: number,
+] = [[{ kind: "comment", targetIdx: 5, fromRatio: 0, toRatio: 0.2 }], 5, 0, 2];
+
 describe("BatchAddressTranslator two-sided properties", () => {
   test(
     "ranges, points, and blocks match live-document ground truth in both directions",
@@ -807,22 +815,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
         ),
         propertyConfig({
           numRuns: 200,
-          examples: [
-            // A comment on the first character of the range.
-            [
-              [
-                {
-                  kind: "comment",
-                  targetIdx: 5,
-                  fromRatio: 0,
-                  toRatio: 0.2,
-                },
-              ],
-              5,
-              0,
-              2,
-            ],
-          ],
+          examples: [COMMENT_ON_FIRST_CHARACTER],
         }),
       );
 

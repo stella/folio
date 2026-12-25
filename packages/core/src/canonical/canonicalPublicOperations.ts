@@ -4512,6 +4512,7 @@ export class CanonicalPublicOperations {
             ...compiledIntents.value.verifiedBatches,
           ];
           let commentId: number | undefined;
+          let pastCommentIds = 0;
           if (resolvedOp.type === "commented") {
             const { comment } = resolvedOp;
             const commentLease =
@@ -4646,6 +4647,16 @@ export class CanonicalPublicOperations {
             operationBatches.push(commented.value.ops);
             stepVerifiedBatches.push(...commented.value.verifiedBatches);
             commentId = id.value;
+            pastCommentIds = id.value + 1;
+            // An anchor inside a pending insertion cuts its record in two and
+            // names the pieces with ids of its own.
+            if (batchLease === undefined)
+              for (const op of commented.value.ops)
+                for (const offered of ("newIds" in op
+                  ? op.newIds?.revision
+                  : undefined) ?? [])
+                  if (packageHoldsRevisionId(nextDocument.package, offered))
+                    pastCommentIds = Math.max(pastCommentIds, offered + 1);
           }
 
           if (
@@ -4829,7 +4840,7 @@ export class CanonicalPublicOperations {
             nextRevisionId: Math.max(
               stepRevisionId,
               compiledIntents.value.nextRevisionId,
-              (commentId ?? -1) + 1,
+              pastCommentIds,
             ),
             stagedVerified,
             listNormalized,

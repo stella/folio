@@ -18,6 +18,8 @@
  *
  * Uses only the public `FolioDocxReviewer` surface (`@stll/folio-core/server`).
  */
+
+import { panic } from "better-result";
 import { expect } from "bun:test";
 
 import {
@@ -304,6 +306,10 @@ export const normalizeDocumentForComparison = (
     }
     if (!isPlainObject(value)) return value;
 
+    // A key in a cut record's lineage names a record like its own id does.
+    if (value["space"] === "revision" && typeof value["id"] === "number")
+      return { ...value, id: mapRev(value["id"]) };
+
     const inComment = parentKey === "comments";
     const revInfo = isRevisionInfo(value);
     const commentAnchor = isCommentAnchorType(value["type"]);
@@ -376,7 +382,7 @@ export const normalizeDocumentForComparison = (
         continue;
       }
       if (
-        (k === "revisionIds" || k === "rows") &&
+        (k === "revisionIds" || k === "rows" || k === "blockers") &&
         Array.isArray(v) &&
         v.every((item) => typeof item === "number")
       ) {

@@ -18,6 +18,7 @@ import {
   tableReviewGeometry,
 } from "@stll/docx-core/model";
 import {
+  commentReferenceOffsets,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   idKey,
@@ -27,6 +28,7 @@ import {
   operationTargets,
   type OpStory,
   paragraphLength,
+  paragraphsThroughTextBoxes,
   sameStory,
   type SequencedOpEffect,
   SPLIT_HALVES,
@@ -264,6 +266,11 @@ type RecordedOp = {
   renamedLiveBlock?: { fromKey: string; toId: string };
   /** A paragraph that took a deleted one's struck words before its own. */
   prefixedLiveBlock?: { key: string; length: number };
+  /**
+   * The offset each comment reference this op removed took, by paragraph: a
+   * comment deletion names the comment, not where its references stood.
+   */
+  removedReferences?: ReadonlyMap<string, readonly number[]>;
 };
 
 /** A cell with the grid columns it takes; a cell the grid does not show takes none. */
@@ -437,6 +444,128 @@ const firstGreater = (indices: readonly number[], cursor: number): number => {
     else hi = mid;
   }
   return indices[lo] ?? -1;
+};
+
+/** `offset` once the references before it that took one each are gone. */
+const offsetPastRemoved = (
+  offset: number,
+  removed: readonly number[] = [],
+): number => offset - removed.filter((reference) => reference < offset).length;
+
+type ReferencePosition = { story: OpStory; blockId: string; offset: number };
+
+/**
+ * Where a comment reference stands after `op`, undefined once it is gone. It
+ * takes the offset it stands at, so content put in there comes before it.
+ */
+const referenceOverOp = (
+  at: ReferencePosition,
+  op: DocumentOp,
+): ReferencePosition | undefined => {
+  if (
+    op.type === DOCUMENT_OP_TYPES.INSERT_TEXT ||
+    op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
+  ) {
+    const width =
+      op.type === DOCUMENT_OP_TYPES.INSERT_TEXT
+        ? op.text.length
+        : inlineInsertionWidth(op);
+    if (idKey(op.at.blockId) !== idKey(at.blockId)) return at;
+    if (width === undefined) return undefined;
+    return op.at.offset <= at.offset
+      ? { ...at, offset: at.offset + width }
+      : at;
+  }
+  if (op.type === DOCUMENT_OP_TYPES.DELETE_RANGE) {
+    if (
+      op.revision !== undefined ||
+      idKey(op.from.blockId) !== idKey(at.blockId) ||
+      at.offset < op.from.offset
+    )
+      return at;
+    return at.offset < op.to.offset
+      ? undefined
+      : { ...at, offset: at.offset - (op.to.offset - op.from.offset) };
+  }
+  const moved = mapPositionOverOp(at, op, undefined, "after");
+  return moved === undefined
+    ? undefined
+    : { story: at.story, blockId: moved.blockId, offset: moved.offset };
+};
+
+/**
+ * Where the references each comment deletion of a step removes stood when it
+ * ran, by the deletion's index. Read only when the step deletes a comment.
+ */
+const removedReferencesOf = (
+  before: Document,
+  story: OpStory,
+  ops: readonly DocumentOp[],
+): ReadonlyMap<number, ReadonlyMap<string, readonly number[]>> => {
+  const removed = new Map<number, ReadonlyMap<string, readonly number[]>>();
+  if (!ops.some(({ type }) => type === DOCUMENT_OP_TYPES.DELETE_COMMENT))
+    return removed;
+  const parentOf = new Map(
+    (before.package.document.comments ?? []).map(({ id, parentId }) => [
+      id,
+      parentId,
+    ]),
+  );
+  const inThread = (comment: number, root: number): boolean => {
+    const seen = new Set<number>();
+    for (
+      let id: number | undefined = comment;
+      id !== undefined && !seen.has(id);
+      id = parentOf.get(id)
+    ) {
+      if (id === root) return true;
+      seen.add(id);
+    }
+    return false;
+  };
+  let standing = paragraphsThroughTextBoxes(before, story).flatMap(
+    ({ paragraph }) => {
+      const blockId = paragraph.paraId;
+      return blockId === undefined
+        ? []
+        : commentReferenceOffsets(paragraph).map(({ id, offset }) => ({
+            id,
+            at: { story, blockId, offset },
+          }));
+    },
+  );
+  for (const [index, op] of ops.entries()) {
+    if (op.type !== DOCUMENT_OP_TYPES.DELETE_COMMENT) {
+      standing = standing.flatMap(({ id, at }) => {
+        const moved = referenceOverOp(at, op);
+        return moved === undefined ? [] : [{ id, at: moved }];
+      });
+      continue;
+    }
+    const taken = new Map<string, number[]>();
+    for (const { at } of standing.filter(({ id }) => inThread(id, op.id))) {
+      const key = idKey(at.blockId);
+      taken.set(key, [...(taken.get(key) ?? []), at.offset]);
+    }
+    removed.set(index, taken);
+    standing = standing.flatMap(({ id, at }) =>
+      inThread(id, op.id)
+        ? []
+        : [
+            {
+              id,
+              at: {
+                ...at,
+                offset: offsetPastRemoved(
+                  at.offset,
+                  taken.get(idKey(at.blockId)),
+                ),
+              },
+            },
+          ],
+    );
+  }
+  return removed;
 };
 
 const measureStepEffects = (
@@ -910,6 +1039,10 @@ export class BatchAddressTranslator {
       (before !== undefined
         ? measureStepEffects(before, this.story, ops)
         : undefined);
+    const removedReferences =
+      before === undefined
+        ? undefined
+        : removedReferencesOf(before, this.story, ops);
     const startIdx = this.opsLog.length;
     for (const [index, op] of ops.entries()) {
       const targetStory = opTargetStory(op);
@@ -917,8 +1050,15 @@ export class BatchAddressTranslator {
         continue;
       const effect = effects?.at(index);
       const stepIdx = this.opsLog.length;
-      const recorded: RecordedOp = { op, effect };
+      const references = removedReferences?.get(index);
+      const recorded: RecordedOp = {
+        op,
+        effect,
+        ...(references === undefined ? {} : { removedReferences: references }),
+      };
       this.opsLog.push(recorded);
+      for (const key of references?.keys() ?? [])
+        this.indexStepForBlock(key, stepIdx);
       for (const key of opBlockKeys(op, effect)) {
         this.indexStepForBlock(key, stepIdx);
       }
@@ -2145,6 +2285,16 @@ export class BatchAddressTranslator {
         cursor = nextIdx;
         continue;
       }
+      const references = entry.removedReferences?.get(currentKey);
+      if (references !== undefined) {
+        current = {
+          ...current,
+          from: offsetPastRemoved(current.from, references),
+          to: offsetPastRemoved(current.to, references),
+        };
+        cursor = nextIdx;
+        continue;
+      }
       const mapped = mapRangeOverOp(current, entry.op, entry.effect);
       if (mapped.status !== "ok") return mapped;
       current = mapped.range;
@@ -2211,6 +2361,16 @@ export class BatchAddressTranslator {
         point = {
           ...point,
           offset: point.offset + entry.prefixedLiveBlock.length,
+        };
+        cursor = nextIdx;
+        continue;
+      }
+      const references = entry.removedReferences?.get(currentKey);
+      if (references !== undefined) {
+        point = {
+          story: point.story,
+          blockId: point.blockId,
+          offset: offsetPastRemoved(point.offset, references),
         };
         cursor = nextIdx;
         continue;
