@@ -8,6 +8,5 @@ minimumReleaseAge = 432000
 
 # Registry-backed first-party packages follow the root install policy.
 minimumReleaseAgeExcludes = [
-  "bun-types", # quarantine-expires: 2026-12-23T22:11:06.000Z
   "@stll/fuzzy-search-wasm", # quarantine-excluded-since: 2026-10-22T15:02:29.496Z
 ]
