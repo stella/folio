@@ -307,7 +307,7 @@ describe("the requested-outcome oracle", () => {
     };
     assert.deepEqual(
       check(
-        [withoutInheritance, properties],
+        [properties, withoutInheritance],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -324,7 +324,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.deepEqual(
       check(
-        [explicitNone, properties],
+        [properties, explicitNone],
         [
           row("inserted", "Inserted.", {
             kind: "paragraph",
@@ -344,7 +344,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.match(
       check(
-        [insertion, properties],
+        [properties, insertion],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -1479,8 +1479,8 @@ test("accepting a table insertion exposes its first cell to the join of an inser
     const joined = await applyChecked(
       reviewer,
       [
-        { type: "mergeBlockWithNext", blockId: opening.id, separator },
         { type: "deleteBlock", blockId: neighbor.id },
+        { type: "mergeBlockWithNext", blockId: opening.id, separator },
       ],
       "tracked-changes",
       "join across the removed neighbor into the accepted table",
@@ -2002,7 +2002,7 @@ describe("a paragraph property edit replayed after its block's deletion", () => 
 
 describe("findings the oracle pins", () => {
   for (const mode of ["direct", "tracked-changes"] as const) {
-    test(`two paragraph-property operations on one block in one batch: the later one is refused (${mode})`, async () => {
+    test(`two paragraph-property operations on one block in one batch: both apply, as separate calls do (${mode})`, async () => {
       const reviewer = await openReviewer(await plainDocument());
       const block = blocksOf(reviewer).at(-1) as Block;
       const align = (alignment: string): Operation => ({
@@ -2016,8 +2016,9 @@ describe("findings the oracle pins", () => {
         mode,
         `alignment twice (${mode})`,
       );
-      assert.deepEqual(applied, ["op-1"]);
-      assert.deepEqual(issues, ["op-2: removedContent"]);
+      assert.deepEqual(applied, ["op-1", "op-2"]);
+      assert.deepEqual(issues, []);
+      assert.equal(blocksOf(reviewer).at(-1)?.directAlignment, "right");
     });
   }
 
