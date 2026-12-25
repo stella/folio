@@ -2,8 +2,8 @@
   ".github/workflows/audit-image.yml": {
     "build": {
       "job": {
-        "p95Seconds": 320,
-        "samples": 47
+        "p95Seconds": 325,
+        "samples": 46
       }
     }
   },
@@ -18,156 +18,156 @@
   ".github/workflows/cancel-stale-merge-groups.yml": {
     "cancel": {
       "job": {
-        "p95Seconds": 5,
-        "samples": 21
+        "p95Seconds": 6,
+        "samples": 18
       }
     }
   },
   ".github/workflows/canonical-wasm.yml": {
     "canonical-wasm": {
       "job": {
-        "p95Seconds": 264,
-        "samples": 15
+        "p95Seconds": 225,
+        "samples": 50
       }
     }
   },
   ".github/workflows/ci.yml": {
     "browser-discovery": {
       "job": {
-        "p95Seconds": 42,
-        "samples": 12
+        "p95Seconds": 46,
+        "samples": 15
       }
     },
     "browser-input-pinned": {
       "job": {
-        "p95Seconds": 641,
-        "samples": 118
+        "p95Seconds": 587,
+        "samples": 106
       },
       "steps": {
         "Run only standing browser input regressions": {
-          "p95Seconds": 594,
-          "samples": 118
+          "p95Seconds": 549,
+          "samples": 106
         }
       }
     },
     "build-api": {
       "job": {
-        "p95Seconds": 461,
-        "samples": 40
+        "p95Seconds": 508,
+        "samples": 35
       }
     },
     "canonical-evaluation-regressions": {
       "job": {
-        "p95Seconds": 144,
+        "p95Seconds": 121,
         "samples": 40
       }
     },
     "changeset": {
       "job": {
         "p95Seconds": 17,
-        "samples": 31
+        "samples": 28
       }
     },
     "ci-plan": {
       "job": {
-        "p95Seconds": 26,
+        "p95Seconds": 35,
         "samples": 50
       }
     },
     "ci-result": {
       "job": {
         "p95Seconds": 4,
-        "samples": 31
+        "samples": 37
       }
     },
     "consumer-scenarios": {
       "job": {
-        "p95Seconds": 1092,
-        "samples": 38
+        "p95Seconds": 1130,
+        "samples": 30
       }
     },
     "consumer-scenarios-minimum": {
       "job": {
-        "p95Seconds": 1566,
-        "samples": 36
+        "p95Seconds": 1585,
+        "samples": 29
       }
     },
     "consumer-tarballs": {
       "job": {
-        "p95Seconds": 61,
+        "p95Seconds": 71,
         "samples": 40
       }
     },
     "container-contract": {
       "job": {
-        "p95Seconds": 215,
+        "p95Seconds": 191,
         "samples": 22
       }
     },
     "dated-policies": {
       "job": {
-        "p95Seconds": 46,
-        "samples": 41
+        "p95Seconds": 32,
+        "samples": 40
       }
     },
     "dependency-audit": {
       "job": {
-        "p95Seconds": 37,
-        "samples": 41
+        "p95Seconds": 23,
+        "samples": 40
       }
     },
     "differential": {
       "job": {
-        "p95Seconds": 193,
+        "p95Seconds": 186,
         "samples": 22
       }
     },
     "docx-kernel": {
       "job": {
-        "p95Seconds": 347,
-        "samples": 15
+        "p95Seconds": 316,
+        "samples": 22
       }
     },
     "exploration-base-replay": {
       "job": {
-        "p95Seconds": 35,
-        "samples": 36
+        "p95Seconds": 25,
+        "samples": 32
       }
     },
     "interactions": {
       "job": {
-        "p95Seconds": 758,
-        "samples": 22
+        "p95Seconds": 862,
+        "samples": 19
+      }
+    },
+    "interactions-selected": {
+      "job": {
+        "p95Seconds": 715,
+        "samples": 13
       }
     },
     "lint": {
       "job": {
-        "p95Seconds": 360,
-        "samples": 39
+        "p95Seconds": 287,
+        "samples": 36
       }
     },
     "packaged-consumer": {
       "job": {
-        "p95Seconds": 206,
-        "samples": 34
+        "p95Seconds": 299,
+        "samples": 39
       }
     },
     "tests": {
       "job": {
-        "p95Seconds": 705,
-        "samples": 320
+        "p95Seconds": 827,
+        "samples": 317
       }
     },
     "typecheck": {
       "job": {
-        "p95Seconds": 169,
-        "samples": 36
-      }
-    },
-    "warm-main-caches": {
-      "job": {
-        "p95Seconds": 37,
-        "samples": 1
+        "p95Seconds": 166,
+        "samples": 38
       }
     }
   },
@@ -182,37 +182,37 @@
   ".github/workflows/continuous-fuzz.yml": {
     "consumer-fuzz": {
       "job": {
-        "p95Seconds": 1570,
-        "samples": 34
+        "p95Seconds": 1594,
+        "samples": 12
       },
       "steps": {
         "Fuzz for the budget": {
-          "p95Seconds": 1524,
-          "samples": 34
+          "p95Seconds": 1556,
+          "samples": 12
         }
       }
     },
     "property-fuzz": {
       "job": {
-        "p95Seconds": 1585,
-        "samples": 326
+        "p95Seconds": 920,
+        "samples": 984
       },
       "steps": {
         "Property suite": {
-          "p95Seconds": 1557,
-          "samples": 326
+          "p95Seconds": 897,
+          "samples": 984
         }
       }
     },
     "property-plan": {
       "job": {
-        "p95Seconds": 36,
+        "p95Seconds": 25,
         "samples": 50
       }
     },
     "report": {
       "job": {
-        "p95Seconds": 56,
+        "p95Seconds": 44,
         "samples": 50
       }
     }
@@ -288,22 +288,16 @@
   ".github/workflows/fuzz-closure-check.yml": {
     "fuzz-closure": {
       "job": {
-        "p95Seconds": 46,
-        "samples": 48
+        "p95Seconds": 32,
+        "samples": 47
       }
     }
   },
   ".github/workflows/fuzz-ejection-replay.yml": {
     "exploration": {
       "job": {
-        "p95Seconds": 11,
-        "samples": 10
-      }
-    },
-    "replay": {
-      "job": {
-        "p95Seconds": 13,
-        "samples": 1
+        "p95Seconds": 26,
+        "samples": 12
       }
     }
   },
@@ -311,19 +305,19 @@
     "report": {
       "job": {
         "p95Seconds": 47,
-        "samples": 367
+        "samples": 392
       }
     }
   },
   ".github/workflows/nightly-browser-input-fuzzer.yml": {
     "browser-input-fuzzer": {
       "job": {
-        "p95Seconds": 3391,
-        "samples": 16
+        "p95Seconds": 3381,
+        "samples": 24
       },
       "steps": {
         "Host API flow fuzz": {
-          "p95Seconds": 48,
+          "p95Seconds": 49,
           "samples": 50
         },
         "Random AI and human revision interleaving": {
@@ -332,11 +326,11 @@
         },
         "Run canonical session property flows": {
           "p95Seconds": 13,
-          "samples": 30
+          "samples": 38
         },
         "Run nightly browser fuzzer": {
           "p95Seconds": 3221,
-          "samples": 37
+          "samples": 38
         }
       }
     }
@@ -349,10 +343,20 @@
       }
     }
   },
+  ".github/workflows/nightly-corpus-pdf.yml": {
+    "pdf-export": {
+      "steps": {
+        "Fetch the corpus": {
+          "p95Seconds": 11,
+          "samples": 28
+        }
+      }
+    }
+  },
   ".github/workflows/nightly-long-fuzz.yml": {
     "long-fuzz": {
       "job": {
-        "p95Seconds": 5245,
+        "p95Seconds": 4619,
         "samples": 134
       }
     }
@@ -369,21 +373,37 @@
           "samples": 50
         }
       }
+    },
+    "parity-specs": {
+      "job": {
+        "p95Seconds": 236,
+        "samples": 4
+      },
+      "steps": {
+        "Install dependencies": {
+          "p95Seconds": 0,
+          "samples": 4
+        },
+        "Parity e2e specs": {
+          "p95Seconds": 191,
+          "samples": 4
+        }
+      }
     }
   },
   ".github/workflows/nightly-property-test.yml": {
     "consumer-fuzz": {
       "job": {
-        "p95Seconds": 1425,
-        "samples": 33
+        "p95Seconds": 1433,
+        "samples": 30
       }
     }
   },
   ".github/workflows/nightly-public-corpus-flows.yml": {
     "corpus-flows": {
       "job": {
-        "p95Seconds": 104,
-        "samples": 43
+        "p95Seconds": 111,
+        "samples": 45
       }
     }
   },
@@ -391,7 +411,7 @@
     "swarm": {
       "job": {
         "p95Seconds": 1485,
-        "samples": 14
+        "samples": 16
       }
     }
   },
@@ -451,59 +471,59 @@
     "package": {
       "job": {
         "p95Seconds": 32,
-        "samples": 41
+        "samples": 50
       }
     },
     "publish": {
       "job": {
-        "p95Seconds": 29,
-        "samples": 41
+        "p95Seconds": 28,
+        "samples": 50
       }
     }
   },
   ".github/workflows/publish-vscode.yml": {
     "github-release": {
       "job": {
-        "p95Seconds": 11,
-        "samples": 49
+        "p95Seconds": 15,
+        "samples": 50
       }
     },
     "marketplace": {
       "job": {
-        "p95Seconds": 31,
-        "samples": 49
+        "p95Seconds": 32,
+        "samples": 50
       }
     },
     "open-vsx": {
       "job": {
-        "p95Seconds": 22,
-        "samples": 49
+        "p95Seconds": 23,
+        "samples": 50
       }
     },
     "package": {
       "job": {
         "p95Seconds": 32,
-        "samples": 49
+        "samples": 50
       }
     }
   },
   ".github/workflows/publish.yml": {
     "pack": {
       "job": {
-        "p95Seconds": 73,
+        "p95Seconds": 74,
         "samples": 450
       }
     },
     "source": {
       "job": {
-        "p95Seconds": 7,
+        "p95Seconds": 6,
         "samples": 50
       }
     },
     "vscode": {
       "job": {
         "p95Seconds": 7,
-        "samples": 49
+        "samples": 50
       }
     }
   },
@@ -518,16 +538,22 @@
   ".github/workflows/test-timing-refresh.yml": {
     "refresh": {
       "job": {
-        "p95Seconds": 544,
-        "samples": 43
+        "p95Seconds": 587,
+        "samples": 42
       }
     }
   },
   ".github/workflows/vscode-extension.yml": {
     "package": {
       "job": {
-        "p95Seconds": 102,
+        "p95Seconds": 90,
         "samples": 50
+      },
+      "steps": {
+        "Prepare smoke test editors on a cache miss": {
+          "p95Seconds": 20,
+          "samples": 24
+        }
       }
     }
   }
