@@ -165,6 +165,9 @@ export const ENFORCED_RELATIONS = parseEnforced(
 // ---------------------------------------------------------------------------
 
 const LEDGER = PROCESS_RELATION_LEDGER;
+/** Why the direct and tracked replays part at an insertion (`copiesOtherwise`). */
+const COPIES_OTHERWISE =
+  "an insertion copies another block tracked than directly";
 for (const relation of RELATIONS) {
   LEDGER.relations[relation].enabled = ENABLED_RELATIONS.has(relation);
   LEDGER.relations[relation].enforced =
@@ -183,6 +186,9 @@ export const relationOutcomeCount = (
   relation: Relation,
   outcome: Outcome,
 ): number => outcomeCount(LEDGER.relations[relation], outcome);
+/** How often `relation` was skipped because an insertion copies another block. */
+export const skippedForCopies = (relation: Relation): number =>
+  LEDGER.relations[relation].skipped[COPIES_OTHERWISE] ?? 0;
 const record = (relation: Relation, outcome: Outcome, reason: string): void =>
   recordOutcome(LEDGER, relation, outcome, reason);
 const checked = (relation: Relation, detail = "equal"): void =>
@@ -1175,6 +1181,13 @@ const replayInto = (
         : directly.copies !== there.copies)
     );
   };
+  /** Whether what an insertion copies is all that parts the two there. */
+  const copiesOtherwise = (
+    id: string,
+    met: ReadonlyMap<string, MetTarget>,
+  ): boolean =>
+    metOtherwise(id, met) &&
+    metDirectly.get(id)?.blockId !== met.get(id)?.blockId;
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
@@ -1248,10 +1261,14 @@ const replayInto = (
           metOtherwise(operation.id, metTracked)),
     );
     if (differing.length > 0) {
+      const readsOtherwise = differing.some(
+        ({ id }) => !copiesOtherwise(id, metTracked),
+      );
       shadows.parted = {
         kind: "skipped",
-        reason:
-          "an operation names a block that reads otherwise tracked than directly",
+        reason: readsOtherwise
+          ? "an operation names a block that reads otherwise tracked than directly"
+          : COPIES_OTHERWISE,
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")} name blocks that read otherwise`,
       };
       return true;

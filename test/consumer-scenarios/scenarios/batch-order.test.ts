@@ -17,8 +17,13 @@ import {
 
 import { applyChecked } from "../support/batch-outcome.ts";
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
+import { runFlowFile, vacuousSteps } from "../support/fuzz.ts";
 import { compareWithReplay, view } from "../support/listed-replay.ts";
-import { batchDifferences } from "../support/metamorphic.ts";
+import {
+  batchDifferences,
+  relationCheckCount,
+  skippedForCopies,
+} from "../support/metamorphic.ts";
 import { type Row, rowsOf } from "../support/oracle.ts";
 
 const MODES = ["direct", "tracked-changes"] as const;
@@ -1282,3 +1287,47 @@ test("a document that lost one paragraph or run property differs from the replay
   for (const [name, doctor] of Object.entries(losses))
     assert.notDeepEqual(await differencesOf(doctored(doctor)), [], name);
 });
+
+// Deleted directly, a block is gone, and what goes in its place copies the
+// neighbour; tracked, the struck block still stands to copy. The comparison of
+// the two stops there only where the two blocks give different properties.
+for (const { name, fixture, anchor, compared } of [
+  {
+    name: "the same properties",
+    fixture: "plain",
+    anchor: "@2",
+    compared: true,
+  },
+  {
+    name: "other properties",
+    fixture: "directNumbered",
+    anchor: "31617F9A",
+    compared: false,
+  },
+] as const)
+  test(`tracked and direct edits ${compared ? "are compared" : "part"} where an insertion copies a block with ${name}`, async () => {
+    const checks = relationCheckCount("directTracked");
+    const parted = skippedForCopies("directTracked");
+    const run = await runFlowFile({
+      version: 1,
+      kind: "random",
+      generation: "targeted",
+      fixture,
+      mode: "tracked-changes",
+      seed: 1,
+      steps: [
+        {
+          action: "core batch",
+          seed: 1,
+          operations: [
+            { type: "deleteBlock", blockId: anchor },
+            { type: "insertAfterBlock", blockId: anchor, text: "New clause." },
+          ],
+          atomic: true,
+        },
+      ],
+    });
+    assert.deepEqual(vacuousSteps(run), []);
+    assert.equal(relationCheckCount("directTracked") > checks, compared);
+    assert.equal(skippedForCopies("directTracked") > parted, !compared);
+  });
