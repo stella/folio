@@ -478,7 +478,11 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
     }
   });
 
-  const openEditor = (initial: ReadonlyDocument, plugins: Plugin[] = []) => {
+  const openEditor = (
+    initial: ReadonlyDocument,
+    plugins: Plugin[] = [],
+    { deferView = false, onEditorViewDestroy = () => {} } = {},
+  ) => {
     const host = document.createElement("div");
     document.body.append(host);
     const shown = { document: initial, identity: "first" };
@@ -501,9 +505,9 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
       onKeyDown: () => false,
       onReadOnlyEditAttempt: () => {},
       onEditorViewReady: () => {},
-      onEditorViewDestroy: () => {},
+      onEditorViewDestroy,
       onRemoteSelectionsChange: () => {},
-      deferView: () => false,
+      deferView: () => deferView,
     });
     managers.push(manager);
     manager.ensureView();
@@ -520,6 +524,31 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
         .setMeta("composition", 1),
     );
   };
+
+  test("a host told that the replaced view is gone reads nothing of its document", async () => {
+    const read: unknown[] = [];
+    const { host, manager, shown } = openEditor(await buildDoc(), [], {
+      deferView: true,
+      onEditorViewDestroy: () => {
+        read.push(
+          manager.api.getCanonicalDocument(),
+          manager.readCanonicalDocument(),
+        );
+      },
+    });
+    try {
+      expect(manager.readCanonicalDocument()).not.toBeNull();
+      shown.document = createEmptyDocument({ initialText: "Second" });
+      shown.identity = "second";
+      manager.syncExternalDocument();
+      expect(read).toEqual([null, null]);
+      expect(JSON.stringify(manager.readCanonicalDocument())).toContain(
+        "Second",
+      );
+    } finally {
+      host.remove();
+    }
+  });
 
   test("a host plugin that throws while the composition ends leaves the editor open to the next sync", async () => {
     let failing = false;

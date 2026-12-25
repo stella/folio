@@ -1189,10 +1189,12 @@ export function useDocxEditor(
       fonts: waitForInitialLayoutFonts(docModel.value, state.doc),
       preview: (finish) => {
         const show = openingPreview?.();
-        if (!show || !isCurrent() || state.doc.childCount < 2) return null;
+        // The view may have been typed in while the fonts loaded.
+        const shown = editorView.value?.state ?? state;
+        if (!show || !isCurrent() || shown.doc.childCount < 2) return null;
         return stageOpening({
           show,
-          run: (compute) => runLayoutPipeline(state, {}, compute),
+          run: (compute) => runLayoutPipeline(shown, {}, compute),
           finish,
           error: (error) => onError?.(error),
         });

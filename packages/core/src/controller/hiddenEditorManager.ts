@@ -1856,6 +1856,12 @@ export const createHiddenEditorManager = (
     refuse,
   });
   let isDestroying = false;
+  /** Whether the document of the session still held was replaced. */
+  let isRetiring = false;
+  const readCanonicalDocument = (): ReadonlyDocument | null =>
+    editorSession.type === "canonical" && !isRetiring
+      ? editorSession.session.document
+      : null;
   // The React adapter requests the view explicitly (first interaction) or
   // eagerly (collaboration); creation only proceeds once requested.
   let requested = false;
@@ -2587,8 +2593,14 @@ export const createHiddenEditorManager = (
         isDestroying = false;
       }
     }
-    destroyView();
-    resetSession();
+    // The host hears that the view is gone before the session is.
+    isRetiring = true;
+    try {
+      destroyView();
+      resetSession();
+    } finally {
+      isRetiring = false;
+    }
     replacesView = true;
     armDeferredMount();
   };
@@ -2945,10 +2957,7 @@ export const createHiddenEditorManager = (
       editorSession.type === "canonical"
         ? editorSession.session.captureSaveSnapshot()
         : null,
-    getCanonicalDocument: () =>
-      editorSession.type === "canonical"
-        ? editorSession.session.document
-        : null,
+    getCanonicalDocument: readCanonicalDocument,
     autocomplete: autocompleteApi,
     insertField,
     updateFields,
@@ -3416,10 +3425,7 @@ export const createHiddenEditorManager = (
     getView: () => view,
     isInitialized: () => isInitialized,
     api,
-    readCanonicalDocument: () =>
-      editorSession.type === "canonical"
-        ? editorSession.session.document
-        : null,
+    readCanonicalDocument,
     isCanonicalComposing: () =>
       editorSession.type === "canonical" && editorSession.session.isComposing,
     refreshFonts: () => {
