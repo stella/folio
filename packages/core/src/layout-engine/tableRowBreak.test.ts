@@ -30,7 +30,7 @@ import {
   perCellRowCut,
   snapRowBreak,
   tableGeometrySource,
-  tableRowFieldLines,
+  tableRowLines,
 } from "./tableRowBreak";
 import { DEFAULT_TEXTBOX_MARGINS } from "./types";
 import type {
@@ -3384,7 +3384,17 @@ describe("minimum-height table row pagination", () => {
   });
 });
 
-describe("tableRowFieldLines", () => {
+describe("tableRowLines", () => {
+  /** The first row's fields, of all it places. */
+  const fieldLines = ({
+    block,
+    measure,
+  }: Pick<ReturnType<typeof fieldTable>, "block" | "measure">) =>
+    [...tableRowLines(tableGeometrySource(block, measure), 0)].flatMap(
+      ([content, line]) =>
+        content.kind === "field" ? [[content, line] as const] : [],
+    );
+
   test.each([
     {
       leading: 10,
@@ -3410,9 +3420,9 @@ describe("tableRowFieldLines", () => {
           exactHeight,
         },
       ]);
-      const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+      const lines = fieldLines({ block, measure });
       expect(
-        [...lines].map(([{ pmStart }, line]) =>
+        lines.map(([{ pmStart }, line]) =>
           line.kind === "line"
             ? `${String(pmStart)}: ${String(line.text.top)} to ${String(line.text.bottom)}`
             : `${String(pmStart)}: ${line.kind}`,
@@ -3428,9 +3438,9 @@ describe("tableRowFieldLines", () => {
         exactHeight: 50,
       },
     ]);
-    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    const lines = fieldLines({ block, measure });
     expect(
-      [...lines].map(([run, line]) =>
+      lines.map(([run, line]) =>
         line.kind === "line"
           ? [run.pmStart, line.text.top, line.text.bottom]
           : [run.pmStart, line.kind],
@@ -3461,8 +3471,8 @@ describe("tableRowFieldLines", () => {
         exactHeight: 50,
       },
     ]);
-    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
-    expect([...lines].map(([run, line]) => [run.pmStart, line.kind])).toEqual([
+    const lines = fieldLines({ block, measure });
+    expect(lines.map(([run, line]) => [run.pmStart, line.kind])).toEqual([
       [1, "line"],
       [2, "line"],
       [3, "clippedAway"],
@@ -3479,9 +3489,9 @@ describe("tableRowFieldLines", () => {
         ],
       },
     ]);
-    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    const lines = fieldLines({ block, measure });
     expect(
-      [...lines].map(([run, line]) =>
+      lines.map(([run, line]) =>
         line.kind === "line"
           ? [run.pmStart, line.cellIndex, line.text.bottom]
           : [run.pmStart, line.kind],
@@ -3501,9 +3511,9 @@ describe("tableRowFieldLines", () => {
     const { block, measure } = fieldTable("outer", [
       { cells: [fieldCell({ id: "a", pmStarts: [1, 2], after: nested })] },
     ]);
-    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    const lines = fieldLines({ block, measure });
     expect(
-      [...lines].map(([run, line]) =>
+      lines.map(([run, line]) =>
         line.kind === "line"
           ? [run.pmStart, line.cellIndex, line.text.bottom]
           : [run.pmStart, line.kind],

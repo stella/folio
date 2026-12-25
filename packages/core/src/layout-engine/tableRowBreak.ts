@@ -23,7 +23,7 @@ import { panic } from "better-result";
 import { TEXT_DIRECTION_FLOW_BY_TOKEN } from "@stll/docx-core/model";
 
 import { minOf } from "../utils/extremes";
-import { forEachBlockRun } from "./fieldRuns";
+import { forEachBlockContent, type RunOrParagraph } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import type {
   TableFragmentOpening,
@@ -59,7 +59,6 @@ import {
 } from "./measure/tableVisibleBand";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
-  type FieldRun,
   type FlowBlock,
   isFloatingTextBoxBlock,
   type Measure,
@@ -70,6 +69,7 @@ import {
   type TableCell,
   type TableMeasure,
   type TableRow,
+  type TableRowMeasure,
 } from "./types";
 
 type UnsafeBreakRange = {
@@ -93,6 +93,8 @@ type CellBreakGeometry = {
    */
   keepTogetherRanges: UnsafeBreakRange[];
   suppressibleLeadingRanges: UnsafeBreakRange[];
+  /** The end of its last line, atomic block or nested table. */
+  contentBottom: number;
 };
 
 export const BREAK_OFFSET_EPSILON = 0.01;
@@ -179,6 +181,7 @@ function shiftCellGeometry(
     suppressibleLeadingRanges: geometry.suppressibleLeadingRanges.map((range) =>
       shiftRange(range, offset),
     ),
+    contentBottom: geometry.contentBottom + offset,
   };
 }
 
@@ -190,6 +193,8 @@ type RowCellVisit = {
   readonly offset: number;
   /** What of the cell shows its content, as both painters clip it, from the row top. */
   readonly clip: VisibleBand;
+  /** The bottom of its content box, above its padding and border, from the row top. */
+  readonly innerBottom: number;
   /** How the placement opens the tables nested in the row's cells. */
   readonly nested: TableNestedOpenings;
 };
@@ -239,7 +244,7 @@ function forEachRowCell(
         : (grid.sourceColumnsByCell.get(sourceCell) ??
           panic("table geometry: the cell is not in the grid"));
     const placedCell = { measure, rowIndex, column };
-    const { contentTop, clip } = tableCellContentBox({
+    const { contentTop, innerBottom, clip } = tableCellContentBox({
       cell: sourceCell,
       measuredHeight: measuredCell.height,
       boxHeight: Math.max(0, rowHeight - spacing.top - spacing.bottom),
@@ -255,6 +260,7 @@ function forEachRowCell(
       cell: sourceCell,
       measure: measuredCell,
       clip: shiftBand(clip, spacing.top),
+      innerBottom: spacing.top + innerBottom,
       offset: spacing.top + contentTop,
       nested: measure.opening?.nested ?? NO_NESTED_OPENINGS,
     });
@@ -304,6 +310,11 @@ export function tableRowBandEnds(block: TableBlock): number[] {
   return ends;
 }
 
+type BandCellGeometry = CellBreakGeometry & {
+  /** The bottom of the cell's content box. */
+  readonly innerBottom: number;
+};
+
 /**
  * Each cell's geometry in the band `[fromRow, toRow)`, by row then cell,
  * relative to the band top.
@@ -312,19 +323,20 @@ function bandCellGeometries(
   table: TableGeometrySource,
   fromRow: number,
   toRow: number,
-): CellBreakGeometry[][] {
-  const rows: CellBreakGeometry[][] = [];
+): BandCellGeometry[][] {
+  const rows: BandCellGeometry[][] = [];
   let rowTop = 0;
   for (let r = fromRow; r < toRow; r++) {
-    const cells: CellBreakGeometry[] = [];
+    const cells: BandCellGeometry[] = [];
     const top = rowTop;
     forEachRowCell(table, r, (cell) => {
-      cells.push(
-        shiftCellGeometry(
+      cells.push({
+        ...shiftCellGeometry(
           cellBreakGeometry(cell.cell, cell.measure, cell.nested),
           top + cell.offset,
         ),
-      );
+        innerBottom: top + cell.innerBottom,
+      });
     });
     rows.push(cells);
     rowTop += table.measure.rows[r]?.height ?? 0;
@@ -349,6 +361,7 @@ function bandRowGeometry(
     unsafeRanges: [],
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
+    contentBottom: 0,
   };
   if (toRow - fromRow <= 1) {
     return geometry;
@@ -392,6 +405,7 @@ function nestedTableBreakGeometry(
     unsafeRanges: [],
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
+    contentBottom: 0,
   };
   let rowTop = 0;
   for (let r = 0; r < measure.rows.length; r++) {
@@ -670,6 +684,7 @@ function cellBreakGeometry(
   const unsafeRanges: UnsafeBreakRange[] = [];
   const keepTogetherRanges: UnsafeBreakRange[] = [];
   const suppressibleLeadingRanges: UnsafeBreakRange[] = [];
+  let contentBottom = 0;
   forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
       case "paragraph": {
@@ -694,6 +709,7 @@ function cellBreakGeometry(
           y += line.lineHeight;
           unsafeRanges.push({ top, bottom: y });
           bottoms.push(y);
+          contentBottom = Math.max(contentBottom, y);
         }
         // Inter-paragraph spacing is also a safe break band. Recording the box
         // boundary lets pagination use available whitespace instead of backing
@@ -709,6 +725,7 @@ function cellBreakGeometry(
         const y = top + placed.contentHeight;
         bottoms.push(y);
         unsafeRanges.push({ top, bottom: y });
+        contentBottom = Math.max(contentBottom, y);
         return;
       }
       case "table": {
@@ -718,6 +735,7 @@ function cellBreakGeometry(
           return;
         }
         bottoms.push(top + height);
+        contentBottom = Math.max(contentBottom, top + height);
         const geometry = shiftCellGeometry(
           nestedTableBreakGeometry(placed.table),
           top,
@@ -739,6 +757,7 @@ function cellBreakGeometry(
     unsafeRanges,
     keepTogetherRanges,
     suppressibleLeadingRanges,
+    contentBottom,
   };
 }
 
@@ -747,11 +766,11 @@ const shiftBand = ({ top, bottom }: VisibleBand, by: number): VisibleBand => ({
   bottom: bottom + by,
 });
 
-/** Where a field run of a table row is painted. */
-export type TableRowFieldLine =
+/** Where a run or a paragraph of a table row is painted: its first line. */
+export type TableRowLine =
   | {
       readonly kind: "line";
-      /** The row's cell the run is in, directly or in a table nested in it. */
+      /** The row's cell it is in, directly or in a table nested in it. */
       readonly cellIndex: number;
       /** Its text, from the row top, in the coordinates of the row's clips. */
       readonly text: VisibleBand;
@@ -760,29 +779,29 @@ export type TableRowFieldLine =
   | { readonly kind: "clippedAway" };
 
 /**
- * Where each field run in a row's cells is painted, through tables nested in
- * them. A run in a text box takes the box's extent: a row never breaks
- * through a box.
+ * Where each run and paragraph in a row's cells is painted, through tables
+ * nested in them. What a text box holds takes the box's extent: a row never
+ * breaks through a box.
  */
-export function tableRowFieldLines(
+export function tableRowLines(
   table: TableGeometrySource,
   rowIndex: number,
-): ReadonlyMap<FieldRun, TableRowFieldLine> {
-  const lines = new Map<FieldRun, TableRowFieldLine>();
+): ReadonlyMap<RunOrParagraph, TableRowLine> {
+  const lines = new Map<RunOrParagraph, TableRowLine>();
   const fixedHeight = table.block.rows[rowIndex]?.heightRule === "exact";
   forEachRowCell(table, rowIndex, (row) => {
-    forEachCellRun(
+    forEachCellContent(
       row.cell,
       row.measure,
       row.nested,
-      (run, { text: cellText }) => {
-        // A run's first line holds it, as a top-level paragraph places one.
-        if (run.kind !== "field" || lines.has(run)) {
+      (content, { text: cellText }) => {
+        // Its first line holds it, as in a top-level paragraph.
+        if (lines.has(content)) {
           return;
         }
         const text = shiftBand(cellText, row.offset);
         lines.set(
-          run,
+          content,
           fixedHeight && isTextOutsideBand(row.clip, text.top, text.bottom)
             ? { kind: "clippedAway" }
             : { kind: "line", cellIndex: row.cellIndex, text },
@@ -824,30 +843,35 @@ export function tableBandNotes(
     }
     const fixedHeight = table.block.rows[r]?.heightRule === "exact";
     forEachRowCell(table, r, ({ cell, measure, nested, ...row }) => {
-      forEachCellRun(cell, measure, nested, (run, { line, inHiddenRow }) => {
-        if (
-          run.kind !== "text" ||
-          run.footnoteRefId === undefined ||
-          inHiddenRow ||
-          seen.has(run) ||
-          !hasNote(run.footnoteRefId)
-        ) {
-          return;
-        }
-        seen.add(run);
-        const { top: lineTop, bottom } = shiftBand(line, row.offset);
-        // A fixed-height row (§17.4.81) clips the lines past its box.
-        const end = fixedHeight ? row.clip.bottom : Number.POSITIVE_INFINITY;
-        notes.push({
-          id: run.footnoteRefId,
-          row: r - fromRow,
-          cellIndex: row.cellIndex,
-          line: shiftBand(
-            { top: Math.min(lineTop, end), bottom: Math.min(bottom, end) },
-            top,
-          ),
-        });
-      });
+      forEachCellContent(
+        cell,
+        measure,
+        nested,
+        (run, { line, inHiddenRow }) => {
+          if (
+            run.kind !== "text" ||
+            run.footnoteRefId === undefined ||
+            inHiddenRow ||
+            seen.has(run) ||
+            !hasNote(run.footnoteRefId)
+          ) {
+            return;
+          }
+          seen.add(run);
+          const { top: lineTop, bottom } = shiftBand(line, row.offset);
+          // A fixed-height row (§17.4.81) clips the lines past its box.
+          const end = fixedHeight ? row.clip.bottom : Number.POSITIVE_INFINITY;
+          notes.push({
+            id: run.footnoteRefId,
+            row: r - fromRow,
+            cellIndex: row.cellIndex,
+            line: shiftBand(
+              { top: Math.min(lineTop, end), bottom: Math.min(bottom, end) },
+              top,
+            ),
+          });
+        },
+      );
     });
   }
   return notes;
@@ -907,8 +931,8 @@ export const tableSliceRoom = ({
   return available - growthOf(height);
 };
 
-type CellRunPlace = {
-  /** The run's text, which the painter tests against a slice's band. */
+type CellContentPlace = {
+  /** Its text, which the painter tests against a slice's band. */
   readonly text: VisibleBand;
   /** The line it is on, which no slice breaks. */
   readonly line: VisibleBand;
@@ -917,14 +941,15 @@ type CellRunPlace = {
 };
 
 /**
- * Visits the runs on each line of a cell, where the cell flow places it and
- * through the tables nested in it. A run on several lines is visited on each.
+ * Visits each paragraph of a cell and the runs on each of its lines, where the
+ * cell flow places them and through the tables nested in it. A run on several
+ * lines is visited on each, and so is the paragraph.
  */
-function forEachCellRun(
+function forEachCellContent(
   cell: TableCell | undefined,
   measure: PlacedTableCellMeasure,
   nested: TableNestedOpenings,
-  visit: (run: Run, place: CellRunPlace) => void,
+  visit: (content: RunOrParagraph, place: CellContentPlace) => void,
 ): void {
   forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
@@ -935,7 +960,7 @@ function forEachCellRun(
           const top = y + (line.floatSkipBefore ?? 0);
           y = top + line.lineHeight;
           const baseline = measuredLineBaseline(line, top);
-          const place: CellRunPlace = {
+          const place: CellContentPlace = {
             text: {
               top: baseline - line.ascent,
               bottom: baseline + line.descent,
@@ -943,6 +968,7 @@ function forEachCellRun(
             line: { top, bottom: y },
             inHiddenRow: false,
           };
+          visit(placed.block, place);
           for (let r = line.fromRun; r <= line.toRun; r++) {
             const run = runs[r];
             if (run !== undefined) {
@@ -958,8 +984,8 @@ function forEachCellRun(
           top: contentTop,
           bottom: contentTop + placed.contentHeight,
         };
-        forEachBlockRun(block, (run, inHiddenRow) => {
-          visit(run, { text: box, line: box, inHiddenRow });
+        forEachBlockContent(block, (content, inHiddenRow) => {
+          visit(content, { text: box, line: box, inHiddenRow });
         });
         return;
       }
@@ -970,13 +996,18 @@ function forEachCellRun(
           const hidden = placed.table.block.rows[r]?.hidden === true;
           forEachRowCell(placed.table, r, (row) => {
             const offset = top + row.offset;
-            forEachCellRun(row.cell, row.measure, row.nested, (run, place) => {
-              visit(run, {
-                text: shiftBand(place.text, offset),
-                line: shiftBand(place.line, offset),
-                inHiddenRow: hidden || place.inHiddenRow,
-              });
-            });
+            forEachCellContent(
+              row.cell,
+              row.measure,
+              row.nested,
+              (content, place) => {
+                visit(content, {
+                  text: shiftBand(place.text, offset),
+                  line: shiftBand(place.line, offset),
+                  inHiddenRow: hidden || place.inHiddenRow,
+                });
+              },
+            );
           });
           rowTop += nestedRow.height;
         }
@@ -1310,6 +1341,14 @@ export type CellBreaks = {
   readonly offsets: readonly number[];
 };
 
+/** A cell's breaks, and where its content and the box holding it end. */
+export type BandCellBreaks = CellBreaks & {
+  /** The end of its last line, atomic block or nested table. */
+  readonly contentBottom: number;
+  /** The bottom of its content box, above its padding and bottom border. */
+  readonly innerBottom: number;
+};
+
 /**
  * Each cell's own breaks in the band `[fromRow, toRow)`, by row then cell,
  * relative to the band top.
@@ -1318,15 +1357,17 @@ export function bandCellBreaks(
   table: TableGeometrySource,
   fromRow: number,
   toRow = fromRow + 1,
-): CellBreaks[][] {
+): BandCellBreaks[][] {
   return bandCellGeometries(table, fromRow, toRow).map((cells) =>
-    cells.map(({ unsafeRanges, bottoms }) => {
+    cells.map(({ unsafeRanges, bottoms, contentBottom, innerBottom }) => {
       const lines = mergeBreakRanges(unsafeRanges);
       return {
         lines,
         offsets: bottoms
           .filter((offset) => !isInsideMergedRanges(offset, lines))
           .sort((a, b) => a - b),
+        contentBottom,
+        innerBottom,
       };
     }),
   );
@@ -1455,6 +1496,129 @@ export const bandCellBands = ({
       return { top, bottom: Math.min(cut, Math.max(top, nextTop, ownBreak)) };
     }),
   );
+
+type EmptyRestOptions = {
+  readonly rows: readonly TableBandRow[];
+  readonly measured: readonly TableRowMeasure[];
+  /** The breaks of each cell, by row then cell (`bandCellBreaks`). */
+  readonly cells: readonly (readonly BandCellBreaks[])[];
+  /** Where each of `cells` starts (`bandCellStarts`). */
+  readonly starts: readonly (readonly number[])[];
+  readonly cut: number;
+  /** The most of a row one page holds. */
+  readonly pageRoom: number;
+};
+
+/** The empty end of a tied row's minimum height, in band coordinates. */
+export type BandEmptyRest = {
+  /** The index in the band of the row it belongs to. */
+  readonly index: number;
+  /** Where text goes on: the row's end, or a merged cell's line above it. */
+  readonly resume: number;
+  /**
+   * Whether the row may end at the cut: a page can hold it, and the cut
+   * leaves no end of a nested table unshown.
+   */
+  readonly mayEnd: boolean;
+  /**
+   * Whether the cells ending with the row, made to end at the cut, still
+   * hold their content above their padding, bottom border and cell spacing.
+   */
+  readonly holdsContent: boolean;
+};
+
+/**
+ * The rest of a minimum height below `cut` when that is all the cut leaves of
+ * its row: no cell of the row, and no merged cell beside it, owes a line at or
+ * above the cut. Undefined for a row that is not tied to others, and for one
+ * the cut leaves whole that a page can hold.
+ */
+export const bandEmptyRest = ({
+  rows,
+  measured,
+  cells,
+  starts,
+  cut,
+  pageRoom,
+}: EmptyRestOptions): BandEmptyRest | undefined => {
+  const index = rows.findIndex(
+    ({ top, bottom }) =>
+      top <= cut + BREAK_OFFSET_EPSILON && cut < bottom - BREAK_OFFSET_EPSILON,
+  );
+  const cutRow = rows[index];
+  if (
+    rows.length === 1 ||
+    cutRow === undefined ||
+    measured[index]?.heightSource !== "minimum"
+  ) {
+    return undefined;
+  }
+  const fitsPage = cutRow.bottom - cutRow.top <= pageRoom;
+  if (fitsPage && cut <= cutRow.top + BREAK_OFFSET_EPSILON) {
+    return undefined;
+  }
+  let resume = cutRow.bottom;
+  let mayEnd = fitsPage;
+  let holdsContent = true;
+  for (const [rowIndex, row] of cells.entries()) {
+    for (const [cellIndex, cell] of row.entries()) {
+      const { lines, contentBottom, innerBottom } = cell;
+      const span = rows[rowIndex]?.row.cells[cellIndex]?.rowSpan ?? 1;
+      if (rowIndex + Math.max(1, Math.trunc(span)) === index + 1) {
+        const endedBottom = innerBottom - (cutRow.bottom - cut);
+        holdsContent &&= contentBottom <= endedBottom + BREAK_OFFSET_EPSILON;
+      }
+      const shown = Math.max(cut, starts[rowIndex]?.[cellIndex] ?? 0);
+      const next = lines.find(
+        ({ bottom }) => bottom > shown + BREAK_OFFSET_EPSILON,
+      );
+      if (next === undefined) {
+        if (
+          contentBottom > cut + BREAK_OFFSET_EPSILON &&
+          contentBottom <= cutRow.bottom + BREAK_OFFSET_EPSILON
+        ) {
+          mayEnd = false;
+        }
+        continue;
+      }
+      const isOwn = rowIndex === index && span === 1;
+      // A line the cut runs through waits at its own top, above the cut.
+      if (isOwn || next.top < cut - BREAK_OFFSET_EPSILON) {
+        return undefined;
+      }
+      resume = Math.min(resume, next.top);
+    }
+  }
+  return { index, resume, mayEnd, holdsContent };
+};
+
+type SliceThroughEmptyRestOptions = Omit<EmptyRestOptions, "cut"> & {
+  /** Where the slice starts, in band coordinates. */
+  readonly from: number;
+  readonly slice: number;
+  readonly available: number;
+};
+
+/**
+ * A slice with the empty rest it leaves of a row, as far as its page has room.
+ *
+ * An at-least height is room the row takes, not content: a row whose text has
+ * ended fills the space left on its page and ends there, and what follows it
+ * opens the next page. Only a row no page can hold takes the rest of its
+ * height from the next pages.
+ */
+export const sliceThroughEmptyRest = ({
+  from,
+  slice,
+  available,
+  ...source
+}: SliceThroughEmptyRestOptions): number => {
+  if (slice >= available) {
+    return slice;
+  }
+  const rest = bandEmptyRest({ ...source, cut: from + slice });
+  return rest ? Math.min(available, rest.resume - from) : slice;
+};
 
 /** What the next fragments count as shown, after one showed `bands`. */
 export const bandCellsShownBy = (

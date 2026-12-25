@@ -5,25 +5,15 @@ import {
   describe,
   expect,
   setSystemTime,
-  spyOn,
   test,
 } from "bun:test";
 import fc from "fast-check";
-
-import { applyDocumentOps } from "@stll/docx-core/ops";
 
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { updateFieldOps } from "../canonical/updateFields";
-import { environmentFieldClock } from "../fields/fieldClock";
-import * as fieldResolution from "../fields/resolveFieldValues";
-import { collectFieldRuns } from "../layout-engine/fieldRuns";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
-import type { FieldRun, Layout } from "../layout-engine/types";
-import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
-import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
 import type {
   BlockContent,
   Document,
@@ -31,7 +21,11 @@ import type {
   ParagraphContent,
   Run,
 } from "../types/document";
-import { createFreshRenderRig } from "./__tests__/freshRenderHarness";
+import {
+  paintFields,
+  savedResults,
+  updateFields,
+} from "./__tests__/paintedFields";
 
 const CACHED = "cached";
 const MARK = "Mark";
@@ -193,91 +187,6 @@ const buildDocument = (blocks: Block[]): Document => {
   return { package: { document: { content } } };
 };
 
-type Painted = {
-  /** What the page shows for each field, a box after what draws it. */
-  texts: string[];
-  layout: Layout;
-  positions: ReadonlyMap<string, number>;
-};
-
-const paint = (document: Document): Painted => {
-  const resolved = spyOn(fieldResolution, "resolveFieldValues");
-  try {
-    const doc = toProseDoc(document);
-    const rig = createFreshRenderRig({
-      initialDoc: doc,
-      leadingFrame: true,
-      ext: null,
-    });
-    const artifacts = rig.committedArtifacts();
-    if (!artifacts?.layout) return panic("no layout was committed");
-    const result = resolved.mock.results.at(-1);
-    const values = result?.type === "return" ? result.value.values : new Map();
-    const fields: FieldRun[] = [];
-    for (const block of artifacts.blocks) collectFieldRuns(block, fields);
-    const positions = new Map<string, number>();
-    doc.descendants((node, position) => {
-      const id: unknown = node.attrs["paraId"];
-      if (typeof id === "string") positions.set(id, position);
-    });
-    return {
-      texts: fields.map(({ pmStart, fallback }) => {
-        const value = values.get(pmStart ?? -1);
-        return value?.type === "fixed" ? value.text : (fallback ?? "");
-      }),
-      layout: artifacts.layout,
-      positions,
-    };
-  } finally {
-    resolved.mockRestore();
-  }
-};
-
-const update = (document: Document, { layout, positions }: Painted) => {
-  const ops = updateFieldOps({
-    document,
-    lease: undefined,
-    layout,
-    getParagraphPmStart: (paraId) => positions.get(paraId),
-    numberedReferences: numberedReferencesByParagraph(toProseDoc(document)),
-    clock: environmentFieldClock(),
-  });
-  const applied = applyDocumentOps(document, ops ?? panic("no revision ids"));
-  if (applied.isErr()) throw applied.error;
-  return applied.value.document;
-};
-
-/** The saved result of each field, a box after what draws it. */
-const savedResults = (blocks: readonly BlockContent[]): string[] =>
-  blocks.flatMap((block): string[] => {
-    if (block.type === "table") {
-      return block.rows.flatMap(({ cells }) =>
-        cells.flatMap(({ content }) => savedResults(content)),
-      );
-    }
-    if (block.type !== "paragraph") return [];
-    const own = block.content.flatMap((item) =>
-      item.type === "simpleField"
-        ? [
-            item.content
-              .flatMap((child) => (child.type === "run" ? child.content : []))
-              .map((child) => (child.type === "text" ? child.text : ""))
-              .join(""),
-          ]
-        : [],
-    );
-    const boxed = block.content.flatMap((item) =>
-      item.type === "run"
-        ? item.content.flatMap((child) =>
-            child.type === "shape" && child.shape.textBody
-              ? savedResults(child.shape.textBody.content)
-              : [],
-          )
-        : [],
-    );
-    return [...own, ...boxed];
-  });
-
 describe("fields in text boxes", () => {
   // The page and the update read the same day.
   beforeAll(() => {
@@ -294,12 +203,14 @@ describe("fields in text boxes", () => {
         fc.property(caseArb, (blocks) =>
           withFakeTextMeasure(() => {
             const document = buildDocument(blocks);
-            const painted = paint(document);
-            const updated = update(document, painted);
+            const painted = paintFields(document);
+            const updated = updateFields(document, painted);
             const results = savedResults(updated.package.document.content);
             expect(results).toEqual(painted.texts);
             // Updating again changes nothing.
-            expect(update(updated, paint(updated))).toEqual(updated);
+            expect(updateFields(updated, paintFields(updated))).toEqual(
+              updated,
+            );
           }),
         ),
         { id: "fields.text-box-paint-update", numRuns: 300 },
@@ -358,8 +269,8 @@ describe("fields in text boxes", () => {
   ])("%s", (_name, blocks, results) => {
     withFakeTextMeasure(() => {
       const document = buildDocument(blocks);
-      const painted = paint(document);
-      const updated = update(document, painted);
+      const painted = paintFields(document);
+      const updated = updateFields(document, painted);
       expect(savedResults(updated.package.document.content)).toEqual(results);
       expect(painted.texts).toEqual(results);
     });
@@ -420,7 +331,7 @@ describe("fields in text boxes", () => {
           },
         },
       };
-      const updated = update(document, paint(document));
+      const updated = updateFields(document, paintFields(document));
       const [kept, counted] = updated.package.document.content;
       expect(kept).toEqual(document.package.document.content[0]);
       expect(savedResults(counted ? [counted] : [])).toEqual(["1"]);

@@ -37,6 +37,11 @@ import {
 import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
 import { bookmarksReadBy, expandFieldCode } from "../fields/fieldReads";
 import {
+  createFlowPlaces,
+  type FlowPlaces,
+  type LaidOutFlow,
+} from "../fields/flowPlaces";
+import {
   type BookmarkedText,
   type BookmarkedTextBuilder,
   bookmarkKey,
@@ -46,11 +51,12 @@ import {
   referenceText,
 } from "../fields/referenceText";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
+import { buildSectionPageCounts } from "../fields/sectionPageCounts";
+import { createSeqCounter, type SeqCounter } from "../fields/seqValues";
 import { applyTextFormatSwitch } from "../fields/textFormatSwitch";
 import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
-import type { Layout } from "../layout-engine/types";
 import { HYPHEN_TEXT_CARRIERS } from "../prosemirror/conversion/hyphenTextCarriers";
-import type { NumberedReference } from "../prosemirror/numberedRefFields";
+import type { ParagraphField } from "../prosemirror/numberedRefFields";
 import {
   createStyleEngine,
   type StyleEngine,
@@ -340,48 +346,6 @@ function hasHardPageBreak(paragraph: Paragraph): boolean {
   return false;
 }
 
-function buildPageLookupFromLayout(layout: Layout): {
-  pageAtPmStart: (pmStart: number) =>
-    | {
-        page: number;
-        pageFormat: NumberFormat | undefined;
-        sectionIndex: number;
-      }
-    | undefined;
-  totalPages: number;
-  sectionPageCounts: Map<number, number>;
-} {
-  const sectionPageCounts = new Map<number, number>();
-  for (const page of layout.pages) {
-    const sec = page.sectionIndex ?? 0;
-    sectionPageCounts.set(sec, (sectionPageCounts.get(sec) ?? 0) + 1);
-  }
-  const pageAtPmStart = (pmStart: number) => {
-    for (const page of layout.pages) {
-      for (const fragment of page.fragments) {
-        if (
-          fragment.pmStart !== undefined &&
-          fragment.pmEnd !== undefined &&
-          pmStart >= fragment.pmStart &&
-          pmStart < fragment.pmEnd
-        ) {
-          return {
-            page: page.logicalNumber,
-            pageFormat: page.logicalNumberFormat,
-            sectionIndex: page.sectionIndex ?? 0,
-          };
-        }
-      }
-    }
-    return undefined;
-  };
-  return {
-    pageAtPmStart,
-    totalPages: Math.max(layout.pages.length, 1),
-    sectionPageCounts,
-  };
-}
-
 type RecordParagraph = (
   paragraph: Paragraph,
   tableCell: ParagraphLocation["tableCell"],
@@ -395,9 +359,29 @@ type WalkBlocksOptions = {
   cellText?: string[] | undefined;
 };
 
+/** What a finished layout tells the update. */
+type LaidOutFields = {
+  readonly places: Pick<FlowPlaces, "at">;
+  readonly totalPages: number;
+  readonly sectionPageCounts: Map<number, number>;
+};
+
+const readLaidOutFlow = ({
+  layout,
+  blocks,
+  measures,
+}: LaidOutFlow): LaidOutFields | undefined =>
+  layout.pages.length === 0
+    ? undefined
+    : {
+        places: createFlowPlaces({ blocks, measures, pages: layout.pages }),
+        totalPages: layout.pages.length,
+        sectionPageCounts: buildSectionPageCounts(layout.pages),
+      };
+
 function collectParagraphLocations(
   document: Document,
-  layout: Layout | null | undefined,
+  laidOut: LaidOutFields | undefined,
   getParagraphPmStart: ((paraId: string) => number | undefined) | undefined,
 ): {
   locations: ParagraphLocation[];
@@ -406,10 +390,7 @@ function collectParagraphLocations(
 } {
   const locations: ParagraphLocation[] = [];
   const tableGrids = new Map<Table, (string | undefined)[][]>();
-  const layoutLookup =
-    layout && layout.pages.length > 0 && getParagraphPmStart
-      ? buildPageLookupFromLayout(layout)
-      : undefined;
+  const layoutLookup = getParagraphPmStart ? laidOut : undefined;
 
   let order = 0;
   let fallbackPage = 1;
@@ -419,9 +400,7 @@ function collectParagraphLocations(
   const placeInLayout = ({ paraId }: Paragraph) => {
     const pmStart =
       paraId === undefined ? undefined : getParagraphPmStart?.(paraId);
-    return pmStart === undefined
-      ? undefined
-      : layoutLookup?.pageAtPmStart(pmStart);
+    return pmStart === undefined ? undefined : layoutLookup?.places.at(pmStart);
   };
 
   const recordParagraph: RecordParagraph = (paragraph, tableCell) => {
@@ -1043,7 +1022,7 @@ type EvalEnv = {
   referenceTexts: ReadonlyMap<string, string>;
   styleIndex: ReadonlyMap<string, readonly StyleMatchEntry[]>;
   tableGrids: ReadonlyMap<Table, (string | undefined)[][]>;
-  seqCounters: Map<string, number>;
+  seqCounter: SeqCounter;
   clock: FieldClock;
 };
 
@@ -1211,24 +1190,8 @@ function evaluateInstructionForUpdate(
       });
 
     case "SEQ": {
-      const id = (parsed.argument ?? "").trim().toLowerCase();
-      const resetVal = parsed.switches.find(
-        (s) => s.switch.toLowerCase() === "r",
-      )?.value;
-      const repeat = hasSwitch(parsed, "c");
-      const hidden = hasSwitch(parsed, "h");
-
-      let value: number;
-      if (resetVal !== undefined) {
-        const parsedReset = Number.parseInt(resetVal, 10);
-        value = Number.isNaN(parsedReset) ? 1 : parsedReset;
-      } else if (repeat) {
-        value = env.seqCounters.get(id) ?? 0;
-      } else {
-        value = (env.seqCounters.get(id) ?? 0) + 1;
-      }
-      env.seqCounters.set(id, value);
-      if (hidden) return "";
+      const value = env.seqCounter.next(parsed);
+      if (hasSwitch(parsed, "h")) return "";
       return computePageNumber(value, parsed);
     }
 
@@ -1282,10 +1245,11 @@ function evaluateInstructionForUpdate(
 export type UpdateFieldOpsOptions = {
   document: Document;
   lease: IdLease | undefined;
-  layout?: Layout | null;
+  /** The finished layout the page numbers are read off. */
+  laidOutFlow?: LaidOutFlow | null;
   getParagraphPmStart?: (paraId: string) => number | undefined;
-  /** Each paragraph's fields in order, with the number a numbered REF shows. */
-  numberedReferences: ReadonlyMap<string, readonly NumberedReference[]>;
+  /** Each paragraph's fields in order, over the positions of the layout. */
+  fieldsByParagraph: ReadonlyMap<string, readonly ParagraphField[]>;
   clock: FieldClock;
   editingMode?: "editing" | "suggesting";
   author?: string;
@@ -1301,9 +1265,9 @@ export type UpdateFieldOpsOptions = {
 export function updateFieldOps({
   document,
   lease,
-  layout,
+  laidOutFlow,
   getParagraphPmStart,
-  numberedReferences,
+  fieldsByParagraph,
   clock,
   editingMode = "editing",
   author = "Author",
@@ -1331,11 +1295,12 @@ export function updateFieldOps({
   }
 
   let workingDocument = document;
+  const laidOut = laidOutFlow ? readLaidOutFlow(laidOutFlow) : undefined;
 
   for (let pass = 0; pass < MAX_UPDATE_PASSES; pass += 1) {
     const { locations, tableGrids, stats } = collectParagraphLocations(
       workingDocument,
-      layout,
+      laidOut,
       getParagraphPmStart,
     );
     const { bookmarks, referenceTexts } = collectBookmarks(
@@ -1347,7 +1312,6 @@ export function updateFieldOps({
       if (text !== undefined) bookmarkTextMap.set(name, text);
     }
     const styleIndex = buildStyleIndex(locations, styles);
-    const seqCounters = new Map<string, number>();
 
     const env: EvalEnv = {
       document: workingDocument,
@@ -1357,22 +1321,26 @@ export function updateFieldOps({
       referenceTexts,
       styleIndex,
       tableGrids,
-      seqCounters,
+      seqCounter: createSeqCounter(),
       clock,
     };
 
     const evaluateParagraphFields = <Item extends ParagraphContent>(
       origItems: readonly ParagraphContent[],
       workItems: Item[],
-      loc: ParagraphLocation,
+      paragraphLoc: ParagraphLocation,
       removed: boolean,
-      numbers: Iterator<NumberedReference, undefined>,
+      fields: Iterator<ParagraphField, undefined>,
     ): Item[] => {
       const out = workItems.map((item, idx): Item => {
         const origItem = origItems[idx];
         if (isField(item)) {
-          const numbered = numbers.next().value;
+          const field = fields.next().value;
           if (removed || item.fldLock === true) return item;
+          const place = field && laidOut?.places.at(field.position);
+          const loc = place
+            ? { ...paragraphLoc, pageFormat: undefined, ...place }
+            : paragraphLoc;
           const language = resolveFieldLanguage(item, loc.paragraph, styles);
           const expandedInstruction =
             item.type === "complexField"
@@ -1386,8 +1354,8 @@ export function updateFieldOps({
             loc,
             language,
             env,
-            numbered?.instruction.trim() === expandedInstruction.trim()
-              ? numbered.number
+            field?.instruction.trim() === expandedInstruction.trim()
+              ? field.number
               : undefined,
           );
           if (computed === undefined) return item;
@@ -1407,9 +1375,9 @@ export function updateFieldOps({
           return evaluateParagraphFields(
             origChildren.length === children.length ? origChildren : children,
             children,
-            loc,
+            paragraphLoc,
             removed || isRemoval(item),
-            numbers,
+            fields,
           );
         });
         return next;
@@ -1431,7 +1399,7 @@ export function updateFieldOps({
         loc.paragraph.content,
         loc,
         false,
-        (numberedReferences.get(loc.paragraph.paraId ?? "") ?? []).values(),
+        (fieldsByParagraph.get(loc.paragraph.paraId ?? "") ?? []).values(),
       );
       if (nextContent !== loc.paragraph.content) {
         updatedParagraphMap.set(loc.paragraph, nextContent);

@@ -13,7 +13,7 @@ import {
 } from "../model/document";
 import { maxOf } from "../model/extremes";
 import { applyDocumentOpsForPurpose } from "./apply";
-import { withBodyContent } from "./blocks";
+import { withBodyContent, withStoryContent } from "./blocks";
 import { knownToMeetContract } from "./contract";
 import { IDENTITY_SPACES, identityKeysIn, packageParagraphIds } from "./ids";
 import {
@@ -245,14 +245,19 @@ const withClosingParagraphs = (
     }
     next += 1;
     closing.set(paraId, story);
-    current = replaceStoryBody({
-      document: current,
-      story,
-      body: withBodyContent(body, [
-        ...(carried ?? body.content),
-        { type: "paragraph", paraId, content: [] },
-      ]),
-    });
+    // After a container whose last paragraph ends a section, the paragraph
+    // opens one, which the view then holds.
+    const content: BlockContent[] = [
+      ...(carried ?? body.content),
+      { type: "paragraph", paraId, content: [] },
+    ];
+    current =
+      withStoryContent(current, story, content) ??
+      replaceStoryBody({
+        document: current,
+        story,
+        body: withBodyContent(body, content),
+      });
   }
   return { document: current, closing };
 };
@@ -281,11 +286,14 @@ const withoutBareClosingParagraphs = (
     const last = body.content.at(-1);
     if (last?.type !== "paragraph" || last.paraId !== paraId) continue;
     if (!isBareParagraph(last)) continue;
-    current = replaceStoryBody({
-      document: current,
-      story,
-      body: withBodyContent(body, body.content.slice(0, -1)),
-    });
+    const content = body.content.slice(0, -1);
+    current =
+      withStoryContent(current, story, content) ??
+      replaceStoryBody({
+        document: current,
+        story,
+        body: withBodyContent(body, content),
+      });
   }
   return current;
 };

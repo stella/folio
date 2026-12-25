@@ -1509,8 +1509,8 @@ export type TableFragment = FragmentBase & {
   /** Number of header rows prepended to this continuation fragment (0 or undefined for first fragment). */
   headerRowCount?: number;
   /**
-   * Set on a continuation that opens with a whole row; every reader takes
-   * the fragment's rows through `tableFragmentMeasure`.
+   * Set on a continuation that opens with a whole row, and where the table's
+   * last row ends with its page; every reader takes the fragment's rows through `tableFragmentMeasure`.
    */
   opening?: TableFragmentOpening;
   /**

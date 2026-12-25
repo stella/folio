@@ -20,6 +20,7 @@ import type {
   TableFragment,
 } from "../layout-engine/types";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fieldClock";
+import { createFlowPlaces } from "./flowPlaces";
 import {
   buildNotePlaces,
   buildStoryFieldValues,
@@ -148,9 +149,11 @@ const resolve = (
   inputs: SharedFieldInputs,
 ) =>
   resolveFieldValues({
-    blocks,
-    measures: blocks.map(measureOf),
-    pages,
+    places: createFlowPlaces({
+      blocks,
+      measures: blocks.map(measureOf),
+      pages,
+    }),
     shared: inputs,
   });
 
@@ -231,7 +234,7 @@ describe("resolveFieldValues", () => {
       blocks,
       pages,
       shared({
-        bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
+        bookmarkPages: new Map([["_ref1", { number: 7 }]]),
         seqValues: new Map([[20, 3]]),
       }),
     );
@@ -257,7 +260,7 @@ describe("resolveFieldValues", () => {
     const { values } = resolve(
       blocks,
       pages,
-      shared({ bookmarkPages: new Map([["_Ref1", { number: 9 }]]) }),
+      shared({ bookmarkPages: new Map([["_ref1", { number: 9 }]]) }),
     );
 
     expect(values.get(10)).toEqual(fixed("cached page"));
@@ -342,7 +345,7 @@ describe("resolveFieldValues", () => {
     const stable = resolve(
       [para("a", [matching])],
       [page(2, ["a"])],
-      shared({ bookmarkPages: new Map([["_Ref1", { number: 2 }]]) }),
+      shared({ bookmarkPages: new Map([["_ref1", { number: 2 }]]) }),
     );
     expect(stable.changed).toBe(false);
 
@@ -373,11 +376,10 @@ describe("resolveFieldValues", () => {
 
   test("needs the measures the pages were laid out from", () => {
     expect(() =>
-      resolveFieldValues({
+      createFlowPlaces({
         blocks: [para("a", [field(10, "PAGE")])],
         measures: [],
         pages: [],
-        shared: shared(),
       }),
     ).toThrow("one measure per block");
   });
@@ -507,7 +509,7 @@ describe("resolveNoteFieldValues", () => {
     const values = resolveNoteFieldValues(blocks, note, {
       places,
       shared: shared({
-        bookmarkPages: new Map([["_Ref1", { number: 7 }]]),
+        bookmarkPages: new Map([["_ref1", { number: 7 }]]),
         sectionPageCounts: new Map([
           [0, 1],
           [1, 2],
@@ -560,9 +562,13 @@ describe("a field in a table row split over pages", () => {
     showings: readonly Showing[],
   ) =>
     resolveFieldValues({
-      blocks: [block],
-      measures: [measure],
-      pages: showings.map((showing, index) => showingPage(index + 1, showing)),
+      places: createFlowPlaces({
+        blocks: [block],
+        measures: [measure],
+        pages: showings.map((showing, index) =>
+          showingPage(index + 1, showing),
+        ),
+      }),
       shared: shared(),
     });
 

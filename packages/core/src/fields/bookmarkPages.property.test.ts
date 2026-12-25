@@ -7,7 +7,7 @@ import {
 } from "../../../../test/property-testing";
 import { parseFieldInstruction } from "../docx/fieldParser";
 import type { Page } from "../layout-engine/types";
-import { buildBookmarkPageMap } from "./bookmarkPages";
+import { bookmarkPageMap } from "./__tests__/bookmarkPageMap";
 import { evaluateField } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
@@ -73,7 +73,7 @@ test(
               size: { w: 1, h: 1 },
             }),
           );
-          const bookmarkPages = buildBookmarkPageMap(
+          const bookmarkPages = bookmarkPageMap(
             pages,
             pages.map((_page, index) => ({
               kind: "paragraph",
