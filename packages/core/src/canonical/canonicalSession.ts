@@ -130,6 +130,7 @@ import {
   patchProseDocWindow,
   ProjectionBlockCache,
   projectProseDoc,
+  toProseDoc,
 } from "../prosemirror/conversion/toProseDoc";
 import { COMMENT_RANGE_BOUNDARY_NODE_NAME } from "../prosemirror/extensions/nodes/CommentRangeBoundaryExtension";
 import { heldUnreferencedNotes as notesHeldWithoutReference } from "../prosemirror/noteReferenceReview";
@@ -2057,7 +2058,8 @@ const project = ({
             }
           }
         }
-        return projectProseDoc(
+        const convert = validate === false ? projectProseDoc : toProseDoc;
+        return convert(
           document,
           caches === undefined
             ? options

@@ -38,12 +38,16 @@ const refuseStaging = () => {
 
 /** No document with the words can be shown, drafts included. */
 const refuseProjection = () => {
-  const { patchProseDocWindow, projectProseDoc } = conversion;
+  const { patchProseDocWindow, projectProseDoc, toProseDoc } = conversion;
   const refuse = (document: unknown) => {
     if (JSON.stringify(document).includes(REFUSED))
       throw new Error("The document cannot be shown.");
   };
   spies.push(
+    spyOn(conversion, "toProseDoc").mockImplementation((document, options) => {
+      refuse(document.package.document);
+      return toProseDoc(document, options);
+    }),
     spyOn(conversion, "projectProseDoc").mockImplementation(
       (document, options) => {
         refuse(document.package.document);
