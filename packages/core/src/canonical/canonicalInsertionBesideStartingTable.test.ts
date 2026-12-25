@@ -120,3 +120,60 @@ for (const session of SESSIONS)
     const comments = reopened.getComments();
     expect(comments.map(({ text }) => text)).toEqual(["Why a heading?"]);
   });
+
+for (const mode of MODES)
+  for (const story of ["a comment over the table", "two comments over it"])
+    test(`a paragraph put before a table stays outside ${story} (${mode})`, async () => {
+      const document = fromMarkdown("Before.\n\n| H |\n|---|\n| A |\n\nAfter.");
+      const { content } = document.package.document;
+      const ids = story === "two comments over it" ? [1, 2] : [1];
+      const table = content.findIndex(({ type }) => type === "table");
+      content.splice(
+        table,
+        1,
+        ...ids.map((id) => ({ type: "commentRangeStart" as const, id })),
+        ...content.slice(table, table + 1),
+        ...ids.map((id) => ({ type: "commentRangeEnd" as const, id })),
+      );
+      document.package.document.comments = ids.map((id) => ({
+        id,
+        author: "Reader",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "run", content: [{ type: "text", text: `Note ${id}` }] },
+            ],
+          },
+        ],
+      }));
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await createDocx(document),
+        { session: "canonical" },
+      );
+      const covered = (of: FolioDocxReviewer) =>
+        of.getComments().map(({ anchoredText }) => anchoredText);
+      expect(covered(reviewer)).toEqual(ids.map(() => "HA"));
+      const { skipped } = reviewer.applyOperations(
+        [
+          {
+            id: "paragraph",
+            type: "insertBeforeBlock",
+            blockId: blockId(reviewer, "H"),
+            text: "Put.",
+            tablePlacement: "besideTable",
+          },
+        ],
+        { undefinedReferences: "refuse", mode },
+      );
+      expect(skipped).toEqual([]);
+      const reopened = await FolioDocxReviewer.fromBuffer(
+        await reviewer.toBuffer(),
+        { session: "canonical" },
+      );
+      if (mode === "tracked-changes") reopened.acceptAll();
+      for (const read of [reviewer, reopened]) {
+        expect(texts(read)).toEqual(["Before.", "Put.", "H", "A", "After."]);
+        expect(covered(read)).toEqual(ids.map(() => "HA"));
+      }
+    });
