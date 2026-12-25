@@ -8,6 +8,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import type { MediaFile } from "../types/document";
+import { describedPreview } from "./__tests__/describedPreview";
 import { parseChartPreview } from "./chartPreview";
 import { MAX_PREVIEW_POINTS, MAX_PREVIEW_SHAPES } from "./diagramPreview";
 import { parseDocx } from "./parser";
@@ -70,7 +71,7 @@ const parsedDrawing = (xml: string) => {
 
 const expectEmptyFrame = (image: ReturnType<typeof preview>): void => {
   expect(image?.preview?.kind).toBe("chart");
-  expect(image?.preview?.shapes).toEqual([]);
+  expect(describedPreview(image)?.shapes).toEqual([]);
   expect(image?.size).toEqual({ width: 1000, height: 1000 });
 };
 
@@ -88,7 +89,7 @@ describe("chart previews", () => {
         `<c:barDir val="col"/><c:grouping val="clustered"/>${series([-5, 10])}`,
       ),
     );
-    const shapes = image?.preview?.shapes ?? [];
+    const shapes = describedPreview(image)?.shapes ?? [];
     expect(shapes).toHaveLength(2);
     expect(shapes[0]).toEqual({
       type: "rect",
@@ -118,7 +119,7 @@ describe("chart previews", () => {
     ["pie", "pieChart", series([1, 2, 3])],
     ["doughnut", "doughnutChart", series([1, 2, 3])],
   ])("renders a bounded %s chart", (_name, kind, body) => {
-    const shapes = preview(chart(kind, body))?.preview?.shapes ?? [];
+    const shapes = describedPreview(preview(chart(kind, body)))?.shapes ?? [];
     expect(shapes.length).toBeGreaterThan(0);
     expect(shapes.length).toBeLessThanOrEqual(MAX_PREVIEW_SHAPES);
     expect(
@@ -186,12 +187,13 @@ describe("chart previews", () => {
       [xmlFile("word/charts/_rels/chart1.xml.rels", rels), [image.path, image]],
     );
     expect(result?.src).toBeUndefined();
-    expect(result?.preview?.shapes).toHaveLength(1);
+    expect(describedPreview(result)?.shapes).toHaveLength(1);
   });
 
   test("connects four line points without implicit markers", () => {
     const shapes =
-      preview(chart("lineChart", series([1, 3, 2, 4])))?.preview?.shapes ?? [];
+      describedPreview(preview(chart("lineChart", series([1, 3, 2, 4]))))
+        ?.shapes ?? [];
     expect(shapes).toHaveLength(1);
     const line = shapes.at(0);
     expect(line?.type).toBe("polyline");
@@ -231,20 +233,24 @@ describe("chart previews", () => {
       [0, 1],
       [2, 2],
     ])}`;
-    const bars = preview(
-      chart("barChart", `<c:barDir val="col"/><c:ser>${caches}</c:ser>`),
-    )?.preview?.shapes;
+    const bars = describedPreview(
+      preview(
+        chart("barChart", `<c:barDir val="col"/><c:ser>${caches}</c:ser>`),
+      ),
+    )?.shapes;
     expect(bars).toHaveLength(2);
     expect(
       bars?.map((shape) => (shape.type === "rect" ? shape.x : null)),
     ).toEqual([108.66666666666667, 682]);
 
-    const lines = preview(
-      chart(
-        "lineChart",
-        `<c:ser><c:marker><c:symbol val="circle"/></c:marker>${caches}</c:ser>`,
+    const lines = describedPreview(
+      preview(
+        chart(
+          "lineChart",
+          `<c:ser><c:marker><c:symbol val="circle"/></c:marker>${caches}</c:ser>`,
+        ),
       ),
-    )?.preview?.shapes;
+    )?.shapes;
     expect(lines).toHaveLength(2);
     expect(lines?.every((shape) => shape.type === "rect")).toBe(true);
   });
@@ -259,8 +265,9 @@ describe("chart previews", () => {
       [0, 1],
       [1, 2],
     ])}`;
-    const shapes = preview(chart("lineChart", `<c:ser>${caches}</c:ser>`))
-      ?.preview?.shapes;
+    const shapes = describedPreview(
+      preview(chart("lineChart", `<c:ser>${caches}</c:ser>`)),
+    )?.shapes;
     const line = shapes?.at(0);
     expect(line?.type).toBe("polyline");
     if (line?.type !== "polyline")
@@ -288,7 +295,8 @@ describe("chart previews", () => {
 
   test("pie sectors start at twelve o'clock and use proportional angles", () => {
     const shapes =
-      preview(chart("pieChart", series([1, 1, 2])))?.preview?.shapes ?? [];
+      describedPreview(preview(chart("pieChart", series([1, 1, 2]))))?.shapes ??
+      [];
     expect(
       shapes.map((shape) =>
         shape.type === "polygon" ? shape.points.at(0) : null,
@@ -302,8 +310,11 @@ describe("chart previews", () => {
 
   test("doughnut geometry stays outside the authored hole", () => {
     const shapes =
-      preview(chart("doughnutChart", `${series([1, 1])}<c:holeSize val="60"/>`))
-        ?.preview?.shapes ?? [];
+      describedPreview(
+        preview(
+          chart("doughnutChart", `${series([1, 1])}<c:holeSize val="60"/>`),
+        ),
+      )?.shapes ?? [];
     for (const shape of shapes)
       if (shape.type === "polygon")
         for (const point of shape.points) {
@@ -386,7 +397,8 @@ describe("chart previews", () => {
         }),
         (kind, values) => {
           const body = `${kind === "barChart" ? '<c:barDir val="col"/><c:grouping val="stacked"/>' : ""}${series(values)}${kind === "barChart" ? series(values, "ED7D31") : ""}`;
-          const shapes = preview(chart(kind, body))?.preview?.shapes ?? [];
+          const shapes =
+            describedPreview(preview(chart(kind, body)))?.shapes ?? [];
           return shapes.every((shape) =>
             shape.type === "rect"
               ? [shape.x, shape.y, shape.width, shape.height].every(
@@ -423,7 +435,8 @@ describe("chart previews", () => {
           `<c:barDir val="col"/><c:grouping val="stacked"/>${series([value])}${series([value], "ED7D31")}`,
         ],
       ] as const) {
-        const shapes = preview(chart(kind, body))?.preview?.shapes ?? [];
+        const shapes =
+          describedPreview(preview(chart(kind, body)))?.shapes ?? [];
         expect(
           shapes.every((shape) =>
             shape.type === "rect"

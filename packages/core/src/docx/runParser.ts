@@ -1065,7 +1065,8 @@ const preserveOnlyDrawing = (
  *   with its inner paragraph content (it needs the style/numbering/theme
  *   context that is only available at the block parser level).
  * - `wps:wsp` that is a straight line without text → an image whose preview is
- *   the line, over the preserved raw XML.
+ *   the line, over the preserved raw XML; or a `ShapeContent` where
+ *   `replaysUntilEdited` and the shape model holds the whole line.
  * - any other `wps:wsp` without text body → generic shape; parsed via
  *   `shapeParser.parseShapeFromDrawing` into a `ShapeContent`.
  * - anything the model cannot project (a group the rasterizer declines,
@@ -1076,6 +1077,7 @@ function parseDrawingContent(
   rels: RelationshipMap | null,
   media: Map<string, MediaFile> | null,
   previews: PreviewLedger,
+  replaysUntilEdited = false,
 ): DrawingContent | ShapeContent | null {
   const groupImage = parseGroupDrawing(
     element,
@@ -1127,15 +1129,23 @@ function parseDrawingContent(
       rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
     };
   }
+  // A line is an editable shape where an untouched save writes back the block
+  // it came in and the shape model holds all it paints; a theme line its style
+  // names is not in that model.
   const line = parseStraightLineDrawing(element);
-  if (line) {
+  const isEditableLine =
+    replaysUntilEdited &&
+    line?.preview?.kind === "line" &&
+    line.preview.styleLine === undefined &&
+    !shouldPreserveRawShapeDrawing(element);
+  if (line && !isEditableLine) {
     return preserveOnlyDrawing(captureVerbatimXml(element), line);
   }
   if (shouldPreserveRawShapeDrawing(element)) {
     return preserveOnlyDrawing(captureVerbatimXml(element));
   }
 
-  // Generic shapes (rect/ellipse/arrow/...) come in here as wps:wsp
+  // Generic shapes (rect/ellipse/line/arrow/...) come in here as wps:wsp
   // with no text body. Text-box shapes are left for the block-content
   // post-pass; image drawings fall through to parseImage.
   const shape = parseShapeFromDrawing(element);
@@ -1447,6 +1457,7 @@ function parseRunContents(
                 rels,
                 media,
                 previews,
+                isSoleBranchChild(targetEl, innerChild),
               );
               // Keep package-referenced drawings even when the browser cannot render
               // the media. The serializer must preserve the relationship reference.

@@ -110,6 +110,15 @@ const lineDrawing = ({
   );
 };
 
+/** A line without a style in an `mc:Choice` is a shape node, not a picture. */
+const asEditableShape = (line: string): string =>
+  line
+    .replace(
+      "<w:drawing>",
+      '<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>',
+    )
+    .replace("</w:drawing>", "</w:drawing></mc:Choice></mc:AlternateContent>");
+
 const STORIES = ["body", "header", "footer", "cell"] as const;
 type Story = (typeof STORIES)[number];
 
@@ -576,12 +585,14 @@ describe("a straight line on both painters", () => {
           }),
           fc.integer({ min: 0, max: 120_000 }),
           fc.constantFrom("solid", "dash", "lgDashDot", "sysDot"),
-          async (shape, width, dash) => {
+          fc.boolean(),
+          async (shape, width, dash, editable) => {
+            const markup = lineDrawing({
+              ...shape,
+              outline: `<a:ln w="${String(width)}">${RED}<a:prstDash val="${dash}"/></a:ln>`,
+            });
             const { displayList, pagePainter } = await paint(
-              lineDrawing({
-                ...shape,
-                outline: `<a:ln w="${String(width)}">${RED}<a:prstDash val="${dash}"/></a:ln>`,
-              }),
+              editable ? asEditableShape(markup) : markup,
             );
             const inList = only(displayList);
             const onPage = only(pagePainter);

@@ -171,6 +171,13 @@ const SAVED = [
     xml: drawing({ extra: "<a:effectLst/>" }),
   },
   { name: "a line with a VML fallback", xml: alternateContent(drawing()) },
+  { name: "a bare line without a style", xml: drawing({ style: "" }) },
+  {
+    name: "a line without a style with a VML fallback",
+    xml: alternateContent(
+      drawing({ style: "", outline: `<a:ln>${RED}</a:ln>` }),
+    ),
+  },
   {
     name: "two lines in one Choice",
     xml: alternateContent(drawing() + drawing({ preset: "line" })),
