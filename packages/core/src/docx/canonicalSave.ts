@@ -232,12 +232,13 @@ export const serializeCanonicalSave = async ({
   const bound =
     boundControls === undefined || openedPackage === undefined
       ? undefined
-      : await import("./boundControlSave").then(({ saveBoundControls }) =>
-          saveBoundControls({
-            document,
-            changes: boundControls,
-            source: openedPackage,
-          }),
+      : await import("../internal/boundControlSave").then(
+          ({ saveBoundControls }) =>
+            saveBoundControls({
+              document,
+              changes: boundControls,
+              source: openedPackage,
+            }),
         );
   const content = bound?.document ?? document;
   // The package the session last saved, when it has one, is what this save
@@ -380,7 +381,7 @@ export const serializeCanonicalSave = async ({
       ]),
     });
   if (bound !== undefined) {
-    const { withBoundStores } = await import("./boundControlSave");
+    const { withBoundStores } = await import("../internal/boundControlSave");
     buffer = await withBoundStores(buffer, bound.stores);
     for (const [type, count] of [
       ["boundControlUnmatched", bound.unmatched],

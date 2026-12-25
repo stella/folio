@@ -1,0 +1,421 @@
+import type { BlockContent, Document } from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
+import type {
+  BoundControlChanges,
+  BoundControlRecord,
+  RemovedBoundControl,
+} from "./boundControlChanges";
+/**
+ * What a session's edits did to its bound controls. Each control an edit
+ * touched has one record. A step keeps what it overwrote, so undo and redo put
+ * back exactly the records that stood, and nothing is worked out again.
+ */
+import {
+  type BoundControl,
+  boundControlsIn,
+  boundControlStories,
+  boundControlText,
+  isShown,
+  recordOfUntouched,
+  shownTextOf,
+} from "./boundControls";
+
+const NO_CONTROLS: readonly BoundControl[] = [];
+
+/** A block is never changed in place, so its controls are read once. */
+const controlsByBlock = new WeakMap<BlockContent, readonly BoundControl[]>();
+
+const controlsOfBlock = (block: BlockContent): readonly BoundControl[] => {
+  const known = controlsByBlock.get(block);
+  if (known !== undefined) return known;
+  const found = boundControlsIn([block]);
+  const controls = found.length === 0 ? NO_CONTROLS : found;
+  controlsByBlock.set(block, controls);
+  return controls;
+};
+
+const controlsOf = (blocks: readonly BlockContent[]): BoundControl[] =>
+  blocks.flatMap(controlsOfBlock).filter(isShown);
+
+const controlsInStories = (document: Document): BoundControl[] =>
+  boundControlStories(document).flatMap(controlsOf);
+
+type ChangedBlocks = { before: BlockContent[]; after: BlockContent[] };
+
+/** What stands between the blocks two lists start and end with in common. */
+const changedBlocks = (
+  before: readonly BlockContent[],
+  after: readonly BlockContent[],
+): ChangedBlocks => {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (
+    end < shorter - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  )
+    end += 1;
+  return {
+    before: before.slice(start, before.length - end),
+    after: after.slice(start, after.length - end),
+  };
+};
+
+/** The changed blocks of every story, gathered so a move between stories is seen whole. */
+const changesBetween = (before: Document, after: Document): ChangedBlocks => {
+  const earlier = boundControlStories(before);
+  const later = boundControlStories(after);
+  const changes: ChangedBlocks = { before: [], after: [] };
+  for (
+    let index = 0;
+    index < Math.max(earlier.length, later.length);
+    index += 1
+  ) {
+    const from = earlier[index] ?? [];
+    const to = later[index] ?? [];
+    if (from === to) continue;
+    const changed = changedBlocks(from, to);
+    changes.before.push(...changed.before);
+    changes.after.push(...changed.after);
+  }
+  return changes;
+};
+
+const countBy = (labels: readonly string[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return counts;
+};
+
+/**
+ * What tells a control across an edit, the surest first: its record, its place
+ * and text, its paragraph and text, and its paragraph where that holds as many
+ * as before. A move changes how many, and can give a control another one's
+ * `w:id`: then its text tells, and only after that its `w:id` or, for one
+ * without, its paragraph and its order in the document.
+ */
+const labelsOf = (controls: readonly BoundControl[]) => {
+  const hostOf = ({ signature, paragraphs }: BoundControl) =>
+    canonicalJson([signature, paragraphs.at(0)?.paraId?.toUpperCase()]);
+  const inHost = countBy(controls.map(hostOf));
+  return [
+    ({ records }: BoundControl) => records[0],
+    (control: BoundControl) => `${control.key} ${shownTextOf(control)}`,
+    (control: BoundControl) => `${hostOf(control)} ${shownTextOf(control)}`,
+    (control: BoundControl) => {
+      const host = hostOf(control);
+      return `${host} ${String(inHost.get(host))} ${control.hasId ? control.key : ""}`;
+    },
+    (control: BoundControl) => `${control.signature} ${shownTextOf(control)}`,
+    (control: BoundControl) => (control.hasId ? control.key : hostOf(control)),
+    ({ hasId, signature }: BoundControl) => (hasId ? undefined : signature),
+  ];
+};
+
+/** Which control of `earlier` each one of `later` is. */
+const pairedControls = (
+  earlier: readonly BoundControl[],
+  later: readonly BoundControl[],
+): Map<BoundControl, BoundControl> => {
+  const paired = new Map<BoundControl, BoundControl>();
+  const labelsBefore = labelsOf(earlier);
+  let left = [...earlier];
+  let open = [...later];
+  for (const [index, labelOf] of labelsOf(later).entries()) {
+    if (left.length === 0 || open.length === 0) break;
+    const labelBefore = labelsBefore[index] ?? labelOf;
+    const alike = new Map<unknown, BoundControl[]>();
+    for (const control of left) {
+      const label = labelBefore(control);
+      if (label === undefined) continue;
+      const known = alike.get(label);
+      if (known === undefined) alike.set(label, [control]);
+      else known.push(control);
+    }
+    for (const control of open) {
+      const from = alike.get(labelOf(control))?.shift();
+      if (from !== undefined) paired.set(control, from);
+    }
+    const taken = new Set(paired.values());
+    left = left.filter((control) => !taken.has(control));
+    open = open.filter((control) => !paired.has(control));
+  }
+  return paired;
+};
+
+/** An edit that shortened the text of a control. */
+type Cut = { binding: string; before: string; after: string };
+
+/**
+ * Whether `text` is what a cut took out of a control's text. The edit that
+ * splits a control may delete some of the text as well, so for that one `text`
+ * can be less than what is gone.
+ */
+const isTakenBy = (
+  { before, after }: Cut,
+  text: string,
+  isSplit: boolean,
+): boolean => {
+  const left = before.length - after.length - text.length;
+  if (text === "" || left < 0 || (left > 0 && !isSplit)) return false;
+  if (
+    (before.startsWith(after) && before.endsWith(text)) ||
+    (before.startsWith(text) && before.endsWith(after))
+  )
+    return true;
+  for (
+    let at = before.indexOf(text);
+    at !== -1;
+    at = before.indexOf(text, at + 1)
+  )
+    if (before.slice(0, at) + before.slice(at + text.length) === after)
+      return true;
+  return false;
+};
+
+type Entry =
+  | { type: "record"; value: BoundControlRecord }
+  | { type: "removed"; value: RemovedBoundControl }
+  | { type: "cut"; value: Cut }
+  /** A text a piece holds or held: a copy of a piece is one as well. */
+  | { type: "pieceText" };
+
+const pieceTextKey = (binding: string, text: string) =>
+  `=${canonicalJson([binding, text])}`;
+
+/** The entries a step overwrote, and the documents before and after it. */
+type Step = {
+  from: Document;
+  to: Document;
+  overwritten: Map<string, Entry | undefined>;
+};
+
+/** Whether two documents hold the same controls with the same texts. */
+const holdSameControls = (one: Document, other: Document): boolean => {
+  const { before, after } = changesBetween(one, other);
+  const shown = (blocks: readonly BlockContent[]) =>
+    canonicalJson(
+      controlsOf(blocks).map((control) => [control.key, shownTextOf(control)]),
+    );
+  return shown(before) === shown(after);
+};
+
+export class BoundControlJournal {
+  /** Records by the key of their control; what was removed or cut by a number. */
+  private readonly entries: Map<string, Entry>;
+  /** The steps an undo and a redo take back, the next one last. */
+  private readonly past: Step[] = [];
+  private readonly undone: Step[] = [];
+  private readonly touched: Set<string>;
+  private changes: number;
+
+  /** A journal for a session, going on from another's. */
+  constructor(from?: BoundControlJournal) {
+    this.entries = new Map(from?.entries);
+    this.touched = new Set(from?.touched);
+    this.changes = from?.changes ?? 0;
+  }
+
+  private recordOf(control: BoundControl): BoundControlRecord {
+    const entry = this.entries.get(`#${control.key}`);
+    return entry?.type === "record" ? entry.value : recordOfUntouched(control);
+  }
+
+  /** Put entries in place, giving back those they overwrite. */
+  private write(
+    entries: ReadonlyMap<string, Entry | undefined>,
+  ): Step["overwritten"] {
+    const overwritten: Step["overwritten"] = new Map();
+    for (const [key, entry] of entries) {
+      overwritten.set(key, this.entries.get(key));
+      if (entry === undefined) this.entries.delete(key);
+      else this.entries.set(key, entry);
+    }
+    return overwritten;
+  }
+
+  /** Record what one committed edit changed. */
+  record(
+    before: Document,
+    after: Document,
+    origin: "input" | "undo" | "redo" | "remote",
+  ): void {
+    const changed = changesBetween(before, after);
+    const earlier = controlsOf(changed.before);
+    const later = controlsOf(changed.after);
+    if (earlier.length === 0 && later.length === 0) return;
+    const isUndo = origin === "undo";
+    if (isUndo || origin === "redo") {
+      if (holdSameControls(before, after)) return;
+      const [steps, reversed] = isUndo
+        ? [this.past, this.undone]
+        : [this.undone, this.past];
+      // One undo can take back several edits. Where another's edit since
+      // leaves no step from exactly this document, it takes back the last.
+      const taken = steps.splice(
+        steps.findLastIndex(({ from }) => holdSameControls(from, after)),
+      );
+      for (const { from, to, overwritten } of taken.toReversed())
+        reversed.push({
+          from: to,
+          to: from,
+          overwritten: this.write(overwritten),
+        });
+      if (taken.length > 0) return;
+    }
+    const entries = this.changesOf({ before, after, earlier, later });
+    if (entries.size === 0) return;
+    const overwritten = this.write(entries);
+    // Another's edit is no step of this session.
+    if (origin === "remote") return;
+    this.past.push({ from: before, to: after, overwritten });
+    this.undone.length = 0;
+  }
+
+  /** The entries an edit writes. */
+  private changesOf({
+    before,
+    after,
+    earlier,
+    later,
+  }: {
+    before: Document;
+    after: Document;
+    earlier: readonly BoundControl[];
+    later: readonly BoundControl[];
+  }): Map<string, Entry | undefined> {
+    const entries = new Map<string, Entry | undefined>();
+    this.changes += 1;
+    const newKey = () => `${String(this.changes)}.${String(entries.size)}`;
+    const paired = pairedControls(earlier, later);
+    const staying = new Set(paired.values());
+    for (const control of earlier) {
+      if (staying.has(control)) continue;
+      const { binding, access, suggestion } = control;
+      this.touched.add(binding);
+      entries.set(`#${control.key}`, undefined);
+      entries.set(newKey(), {
+        type: "removed",
+        value: {
+          binding,
+          access,
+          shown: shownTextOf(control),
+          isCounted: suggestion === undefined,
+          record: this.recordOf(control),
+        },
+      });
+    }
+    const added: BoundControl[] = [];
+    const kept = new Map<string, Entry>();
+    for (const control of later) {
+      const from = paired.get(control);
+      if (from === undefined) {
+        added.push(control);
+        continue;
+      }
+      if (
+        from.key === control.key &&
+        from.records.length === control.records.length &&
+        from.records.every((record, at) => record === control.records[at])
+      )
+        continue;
+      const { binding } = control;
+      this.touched.add(binding);
+      const record = this.recordOf(from);
+      const was = boundControlText(from, record.prompt);
+      const now = boundControlText(control, record.prompt);
+      if (record.added === "piece")
+        entries.set(pieceTextKey(binding, now), { type: "pieceText" });
+      if (now.length < was.length) {
+        entries.set(newKey(), {
+          type: "cut",
+          value: { binding, before: was, after: now },
+        });
+      }
+      if (from.key !== control.key) entries.set(`#${from.key}`, undefined);
+      kept.set(`#${control.key}`, {
+        type: "record",
+        value: {
+          ...record,
+          isTouched: true,
+          at: now === was ? record.at : this.changes,
+        },
+      });
+    }
+    // Read only here: an edit that adds no control need not go through them.
+    const standing =
+      added.length === 0 ? [] : [...new Map([...this.entries, ...entries])];
+    const removed = standing.flatMap(([key, entry]) =>
+      entry?.type === "removed" ? [{ key, value: entry.value }] : [],
+    );
+    const cuts = standing.flatMap(([cutKey, entry]) =>
+      entry?.type === "cut"
+        ? [{ ...entry.value, isSplit: entries.has(cutKey) }]
+        : [],
+    );
+    for (const control of added) {
+      const { binding, key } = control;
+      const shown = shownTextOf(control);
+      this.touched.add(binding);
+      // One back with the text it left with is the same control, moved.
+      const at = removed.findLastIndex(
+        ({ value }) => value.binding === binding && value.shown === shown,
+      );
+      const [back] = at === -1 ? [] : removed.splice(at, 1);
+      if (back !== undefined) {
+        entries.set(back.key, undefined);
+        kept.set(`#${key}`, { type: "record", value: back.value.record });
+        continue;
+      }
+      const own = recordOfUntouched(control);
+      const alike = (document: Document, text: string) =>
+        controlsInStories(document).find(
+          (other) => other.binding === binding && shownTextOf(other) === text,
+        );
+      // A copy of a control filled in over its prompt is still marked.
+      const source =
+        own.prompt === undefined ? undefined : alike(before, shown);
+      const { prompt } = source === undefined ? own : this.recordOf(source);
+      const pieceText = pieceTextKey(binding, shown);
+      const isPiece =
+        this.entries.has(pieceText) ||
+        cuts.some(
+          (cut) =>
+            cut.binding === binding &&
+            isTakenBy(cut, shown, cut.isSplit) &&
+            // A text taken whole is a piece only while its control stays empty.
+            (cut.after !== "" || alike(after, "") !== undefined),
+        );
+      if (isPiece) entries.set(pieceText, { type: "pieceText" });
+      kept.set(`#${key}`, {
+        type: "record",
+        value: {
+          ...own,
+          prompt,
+          base: boundControlText(control, prompt),
+          added: isPiece ? "piece" : "copy",
+        },
+      });
+    }
+    // A move can give a control the key another one had.
+    for (const [key, entry] of kept) entries.set(key, entry);
+    return entries;
+  }
+
+  /** What a save writes for the changes recorded, or `undefined` for none. */
+  capture(): BoundControlChanges | undefined {
+    if (this.touched.size === 0) return undefined;
+    return {
+      records: new Map(
+        [...this.entries].flatMap(([key, entry]) =>
+          entry.type === "record" ? [[key.slice(1), entry.value]] : [],
+        ),
+      ),
+      removed: [...this.entries.values()].flatMap((entry) =>
+        entry.type === "removed" ? [entry.value] : [],
+      ),
+      changedBindings: [...this.touched],
+    };
+  }
+}

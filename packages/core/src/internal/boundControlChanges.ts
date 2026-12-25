@@ -1,0 +1,40 @@
+/** What a save is told of a session's edits to bound controls. */
+
+/** What a session knows of a control one of its edits touched. */
+export type BoundControlRecord = {
+  /** The text it holds while no edit gave it another. */
+  base: string;
+  /** When its text last changed: of two controls on one node, the later wins. */
+  at: number;
+  /** The prompt it came with, where it is marked as showing one. */
+  prompt?: string | undefined;
+  /** Whether an edit changed it since it came, its text or not. */
+  isTouched: boolean;
+  /**
+   * Set for a control an edit added: a `copy`, which shows the value of the
+   * others on its node until it is edited, or a `piece` cut from another,
+   * whose text is its own. The only one on its node states its text.
+   */
+  added?: "copy" | "piece";
+};
+
+/** A control an edit removed. */
+export type RemovedBoundControl = {
+  binding: string;
+  access: "written" | "unsupported";
+  /** What it showed, a prompt included. */
+  shown: string;
+  /** Whether it stood outside every pending tracked change. */
+  isCounted: boolean;
+  record: BoundControlRecord;
+};
+
+/** What a session's edits mean for its bound controls. */
+export type BoundControlChanges = {
+  /** The record of each control an edit touched, by its key. */
+  records: ReadonlyMap<string, BoundControlRecord>;
+  /** The controls edits removed and did not put back. */
+  removed: readonly RemovedBoundControl[];
+  /** The bindings of every control that ever changed, undone changes included. */
+  changedBindings: readonly string[];
+};

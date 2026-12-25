@@ -32,6 +32,18 @@ const DIAGNOSTICS = {
     type: "sourceReplayUnavailable",
     part: "word/document.xml",
   },
+  boundControlUnwritten: {
+    type: "boundControlUnwritten",
+    part: "word/document.xml",
+  },
+  boundControlUnmatched: {
+    type: "boundControlUnmatched",
+    part: "word/document.xml",
+  },
+  boundControlUnbound: {
+    type: "boundControlUnbound",
+    part: "word/document.xml",
+  },
 } as const satisfies Record<SaveDiagnostic["type"], SaveDiagnostic>;
 
 const PHASES = {
@@ -73,7 +85,9 @@ test(
               });
               for (const recorded of errors) {
                 expect(isCanonicalSaveFallback(recorded)).toBe(
-                  diagnostic.type === "selectiveSaveRefused" &&
+                  (diagnostic.type === "selectiveSaveRefused" ||
+                    diagnostic.type === "boundControlUnwritten" ||
+                    diagnostic.type === "boundControlUnmatched") &&
                     (phase.type === "save" || phase.type === "finalSave"),
                 );
                 expect(

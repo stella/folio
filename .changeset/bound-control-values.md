@@ -4,13 +4,13 @@
 
 Write an edited plain text control that is bound to a custom XML part back to that part, and to every other control bound to the same value, so the edit stands when the document is opened again. A control no edit changed writes nothing.
 
-Covered: controls in a line, around paragraphs and around one table cell, in the body, headers, footers, footnotes and endnotes, with or without a `w:id`. A control filled in over its prompt loses `w:showingPlcHdr`. A control cut and pasted, or dragged, keeps its binding, and of several edited controls on one value the one edited last is written, wherever they were moved. A whole control pasted beside others on its value also keeps the binding: until it is edited, a save gives it their value, whatever text it was copied with. An edited control that is then removed leaves its value to the others. Binding paths may name elements and attributes in any script. Opening fills the same controls, leaves the formatting of a control that already shows its value, and leaves a control inside a pending tracked insertion as it is.
+Covered: controls in a line, around paragraphs and around one table cell, in the body, headers, footers, footnotes and endnotes, with or without a `w:id`. A control filled in over its prompt loses `w:showingPlcHdr`. A control cut and pasted, or dragged, keeps its binding, and of several edited controls on one value the one edited last is written, wherever they were moved. A whole control pasted beside others on its value also keeps the binding: until its text is edited, a save gives it their value, whatever text it was copied with. When the others are deleted and it is the last one on its value, it keeps the text it shows, and a save writes that text. An edited control that is then removed leaves its value to the others. Binding paths may name elements and attributes in any script. Opening fills the same controls, leaves the formatting of a control that already shows its value, and leaves a control inside a pending tracked insertion as it is.
 
 Not covered, each reported by a save diagnostic:
 
 - `boundControlUnwritten`: an edited control whose value no custom XML part takes, because its path is not a plain absolute one, its part is missing or cannot be edited in place, it is bound to document properties, it stands around a table row or several cells, or it is a date, list, checkbox or rich text control.
 - `boundControlUnmatched`: a control with a pending tracked change, or of several paragraphs, that keeps its own content while another control's edit changed the shared value.
-- `boundControlUnbound`: a piece split off a control that stays, written without the binding so that it keeps its text.
+- `boundControlUnbound`: a piece split off a control that stays, written without the binding so that it keeps its text, wherever it is moved or copied. If it is the last control on its value it keeps the binding, and a save writes its text.
 
 Three things to know about tracked changes and prompts:
 

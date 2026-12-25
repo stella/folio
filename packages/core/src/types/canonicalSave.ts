@@ -1,4 +1,4 @@
-import type { BoundControlChanges } from "../docx/boundControls";
+import type { BoundControlChanges } from "../internal/boundControlChanges";
 import type { Document } from "./document";
 
 /** Committed model and conservative changes relative to its parsed source package. */

@@ -1,3 +1,9 @@
+import {
+  visitDocxContentSlots,
+  visitInlineContentSlots,
+  visitInlineContentSlotsInContent,
+} from "../docx/paragraphTraversal";
+import { preservedSdtChild } from "../docx/sdtProperties";
 /**
  * The bound content controls of a document, as a session reads them.
  * `boundControlSave.ts` writes their values, and only a save loads it.
@@ -19,12 +25,7 @@ import type {
   TableRow,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
-import {
-  visitDocxContentSlots,
-  visitInlineContentSlots,
-  visitInlineContentSlotsInContent,
-} from "./paragraphTraversal";
-import { preservedSdtChild } from "./sdtProperties";
+import type { BoundControlRecord } from "./boundControlChanges";
 
 export const DATA_BINDING = "dataBinding";
 
@@ -329,36 +330,18 @@ export const boundControlText = (
   prompt: string | undefined,
 ): string => (showsPrompt(control, prompt) ? "" : shownTextOf(control));
 
-/** What a session's edits mean for its bound controls. */
-export type BoundControlChanges = {
-  /** The document as opened, to tell a changed control. */
-  opened: Document;
-  /** The prompt each control marked as showing one came with, by first key. */
-  prompts: ReadonlyMap<string, string>;
-  /**
-   * The key a control had when the session first saw it, by its key now:
-   * a move can give it another key.
-   */
-  firstKeys: ReadonlyMap<string, string>;
-  /** When each control last changed: of two controls on one node, the later wins. */
-  changedAt: ReadonlyMap<string, number>;
-  /** The text a control added since came with, unless it states a new value. */
-  addedTexts: ReadonlyMap<string, string>;
-  /** The bindings of every control that ever changed, undone changes included. */
-  changedBindings: readonly string[];
-  /** Values edited controls held when an edit removed them. */
-  removed: readonly (Pick<BoundControl, "binding" | "access"> & {
-    text: string;
-    at: number;
-  })[];
-  /**
-   * Controls an edit cut from another, holding text of their own. One node
-   * holds one value, so the save writes these as controls without a binding.
-   */
-  cut: ReadonlySet<string>;
-  /**
-   * The content each control pasted beside others on its node came with. While
-   * it holds that, it states nothing of its own and shows their value.
-   */
-  pasted: ReadonlyMap<string, string>;
+/** The record of a control as it came. */
+export const recordOfUntouched = (
+  control: Pick<BoundControl, "content" | "properties">,
+): BoundControlRecord => {
+  const prompt =
+    control.properties[0].showingPlaceholder === true
+      ? shownTextOf(control)
+      : undefined;
+  return {
+    base: boundControlText(control, prompt),
+    at: 0,
+    prompt,
+    isTouched: false,
+  };
 };

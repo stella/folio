@@ -6,14 +6,18 @@ export const CANONICAL_SAVE_FALLBACK_DIAGNOSTIC = {
   part: "word/document.xml",
 } as const satisfies SaveDiagnostic;
 
-type SaveDiagnosticDisposition =
+type SaveDiagnosticDisposition<Type extends SaveDiagnostic["type"]> =
   | { status: "failure" }
   | {
       status: "permitted";
-      diagnostic: typeof CANONICAL_SAVE_FALLBACK_DIAGNOSTIC;
+      diagnostic: { type: Type; part: "word/document.xml" };
     };
 
-/** Every diagnostic kind requires a decision shared with the adapter contract. */
+/**
+ * Every diagnostic kind requires a decision shared with the adapter contract.
+ * A permitted one only lets a run go on: it still compares the reopened
+ * document with the one saved.
+ */
 export const CANONICAL_SAVE_DIAGNOSTIC_DISPOSITIONS = {
   sourceReplayMismatch: { status: "failure" },
   selectiveSaveRefused: {
@@ -21,4 +25,17 @@ export const CANONICAL_SAVE_DIAGNOSTIC_DISPOSITIONS = {
     diagnostic: CANONICAL_SAVE_FALLBACK_DIAGNOSTIC,
   },
   sourceReplayUnavailable: { status: "failure" },
-} as const satisfies Record<SaveDiagnostic["type"], SaveDiagnosticDisposition>;
+  // The control keeps its own text in the document, only a store lacks it.
+  boundControlUnwritten: {
+    status: "permitted",
+    diagnostic: { type: "boundControlUnwritten", part: "word/document.xml" },
+  },
+  boundControlUnmatched: {
+    status: "permitted",
+    diagnostic: { type: "boundControlUnmatched", part: "word/document.xml" },
+  },
+  // The saved control lost its binding, so it is not the one the session holds.
+  boundControlUnbound: { status: "failure" },
+} as const satisfies {
+  [Type in SaveDiagnostic["type"]]: SaveDiagnosticDisposition<Type>;
+};

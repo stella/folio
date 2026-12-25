@@ -105,6 +105,7 @@ import {
   retiredHeaderFooters,
 } from "../docx/unreferencedHeaderFooters";
 import { calculateRowSpans } from "../docx/verticalMergeProjection";
+import { BoundControlJournal } from "../internal/boundControlJournal";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
   type CanonicalTyping,
@@ -159,7 +160,6 @@ import {
 } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import { itemBefore } from "../utils/listItems";
-import { BoundControlJournal } from "./boundControlJournal";
 import { rehomedIntent, rehomedOp } from "./canonicalContentPlacement";
 import { CanonicalIdLease } from "./canonicalIdLease";
 import {
@@ -2649,10 +2649,7 @@ class CanonicalSession {
       saveSource?.referencedHeaderFootersAtOpen ??
       referencedHeaderFooters(document);
     this.openedDocument = saveSource?.openedDocument ?? document;
-    this.boundControls = new BoundControlJournal(
-      this.openedDocument,
-      saveSource?.boundControls,
-    );
+    this.boundControls = new BoundControlJournal(saveSource?.boundControls);
     this.saveTouched = new Set(saveSource?.saveTouched);
     this.touchedSinceOpen = new Set(saveSource?.touchedSinceOpen);
     this.saveStructure = saveSource?.saveStructure ?? "stable";
