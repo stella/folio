@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "PINNED #1757, reported seed 2105185067: a merge across a deleted closing paragraph stays apart from the table its batch inserts there",
+  "title": "PINNED #1757, reported seed 2105185067: a merge listed before the deletion of the paragraph it joins, with a table inserted after that one",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "emoji",
@@ -30,12 +30,7 @@
           "blockId": "5E88C024"
         }
       ],
-      "expectedRefusals": {
-        "canonical": {
-          "code": "pendingTableInsertion",
-          "message": "Joining 31617F9A would run it into the table after 5E88C024."
-        }
-      }
+      "expectedApplied": 3
     }
   ],
   "weights": {

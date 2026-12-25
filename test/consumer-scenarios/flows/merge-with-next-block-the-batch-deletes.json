@@ -33,5 +33,5 @@
     "deleteTable"
   ],
   "origin": "shrunk from collisions flow seed 2146507783",
-  "title": "PINNED #1415, reported seed 2146507783: a merge with the next block, which the same batch deletes, joins the block after it"
+  "title": "PINNED #1415, reported seed 2146507783: a merge with the next block, which the same batch then deletes"
 }

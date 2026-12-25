@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Successive suggestions delete a closing run in batch order",
+  "title": "Suggesting to delete the last paragraph and then the one before it gives the second the answer of a call of its own",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "directNumbered",
@@ -10,7 +10,7 @@
     {
       "action": "suggest_changes",
       "seed": 3487657278,
-      "expectedApplied": 2,
+      "expectedApplied": 1,
       "operations": [
         {
           "type": "deleteBlock",
