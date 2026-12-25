@@ -281,7 +281,7 @@ export function layoutTable({
       : openingBandBreakInfo(block, measure, opening);
   const opening = paginator.getCurrentState();
   // Space above what the table places next: past a page-pinned band before its
-  // first row, on the page it was measured to clear (eigenpal #694).
+  // first row, on the page it was measured to clear.
   const bandSkipAbove = (rowIndex: number, state: PageState): number =>
     rowIndex === 0 ? bandSkipSpaceBefore(measure, state, opening.page) : 0;
   // `addFragment` leaves the larger of that and the previous block's space.
