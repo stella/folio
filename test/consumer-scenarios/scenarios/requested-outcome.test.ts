@@ -57,6 +57,7 @@ import {
   OPERATION_TYPES,
   retireNoteReferences,
   type Row,
+  rowsOf,
 } from "../support/oracle.ts";
 import { compareTableGeometry } from "../support/table-oracle.ts";
 import { blocksOfStory } from "../support/targets.ts";
@@ -2018,7 +2019,7 @@ describe("findings the oracle pins", () => {
       );
       assert.deepEqual(applied, ["op-1", "op-2"]);
       assert.deepEqual(issues, []);
-      assert.equal(blocksOf(reviewer).at(-1)?.directAlignment, "right");
+      assert.equal(rowsOf(reviewer).at(-1)?.directAlignment, "right");
     });
   }
 

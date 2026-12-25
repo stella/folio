@@ -1019,8 +1019,30 @@ export const withoutHeldComments = <View extends { comments: string[] }>(
   ),
 });
 
-/** The live block an operation names at its turn, and how it reads. */
-type MetTarget = { blockId: string; reads: string };
+/**
+ * The live block an operation names at its turn, how it reads and, for a
+ * paragraph insertion, the properties a paragraph put beside it copies.
+ */
+type MetTarget = { blockId: string; reads: string; copies?: string };
+
+/** The insertions that copy their anchor's paragraph properties. */
+const COPYING_INSERTIONS: ReadonlySet<string> = new Set([
+  "insertAfterBlock",
+  "insertBeforeBlock",
+]);
+
+const copiedFrom = (rows: readonly Row[], blockId: string): string => {
+  const row = rows.find(({ id }) => id === blockId);
+  return JSON.stringify([
+    row?.kind,
+    row?.styleId,
+    row?.headingLevel,
+    row?.directOutlineLevel,
+    row?.statedNumbering,
+    row?.directAlignment,
+    row?.directSpacing,
+  ]);
+};
 
 type MetTargetsOptions = {
   reviewer: Reviewer;
@@ -1039,6 +1061,10 @@ const targetsAsMet = ({
   const met = new Map<string, MetTarget>();
   // A lone operation meets the document as read.
   if (operations.length < 2) return met;
+  // A story one replay no longer holds has no blocks to meet: what each
+  // operation names before the batch tells the replays apart already.
+  if (story.type !== "main" && reviewer.snapshotStory(story) === null)
+    return met;
   const fork = cloneReviewer(reviewer);
   let rows = rowsOf(fork, story);
   const date = new Date().toISOString();
@@ -1054,6 +1080,9 @@ const targetsAsMet = ({
         met.set(sent.id, {
           blockId: blockIdOf(sent),
           reads: replayTarget(rows, sent),
+          ...(COPYING_INSERTIONS.has(sent.type)
+            ? { copies: copiedFrom(rows, blockIdOf(sent)) }
+            : {}),
         });
       }
       rows = rowsOf(fork, story);
@@ -1105,15 +1134,22 @@ const replayInto = (
     comparingSuggested && shadows.suggested
       ? metIn(shadows.suggested, "suggested")
       : new Map<string, MetTarget>();
-  /** Whether the operation meets one block that reads otherwise there. */
+  /**
+   * Whether the operation meets one block that reads otherwise there, or, for
+   * an insertion, another block that gives its paragraph other properties. A
+   * block deleted directly is gone, so a paragraph put in its place takes them
+   * from its neighbour; tracked, the deleted block still stands to copy (batch
+   * rule "Gaps").
+   */
   const metOtherwise = (id: string, met: ReadonlyMap<string, MetTarget>) => {
     const directly = metDirectly.get(id);
     const there = met.get(id);
     return (
       directly !== undefined &&
       there !== undefined &&
-      directly.blockId === there.blockId &&
-      directly.reads !== there.reads
+      (directly.blockId === there.blockId
+        ? directly.reads !== there.reads
+        : directly.copies !== there.copies)
     );
   };
   if (
