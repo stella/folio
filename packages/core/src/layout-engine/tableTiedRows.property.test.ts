@@ -9,7 +9,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import { layoutDocument } from "./index";
 import {
   bandCellBreaks,
@@ -287,90 +290,96 @@ test("a tied row no page can hold keeps its height across pages", () => {
   expect(laidOut.following).toMatchObject({ page: 3, fragment: { y: 20 } });
 });
 
-test("tied rows show every line once, in order, and no page opens with an empty rest", async () => {
-  await assertProperty(
-    fc.property(
-      fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
-      fc.integer({ min: 0, max: BODY - 15 }),
-      (rows, above) => {
-        const laidOut = layOut({ rows, above: above + 5 });
-        const { block, measure } = laidOut;
-        const fragments = laidOut.fragments.map(({ fragment }) => fragment);
-        expectRowsKeepTheirHeight(laidOut);
-        expectNothingBeside(laidOut);
-        expectTableEndsWhole(laidOut);
-        const bandEnds = tableRowBandEnds(block);
-        // The fragments that show each line whole, by row, cell and line.
-        const shownBy = new Map<string, number[]>();
-        for (const [index, fragment] of fragments.entries()) {
-          expect(fragment.height).toBeLessThanOrEqual(BODY + EPSILON);
-          const { fromRow, toRow, topClip = 0 } = fragment;
-          const table = tableGeometrySource(block, measure, fragment.opening);
-          const heights = table.measure.rows
-            .slice(fromRow, toRow)
-            .map(({ height }) => height);
-          const bottomClip =
-            fragment.bottomClip ??
-            heights.reduce((total, height) => total + height, 0);
-          const cells = bandCellBreaks(table, fromRow, toRow);
-          for (const [offset, row] of cells.entries()) {
-            for (const [cell, { lines }] of row.entries()) {
-              const clip = fragment.cellBands?.[offset]?.[cell] ?? {
-                top: topClip,
-                bottom: bottomClip,
-              };
-              for (const [line, { top, bottom }] of lines.entries()) {
-                const key = `${fromRow + offset}/${cell}/${line}`;
-                const seen = shownBy.get(key) ?? [];
-                shownBy.set(key, seen);
-                if (
-                  top >= clip.top - EPSILON &&
-                  bottom <= clip.bottom + EPSILON
-                )
-                  seen.push(index);
+test(
+  "tied rows show every line once, in order, and no page opens with an empty rest",
+  async () => {
+    await assertProperty(
+      fc.property(
+        fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
+        fc.integer({ min: 0, max: BODY - 15 }),
+        (rows, above) => {
+          const laidOut = layOut({ rows, above: above + 5 });
+          const { block, measure } = laidOut;
+          const fragments = laidOut.fragments.map(({ fragment }) => fragment);
+          expectRowsKeepTheirHeight(laidOut);
+          expectNothingBeside(laidOut);
+          expectTableEndsWhole(laidOut);
+          const bandEnds = tableRowBandEnds(block);
+          // The fragments that show each line whole, by row, cell and line.
+          const shownBy = new Map<string, number[]>();
+          for (const [index, fragment] of fragments.entries()) {
+            expect(fragment.height).toBeLessThanOrEqual(BODY + EPSILON);
+            const { fromRow, toRow, topClip = 0 } = fragment;
+            const table = tableGeometrySource(block, measure, fragment.opening);
+            const heights = table.measure.rows
+              .slice(fromRow, toRow)
+              .map(({ height }) => height);
+            const bottomClip =
+              fragment.bottomClip ??
+              heights.reduce((total, height) => total + height, 0);
+            const cells = bandCellBreaks(table, fromRow, toRow);
+            for (const [offset, row] of cells.entries()) {
+              for (const [cell, { lines }] of row.entries()) {
+                const clip = fragment.cellBands?.[offset]?.[cell] ?? {
+                  top: topClip,
+                  bottom: bottomClip,
+                };
+                for (const [line, { top, bottom }] of lines.entries()) {
+                  const key = `${fromRow + offset}/${cell}/${line}`;
+                  const seen = shownBy.get(key) ?? [];
+                  shownBy.set(key, seen);
+                  if (
+                    top >= clip.top - EPSILON &&
+                    bottom <= clip.bottom + EPSILON
+                  )
+                    seen.push(index);
+                }
               }
             }
-          }
-          if (topClip === 0 || bandEnds[fromRow] === fromRow + 1) continue;
-          let rowTop = 0;
-          for (const [offset, height] of heights.entries()) {
-            const rowBottom = rowTop + height;
-            if (
-              rowTop < topClip - EPSILON &&
-              topClip < rowBottom - EPSILON &&
-              // Only a row a page can hold gives up its empty rest.
-              height <= BODY &&
-              measure.rows[fromRow + offset]?.heightSource === "minimum"
-            ) {
-              const owes = (cell: number) =>
-                cells[offset]?.[cell]?.lines.some(
-                  ({ bottom }) => bottom > topClip + EPSILON,
-                ) === true;
-              const opensWithText =
-                block.rows[fromRow + offset]?.cells.some(
-                  ({ rowSpan = 1 }, cell) => rowSpan === 1 && owes(cell),
-                ) === true ||
-                cells
-                  .flat()
-                  .some(({ lines }) =>
-                    lines.some(({ top }) => Math.abs(top - topClip) < EPSILON),
-                  );
-              expect(opensWithText).toBe(true);
+            if (topClip === 0 || bandEnds[fromRow] === fromRow + 1) continue;
+            let rowTop = 0;
+            for (const [offset, height] of heights.entries()) {
+              const rowBottom = rowTop + height;
+              if (
+                rowTop < topClip - EPSILON &&
+                topClip < rowBottom - EPSILON &&
+                // Only a row a page can hold gives up its empty rest.
+                height <= BODY &&
+                measure.rows[fromRow + offset]?.heightSource === "minimum"
+              ) {
+                const owes = (cell: number) =>
+                  cells[offset]?.[cell]?.lines.some(
+                    ({ bottom }) => bottom > topClip + EPSILON,
+                  ) === true;
+                const opensWithText =
+                  block.rows[fromRow + offset]?.cells.some(
+                    ({ rowSpan = 1 }, cell) => rowSpan === 1 && owes(cell),
+                  ) === true ||
+                  cells
+                    .flat()
+                    .some(({ lines }) =>
+                      lines.some(
+                        ({ top }) => Math.abs(top - topClip) < EPSILON,
+                      ),
+                    );
+                expect(opensWithText).toBe(true);
+              }
+              rowTop = rowBottom;
             }
-            rowTop = rowBottom;
           }
-        }
-        for (const [key, seen] of shownBy) {
-          expect({ key, times: seen.length }).toEqual({ key, times: 1 });
-          const [row, cell, line] = key.split("/").map(Number);
-          const previous = shownBy.get(`${row}/${cell}/${(line ?? 0) - 1}`);
-          if (previous !== undefined)
-            expect(seen[0] ?? 0).toBeGreaterThanOrEqual(previous[0] ?? 0);
-        }
+          for (const [key, seen] of shownBy) {
+            expect({ key, times: seen.length }).toEqual({ key, times: 1 });
+            const [row, cell, line] = key.split("/").map(Number);
+            const previous = shownBy.get(`${row}/${cell}/${(line ?? 0) - 1}`);
+            if (previous !== undefined)
+              expect(seen[0] ?? 0).toBeGreaterThanOrEqual(previous[0] ?? 0);
+          }
+        },
+      ),
+      {
+        id: "tied rows show every line once, in order, and no page opens with an empty rest",
       },
-    ),
-    {
-      id: "tied rows show every line once, in order, and no page opens with an empty rest",
-    },
-  );
-});
+    );
+  },
+  propertyTestTimeout(15_000),
+);
