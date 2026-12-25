@@ -204,6 +204,7 @@ test("an operation on a block the document no longer holds misses it, as on its 
     for (const operation of operations) {
       const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
       const { skipped } = reviewer.applyOperations([operation], {
+        snapshot: reviewer.snapshot(),
         mode,
         undefinedReferences: "refuse",
       });

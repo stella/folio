@@ -130,6 +130,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
     ];
     await expectBatchEqualsReplay({ bytes, operations, mode });
     const { skipped } = reviewer.applyOperations(operations, {
+      snapshot: reviewer.snapshot(),
       mode,
       undefinedReferences: "refuse",
     });
