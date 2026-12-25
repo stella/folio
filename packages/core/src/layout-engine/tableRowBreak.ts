@@ -94,6 +94,8 @@ type CellBreakGeometry = {
    */
   keepTogetherRanges: UnsafeBreakRange[];
   suppressibleLeadingRanges: UnsafeBreakRange[];
+  /** The end of its last line, atomic block or nested table. */
+  contentBottom: number;
 };
 
 export const BREAK_OFFSET_EPSILON = 0.01;
@@ -180,6 +182,7 @@ function shiftCellGeometry(
     suppressibleLeadingRanges: geometry.suppressibleLeadingRanges.map((range) =>
       shiftRange(range, offset),
     ),
+    contentBottom: geometry.contentBottom + offset,
   };
 }
 
@@ -191,6 +194,8 @@ type RowCellVisit = {
   readonly offset: number;
   /** What of the cell shows its content, as both painters clip it, from the row top. */
   readonly clip: VisibleBand;
+  /** The bottom of its content box, above its padding and border, from the row top. */
+  readonly innerBottom: number;
   /** How the placement opens the tables nested in the row's cells. */
   readonly nested: TableNestedOpenings;
 };
@@ -240,7 +245,7 @@ function forEachRowCell(
         : (grid.sourceColumnsByCell.get(sourceCell) ??
           panic("table geometry: the cell is not in the grid"));
     const placedCell = { measure, rowIndex, column };
-    const { contentTop, clip } = tableCellContentBox({
+    const { contentTop, innerBottom, clip } = tableCellContentBox({
       cell: sourceCell,
       measuredHeight: measuredCell.height,
       boxHeight: Math.max(0, rowHeight - spacing.top - spacing.bottom),
@@ -256,6 +261,7 @@ function forEachRowCell(
       cell: sourceCell,
       measure: measuredCell,
       clip: shiftBand(clip, spacing.top),
+      innerBottom: spacing.top + innerBottom,
       offset: spacing.top + contentTop,
       nested: measure.opening?.nested ?? NO_NESTED_OPENINGS,
     });
@@ -305,6 +311,11 @@ export function tableRowBandEnds(block: TableBlock): number[] {
   return ends;
 }
 
+type BandCellGeometry = CellBreakGeometry & {
+  /** The bottom of the cell's content box. */
+  readonly innerBottom: number;
+};
+
 /**
  * Each cell's geometry in the band `[fromRow, toRow)`, by row then cell,
  * relative to the band top.
@@ -313,19 +324,20 @@ function bandCellGeometries(
   table: TableGeometrySource,
   fromRow: number,
   toRow: number,
-): CellBreakGeometry[][] {
-  const rows: CellBreakGeometry[][] = [];
+): BandCellGeometry[][] {
+  const rows: BandCellGeometry[][] = [];
   let rowTop = 0;
   for (let r = fromRow; r < toRow; r++) {
-    const cells: CellBreakGeometry[] = [];
+    const cells: BandCellGeometry[] = [];
     const top = rowTop;
     forEachRowCell(table, r, (cell) => {
-      cells.push(
-        shiftCellGeometry(
+      cells.push({
+        ...shiftCellGeometry(
           cellBreakGeometry(cell.cell, cell.measure, cell.nested),
           top + cell.offset,
         ),
-      );
+        innerBottom: top + cell.innerBottom,
+      });
     });
     rows.push(cells);
     rowTop += table.measure.rows[r]?.height ?? 0;
@@ -350,6 +362,7 @@ function bandRowGeometry(
     unsafeRanges: [],
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
+    contentBottom: 0,
   };
   if (toRow - fromRow <= 1) {
     return geometry;
@@ -393,6 +406,7 @@ function nestedTableBreakGeometry(
     unsafeRanges: [],
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
+    contentBottom: 0,
   };
   let rowTop = 0;
   for (let r = 0; r < measure.rows.length; r++) {
@@ -671,6 +685,7 @@ function cellBreakGeometry(
   const unsafeRanges: UnsafeBreakRange[] = [];
   const keepTogetherRanges: UnsafeBreakRange[] = [];
   const suppressibleLeadingRanges: UnsafeBreakRange[] = [];
+  let contentBottom = 0;
   forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
       case "paragraph": {
@@ -695,6 +710,7 @@ function cellBreakGeometry(
           y += line.lineHeight;
           unsafeRanges.push({ top, bottom: y });
           bottoms.push(y);
+          contentBottom = Math.max(contentBottom, y);
         }
         // Inter-paragraph spacing is also a safe break band. Recording the box
         // boundary lets pagination use available whitespace instead of backing
@@ -710,6 +726,7 @@ function cellBreakGeometry(
         const y = top + placed.contentHeight;
         bottoms.push(y);
         unsafeRanges.push({ top, bottom: y });
+        contentBottom = Math.max(contentBottom, y);
         return;
       }
       case "table": {
@@ -719,6 +736,7 @@ function cellBreakGeometry(
           return;
         }
         bottoms.push(top + height);
+        contentBottom = Math.max(contentBottom, top + height);
         const geometry = shiftCellGeometry(
           nestedTableBreakGeometry(placed.table),
           top,
@@ -740,6 +758,7 @@ function cellBreakGeometry(
     unsafeRanges,
     keepTogetherRanges,
     suppressibleLeadingRanges,
+    contentBottom,
   };
 }
 
@@ -1309,6 +1328,10 @@ export type CellBreaks = {
   readonly lines: readonly LineBand[];
   /** The offsets no line of the cell crosses: line, row and block ends. */
   readonly offsets: readonly number[];
+  /** The end of its last line, atomic block or nested table. */
+  readonly contentBottom: number;
+  /** The bottom of its content box, above its padding and bottom border. */
+  readonly innerBottom: number;
 };
 
 /**
@@ -1321,13 +1344,15 @@ export function bandCellBreaks(
   toRow = fromRow + 1,
 ): CellBreaks[][] {
   return bandCellGeometries(table, fromRow, toRow).map((cells) =>
-    cells.map(({ unsafeRanges, bottoms }) => {
+    cells.map(({ unsafeRanges, bottoms, contentBottom, innerBottom }) => {
       const lines = mergeBreakRanges(unsafeRanges);
       return {
         lines,
         offsets: bottoms
           .filter((offset) => !isInsideMergedRanges(offset, lines))
           .sort((a, b) => a - b),
+        contentBottom,
+        innerBottom,
       };
     }),
   );
@@ -1475,8 +1500,16 @@ export type BandEmptyRest = {
   readonly index: number;
   /** Where text goes on: the row's end, or a merged cell's line above it. */
   readonly resume: number;
-  /** Whether a page can hold the row, which then ends with its page. */
-  readonly fitsPage: boolean;
+  /**
+   * Whether the row may end at the cut: a page can hold it, and the cut
+   * leaves no end of a nested table unshown.
+   */
+  readonly mayEnd: boolean;
+  /**
+   * Whether the cells ending with the row, made to end at the cut, still
+   * hold their content above their padding, bottom border and cell spacing.
+   */
+  readonly holdsContent: boolean;
 };
 
 /**
@@ -1510,17 +1543,30 @@ export const bandEmptyRest = ({
     return undefined;
   }
   let resume = cutRow.bottom;
+  let mayEnd = fitsPage;
+  let holdsContent = true;
   for (const [rowIndex, row] of cells.entries()) {
-    for (const [cellIndex, { lines }] of row.entries()) {
+    for (const [cellIndex, cell] of row.entries()) {
+      const { lines, contentBottom, innerBottom } = cell;
+      const span = rows[rowIndex]?.row.cells[cellIndex]?.rowSpan ?? 1;
+      if (rowIndex + Math.max(1, Math.trunc(span)) === index + 1) {
+        const endedBottom = innerBottom - (cutRow.bottom - cut);
+        holdsContent &&= contentBottom <= endedBottom + BREAK_OFFSET_EPSILON;
+      }
       const shown = Math.max(cut, starts[rowIndex]?.[cellIndex] ?? 0);
       const next = lines.find(
         ({ bottom }) => bottom > shown + BREAK_OFFSET_EPSILON,
       );
       if (next === undefined) {
+        if (
+          contentBottom > cut + BREAK_OFFSET_EPSILON &&
+          contentBottom <= cutRow.bottom + BREAK_OFFSET_EPSILON
+        ) {
+          mayEnd = false;
+        }
         continue;
       }
-      const isOwn =
-        rowIndex === index && (cutRow.row.cells[cellIndex]?.rowSpan ?? 1) === 1;
+      const isOwn = rowIndex === index && span === 1;
       // A line the cut runs through waits at its own top, above the cut.
       if (isOwn || next.top < cut - BREAK_OFFSET_EPSILON) {
         return undefined;
@@ -1528,7 +1574,7 @@ export const bandEmptyRest = ({
       resume = Math.min(resume, next.top);
     }
   }
-  return { index, resume, fitsPage };
+  return { index, resume, mayEnd, holdsContent };
 };
 
 type SliceThroughEmptyRestOptions = Omit<EmptyRestOptions, "cut"> & {

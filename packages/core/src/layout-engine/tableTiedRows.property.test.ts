@@ -15,6 +15,18 @@ import {
 } from "../../../../test/property-testing";
 import { layoutDocument } from "./index";
 import {
+  buildTableCellGrid,
+  getTableCellBorderInsets,
+  getTableCellSpacingInsetsY,
+  tableRowsAboveInFlow,
+} from "./measure/tableCellGrid";
+import {
+  tableFragmentMeasure,
+  tablePlacedCellContentBox,
+  tableRowsHeight,
+} from "./measure/tableFragmentRows";
+import { tableRowBaseHeight } from "./measure/tableRowHeight";
+import {
   bandCellBreaks,
   tableGeometrySource,
   tableRowBandEnds,
@@ -67,6 +79,10 @@ type Cell = {
   span: number;
   lines: number;
   lineHeight: number;
+  /** The width of its bottom border, 0 for none. */
+  border: number;
+  /** Its padding above and below the text. */
+  padding: number;
 };
 type Row = { minimum: number; cells: readonly Cell[] };
 
@@ -74,6 +90,8 @@ const cellArbitrary = fc.record({
   span: fc.integer({ min: 1, max: 3 }),
   lines: fc.integer({ min: 1, max: 9 }),
   lineHeight: fc.constantFrom(13, 17, 20),
+  border: fc.constantFrom(0, 1, 4, 10),
+  padding: fc.constantFrom(0, 0, 6),
 });
 const rowArbitrary = fc.record({
   minimum: fc.constantFrom(0, 25, 45, 70, 130, 270),
@@ -88,7 +106,7 @@ type Placed = {
   measure: TableCellMeasure;
 };
 
-const tableOf = (rows: readonly Row[]) => {
+const tableOf = (rows: readonly Row[], cellSpacing: number) => {
   const placed: Placed[] = [];
   for (let column = 0; column < COLUMNS; column += 1) {
     let next = 0;
@@ -103,47 +121,41 @@ const tableOf = (rows: readonly Row[]) => {
         end: next,
         block: {
           id,
-          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          padding: {
+            top: cell.padding,
+            right: 0,
+            bottom: cell.padding,
+            left: 0,
+          },
+          ...(cell.border > 0
+            ? {
+                borders: {
+                  bottom: {
+                    width: cell.border,
+                    style: "solid",
+                    color: "#000000",
+                  },
+                },
+              }
+            : {}),
           ...(next - row > 1 ? { rowSpan: next - row } : {}),
           blocks: [text.block],
         },
         measure: {
           blocks: [text.measure],
           width: WIDTH,
-          height: text.measure.totalHeight,
+          height: text.measure.totalHeight + 2 * cell.padding,
           ...(next - row > 1 ? { rowSpan: next - row } : {}),
         },
       });
     }
-  }
-  const measured: TableMeasure["rows"] = rows.map(({ minimum }, index) => {
-    const own = placed.filter(
-      ({ row, end }) => row === index && end === row + 1,
-    );
-    const content = Math.max(13, ...own.map(({ measure }) => measure.height));
-    return {
-      cells: placed
-        .filter(({ row }) => row === index)
-        .map(({ measure }) => measure),
-      height: Math.max(minimum, content),
-      ...(minimum > content ? { heightSource: "minimum" as const } : {}),
-    };
-  });
-  // A merged cell taller than its rows makes the last of them taller.
-  for (const { row, end, measure } of placed.toSorted(
-    (left, right) => left.end - right.end,
-  )) {
-    const last = measured[end - 1];
-    const height = measured
-      .slice(row, end)
-      .reduce((total, { height: one }) => total + one, 0);
-    if (last !== undefined) last.height += Math.max(0, measure.height - height);
   }
   const columnWidths = Array.from({ length: COLUMNS }, () => WIDTH);
   const block: TableBlock = {
     kind: "table",
     id: "table",
     columnWidths,
+    ...(cellSpacing > 0 ? { cellSpacing } : {}),
     rows: rows.map(({ minimum }, index) => ({
       id: `r${index}`,
       ...(minimum > 0
@@ -154,6 +166,53 @@ const tableOf = (rows: readonly Row[]) => {
         .map((cell) => cell.block),
     })),
   };
+  const grid = buildTableCellGrid(block.rows, COLUMNS);
+  const rowsAbove = tableRowsAboveInFlow(block.rows);
+  // Border bands and cell spacing, which a row's height adds to its cells.
+  const bandsOf = (cell: TableCell | undefined, row: number) =>
+    getTableCellBorderInsets({
+      grid,
+      cell,
+      rowAbove: rowsAbove[row] ?? { kind: "opensFragment" },
+      bordersSeparated: cellSpacing > 0,
+    });
+  const spacingOf = (row: number, span: number) => {
+    const { top, bottom } = getTableCellSpacingInsetsY(
+      cellSpacing,
+      row,
+      span,
+      rows.length,
+    );
+    return top + bottom;
+  };
+  const measured: TableMeasure["rows"] = block.rows.map((row, index) => {
+    const cells = placed
+      .filter((cell) => cell.row === index)
+      .map(({ measure }) => measure);
+    const { height, source } = tableRowBaseHeight({
+      row,
+      cells,
+      sourceCells: row.cells,
+      insets: (cell) => bandsOf(cell, index),
+    });
+    return {
+      cells,
+      height: Math.max(13, height) + spacingOf(index, 1),
+      ...(source === "minimum" ? { heightSource: source } : {}),
+    };
+  });
+  // A merged cell taller than its rows makes the last of them taller.
+  for (const { row, end, block: cell, measure } of placed.toSorted(
+    (left, right) => left.end - right.end,
+  )) {
+    const last = measured[end - 1];
+    const height = measured
+      .slice(row, end)
+      .reduce((total, { height: one }) => total + one, 0);
+    const { top, bottom } = bandsOf(cell, row);
+    const needed = measure.height + top + bottom + spacingOf(row, end - row);
+    if (last !== undefined) last.height += Math.max(0, needed - height);
+  }
   const measure: TableMeasure = {
     kind: "table",
     rows: measured,
@@ -164,11 +223,20 @@ const tableOf = (rows: readonly Row[]) => {
   return { block, measure };
 };
 
-type LayOutOptions = { rows: readonly Row[]; above: number };
+type LayOutOptions = {
+  rows: readonly Row[];
+  above: number;
+  cellSpacing?: number;
+};
 
 /** The table below `above` px of text, with a line of text after it. */
-const layOut = ({ rows, above }: LayOutOptions) => {
-  const { block, measure } = tableOf(rows);
+const layOut = ({ rows, above, cellSpacing = 0 }: LayOutOptions) =>
+  layOutTable(tableOf(rows, cellSpacing), above);
+
+const layOutTable = (
+  { block, measure }: ReturnType<typeof tableOf>,
+  above: number,
+) => {
   const spacer = paragraph("above", 1, above);
   const after = paragraph("after", 1, 20);
   const placed = layoutDocument(
@@ -249,7 +317,66 @@ const expectTableEndsWhole = ({ fragments }: LaidOut) => {
   }
 };
 
-const one = (span = 1): Cell => ({ span, lines: 1, lineHeight: 20 });
+/** Where a fragment's cells keep their text, by row then cell, in its band. */
+const contentBottoms = (
+  { block, measure }: Pick<LaidOut, "block" | "measure">,
+  fragment: TableFragment,
+) => {
+  const placed = tableFragmentMeasure({ fragment, block, measure });
+  const grid = buildTableCellGrid(block.rows, COLUMNS);
+  const { fromRow, toRow } = fragment;
+  return block.rows.slice(fromRow, toRow).map((row, offset) => {
+    const rowIndex = fromRow + offset;
+    const rowTop = tableRowsHeight(placed, fromRow, rowIndex);
+    return row.cells.map((cell, index) => {
+      const { rowSpan = 1 } = cell;
+      const spacing = getTableCellSpacingInsetsY(
+        block.cellSpacing,
+        rowIndex,
+        rowSpan,
+        block.rows.length,
+      );
+      const { innerBottom, clip } = tablePlacedCellContentBox({
+        measure: placed,
+        grid,
+        cell,
+        rowIndex,
+        measuredHeight: placed.rows[rowIndex]?.cells[index]?.height ?? 0,
+        boxHeight:
+          tableRowsHeight(placed, rowIndex, rowIndex + rowSpan) -
+          spacing.top -
+          spacing.bottom,
+        bordersSeparated: (block.cellSpacing ?? 0) > 0,
+      });
+      return rowTop + spacing.top + Math.min(innerBottom, clip.bottom);
+    });
+  });
+};
+
+const expectTextInsideCells = (laidOut: LaidOut) => {
+  const { block, measure, fragments } = laidOut;
+  for (const { fragment } of fragments) {
+    const { fromRow, toRow, topClip = 0, bottomClip, opening } = fragment;
+    const table = tableGeometrySource(block, measure, opening);
+    const end = bottomClip ?? tableRowsHeight(table.measure, fromRow, toRow);
+    const bottoms = contentBottoms(laidOut, fragment);
+    for (const [row, cells] of bandCellBreaks(table, fromRow, toRow).entries())
+      for (const [cell, { lines }] of cells.entries())
+        for (const { top, bottom } of lines)
+          if (top >= topClip - EPSILON && bottom <= end + EPSILON)
+            expect(bottom).toBeLessThanOrEqual(
+              (bottoms[row]?.[cell] ?? 0) + EPSILON,
+            );
+  }
+};
+
+const one = (span = 1, border = 0): Cell => ({
+  span,
+  lines: 1,
+  lineHeight: 20,
+  border,
+  padding: 0,
+});
 const tiedRows = (minimum: number): Row[] => [
   { minimum: 0, cells: [one(2), one(), one()] },
   { minimum, cells: [one(), one(), one()] },
@@ -290,6 +417,59 @@ test("a tied row no page can hold keeps its height across pages", () => {
   expect(laidOut.following).toMatchObject({ page: 3, fragment: { y: 20 } });
 });
 
+const borderedLast: Row[] = [
+  { minimum: 0, cells: [one(2), one(), one()] },
+  { minimum: 70, cells: [one(1, 10), one(1, 10), one(1, 10)] },
+];
+
+test("a tied row ends the table with its page only where its text fits above its border", () => {
+  const short = layOut({ rows: borderedLast, above: 55 });
+  expect(short.measure.rows[1]?.height).toBe(80);
+  expectTextInsideCells(short);
+  expectTableEndsWhole(short);
+  // The 25 px left cannot hold the line above the border, so the row goes on.
+  expect(placedRows(short)).toEqual([
+    { page: 0, y: 55, rows: [20, 25] },
+    { page: 1, y: 0, rows: [0, 55] },
+  ]);
+
+  const roomy = layOut({ rows: borderedLast, above: 50 });
+  expectTextInsideCells(roomy);
+  expect(placedRows(roomy)).toEqual([{ page: 0, y: 50, rows: [20, 30] }]);
+});
+
+test("a tied row above others keeps its cell box where it ends with its page", () => {
+  const laidOut = layOut({
+    rows: [...borderedLast, { minimum: 0, cells: [one(), one(), one()] }],
+    above: 55,
+  });
+  expectTextInsideCells(laidOut);
+  expect(placedRows(laidOut)).toEqual([
+    { page: 0, y: 55, rows: [20, 25] },
+    { page: 1, y: 0, rows: [20] },
+  ]);
+});
+
+test("a tied row goes on where its page cuts a table nested in it above its end", () => {
+  const nested = tableOf([{ minimum: 70, cells: [one(), one(), one()] }], 0);
+  const table = tableOf(
+    [...tiedRows(80), { minimum: 0, cells: [one(), one(), one()] }],
+    0,
+  );
+  const cell = table.block.rows[1]?.cells[0];
+  const measured = table.measure.rows[1]?.cells[0];
+  if (!cell || !measured) throw new Error("the row has no cell");
+  cell.blocks = [{ ...nested.block, id: "nested" }];
+  measured.blocks = [nested.measure];
+  measured.height = nested.measure.totalHeight;
+  const laidOut = layOutTable(table, 30);
+  expect(placedRows(laidOut)).toEqual([
+    { page: 0, y: 30, rows: [20, 50] },
+    { page: 1, y: 0, rows: [0, 30] },
+    { page: 1, y: 30, rows: [20] },
+  ]);
+});
+
 test(
   "tied rows show every line once, in order, and no page opens with an empty rest",
   async () => {
@@ -297,13 +477,15 @@ test(
       fc.property(
         fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
         fc.integer({ min: 0, max: BODY - 15 }),
-        (rows, above) => {
-          const laidOut = layOut({ rows, above: above + 5 });
+        fc.constantFrom(0, 0, 3),
+        (rows, above, cellSpacing) => {
+          const laidOut = layOut({ rows, above: above + 5, cellSpacing });
           const { block, measure } = laidOut;
           const fragments = laidOut.fragments.map(({ fragment }) => fragment);
           expectRowsKeepTheirHeight(laidOut);
           expectNothingBeside(laidOut);
           expectTableEndsWhole(laidOut);
+          expectTextInsideCells(laidOut);
           const bandEnds = tableRowBandEnds(block);
           // The fragments that show each line whole, by row, cell and line.
           const shownBy = new Map<string, number[]>();
@@ -362,7 +544,25 @@ test(
                         ({ top }) => Math.abs(top - topClip) < EPSILON,
                       ),
                     );
-                expect(opensWithText).toBe(true);
+                // The table's last row goes on where, ended at the cut, it
+                // would not hold its text above its padding and border.
+                const bottoms = contentBottoms(laidOut, fragment);
+                const cannotEnd =
+                  fromRow + offset === block.rows.length - 1 &&
+                  cells.some((row, start) =>
+                    row.some(
+                      ({ lines }, cell) =>
+                        start +
+                          (block.rows[fromRow + start]?.cells[cell]?.rowSpan ??
+                            1) ===
+                          offset + 1 &&
+                        (lines.at(-1)?.bottom ?? 0) >
+                          (bottoms[start]?.[cell] ?? 0) -
+                            (rowBottom - topClip) +
+                            EPSILON,
+                    ),
+                  );
+                expect(opensWithText || cannotEnd).toBe(true);
               }
               rowTop = rowBottom;
             }

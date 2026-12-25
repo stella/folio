@@ -1104,11 +1104,12 @@ export function layoutTable({
             : Math.min(band.height, sliceBottom + continuationSkip));
         const emptyRest = bandEmptyRest({ ...restSource, cut: sliceBottom });
         let nextConsumed = cutThrough;
-        if (emptyRest?.fitsPage) {
+        if (emptyRest?.mayEnd) {
           if (emptyRest.resume < band.height || splitEnd < rows.length) {
             nextConsumed = Math.max(cutThrough, emptyRest.resume);
-          } else {
-            // The table ends here, so the row does too, with its own border.
+          } else if (emptyRest.holdsContent) {
+            // The table ends here, so the row does too, with its own border
+            // below its text.
             const rowTop = band.rows[emptyRest.index]?.top ?? 0;
             const ended = {
               ...(bandOpening ?? NO_OPENING),
