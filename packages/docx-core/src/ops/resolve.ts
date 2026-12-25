@@ -38,6 +38,7 @@ import type {
   TrackedRunContent,
 } from "../model/document";
 import { getSingularRunPropertyChange } from "../model/runPropertyReview";
+import { sectionBreaks } from "../model/sectionGroups";
 import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
 import type { OperationExecutionPurpose } from "./apply";
 import {
@@ -54,6 +55,7 @@ import {
   blockListAt,
   blockListEndsInParagraph,
   endsItsContainer,
+  isInTableCell,
   ownBlockListAnchor,
   type ParagraphLocation,
   sameBlockList,
@@ -227,7 +229,7 @@ import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { resolveSectionChange, sectionResolutionPatch } from "./sectionReview";
 import { identitySlots, withInlineIdentity } from "./slots";
 import { findStoryBody } from "./stories";
-import { sectionEnds, storyLifecycleTouched } from "./storyLifecycle";
+import { storyLifecycleTouched } from "./storyLifecycle";
 import { settledNativeMoveRangeEdits } from "./tableNativeMoves";
 import {
   DOCUMENT_OP_TYPES,
@@ -13018,10 +13020,10 @@ const withoutSection = (story: OpStory, paragraph: Paragraph): DocumentOp => {
  * The records of the sections the ids select, resolved through the section
  * calculation every reviewer applies, with the revision ids left to resolve.
  * A section's records travel on the paragraph that ends it or on the main
- * story's final section record. A header, footer or note has no
- * sections, nor has a content control, custom XML or table cell of the
- * main story, but a paragraph there may still carry section properties
- * with records: they resolve by the same calculation, on that paragraph.
+ * story's final section record. A header, footer or note has no sections, nor
+ * has a table cell of the main story, but a paragraph there may still carry
+ * section properties with records: they resolve by the same calculation, on
+ * that paragraph.
  */
 const settleSectionRecords = (
   document: Document,
@@ -13048,8 +13050,8 @@ const settleSectionRecords = (
           properties: { type: "present", value: resolved },
         });
     }
-    for (const [sectionIndex, { index, properties }] of sectionEnds(
-      body,
+    for (const [sectionIndex, { paragraph, properties }] of sectionBreaks(
+      body.content,
     ).entries()) {
       const resolved = resolveSectionRecords({
         properties,
@@ -13057,8 +13059,7 @@ const settleSectionRecords = (
         decision: op.decision,
       });
       if (resolved === properties) continue;
-      const paragraph = body.content[index];
-      if (isEmptySectionRecord(resolved) && paragraph?.type === "paragraph") {
+      if (isEmptySectionRecord(resolved)) {
         ops.push(withoutSection(op.story, paragraph));
         continue;
       }
@@ -13074,12 +13075,11 @@ const settleSectionRecords = (
     // A removed section renumbers the sections after it: settle those first.
     ops.reverse();
   }
-  for (const { list, paragraph } of storyParagraphs(
-    storyBody(document, op.story),
-  )) {
+  for (const location of storyParagraphs(storyBody(document, op.story))) {
+    const { paragraph } = location;
     const properties = paragraph.sectionProperties;
     if (
-      (op.story === OP_STORIES.MAIN && list.length === 0) ||
+      (op.story === OP_STORIES.MAIN && !isInTableCell(location)) ||
       properties === undefined
     )
       continue;

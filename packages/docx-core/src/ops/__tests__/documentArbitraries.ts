@@ -31,6 +31,7 @@ import type {
   TrackedRunContent,
 } from "../../model/document";
 import { paragraphNumberingReference } from "../../model/paragraphNumbering";
+import { sectionGroups } from "../../model/sectionGroups";
 import { storyBody, storyParagraphs } from "../blocks";
 import { normalizeForOps } from "../contract";
 import { IDENTITY_SPACES, packageIdentityKeys, paragraphIdsIn } from "../ids";
@@ -488,26 +489,18 @@ const assignParagraphIds = (
   return name(blocks);
 };
 
-/** The parser's per-section view: a section ends at each paragraph carrying one. */
+/** The parser's per-section view of a body. */
 const buildSections = (
   content: readonly BlockContent[],
   finalSectionProperties: SectionProperties,
-): Section[] => {
-  const sections: Section[] = [];
-  let current: BlockContent[] = [];
-  for (const block of content) {
-    current.push(block);
-    if (block.type === "paragraph" && block.sectionProperties !== undefined) {
-      sections.push({ properties: block.sectionProperties, content: current });
-      current = [];
-    }
-  }
-  // As the parser does: a trailing empty section only when there is no other.
-  if (current.length > 0 || sections.length === 0) {
-    sections.push({ properties: finalSectionProperties, content: current });
-  }
-  return sections;
-};
+): Section[] =>
+  sectionGroups(content).map((group) => ({
+    properties:
+      group.end.type === "paragraph"
+        ? group.end.properties
+        : finalSectionProperties,
+    content: group.content,
+  }));
 
 /**
  * The same plain data with every revision id and content-control id unique,

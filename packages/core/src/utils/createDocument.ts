@@ -8,6 +8,7 @@ import { panic } from "better-result";
 
 import {
   claimForeignNamespaces,
+  defaultSectionProperties,
   DOCX_CONFORMANCE_CLASSES,
   headingOutlineLevel,
   NO_READER_CAPTURES,
@@ -39,7 +40,6 @@ import type {
   DocxPackage,
   Paragraph,
   Run,
-  SectionProperties,
   Style,
   TextContent,
 } from "../types/document";
@@ -355,29 +355,6 @@ export const defaultHeadingStyle = (styleId: string): Style | undefined => {
 // DEFAULT SECTION PROPERTIES
 // ============================================================================
 
-/**
- * Get default section properties (US Letter, 1 inch margins)
- */
-function getDefaultSectionProperties(): SectionProperties {
-  return {
-    pageWidth: 12_240, // 8.5 inches in twips
-    pageHeight: 15_840, // 11 inches in twips
-    orientation: "portrait",
-    marginTop: 1440, // 1 inch
-    marginBottom: 1440,
-    marginLeft: 1440,
-    marginRight: 1440,
-    headerDistance: 720, // 0.5 inch
-    footerDistance: 720,
-    gutter: 0,
-    columnCount: 1,
-    columnSpace: 720,
-    equalWidth: true,
-    sectionStart: "nextPage",
-    verticalAlign: "top",
-  };
-}
-
 // ============================================================================
 // EMPTY DOCUMENT
 // ============================================================================
@@ -473,7 +450,7 @@ export function createEmptyDocument(
       : normalizeDocumentStyleSet(suppliedStyleSet, styleSetContext);
 
   const sectionProps = structuredClone(
-    options.preset?.sectionProperties ?? getDefaultSectionProperties(),
+    options.preset?.sectionProperties ?? defaultSectionProperties(),
   );
 
   // Twips are integer-typed in OOXML, and callers typically compute them as

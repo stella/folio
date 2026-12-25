@@ -738,29 +738,6 @@ export function hasLineNumbers(props: SectionProperties): boolean {
 }
 
 /**
- * Get default section properties (US Letter size, 1 inch margins)
- */
-export function getDefaultSectionProperties(): SectionProperties {
-  return {
-    pageWidth: 12_240, // 8.5 inches
-    pageHeight: 15_840, // 11 inches
-    orientation: "portrait",
-    marginTop: 1440, // 1 inch
-    marginBottom: 1440,
-    marginLeft: 1440,
-    marginRight: 1440,
-    headerDistance: 720, // 0.5 inch
-    footerDistance: 720,
-    gutter: 0,
-    columnCount: 1,
-    columnSpace: 720, // 0.5 inch
-    equalWidth: true,
-    sectionStart: "nextPage",
-    verticalAlign: "top",
-  };
-}
-
-/**
  * Merge section properties (later values override earlier)
  *
  * @param base - Base properties

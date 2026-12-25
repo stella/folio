@@ -13,6 +13,7 @@ import type {
 import {
   blockListAt,
   blockListEndsInParagraph,
+  isInTableCell,
   ownBlockListAnchor,
   type ParagraphLocation,
   sameBlockList,
@@ -600,16 +601,17 @@ type SectionEndpointRemoval = {
 /**
  * The section break a body paragraph's mark carries, removed on its own:
  * the sections on either side become one under the later section's
- * properties. A paragraph with no break, or one that is not directly in the
- * main body, where no section ends, gets no operation.
+ * properties. A paragraph with no break, or one in a table cell or another
+ * story, where no section ends, gets no operation.
  */
 export const sectionEndpointRemoval = ({
   story,
-  location: { list, paragraph },
+  location,
 }: SectionEndpointRemovalOptions): SectionEndpointRemoval => {
+  const { paragraph } = location;
   if (
     story !== OP_STORIES.MAIN ||
-    list.length > 0 ||
+    isInTableCell(location) ||
     paragraph.paraId === undefined ||
     paragraph.sectionProperties === undefined
   )

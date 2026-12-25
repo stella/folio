@@ -13,6 +13,12 @@
 
 import { panic } from "better-result";
 
+import {
+  defaultSectionProperties,
+  sectionBreaks,
+  sectionGroups,
+} from "@stll/docx-core/model";
+
 import type {
   BlockContent,
   DocumentBackground,
@@ -32,10 +38,7 @@ import type { NumberingMap } from "./numberingParser";
 import { getParagraphText } from "./paragraphParser";
 import type { ParseContext } from "./parseContext";
 import { type PreviewLedger, standalonePreviewLedger } from "./previewBudget";
-import {
-  getDefaultSectionProperties,
-  parseSectionProperties,
-} from "./sectionParser";
+import { parseSectionProperties } from "./sectionParser";
 import type { StyleMap } from "./styleParser";
 import { parseThemeColorAttribute } from "./themeColorAttribute";
 import { captureVerbatimXml } from "./verbatimCapture";
@@ -183,34 +186,13 @@ export function buildSections(
   content: BlockContent[],
   finalSectPr: SectionProperties | undefined,
 ): Section[] {
-  const sections: Section[] = [];
-  let currentSectionContent: BlockContent[] = [];
-
-  for (const block of content) {
-    currentSectionContent.push(block);
-
-    // Check if this paragraph ends a section
-    if (block.type === "paragraph" && block.sectionProperties) {
-      // This paragraph ends a section
-      sections.push({
-        properties: block.sectionProperties,
-        content: currentSectionContent,
-      });
-
-      // Start new section
-      currentSectionContent = [];
-    }
-  }
-
-  // Add final section with remaining content
-  if (currentSectionContent.length > 0 || sections.length === 0) {
-    sections.push({
-      properties: finalSectPr ?? getDefaultSectionProperties(),
-      content: currentSectionContent,
-    });
-  }
-
-  return sections;
+  return sectionGroups(content).map((group) => ({
+    properties:
+      group.end.type === "paragraph"
+        ? group.end.properties
+        : (finalSectPr ?? defaultSectionProperties()),
+    content: group.content,
+  }));
 }
 
 /**
@@ -260,22 +242,10 @@ function canonicalizeLeadingBodySectionProperties(
     return;
   }
 
-  const sectionBreakParagraphs = body.content.filter(
-    (
-      block,
-    ): block is Paragraph & {
-      sectionProperties: SectionProperties;
-    } => block.type === "paragraph" && block.sectionProperties !== undefined,
-  );
-  if (sectionBreakParagraphs.length === 0) {
-    return;
-  }
-
   let nextProperties = body.finalSectionProperties;
-  for (const paragraph of sectionBreakParagraphs) {
-    const currentProperties = paragraph.sectionProperties;
+  for (const { paragraph, properties } of sectionBreaks(body.content)) {
     paragraph.sectionProperties = nextProperties;
-    nextProperties = currentProperties;
+    nextProperties = properties;
   }
   body.finalSectionProperties = nextProperties;
 }

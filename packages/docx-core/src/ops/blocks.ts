@@ -31,9 +31,19 @@ import type {
   SdtProperties,
   Section,
 } from "../model/document";
+import {
+  defaultSectionProperties,
+  sectionBreaks,
+  sectionGroups,
+} from "../model/sectionGroups";
 import { structurallyEqual } from "./equality";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "./refusal";
-import { replaceStoryBody, type StoryAddress, storyBody } from "./stories";
+import {
+  findStoryBody,
+  replaceStoryBody,
+  type StoryAddress,
+  storyBody,
+} from "./stories";
 import {
   OP_STORIES,
   type SectionMapState,
@@ -289,6 +299,15 @@ export const endsItsContainer = (
   }
 };
 
+/**
+ * Whether a paragraph stands in a table cell at any depth, where it ends no
+ * section of the body; one in a block container of the body can.
+ */
+export const isInTableCell = ({
+  list,
+}: Pick<ParagraphLocation, "list">): boolean =>
+  list.some(({ kind }) => kind === "tableCell");
+
 /** A mark ordinary paragraph insertion cannot place at its container's end. */
 export const hasContainerFinalParagraphMark = (
   body: DocumentBody,
@@ -357,31 +376,6 @@ export const updateBlockList = (
   }
 };
 
-const breaksSection = (block: BlockContent): boolean =>
-  block.type === "paragraph" && block.sectionProperties !== undefined;
-
-/**
- * The body's blocks grouped as the parser groups them into sections: each
- * top-level paragraph carrying section properties ends one and the rest end
- * the last. The last group is dropped when it is empty and an earlier section
- * exists, as the parser does.
- */
-const sectionGroups = (content: readonly BlockContent[]): BlockContent[][] => {
-  const groups: BlockContent[][] = [];
-  let current: BlockContent[] = [];
-  for (const block of content) {
-    current.push(block);
-    if (breaksSection(block)) {
-      groups.push(current);
-      current = [];
-    }
-  }
-  if (current.length > 0 || groups.length === 0) {
-    groups.push(current);
-  }
-  return groups;
-};
-
 /**
  * `sections`, the parser's per-section view of the body's top-level blocks,
  * derived again from the body after an edit. Section `i` keeps every field of
@@ -402,7 +396,7 @@ const deriveSections = (
   let changed = false;
   const out: Section[] = [];
   for (const [index, section] of previous.entries()) {
-    const group = groups[index] ?? [];
+    const group = groups[index]?.content ?? [];
     const same =
       group.length === section.content.length &&
       group.every((block, position) => block === section.content[position]);
@@ -494,7 +488,7 @@ export const restoreSectionView = (
     );
   const sections: Section[] = [];
   for (const [index, snapshot] of snapshots.entries()) {
-    const group = groups.at(index);
+    const group = groups.at(index)?.content;
     if (group === undefined)
       return sectionFailure("The restored section lost its block group.");
     const section: Section = {
@@ -568,41 +562,36 @@ export const rebuildSections = ({
   const previousGroups = sectionGroups(body.content);
   const sectionsByBoundary = new Map<string, Section>();
   let finalSection: Section | undefined;
-  for (const [index, group] of previousGroups.entries()) {
+  for (const [index, { end }] of previousGroups.entries()) {
     const section = previous.at(index);
     if (section === undefined)
       return sectionFailure("The previous section lost its block group.");
-    const boundary = group.at(-1);
-    if (
-      boundary?.type === "paragraph" &&
-      boundary.sectionProperties !== undefined
-    ) {
-      if (boundary.paraId === undefined)
-        return sectionFailure("A section boundary has no paragraph id.");
-      sectionsByBoundary.set(boundary.paraId, section);
-    } else {
+    if (end.type === "body") {
       finalSection = section;
+      continue;
     }
+    if (end.paragraph.paraId === undefined)
+      return sectionFailure("A section boundary has no paragraph id.");
+    sectionsByBoundary.set(end.paragraph.paraId, section);
   }
   const sections: Section[] = [];
   const nextGroups = sectionGroups(content);
-  for (const [index, group] of nextGroups.entries()) {
-    const boundary = group.at(-1);
-    const stated =
-      boundary?.type === "paragraph" ? boundary.sectionProperties : undefined;
+  for (const [index, { content: group, end }] of nextGroups.entries()) {
     let matching = finalSection;
-    if (stated !== undefined && boundary?.type === "paragraph") {
-      matching = undefined;
-      if (boundary.paraId !== undefined)
-        matching = sectionsByBoundary.get(boundary.paraId);
+    let properties =
+      body.finalSectionProperties ??
+      finalSection?.properties ??
+      defaultSectionProperties();
+    if (end.type === "paragraph") {
+      properties = end.properties;
+      matching =
+        end.paragraph.paraId === undefined
+          ? undefined
+          : sectionsByBoundary.get(end.paragraph.paraId);
     }
-    const properties =
-      stated ?? body.finalSectionProperties ?? finalSection?.properties;
     // A split can move an existing endpoint to a fresh paragraph without changing its section.
     if (matching === undefined && nextGroups.length === previousGroups.length)
       matching = previous.at(index);
-    if (properties === undefined)
-      return sectionFailure("A rebuilt section has no canonical properties.");
     if (
       matching !== undefined &&
       structurallyEqual(matching.properties, properties)
@@ -671,6 +660,37 @@ export const withBodyContent = (
 };
 
 /**
+ * The document with a story's blocks replaced, its section view rebuilt
+ * around them, or undefined when the view cannot be. The blocks may add or
+ * remove a section: each one left keeps the metadata of its own break.
+ */
+export const withStoryContent = (
+  document: Document,
+  story: StoryAddress,
+  content: readonly BlockContent[],
+): Document | undefined => {
+  const body = findStoryBody(document, story);
+  if (body === undefined) return undefined;
+  if (body.sections === undefined)
+    return replaceStoryBody({
+      document,
+      story,
+      body: { ...body, content: [...content] },
+    });
+  const sections = rebuildSections({
+    document,
+    content,
+    previous: body.sections,
+  });
+  if (sections.isErr()) return undefined;
+  return replaceStoryBody({
+    document,
+    story,
+    body: { ...body, content: [...content], sections: sections.value },
+  });
+};
+
+/**
  * Whether a body's section view says what its blocks say: the same groups
  * of structurally equal blocks, each ended by a paragraph whose section
  * properties the section carries. A view out of step with its body cannot be
@@ -687,10 +707,12 @@ export const sectionsInStep = (body: DocumentBody): boolean => {
     return false;
   }
   return sections.every((section, index) => {
-    const group = groups[index] ?? [];
+    const group = groups[index];
+    if (group === undefined) return false;
+    const { content, end } = group;
     const sameBlocks =
-      group.length === section.content.length &&
-      group.every(
+      content.length === section.content.length &&
+      content.every(
         (block, position) =>
           block === section.content[position] ||
           structurallyEqual(block, section.content[position]),
@@ -698,11 +720,8 @@ export const sectionsInStep = (body: DocumentBody): boolean => {
     if (!sameBlocks) {
       return false;
     }
-    const last = group.at(-1);
     const stated =
-      last?.type === "paragraph" && last.sectionProperties !== undefined
-        ? last.sectionProperties
-        : body.finalSectionProperties;
+      end.type === "paragraph" ? end.properties : body.finalSectionProperties;
     return (
       stated === undefined || structurallyEqual(stated, section.properties)
     );
@@ -723,7 +742,7 @@ type ReplaceParagraphsOptions = {
 /** Immutable bodies with one checked trailing section and canonical block identities. */
 const checkedTrailingSections = new WeakSet<DocumentBody>();
 
-/** A top-level main splice with no inserted section break needs no section repair. */
+/** A main splice with no inserted section break needs no section repair. */
 export const canSpliceMainBodyWithoutSectionRepair = (
   body: DocumentBody,
 ): boolean => body.sections === undefined || checkedTrailingSections.has(body);
@@ -749,11 +768,12 @@ export const replaceParagraphs = ({
     restoreSections === undefined &&
     checkedTrailingSections.has(body) &&
     onlySection !== undefined &&
-    (at.list.length > 0 || !replacement.some(breaksSection))
+    replacement.every(
+      ({ sectionProperties }) => sectionProperties === undefined,
+    )
   ) {
-    // The checked body has no top-level section break. A nested splice keeps
-    // the containing block's kind, and a top-level splice inserts no breaks,
-    // so the new blocks still form exactly one trailing section.
+    // The checked body has no section break at any depth, and the splice
+    // inserts none, so the new blocks still form exactly one trailing section.
     const sameBlocks =
       at.list.length === 0 &&
       count === replacement.length &&
@@ -811,11 +831,10 @@ export const replaceParagraphs = ({
     return sectionFailure(
       "The restored section metadata conflicts with its canonical boundaries.",
     );
-  const last = content.at(-1);
   if (
     story === OP_STORIES.MAIN &&
     nextBody.sections?.length === 1 &&
-    (last === undefined || !breaksSection(last))
+    sectionBreaks(content).length === 0
   )
     checkedTrailingSections.add(nextBody);
   return Result.ok(replaceStoryBody({ document, story, body: nextBody }));
