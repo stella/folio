@@ -8,7 +8,9 @@ import {
   test,
 } from "bun:test";
 import { Plugin, PluginKey } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 
+import { createHeaderFooterProofDocument } from "../../../../test/deferViewProofTable";
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { DOCUMENT_SHAPES } from "../__tests__/documentShapes";
 import * as canonicalSessionModule from "../canonical/canonicalSession";
@@ -18,6 +20,7 @@ import * as conversion from "../prosemirror/conversion/toProseDoc";
 import type { ReadonlyDocument } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 import { NO_ANONYMIZATION_TERMS } from "./anonymizationHighlights";
+import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
 import {
   createHiddenEditorManager,
   type HiddenEditorManager,
@@ -161,6 +164,82 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
       host.remove();
     }
   });
+
+  test.each(["deferred", "eager"] as const)(
+    "a composition open when another document replaces its own ends unheard (%s)",
+    async (mounting) => {
+      const first = await buildDoc();
+      const second = await buildDoc();
+      const untouched = structuredClone(second.package.document.content);
+      const container = document.createElement("div");
+      const host = document.createElement("div");
+      container.append(host);
+      document.body.append(container);
+      let doc = first;
+      let docId = "doc-1";
+      const heard: string[] = [];
+      const manager = createHiddenEditorManager({
+        getHost: () => host,
+        getDocument: () => doc,
+        getStyles: () => doc.package.styles,
+        getExtensionManager: () => undefined,
+        getExternalPlugins: () => [],
+        getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+        getReadOnly: () => false,
+        getDocumentIdentity: () => docId,
+        getDocumentContext: () => doc,
+        onTransaction: ({ docChanged }) => {
+          if (docChanged) heard.push(`change of ${docId}`);
+        },
+        onCanonicalHistory: (effect) => heard.push(`${effect} in ${docId}`),
+        onSessionRefusal: (message) => heard.push(message),
+        onCanonicalCompositionLayout: () => {
+          if (docId !== "doc-1") heard.push(`layout of ${docId}`);
+        },
+        getEmbeddedFontFamilyMap: () => undefined,
+        onSelectionChange: () => {},
+        onKeyDown: () => false,
+        onReadOnlyEditAttempt: () => {},
+        onEditorViewReady: () => {},
+        onEditorViewDestroy: () => {},
+        onRemoteSelectionsChange: () => {},
+        deferView: () => mounting === "deferred",
+        getInteractionContainer: () => container,
+      });
+      managers.push(manager);
+      try {
+        manager.ensureView();
+        const view = manager.getView();
+        if (!view) throw new Error("Expected the first document's view.");
+        view.focus();
+        view.dom.dispatchEvent(
+          new CompositionEvent("compositionstart", { bubbles: true }),
+        );
+        view.dispatch(
+          view.state.tr.insertText("\u3042", 1).setMeta("composition", 1),
+        );
+        expect(manager.isCanonicalComposing()).toBe(true);
+        expect(heard).toEqual([]);
+
+        doc = second;
+        docId = "doc-2";
+        manager.syncExternalDocument();
+        // Past the time a composition waits for its final input.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(heard).toEqual([]);
+        expect(manager.isCanonicalComposing()).toBe(false);
+        expect(
+          manager.readCanonicalDocument()?.package.document.content,
+        ).toEqual(untouched);
+        manager.ensureView();
+        expect(manager.getView()?.state.doc.textContent).not.toContain(
+          "\u3042",
+        );
+      } finally {
+        container.remove();
+      }
+    },
+  );
 
   test("refused document reports once and attempts open once across ten syncs (deferred and eager)", async () => {
     const base = createEmptyDocument({ initialText: "Dup paraId" });
@@ -396,6 +475,185 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
       expect(hasInsertion).toBe(true);
     } finally {
       host.remove();
+    }
+  });
+
+  const openEditor = (
+    initial: ReadonlyDocument,
+    plugins: Plugin[] = [],
+    { deferView = false, onEditorViewDestroy = () => {} } = {},
+  ) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const shown = { document: initial, identity: "first" };
+    const refusals: string[] = [];
+    const manager = createHiddenEditorManager({
+      getHost: () => host,
+      getDocument: () => shown.document,
+      getStyles: () => shown.document.package.styles,
+      getExtensionManager: () => undefined,
+      getExternalPlugins: () => plugins,
+      getAnonymizationTerms: () => NO_ANONYMIZATION_TERMS,
+      getReadOnly: () => false,
+      getDocumentIdentity: () => shown.identity,
+      getDocumentContext: () => shown.document,
+      onTransaction: () => {},
+      onCanonicalCompositionLayout: () => {},
+      getEmbeddedFontFamilyMap: () => undefined,
+      onSelectionChange: () => {},
+      onSessionRefusal: (message) => refusals.push(message),
+      onKeyDown: () => false,
+      onReadOnlyEditAttempt: () => {},
+      onEditorViewReady: () => {},
+      onEditorViewDestroy,
+      onRemoteSelectionsChange: () => {},
+      deferView: () => deferView,
+    });
+    managers.push(manager);
+    manager.ensureView();
+    return { host, manager, shown, refusals };
+  };
+
+  const compose = (view: EditorView, text: string): void => {
+    view.dom.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    view.dispatch(
+      view.state.tr
+        .insertText(text, view.state.selection.from)
+        .setMeta("composition", 1),
+    );
+  };
+
+  test("a host told that the replaced view is gone reads nothing of its document", async () => {
+    const read: unknown[] = [];
+    const { host, manager, shown } = openEditor(await buildDoc(), [], {
+      deferView: true,
+      onEditorViewDestroy: () => {
+        read.push(
+          manager.api.getCanonicalDocument(),
+          manager.readCanonicalDocument(),
+        );
+      },
+    });
+    try {
+      expect(manager.readCanonicalDocument()).not.toBeNull();
+      shown.document = createEmptyDocument({ initialText: "Second" });
+      shown.identity = "second";
+      manager.syncExternalDocument();
+      expect(read).toEqual([null, null]);
+      expect(JSON.stringify(manager.readCanonicalDocument())).toContain(
+        "Second",
+      );
+    } finally {
+      host.remove();
+    }
+  });
+
+  test("a host plugin that throws while the composition ends leaves the editor open to the next sync", async () => {
+    let failing = false;
+    const throwing = new Plugin({
+      view: () => ({
+        update: () => {
+          if (!failing) return;
+          failing = false;
+          throw new TypeError("The plugin failed.");
+        },
+      }),
+    });
+    const { host, manager, shown } = openEditor(await buildDoc(), [throwing]);
+    try {
+      const view = manager.getView();
+      if (!view) throw new Error("Expected the editor's view.");
+      manager.api.setSelection(1);
+      compose(view, "\u3042");
+      shown.document = createEmptyDocument({ initialText: "Second" });
+      shown.identity = "second";
+      failing = true;
+      expect(() => manager.syncExternalDocument()).toThrow(
+        "The plugin failed.",
+      );
+      expect(manager.isCanonicalComposing()).toBe(false);
+      manager.syncExternalDocument();
+      expect(manager.getView()?.state.doc.textContent).toBe("Second");
+    } finally {
+      host.remove();
+    }
+  });
+
+  test("a header composition open during the swap reaches no text of the new document", async () => {
+    const first = await createHeaderFooterProofDocument("First header");
+    const second = await createHeaderFooterProofDocument("Second header");
+    expect(second.headerRId).toBe(first.headerRId);
+    for (const event of ["compositionend", "input", "nothing"] as const) {
+      const { host, manager, shown, refusals } = openEditor(first.document);
+      const parts = document.createElement("div");
+      document.body.append(parts);
+      const headers = createHeaderFooterEditorManager({
+        getHost: () => parts,
+        getCanonicalApi: () => manager.api,
+        readCanonicalDocument: () => manager.readCanonicalDocument(),
+        getStyles: () => shown.document.package.styles,
+        onSessionRefusal: (message) => refusals.push(message),
+      });
+      try {
+        headers.sync();
+        const view = headers.getView(first.headerRId);
+        if (!view) throw new Error("Expected the header's view.");
+        compose(view, "\u3042");
+        expect(view.state.doc.textContent).toContain("\u3042");
+        expect(manager.isCanonicalComposing()).toBe(true);
+
+        shown.document = second.document;
+        shown.identity = "second";
+        manager.retireReplacedView();
+        expect(manager.isCanonicalComposing()).toBe(false);
+        manager.syncExternalDocument();
+        headers.sync();
+        const surviving = headers.getView(first.headerRId);
+        if (event === "compositionend")
+          surviving?.dom.dispatchEvent(
+            new CompositionEvent("compositionend", {
+              bubbles: true,
+              data: "\u3042",
+            }),
+          );
+        else if (event === "input" && surviving) {
+          surviving.dispatch(
+            surviving.state.tr
+              .insertText("\u3044", surviving.state.selection.from)
+              .setMeta("composition", 1),
+          );
+          surviving.dom.dispatchEvent(
+            new CompositionEvent("compositionend", { bubbles: true }),
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const saved = JSON.stringify([
+          ...(manager.readCanonicalDocument()?.package.headers?.values() ?? []),
+        ]);
+        expect(saved).toContain("Second header");
+        expect(saved, event).not.toMatch(/[\u3042\u3044]/u);
+        // The surviving view may show the replaced header until its next sync;
+        // the session refuses what is typed there.
+        surviving?.dom.dispatchEvent(
+          new InputEvent("beforeinput", {
+            inputType: "insertText",
+            data: "Z",
+            cancelable: true,
+            bubbles: true,
+          }),
+        );
+        const edited = JSON.stringify([
+          ...(manager.readCanonicalDocument()?.package.headers?.values() ?? []),
+        ]);
+        expect(edited, event).not.toContain("First");
+        expect(edited, event).not.toMatch(/[\u3042\u3044]/u);
+      } finally {
+        headers.destroy();
+        parts.remove();
+        host.remove();
+      }
     }
   });
 });

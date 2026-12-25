@@ -552,6 +552,12 @@ export type HiddenEditorManager = {
   isViewRequested: () => boolean;
   readCurrentState: () => EditorState | null;
   destroyView: () => void;
+  /**
+   * Drop the view once a new document replaced the one it shows, so that no
+   * input or call reaches the old document. `syncExternalDocument()` includes
+   * it; an adapter that syncs after its commit calls it with the commit.
+   */
+  retireReplacedView: () => void;
   syncExternalDocument: () => void;
   syncEditable: () => void;
   getView: () => EditorView | null;
@@ -1776,6 +1782,9 @@ export const createHiddenEditorManager = (
     endComposition: () => {
       if (editorSession.type !== "canonical") return;
       editorSession.session.endComposition();
+      // A view on its way out has nothing left to lay out, and takes no
+      // peer's edit: refusing one would stop the session following its room.
+      if (isDestroying) return;
       deps.onCanonicalCompositionLayout();
       room?.flush();
     },
@@ -1847,6 +1856,12 @@ export const createHiddenEditorManager = (
     refuse,
   });
   let isDestroying = false;
+  /** Whether the document of the session still held was replaced. */
+  let isRetiring = false;
+  const readCanonicalDocument = (): ReadonlyDocument | null =>
+    editorSession.type === "canonical" && !isRetiring
+      ? editorSession.session.document
+      : null;
   // The React adapter requests the view explicitly (first interaction) or
   // eagerly (collaboration); creation only proceeds once requested.
   let requested = false;
@@ -1867,6 +1882,8 @@ export const createHiddenEditorManager = (
     listener: (event: Event) => void;
   } | null = null;
   const mountEvents = new WeakSet<Event>();
+  // The next view stands in for one a new document retired.
+  let replacesView = false;
 
   const readPreparedSessionInputs = (): PreparedSessionInputs => ({
     document: deps.getDocument(),
@@ -2452,9 +2469,20 @@ export const createHiddenEditorManager = (
 
     // Notify that view is ready.
     deps.onEditorViewReady(view);
+    if (!replacesView || view !== mounted) return;
+    replacesView = false;
+    if (host.ownerDocument.activeElement === host) {
+      // A view that is not editable leaves the focus where it is, on a host
+      // that cannot hold it any longer.
+      if (mounted.editable) mounted.focus();
+      else mounted.dom.focus({ preventScroll: true });
+    }
+    host.removeAttribute("tabindex");
+    deps.onSelectionChange(mounted.state);
   };
 
   const ensureView = (): void => {
+    retireReplacedView();
     requested = true;
     tryCreate();
   };
@@ -2499,6 +2527,84 @@ export const createHiddenEditorManager = (
     }
   };
 
+  /**
+   * End an open composition without its text: nothing later commits it, and
+   * the session's document can be read again.
+   */
+  const abandonComposition = (): void => {
+    try {
+      if (view !== null && !isDestroying) {
+        isDestroying = true;
+        // Restores the view's state, which a host's plugin sees and may
+        // throw on.
+        try {
+          input.reset();
+        } finally {
+          isDestroying = false;
+        }
+      }
+    } finally {
+      // A header, footer or note composes in its own view.
+      if (
+        editorSession.type === "canonical" &&
+        editorSession.session.isComposing
+      )
+        editorSession.session.endComposition();
+    }
+  };
+
+  /**
+   * Drops the view of a document another one replaced, so the new document
+   * opens as a first one does: laid out from its prepared session, its view
+   * mounted after the first paint or by the first input or call that needs
+   * it. Runs as soon as the replacement is committed; until the session is
+   * prepared, the armed listeners already hold input for the new document.
+   *
+   * The adapter's callbacks speak for the new document by now, so nothing the
+   * old view still does may reach them.
+   */
+  const retireReplacedView = (): void => {
+    if (
+      view === null ||
+      isDestroying ||
+      deps.getDocument() === null ||
+      deps.getDocumentIdentity() === lastDocumentId
+    ) {
+      return;
+    }
+    // An open composition goes with its document; a blur, or the timer that
+    // awaits its final input, would commit it.
+    abandonComposition();
+    if (
+      (deps.getCanonicalRoom?.() ?? null) !== null ||
+      !(deps.deferView?.() ?? false)
+    ) {
+      return;
+    }
+    // Keys go to the focused element: while no view exists the host holds the
+    // focus, inside the container whose listeners mount the next view.
+    const host = deps.getHost();
+    if (host !== null && view.hasFocus()) {
+      host.tabIndex = -1;
+      isDestroying = true;
+      try {
+        host.focus({ preventScroll: true });
+      } finally {
+        isDestroying = false;
+      }
+    }
+    // The host hears that the view is gone before the session is.
+    isRetiring = true;
+    try {
+      destroyView();
+      resetSession();
+    } finally {
+      isRetiring = false;
+    }
+    replacesView = true;
+    armDeferredMount();
+  };
+
   // Update state when document changes externally (e.g., loading a new file).
   // This should NOT run when the document prop changes due to internal edits
   // being passed back through the parent component's state.
@@ -2506,6 +2612,7 @@ export const createHiddenEditorManager = (
     if (isDestroying) {
       return;
     }
+    retireReplacedView();
     if (!view) {
       const currentInputs = readPreparedSessionInputs();
       if (currentInputs.document === null) {
@@ -2525,7 +2632,10 @@ export const createHiddenEditorManager = (
       }
       // Mode/author changes do not invalidate `pendingInitialState`; any other
       // input change re-prepares in place and keeps the deferred mount armed.
-      prepareSession();
+      const previous = pendingInitialState?.state;
+      const state = prepareSession();
+      if (replacesView && state !== null && state !== previous)
+        deps.onSelectionChange(state);
       return;
     }
 
@@ -2847,10 +2957,7 @@ export const createHiddenEditorManager = (
       editorSession.type === "canonical"
         ? editorSession.session.captureSaveSnapshot()
         : null,
-    getCanonicalDocument: () =>
-      editorSession.type === "canonical"
-        ? editorSession.session.document
-        : null,
+    getCanonicalDocument: readCanonicalDocument,
     autocomplete: autocompleteApi,
     insertField,
     updateFields,
@@ -3312,15 +3419,13 @@ export const createHiddenEditorManager = (
     isViewRequested,
     readCurrentState,
     destroyView,
+    retireReplacedView,
     syncExternalDocument,
     syncEditable,
     getView: () => view,
     isInitialized: () => isInitialized,
     api,
-    readCanonicalDocument: () =>
-      editorSession.type === "canonical"
-        ? editorSession.session.document
-        : null,
+    readCanonicalDocument,
     isCanonicalComposing: () =>
       editorSession.type === "canonical" && editorSession.session.isComposing,
     refreshFonts: () => {

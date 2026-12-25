@@ -1,7 +1,8 @@
-import { act, createRef, StrictMode } from "react";
+import { act, Activity, createRef, Fragment, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import type { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
@@ -34,7 +35,7 @@ import { acquireHarnessDom } from "../../../../test/harnessDom";
 import * as embeddedFontsMod from "../paged-editor/embeddedFonts";
 import * as hostFontsMod from "../paged-editor/hostFonts";
 import { DocxEditor } from "./DocxEditor";
-import type { DocxEditorRef } from "./DocxEditor.props";
+import type { DocxEditorProps, DocxEditorRef } from "./DocxEditor.props";
 
 // Compile-time check: every key of React's DocxEditorRef is covered by the shared proof table.
 type AssertAllReactRefKeysCovered = {
@@ -74,11 +75,28 @@ const waitFor = async (
   expect(predicate()).toBe(true);
 };
 
+const typeInto = (view: Pick<EditorView, "dom">, text: string): void => {
+  view.dom.dispatchEvent(
+    new InputEvent("beforeinput", {
+      inputType: "insertText",
+      data: text,
+      cancelable: true,
+      bubbles: true,
+    }),
+  );
+};
+
 const mountReactEditor = async (options: {
   document?: Document;
+  /** Open and edit this document first; `document` then replaces it. */
+  previous?: Document;
+  /** Leave the focus in the replaced document's view. */
+  focusPrevious?: boolean;
+  /** `document` opens read-only, in the commit that brings it. */
+  readOnly?: boolean;
   mode: "gap" | "mounted" | "auto";
   strictMode?: boolean;
-  onEditorViewReady?: () => void;
+  onEditorViewReady?: (view: EditorView | null) => void;
   onError?: (error: Error) => void;
   swallowUncaughtError?: boolean;
 }): Promise<
@@ -96,7 +114,7 @@ const mountReactEditor = async (options: {
   const editorRef = createRef<DocxEditorRef>();
   let holdAfterPaint: ReturnType<typeof spyOn> | null = null;
   const heldCallbacks: Array<() => void> = [];
-  if (options.mode === "gap") {
+  const holdGap = (): void => {
     holdAfterPaint = spyOn(
       afterFirstPaint,
       "scheduleAfterFirstPaint",
@@ -104,9 +122,10 @@ const mountReactEditor = async (options: {
       heldCallbacks.push(cb);
       return () => {};
     });
-  }
+  };
+  if (options.mode === "gap" && options.previous === undefined) holdGap();
 
-  let currentDoc = options.document;
+  let currentDoc = options.previous ?? options.document;
   const renderTree = (doc?: Document) => {
     const inner = (
       <IntlProvider
@@ -119,6 +138,7 @@ const mountReactEditor = async (options: {
           accessibleName="Document editor"
           {...(doc !== undefined ? { document: doc } : {})}
           showToolbar={false}
+          readOnly={options.readOnly === true && doc === options.document}
           {...(options.onEditorViewReady
             ? { onEditorViewReady: options.onEditorViewReady }
             : {})}
@@ -132,6 +152,24 @@ const mountReactEditor = async (options: {
   await act(async () => {
     root.render(renderTree(currentDoc));
   });
+
+  if (options.previous !== undefined) {
+    await waitFor(() => editorRef.current?.getEditor()?.getView() !== null);
+    const previousView = editorRef.current?.getEditor()?.getView();
+    if (!previousView) throw new Error("Expected the replaced document's view");
+    await act(async () => {
+      if (options.focusPrevious) previousView.focus();
+      typeInto(previousView, "edited ");
+    });
+    expect(previousView.state.doc.textContent).toContain("edited ");
+    if (options.mode === "gap") holdGap();
+    currentDoc = options.document;
+    await act(async () => {
+      root.render(renderTree(currentDoc));
+    });
+    expect(previousView.isDestroyed).toBe(true);
+    if (options.mode === "gap") await waitFor(() => heldCallbacks.length > 0);
+  }
 
   if (options.mode === "mounted") {
     await waitFor(() => editorRef.current?.getEditor()?.getView() !== null);
@@ -174,7 +212,20 @@ const mountReactEditor = async (options: {
   };
 };
 
-test("React: every DocxEditorRef member produces equal results, selection, and bytes in the gap vs after mount", async () => {
+const findInput = async (): Promise<HTMLInputElement> => {
+  const read = () =>
+    document.querySelector<HTMLInputElement>("[role='dialog'] input");
+  await waitFor(() => read() !== null);
+  const input = read();
+  if (!input) throw new Error("Expected the find field");
+  return input;
+};
+
+const REPLACED_TEXT = "Replaced document body";
+
+const proveEveryRefMember = async (
+  mountGap: (document: Document) => ReturnType<typeof mountReactEditor>,
+): Promise<void> => {
   const { document: doc } = await createProofDocument();
   const { document: altDocument, buffer: altBuffer } =
     await createProofDocument("Replacement document");
@@ -188,7 +239,7 @@ test("React: every DocxEditorRef member produces equal results, selection, and b
   }
 
   for (const [key, probe] of getRefGapProbeEntries()) {
-    const gap = await mountReactEditor({ document: doc, mode: "gap" });
+    const gap = await mountGap(doc);
     const mounted = await mountReactEditor({ document: doc, mode: "mounted" });
     try {
       expect(gap.ref.getEditor()?.isViewRequested()).toBe(false);
@@ -226,7 +277,366 @@ test("React: every DocxEditorRef member produces equal results, selection, and b
       await mounted.cleanup();
     }
   }
+};
+
+test("React: every DocxEditorRef member produces equal results, selection, and bytes in the gap vs after mount", async () => {
+  await proveEveryRefMember((document) =>
+    mountReactEditor({ document, mode: "gap" }),
+  );
 }, 60_000);
+
+test("React reopen: every DocxEditorRef member answers for the new document in the gap", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  await proveEveryRefMember((document) =>
+    mountReactEditor({ document, previous, mode: "gap" }),
+  );
+}, 60_000);
+
+test("React reopen: capture events, keys and paste in the gap reach the new document", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: doc } = await createProofDocument();
+  const mount = async (mode: "gap" | "mounted", document: Document) =>
+    mountReactEditor({
+      document,
+      mode,
+      ...(mode === "gap" ? { previous } : {}),
+    });
+  await runCaptureEventsEquivalence({ mount: (mode) => mount(mode, doc) });
+  await runGapKeyAndEventProof(
+    mount,
+    (container) =>
+      container.querySelector<HTMLElement>(".paged-editor") ?? container,
+  );
+}, 60_000);
+
+test("React reopen: focus in the replaced view carries a key press into the new document", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: doc } = await createProofDocument("Second document body");
+  const harness = await mountReactEditor({
+    document: doc,
+    previous,
+    focusPrevious: true,
+    mode: "gap",
+  });
+  try {
+    // The focus stays in the editor without mounting the view for it.
+    expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+    const focused = document.activeElement;
+    expect(focused?.closest(".paged-editor")).not.toBeNull();
+    await act(async () => {
+      focused?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Z",
+          code: "KeyZ",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const view = harness.ref.getEditor()?.getView();
+    if (!view) throw new Error("Expected the key press to mount the view");
+    expect(document.activeElement).toBe(view.dom);
+    await act(async () => typeInto(view, "Z"));
+    expect(view.state.doc.textContent).toBe("ZSecond document body");
+    await act(async () => {
+      harness.ref.undo();
+    });
+    expect(harness.ref.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Second document body",
+    );
+    // The replaced document's edit is not part of this history.
+    await act(async () => {
+      harness.ref.undo();
+    });
+    expect(harness.ref.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Second document body",
+    );
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("React reopen: a view mounted after the paint keeps the focus where it was", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: doc } = await createProofDocument("Second document body");
+  for (const { focusPrevious, readOnly } of [
+    { focusPrevious: true, readOnly: false },
+    { focusPrevious: true, readOnly: true },
+    { focusPrevious: false, readOnly: false },
+  ]) {
+    const harness = await mountReactEditor({
+      document: doc,
+      previous,
+      focusPrevious,
+      readOnly,
+      mode: "gap",
+    });
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    try {
+      if (!focusPrevious) outside.focus();
+      await act(async () => harness.releaseGap());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      const view = harness.ref.getEditor()?.getView();
+      expect(view?.state.doc.textContent).toBe("Second document body");
+      // A read-only editor takes its keys on the page container.
+      const inEditor = readOnly
+        ? view?.dom.closest(".paged-editor")
+        : view?.dom;
+      expect(document.activeElement).toBe(
+        focusPrevious ? (inEditor ?? null) : outside,
+      );
+    } finally {
+      outside.remove();
+      await harness.cleanup();
+    }
+  }
+});
+
+test("React reopen: another document during the wait leaves only the last one", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: second } = await createProofDocument("Second document");
+  const { document: third } = await createProofDocument("Third document");
+  const reported: (string | null)[] = [];
+  const harness = await mountReactEditor({
+    document: second,
+    previous,
+    mode: "gap",
+    onEditorViewReady: (view) => {
+      reported.push(view?.state.doc.textContent ?? null);
+    },
+  });
+  try {
+    await harness.rerender(third);
+    await act(async () => harness.releaseGap());
+    await waitFor(() => reported.length === 3);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    expect(reported).toEqual([REPLACED_TEXT, null, "Third document"]);
+    expect(await saveBytes(harness.ref)).not.toBeNull();
+    expect(harness.ref.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Third document",
+    );
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("React reopen: unmount during the wait mounts and reports nothing more", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: doc } = await createProofDocument("Second document body");
+  const reported: (string | null)[] = [];
+  const errors: Error[] = [];
+  const harness = await mountReactEditor({
+    document: doc,
+    previous,
+    focusPrevious: true,
+    mode: "gap",
+    onEditorViewReady: (view) => {
+      reported.push(view?.state.doc.textContent ?? null);
+    },
+    onError: (error) => errors.push(error),
+  });
+  await harness.cleanup();
+  harness.releaseGap();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(reported).toEqual([REPLACED_TEXT, null]);
+  expect(errors).toEqual([]);
+});
+
+test("React reopen: find in the gap searches the new document", async () => {
+  const { document: previous } = await createProofDocument(REPLACED_TEXT);
+  const { document: doc } = await createProofDocument("Second document body");
+  const harness = await mountReactEditor({
+    document: doc,
+    previous,
+    mode: "gap",
+  });
+  try {
+    expect(harness.ref.getEditor()?.isViewRequested()).toBe(false);
+    await act(async () => harness.ref.openFind());
+    const input = await findInput();
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    const search = async (text: string): Promise<string> => {
+      await act(async () => {
+        input.blur();
+        input.focus();
+      });
+      // React loaded without a DOM here, so it reads a changed value on `keyup`.
+      await act(async () => {
+        setValue?.call(input, text);
+        input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+      });
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      return document.querySelector("[role='dialog']")?.textContent ?? "";
+    };
+    expect(await search("Second")).toContain("1 / 1");
+    expect(await search("Replaced")).toContain("No results");
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+const composeInto = (view: EditorView, text: string): void => {
+  view.dom.dispatchEvent(
+    new CompositionEvent("compositionstart", { bubbles: true }),
+  );
+  view.dispatch(
+    view.state.tr
+      .insertText(text, view.state.selection.from)
+      .setMeta("composition", 1),
+  );
+};
+
+const textOf = (document: Document): string =>
+  document.package.document.content
+    .flatMap((block) => (block.type === "paragraph" ? block.content : []))
+    .flatMap((inline) => (inline.type === "run" ? inline.content : []))
+    .map((content) => (content.type === "text" ? content.text : ""))
+    .join("");
+
+/**
+ * An editor whose host gives each document its own handlers, as one that
+ * saves under the document's name does, and records what they are told.
+ */
+const mountRecordingHost = async (
+  first: Document,
+  {
+    strictMode = false,
+    keyed = false,
+    firstProps = {},
+  }: {
+    strictMode?: boolean;
+    keyed?: boolean;
+    firstProps?: Partial<DocxEditorProps>;
+  } = {},
+) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editorRef = createRef<DocxEditorRef>();
+  const heard: string[] = [];
+  const received: Document[] = [];
+  const recording = (name: string) =>
+    ({
+      onChange: (changed) => {
+        received.push(changed);
+        heard.push(`${name} changed: ${textOf(changed)}`);
+      },
+      onCanonicalHistory: (effect) => heard.push(`${name} history: ${effect}`),
+      onCompatibilityChange: () => heard.push(`${name} opened`),
+      onError: (error) => heard.push(`${name} error: ${error.message}`),
+    }) satisfies Partial<DocxEditorProps>;
+  /** Render the host with `props`; `name` is the document it has in mind. */
+  const render = (
+    name: string,
+    props: Partial<DocxEditorProps>,
+    mode: "visible" | "hidden" = "visible",
+  ): void => {
+    const Mode = strictMode ? StrictMode : Fragment;
+    root.render(
+      <Mode>
+        <Activity mode={mode}>
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              key={keyed ? name : "editor"}
+              ref={editorRef}
+              accessibleName="Document editor"
+              showToolbar={false}
+              {...recording(name)}
+              {...props}
+            />
+          </IntlProvider>
+        </Activity>
+      </Mode>,
+    );
+  };
+  const show = async (name: string, shown: Document) =>
+    act(async () => render(name, { document: shown }));
+  await act(async () => render("first", { document: first, ...firstProps }));
+  await waitFor(() => editorRef.current?.getEditor()?.getView() !== null);
+  const view = editorRef.current?.getEditor()?.getView();
+  if (!view) throw new Error("Expected the first document's view");
+  // Whatever opening it schedules has settled.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  heard.length = 0;
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await act(async () => root.unmount());
+  };
+  return {
+    container,
+    heard,
+    received,
+    render,
+    show,
+    close,
+    view,
+    ref: () => {
+      if (!editorRef.current) throw new Error("Expected the editor's ref");
+      return editorRef.current;
+    },
+    /** Longer than every pending notification waits. */
+    settle: async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      });
+    },
+    cleanup: async () => {
+      await close();
+      container.remove();
+    },
+  };
+};
+
+test("React reopen: a composition open during the swap reaches neither document nor the host", async () => {
+  const { document: first } = await createProofDocument(REPLACED_TEXT);
+  const { document: second } = await createProofDocument("Second document");
+  for (const typed of [false, true]) {
+    const host = await mountRecordingHost(first);
+    try {
+      await act(async () => {
+        host.view.focus();
+        if (typed) typeInto(host.view, "X");
+        composeInto(host.view, "\u3042");
+      });
+      expect(host.view.state.doc.textContent).toContain("\u3042");
+      // The typed edit is due by now and waits for the composition to end.
+      if (typed) await host.settle();
+      host.heard.length = 0;
+      await host.show("second", second);
+      await host.settle();
+      expect(host.heard).toEqual(["second opened"]);
+      expect(host.ref().getEditor()?.getView()?.state.doc.textContent).toBe(
+        "Second document",
+      );
+    } finally {
+      await host.cleanup();
+    }
+  }
+});
 
 test("React: no document loaded mounts nothing and reports no error", async () => {
   const errors: Error[] = [];

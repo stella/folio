@@ -141,6 +141,8 @@ export type UseDocxEditorRefApiOptions = {
   clearCommentsDirty: () => void;
   /** Computed page layout, or null before first paint. */
   layout: Ref<Layout | null>;
+  /** Lay an opened document out now instead of waiting for its fonts. */
+  finishOpening: () => void;
   markupView?: Readonly<Ref<DisplayMode>>;
   /** Painted pages container (the `HTMLDivElement` the painter writes into). */
   pagesRef: Ref<HTMLElement | null>;
@@ -304,7 +306,13 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     const view = opts.editorView.value;
     const pagesContainer = opts.pagesRef.value;
     const scrollRoot = opts.scrollRootRef.value;
-    if (!view || !pagesContainer || !scrollRoot) {
+    if (
+      !view ||
+      !pagesContainer ||
+      !scrollRoot ||
+      // The pages still show the replaced document.
+      opts.layout.value === null
+    ) {
       return new Map();
     }
     return readBlockRects({
@@ -393,6 +401,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
   }
 
   function scrollToPage(pageNumber: number): void {
+    opts.finishOpening();
     const target = getPageScrollTarget(opts.layout.value, pageNumber);
     if (!target) return;
     if (target.type === "position") {

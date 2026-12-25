@@ -1042,7 +1042,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       if (!onEditorViewReady) {
         return;
       }
-      const view = history.state ? bodyEditorView : null;
+      // A replaced document's view goes within the commit that brings the new
+      // document; the state still names it until the next render.
+      const view =
+        history.state && bodyEditorView?.isDestroyed === false
+          ? bodyEditorView
+          : null;
       reportEditorViewReady(view);
     }, [
       onEditorViewReady,

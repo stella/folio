@@ -34,9 +34,12 @@ const openEditors = () => {
     if (paragraph?.type !== "paragraph") return panic("Expected a paragraph.");
     paragraph.paraId = "12345678";
     const drops: CanonicalHistoryDrop[] = [];
+    const events: string[] = [];
+    let shown = { document: source, identity: "0" };
     const collaboration: CanonicalRoomCollaboration = {
       snapshot: SNAPSHOT,
       actor,
+      onEvent: (event) => events.push(event.type),
       connect: (base) => {
         room ??= createCanonicalMemoryRoom({
           document: base.document,
@@ -48,15 +51,15 @@ const openEditors = () => {
     };
     const manager = createHiddenEditorManager({
       getHost: () => host,
-      getDocument: () => source,
+      getDocument: () => shown.document,
       getStyles: () => null,
       getExtensionManager: () => undefined,
       getExternalPlugins: () => [],
       getCanonicalRoom: () => collaboration,
       getReadOnly: () => false,
       onCanonicalHistoryDrop: (drop) => drops.push(drop),
-      getDocumentIdentity: () => "0",
-      getDocumentContext: () => source,
+      getDocumentIdentity: () => shown.identity,
+      getDocumentContext: () => shown.document,
       onTransaction: () => {},
       onCanonicalCompositionLayout: () => {},
       getEmbeddedFontFamilyMap: () => undefined,
@@ -82,7 +85,14 @@ const openEditors = () => {
       manager.destroyView();
       host.remove();
     };
-    return { manager, view, type, drops, close };
+    const replace = () => {
+      shown = {
+        document: createEmptyDocument({ initialText: "Next" }),
+        identity: "1",
+      };
+      manager.syncExternalDocument();
+    };
+    return { manager, view, type, drops, events, replace, close };
   };
   return { open };
 };
@@ -137,6 +147,34 @@ test("a closed editor leaves the room and its view takes no peer's edit", async 
     expect(second.view.state.doc.textContent).toBe("Start?");
     expect(first.manager.getView()).toBeNull();
   } finally {
+    second.close();
+    releaseDom();
+  }
+});
+
+test("a composition that ends with its document takes no peer's edit that waited for it", async () => {
+  const releaseDom = acquireHarnessDom();
+  const editors = openEditors();
+  const first = editors.open("first");
+  const second = editors.open("second");
+  try {
+    await settle();
+    first.manager.api.setSelection(1);
+    first.view.dom.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    first.view.dispatch(
+      first.view.state.tr.insertText("\u3042", 1).setMeta("composition", 1),
+    );
+    second.manager.api.setSelection(6);
+    second.type("?");
+    await settle();
+    first.events.length = 0;
+    first.replace();
+    // Leaving the room is no failure to follow it.
+    expect(first.events).not.toContain("stopped");
+  } finally {
+    first.close();
     second.close();
     releaseDom();
   }
