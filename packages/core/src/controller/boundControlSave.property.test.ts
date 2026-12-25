@@ -9,7 +9,11 @@ import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
-import type { ClientChangeBatch, EditorIntent } from "@stll/docx-core/ops";
+import {
+  type ClientChangeBatch,
+  DOCUMENT_OP_SCHEMA_VERSION,
+  type EditorIntent,
+} from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -1049,7 +1053,16 @@ const checkTwins = async (
   ) => {
     const other = session.fork().unwrap();
     const batches: ClientChangeBatch[] = [];
-    other.onCommitted((committed) => batches.push(...committed.batches));
+    other.onCommitted((committed) => {
+      for (const batch of committed.batches)
+        batches.push({
+          ...batch,
+          schema: DOCUMENT_OP_SCHEMA_VERSION,
+          actor: "another",
+          baseRev: edits,
+          revision: edits + 1,
+        });
+    });
     const state = EditorState.create({ schema, doc: other.projection.doc });
     const added = newTwin(twin.node, `else${String(names)}`);
     const offset = where === "control" ? start + 1 : 0;
