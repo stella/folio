@@ -533,6 +533,45 @@ const gradientCycle = (image: string): number[] =>
 
 const SUB_PIXEL_EDGE_SIDES = ["top", "right", "bottom", "left"] as const;
 
+describe("table bottom edges on both painters", () => {
+  test("a table whose last tied row ends with its page keeps its bottom edge", async () => {
+    // The spacer leaves less of the page than the last row's minimum height.
+    const spacer = `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="11000" w:lineRule="exact"/></w:pPr>${text("Above")}</w:p>`;
+    const rows =
+      tableRow(
+        cell(paragraph(text("Merged")), '<w:vMerge w:val="restart"/>') +
+          cell(paragraph(text("First"))),
+      ) +
+      tableRow(
+        cell(paragraph(""), "<w:vMerge/>") + cell(paragraph(text("Last"))),
+        '<w:trHeight w:val="3000" w:hRule="atLeast"/>',
+      );
+    const tied =
+      `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/>${BORDERED}</w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>${rows}</w:tbl>`;
+    const painted = await paint(spacer + tied + paragraph(text("After")));
+    const [first, second] = painted.list.pages;
+    if (!first || !second) {
+      throw new Error("The text after the table was not placed on page two");
+    }
+    const pageBottom = 1056 - 96;
+
+    expect(painted.pages).toHaveLength(2);
+    expect(displayCells(second.primitives, second.regions).size).toBe(0);
+    for (const key of [cellKey(0, 0), cellKey(1, 1)]) {
+      const rect = displayCells(first.primitives, first.regions).get(key)?.rect;
+      expect((rect?.yPx ?? 0) + (rect?.heightPx ?? 0)).toBeCloseTo(
+        pageBottom,
+        6,
+      );
+      expect(insetsAt(painted, { pageIndex: 0, key, side: "bottom" })).toEqual({
+        displayList: BORDER_PX,
+        pagePainter: BORDER_PX,
+      });
+    }
+  });
+});
+
 describe("sub-pixel table borders on both painters", () => {
   test.each(SUB_PIXEL_EDGE_SIDES)(
     "a %s border thinner than a pixel paints a band of its own width",
