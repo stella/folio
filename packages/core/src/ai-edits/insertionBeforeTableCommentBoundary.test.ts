@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
+import type { FolioDocumentOperation } from "../document-operations";
 import { fromMarkdown } from "../markdown/index";
 import {
   createDocx,
@@ -118,11 +119,11 @@ for (const mode of ["direct", "tracked-changes"] as const)
       .snapshot()
       .blocks.find(({ text }) => text === "The schedule below is binding.");
     if (opener === undefined) throw new Error("Missing the comment's opener");
-    const operations = [
-      { id: "delete", type: "deleteBlock" as const, blockId: opener.id },
+    const operations: FolioDocumentOperation[] = [
+      { id: "delete", type: "deleteBlock", blockId: opener.id },
       {
         id: "insert",
-        type: "insertBeforeBlock" as const,
+        type: "insertBeforeBlock",
         blockId: opener.id,
         text: "Schedule",
       },

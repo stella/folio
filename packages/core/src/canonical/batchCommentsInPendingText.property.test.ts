@@ -185,3 +185,29 @@ test("a range that names other words is stale in a batch, as on its own", async 
       mode,
     });
 });
+
+test("an operation on a block the document no longer holds misses it, as on its own", async () => {
+  const bytes = await createPendingDocument();
+  const blockId = "7ABCDEF0";
+  const range = {
+    ...rangeOver(0, 3),
+    blockId,
+    selectedTextHash: hashFolioAIBlockText("Any"),
+  };
+  const operations: FolioDocumentOperation[] = [
+    { id: "op-1", type: "commentOnRange", range, comment: { text: "?" } },
+    { id: "op-2", type: "formatRange", range, formatting: { italic: true } },
+    { id: "op-3", type: "deleteBlock", blockId },
+  ];
+  for (const mode of ["tracked-changes", "direct"] as const) {
+    await expectBatchEqualsReplay({ bytes, operations, mode });
+    for (const operation of operations) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
+      const { skipped } = reviewer.applyOperations([operation], {
+        mode,
+        undefinedReferences: "refuse",
+      });
+      expect(skipped.map(({ reason }) => reason)).toEqual(["missingBlock"]);
+    }
+  }
+});

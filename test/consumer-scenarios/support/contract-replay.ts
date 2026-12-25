@@ -368,7 +368,7 @@ const bindOperation = (
     (b) => b.kind !== "diagnostic" && idKey(b.id) === idKey(snapshotBlockId),
   );
   if (block === undefined) {
-    return { operation, snapshotBlockId };
+    return { operation, snapshotBlockId, preSkip: "missingBlock" };
   }
   if (
     operation.precondition !== undefined &&
