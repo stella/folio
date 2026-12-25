@@ -26,6 +26,7 @@ import {
   storyParagraphs,
 } from "@stll/docx-core/ops";
 
+import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -263,11 +264,16 @@ describe("BatchAddressTranslator two-sided properties", () => {
   test(
     "ranges, points, and blocks match live-document ground truth in both directions",
     () => {
-      const rangeCounts = { ok: 0, removedContent: 0 };
-      const pointCounts = { ok: 0, missingBlock: 0, removedContent: 0 };
-      const blockCounts = { ok: 0, missingBlock: 0 };
-
-      fc.assert(
+      const noCounts = () => ({
+        rangeCounts: { ok: 0, removedContent: 0 },
+        pointCounts: { ok: 0, missingBlock: 0, removedContent: 0 },
+        blockCounts: { ok: 0, missingBlock: 0 },
+      });
+      const probed = ({
+        rangeCounts,
+        pointCounts,
+        blockCounts,
+      }: ReturnType<typeof noCounts>) =>
         fc.property(
           fc.array(stepArb, { minLength: 1, maxLength: 10 }),
           fc.constantFrom(0, 1, 4, 5, 0, 1, 4, 5, 2, 3),
@@ -812,28 +818,42 @@ describe("BatchAddressTranslator two-sided properties", () => {
               }
             }
           },
-        ),
+        );
+      fc.assert(
+        probed(noCounts()),
         propertyConfig({
           numRuns: 200,
           examples: [COMMENT_ON_FIRST_CHARACTER],
         }),
       );
 
-      // Every status must be meaningfully exercised (>= 10%).
-      const totalRange = rangeCounts.ok + rangeCounts.removedContent;
-      expect(rangeCounts.ok / totalRange).toBeGreaterThanOrEqual(0.1);
-      expect(rangeCounts.removedContent / totalRange).toBeGreaterThanOrEqual(
-        0.1,
-      );
+      // What the draw reaches is checked on a fixed sample, not on the draw.
+      const reached = noCounts();
+      checkCoverageSample(probed(reached), 200);
 
-      const totalBlock = blockCounts.ok + blockCounts.missingBlock;
-      expect(blockCounts.ok / totalBlock).toBeGreaterThanOrEqual(0.1);
-      expect(blockCounts.missingBlock / totalBlock).toBeGreaterThanOrEqual(0.1);
+      // Every status must be meaningfully exercised (>= 10%).
+      const totalRange =
+        reached.rangeCounts.ok + reached.rangeCounts.removedContent;
+      expect(reached.rangeCounts.ok / totalRange).toBeGreaterThanOrEqual(0.1);
+      expect(
+        reached.rangeCounts.removedContent / totalRange,
+      ).toBeGreaterThanOrEqual(0.1);
+
+      const totalBlock =
+        reached.blockCounts.ok + reached.blockCounts.missingBlock;
+      expect(reached.blockCounts.ok / totalBlock).toBeGreaterThanOrEqual(0.1);
+      expect(
+        reached.blockCounts.missingBlock / totalBlock,
+      ).toBeGreaterThanOrEqual(0.1);
 
       const totalPoint =
-        pointCounts.ok + pointCounts.missingBlock + pointCounts.removedContent;
-      expect(pointCounts.ok / totalPoint).toBeGreaterThanOrEqual(0.1);
-      expect(pointCounts.missingBlock / totalPoint).toBeGreaterThanOrEqual(0.1);
+        reached.pointCounts.ok +
+        reached.pointCounts.missingBlock +
+        reached.pointCounts.removedContent;
+      expect(reached.pointCounts.ok / totalPoint).toBeGreaterThanOrEqual(0.1);
+      expect(
+        reached.pointCounts.missingBlock / totalPoint,
+      ).toBeGreaterThanOrEqual(0.1);
     },
     propertyTestTimeout(20_000),
   );

@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
+import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -280,8 +281,6 @@ describe("listed-order batch across all stories with a body", () => {
     "batch of two matches two single calls across every story and operation type",
     async () => {
       const bytes = await createDocx(buildMultiStoryDoc());
-      const seenStories = new Set<string>();
-      const seenKinds = new Set<OpKind>();
 
       const pairArb = fc.record({
         storyIdx: fc.integer({ min: 0, max: STORIES.length - 1 }),
@@ -290,7 +289,11 @@ describe("listed-order batch across all stories with a body", () => {
         mode: fc.constantFrom("direct" as const, "tracked-changes" as const),
       });
 
-      await assertProperty(
+      const nothingSeen = () => ({
+        stories: new Set<string>(),
+        kinds: new Set<OpKind>(),
+      });
+      const pairs = ({ stories, kinds }: ReturnType<typeof nothingSeen>) =>
         fc.asyncProperty(pairArb, async ({ storyIdx, kind1, kind2, mode }) => {
           const story = STORIES[storyIdx] ?? panic("No such story");
           const isMain = story.type === "main";
@@ -303,9 +306,9 @@ describe("listed-order batch across all stories with a body", () => {
           const k1 = !isMain && mainOnly(kind1) ? "replaceInBlock" : kind1;
           const k2 =
             !isMain && mainOnly(kind2) ? "commentOnBlockQuoted" : kind2;
-          seenStories.add(story.type);
-          seenKinds.add(k1);
-          seenKinds.add(k2);
+          stories.add(story.type);
+          kinds.add(k1);
+          kinds.add(k2);
 
           const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
           const blocks = (reviewer.snapshotStory(story) ?? panic("No story"))
@@ -320,37 +323,42 @@ describe("listed-order batch across all stories with a body", () => {
             });
           });
           await expectBatchEqualsReplay({ bytes, mode, story, operations });
-        }),
-        {
-          id: "batch of two matches two single calls across every story and operation type",
-          numRuns: 80,
-          // Include one example per op kind so coverage of every kind is
-          // deterministic across random seeds.
-          examples: ALL_OP_KINDS.map((kind1, index): [OperationPair] => [
-            {
-              storyIdx:
-                kind1 === "deleteNote" ||
-                kind1 === "commentOnRange" ||
-                kind1 === "replaceRange" ||
-                kind1 === "formatRange"
-                  ? 0
-                  : index % 5,
-              kind1,
-              kind2: "replaceInBlock" as const,
-              mode: "direct" as const,
-            },
-          ]),
-        },
-      );
+        });
+      await assertProperty(pairs(nothingSeen()), {
+        id: "batch of two matches two single calls across every story and operation type",
+        numRuns: 80,
+        // Include one example per op kind so coverage of every kind is
+        // deterministic across random seeds.
+        examples: ALL_OP_KINDS.map((kind1, index): [OperationPair] => [
+          {
+            storyIdx:
+              kind1 === "deleteNote" ||
+              kind1 === "commentOnRange" ||
+              kind1 === "replaceRange" ||
+              kind1 === "formatRange"
+                ? 0
+                : index % 5,
+            kind1,
+            kind2: "replaceInBlock" as const,
+            mode: "direct" as const,
+          },
+        ]),
+      });
 
-      expect<string[]>([...seenStories].sort()).toEqual([
+      // What the draw reaches is checked on a fixed sample, not on the draw.
+      const reached = nothingSeen();
+      await checkCoverageSample(pairs(reached), 80);
+
+      expect<string[]>([...reached.stories].sort()).toEqual([
         "endnote",
         "footer",
         "footnote",
         "header",
         "main",
       ]);
-      expect<string[]>([...seenKinds].sort()).toEqual([...ALL_OP_KINDS].sort());
+      expect<string[]>([...reached.kinds].sort()).toEqual(
+        [...ALL_OP_KINDS].sort(),
+      );
     },
     propertyTestTimeout(60_000),
   );

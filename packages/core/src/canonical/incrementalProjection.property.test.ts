@@ -25,6 +25,7 @@ import {
   SPLIT_HALVES,
 } from "@stll/docx-core/ops";
 
+import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -645,9 +646,7 @@ describe("incremental projection oracle", () => {
         },
       };
 
-      const seen = new Set<Action["kind"]>();
-
-      fc.assert(
+      const editedSessions = (seen: Set<Action["kind"]>) =>
         fc.property(
           fc.array(actionArb, { minLength: 2, maxLength: 8 }),
           (actions) => {
@@ -910,9 +909,12 @@ describe("incremental projection oracle", () => {
               assertDraftMatchesFresh(liveProjection, currentDoc);
             }
           },
-        ),
-        propertyConfig({ numRuns: 50 }),
-      );
+        );
+      fc.assert(editedSessions(new Set()), propertyConfig({ numRuns: 50 }));
+
+      // What the draw reaches is checked on a fixed sample, not on the draw.
+      const reached = new Set<Action["kind"]>();
+      checkCoverageSample(editedSessions(reached), 50);
 
       // Every action kind must have actually executed in the generated runs.
       const expectedKinds: Action["kind"][] = [
@@ -930,7 +932,7 @@ describe("incremental projection oracle", () => {
         "toggleSuggestedComment",
         "undo",
       ];
-      expect([...seen].sort()).toEqual([...expectedKinds].sort());
+      expect([...reached].sort()).toEqual([...expectedKinds].sort());
     },
     propertyTestTimeout(30_000),
   );
@@ -1078,9 +1080,8 @@ describe("incremental projection oracle", () => {
         | "commentRange"
         | "commentPoint"
         | "removeNote";
-      const seenSteps = new Set<StepKind>();
 
-      fc.assert(
+      const stagedSteps = (seenSteps: Set<StepKind>) =>
         fc.property(
           fc.array(stepArb, { minLength: 2, maxLength: 8 }),
           (steps) => {
@@ -1357,11 +1358,14 @@ describe("incremental projection oracle", () => {
             }
             expect(serializeDocument(staged)).toEqual(serializeDocument(whole));
           },
-        ),
-        propertyConfig({ numRuns: 50 }),
-      );
+        );
+      fc.assert(stagedSteps(new Set()), propertyConfig({ numRuns: 50 }));
 
-      expect<string[]>([...seenSteps].sort()).toEqual(
+      // What the draw reaches is checked on a fixed sample, not on the draw.
+      const reached = new Set<StepKind>();
+      checkCoverageSample(stagedSteps(reached), 50);
+
+      expect<string[]>([...reached].sort()).toEqual(
         [
           "commentPoint",
           "commentRange",
