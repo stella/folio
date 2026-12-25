@@ -1268,7 +1268,10 @@ test("a document that lost one paragraph or run property differs from the replay
     },
     "outline level": (content) => {
       const paragraph = paragraphOf(content);
-      paragraph.formatting = { ...paragraph.formatting, outlineLevel: 2 };
+      paragraph.formatting = {
+        ...paragraph.formatting,
+        outlineLevel: { kind: "heading", level: 2 },
+      };
     },
     link: (content) => {
       const paragraph = paragraphOf(content);
