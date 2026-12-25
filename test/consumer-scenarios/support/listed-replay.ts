@@ -8,6 +8,10 @@ import {
 } from "@stll/folio-core/server";
 
 import { replayInListedOrder, stampsOfBatch } from "./contract-replay.ts";
+import {
+  collectBaselineIds,
+  normalizeDocumentForComparison,
+} from "./document-comparison.ts";
 import { openReviewer } from "./documents.ts";
 import { rowsOf } from "./oracle.ts";
 
@@ -46,6 +50,15 @@ export const compareWithReplay = async (
     { snapshot: batched.snapshot(), undefinedReferences: "refuse" },
   );
   const inTurn = await openReviewer(fixture);
+  const baseline = collectBaselineIds(inTurn.toDocument());
+  const assertSameDocument = (label: string) => {
+    assert.deepEqual(view(batched), view(inTurn), label);
+    assert.deepEqual(
+      normalizeDocumentForComparison(batched.toDocument(), baseline),
+      normalizeDocumentForComparison(inTurn.toDocument(), baseline),
+      label,
+    );
+  };
   const { outcomes } = replayInListedOrder({
     target: inTurn,
     operations,
@@ -67,14 +80,14 @@ export const compareWithReplay = async (
     ),
     context,
   );
-  assert.deepEqual(view(batched), view(inTurn), context);
+  assertSameDocument(context);
   const texts = view(batched).map(({ text }) => text);
   for (const reviewer of [batched, inTurn]) {
     for (const { suggestionId } of reviewer.exportPendingSuggestions())
       reviewer.acceptSuggestion(suggestionId);
     reviewer.acceptAll();
   }
-  assert.deepEqual(view(batched), view(inTurn), `${context}: accepted`);
+  assertSameDocument(`${context}: accepted`);
   return {
     answers,
     texts,

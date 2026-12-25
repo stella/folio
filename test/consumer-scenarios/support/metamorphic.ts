@@ -73,6 +73,11 @@ import {
 } from "@stll/folio-core/server";
 
 import { replayInListedOrder, stampsOfBatch } from "./contract-replay.ts";
+import {
+  type BaselineIds,
+  collectBaselineIds,
+  normalizeDocumentForComparison,
+} from "./document-comparison.ts";
 import { openReviewer } from "./documents.ts";
 import {
   projectCommentIdentities,
@@ -584,6 +589,8 @@ type OutcomeViewOptions = {
   story: Story;
   /** The rows before the batch, whose list ids stay the document's own. */
   preRows: readonly Row[];
+  /** The ids of the document before the batch. */
+  baseline: BaselineIds;
   paragraphIdentities: ReturnType<typeof createParagraphIdentityRemapping>;
 };
 
@@ -609,13 +616,17 @@ const resolvedFork = (
 /**
  * What a batch left, as `batchSequential` compares it: as it stands, saved
  * and reopened, and with every change accepted and rejected. Started lists
- * go by name.
+ * go by name. The rows say in a reader's words where two views part; the whole
+ * document after them, as the session holds it, has what no row states
+ * (alignment, spacing, outline levels, links, run formatting, the other
+ * stories).
  */
 const outcomeView = async ({
   reviewer,
   mode,
   story,
   preRows,
+  baseline,
   paragraphIdentities,
 }: OutcomeViewOptions) => {
   const view = (target: Reviewer) =>
@@ -627,16 +638,26 @@ const outcomeView = async ({
       }),
       comments: commentsOf(target),
     });
+  const whole = (target: Reviewer) =>
+    normalizeDocumentForComparison(target.toDocument(), baseline);
   const reopened = await openReviewer(await save(reviewer));
+  const live = view(reviewer);
   if (mode === "direct")
-    return { live: view(reviewer), reopened: view(reopened) };
+    return {
+      live,
+      reopened: view(reopened),
+      document: whole(reviewer),
+    };
   // The package holds no suggestion until it is accepted.
   const pending = mode === "suggested" ? reviewer : reopened;
   return {
-    live: view(reviewer),
+    live,
     reopened: view(reopened),
     accepted: view(resolvedFork(pending, "accept")),
     rejected: view(resolvedFork(pending, "reject")),
+    document: whole(reviewer),
+    acceptedDocument: whole(resolvedFork(reviewer, "accept")),
+    rejectedDocument: whole(resolvedFork(reviewer, "reject")),
   };
 };
 
@@ -685,6 +706,7 @@ export const batchDifferences = async ({
     .filter((answer) => !answers.has(answer))
     .map((answer) => `one at a time only: ${answer}`);
   const preRows = rowsOf(before, story);
+  const baseline = collectBaselineIds(before.toDocument());
   const viewOf = async (
     reviewer: Reviewer,
     applied: Parameters<
@@ -698,6 +720,7 @@ export const batchDifferences = async ({
       mode,
       story,
       preRows,
+      baseline,
       paragraphIdentities,
     });
   };

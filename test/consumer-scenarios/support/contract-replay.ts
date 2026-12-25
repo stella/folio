@@ -524,8 +524,7 @@ const bindOperation = (
       };
     }
     case "splitBlock": {
-      // A paragraph has nothing to split off at either of its ends.
-      if (operation.offset <= 0 || operation.offset >= block.text.length) {
+      if (operation.offset < 0 || operation.offset > block.text.length) {
         return { operation, snapshotBlockId, preSkip: "staleRange" };
       }
       if (operation.separator !== undefined && operation.separator.length > 0) {
@@ -1204,12 +1203,20 @@ class ReplayModel {
         gap: { side, id: entry.id, besideTable: false },
       };
     }
-    const cellKey = entry.cellKeys.at(0);
-    const cell = cellKey === undefined ? undefined : this.byKey.get(cellKey);
-    if (cell?.kind !== "paragraph") {
+    const cell = this.namingParagraphOf(entry);
+    if (cell === undefined) {
       return { status: "skipped", reason: GONE_REASON };
     }
     return { status: "ok", gap: { side, id: cell.id, besideTable: true } };
+  }
+
+  /** The first paragraph of a table that stands, which names the table. */
+  private namingParagraphOf(table: TableEntry): ParagraphEntry | undefined {
+    for (const key of table.cellKeys) {
+      const entry = this.byKey.get(key);
+      if (entry?.kind === "paragraph") return entry;
+    }
+    return undefined;
   }
 
   /** Read where the content controls stand in the document as it is now. */
@@ -1306,11 +1313,11 @@ class ReplayModel {
       // there; named from the table, it would go inside.
       const first =
         afterEntry?.kind === "table"
-          ? this.byKey.get(afterEntry.cellKeys.at(0) ?? "")
+          ? this.namingParagraphOf(afterEntry)
           : undefined;
       if (
         afterEntry !== undefined &&
-        first?.kind === "paragraph" &&
+        first !== undefined &&
         this.commentedTables.has(idKey(first.id))
       ) {
         const list = this.containers.get(afterEntry.container) ?? [];
@@ -2908,6 +2915,14 @@ const inRunningOrder = (
   });
 };
 
+/** The operations that add table cells, whose paragraphs no receipt lists. */
+const ADDS_CELLS: ReadonlySet<ListedOperation["type"]> = new Set([
+  "insertTable",
+  "insertSignatureTable",
+  "insertTableRow",
+  "insertTableColumn",
+] as const);
+
 /**
  * `operations`, read at `target`'s document, sent to it one at a time in
  * listed order, each restated against what the ones before it left. A move
@@ -2926,20 +2941,9 @@ export const replayInListedOrder = <Reading>({
   const initialBlocks = initialSnapshot.blocks.filter(
     (b) => b.kind !== "diagnostic",
   );
-  const hasTables = initialBlocks.some((b) => b.table !== undefined);
-  const strictReceipts =
-    (story === undefined || story.type === "main") &&
-    !hasTables &&
-    operations.every(
-      (op) =>
-        op.type !== "insertTable" &&
-        op.type !== "insertSignatureTable" &&
-        op.type !== "replaceRange" &&
-        op.type !== "formatRange" &&
-        op.type !== "commentOnRange" &&
-        op.type !== "replaceInBlock" &&
-        op.type !== "deleteNote",
-    );
+  // The replay follows the paragraphs it was given and those a call says it
+  // put in; the cells of a table, row or column a call adds are neither.
+  const strictReceipts = !operations.some(({ type }) => ADDS_CELLS.has(type));
   const textBoxByParaId =
     target.toDocument === undefined
       ? undefined
@@ -2954,9 +2958,34 @@ export const replayInListedOrder = <Reading>({
     if (holdsControls) model.readControls(target.toDocument?.().package);
   };
   readControls();
-  const boundOperations = inRunningOrder(operations).map((operation) =>
-    bindOperation(operation, initialSnapshot, model),
-  );
+  // A split at either end of a paragraph splits nothing off in the document as
+  // read, so what that document answers it alone is its answer at any turn.
+  const answeredAlone = (operation: ListedOperation): string | undefined => {
+    if (operation.type !== "splitBlock") return undefined;
+    const block = initialBlocks.find(
+      ({ id }) => idKey(id) === idKey(operation.blockId),
+    );
+    if (
+      block === undefined ||
+      (operation.offset > 0 && operation.offset < block.text.length)
+    )
+      return undefined;
+    const alone = applySingleCall(target, {
+      mode,
+      operation,
+      ...(story === undefined ? {} : { story }),
+    });
+    return (
+      alone.skipped.at(0)?.reason ??
+      panic("A split at a paragraph's end applied", { operation })
+    );
+  };
+  const boundOperations = inRunningOrder(operations).map((operation) => {
+    const preSkip = answeredAlone(operation);
+    return preSkip === undefined
+      ? bindOperation(operation, initialSnapshot, model)
+      : { operation, snapshotBlockId: blockIdOf(operation), preSkip };
+  });
 
   const outcomes: ReplayOutcome[] = [];
   const readings: Reading[] = [];
@@ -2974,8 +3003,9 @@ export const replayInListedOrder = <Reading>({
       if (atomic) break;
       continue;
     }
+    // The document lists no suggestion, and a suggested call takes nothing out.
     const struckBlock =
-      mode === "direct" || target.toDocument === undefined
+      mode !== "tracked-changes" || target.toDocument === undefined
         ? undefined
         : struckBlockOf(restated.operation);
     const struckBefore =

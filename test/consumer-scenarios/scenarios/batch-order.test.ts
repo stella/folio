@@ -12,11 +12,13 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
+  hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
 import { applyChecked } from "../support/batch-outcome.ts";
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
 import { compareWithReplay, view } from "../support/listed-replay.ts";
+import { batchDifferences } from "../support/metamorphic.ts";
 import { type Row, rowsOf } from "../support/oracle.ts";
 
 const MODES = ["direct", "tracked-changes"] as const;
@@ -1145,4 +1147,138 @@ test("direct final deletion with a property edit and insertion on its kept carri
   ];
   for (const ordered of everyOrder(operations))
     await compareWithReplay(fixture, "direct", ordered);
+});
+
+/** A batch over two paragraphs, applied, and what it is compared with. */
+const appliedPair = async (mode: (typeof MODES)[number]) => {
+  const before = await openReviewer(
+    await packDocument(
+      fromMarkdown("Alpha [terms](https://example.com/terms).\n\nBravo."),
+    ),
+  );
+  const [first, second] = before.getContent() as Row[];
+  assert.ok(first !== undefined && second !== undefined);
+  const operations: FolioDocumentOperation[] = [
+    {
+      id: "properties",
+      type: "setBlockParagraphProperties",
+      blockId: first.id,
+      properties: { alignment: "right", spacing: { spaceBefore: 240 } },
+    },
+    {
+      id: "format",
+      type: "formatRange",
+      range: {
+        type: "textRange",
+        story: "main",
+        blockId: first.id,
+        startOffset: 0,
+        endOffset: 5,
+        selectedTextHash: hashFolioAIBlockText("Alpha"),
+      },
+      formatting: { bold: true },
+    },
+    {
+      id: "comment",
+      type: "commentOnBlock",
+      blockId: second.id,
+      comment: { text: "Which ones?" },
+    },
+  ];
+  const apply = (sent: readonly FolioDocumentOperation[]) => {
+    const reviewer = before.fork();
+    const batch = {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode,
+      operations: [...sent],
+    };
+    const result = reviewer.applyDocumentOperations(batch, {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+    });
+    assert.deepEqual(result.skipped, []);
+    return { reviewer, batch, result };
+  };
+  const { reviewer, batch, result } = apply(operations);
+  return {
+    operations,
+    reviewer,
+    without: (id: string) =>
+      apply(operations.filter((operation) => operation.id !== id)).reviewer,
+    differencesOf: (after: typeof reviewer) =>
+      batchDifferences({
+        before,
+        after,
+        batch,
+        result,
+        story: { type: "main" },
+      }),
+  };
+};
+
+for (const mode of MODES)
+  test(`a ${mode} batch that reports an operation applied and drops it differs from the replay`, async () => {
+    const { operations, reviewer, without, differencesOf } =
+      await appliedPair(mode);
+    assert.deepEqual(await differencesOf(reviewer), []);
+    for (const { id } of operations)
+      assert.notDeepEqual(await differencesOf(without(id)), [], id);
+  });
+
+test("a document that lost one paragraph or run property differs from the replay", async () => {
+  const { reviewer, differencesOf } = await appliedPair("direct");
+  type Content = ReturnType<
+    typeof reviewer.toDocument
+  >["package"]["document"]["content"];
+  const paragraphOf = (content: Content) => {
+    const paragraph = content.at(0);
+    assert.ok(paragraph?.type === "paragraph");
+    return paragraph;
+  };
+  /** The reviewer, showing a document changed by `doctor`. */
+  const doctored = (doctor: (content: Content) => void) =>
+    new Proxy(reviewer, {
+      get: (target, key) => {
+        if (key === "toDocument")
+          return () => {
+            const document = structuredClone(target.toDocument());
+            doctor(document.package.document.content);
+            return document;
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  assert.deepEqual(await differencesOf(doctored(() => undefined)), []);
+  const losses: Record<string, (content: Content) => void> = {
+    alignment: (content) => {
+      const { formatting } = paragraphOf(content);
+      assert.ok(formatting?.alignment !== undefined);
+      delete formatting.alignment;
+    },
+    spacing: (content) => {
+      const { formatting } = paragraphOf(content);
+      assert.ok(formatting?.spaceBefore !== undefined);
+      delete formatting.spaceBefore;
+    },
+    "outline level": (content) => {
+      const paragraph = paragraphOf(content);
+      paragraph.formatting = { ...paragraph.formatting, outlineLevel: 2 };
+    },
+    link: (content) => {
+      const paragraph = paragraphOf(content);
+      const kept = paragraph.content.filter(({ type }) => type !== "hyperlink");
+      assert.notEqual(kept.length, paragraph.content.length);
+      paragraph.content = kept;
+    },
+    "run formatting": (content) => {
+      const bold = paragraphOf(content).content.find(
+        (item) => item.type === "run" && item.formatting?.bold === true,
+      );
+      assert.ok(bold?.type === "run");
+      delete bold.formatting;
+    },
+  };
+  for (const [name, doctor] of Object.entries(losses))
+    assert.notDeepEqual(await differencesOf(doctored(doctor)), [], name);
 });

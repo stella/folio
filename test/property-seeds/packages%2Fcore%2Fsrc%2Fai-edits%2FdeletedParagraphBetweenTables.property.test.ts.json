@@ -40,6 +40,14 @@
       "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"paragraph\",\"after\":\"paragraph\",\"tableAfterPrevious\":false,\"pendingJoin\":\"anchor\",\"earlier\":[{\"kind\":\"table\",\"side\":\"after\",\"target\":\"precursor\"},{\"kind\":\"paragraph\",\"side\":\"after\",\"target\":\"anchor\"}],\"insertions\":[{\"kind\":\"table\",\"side\":\"after\",\"target\":\"anchor\"}],\"deletionAt\":0},\"deletesAdded\":[false,true],\"order\":[0,0,0,0,0,0,0]}]",
       "note": "#4516: skip predecessors whose pending break deletion removes them on acceptance when checking table separation in direct mode.",
       "date": "2026-12-14"
+    },
+    {
+      "seed": -1928983020,
+      "path": "50:1:7:8:12:11:6:9:9:8:8:9:8:8:8:11:8:8",
+      "digest": "b68214da",
+      "counterexample": "[{\"setup\":{\"container\":\"cell\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":true,\"pendingJoin\":\"opening\",\"earlier\":[{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"precursor\"}],\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"target\":\"anchor\"},{\"kind\":\"table\",\"side\":\"before\",\"target\":\"anchor\"}],\"deletionAt\":0},\"deletesAdded\":[true,false],\"order\":[0,0,0,7,0,0,0]}]",
+      "note": "Tables put before a cell's deleted paragraph go beside the outer table, whichever of its paragraphs still stands to name it: the replay named it by its first paragraph alone, which the batch had deleted.",
+      "date": "2026-12-25"
     }
   ]
 }

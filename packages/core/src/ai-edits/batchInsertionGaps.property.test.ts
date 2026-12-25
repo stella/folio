@@ -319,6 +319,28 @@ const replay = async (setup: Case) => {
   const sourceReviewer = await prepared(setup);
   const sourceBytes = await sourceReviewer.toBuffer();
   const sourceAnchors = anchorsOf(sourceReviewer);
+  // Whole first, refused operations included: what the batch leaves out
+  // below bears only on the order read from the gaps.
+  const whole = [
+    ...setup.insertions.map((insertion, at) =>
+      operationOf(insertion, at, sourceAnchors),
+    ),
+    ...(setup.deletes === undefined
+      ? []
+      : [
+          {
+            id: "delete",
+            type: "deleteBlock",
+            blockId: sourceAnchors[setup.deletes % sourceAnchors.length] ?? "",
+          } satisfies FolioDocumentOperation,
+        ]),
+  ];
+  for (const mode of ["tracked-changes", "direct"] as const)
+    await expectBatchEqualsReplay({
+      bytes: sourceBytes,
+      mode,
+      operations: whole,
+    });
   const ops = operations(sourceAnchors);
   const trackedReplay = await expectBatchEqualsReplay({
     bytes: sourceBytes,
