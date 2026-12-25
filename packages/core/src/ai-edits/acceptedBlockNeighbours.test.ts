@@ -885,15 +885,6 @@ describe("a paragraph put before a block the batch restyles, past blocks accepti
   }
 });
 
-// The canonical session puts it after the final paragraph, whose mark holds
-// the pending formatting change the deletions recorded: moving that change
-// onto a new final paragraph is refused by that pending change.
-const FINAL_MARK_REFUSAL = {
-  reason: "pendingParagraphPropertyChange",
-  message:
-    "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.",
-} as const;
-
 describe("a paragraph put right after words whose break a pending change deletes", () => {
   // The words run, accepted, into the closing paragraph; a paragraph put
   // after them takes that deleted break, and the words keep their own. The
@@ -936,11 +927,13 @@ describe("a paragraph put right after words whose break a pending change deletes
           (operation) =>
             apply(reviewer, "tracked-changes", [operation]).skipped,
         );
-    expect(skipped).toEqual([
-      expect.objectContaining({
-        id: "insert",
-        ...FINAL_MARK_REFUSAL,
-      }),
+    expect(skipped).toEqual([]);
+    const settled = reviewer.fork();
+    settled.acceptAll();
+    expect(settled.getContent().map(({ text }) => text)).toEqual([
+      "Opening ",
+      "clause.",
+      "Inserted clause.",
     ]);
     return reviewer
       .snapshot()

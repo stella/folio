@@ -1053,8 +1053,11 @@ type TakesBlockAfterOptions = {
 };
 
 /**
- * Whether a block put after `words` can take over the break they lose
- * (`receiverTakesBlock`). Where the join runs on into a table, it cannot.
+ * Whether a block put after `words` takes over the break they lose: where the
+ * paragraph it runs into holds a pending property change that lets it
+ * (`receiverTakesBlock`). Without such a change the block goes after that
+ * paragraph and takes its mark, so rejecting the block alone leaves the
+ * deletion as it was. Where the join runs on into a table, it cannot.
  */
 const takesBlockAfter = ({
   words,
@@ -1067,6 +1070,7 @@ const takesBlockAfter = ({
     projection.paragraphStartingAt(survivor) ??
     panic("A pending join lost its paragraph.");
   return (
+    (final.source.propertyChanges?.length ?? 0) > 0 &&
     receiverTakesBlock(final.source, words.source) &&
     !joinStopsAtTableAfter({
       insertedBlock: "paragraph",
@@ -1323,19 +1327,15 @@ const pastWordlessJoin = ({
   const words =
     projection.paragraphStartingAt(join.words) ??
     panic("A pending join lost its paragraph.");
-  // After the join's end, a block takes the mark kept there, unless that holds
-  // a pending property change: then it goes after the words, as before them.
-  const survivor =
-    projection.paragraphStartingAt(join.survivor) ??
-    panic("A pending join lost its paragraph.");
+  // After the join's end, a block takes the mark kept there, unless it can
+  // take over the break the words lose: then it goes after them.
   return side === "before" ||
-    ((survivor.source.propertyChanges?.length ?? 0) > 0 &&
-      takesBlockAfter({
-        words,
-        survivor: join.survivor,
-        projection,
-        noteReferences,
-      }))
+    takesBlockAfter({
+      words,
+      survivor: join.survivor,
+      projection,
+      noteReferences,
+    })
     ? words
     : undefined;
 };
