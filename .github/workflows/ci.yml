@@ -611,6 +611,20 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Check declared imports
+        uses: stella/.github/.github/actions/npm-declared-imports@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        with:
+          packages: |
+            packages/agents
+            packages/cli
+            packages/core
+            packages/docx-core
+            packages/fonts
+            packages/nuxt
+            packages/react
+            packages/utf8-boundaries
+            packages/vue
+
       - name: Reproducible package builds (all published packages)
         run: bun run check:build-reproducibility
 
