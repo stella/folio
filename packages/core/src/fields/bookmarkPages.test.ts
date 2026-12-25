@@ -10,7 +10,7 @@ import type {
   TableFragment,
   TextBoxBlock,
 } from "../layout-engine/types";
-import { buildBookmarkPageMap } from "./bookmarkPages";
+import { bookmarkPageMap } from "./__tests__/bookmarkPageMap";
 
 const MARGINS: PageMargins = { top: 96, right: 96, bottom: 96, left: 96 };
 
@@ -64,7 +64,7 @@ describe("buildBookmarkPageMap", () => {
     ];
     const pages = [page(1, ["a", "b"]), page(2, ["c"])];
 
-    const map = buildBookmarkPageMap(pages, blocks);
+    const map = bookmarkPageMap(pages, blocks);
 
     expect(map.get("intro")).toEqual({ number: 1 });
     expect(map.get("schedule")).toEqual({ number: 2 });
@@ -76,17 +76,17 @@ describe("buildBookmarkPageMap", () => {
     const logicalPage = { ...page(1, ["a"]), logicalNumber: 13 };
 
     expect(
-      buildBookmarkPageMap([logicalPage], [para("a", ["target"])]).get(
-        "target",
-      ),
-    ).toEqual({ number: 13 });
+      bookmarkPageMap([logicalPage], [para("a", ["target"])]).get("target"),
+    ).toEqual({
+      number: 13,
+    });
   });
 
   test("a bookmark whose paragraph splits across pages takes the first page", () => {
     const blocks: FlowBlock[] = [para("a", ["long"])];
     const pages = [page(2, ["a"]), page(3, ["a"])];
 
-    expect(buildBookmarkPageMap(pages, blocks).get("long")).toEqual({
+    expect(bookmarkPageMap(pages, blocks).get("long")).toEqual({
       number: 2,
     });
   });
@@ -120,7 +120,7 @@ describe("buildBookmarkPageMap", () => {
       page(5, ["box"]),
     ];
 
-    const map = buildBookmarkPageMap(pages, blocks);
+    const map = bookmarkPageMap(pages, blocks);
 
     expect(map.get("in-table")).toEqual({ number: 4 });
     expect(map.get("in-box")).toEqual({ number: 5 });
@@ -158,7 +158,7 @@ describe("buildBookmarkPageMap", () => {
       },
     ];
 
-    const map = buildBookmarkPageMap(pages, [table]);
+    const map = bookmarkPageMap(pages, [table]);
 
     expect(map.get("first-row")).toEqual({ number: 8 });
     expect(map.get("second-row")).toEqual({ number: 9 });
@@ -191,7 +191,7 @@ describe("buildBookmarkPageMap", () => {
       { ...page(1, []), fragments: [tableFragment("outer", 0, 2)] },
     ];
 
-    expect([...buildBookmarkPageMap(pages, [table])]).toEqual([
+    expect([...bookmarkPageMap(pages, [table])]).toEqual([
       ["same", { number: 7 }],
       ["inner", { number: 1 }],
       ["after", { number: 1 }],
@@ -202,6 +202,6 @@ describe("buildBookmarkPageMap", () => {
     const blocks: FlowBlock[] = [para("a"), para("b")];
     const pages = [page(1, ["a", "b"])];
 
-    expect(buildBookmarkPageMap(pages, blocks).size).toBe(0);
+    expect(bookmarkPageMap(pages, blocks).size).toBe(0);
   });
 });

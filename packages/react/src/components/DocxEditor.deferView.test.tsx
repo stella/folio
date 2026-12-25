@@ -9,13 +9,17 @@ import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
 import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
+import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
 import {
   PAGE_RENDERER,
   type PageRendererName,
 } from "@stll/folio-core/display-list/editor/pageRenderer";
+import { parseDocx } from "@stll/folio-core/docx/parser";
+import { createDocx } from "@stll/folio-core/docx/rezip";
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import type { Document } from "@stll/folio-core/types/document";
+import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import {
   assertRefProbeCoverage,
@@ -421,6 +425,57 @@ test("React reopen: another document during the wait leaves only the last one", 
       "Third document",
     );
   } finally {
+    await harness.cleanup();
+  }
+});
+
+/** Two paragraphs, the second a PAGE field showing `shown`. */
+const pageFieldDocument = async (
+  shown: string,
+  pageBreakBefore: boolean,
+): Promise<Document> => {
+  const base = createEmptyDocument({ initialText: "First paragraph" });
+  base.package.document.content.push({
+    type: "paragraph",
+    formatting: { pageBreakBefore },
+    content: [
+      {
+        type: "simpleField",
+        instruction: " PAGE ",
+        fieldType: "PAGE",
+        content: [{ type: "run", content: [{ type: "text", text: shown }] }],
+      },
+    ],
+  });
+  return parseDocx(await createDocx(base));
+};
+
+test("React reopen: an update during the font wait numbers pages of the new document", async () => {
+  const previous = await pageFieldDocument("2", true);
+  const doc = await pageFieldDocument("9", false);
+  const harness = await mountReactEditor({
+    document: previous,
+    mode: "mounted",
+  });
+  await waitFor(() => harness.ref.getEditor()?.getLayout()?.pages.length === 2);
+  const fontWait = spyOn(
+    fontReadiness,
+    "waitForInitialLayoutFonts",
+  ).mockImplementation(() => new Promise<boolean>(() => {}));
+  try {
+    await harness.rerender(doc);
+    harness.ref.ensureEditorView({ focus: false });
+    // The pages still show the replaced document.
+    expect(harness.ref.getEditor()?.getLayout()?.pages.length).toBe(2);
+    let updated = false;
+    await act(async () => {
+      updated = await harness.ref.updateFields();
+    });
+    expect(updated).toBe(true);
+    const view = harness.ref.getEditor()?.getView();
+    expect(view?.state.doc.lastChild?.textContent).toBe("1");
+  } finally {
+    fontWait.mockRestore();
     await harness.cleanup();
   }
 });
@@ -973,8 +1028,6 @@ test("React: header/footer views stay unbuilt in the gap, getHfView mounts and r
 test("React: refused document reports once and attempts open once across ten renders", async () => {
   const canonicalSessionMod =
     await import("@stll/folio-core/canonical/canonicalSession");
-  const { createEmptyDocument } =
-    await import("@stll/folio-core/utils/createDocument");
   const base = createEmptyDocument({ initialText: "Dup paraId" });
   const firstBlock = base.package.document.content[0];
   if (!firstBlock) throw new Error("Expected initial paragraph.");

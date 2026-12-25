@@ -70,6 +70,7 @@ import {
 import { takeOwnedDocument } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
 import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
+import type { LaidOutFlow } from "../fields/flowPlaces";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
   type EditingFontContext,
@@ -81,7 +82,6 @@ import {
   recordHiddenEditorPhase,
   recordHiddenEditorStateCreate,
 } from "../layout-engine/layoutInstrumentation";
-import type { Layout } from "../layout-engine/types";
 import type { EditorMode } from "../managers/EditorModeManager";
 import { suppressHiddenEditorScrollToSelection } from "../paged-layout/hiddenEditorScroll";
 import {
@@ -132,7 +132,7 @@ import {
   NoteReferenceReplayDefect,
   noteReferenceTransactionIssue,
 } from "../prosemirror/noteReferenceOccurrences";
-import { numberedReferencesByParagraph } from "../prosemirror/numberedRefFields";
+import { fieldsByParagraph } from "../prosemirror/numberedRefFields";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import {
@@ -438,7 +438,7 @@ export type HiddenEditorManagerDeps = {
   /** Document context for the API's `getDocument` (PM state -> Document). */
   getDocumentContext: () => ReadonlyDocument | null;
   /** Latest paginated layout for page-dependent field updates (PAGEREF, PAGE, STYLEREF). */
-  getLayout?: () => Layout | null;
+  getLaidOutFlow?: () => LaidOutFlow | null;
   /** Clock for DATE/TIME field updates; defaults to the environment. */
   getFieldClock?: () => FieldClock;
   onTransaction: (update: HiddenEditorTransactionUpdate) => void;
@@ -980,10 +980,10 @@ export const createHiddenEditorManager = (
     const ops = updateFieldOps({
       document,
       lease: session.idLease,
-      layout: deps.getLayout?.() ?? null,
+      laidOutFlow: deps.getLaidOutFlow?.() ?? null,
       getParagraphPmStart: (paraId) =>
         session.projection.paragraph(paraId)?.start,
-      numberedReferences: numberedReferencesByParagraph(view.state.doc),
+      fieldsByParagraph: fieldsByParagraph(view.state.doc),
       clock: deps.getFieldClock?.() ?? environmentFieldClock(),
       editingMode: mode.type,
       author:
@@ -1667,9 +1667,7 @@ export const createHiddenEditorManager = (
       if (pmView.isDestroyed || editorSession !== pastedIn) {
         refuse(
           "The document changed while the pasted picture was being read.",
-          {
-            condition: CANONICAL_CONDITION.stale,
-          },
+          { condition: CANONICAL_CONDITION.stale },
         );
         return;
       }

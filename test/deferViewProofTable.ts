@@ -21,11 +21,16 @@ export type DeferViewDocxEditorRef = {
   getEditorRef: () => unknown;
   getEditor: () => {
     isViewRequested: () => boolean;
+    getLayout: () => { pages: readonly unknown[] } | null;
     getView: () => {
       dom: HTMLElement;
       state: {
         selection: { from: number; to: number };
-        doc: { textContent: string; childCount: number };
+        doc: {
+          textContent: string;
+          childCount: number;
+          lastChild: { textContent: string } | null;
+        };
       };
     } | null;
   } | null;
