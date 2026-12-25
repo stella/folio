@@ -309,6 +309,81 @@ const collectCommentedTables = (doc: unknown): Set<string> => {
   return inside;
 };
 
+/** The words a paragraph holds under a pending deletion, as the document records them. */
+const struckTextOf = (doc: unknown, blockId: string): string => {
+  let struck = "";
+  const read = (node: unknown, pending: boolean): void => {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) read(item, pending);
+      return;
+    }
+    const type = "type" in node ? node.type : undefined;
+    if (type === "paragraph") return;
+    if (type === "text" && "text" in node && typeof node.text === "string") {
+      if (pending) struck += node.text;
+      return;
+    }
+    const within = pending || type === "deletion" || type === "moveFrom";
+    for (const value of Object.values(node)) read(value, within);
+  };
+  const find = (node: unknown): void => {
+    if (node === null || typeof node !== "object") return;
+    if (node instanceof Map || Array.isArray(node)) {
+      for (const item of node.values()) find(item);
+      return;
+    }
+    if (
+      "type" in node &&
+      node.type === "paragraph" &&
+      "paraId" in node &&
+      typeof node.paraId === "string" &&
+      idKey(node.paraId) === idKey(blockId) &&
+      "content" in node
+    ) {
+      read(node.content, false);
+      return;
+    }
+    for (const [key, value] of Object.entries(node))
+      if (key !== "originalBuffer" && key !== "readerCaptures") find(value);
+  };
+  find(doc);
+  return struck;
+};
+
+/** Which of `words` stand in `text`, by their longest common subsequence. */
+const standingIn = (words: readonly string[], text: string): Set<number> => {
+  const best = Array.from({ length: words.length + 1 }, () =>
+    Array.from({ length: text.length + 1 }, () => 0),
+  );
+  for (let i = words.length - 1; i >= 0; i -= 1)
+    for (let j = text.length - 1; j >= 0; j -= 1)
+      best[i]![j] =
+        words[i] === text[j]
+          ? best[i + 1]![j + 1]! + 1
+          : Math.max(best[i + 1]![j]!, best[i]![j + 1]!);
+  const standing = new Set<number>();
+  let i = 0;
+  let j = 0;
+  while (i < words.length && j < text.length) {
+    if (words[i] === text[j]) {
+      standing.add(i);
+      i += 1;
+      j += 1;
+    } else if (best[i + 1]![j]! >= best[i]![j + 1]!) i += 1;
+    else j += 1;
+  }
+  return standing;
+};
+
+/** The paragraph whose words a tracked call strikes or takes back. */
+const struckBlockOf = (sent: ListedOperation): string | undefined => {
+  if (sent.type === "replaceRange") return sent.range.blockId;
+  return sent.type === "replaceBlock" || sent.type === "deleteBlock"
+    ? sent.blockId
+    : undefined;
+};
+
 const textBoxPrefixOf = (
   block: FolioAIBlock,
   textBoxByParaId?: ReadonlyMap<string, string>,
@@ -449,7 +524,8 @@ const bindOperation = (
       };
     }
     case "splitBlock": {
-      if (operation.offset < 0 || operation.offset > block.text.length) {
+      // A paragraph has nothing to split off at either of its ends.
+      if (operation.offset <= 0 || operation.offset >= block.text.length) {
         return { operation, snapshotBlockId, preSkip: "staleRange" };
       }
       if (operation.separator !== undefined && operation.separator.length > 0) {
@@ -1317,6 +1393,58 @@ class ReplayModel {
     this.paraByLiveId.delete(idKey(retired.id));
   }
 
+  /** The snapshot characters of a paragraph pending deletion. */
+  struckIn(blockId: string): Set<string> {
+    const struck = this.paraByLiveId
+      .get(idKey(blockId))
+      ?.characters.filter(({ deleted }) => deleted)
+      .flatMap(({ origin }) =>
+        origin === null ? [] : [`${origin.key}:${String(origin.offset)}`],
+      );
+    return new Set(struck);
+  }
+
+  /**
+   * A tracked call takes its author's own pending words out instead of
+   * striking them. Of the characters it was sent to strike, keep those the
+   * document records as struck.
+   */
+  dropTakenBack({
+    blockId,
+    alreadyStruck,
+    before,
+    after,
+  }: {
+    blockId: string;
+    alreadyStruck: ReadonlySet<string>;
+    before: string;
+    after: string;
+  }): void {
+    const para = this.paraByLiveId.get(idKey(blockId));
+    if (para === undefined) return;
+    const sent = para.characters.filter(
+      ({ origin, deleted }) =>
+        deleted &&
+        origin !== null &&
+        !alreadyStruck.has(`${origin.key}:${String(origin.offset)}`),
+    );
+    const added = after.length - before.length;
+    if (added >= sent.length) return;
+    const standing =
+      added <= 0
+        ? new Set<number>()
+        : standingIn(
+            sent.map(({ origin }) =>
+              origin === null
+                ? ""
+                : (this.snapshotText.get(origin.key)?.[origin.offset] ?? ""),
+            ),
+            after,
+          );
+    const gone = new Set(sent.filter((_, index) => !standing.has(index)));
+    para.characters = para.characters.filter((ch) => !gone.has(ch));
+  }
+
   /** Follow what one applied call did, read from its receipt and the document after it. */
   record({
     bound,
@@ -1655,6 +1783,12 @@ class ReplayModel {
       case "mergeTableCells":
       case "splitTableCell": {
         this.recordTableOp({ bound, sent, mode, after });
+        // Words in a cell pending removal stand struck, as those of a
+        // paragraph pending deletion do, and no longer read as text.
+        if (tracked)
+          for (const para of this.paraByLiveId.values())
+            if (afterById.get(idKey(para.id))?.text === "")
+              for (const ch of para.characters) ch.deleted = true;
         break;
       }
       case "replaceBlock": {
@@ -2840,6 +2974,17 @@ export const replayInListedOrder = <Reading>({
       if (atomic) break;
       continue;
     }
+    const struckBlock =
+      mode === "direct" || target.toDocument === undefined
+        ? undefined
+        : struckBlockOf(restated.operation);
+    const struckBefore =
+      struckBlock === undefined
+        ? undefined
+        : {
+            alreadyStruck: model.struckIn(struckBlock),
+            before: struckTextOf(target.toDocument?.().package, struckBlock),
+          };
     const result = applySingleCall(target, {
       mode,
       operation: restated.operation,
@@ -2860,6 +3005,12 @@ export const replayInListedOrder = <Reading>({
         after: blocksOf(target, story),
         strictReceipts,
       });
+      if (struckBlock !== undefined && struckBefore !== undefined)
+        model.dropTakenBack({
+          blockId: struckBlock,
+          ...struckBefore,
+          after: struckTextOf(target.toDocument?.().package, struckBlock),
+        });
       readControls();
       outcomes.push({
         id: bound.operation.id,

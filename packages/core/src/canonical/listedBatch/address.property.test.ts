@@ -804,17 +804,10 @@ describe("BatchAddressTranslator two-sided properties", () => {
               } else if (blockDeletedChars.has(rightChar)) {
                 pointCounts.missingBlock += 1;
                 expect(actualPoint).toEqual({ status: "missingBlock" });
-              } else if (start > 0) {
-                const leftChar = probeText[start - 1]!;
-                const foundLeft = findUniqueInLive(liveParagraphs, leftChar);
-                if (foundLeft !== undefined) {
-                  // Left char still stands, right char deleted (deletion started at `start`).
-                  pointCounts.ok += 1;
-                  expect(actualPoint.status).toBe("ok");
-                } else {
-                  pointCounts.removedContent += 1;
-                  expect(actualPoint).toEqual({ status: "removedContent" });
-                }
+              } else {
+                // The offset names the character after it, which is gone.
+                pointCounts.removedContent += 1;
+                expect(actualPoint).toEqual({ status: "removedContent" });
               }
 
               // 3. Two-sided block check.

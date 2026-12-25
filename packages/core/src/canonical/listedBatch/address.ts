@@ -260,8 +260,8 @@ type RecordedOp = {
   effect: SequencedOpEffect | undefined;
   /** Live block id keys deleted outright by this op (direct deletion or final-deletion). */
   deletedLiveIds?: ReadonlySet<string>;
-  /** Live block id key emptied in place (lone/table-preceded final DELETE_BLOCKS). */
-  emptiedLiveId?: string;
+  /** The live block emptied in place (lone/table-preceded final DELETE_BLOCKS). */
+  emptiedLiveBlock?: { key: string; hadWords: boolean };
   /** When end-of-list DELETE_BLOCKS moves `fromKey`'s words onto `toId`. */
   renamedLiveBlock?: { fromKey: string; toId: string };
   /** A paragraph that took a deleted one's struck words before its own. */
@@ -1178,7 +1178,15 @@ export class BatchAddressTranslator {
             this.removeBlock(target);
           }
           if (deletedLive.size > 0) recorded.deletedLiveIds = deletedLive;
-          recorded.emptiedLiveId = idKey(last.id);
+          const emptied =
+            meta.before === undefined
+              ? undefined
+              : locateParagraphThroughTextBoxes(meta.before, op.story, last.id);
+          const words = emptied?.blocks[emptied.index];
+          recorded.emptiedLiveBlock = {
+            key: idKey(last.id),
+            hadWords: words?.type !== "paragraph" || paragraphLength(words) > 0,
+          };
           return;
         }
 
@@ -2262,7 +2270,7 @@ export class BatchAddressTranslator {
         this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
       if (
         entry.deletedLiveIds?.has(currentKey) ||
-        entry.emptiedLiveId === currentKey
+        entry.emptiedLiveBlock?.key === currentKey
       )
         return { status: "removedContent" };
       if (entry.renamedLiveBlock?.fromKey === currentKey) {
@@ -2338,8 +2346,8 @@ export class BatchAddressTranslator {
         this.opsLog[nextIdx] ?? panic("Missing recorded batch op", { nextIdx });
       if (entry.deletedLiveIds?.has(currentKey))
         return { status: "missingBlock" };
-      if (entry.emptiedLiveId === currentKey) {
-        if (point.offset === 0) {
+      if (entry.emptiedLiveBlock?.key === currentKey) {
+        if (!entry.emptiedLiveBlock.hadWords) {
           cursor = nextIdx;
           continue;
         }
@@ -2376,11 +2384,12 @@ export class BatchAddressTranslator {
         continue;
       }
       const { op, effect } = entry;
+      // An offset names the character after it, and goes with it.
       if (
         op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
         op.revision === undefined &&
         idKey(op.from.blockId) === currentKey &&
-        op.from.offset < point.offset &&
+        op.from.offset <= point.offset &&
         point.offset < op.to.offset
       )
         return { status: "removedContent" };

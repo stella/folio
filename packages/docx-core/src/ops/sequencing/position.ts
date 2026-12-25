@@ -11,7 +11,12 @@ import {
   positionPastCommentAnchor,
 } from "./commentTransform";
 import type { SequencedBatch, SequencedOpEffect } from "./envelope";
-import { isInlineInsertion, mapPoint } from "./points";
+import {
+  addsOnlyUnits,
+  isInlineInsertion,
+  mapInsertion,
+  mapPoint,
+} from "./points";
 import { operationStory, operationTargets } from "./rebase";
 
 /**
@@ -83,13 +88,15 @@ export const mapPositionOverOp = (
     case DOCUMENT_OP_TYPES.DELETE_RANGE:
     case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
     case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
-      // Content merged into the records at its point leaves no offset
-      // to follow in its paragraph.
+      // Content merged into the records at its point still moves the offsets
+      // after that point by its width, where it only adds units.
       if (
         op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
         !isInlineInsertion(op)
       )
-        return undefined;
+        return addsOnlyUnits(op)
+          ? mapInsertion(point, op, affinity)
+          : undefined;
       const apart = apartFromEdges(point, op);
       if (apart?.covered !== undefined) return apart.covered;
       const mapped = mapPoint(apart?.plain ?? point, affinity, {

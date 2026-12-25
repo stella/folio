@@ -25,15 +25,13 @@ export const sameParagraph = (
   sameStory(left.story, right.story) && left.blockId === right.blockId;
 
 /**
- * Content inserted at one point that only adds units: a closed slice (it
- * merges with nothing at the point) of runs, text and atoms, without
- * zero-width leaves, comment references or paragraphs of its own. It moves
- * the offsets after its point by its width, as text does.
+ * Content inserted at one point that only adds units: runs, text and atoms,
+ * without zero-width leaves, comment references or paragraphs of its own. It
+ * moves the offsets after its point by its width, as text does, whether or
+ * not it merges with the records at that point.
  */
-export const isInlineInsertion = (op: DocumentOp): op is InsertContentOp =>
+export const addsOnlyUnits = (op: DocumentOp): op is InsertContentOp =>
   op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
-  op.slice.openStart === 0 &&
-  op.slice.openEnd === 0 &&
   contentWidth(op.slice.content) > 0 &&
   paragraphIdsIn(op.slice.content).length === 0 &&
   leafSpans(op.slice.content).every(
@@ -41,7 +39,11 @@ export const isInlineInsertion = (op: DocumentOp): op is InsertContentOp =>
       after.offset > before.offset && node.type !== "commentReference",
   );
 
-/** The units an inline insertion adds. */
+/** Content that only adds units, in a closed slice: it merges with nothing. */
+export const isInlineInsertion = (op: DocumentOp): op is InsertContentOp =>
+  addsOnlyUnits(op) && op.slice.openStart === 0 && op.slice.openEnd === 0;
+
+/** The units content inserted at one point adds. */
 export const insertionWidth = (op: InsertContentOp): number =>
   contentWidth(op.slice.content);
 
@@ -68,7 +70,7 @@ const pastInsertion = (
  * zero-width gaps decide; at the same gap the later-sequenced side goes after
  * the earlier one (`order`). Undefined when the gaps cannot be compared.
  */
-const mapInsertion = (
+export const mapInsertion = (
   point: TextPosition,
   over: InsertContentOp,
   order: "before" | "after",

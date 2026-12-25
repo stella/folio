@@ -71,6 +71,9 @@ all of them stand, in one paragraph, with nothing put strictly between them;
 otherwise the operation is skipped with `removedContent`. A range is never
 narrowed, and equal words written back do not restore it.
 
+An offset names the character after it: where an earlier operation removed that
+character, the operation is skipped with `removedContent`.
+
 An insertion at an offset lands after what an earlier operation put at the
 same offset, so insertions at one point stand in the order listed.
 

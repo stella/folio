@@ -1,6 +1,6 @@
 import type { Document, DocumentBody, Paragraph } from "../model/document";
 import { receiverTakesBlock as receiverTakesBlockIn } from "./deletedBreakReceiver";
-import { insertionWidth, isInlineInsertion } from "./sequencing/points";
+import { addsOnlyUnits, insertionWidth } from "./sequencing/points";
 import { operationTargets as operationTargetsOf } from "./sequencing/rebase";
 import {
   findStoryBody as findStoryBodyAt,
@@ -72,7 +72,7 @@ export const operationTargets: (
 ) => readonly string[] | undefined = operationTargetsOf;
 /** The units content inserted at one point adds, where it only adds units. */
 export const inlineInsertionWidth = (op: DocumentOp): number | undefined =>
-  isInlineInsertion(op) ? insertionWidth(op) : undefined;
+  addsOnlyUnits(op) ? insertionWidth(op) : undefined;
 /**
  * `@stll/docx-core/ops`: document operations over the typed model.
  *
