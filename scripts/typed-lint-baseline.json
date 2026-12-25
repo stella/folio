@@ -74,9 +74,6 @@
     "typescript(no-unnecessary-condition) cf2bd90456ea0ef5": 2,
     "typescript(no-unsafe-assignment) 50f533b876d60e20": 2
   },
-  "packages/core/src/ai-edits/existingRevisions.ts": {
-    "typescript(consistent-return) f6c46b44c3d811ff": 1
-  },
   "packages/core/src/ai-edits/headless.ts": {
     "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
     "typescript(no-unnecessary-condition) 832fe19333d2e7a0": 1,
@@ -191,20 +188,15 @@
   },
   "packages/core/src/canonical/canonicalPublicOperations.ts": {
     "typescript(no-unnecessary-condition) 563fbc32dc60a75a": 1,
-    "typescript(no-unnecessary-condition) 5ec4b5fa43adbfeb": 1,
-    "typescript(no-unnecessary-condition) 7c6e34ff1946a02b": 1,
     "typescript(no-unnecessary-condition) 7d14b1e075f3f187": 1,
     "typescript(no-unnecessary-condition) 81d342d655ff537f": 1,
-    "typescript(no-unnecessary-condition) d2b22f101fd5417b": 1,
     "typescript(no-unnecessary-condition) f33c76323344cb55": 1,
     "typescript(no-unnecessary-type-assertion) d4ae54bd61c9d1c1": 1,
     "typescript(no-unnecessary-type-assertion) e7dee60fbd11b835": 2,
     "typescript(prefer-includes) a13a2392b81ad0c6": 1,
     "typescript(prefer-includes) ecda9fc78922ad58": 1,
-    "typescript(restrict-template-expressions) 2bcd67dc6aebbd6f": 1,
     "typescript(restrict-template-expressions) 50c4684b1b51a47d": 1,
-    "typescript(restrict-template-expressions) a1489405bb2c776b": 1,
-    "typescript(unbound-method) 104d22a590ac475d": 1
+    "typescript(restrict-template-expressions) a1489405bb2c776b": 1
   },
   "packages/core/src/canonical/canonicalSeedContent.ts": {
     "typescript(no-unnecessary-condition) a93bebb5aff53d5d": 1
