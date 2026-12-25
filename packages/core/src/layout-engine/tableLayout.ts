@@ -42,7 +42,7 @@ import {
   type BandCellsShown,
   bandCellsShownBy,
   bandCellStarts,
-  bandResumeBelowEmptyRest,
+  bandEmptyRest,
   bandResumesPerCell,
   BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
@@ -50,6 +50,7 @@ import {
   getRowContinuationSkip,
   openingBandBreakInfo,
   perCellRowCut,
+  sliceThroughEmptyRest,
   snapOversizedRowBreak,
   snapRowBreak,
   tableBandHasHeaderRow,
@@ -148,6 +149,31 @@ const tableRowsHaveTrackedChanges = (
     .some((row) =>
       row.cells.some((cell) => cell.blocks.some(flowBlockHasTrackedChanges)),
     );
+
+const NO_OPENING: TableFragmentOpening = {
+  cells: [],
+  cellsAbove: [],
+  gaps: [],
+  rows: [],
+  nested: NO_NESTED_OPENINGS,
+};
+
+type BandLines = ReturnType<typeof bandCellBreaks>;
+
+/** Whether two layouts of a band place every line of its cells alike. */
+const haveSameLines = (left: BandLines, right: BandLines): boolean =>
+  left.every((row, index) =>
+    row.every(({ lines }, cellIndex) =>
+      lines.every((line, lineIndex) => {
+        const other = right[index]?.[cellIndex]?.lines[lineIndex];
+        return (
+          other !== undefined &&
+          Math.abs(line.top - other.top) <= BREAK_OFFSET_EPSILON &&
+          Math.abs(line.bottom - other.bottom) <= BREAK_OFFSET_EPSILON
+        );
+      }),
+    ),
+  );
 
 type LayoutTableOptions = {
   block: TableBlock;
@@ -521,6 +547,11 @@ export function layoutTable({
   // Each cell's breaks in a band, flattened across its rows.
   const bandCells = (rowIndex: number) =>
     bandCellBreaks(geometrySource, rowIndex, bandEnd(rowIndex)).flat();
+
+  /** The room a fresh flow region has for body rows. */
+  const freshRowRoom = (rowIndex: number, state: PageState): number =>
+    getCurrentRowCapacity(state) -
+    (canRepeatHeaders(rowIndex, state) ? headerRowsHeight : 0);
 
   const canSplitRow = (
     rowIndex: number,
@@ -941,6 +972,19 @@ export function layoutTable({
         ) {
           slice = Math.min(sliceAvail, band.height - consumed);
         }
+        const restSource = {
+          rows: band.rows,
+          measured: band.source.measure.rows.slice(bandStart, splitEnd),
+          cells: cellBreaks,
+          starts: cellStarts,
+          pageRoom: freshRowRoom(bandStart, sliceState),
+        };
+        slice = sliceThroughEmptyRest({
+          ...restSource,
+          from: consumed,
+          slice,
+          available: sliceAvail,
+        });
         if (slice <= 0) {
           if (!isFreshPage) {
             // Not even one line fits in the space left; continue in the next
@@ -1022,6 +1066,14 @@ export function layoutTable({
             }
           }
         }
+        if (!perCellCut && clippedThrough === undefined) {
+          slice = sliceThroughEmptyRest({
+            ...restSource,
+            from: consumed,
+            slice,
+            available: sliceAvail,
+          });
+        }
         const renderedBreakHint = renderedBreakHintAhead();
         if (
           !perCellCut &&
@@ -1037,7 +1089,7 @@ export function layoutTable({
         // Reconstructing a snapped offset after subtraction can leave a
         // fractional-pixel tail and force a blank continuation page.
         const endOffset = consumed + slice;
-        const sliceBottom =
+        let sliceBottom =
           Math.abs(band.height - endOffset) <= BREAK_OFFSET_EPSILON
             ? band.height
             : endOffset;
@@ -1050,16 +1102,40 @@ export function layoutTable({
           (perCellCut
             ? perCellCut.nextTop
             : Math.min(band.height, sliceBottom + continuationSkip));
-        const nextConsumed = Math.max(
-          cutThrough,
-          bandResumeBelowEmptyRest({
-            rows: band.rows,
-            measured: band.source.measure.rows.slice(bandStart, splitEnd),
-            cells: cellBreaks,
-            starts: cellStarts,
-            cut: sliceBottom,
-          }) ?? cutThrough,
-        );
+        const emptyRest = bandEmptyRest({ ...restSource, cut: sliceBottom });
+        let nextConsumed = cutThrough;
+        if (emptyRest?.fitsPage) {
+          if (emptyRest.resume < band.height || splitEnd < rows.length) {
+            nextConsumed = Math.max(cutThrough, emptyRest.resume);
+          } else {
+            // The table ends here, so the row does too, with its own border.
+            const rowTop = band.rows[emptyRest.index]?.top ?? 0;
+            const ended = {
+              ...(bandOpening ?? NO_OPENING),
+              rows: [
+                ...(bandOpening?.rows ?? []).filter(
+                  ({ rowIndex }) => rowIndex !== bandStart + emptyRest.index,
+                ),
+                {
+                  rowIndex: bandStart + emptyRest.index,
+                  height: sliceBottom - rowTop,
+                },
+              ],
+            };
+            const endedBand = bandLayoutOf(ended);
+            // Aligned text moves with the row's end, which it may do only
+            // where this fragment shows all of the band.
+            if (
+              (consumed === 0 && !perCellCut) ||
+              haveSameLines(cellBreaks, endedBand.cellBreaks())
+            ) {
+              bandOpening = ended;
+              band = endedBand;
+              sliceBottom = band.height;
+              nextConsumed = band.height;
+            }
+          }
+        }
         const reachesRowEnd = nextConsumed >= band.height;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
         // Cut per cell below, or resuming below what a per-cell cut showed.

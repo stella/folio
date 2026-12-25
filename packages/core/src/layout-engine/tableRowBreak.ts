@@ -1464,25 +1464,37 @@ type EmptyRestOptions = {
   /** Where each of `cells` starts (`bandCellStarts`). */
   readonly starts: readonly (readonly number[])[];
   readonly cut: number;
+  /** The most of a row one page holds. */
+  readonly pageRoom: number;
+};
+
+/** The empty end of a tied row's minimum height, in band coordinates. */
+export type BandEmptyRest = {
+  /** The index in the band of the row it belongs to. */
+  readonly index: number;
+  /** Where text goes on: the row's end, or a merged cell's line above it. */
+  readonly resume: number;
+  /** Whether a page can hold the row, which then ends with its page. */
+  readonly fitsPage: boolean;
 };
 
 /**
- * Where a band cut at `cut` goes on when the cut leaves nothing but the rest
- * of a minimum height below it. A row tied to others by a merged cell cannot
- * move to the next page alone, so it ends at the cut and the next fragment
- * opens with the row after it, or with the first line a merged cell still
- * owes in that rest. Undefined when text is still owed at or above the cut.
+ * The rest of a minimum height below `cut` when that is all the cut leaves of
+ * its row: no cell of the row, and no merged cell beside it, owes a line at or
+ * above the cut. Undefined for a row that is not tied to others, and for one
+ * the cut leaves whole that a page can hold.
  */
-export const bandResumeBelowEmptyRest = ({
+export const bandEmptyRest = ({
   rows,
   measured,
   cells,
   starts,
   cut,
-}: EmptyRestOptions): number | undefined => {
+  pageRoom,
+}: EmptyRestOptions): BandEmptyRest | undefined => {
   const index = rows.findIndex(
     ({ top, bottom }) =>
-      top < cut - BREAK_OFFSET_EPSILON && cut < bottom - BREAK_OFFSET_EPSILON,
+      top <= cut + BREAK_OFFSET_EPSILON && cut < bottom - BREAK_OFFSET_EPSILON,
   );
   const cutRow = rows[index];
   if (
@@ -1490,6 +1502,10 @@ export const bandResumeBelowEmptyRest = ({
     cutRow === undefined ||
     measured[index]?.heightSource !== "minimum"
   ) {
+    return undefined;
+  }
+  const fitsPage = cutRow.bottom - cutRow.top <= pageRoom;
+  if (fitsPage && cut <= cutRow.top + BREAK_OFFSET_EPSILON) {
     return undefined;
   }
   let resume = cutRow.bottom;
@@ -1511,7 +1527,35 @@ export const bandResumeBelowEmptyRest = ({
       resume = Math.min(resume, next.top);
     }
   }
-  return resume;
+  return { index, resume, fitsPage };
+};
+
+type SliceThroughEmptyRestOptions = Omit<EmptyRestOptions, "cut"> & {
+  /** Where the slice starts, in band coordinates. */
+  readonly from: number;
+  readonly slice: number;
+  readonly available: number;
+};
+
+/**
+ * A slice with the empty rest it leaves of a row, as far as its page has room.
+ *
+ * An at-least height is room the row takes, not content: a row whose text has
+ * ended fills the space left on its page and ends there, and what follows it
+ * opens the next page. Only a row no page can hold takes the rest of its
+ * height from the next pages.
+ */
+export const sliceThroughEmptyRest = ({
+  from,
+  slice,
+  available,
+  ...source
+}: SliceThroughEmptyRestOptions): number => {
+  if (slice >= available) {
+    return slice;
+  }
+  const rest = bandEmptyRest({ ...source, cut: from + slice });
+  return rest ? Math.min(available, rest.resume - from) : slice;
 };
 
 /** What the next fragments count as shown, after one showed `bands`. */
