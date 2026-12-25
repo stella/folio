@@ -254,7 +254,7 @@ const stepArb: fc.Arbitrary<StepSpec> = fc.oneof(
 /** A comment on the first character of the range asked for. */
 const COMMENT_ON_FIRST_CHARACTER: [
   steps: StepSpec[],
-  probeIdx: 5,
+  probeIdx: 0 | 1 | 2 | 3 | 4 | 5,
   rawStart: number,
   rawEnd: number,
 ] = [[{ kind: "comment", targetIdx: 5, fromRatio: 0, toRatio: 0.2 }], 5, 0, 2];
