@@ -14,6 +14,7 @@ import {
   type LineKeyEditor,
 } from "@stll/folio-core/__tests__/typedLineKeys";
 import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
+import * as openingPreview from "@stll/folio-core/controller/openingPreview";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
@@ -39,6 +40,7 @@ const withEditor = async (
   use: (
     editor: LineKeyEditor & { loaded: ReturnType<typeof useDocxEditor> },
   ) => Promise<void> | void,
+  onOpeningPreview?: (preview: HTMLDivElement) => void,
 ): Promise<void> => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");
@@ -53,6 +55,7 @@ const withEditor = async (
         holder.editor = useDocxEditor({
           hiddenContainer: shallowRef(hidden),
           pagesContainer: shallowRef(pages),
+          openingPreview: () => onOpeningPreview,
         });
         return () => h("div");
       },
@@ -109,6 +112,54 @@ test(
     ),
   30_000,
 );
+
+test("a preview lays out what was typed while the fonts loaded", async () => {
+  const laidOut: string[] = [];
+  // The preview itself needs a browser; what it is given does not.
+  const paint = spyOn(openingPreview, "paintOpening").mockImplementation(
+    (run) => {
+      run((_deps, state) => {
+        laidOut.push(state.doc.textContent);
+        return {};
+      });
+      return null;
+    },
+  );
+  try {
+    await withEditor(
+      async ({ loaded }) => {
+        laidOut.length = 0;
+        const fonts = Promise.withResolvers<boolean>();
+        holdFonts(fonts.promise);
+        const document = createEmptyDocument({ initialText: "Opened" });
+        const [paragraph] = document.package.document.content;
+        if (paragraph?.type !== "paragraph") panic("Expected a paragraph");
+        document.package.document.content.push({
+          ...structuredClone(paragraph),
+          paraId: "0A0B0C0D",
+        });
+        await loaded.loadBuffer(await createDocx(document));
+        const view = loaded.editorView.value ?? panic("Expected body view");
+        view.dom.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertText",
+            data: "M",
+          }),
+        );
+        fonts.resolve(true);
+        const deadline = Date.now() + 2000;
+        while (laidOut.length === 0 && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+      () => {},
+    );
+    expect(laidOut).toEqual(["MOpenedOpened"]);
+  } finally {
+    paint.mockRestore();
+  }
+});
 
 test("a document that differs in its page setup only gets its own pages", async () => {
   const container = document.createElement("div");
