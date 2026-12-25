@@ -7,7 +7,7 @@
  * content reader count them), although Markdown writes no text box.
  */
 
-import { markLanguage } from "../docx/languageCounters";
+import { isLanguageCounter, markLanguage } from "../docx/languageCounters";
 import { getCachedNumberingMap } from "../docx/numberingParser";
 import {
   BLOCK_TREE_DESCENT,
@@ -32,6 +32,11 @@ import type { RenderContext } from "./types";
 /** Explicit projection carried by canonical models that are not attached to a package. */
 const standaloneListRendering = (para: Paragraph): ListRendering | undefined =>
   para.listRendering;
+
+/** Whether a language writes one of the list's counters. */
+const countsInLanguage = (rendering: ListRendering | undefined): boolean =>
+  isLanguageCounter(rendering?.numFmt) ||
+  rendering?.levelNumFmts?.some(isLanguageCounter) === true;
 
 export type CountedParagraphList = {
   /**
@@ -90,12 +95,8 @@ export function countParagraphList(
     counterAttrs.numPr = paragraphNumberingAttr({ kind: "none" });
   }
   if (para.pPrMark) counterAttrs.pPrMark = para.pPrMark;
-  const language = markLanguage(para.formatting?.runProperties, () =>
-    ctx.styleLanguage(para.formatting?.styleId),
-  );
-  if (language !== undefined)
-    counterAttrs.defaultTextFormatting = { language: { val: language } };
   let originalList: ListRendering | undefined;
+  let asksLanguage = countsInLanguage(resolvedRendering);
   // Clean output is the document with every change accepted: a pending
   // property change's earlier numbering is what rejecting restores, and it
   // neither numbers nor counts this paragraph there.
@@ -126,6 +127,7 @@ export function countParagraphList(
         const previousRendering =
           previousList.kind === "marker" ? previousList.rendering : undefined;
         originalList ??= previousRendering;
+        asksLanguage ||= countsInLanguage(previousRendering);
         const previousAttrs = listLabelAttrsFromRendering(previousRendering, {
           ...previousSources,
           numPrFromStyle:
@@ -149,6 +151,14 @@ export function countParagraphList(
       },
     );
   }
+  // Most lists count alike in every language and need no style cascade.
+  const language = asksLanguage
+    ? markLanguage(para.formatting?.runProperties, () =>
+        ctx.styleLanguage(para.formatting?.styleId),
+      )
+    : undefined;
+  if (language !== undefined)
+    counterAttrs.defaultTextFormatting = { language: { val: language } };
   const countedList = ctx.nextListLabel(counterAttrs, resolvedRendering);
   return {
     visibleList:
