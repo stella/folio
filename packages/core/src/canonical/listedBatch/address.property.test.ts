@@ -260,6 +260,17 @@ const COMMENT_ON_FIRST_CHARACTER: [
   rawEnd: number,
 ] = [[{ kind: "comment", targetIdx: 5, fromRatio: 0, toRatio: 0.2 }], 5, 0, 2];
 
+/** Deleting a commented paragraph retires its comment beside the one before. */
+const DELETE_COMMENTED_PARAGRAPH: typeof COMMENT_ON_FIRST_CHARACTER = [
+  [
+    { kind: "comment", targetIdx: 1, fromRatio: 0, toRatio: 0.2 },
+    { kind: "deleteBlock", targetIdx: 1, tracked: false },
+  ],
+  0,
+  0,
+  1,
+];
+
 describe("BatchAddressTranslator two-sided properties", () => {
   test(
     "ranges, points, and blocks match live-document ground truth in both directions",
@@ -678,6 +689,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
               const preStepParagraphs = allParagraphTexts(current);
               const applied = applyBatch(current, ops);
               if (applied.isErr()) continue;
+              const before = current;
               current = applied.value.document;
 
               // Update ground-truth block identity map.
@@ -745,7 +757,9 @@ describe("BatchAddressTranslator two-sided properties", () => {
 
               translator.record({
                 ops,
-                effects: applied.value.effects,
+                // As the batch runner records a step.
+                before,
+                after: current,
                 ...(insertedAfterSnapshotId === undefined
                   ? {}
                   : { insertedAfterSnapshotId }),
@@ -823,7 +837,7 @@ describe("BatchAddressTranslator two-sided properties", () => {
         probed(noCounts()),
         propertyConfig({
           numRuns: 200,
-          examples: [COMMENT_ON_FIRST_CHARACTER],
+          examples: [COMMENT_ON_FIRST_CHARACTER, DELETE_COMMENTED_PARAGRAPH],
         }),
       );
 
