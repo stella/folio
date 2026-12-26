@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseWorkerOutput } from "../test/corpus-edit-fuzz-contract.ts";
+import {
+  type EditFailure,
+  type EditWorkerResult,
+  parseWorkerOutput,
+} from "../test/corpus-edit-fuzz-contract.ts";
 
 const failure = {
   class: "changed",
@@ -13,13 +17,13 @@ const failure = {
       operation: { type: "insertText", text: "A", offset: 2 },
     },
   ],
-};
+} satisfies EditFailure;
 
 const output = {
   status: "parsed",
   attempts: 3,
   failures: [failure],
-};
+} satisfies EditWorkerResult;
 
 describe("edit worker output contract", () => {
   test("accepts parsed results and preserves operation-specific data", () => {
