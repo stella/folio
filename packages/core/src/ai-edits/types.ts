@@ -702,6 +702,13 @@ export type FolioAIEditSkipReason =
    * applied; `message` names the lock.
    */
   | "contentControlLock"
+  /**
+   * The place is inside the instruction of a field that opens in one
+   * paragraph and reaches its result in a later one, where text shows
+   * nothing. Nothing was applied; `message` names the field's first and last
+   * paragraph. Insert before the first or after the last.
+   */
+  | "insideFieldInstruction"
   | "missingBlock"
   | "changedBlock"
   | "ambiguousFind"
