@@ -97,6 +97,14 @@
       "digest": "95811b6a",
       "note": "A property write on a paragraph in a final run of deletions applies: the batch retires the final break only once it has finished.",
       "date": "2026-11-05"
+    },
+    {
+      "seed": 260323002,
+      "path": "63:2:3:5:6:7:8:2:6:6:6:4",
+      "digest": "9abbba50",
+      "counterexample": "[[{\"kind\":\"commentOnRange\",\"block\":0,\"first\":0,\"last\":1},{\"kind\":\"replaceInBlock\",\"block\":0,\"first\":0,\"last\":0},{\"kind\":\"commentOnBlock\",\"block\":0},{\"kind\":\"splitBlock\",\"block\":0,\"before\":1}],\"direct\"]",
+      "note": "A word replaced at the start of a commented range, then a split after it.",
+      "date": "2026-12-26"
     }
   ],
   "applies each patch as one at a time would": [
@@ -121,6 +129,22 @@
       "counterexample": "[[[{\"kind\":\"insertBeforeBlock\",\"block\":1},{\"alignment\":\"left\"}],[{\"kind\":\"setBlockParagraphProperties\",\"block\":1,\"properties\":{\"alignment\":\"center\"}},{\"alignment\":\"left\"}],[{\"kind\":\"insertAfterBlock\",\"block\":0},{\"alignment\":\"left\"}],[{\"kind\":\"commentOnBlock\",\"block\":0},{\"spacing\":{\"spaceBefore\":0}}],[{\"kind\":\"replaceInBlock\",\"block\":0,\"first\":0,\"last\":0},{\"indentation\":{\"indentLeft\":0}}]],{\"block\":0,\"properties\":[{\"spacing\":{\"spaceBefore\":0}},{\"spacing\":{\"spaceBefore\":1}}]},\"direct\"]",
       "note": "#4057: a property edit listed between two blocks put in one gap, one before its paragraph and one after the paragraph above: the edit runs ahead of the first, which copies it.",
       "date": "2026-12-17"
+    },
+    {
+      "seed": -1803055348,
+      "path": "107:2:4:4:4:7:7:7:7:7:7:7:7:7:7:7:7:7:7",
+      "digest": "07bac4dc",
+      "counterexample": "[[[{\"kind\":\"deleteBlock\",\"block\":3},{\"indentation\":{\"indentLeft\":0}}],[{\"kind\":\"splitBlock\",\"block\":0,\"before\":1},{\"indentation\":{\"indentLeft\":0}}],[{\"kind\":\"replaceBlock\",\"block\":3},{\"spacing\":{\"spaceBefore\":0}}]],{\"block\":0,\"properties\":[{\"indentation\":{\"indentLeft\":0}},{\"indentation\":{\"indentLeft\":1}}]},\"tracked-changes\"]",
+      "note": "The last block replaced after its tracked deletion: its text joins the words before it once accepted, as after separate calls.",
+      "date": "2026-12-26"
+    },
+    {
+      "seed": 101,
+      "path": "1423:2:3:5:10:10:10:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12",
+      "digest": "29cb0a52",
+      "counterexample": "[[[{\"kind\":\"commentOnBlock\",\"block\":2},{\"spacing\":{\"spaceBefore\":0}}],[{\"kind\":\"replaceInBlock\",\"block\":2,\"first\":2,\"last\":3},{\"indentation\":{\"indentLeft\":0}}],[{\"kind\":\"splitBlock\",\"block\":2,\"before\":2},{\"indentation\":{\"indentLeft\":0}}],[{\"kind\":\"replaceInBlock\",\"block\":0,\"first\":0,\"last\":0},{\"alignment\":\"left\"}]],{\"block\":0,\"properties\":[{\"indentation\":{\"indentLeft\":0}},{\"indentation\":{\"indentLeft\":1}}]},\"direct\"]",
+      "note": "The last words of a commented block replaced, then a split before them.",
+      "date": "2026-12-26"
     }
   ]
 }

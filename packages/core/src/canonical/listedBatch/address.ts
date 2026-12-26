@@ -66,21 +66,45 @@ type RangeMapResult =
  * so the range survives iff both edges map into the same paragraph and the
  * length is unchanged; otherwise it returns `{ status: "removedContent" }` and
  * never narrows. A comment's reference takes an offset and is no content: a
- * range it lands in still holds, and covers it.
+ * range it lands in still holds, and covers it. The range starts at its first
+ * character and ends at its last, inside the zero-width children around them,
+ * so what goes in among those stands beside the range.
  */
 const mapRangeOverOp = (
   range: TextRange,
   op: DocumentOp,
   effect: SequencedOpEffect | undefined,
 ): RangeMapResult => {
+  const amongChildren =
+    (op.type === DOCUMENT_OP_TYPES.INSERT_TEXT ||
+      op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT) &&
+    op.at.blockId === range.blockId
+      ? op.at
+      : undefined;
   const from = mapPositionOverOp(
-    { story: range.story, blockId: range.blockId, offset: range.from },
+    {
+      story: range.story,
+      blockId: range.blockId,
+      offset: range.from,
+      ...(amongChildren?.offset === range.from &&
+      amongChildren.zeroWidthBefore !== undefined
+        ? { zeroWidthBefore: amongChildren.zeroWidthBefore }
+        : {}),
+    },
     op,
     effect,
     "after",
   );
   const to = mapPositionOverOp(
-    { story: range.story, blockId: range.blockId, offset: range.to },
+    {
+      story: range.story,
+      blockId: range.blockId,
+      offset: range.to,
+      ...(amongChildren?.offset === range.to &&
+      amongChildren.zeroWidthBefore !== undefined
+        ? { zeroWidthBefore: 0 }
+        : {}),
+    },
     op,
     effect,
     "before",
@@ -1910,6 +1934,12 @@ export class BatchAddressTranslator {
           this.#cellByKey.set(cellKey, createdCell);
           this.#cellByContainerKey.set(cellContainerKey, createdCell);
           if (!createdCell.continuesMerge) {
+            // A split shows the cell a merge hid: from here on its paragraphs
+            // can be named, as in a snapshot taken now.
+            if (recorded.op.type === DOCUMENT_OP_TYPES.SPLIT_CELL)
+              for (const block of liveCell.content)
+                for (const { id } of paraIdsInBlock(block))
+                  this.#unaddressable.delete(idKey(id));
             this.#registerContainer(cellContainerKey, liveCell.content);
           } else {
             this.#containers.set(cellContainerKey, []);

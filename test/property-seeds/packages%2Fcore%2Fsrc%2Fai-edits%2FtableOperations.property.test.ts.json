@@ -379,6 +379,14 @@
       "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"}]},[{\"anchor\":655830469,\"other\":1902074369,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"after\",\"valueCount\":undefined}]]",
       "note": "A row put after a cell a pending merge spans down keeps cells of its own, or is refused.",
       "date": "2026-12-24"
+    },
+    {
+      "seed": -233828896,
+      "path": "32:0:0:0:0:0:0:0:0:0:0:1:1:2:2:3:2:5:2:2:2:2:2:2:2:2:2:2:4:2:2:2:2:2:3:2:2:2:2:2:3:4:4:4:17:8:4:4:4:4:4:11:11:11",
+      "digest": "5275f333",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"splitTableCell\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":369354124,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1082118806,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A row inserted beside a cell that a split of the same batch shows again, once the column of the other cell is deleted.",
+      "date": "2026-12-26"
     }
   ]
 }

@@ -69,6 +69,7 @@ const apply = (
   reviewer: FolioDocxReviewer,
   mode: Mode,
   operations: FolioDocumentOperation[],
+  revisionStamp?: { date: string; idSeed: number },
 ): FolioDocumentOperationResult =>
   reviewer.applyDocumentOperations(
     {
@@ -76,7 +77,11 @@ const apply = (
       mode,
       operations,
     },
-    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+      ...(revisionStamp === undefined ? {} : { revisionStamp }),
+    },
   );
 
 test.each(MODES)(
@@ -458,18 +463,31 @@ type AgainstReplayOptions = {
 };
 
 /**
+ * One date for the batch and for the calls: what a call folds into an earlier
+ * revision depends on it, and calls that each read the clock would differ.
+ */
+const REPLAY_DATE = "2026-01-02T03:04:05.000Z";
+
+/**
  * `operations` as one batch and one at a time in the order listed, on forks
  * of one document: what differs, the batch's reviewer and its answers.
  */
 const againstReplay = ({ from, mode, operations }: AgainstReplayOptions) => {
   const problems: string[] = [];
   const batch = from.fork();
-  const result = apply(batch, mode, [...operations]);
+  const result = apply(batch, mode, [...operations], {
+    date: REPLAY_DATE,
+    idSeed: 100_000,
+  });
   const inTurn = from.fork();
   const { outcomes } = replayInListedOrder({
     target: inTurn,
     operations,
     mode,
+    stampForIndex: (index) => ({
+      date: REPLAY_DATE,
+      idSeed: 100_000 + 100 * (index + 1),
+    }),
     read: () => undefined,
   });
   const skipped = new Map(
@@ -568,6 +586,25 @@ const batchAgainstOneAtATime = async ({
         : [operation.block],
     ),
   );
+  // Text put in place of a deleted last block joins the words before it once
+  // accepted, as separate calls leave it: the break before the block goes.
+  if (
+    mode !== "direct" &&
+    generated.some(
+      (operation, index) =>
+        operation.kind === "deleteBlock" &&
+        operation.block === BLOCK_COUNT - 1 &&
+        appliedIds.has(`op${String(index)}`) &&
+        generated.some(
+          (later, at) =>
+            at > index &&
+            later.kind === "replaceBlock" &&
+            later.block === operation.block &&
+            appliedIds.has(`op${String(at)}`),
+        ),
+    )
+  )
+    named.add(BLOCK_COUNT - 2);
   // A merge into a block the batch deletes joins across it, into the block
   // after it, and across every deleted block that follows.
   for (const operation of applied) {
@@ -1312,6 +1349,73 @@ describe("a property edit beside blocks put in the gap before its paragraph", ()
       for (const generated of ordersOf(set))
         problems.push(...(await batchAgainstOneAtATime({ generated, mode })));
     expect(problems).toEqual([]);
+  });
+});
+
+describe("a split after a word replaced at the start of a commented range", () => {
+  test.each(MODES)("applies as one at a time would (%s)", async (mode) => {
+    const problems: string[] = [];
+    for (const comment of [
+      { kind: "commentOnRange", block: 0, first: 0, last: 1 },
+      { kind: "commentOnBlock", block: 0 },
+    ] as const)
+      for (const last of [
+        { kind: "splitBlock", block: 0, before: 1 },
+        { kind: "formatRange", block: 0, first: 1, last: 2 },
+        { kind: "replaceInBlock", block: 0, first: 1, last: 1 },
+      ] as const)
+        problems.push(
+          ...(await batchAgainstOneAtATime({
+            generated: [
+              comment,
+              { kind: "replaceInBlock", block: 0, first: 0, last: 0 },
+              last,
+            ],
+            mode,
+          })),
+        );
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("a split before words replaced at the end of a commented block", () => {
+  test.each(MODES)("applies as one at a time would (%s)", async (mode) => {
+    const problems: string[] = [];
+    for (const last of [
+      { kind: "splitBlock", block: 0, before: 2 },
+      { kind: "formatRange", block: 0, first: 0, last: 1 },
+      { kind: "replaceInBlock", block: 0, first: 1, last: 1 },
+    ] as const)
+      problems.push(
+        ...(await batchAgainstOneAtATime({
+          generated: [
+            { kind: "commentOnBlock", block: 0 },
+            { kind: "replaceInBlock", block: 0, first: 2, last: 3 },
+            last,
+          ],
+          mode,
+        })),
+      );
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("a last block replaced after its tracked deletion", () => {
+  test("joins the words before it once accepted, as separate calls", async () => {
+    const from = await freshReviewer();
+    const blockId = from.snapshot().blocks.at(-1)?.id ?? "";
+    const { problems, batch, result } = againstReplay({
+      from,
+      mode: "tracked-changes",
+      operations: [
+        { id: "delete", type: "deleteBlock", blockId },
+        { id: "replace", type: "replaceBlock", blockId, text: "whole" },
+      ],
+    });
+    expect(problems).toEqual([]);
+    expect(result.skipped).toEqual([]);
+    batch.acceptAll();
+    expect(blockTexts(batch).at(-1)).toBe(`${blockText(BLOCK_COUNT - 2)}whole`);
   });
 });
 
