@@ -2670,6 +2670,48 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // A note edit moves the model as it is typed and tells the host once it
     // settles; a body notification due by then carries it instead.
     const [noteChangeNotifier] = useState(changeNotifiers.create);
+    const documentModelRef = useRef(document);
+    useLayoutEffect(() => {
+      documentModelRef.current = document;
+    }, [document]);
+    /** Tell the host of a change the document model already holds. */
+    const scheduleModelNotification = useCallback(() => {
+      noteChangeNotifier.schedule(() => {
+        if (documentChangeNotifier.isPending()) return;
+        const settled =
+          hiddenPMRef.current?.readCanonicalDocument() ??
+          documentModelRef.current;
+        if (!settled) return;
+        const forHost = hostCopyOf(settled);
+        onDocumentChangeRef.current?.({ model: null, forHost });
+        folioEmitterRef.current.emitLazy("docChange", forHost);
+      });
+    }, [documentChangeNotifier, noteChangeNotifier]);
+
+    // A hidden editor loses its session, so its document model takes an edit
+    // still unreported; shown again, the editor reports it. A layout cleanup
+    // runs while the editors below still stand.
+    const isReportWaitingRef = useRef(false);
+    useLayoutEffect(() => {
+      if (isReportWaitingRef.current) scheduleModelNotification();
+      isReportWaitingRef.current = false;
+      return () => {
+        changeNotifiers.finishComposition();
+        const isBodyPending = documentChangeNotifier.isPending();
+        isReportWaitingRef.current =
+          isBodyPending || noteChangeNotifier.isPending();
+        changeNotifiers.cancelAll();
+        if (!isBodyPending) return;
+        const model = hiddenPMRef.current?.readCanonicalDocument() ?? null;
+        if (model) onDocumentChangeRef.current?.({ model, forHost: null });
+      };
+    }, [
+      changeNotifiers,
+      documentChangeNotifier,
+      noteChangeNotifier,
+      scheduleModelNotification,
+    ]);
+
     const notifiedDocumentRef = useRef(documentIdentity);
     useLayoutEffect(() => {
       if (notifiedDocumentRef.current === documentIdentity) return;
@@ -2687,10 +2729,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       setTableInsertButton,
       setSelectedImageInfo,
     ]);
-    const documentModelRef = useRef(document);
-    useLayoutEffect(() => {
-      documentModelRef.current = document;
-    }, [document]);
 
     /** Read the settled model held by the canonical session. */
     const settledDocumentChange =
@@ -2727,14 +2765,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layoutScheduler.schedule();
     }, [layoutScheduler]);
 
-    // Clean up the pending layout pass and the change notifications on unmount.
-    useEffect(
-      () => () => {
-        layoutScheduler.dispose();
-        changeNotifiers.cancelAll();
-      },
-      [layoutScheduler, changeNotifiers],
-    );
+    // Clean up the pending layout pass on unmount.
+    useEffect(() => () => layoutScheduler.dispose(), [layoutScheduler]);
 
     /**
      * Get caret position using DOM-based measurement.
@@ -3809,18 +3841,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       // the edit settles, with one copy of the model as it then stands.
       (model: ReadonlyDocument) => {
         onDocumentChangeRef.current?.({ model, forHost: null });
-        noteChangeNotifier.schedule(() => {
-          if (documentChangeNotifier.isPending()) return;
-          const settled =
-            hiddenPMRef.current?.readCanonicalDocument() ??
-            documentModelRef.current;
-          if (!settled) return;
-          const forHost = hostCopyOf(settled);
-          onDocumentChangeRef.current?.({ model: null, forHost });
-          folioEmitterRef.current.emitLazy("docChange", forHost);
-        });
+        scheduleModelNotification();
       },
-      [documentChangeNotifier, noteChangeNotifier],
+      [scheduleModelNotification],
     );
 
     // Forget the text anchor on any hfEditMode transition. One left from the
