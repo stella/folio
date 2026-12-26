@@ -1706,6 +1706,8 @@ function convertParagraph(
     stacked.map((item) => item.content),
     stacked.map(({ stack }) => stack),
   );
+  const keepsBoundaryAt = (index: number): boolean =>
+    paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index);
   for (const [index, { content, stack }] of stacked.entries()) {
     wrapperStack = stack;
     const anchored = emptyRanges.anchorAt.get(index);
@@ -1721,7 +1723,7 @@ function convertParagraph(
     switch (content.type) {
       case "commentRangeStart":
         openCommentIds.add(content.id);
-        if (paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index)) {
+        if (keepsBoundaryAt(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
@@ -1734,7 +1736,7 @@ function convertParagraph(
         break;
       case "commentRangeEnd":
         openCommentIds.delete(content.id);
-        if (paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index)) {
+        if (keepsBoundaryAt(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
