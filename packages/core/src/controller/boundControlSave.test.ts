@@ -1236,6 +1236,26 @@ describe("a suggestion in a bound control", () => {
         });
       });
 
+      test("leaves the value an earlier rejection restored", async () => {
+        const session = await openSession(
+          await packageOf({
+            body: `${paragraph(BLOCK, `${run("L")}${control(id === "stated" ? 40 : undefined, REPLACEMENT)}${run("R")}`)}${paragraph(TWIN, control(41, run("new")))}`,
+            store: store("new"),
+          }),
+        );
+        decide(session, "reject");
+        const restored = (own: string) => ({
+          value: "old",
+          text: [`L${own}R`, "old"],
+          reports: [],
+        });
+        expect(outcome(await session.save())).toEqual(restored("old"));
+        session.suggest(over("next"));
+        expect(outcome(await session.save())).toEqual(restored("next"));
+        decide(session, "reject");
+        expect(outcome(await session.save())).toEqual(restored("old"));
+      });
+
       test("leaves the value typed there before until it is accepted", async () => {
         const session = await opened();
         session.edit(over("first"));

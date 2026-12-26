@@ -489,7 +489,7 @@ export const boundControlText = (
 export const statedTextOf = (
   control: Pick<BoundControl, "content" | "properties">,
   { prompt, standing }: BoundControlRecord,
-): string => standing?.text ?? boundControlText(control, prompt);
+): string => standing ?? boundControlText(control, prompt);
 
 /** The record of a control as it came. */
 export const recordOfUntouched = (

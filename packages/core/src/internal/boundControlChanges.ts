@@ -23,7 +23,9 @@ export type BoundControlRecord = {
    * What it stated when a suggestion over all of it put another in its place,
    * which it states until that one is accepted.
    */
-  standing?: { text: string; judgment?: BoundControlJudgment };
+  standing?: string;
+  /** Set once every suggestion it came with was judged, whatever came after. */
+  judgment?: BoundControlJudgment;
   /**
    * Set for a control an edit added: a `copy`, which shows the value of the
    * others on its node until it is edited, or a `piece` cut from another,
@@ -52,8 +54,6 @@ export type RemovedBoundControl = {
   text: string;
   /** Whether it stood outside every pending tracked change. */
   isCounted: boolean;
-  /** Set where every suggestion it came with had been judged by then. */
-  judgment?: BoundControlJudgment;
   record: BoundControlRecord;
 };
 

@@ -32,7 +32,7 @@ import type {
 } from "../types/document";
 import type {
   BoundControlChanges,
-  BoundControlJudgment,
+  BoundControlRecord,
 } from "./boundControlChanges";
 import {
   type BoundControl,
@@ -42,7 +42,6 @@ import {
   DATA_BINDING,
   holdsSuggestedText,
   isShown,
-  judgmentOf,
   linesOf,
   recordOfUntouched,
   shownRunsOf,
@@ -210,7 +209,7 @@ export const saveBoundControls = async ({
   // edit removed the control. Formatting it, or taking a comment off it, states
   // nothing.
   const states = (
-    judgment: BoundControlJudgment | undefined,
+    { judgment }: BoundControlRecord,
     text: string,
     node: BoundNode | undefined,
   ) =>
@@ -245,16 +244,15 @@ export const saveBoundControls = async ({
               isAccepted,
             };
       if (added === "piece") return [];
-      return text !== base ||
-        states(standing?.judgment ?? judgmentOf(control, record), text, node)
+      return text !== base || states(record, text, node)
         ? { binding, access, text, at, isAccepted }
         : [];
     }),
     ...changes.removed.flatMap(
-      ({ binding, access, text, isCounted, judgment, record }) =>
+      ({ binding, access, text, isCounted, record }) =>
         isCounted &&
         record.added !== "piece" &&
-        (text !== record.base || states(judgment, text, nodeOf(binding)))
+        (text !== record.base || states(record, text, nodeOf(binding)))
           ? {
               binding,
               access,

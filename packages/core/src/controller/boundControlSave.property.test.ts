@@ -105,6 +105,7 @@ const controlArb = fc.record({
     "stale",
     "prompt",
     "pending",
+    "pending",
     "broken",
     "joined",
   ),
@@ -418,8 +419,8 @@ type ExpectedSaveOptions = {
   /** The controls whose text accepting a suggestion last changed. */
   accepted?: ReadonlySet<string>;
   /**
-   * The controls that came with a suggestion and hold none now, in document
-   * order, one no longer there last.
+   * The controls that came with a suggestion and held none once since, in
+   * document order, one no longer there last.
    */
   judged?: ReadonlySet<string>;
 };
@@ -565,10 +566,12 @@ const stepArb = fc.oneof(
     }),
   },
   {
-    // Judges a control's suggestions and removes it right after.
-    weight: 3,
+    // Judges the suggestions a control came with, then removes it or suggests
+    // over all of it.
+    weight: 8,
     arbitrary: fc.record({
       kind: fc.constant("retire"),
+      after: fc.constantFrom("remove", "suggestOver"),
       resolution: fc.constantFrom("accept", "reject"),
       control: fc.nat(),
     }),
@@ -591,6 +594,15 @@ const stepArb = fc.oneof(
     }),
   },
 );
+
+type Step = ReturnType<typeof stepArb.generate>["value"];
+/** A step as it is taken: a "retire" is two. */
+type TakenStep =
+  | Exclude<Step, { kind: "retire" }>
+  | {
+      kind: "accept" | "reject" | "remove" | "suggestOver";
+      control: number;
+    };
 
 const HEADER = { kind: "header", rId: "rId3" } as const;
 type Story = "main" | typeof HEADER;
@@ -669,7 +681,10 @@ const revisionsIn = (blocks: readonly BlockContent[], tag: string) => {
       if (item.type === "inlineSdt")
         visit(item.content, isInside || item.properties.tag === tag);
       if (item.type !== "insertion" && item.type !== "deletion") continue;
-      if (isInside) found.push(item.info.id);
+      const isAround = item.content.some(
+        (held) => held.type === "inlineSdt" && held.properties.tag === tag,
+      );
+      if (isInside || isAround) found.push(item.info.id);
       visit(item.content, isInside);
     }
   };
@@ -713,7 +728,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
         let order: string[] = [];
         let accepted = new Set<string>();
         const arrived = pendingControls(session.document);
-        /** Those that arrived pending and hold nothing pending now, or last. */
+        /** Those that arrived pending and held nothing pending once since. */
         let judged = new Set<string>();
         type Past = {
           order: string[];
@@ -729,7 +744,10 @@ test("an edit of a bound control in the editor is saved to its store and every c
             ...controlTexts(session.document, { view: "shown" }).keys(),
           ];
           judged = new Set([
-            ...present.filter((tag) => arrived.has(tag) && !pending.has(tag)),
+            ...present.filter(
+              (tag) =>
+                arrived.has(tag) && (!pending.has(tag) || judged.has(tag)),
+            ),
             ...[...judged].filter((tag) => !present.includes(tag)),
           ]);
         };
@@ -782,6 +800,28 @@ test("an edit of a bound control in the editor is saved to its store and every c
         };
         const edit = (story: Story, intent: EditorIntent): boolean =>
           change(story, (state) => session.prepareIntent(state, intent));
+        /**
+         * One of the controls that arrived pending, where there is any. Only
+         * one in a line can be removed.
+         */
+        const arrivedAt = (choice: number, after: "remove" | "suggestOver") => {
+          const inLine = [...arrived].filter(
+            (tag) => generated.controls[Number(tag)]?.place !== "block",
+          );
+          const tags =
+            after === "remove" && inLine.length > 0 ? inLine : [...arrived];
+          return Number(tags[choice % Math.max(1, tags.length)] ?? choice);
+        };
+        /** One of the controls on the node that has the most. */
+        const contestedAt = (choice: number) => {
+          const onNode = Map.groupBy(generated.controls.keys(), (index) =>
+            nodeKey(generated.controls[index] ?? panic("Expected a control.")),
+          );
+          const [most = []] = [...onNode.values()].toSorted(
+            (left, right) => right.length - left.length,
+          );
+          return most[choice % Math.max(1, most.length)] ?? choice;
+        };
         const storyOf = (index: number): Story =>
           generated.controls[index]?.place === "header" ? HEADER : "main";
         const typeOver = (tag: string, text: string) => {
@@ -822,15 +862,18 @@ test("an edit of a bound control in the editor is saved to its store and every c
           );
           expect(isResolved).toBe(true);
         };
+        const taken = (step: Step): TakenStep[] => {
+          if (step.kind === "contest")
+            return [{ ...step, control: contestedAt(step.control) }];
+          if (step.kind !== "retire") return [step];
+          const control = arrivedAt(step.control, step.after);
+          return [
+            { kind: step.resolution, control },
+            { kind: step.after, control },
+          ];
+        };
         for (const step of [
-          ...steps.flatMap((each) =>
-            each.kind === "retire"
-              ? [
-                  { kind: each.resolution, control: each.control } as const,
-                  { kind: "remove", control: each.control } as const,
-                ]
-              : each,
-          ),
+          ...steps.flatMap(taken),
           { kind: "save", mode: "selective" } as const,
         ]) {
           if (step.kind === "undo") {
@@ -864,6 +907,11 @@ test("an edit of a bound control in the editor is saved to its store and every c
               blockId,
               offset,
             });
+            if (step.kind === "suggestOver") {
+              session.setMode({ type: "suggesting", author: "Reviewer" });
+              typeOver(String(index), "🙂");
+              continue;
+            }
             if (step.kind === "contest") {
               session.setMode({ type: "editing" });
               if (step.over === "typed") typeOver(String(index), "é");
@@ -1012,7 +1060,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
     ),
     {
       id: "an edit of a bound control in the editor is saved to its store and every control on the node",
-      numRuns: 100,
+      numRuns: 150,
     },
   );
 });
