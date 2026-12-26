@@ -345,6 +345,16 @@ identified ranges crossing a split also reject. Inserting within tracked-deleted
 is refused by the apply contract. A join can preserve two adjacent runs; an
 insertion at that boundary requires an affinity the current text operation
 does not express, so the transform refuses ambiguous boundary insertion.
+A join with a `depth` merges the records at the boundary, so content inserted
+there first is merged across it as well: the insertion rebased over such a
+join carries a seam join of that depth to the records on the other side.
+It does so only where it stands past every zero-width leaf between it and the
+boundary, which the join's effect counts at the first paragraph's end
+(`firstZeroWidth`, left out when there are none). Its author never asked for that seam, so it is marked
+`yields`: no concurrent edit is refused over it. A direct deletion that takes content across
+the seam takes the seam too. Where it left a part of that record, the two
+orders leave the same text and formatting in differently cut runs. A seam join
+an author sent refuses as any other cut does.
 
 ## Id leases
 

@@ -14,7 +14,13 @@ import {
 import { type ParagraphLocation, storyBody, storyParagraphs } from "../blocks";
 import { gapBeforeAll } from "../gaps";
 import { IDENTITY_SPACES, identityKeysIn, idKey, slotKey } from "../ids";
-import { compareGaps, type Gap, leafSpans, spanningRecords } from "../leaves";
+import {
+  compareGaps,
+  type Gap,
+  leafSpans,
+  spanningRecords,
+  zeroWidthLeavesAt,
+} from "../leaves";
 import { itemBefore } from "../listItems";
 import { paragraphLength } from "../offsets";
 import type { DocumentOpRefusal } from "../refusal";
@@ -301,9 +307,14 @@ const batchWith = (
         ({ paragraph: candidate }) => candidate.paraId === op.blockId,
       )?.paragraph;
       if (paragraph !== undefined) {
+        const firstLength = paragraphLength(paragraph);
+        const leaves = op.revision
+          ? 0
+          : zeroWidthLeavesAt(paragraph.content, firstLength).length;
         effect = {
           type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
-          firstLength: paragraphLength(paragraph),
+          firstLength,
+          ...(leaves === 0 ? {} : { firstZeroWidth: leaves }),
         };
       }
     }
