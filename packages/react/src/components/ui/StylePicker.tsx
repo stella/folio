@@ -15,7 +15,7 @@ import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import { useFolioUI } from "../../ui/folio-ui";
 import { ReadOnlyPicker } from "../toolbarPrimitives";
 import type { ReadOnlyGate } from "../toolbarReadOnly";
-import { styleDisplayName } from "./styleDisplayName";
+import { styleLabel } from "./styleDisplayName";
 
 // ============================================================================
 // TYPES
@@ -168,7 +168,7 @@ export function StylePicker({
         const def = DEFAULT_STYLES.find((d) => d.styleId === s.styleId);
         return {
           styleId: s.styleId,
-          name: styleDisplayName(s.name || s.styleId),
+          name: styleLabel(s, t("styles.unnamed")),
           type: s.type,
           isDefault: s.default,
           qFormat: s.qFormat,
@@ -180,7 +180,7 @@ export function StylePicker({
         };
       });
     return docStyles.toSorted((a, b) => a.priority - b.priority);
-  }, [styles]);
+  }, [styles, t]);
 
   // The collapsed trigger shows the applied style's name, never its id, which
   // is what `SelectValue` alone would show. The gallery filter (qFormat /
@@ -195,9 +195,12 @@ export function StylePicker({
     if (listed !== undefined) {
       return listed.name;
     }
-    const name = styles?.find((s) => s.styleId === current)?.name;
-    return name ? styleDisplayName(name) : current;
-  }, [displayLabel, value, styleOptions, styles]);
+    const applied = styles?.find((s) => s.styleId === current);
+    return styleLabel(
+      { styleId: current, name: applied?.name },
+      t("styles.unnamed"),
+    );
+  }, [displayLabel, value, styleOptions, styles, t]);
   const handleValueChange = React.useCallback(
     (nextValue: string | null) => onChange?.(nextValue ?? ""),
     [onChange],

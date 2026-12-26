@@ -4,7 +4,13 @@
  * same control, so nothing can be done in one place only.
  */
 
-import { type JSX, type MouseEvent, type ReactNode, useMemo } from "react";
+import {
+  type JSX,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useMemo,
+} from "react";
 
 import { cn } from "../lib/utils";
 import { useFolioUI } from "../ui/folio-ui";
@@ -15,6 +21,7 @@ import {
   ToolbarGroup,
 } from "./toolbarPrimitives";
 import type { ReadOnlyGate } from "./toolbarReadOnly";
+import { TOOLBAR_TOOL_ATTRIBUTE } from "./useToolbarFit";
 
 export type ToolbarAction = {
   label: string;
@@ -52,21 +59,54 @@ export type ToolbarTool = {
         /** Gives up width in a narrow row, before the row's name does. */
         isFlexible?: true;
       }
-    | { type: "actions"; actions: readonly ToolbarAction[] };
+    | { type: "actions"; actions: readonly ToolbarAction[] }
+    /** Whatever a host adds: it wraps within a popup's row of its own. */
+    | { type: "host"; control: ReactNode };
 };
 
 const stopPropagation = (event: MouseEvent) => event.stopPropagation();
 
+const stopFocusOut = (event: FocusEvent) => event.stopPropagation();
+
+/**
+ * Run an action of the popup, which works on the text and may take the focus
+ * there. The pressed button takes it back for the next press; the popup is not
+ * told of the way there and back, since it closes when the focus leaves it.
+ */
+const runKeepingFocus = (button: HTMLElement, run: () => void) => {
+  button.addEventListener("focusout", stopFocusOut);
+  try {
+    run();
+  } finally {
+    button.removeEventListener("focusout", stopFocusOut);
+  }
+  button.focus({ preventScroll: true });
+};
+
 type ActionButtonProps = {
   action: ToolbarAction;
+  toolId: string;
   /** `bar`: an icon in the bar; `icon`: one of several in a popup's row;
    *  `row`: a whole row of the popup, with its name. */
   look: "bar" | "icon" | "row";
 };
 
-const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
+const ActionButton = ({
+  action,
+  toolId,
+  look,
+}: ActionButtonProps): JSX.Element => {
   const { Close: PopoverClose } = useFolioUI().Popover;
   const isRow = look === "row";
+  const isKept = look !== "bar" && action.after === "stay";
+  const { onSelect } = action;
+  const handleClick = useCallback(
+    (event: MouseEvent<HTMLElement>) => {
+      if (isKept) runKeepingFocus(event.currentTarget, onSelect);
+      else onSelect();
+    },
+    [isKept, onSelect],
+  );
   const button = useMemo(
     () => (
       <ToolbarButton
@@ -79,13 +119,14 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
         )}
         disabled={action.disabled}
         disabledReason={action.disabledReason}
-        onClick={action.onSelect}
+        onClick={handleClick}
         onDoubleClick={action.onDoubleClick}
         // The bar hands the focus back to the text after a press.
         onMouseUp={action.after === "elsewhere" ? stopPropagation : undefined}
         readOnlyGate={action.readOnlyGate}
         testId={action.testId}
         title={action.title ?? action.label}
+        {...(look !== "bar" && { [TOOLBAR_TOOL_ATTRIBUTE]: toolId })}
       >
         {action.icon}
         {isRow && (
@@ -97,7 +138,7 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
         )}
       </ToolbarButton>
     ),
-    [action, isRow],
+    [action, handleClick, isRow, look, toolId],
   );
   // A press that is refused says why, so the popup stays under it.
   const isRefused =
@@ -114,11 +155,16 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
 /** A tool as it stands in the bar. Several buttons share the tool's name; a
  *  single one carries it itself. */
 export const BarTool = ({ tool }: { tool: ToolbarTool }): JSX.Element => {
-  if (tool.content.type === "control") {
+  if (tool.content.type !== "actions") {
     return <>{tool.content.control}</>;
   }
   const buttons = tool.content.actions.map((action) => (
-    <ActionButton action={action} key={action.label} look="bar" />
+    <ActionButton
+      action={action}
+      key={action.label}
+      look="bar"
+      toolId={tool.id}
+    />
   ));
   return buttons.length === 1 ? (
     <>{buttons}</>
@@ -145,7 +191,19 @@ export const ToolbarRow = ({ label, tools }: ToolbarRowProps): JSX.Element => {
       : undefined;
   }, [first, tools]);
   if (only !== undefined) {
-    return <ActionButton action={only} look="row" />;
+    return <ActionButton action={only} look="row" toolId={first.id} />;
+  }
+  if (first.content.type === "host") {
+    return (
+      <div
+        aria-label={label}
+        className="folio-toolbar-host flex w-full min-w-0 flex-wrap items-center gap-1 px-2 py-1"
+        role="group"
+        {...{ [TOOLBAR_TOOL_ATTRIBUTE]: first.id }}
+      >
+        {first.content.control}
+      </div>
+    );
   }
   return (
     <div
@@ -166,20 +224,26 @@ export const ToolbarRow = ({ label, tools }: ToolbarRowProps): JSX.Element => {
         )}
       >
         {tools.map((tool) =>
-          tool.content.type === "control" ? (
+          tool.content.type === "actions" ? (
+            tool.content.actions.map((action) => (
+              <ActionButton
+                action={action}
+                key={action.label}
+                look="icon"
+                toolId={tool.id}
+              />
+            ))
+          ) : (
             <div
               className={cn(
                 "flex items-center gap-0.5",
                 isFlexible(tool) ? "min-w-0" : "shrink-0",
               )}
               key={tool.id}
+              {...{ [TOOLBAR_TOOL_ATTRIBUTE]: tool.id }}
             >
               {tool.content.control}
             </div>
-          ) : (
-            tool.content.actions.map((action) => (
-              <ActionButton action={action} key={action.label} look="icon" />
-            ))
           ),
         )}
       </div>

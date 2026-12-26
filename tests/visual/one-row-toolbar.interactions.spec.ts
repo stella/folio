@@ -21,9 +21,9 @@ const MINIMUM_TARGET_PX = 28;
 const toolbar = (page: Page): Locator =>
   page.locator('[role="toolbar"][data-folio-toolbar="true"]');
 
-const open = async (page: Page, width: number) => {
+const open = async (page: Page, width: number, query = "") => {
   await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
-  await page.goto("/?session=canonical");
+  await page.goto(`/?session=canonical${query}`);
   await expect(toolbar(page)).toBeVisible();
   await expect(page.locator(".layout-page").first()).toBeVisible();
 };
@@ -290,36 +290,197 @@ test("a tool in the popup formats the text and leaves the popup open", async ({
   await expect(numbered).toBeHidden();
 });
 
-test("the keyboard reaches every tool, in the bar and in the popup", async ({
+/** The controls in `scope` the keyboard can stop at, in reading order. */
+const enabledControls = (scope: Locator): Promise<(string | null)[]> =>
+  scope.evaluate((element) =>
+    Array.from(
+      element.querySelectorAll<HTMLButtonElement>('button, [role="combobox"]'),
+    )
+      .filter(
+        (control) => !control.disabled && control.getClientRects().length > 0,
+      )
+      .map((control) => control.getAttribute("aria-label")),
+  );
+
+const focusedName = (page: Page): Promise<string | null> =>
+  page.evaluate(
+    () => document.activeElement?.getAttribute("aria-label") ?? null,
+  );
+
+/** What has the focus before each of `count` presses of Tab. */
+const tabThrough = async (
+  page: Page,
+  count: number,
+): Promise<(string | null)[]> => {
+  const visited: (string | null)[] = [];
+  for (let step = 0; step < count; step += 1) {
+    visited.push(await focusedName(page));
+    await page.keyboard.press("Tab");
+  }
+  return visited;
+};
+
+const popup = (page: Page): Locator =>
+  page.locator('[data-folio-toolbar="true"]:not([role])');
+
+const openPopupByKeyboard = async (page: Page) => {
+  await page.getByTestId("toolbar-more").focus();
+  await page.keyboard.press("Enter");
+  await expect(popup(page)).toBeVisible();
+};
+
+test("the keyboard goes through every tool in order, in the bar and in the popup", async ({
   page,
 }) => {
   await open(page, 390);
-  await page.getByRole("button", { name: "Bold" }).focus();
-  const visited: (string | null)[] = [];
-  for (let step = 0; step < 8; step += 1) {
-    visited.push(
-      await page.evaluate(
-        () => document.activeElement?.getAttribute("aria-label") ?? null,
-      ),
-    );
-    await page.keyboard.press("Tab");
-  }
-  expect(visited).toEqual(
-    expect.arrayContaining([
-      "Bold",
-      "Italic",
-      "Underline",
-      "More formatting",
-      "Editing mode: Editing",
-    ]),
-  );
-  await page.getByTestId("toolbar-more").focus();
+  await typeWords(page);
+  const inBar = await enabledControls(toolbar(page));
+  expect(inBar.slice(-2)).toEqual(["More formatting", "Editing mode: Editing"]);
+  await page
+    .getByRole("button", { name: inBar[0] ?? "", exact: true })
+    .first()
+    .focus();
+  expect(await tabThrough(page, inBar.length)).toEqual(inBar);
+
+  await openPopupByKeyboard(page);
+  const inPopup = await enabledControls(popup(page));
+  expect(inPopup.length).toBeGreaterThan(5);
+  await popup(page)
+    .locator('button:enabled, [role="combobox"]:enabled')
+    .first()
+    .focus();
+  expect(await tabThrough(page, inPopup.length)).toEqual(inPopup);
+});
+
+test("Escape closes the list of a picker first, then the popup", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await openPopupByKeyboard(page);
+  const style = popup(page).getByRole("combobox", {
+    name: "Select paragraph style",
+  });
+  await style.focus();
   await page.keyboard.press("Enter");
-  const link = page.getByTestId("toolbar-insert-link");
-  await expect(link).toBeVisible();
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(link).toBeHidden();
+  await expect(list).toBeHidden();
+  await expect(popup(page)).toBeVisible();
+  await expect(style).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toBeHidden();
   await expect(page.getByTestId("toolbar-more")).toBeFocused();
+});
+
+test("a tool or picker used by keyboard in the popup keeps the focus there", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await typeWords(page);
+  await openPopupByKeyboard(page);
+  const numbered = popup(page).getByRole("button", { name: /Numbered/u });
+  await numbered.focus();
+  for (const isOn of [true, false]) {
+    await page.keyboard.press("Enter");
+    await expect(numbered).toHaveAttribute("aria-pressed", String(isOn));
+    await expect(numbered).toBeFocused();
+  }
+  const style = popup(page).getByRole("combobox", {
+    name: "Select paragraph style",
+  });
+  await style.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(style).not.toHaveText("Normal");
+  await expect(style).toBeFocused();
+  await expect(popup(page)).toBeVisible();
+});
+
+test("the next change is shown without taking the focus from its button", async ({
+  page,
+}) => {
+  await open(page, 390, "&mode=suggesting");
+  await typeWords(page);
+  await openPopupByKeyboard(page);
+  const next = popup(page).getByRole("button", { name: "Next Change" });
+  await next.focus();
+  await page.keyboard.press("Enter");
+  const selected = () =>
+    page.evaluate(() => {
+      const state = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView()?.state;
+      return state?.doc.textBetween(state.selection.from, state.selection.to);
+    });
+  await expect.poll(selected).toBe("The parties agree");
+  await expect(next).toBeFocused();
+});
+
+test("the focus follows a tool between the popup and the bar", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await openPopupByKeyboard(page);
+  const link = page.getByTestId("toolbar-insert-link");
+  await popup(page).getByTestId("toolbar-insert-link").focus();
+  await page.setViewportSize({ width: 1280, height: VIEWPORT_HEIGHT });
+  await expect(toolbar(page).getByTestId("toolbar-insert-link")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toBeHidden();
+  await link.focus();
+  await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+  await expect(page.getByTestId("toolbar-more")).toBeFocused();
+});
+
+test("a host's controls wrap inside the popup on a phone", async ({ page }) => {
+  await open(page, 390, "&hostTools");
+  await page.getByTestId("toolbar-more").click();
+  const last = popup(page).getByRole("textbox", { name: "Host note" });
+  await last.scrollIntoViewIfNeeded();
+  const outside = await popup(page).evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return Array.from(
+      element.querySelectorAll(".folio-toolbar-host > *"),
+      (control) => control.getBoundingClientRect(),
+    ).filter(
+      (control) =>
+        control.width === 0 ||
+        control.left < box.left - 1 ||
+        control.right > box.right + 1,
+    ).length;
+  });
+  expect(outside).toBe(0);
+  const search = popup(page).getByRole("searchbox", { name: "Host search" });
+  await search.click();
+  await page.keyboard.type("lease");
+  await expect(search).toHaveValue("lease");
+  await expect(popup(page)).toBeVisible();
+});
+
+test("a host's search field in the bar takes the typing", async ({ page }) => {
+  await open(page, 2400, "&hostTools");
+  await typeWords(page);
+  const search = toolbar(page).getByRole("searchbox", { name: "Host search" });
+  await search.click();
+  await expect.poll(() => changesAtRest(page)).toBe(0);
+  await expect(search).toBeFocused();
+  await page.keyboard.type("lease");
+  await expect(search).toHaveValue("lease");
+});
+
+test("a mode the host holds fast is named, with nothing to choose", async ({
+  page,
+}) => {
+  await open(page, 1280, "&mode=suggesting&fixedMode");
+  const mode = toolbar(page).getByLabel("Editing mode: Suggesting");
+  await expect(mode).toHaveText(/Suggesting/u);
+  await expect(
+    toolbar(page).getByRole("combobox", { name: /mode/u }),
+  ).toHaveCount(0);
 });
 
 test("the mode switches between editing and suggesting on a phone", async ({

@@ -35,6 +35,29 @@ const widthOf = (element: HTMLElement | null): number =>
 const toolElement = (bar: HTMLElement, id: string): Element | null =>
   bar.querySelector(`:scope > [${TOOLBAR_TOOL_ATTRIBUTE}="${CSS.escape(id)}"]`);
 
+/** A control of `tool`: the one called `name`, or else the first. */
+const controlIn = (
+  tool: Element | null,
+  name: string | null,
+): HTMLElement | undefined => {
+  const controls = [
+    ...(tool?.querySelectorAll<HTMLElement>(
+      "button, input, select, textarea, [role=combobox], [tabindex]",
+    ) ?? []),
+  ];
+  return (
+    controls.find((control) => control.getAttribute("aria-label") === name) ??
+    controls.at(0)
+  );
+};
+
+/** The control that has the focus, and the tool it belongs to. */
+type FocusedControl = {
+  element: Element;
+  toolId: string | null;
+  name: string | null;
+};
+
 type ToolbarFitRefs = {
   bar: RefObject<HTMLDivElement | null>;
   /** Control that always stands at the end of the bar. */
@@ -62,7 +85,8 @@ type ToolbarFit = {
   direction: PopupDirection;
   /** Entries of `ranked` without room in the bar. */
   hidden: ReadonlySet<ToolbarEntryId>;
-  /** For the bar: follow the focus, which a tool takes along as it leaves. */
+  /** For the bar and, through React, its popup: follow the focus, which a tool
+   *  takes along as it moves from one to the other. */
   onFocusCapture: (event: FocusEvent<HTMLElement>) => void;
   onBlurCapture: () => void;
 };
@@ -85,7 +109,7 @@ export const useToolbarFit = ({
   const [direction, setDirection] = useState<PopupDirection>("ltr");
   const widths = useRef(new Map<string, number>());
   const probed = useRef<number | null>(null);
-  const focused = useRef<Element | null>(null);
+  const focused = useRef<FocusedControl | null>(null);
   // The list is new on every render; it matters only when its tools change.
   const key = ranked
     .map((entry) => (entry.type === "tool" ? entry.id : ""))
@@ -178,21 +202,37 @@ export const useToolbarFit = ({
     return () => observer.disconnect();
   }, [refs, entries, hidden, isMorePinned]);
 
-  // A tool that leaves the bar takes the focus with it; the button that now
-  // holds it takes over, so the keyboard does not start from the page's top.
-  // React reports no blur for an element it removes, so the ref still names it.
+  // A tool that moves between the bar and the popup takes the focus along: to
+  // its control in the bar, or to the button that now holds it, so the keyboard
+  // does not start from the page's top. React reports no blur for an element it
+  // removes, so the ref still names it.
   useLayoutEffect(() => {
     const lost = focused.current;
-    if (lost === null || lost.isConnected) return;
+    if (lost === null || lost.element.isConnected) return;
     focused.current = null;
-    refs.more.current?.focus({ preventScroll: true });
+    const bar = refs.bar.current;
+    const tool =
+      bar === null || lost.toolId === null
+        ? null
+        : toolElement(bar, lost.toolId);
+    const heir = controlIn(tool, lost.name) ?? refs.more.current;
+    heir?.focus({ preventScroll: true });
   });
 
   return {
     direction,
     hidden,
     onFocusCapture: ({ currentTarget, target }) => {
-      focused.current = currentTarget.contains(target) ? target : null;
+      const tool = target.closest(`[${TOOLBAR_TOOL_ATTRIBUTE}]`);
+      // A list or menu a tool opens belongs to neither.
+      focused.current =
+        tool === null && !currentTarget.contains(target)
+          ? null
+          : {
+              element: target,
+              toolId: tool?.getAttribute(TOOLBAR_TOOL_ATTRIBUTE) ?? null,
+              name: target.getAttribute("aria-label"),
+            };
     },
     onBlurCapture: () => {
       focused.current = null;

@@ -657,8 +657,8 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
       e.preventDefault();
       return;
     }
-    const target = e.target;
-    if (target.tagName !== "INPUT" && target.tagName !== "SELECT") {
+    // A field, also a host's own, takes the press and keeps the focus.
+    if (!isFocusInInputLike(e.target, null)) {
       e.preventDefault();
     }
   }, []);
@@ -670,6 +670,9 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         e.target instanceof Element &&
         e.target.closest('[aria-disabled="true"]') !== null
       ) {
+        return;
+      }
+      if (isFocusInInputLike(e.target, null)) {
         return;
       }
       requestAnimationFrame(() => onRefocusEditor?.());
@@ -1202,7 +1205,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         ? {
             label: t("moreActions"),
             icon: <MoreVerticalIcon size={ICON_SIZE} />,
-            content: { type: "control", control: children },
+            content: { type: "host", control: children },
           }
         : null,
   };

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { styleDisplayName } from "./styleDisplayName";
+import { styleDisplayName, styleLabel } from "./styleDisplayName";
 
 test("built-in names read as Word shows them, all others as the file has them", () => {
   const shown = {
@@ -16,4 +16,14 @@ test("built-in names read as Word shows them, all others as the file has them", 
   for (const [name, expected] of Object.entries(shown)) {
     expect(styleDisplayName(name)).toBe(expected);
   }
+});
+
+test("a style without a name is known by its id or called unnamed, never by its id", () => {
+  const label = (styleId: string, name?: string) =>
+    styleLabel({ styleId, name }, "Unnamed style");
+  expect(label("Heading2")).toBe("Heading 2");
+  expect(label("Normal", "")).toBe("Normal");
+  expect(label("a7Xq")).toBe("Unnamed style");
+  expect(label("constructor")).toBe("Unnamed style");
+  expect(label("a7Xq", "heading 1")).toBe("Heading 1");
 });

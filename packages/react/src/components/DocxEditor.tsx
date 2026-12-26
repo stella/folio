@@ -4522,7 +4522,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           TextSelection.create(view.state.doc, change.from, change.to),
         ),
       );
-      view.focus();
       requestAnimationFrame(() => {
         pagedEditorRef.current?.scrollToPosition(change.from);
       });
@@ -4542,7 +4541,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           TextSelection.create(view.state.doc, change.from, change.to),
         ),
       );
-      view.focus();
       requestAnimationFrame(() => {
         pagedEditorRef.current?.scrollToPosition(change.from);
       });

@@ -22,7 +22,8 @@ const MODE_NAMES = {
 
 export type TrackingModeControl = {
   isSuggesting: boolean;
-  onSuggestingChange: (isSuggesting: boolean) => void;
+  /** Null where the mode is fixed: it is named, with nothing to choose. */
+  onSuggestingChange: ((isSuggesting: boolean) => void) | null;
 };
 
 type TrackingModePickerProps = {
@@ -30,6 +31,9 @@ type TrackingModePickerProps = {
   isLabelled: boolean;
   labelRef: RefObject<HTMLSpanElement | null>;
 };
+
+const SUGGESTING_CLASS =
+  "folio-suggesting-mode bg-[var(--doc-suggesting-surface)] text-[var(--doc-suggesting-text)]";
 
 /** Keeps the words in the document, where assistive technology and the bar's
  *  measurement find them. */
@@ -50,40 +54,61 @@ export const TrackingModePicker = ({
   const handleValueChange = useCallback(
     (value: string | null) => {
       if (value !== null && value !== mode) {
-        onSuggestingChange(value === "suggesting");
+        onSuggestingChange?.(value === "suggesting");
       }
     },
     [mode, onSuggestingChange],
   );
+  const face = (
+    <>
+      <PenLineIcon className="shrink-0" size={16} />
+      <span className="shrink-0" style={isLabelled ? undefined : CLIPPED}>
+        {/* Both names take their room, so a switch moves nothing. */}
+        <span className="inline-grid whitespace-nowrap" ref={labelRef}>
+          {MODES.map((value) => (
+            <span
+              className={cn(
+                "col-start-1 row-start-1 text-start",
+                value !== mode && "invisible",
+              )}
+              key={value}
+            >
+              {t(MODE_NAMES[value])}
+            </span>
+          ))}
+        </span>
+      </span>
+    </>
+  );
+  const name = `${t("trackingMode.label")}: ${t(MODE_NAMES[mode])}`;
+  if (onSuggestingChange === null) {
+    return (
+      <div
+        aria-label={name}
+        className={cn(
+          "folio-tracking-mode flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm",
+          isSuggesting && SUGGESTING_CLASS,
+        )}
+        role="note"
+        title={name}
+      >
+        {face}
+      </div>
+    );
+  }
   return (
     <Root items={items} onValueChange={handleValueChange} value={mode}>
       <Trigger
-        aria-label={`${t("trackingMode.label")}: ${t(MODE_NAMES[mode])}`}
+        aria-label={name}
         className={cn(
           "folio-tracking-mode h-8 min-h-0 w-auto min-w-0 shrink-0 rounded-md border-transparent px-2 text-sm shadow-none",
           isSuggesting
-            ? "folio-suggesting-mode bg-[var(--doc-suggesting-surface)] text-[var(--doc-suggesting-text)]"
+            ? SUGGESTING_CLASS
             : "bg-transparent text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         )}
         size="sm"
       >
-        <PenLineIcon className="shrink-0" size={16} />
-        <span className="shrink-0" style={isLabelled ? undefined : CLIPPED}>
-          {/* Both names take their room, so a switch moves nothing. */}
-          <span className="inline-grid whitespace-nowrap" ref={labelRef}>
-            {MODES.map((value) => (
-              <span
-                className={cn(
-                  "col-start-1 row-start-1 text-start",
-                  value !== mode && "invisible",
-                )}
-                key={value}
-              >
-                {t(MODE_NAMES[value])}
-              </span>
-            ))}
-          </span>
-        </span>
+        {face}
       </Trigger>
       <Popup>
         {items.map(({ label, value }) => (

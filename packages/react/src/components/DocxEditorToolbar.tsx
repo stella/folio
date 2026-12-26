@@ -371,7 +371,8 @@ export type DocxEditorToolbarProps = Omit<
 > &
   ReviewToolsOptions & {
     trackChangesOn: boolean;
-    toggleTrackChanges: () => void;
+    /** Null where the mode is the host's alone: the bar only names it. */
+    toggleTrackChanges: (() => void) | null;
   };
 
 export function DocxEditorToolbar(props: DocxEditorToolbarProps) {
@@ -391,9 +392,12 @@ export function DocxEditorToolbar(props: DocxEditorToolbarProps) {
       showReviewControls && readOnly === null
         ? {
             isSuggesting: trackChangesOn,
-            onSuggestingChange: (isSuggesting: boolean) => {
-              if (isSuggesting !== trackChangesOn) toggleTrackChanges();
-            },
+            onSuggestingChange:
+              toggleTrackChanges === null
+                ? null
+                : (isSuggesting: boolean) => {
+                    if (isSuggesting !== trackChangesOn) toggleTrackChanges();
+                  },
           }
         : undefined,
     [readOnly, showReviewControls, toggleTrackChanges, trackChangesOn],

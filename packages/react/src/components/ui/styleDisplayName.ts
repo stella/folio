@@ -40,3 +40,26 @@ export const styleDisplayName = (name: string): string => {
   if (kind !== undefined) return `${kind} ${numbered?.["level"]}`;
   return Object.hasOwn(SHOWN_NAMES, name) ? (SHOWN_NAMES[name] ?? name) : name;
 };
+
+const HEADING_ID = /^Heading(?<level>[1-9])$/u;
+const NAMES_BY_ID: Readonly<Record<string, string>> = {
+  Normal: "Normal",
+  Subtitle: "Subtitle",
+  Title: "Title",
+};
+
+type NamedStyle = { styleId: string; name?: string | undefined };
+
+/** What a style is called: by its name, by the built-in style its id stands
+ *  for, or by `unnamed`. An id is no name and is never shown. */
+export const styleLabel = (
+  { styleId, name }: NamedStyle,
+  unnamed: string,
+): string => {
+  if (name !== undefined && name !== "") return styleDisplayName(name);
+  const level = HEADING_ID.exec(styleId)?.groups?.["level"];
+  if (level !== undefined) return `Heading ${level}`;
+  return Object.hasOwn(NAMES_BY_ID, styleId)
+    ? (NAMES_BY_ID[styleId] ?? unnamed)
+    : unnamed;
+};

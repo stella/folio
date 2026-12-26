@@ -6,14 +6,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
 import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
-import { FormattingBar } from "./FormattingBar";
+import { FormattingBar, type FormattingBarProps } from "./FormattingBar";
 
 const previousActEnvironment = Reflect.get(
   globalThis,
@@ -101,7 +101,16 @@ afterEach(async () => {
   Object.assign(layout, { bar: 0, tool: 80, text: 1 });
 });
 
-const mountBar = async (width: number, isTracked = true) => {
+type MountBarOptions = Pick<
+  FormattingBarProps,
+  "children" | "onRefocusEditor" | "onToggleRuler" | "trackingMode"
+>;
+
+const mountBar = async (
+  width: number,
+  isTracked = true,
+  options: MountBarOptions = {},
+) => {
   layout.bar = width;
   const container = document.createElement("div");
   document.body.append(container);
@@ -122,9 +131,14 @@ const mountBar = async (width: number, isTracked = true) => {
           enableShortcuts={false}
           onAddComment={noop}
           onInsertLink={noop}
-          onToggleRuler={noop}
-          trackingMode={hasMode ? TRACKING_MODE : undefined}
-        />
+          onRefocusEditor={options.onRefocusEditor}
+          onToggleRuler={options.onToggleRuler ?? noop}
+          trackingMode={
+            hasMode ? (options.trackingMode ?? TRACKING_MODE) : undefined
+          }
+        >
+          {options.children}
+        </FormattingBar>
       </IntlProvider>,
     );
   await act(async () => render(isTracked));
@@ -208,6 +222,87 @@ test("a tool that leaves the bar hands the focus to the button that holds it", a
   await relayout({ bar: 420 });
   expect(link.isConnected).toBe(false);
   expect(document.activeElement).toBe(more());
+});
+
+const inPopup = (selector: string): HTMLElement =>
+  document.querySelector<HTMLElement>(
+    `[role="dialog"] ${selector}, [data-folio-toolbar="true"]:not([role]) ${selector}`,
+  ) ?? panic(`Expected ${selector} in the popup`);
+
+test("a tool that moves from the popup into the bar takes the focus along", async () => {
+  const { bar, more } = await mountBar(420);
+  await act(async () => more()?.click());
+  const link = inPopup('[data-testid="toolbar-insert-link"]');
+  await act(async () => link.focus());
+  await relayout({ bar: 1600 });
+  expect(link.isConnected).toBe(false);
+  expect(document.activeElement).toBe(
+    bar.querySelector('[data-testid="toolbar-insert-link"]'),
+  );
+});
+
+test("a tool pressed in the popup keeps the focus its command took to the text", async () => {
+  const text = document.createElement("textarea");
+  document.body.append(text);
+  mounted.push(async () => text.remove());
+  const onToggleRuler = mock(() => text.focus());
+  const { more } = await mountBar(420, true, { onToggleRuler });
+  await act(async () => more()?.click());
+  const ruler = inPopup('[data-testid="toolbar-toggle-ruler"]');
+  await act(async () => {
+    ruler.focus();
+    ruler.click();
+  });
+  expect(onToggleRuler).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(ruler);
+});
+
+const HOST_ACTION = "Host action";
+const HOST_FIELDS = (
+  <>
+    <input aria-label="Search" type="search" />
+    <textarea aria-label="Note" />
+    <button type="button">{HOST_ACTION}</button>
+  </>
+);
+
+test("a host's fields in the bar keep the press and the focus", async () => {
+  const onRefocusEditor = mock(() => {});
+  const { bar } = await mountBar(1600, true, {
+    children: HOST_FIELDS,
+    onRefocusEditor,
+  });
+  const press = async (control: Element | null) => {
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      control?.dispatchEvent(down);
+      control?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    return down.defaultPrevented;
+  };
+  for (const field of ["input", "textarea"]) {
+    expect(await press(bar.querySelector(field)), field).toBe(false);
+    expect(onRefocusEditor, field).not.toHaveBeenCalled();
+  }
+  const button = [...bar.querySelectorAll("button")].find(
+    ({ textContent }) => textContent === HOST_ACTION,
+  );
+  expect(await press(button ?? null)).toBe(true);
+  expect(onRefocusEditor).toHaveBeenCalledTimes(1);
+});
+
+const FIXED_MODE = { isSuggesting: true, onSuggestingChange: null };
+
+test("a mode the host holds fast is named, with nothing to press", async () => {
+  const { mode } = await mountBar(1600, true, { trackingMode: FIXED_MODE });
+  const shown = mode() ?? panic("Expected the mode's name");
+  expect(shown.textContent).toContain("Suggesting");
+  expect(shown.matches("button, [role=combobox], [tabindex]")).toBe(false);
+  expect(shown.querySelector("button, [role=combobox]")).toBeNull();
 });
 
 test("the tracking mode that joins or leaves keeps every other tool's element and the focus", async () => {

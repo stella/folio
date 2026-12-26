@@ -1874,6 +1874,18 @@
   min-width: 3.5rem;
 }
 
+/* A host's own controls in the popup: they wrap, and none is wider than it. */
+.folio-toolbar-host > * {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.folio-toolbar-host :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
 [data-folio-toolbar] .folio-default-select-trigger.folio-font-size-picker {
   justify-content: center;
   padding: 0;
