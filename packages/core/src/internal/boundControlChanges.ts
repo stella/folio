@@ -12,6 +12,11 @@ export type BoundControlRecord = {
   prompt?: string | undefined;
   /** Whether an edit changed it since it came, its text or not. */
   isTouched: boolean;
+  /**
+   * Whether accepting a suggestion last changed its text, which can replace
+   * what was typed in another control on its node.
+   */
+  isAccepted?: boolean;
   /** Whether it came holding tracked text, which opening leaves as it is. */
   isSuggested?: boolean;
   /**
@@ -30,6 +35,8 @@ export type RemovedBoundControl = {
   access: "written" | "unsupported";
   /** What it showed, a prompt included. */
   shown: string;
+  /** The value it stated: a prompt or a pending change states none. */
+  text: string;
   /** Whether it stood outside every pending tracked change. */
   isCounted: boolean;
   record: BoundControlRecord;

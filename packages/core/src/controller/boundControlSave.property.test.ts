@@ -231,18 +231,23 @@ const packageOf = async ({ values, body, header }: PackageParts) => {
 };
 
 /**
- * Each control's text by tag, with tracked changes shown as made and a prompt
- * as no text. A saved control is marked as showing a prompt only beside one.
+ * Each control's text by tag, a prompt as no text: as `shown`, with tracked
+ * changes made, or as `stated`, with every one rejected. A saved control is
+ * marked as showing a prompt only beside one.
  */
 const controlTexts = (
   document: ReadonlyDocument,
-  of: "session" | "file" = "session",
+  {
+    of = "session",
+    view,
+  }: { of?: "session" | "file"; view: "shown" | "stated" },
 ): Map<string, string> => {
+  const left = view === "shown" ? "deletion" : "insertion";
   const texts = new Map<string, string>();
   const textOf = (value: unknown): string => {
     if (typeof value !== "object" || value === null) return "";
     if (Array.isArray(value)) return value.map(textOf).join("");
-    if ("type" in value && value.type === "deletion") return "";
+    if ("type" in value && value.type === left) return "";
     if ("type" in value && value.type === "text" && "text" in value)
       return String(value.text);
     return Object.values(value).map(textOf).join("");
@@ -331,13 +336,19 @@ const nodeKey = ({ store, node }: GeneratedControl) => `${store}:${node}`;
 type ExpectedSaveOptions = {
   generated: GeneratedPackage;
   opened: ReadonlyMap<string, string>;
-  /** The text of every control, one no longer there with the text it had last. */
+  /** The text each control states, one no longer there as it was last. */
   now: ReadonlyMap<string, string>;
+  /** The text each control shows, suggestions included. */
+  shown: ReadonlyMap<string, string>;
   /** The controls that are there. */
   present: ReadonlySet<string>;
   /** The controls holding a tracked change. */
   pending: ReadonlySet<string>;
   order: readonly string[];
+  /** The controls whose suggestion was accepted. */
+  accepted?: ReadonlySet<string>;
+  /** The controls that came with a suggestion, which was rejected. */
+  rejected?: ReadonlySet<string>;
 };
 
 /**
@@ -345,21 +356,43 @@ type ExpectedSaveOptions = {
  * control whose text is again the opened one is not edited: with A edited and
  * then its twin B set back to the opened text by hand, A's edit stands. An
  * edited control an edit then removed still has its say, and a control with a
- * pending change keeps its own text beside another's value.
+ * pending change states what stands without it and keeps its own content. An
+ * accepted suggestion says so when it replaces another's edit. The store can
+ * already hold a rejected one, so what is left counts unless another edit does.
  */
 const expectedSave = ({
   generated,
   opened,
   now,
+  shown,
   present,
   pending,
   order,
+  accepted = new Set(),
+  rejected = new Set(),
 }: ExpectedSaveOptions) => {
   const winners = new Map<string, string>();
+  const edits = new Map<string, string[]>();
+  let isReplaced = false;
   for (const tag of order) {
     const control = generated.controls[Number(tag)];
     const text = now.get(tag);
-    if (control !== undefined && text !== undefined && text !== opened.get(tag))
+    if (control === undefined || text === undefined || text === opened.get(tag))
+      continue;
+    const earlier = edits.get(nodeKey(control)) ?? [];
+    isReplaced ||= accepted.has(tag) && earlier.some((other) => other !== text);
+    edits.set(nodeKey(control), [...earlier, text]);
+    winners.set(nodeKey(control), text);
+  }
+  for (const tag of rejected) {
+    const control = generated.controls[Number(tag)];
+    const text = now.get(tag);
+    if (
+      control !== undefined &&
+      text !== undefined &&
+      text !== generated.values[control.store]?.[control.node] &&
+      !winners.has(nodeKey(control))
+    )
       winners.set(nodeKey(control), text);
   }
   const raw = sourceStores(generated).map((store, storeIndex) =>
@@ -373,16 +406,19 @@ const expectedSave = ({
     const tag = String(index);
     if (!present.has(tag)) return [];
     const winner = winners.get(nodeKey(control));
-    if (winner !== undefined && pending.has(tag) && now.get(tag) !== winner) {
-      isUnmatched = true;
-      return [[tag, now.get(tag)]];
+    if (pending.has(tag)) {
+      isUnmatched ||= winner !== undefined && now.get(tag) !== winner;
+      return [[tag, shown.get(tag)]];
     }
     return [[tag, winner ?? generated.values[control.store]?.[control.node]]];
   });
   return {
     stores: raw.map(storeXml),
     controls,
-    diagnostics: isUnmatched ? ["boundControlUnmatched"] : [],
+    diagnostics: [
+      ...(isReplaced ? ["boundControlReplaced"] : []),
+      ...(isUnmatched ? ["boundControlUnmatched"] : []),
+    ],
   };
 };
 
@@ -390,7 +426,7 @@ const savedState = async (buffer: ArrayBuffer) => {
   const zip = await ZipArchive.read(buffer);
   const reopened = controlTexts(
     await parseDocx(buffer, { preloadFonts: false }),
-    "file",
+    { of: "file", view: "shown" },
   );
   return {
     stores: await Promise.all(
@@ -528,7 +564,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
         const session = createCanonicalSession(
           await parseDocx(source, { preloadFonts: false }),
         ).unwrap();
-        const opened = controlTexts(session.document);
+        const opened = controlTexts(session.document, { view: "stated" });
         /** The text of every control, one no longer there as it was last. */
         const now = new Map(opened);
         let order: string[] = [];
@@ -559,7 +595,9 @@ test("an edit of a bound control in the editor is saved to its store and every c
             return false;
           session.breakUndoGroup();
           undo.push({ order: previous, story });
-          for (const [tag, text] of controlTexts(session.document)) {
+          for (const [tag, text] of controlTexts(session.document, {
+            view: "stated",
+          })) {
             if (text !== now.get(tag))
               order = [...order.filter((other) => other !== tag), tag];
             now.set(tag, text);
@@ -581,7 +619,9 @@ test("an edit of a bound control in the editor is saved to its store and every c
               continue;
             undo.pop();
             ({ order } = last);
-            for (const [tag, text] of controlTexts(session.document))
+            for (const [tag, text] of controlTexts(session.document, {
+              view: "stated",
+            }))
               now.set(tag, text);
             continue;
           }
@@ -677,7 +717,10 @@ test("an edit of a bound control in the editor is saved to its store and every c
               generated,
               opened,
               now,
-              present: new Set(controlTexts(session.document).keys()),
+              shown: controlTexts(session.document, { view: "shown" }),
+              present: new Set(
+                controlTexts(session.document, { view: "stated" }).keys(),
+              ),
               pending: pendingControls(session.document),
               order,
             }),
@@ -829,15 +872,20 @@ const make = {
   redo: { kind: "redo" },
 } as const;
 
-/** The text of inline content with tracked changes shown as made. */
-const textIn = (content: readonly ParagraphContent[]): string =>
+/** The text of inline content with tracked changes made, or rejected. */
+const textIn = (
+  content: readonly ParagraphContent[],
+  view: "shown" | "stated",
+): string =>
   content
     .map((item) => {
       if (item.type === "run")
         return item.content
           .map((child) => (child.type === "text" ? child.text : ""))
           .join("");
-      return item.type === "insertion" ? textIn(item.content) : "";
+      return item.type === (view === "shown" ? "insertion" : "deletion")
+        ? textIn(item.content, view)
+        : "";
     })
     .join("");
 
@@ -845,12 +893,17 @@ const textIn = (content: readonly ParagraphContent[]): string =>
 type Twin = {
   name: number;
   node: number;
+  /** The text it states: a suggestion adds nothing until it is accepted. */
   text: string;
+  /** The text it shows, suggestions included. */
+  shown: string;
   /** The text it came with. */
   base: string;
   /** When its text last changed. */
   at: number;
   isPending: boolean;
+  /** Whether accepting a suggestion last changed its text. */
+  isAccepted: boolean;
   /** How a paste put it there, unless it moved. */
   pasted?: "copy" | "piece";
 };
@@ -861,8 +914,8 @@ type TwinModel = {
   /** Each text a piece holds or held since it was cut, by {@link pieceKey}. */
   pieces: Set<string>;
 };
-const pieceKey = ({ node, text }: Pick<Twin, "node" | "text">) =>
-  `${String(node)} ${text}`;
+const pieceKey = ({ node, shown }: Pick<Twin, "node" | "shown">) =>
+  `${String(node)} ${shown}`;
 
 const isBoundTwin = (item: ParagraphContent): item is InlineSdt =>
   item.type === "inlineSdt";
@@ -870,26 +923,34 @@ const isBoundTwin = (item: ParagraphContent): item is InlineSdt =>
 /** What a save must write for the model, and what the file must show. */
 const expectedTwins = (twins: readonly Twin[], deleted: readonly Twin[]) => {
   const saved = new Map<number, string>();
-  for (const { node, text, base, pasted } of [...twins, ...deleted].toSorted(
+  const diagnostics = new Set<string>();
+  const edited = new Map<number, string[]>();
+  const save = ({ node, text, isAccepted }: Twin) => {
+    const earlier = edited.get(node) ?? [];
+    if (isAccepted && earlier.some((other) => other !== text))
+      diagnostics.add("boundControlReplaced");
+    edited.set(node, [...earlier, text]);
+    saved.set(node, text);
+  };
+  const isLastOne = (twin: Twin) =>
+    twin.pasted !== undefined &&
+    twins.includes(twin) &&
+    twins.every((other) => other === twin || other.node !== twin.node);
+  for (const twin of [...twins, ...deleted].toSorted(
     (left, right) => left.at - right.at,
   ))
-    if (pasted !== "piece" && text !== base) saved.set(node, text);
-  for (const [index, { node, text, pasted }] of twins.entries())
-    if (
-      pasted !== undefined &&
-      twins.every((other, at) => at === index || other.node !== node)
-    )
-      saved.set(node, text);
-  const diagnostics = new Set<string>();
-  const controls = twins.map(({ node, text, pasted, isPending }) => {
+    if (twin.pasted !== "piece" && twin.text !== twin.base && !isLastOne(twin))
+      save(twin);
+  for (const twin of twins) if (isLastOne(twin)) save(twin);
+  const controls = twins.map(({ node, text, shown, pasted, isPending }) => {
     const value = saved.get(node) ?? (pasted === undefined ? text : TWIN_VALUE);
-    if (text === value) return { text, isBound: true };
+    if (text === value) return { text: shown, isBound: true };
     if (pasted === "piece") {
       diagnostics.add("boundControlUnbound");
-      return { text, isBound: false };
+      return { text: shown, isBound: false };
     }
     if (isPending) diagnostics.add("boundControlUnmatched");
-    return { text: isPending ? text : value, isBound: true };
+    return { text: isPending ? shown : value, isBound: true };
   });
   return {
     store: storeXml(NODES.map((_, node) => saved.get(node) ?? TWIN_VALUE)),
@@ -964,7 +1025,16 @@ const checkTwins = async (
   let names = 0;
   const newTwin = (node: number, text = TWIN_VALUE): Twin => {
     names += 1;
-    return { name: names, node, text, base: text, at: 0, isPending: false };
+    return {
+      name: names,
+      node,
+      text,
+      shown: text,
+      base: text,
+      at: 0,
+      isPending: false,
+      isAccepted: false,
+    };
   };
 
   let model: TwinModel = {
@@ -1012,9 +1082,14 @@ const checkTwins = async (
       expect(shown).toHaveLength(known.length);
       for (const [index, twin] of known.entries()) {
         const held = shown[index]?.content ?? [];
-        const text = textIn(held);
-        if (text !== twin.text) twin.at = edits;
+        const text = textIn(held, "stated");
+        const shownText = textIn(held, "shown");
+        if (text !== twin.text) {
+          twin.at = edits;
+          twin.isAccepted = shownText === twin.shown;
+        }
         twin.text = text;
+        twin.shown = shownText;
         if (twin.pasted === "piece") model.pieces.add(pieceKey(twin));
         twin.isPending = held.some(
           ({ type }) => type === "insertion" || type === "deletion",
@@ -1049,12 +1124,13 @@ const checkTwins = async (
   const landingTwin = (next: TwinModel, twin: Twin): Twin => {
     // One that shows what a deleted one showed is that one, moved.
     const index = next.deleted.findLastIndex(
-      ({ node, text }) => node === twin.node && text === twin.text,
+      ({ node, shown }) => node === twin.node && shown === twin.shown,
     );
     const [moved] = index === -1 ? [] : next.deleted.splice(index, 1);
     return (
       moved ??
       Object.assign(newTwin(twin.node, twin.text), {
+        shown: twin.shown,
         isPending: twin.isPending,
         pasted: next.pieces.has(pieceKey(twin)) ? "piece" : "copy",
       } as const)
@@ -1122,6 +1198,7 @@ const checkTwins = async (
       (next) => {
         const visitor = landingTwin(next, twin);
         visitor.text = `${twin.text.slice(0, 1)}V${twin.text.slice(1)}`;
+        visitor.shown = `${twin.shown.slice(0, 1)}V${twin.shown.slice(1)}`;
         visitor.at = edits;
         if (visitor.pasted === "piece") next.pieces.add(pieceKey(visitor));
         next.deleted.push(visitor);
@@ -1217,18 +1294,23 @@ const checkTwins = async (
         }
       return;
     }
-    const [text] = paragraphs().flatMap(({ paraId: host, content }) => {
+    const [now] = paragraphs().flatMap(({ paraId: host, content }) => {
       const index = model.places.get(host)?.indexOf(twin) ?? -1;
       const held = content.filter(isBoundTwin)[index];
-      return held === undefined ? [] : textIn(held.content);
+      return held === undefined
+        ? []
+        : {
+            text: textIn(held.content, "stated"),
+            shown: textIn(held.content, "shown"),
+          };
     });
     for (const held of [model, ...past, ...undone]) {
       if (where === "beside")
         held.places.get(paraId)?.unshift({ ...added, pasted: "copy" });
-      if (where !== "control" || text === undefined) continue;
+      if (where !== "control" || now === undefined) continue;
       for (const each of [...held.places.values(), held.deleted].flat()) {
         if (each.name !== twin.name) continue;
-        Object.assign(each, { text, at: edits });
+        Object.assign(each, { ...now, at: edits, isAccepted: false });
         if (each.pasted === "piece") held.pieces.add(pieceKey(each));
       }
     }
@@ -1252,7 +1334,7 @@ const checkTwins = async (
           ? block.content
               .filter(isBoundTwin)
               .map(({ content, properties }) => ({
-                text: textIn(content),
+                text: textIn(content, "shown"),
                 isBound: JSON.stringify(properties).includes("dataBinding"),
               }))
           : [],
@@ -1411,7 +1493,7 @@ const checkTwins = async (
         intend({ type: "formatRun", ...range, patch: { bold: true } });
       else if (step.kind === "half" || step.kind === "foreign") {
         if (length < 4) continue;
-        const text = step.kind === "half" ? twin.text.slice(2) : FOREIGN_VALUE;
+        const text = step.kind === "half" ? twin.shown.slice(2) : FOREIGN_VALUE;
         clipboard = {
           content: [
             {
@@ -1419,14 +1501,14 @@ const checkTwins = async (
               content: [{ type: "run", content: [{ type: "text", text }] }],
             },
           ],
-          twins: [{ ...twin, text }],
+          twins: [{ ...twin, text, shown: text, isPending: false }],
         };
         if (step.kind === "foreign") {
           paste(paraId);
           continue;
         }
         intend({ type: "replaceText", ...range, text: "" }, ({ pieces }) =>
-          pieces.add(pieceKey({ node: twin.node, text })),
+          pieces.add(pieceKey({ node: twin.node, shown: text })),
         );
       } else {
         const position = at(paraId, start + 1);
@@ -1711,10 +1793,11 @@ test("an operation on a bound control is saved to its store and every control on
       const source = await buildPackage(generated);
       const reviewer = await FolioDocxReviewer.fromBuffer(source);
       const openedDocument = await parseDocx(source, { preloadFonts: false });
-      const opened = controlTexts(openedDocument);
+      const opened = controlTexts(openedDocument, { view: "stated" });
+      const openedAsShown = controlTexts(openedDocument, { view: "shown" });
       const pending = pendingControls(openedDocument);
       const body = generated.controls.flatMap((control, index) => {
-        const value = opened.get(String(index)) ?? "";
+        const value = openedAsShown.get(String(index)) ?? "";
         const find =
           control.shown === "prompt" && value === "" ? PROMPT : value;
         return control.place === "header" ||
@@ -1748,24 +1831,46 @@ test("an operation on a bound control is saved to its store and every control on
         );
       if (step.next === "acceptAll") reviewer.acceptAll();
       if (step.next === "rejectAll") reviewer.rejectAll();
-      const reverted =
-        step.next === "undo" ||
-        (step.next === "rejectAll" && step.mode === "tracked-changes");
-      const now = new Map(opened);
-      if (!reverted) now.set(String(index), step.text);
-      // Rejecting an insertion, the later change, leaves plain text the store
-      // never agreed with.
-      if (step.next === "rejectAll")
-        for (const tag of pending) now.set(tag, opened.get(tag)?.at(0) ?? "");
+      const isTracked = step.mode === "tracked-changes";
       const isJudged = step.next === "acceptAll" || step.next === "rejectAll";
+      const now = new Map(opened);
+      const shown = new Map(openedAsShown);
+      // A suggestion states its text once it is accepted.
+      if (step.next !== "undo" && !(isTracked && step.next !== "acceptAll"))
+        now.set(String(index), step.text);
+      if (isTracked && step.next === "save") {
+        shown.set(String(index), step.text);
+        pending.add(String(index));
+      }
+      if (step.next === "acceptAll")
+        for (const tag of pending) now.set(tag, openedAsShown.get(tag) ?? "");
       expect(control.place).not.toBe("header");
+      // All accepted in one step, the last in the document counts as the latest,
+      // a header after the body.
+      const inOrder = [...new Set([String(index), ...pending])].toSorted(
+        (left, right) => Number(left) - Number(right),
+      );
+      const isInHeader = (tag: string) =>
+        generated.controls[Number(tag)]?.place === "header";
+      const order =
+        isTracked && step.next === "acceptAll"
+          ? [
+              ...inOrder.filter((tag) => !isInHeader(tag)),
+              ...inOrder.filter(isInHeader),
+            ]
+          : [String(index), ...inOrder.filter((tag) => tag !== String(index))];
       const expected = expectedSave({
         generated,
         opened,
         now,
+        shown,
         present: new Set(opened.keys()),
         pending: isJudged ? new Set() : pending,
-        order: [String(index), ...pending],
+        order,
+        ...(step.next === "acceptAll" && {
+          accepted: isTracked ? new Set(order) : pending,
+        }),
+        ...(step.next === "rejectAll" && { rejected: pending }),
       });
       // The reviewer returns no diagnostics, so they are read off its save.
       const { serializeCanonicalSave } = canonicalSave;
@@ -1780,7 +1885,9 @@ test("an operation on a bound control is saved to its store and every control on
       });
       try {
         const buffer = await reviewer.toBuffer();
-        expect(diagnostics).toEqual([expected.diagnostics]);
+        expect(diagnostics.map((types) => types.toSorted())).toEqual([
+          expected.diagnostics,
+        ]);
         expect(await savedState(buffer)).toEqual({
           stores: expected.stores,
           controls: expected.controls,

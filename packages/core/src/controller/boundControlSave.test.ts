@@ -3,7 +3,12 @@ import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
-import type { DocumentOp, EditorIntent, OpStory } from "@stll/docx-core/ops";
+import {
+  DOCUMENT_OP_SCHEMA_VERSION,
+  type DocumentOp,
+  type EditorIntent,
+  type OpStory,
+} from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
@@ -62,12 +67,14 @@ type PackageParts = {
   body: string;
   store?: string;
   notes?: { kind: NoteKind; content: string };
+  header?: string;
 };
 
 const packageOf = async ({
   body,
   store = `<deal xmlns="urn:contract"><party>alpha beta</party></deal>`,
   notes,
+  header,
 }: PackageParts): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const relationship = (id: string, type: string, target: string) =>
@@ -80,9 +87,20 @@ const packageOf = async ({
   zip.set(
     "word/_rels/document.xml.rels",
     relationships(
-      `${relationship("rId1", "customXml", "../customXml/item1.xml")}${notes === undefined ? "" : relationship("rId2", `${notes.kind}s`, `${notes.kind}s.xml`)}`,
+      `${relationship("rId1", "customXml", "../customXml/item1.xml")}${notes === undefined ? "" : relationship("rId2", `${notes.kind}s`, `${notes.kind}s.xml`)}${header === undefined ? "" : relationship("rId3", "header", "header1.xml")}`,
     ),
   );
+  if (header !== undefined) {
+    const types = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
+    zip.set(
+      "[Content_Types].xml",
+      types.replace(
+        "</Types>",
+        `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>`,
+      ),
+    );
+    zip.set("word/header1.xml", `<w:hdr ${namespaces}>${header}</w:hdr>`);
+  }
   if (notes !== undefined) {
     const types = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
     zip.set(
@@ -108,7 +126,7 @@ const packageOf = async ({
   zip.set("customXml/item1.xml", store);
   zip.set(
     "word/document.xml",
-    `<w:document ${namespaces}><w:body>${body}</w:body></w:document>`,
+    `<w:document ${namespaces}><w:body>${body}${header === undefined ? "" : `<w:sectPr xmlns:r="${OFFICE}/relationships"><w:headerReference w:type="default" r:id="rId3"/></w:sectPr>`}</w:body></w:document>`,
   );
   return (await zip.generate({ compression: "store" })).buffer;
 };
@@ -120,9 +138,11 @@ const readBack = async (buffer: ArrayBuffer) => {
   const store = await partText("customXml/item1.xml");
   const reopened = await FolioDocxReviewer.fromBuffer(buffer);
   return {
+    buffer,
     value: /<party>(.*)<\/party>|<party\/>/u.exec(store)?.[1] ?? "",
     store,
     body: await partText("word/document.xml"),
+    header: await partText("word/header1.xml"),
     notes: `${await partText("word/footnotes.xml")}${await partText("word/endnotes.xml")}`,
     text: reopened.getContent().map(({ text }) => text),
     document: await parseDocx(buffer, { preloadFonts: false }),
@@ -163,7 +183,13 @@ const boundDiagnostics = ({
     .map((diagnostic) => diagnostic.type)
     .filter((name) => name.startsWith("boundControl"));
 
-type Edit = EditorIntent | ((opened: Document) => EditorIntent) | "undo";
+type Decision = { resolution: "accept" | "reject"; revisionIds: number[] };
+type Edit =
+  | EditorIntent
+  | ((opened: Document) => EditorIntent)
+  | "undo"
+  | "redo"
+  | Decision;
 
 const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
   const session = createCanonicalSession(
@@ -175,13 +201,17 @@ const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
   });
   const openedDocument = readModel(session.document);
   const applyEdit = (edit: Edit) => {
-    const prepared =
-      edit === "undo"
-        ? session.prepareUndo(state, story)
-        : session.prepareIntent(
-            state,
-            typeof edit === "function" ? edit(openedDocument) : edit,
-          );
+    const prepare = () => {
+      if (edit === "undo") return session.prepareUndo(state, story);
+      if (edit === "redo") return session.prepareRedo(state, story);
+      if (typeof edit === "object" && "resolution" in edit)
+        return session.prepareResolve(state, edit);
+      return session.prepareIntent(
+        state,
+        typeof edit === "function" ? edit(openedDocument) : edit,
+      );
+    };
+    const prepared = prepare();
     ({ state } = publishCanonicalProjection({
       session,
       state,
@@ -190,7 +220,13 @@ const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
     session.breakUndoGroup();
   };
   return {
+    session,
     edit: applyEdit,
+    suggest: (intent: EditorIntent) => {
+      session.setMode({ type: "suggesting", author: "Reviewer" });
+      applyEdit(intent);
+      session.setMode({ type: "editing" });
+    },
     document: () => readModel(session.document),
     save: async () => {
       const { buffer, diagnostics } = await serializeCanonicalSave({
@@ -746,7 +782,10 @@ describe("a bound control", () => {
   };
 
   /** Makes the edits on a fork and takes them over as one commit. */
-  const takeOver = async (source: ArrayBuffer, edits: readonly Edit[]) => {
+  const takeOver = async (
+    source: ArrayBuffer,
+    edits: readonly Exclude<Edit, Decision | "redo">[],
+  ) => {
     const session = createCanonicalSession(
       await parseDocx(source, { preloadFonts: false }),
     ).unwrap();
@@ -897,5 +936,418 @@ describe("a bound control", () => {
     expect([...stores.values()]).toEqual([
       `<deal xmlns="urn:contract"><party>alpha beta</party></deal>`,
     ]);
+  });
+});
+
+/**
+ * A suggestion states nothing: the value controls share is what stands with
+ * every suggestion rejected, and accepting one is the edit.
+ */
+describe("a suggestion in a bound control", () => {
+  const TWIN = "10000002";
+  const THIRD = "10000003";
+  const store = (value: string) =>
+    `<deal xmlns="urn:contract"><party>${value}</party></deal>`;
+  const change = (name: "ins" | "del", id: number, text: string) =>
+    `<w:${name} w:id="${String(id)}" w:author="A">${name === "del" ? `<w:r><w:delText>${text}</w:delText></w:r>` : run(text)}</w:${name}>`;
+  const REPLACEMENT = `${change("del", 7, "old")}${change("ins", 8, "new")}`;
+  const DELETION = 7;
+  const INSERTION = 8;
+  const SECOND = `${change("del", 17, "old")}${change("ins", 18, "other")}`;
+
+  type Values = {
+    first?: string;
+    twin?: string;
+    third?: string;
+    value?: string;
+  };
+  /** Three controls on one node, of which `first` holds a suggestion. */
+  const threeControls = ({
+    first = REPLACEMENT,
+    twin = run("old"),
+    third = run("old"),
+    value = "old",
+  }: Values = {}) =>
+    packageOf({
+      body: `${paragraph(BLOCK, control(40, first))}${paragraph(TWIN, control(41, twin))}${paragraph(THIRD, control(42, third))}`,
+      store: store(value),
+    });
+  const accept = (...revisionIds: number[]): Decision => ({
+    resolution: "accept",
+    revisionIds,
+  });
+  const reject = (...revisionIds: number[]): Decision => ({
+    resolution: "reject",
+    revisionIds,
+  });
+  const inside = { start: true, end: true } as const;
+  const typeOver = (text: string, blockId: string, length = 3) =>
+    typing({ from: 0, to: length, text, blockId, inside });
+  const outcome = (saved: Awaited<ReturnType<typeof editAndSave>>) => ({
+    value: saved.value,
+    text: saved.text,
+    reports: boundDiagnostics(saved),
+  });
+  const agreed = (value: string, reports: string[] = []) => ({
+    value,
+    text: [value, value, value],
+    reports,
+  });
+
+  test("changes neither the store nor the twins until it is accepted", async () => {
+    const session = await openSession(
+      await threeControls({ first: run("old") }),
+    );
+    session.suggest(typeOver("new", BLOCK));
+    const pending = await session.save();
+    expect(outcome(pending)).toEqual({
+      value: "old",
+      text: ["new", "old", "old"],
+      reports: [],
+    });
+    expect(pending.body).toContain("<w:delText");
+    // Another program that opens the saved file sees the suggestion whole.
+    for (const [decide, value] of [
+      ["acceptAll", "new"],
+      ["rejectAll", "old"],
+    ] as const) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(pending.buffer);
+      reviewer[decide]();
+      const saved = await readBack(await reviewer.toBuffer());
+      expect([saved.value, saved.text]).toEqual([value, [value, value, value]]);
+    }
+  });
+
+  test("accepted after a twin was typed in replaces that value and says so", async () => {
+    const session = await openSession(await threeControls());
+    session.edit(typeOver("typed", TWIN));
+    expect(outcome(await session.save())).toEqual({
+      value: "typed",
+      text: ["new", "typed", "typed"],
+      reports: ["boundControlUnmatched"],
+    });
+    session.edit(accept(DELETION, INSERTION));
+    expect(outcome(await session.save())).toEqual(
+      agreed("new", ["boundControlReplaced"]),
+    );
+  });
+
+  test("rejected after a twin was typed in leaves the typed value", async () => {
+    expect(
+      outcome(
+        await editAndSave(await threeControls(), [
+          typeOver("typed", TWIN),
+          reject(DELETION, INSERTION),
+        ]),
+      ),
+    ).toEqual(agreed("typed"));
+  });
+
+  test("a value typed in a twin after it was accepted is the later one", async () => {
+    expect(
+      outcome(
+        await editAndSave(await threeControls(), [
+          accept(DELETION, INSERTION),
+          typeOver("typed", TWIN),
+        ]),
+      ),
+    ).toEqual(agreed("typed"));
+  });
+
+  test.each([
+    [
+      "the first",
+      [accept(7, 8)],
+      "new",
+      ["new", "other", "new"],
+      ["boundControlUnmatched"],
+    ],
+    [
+      "the second",
+      [accept(17, 18)],
+      "other",
+      ["new", "other", "other"],
+      ["boundControlUnmatched"],
+    ],
+    [
+      "the first, then the second",
+      [accept(7, 8), accept(17, 18)],
+      "other",
+      ["other", "other", "other"],
+      ["boundControlReplaced"],
+    ],
+    [
+      "the second, then the first",
+      [accept(17, 18), accept(7, 8)],
+      "new",
+      ["new", "new", "new"],
+      ["boundControlReplaced"],
+    ],
+    [
+      "the first, the second rejected",
+      [accept(7, 8), reject(17, 18)],
+      "new",
+      ["new", "new", "new"],
+      [],
+    ],
+    [
+      "the first once the second is rejected",
+      [reject(17, 18), accept(7, 8)],
+      "new",
+      ["new", "new", "new"],
+      [],
+    ],
+    ["none", [reject(7, 8), reject(17, 18)], "old", ["old", "old", "old"], []],
+  ] satisfies [string, Decision[], string, string[], string[]][])(
+    "in two twins, accepting %s",
+    async (_, decisions, value, text, reports) => {
+      expect(
+        outcome(
+          await editAndSave(await threeControls({ twin: SECOND }), decisions),
+        ),
+      ).toEqual({ value, text, reports });
+    },
+  );
+
+  test.each([
+    // The insertion still pending is no part of the value yet.
+    ["deletion", [accept(DELETION)], "", ["new", "", ""]],
+    ["insertion", [accept(INSERTION)], "oldnew", ["new", "oldnew", "oldnew"]],
+    // The control stays, and holds nothing.
+    [
+      "deletion, the insertion rejected after it",
+      [accept(DELETION), reject(INSERTION)],
+      "",
+      ["", "", ""],
+    ],
+    // The control goes with its text, so the others keep the value.
+    [
+      "deletion, the insertion rejected before it",
+      [reject(INSERTION), accept(DELETION)],
+      "old",
+      ["", "old", "old"],
+    ],
+    [
+      "insertion, the deletion rejected",
+      [accept(INSERTION), reject(DELETION)],
+      "oldnew",
+      ["oldnew", "oldnew", "oldnew"],
+    ],
+  ] satisfies [string, Decision[], string, string[]][])(
+    "of which only the %s is accepted states what then stands",
+    async (_, decisions, value, text) => {
+      expect(
+        outcome(await editAndSave(await threeControls(), decisions)),
+      ).toEqual({ value, text, reports: [] });
+    },
+  );
+
+  test("undo and redo of accepting it take the store and the twins along", async () => {
+    const session = await openSession(await threeControls());
+    const pending = { value: "old", text: ["new", "old", "old"], reports: [] };
+    session.edit(accept(DELETION, INSERTION));
+    expect(outcome(await session.save())).toEqual(agreed("new"));
+    session.edit("undo");
+    expect(outcome(await session.save())).toEqual(pending);
+    session.edit("redo");
+    expect(outcome(await session.save())).toEqual(agreed("new"));
+    session.edit("undo");
+    session.edit(reject(DELETION, INSERTION));
+    expect(outcome(await session.save())).toEqual(agreed("old"));
+  });
+
+  test.each([
+    [
+      "the store and the twins",
+      { value: "new", twin: run("new"), third: run("new") },
+    ],
+    // Opening shows the store's value in every control that holds none.
+    ["the store only", { value: "new" }],
+    ["a twin only", { twin: run("new") }],
+  ] satisfies [string, Values][])(
+    "that arrives already taken into %s stays so until it is judged",
+    async (_, values) => {
+      const source = await threeControls(values);
+      const value = "value" in values ? values.value : "old";
+      const zip = await ZipArchive.read(source);
+      const untouched = await editAndSave(source, []);
+      expect(outcome(untouched)).toEqual({
+        value,
+        text: ["new", value, value],
+        reports: [],
+      });
+      expect(untouched.store).toBe(
+        (await zip.entry("customXml/item1.xml")?.text()) ?? "",
+      );
+      expect(untouched.body).toContain(REPLACEMENT);
+      const elsewhere = await editAndSave(source, [
+        reject(DELETION, INSERTION),
+      ]);
+      expect(outcome(elsewhere)).toEqual(agreed("old"));
+      expect(
+        outcome(await editAndSave(source, [accept(DELETION, INSERTION)])),
+      ).toEqual(agreed("new"));
+    },
+  );
+
+  test("accepted elsewhere in one control only gives way to the store on opening", async () => {
+    const source = await threeControls({ first: run("new") });
+    expect(outcome(await editAndSave(source, []))).toEqual(agreed("old"));
+    expect((await readBack(source)).text).toEqual(["old", "old", "old"]);
+  });
+
+  test("is accepted alike by the editor, the reviewer and another in the room", async () => {
+    const source = await threeControls();
+    const editor = await openSession(source);
+    const room = await openSession(source);
+    editor.session.onCommitted((committed) => {
+      const state = EditorState.create({
+        schema,
+        doc: room.session.projection.doc,
+      });
+      publishCanonicalProjection({
+        session: room.session,
+        state,
+        commit: room.session
+          .prepareRemote(state, {
+            type: "rebased",
+            batches: committed.batches.map((batch, index) => ({
+              ...batch,
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              actor: "another",
+              baseRev: index,
+              revision: index + 1,
+            })),
+          })
+          .unwrap(),
+      }).unwrap();
+    });
+    editor.edit(accept(DELETION, INSERTION));
+    const reviewer = await FolioDocxReviewer.fromBuffer(source);
+    expect(reviewer.acceptChange(DELETION)).toBe(true);
+    expect(reviewer.acceptChange(INSERTION)).toBe(true);
+    const files = [
+      await editor.save(),
+      await room.save(),
+      await readBack(await reviewer.toBuffer()),
+    ];
+    for (const { value, text, store: part, body } of files) {
+      expect({ value, text }).toEqual({
+        value: "new",
+        text: ["new", "new", "new"],
+      });
+      expect([part, body]).toEqual([
+        files[0]?.store ?? "",
+        files[0]?.body ?? "",
+      ]);
+    }
+  });
+
+  test("of formatting states nothing, accepted or not", async () => {
+    const session = await openSession(
+      await threeControls({ first: run("old") }),
+    );
+    session.suggest({
+      type: "formatRun",
+      from: at(0),
+      to: at(3),
+      patch: { bold: true },
+    });
+    const pending = await session.save();
+    expect(pending.body).toContain("<w:rPrChange");
+    expect(outcome(pending)).toEqual(agreed("old"));
+    const reviewer = await FolioDocxReviewer.fromBuffer(pending.buffer);
+    reviewer.acceptAll();
+    const saved = await readBack(await reviewer.toBuffer());
+    expect([saved.value, saved.text]).toEqual(["old", ["old", "old", "old"]]);
+  });
+
+  const moved = (name: "moveFrom" | "moveTo", content: string) =>
+    `<w:${name} w:id="${name === "moveFrom" ? "7" : "8"}" w:author="A">${content}</w:${name}>`;
+
+  test.each([
+    ["out of it", moved("moveFrom", run("old")), "", "", "old"],
+    [
+      "into it",
+      `${run("old")}${moved("moveTo", run("new"))}`,
+      "oldnew",
+      "oldnew",
+      "old",
+    ],
+  ])(
+    "that moves text %s is stated once accepted",
+    async (_, first, shown, accepted, rejected) => {
+      const source = await threeControls({ first });
+      const pending = await editAndSave(source, []);
+      expect([pending.value, pending.text]).toEqual([
+        "old",
+        [shown, "old", "old"],
+      ]);
+      for (const [decide, value] of [
+        ["acceptAll", accepted],
+        ["rejectAll", rejected],
+      ] as const) {
+        const reviewer = await FolioDocxReviewer.fromBuffer(source);
+        reviewer[decide]();
+        const saved = await readBack(await reviewer.toBuffer());
+        // Moved out whole, it leaves the value to the others.
+        const isGone = value === "";
+        expect([saved.value, saved.text]).toEqual([
+          isGone ? "old" : value,
+          isGone ? ["", "old", "old"] : [value, value, value],
+        ]);
+      }
+    },
+  );
+
+  test.each(["footnote", "endnote"] as const)(
+    "in a %s follows the same rule",
+    async (kind) => {
+      const source = await packageOf({
+        body: paragraph(
+          BLOCK,
+          `${control(40, run("old"))}<w:r><w:${kind}Reference w:id="1"/></w:r>`,
+        ),
+        notes: {
+          kind,
+          content: paragraph("20000001", control(41, REPLACEMENT)),
+        },
+        store: store("old"),
+      });
+      for (const [decide, value] of [
+        [undefined, "old"],
+        ["acceptAll", "new"],
+        ["rejectAll", "old"],
+      ] as const) {
+        const reviewer = await FolioDocxReviewer.fromBuffer(source);
+        if (decide !== undefined) reviewer[decide]();
+        const saved = await readBack(await reviewer.toBuffer());
+        expect(saved.value).toBe(value);
+        expect(saved.text[0]?.startsWith(value)).toBe(true);
+        expect(saved.notes).toContain(decide === undefined ? "new" : value);
+      }
+    },
+  );
+
+  test("in a header follows the same rule", async () => {
+    const source = await packageOf({
+      body: paragraph(BLOCK, control(40, run("old"))),
+      header: paragraph("30000001", control(41, REPLACEMENT)),
+      store: store("old"),
+    });
+    for (const [decide, value] of [
+      ["acceptAll", "new"],
+      ["rejectAll", "old"],
+    ] as const) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(source);
+      const untouched = await readBack(await reviewer.toBuffer());
+      expect([untouched.value, untouched.text]).toEqual(["old", ["old"]]);
+      expect(untouched.header).toContain(REPLACEMENT);
+      reviewer[decide]();
+      const saved = await readBack(await reviewer.toBuffer());
+      expect([saved.value, saved.text]).toEqual([value, [value]]);
+      expect(saved.header).toContain(`>${value}</w:t>`);
+      expect(saved.header).not.toContain("<w:ins");
+    }
   });
 });

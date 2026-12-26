@@ -330,6 +330,27 @@ const shownRuns = (content: readonly ParagraphContent[]): Run[] =>
     }
   });
 
+/** The runs that stand with every tracked change rejected. */
+const settledRuns = (content: readonly ParagraphContent[]): Run[] =>
+  content.flatMap((item): Run[] => {
+    switch (item.type) {
+      case "insertion":
+      case "moveTo":
+        return [];
+      case "deletion":
+      case "moveFrom":
+      case "hyperlink":
+      case "simpleField":
+      case "inlineSdt":
+      case "inlineWrapper":
+        return settledRuns(
+          item.type === "hyperlink" ? item.children : item.content,
+        );
+      default:
+        return shownRuns([item]);
+    }
+  });
+
 /** The character a plain value holds for an item of a run that is not text. */
 const CHARACTERS: Partial<Record<RunContent["type"], string>> = {
   tab: "\t",
@@ -353,15 +374,22 @@ export const linesOf = ({
 export const shownRunsOf = (control: Pick<BoundControl, "content">): Run[][] =>
   linesOf(control).map(shownRuns);
 
-/** What a control shows, a prompt included. */
-export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
-  shownRunsOf(control)
+const textOfLines = (lines: readonly (readonly Run[])[]): string =>
+  lines
     .map((runs) =>
       runs
         .flatMap(({ content }) => content.map((item) => characterOf(item)))
         .join(""),
     )
     .join("\n");
+
+/** What a control shows, tracked changes shown as made and a prompt included. */
+export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
+  textOfLines(shownRunsOf(control));
+
+/** What a control holds while no one has judged its tracked changes. */
+const settledTextOf = (control: Pick<BoundControl, "content">): string =>
+  textOfLines(linesOf(control).map(settledRuns));
 
 /**
  * Whether a control still shows a prompt (`w:showingPlcHdr`). An edit leaves
@@ -374,14 +402,23 @@ export const showsPrompt = (
   control.properties[0].showingPlaceholder === true &&
   shownTextOf(control) === prompt;
 
+/** Whether a control holds its prompt while no one has judged its changes. */
+export const statesNothing = (
+  control: Pick<BoundControl, "content" | "properties">,
+  prompt: string | undefined,
+): boolean =>
+  control.properties[0].showingPlaceholder === true &&
+  settledTextOf(control) === prompt;
+
 /**
- * The value a control states: its text with tracked changes shown as made, as
- * a reader sees it. A prompt is not a value.
+ * The value a control states: its text with every tracked change rejected. A
+ * suggestion is no edit of a value other controls share until it is accepted.
+ * A prompt is not a value.
  */
 export const boundControlText = (
   control: Pick<BoundControl, "content" | "properties">,
   prompt: string | undefined,
-): string => (showsPrompt(control, prompt) ? "" : shownTextOf(control));
+): string => (statesNothing(control, prompt) ? "" : settledTextOf(control));
 
 /** The record of a control as it came. */
 export const recordOfUntouched = (
@@ -389,7 +426,7 @@ export const recordOfUntouched = (
 ): BoundControlRecord => {
   const prompt =
     control.properties[0].showingPlaceholder === true
-      ? shownTextOf(control)
+      ? settledTextOf(control)
       : undefined;
   return {
     base: boundControlText(control, prompt),

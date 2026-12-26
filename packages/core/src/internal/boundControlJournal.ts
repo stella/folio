@@ -405,6 +405,7 @@ export class BoundControlJournal {
     for (const control of earlier) {
       if (staying.has(control)) continue;
       const { binding, access, suggestion } = control;
+      const record = this.recordOf(control);
       this.touched.add(binding);
       entries.set(`#${control.key}`, undefined);
       entries.set(newKey(), {
@@ -413,8 +414,9 @@ export class BoundControlJournal {
           binding,
           access,
           shown: shownTextOf(control),
+          text: boundControlText(control, record.prompt),
           isCounted: suggestion === undefined,
-          record: this.recordOf(control),
+          record,
         },
       });
     }
@@ -435,12 +437,15 @@ export class BoundControlJournal {
       const record = this.recordOf(from);
       const was = boundControlText(from, record.prompt);
       const now = boundControlText(control, record.prompt);
+      // What a paste can hold is what the control showed.
+      const shownBefore = shownTextOf(from);
+      const shown = shownTextOf(control);
       if (record.added === "piece")
-        entries.set(pieceTextKey(binding, now), { type: "pieceText" });
-      if (now.length < was.length) {
+        entries.set(pieceTextKey(binding, shown), { type: "pieceText" });
+      if (shown.length < shownBefore.length) {
         entries.set(newKey(), {
           type: "cut",
-          value: { binding, before: was, after: now },
+          value: { binding, before: shownBefore, after: shown },
         });
       }
       if (from.key !== control.key) entries.set(`#${from.key}`, undefined);
@@ -453,7 +458,11 @@ export class BoundControlJournal {
             : {
                 ...record,
                 isTouched: true,
-                at: now === was ? record.at : this.changes,
+                ...(now !== was && {
+                  at: this.changes,
+                  // Accepting changes what stands, not what is shown.
+                  isAccepted: shown === shownBefore,
+                }),
               },
         ),
       );

@@ -44,6 +44,7 @@ import {
   recordOfUntouched,
   shownRunsOf,
   showsPrompt,
+  statesNothing,
 } from "./boundControls";
 
 const DOCUMENT_RELATIONSHIPS = "word/_rels/document.xml.rels";
@@ -107,6 +108,8 @@ export type BoundControlSave = {
   unbound: number;
   /** Edited controls whose value no store takes. */
   unwritten: number;
+  /** Edited controls whose value an accepted suggestion of another replaced. */
+  replaced: number;
 };
 
 const resolverOf = async (source: ArrayBuffer) => {
@@ -191,14 +194,15 @@ export const saveBoundControls = async ({
     if (node !== undefined) reached.set(node.key, node);
   }
 
-  const isReached = (control: BoundControl) => {
-    const node = nodeOf(control.binding);
+  const isOnReached = ({ binding }: BoundControl) => {
+    const node = nodeOf(binding);
     return (
-      isShown(control) &&
-      (changedBindings.has(control.binding) ||
-        (node !== undefined && reached.has(node.key)))
+      changedBindings.has(binding) ||
+      (node !== undefined && reached.has(node.key))
     );
   };
+  const isReached = (control: BoundControl) =>
+    isShown(control) && isOnReached(control);
   const bound = (from: Document) =>
     boundControlStories(from).flatMap(boundControlsIn).filter(isReached);
   const controls = bound(document);
@@ -206,32 +210,41 @@ export const saveBoundControls = async ({
     changes.records.get(control.key) ?? recordOfUntouched(control);
   const textOf = (control: BoundControl) =>
     boundControlText(control, recordOf(control).prompt);
-  /** How many controls are left on each node. */
+  /** How many controls stand on each node with every suggestion rejected. */
   const onNode = new Map<string, number>();
-  for (const { binding } of controls) {
+  for (const { binding, suggestion } of boundControlStories(document)
+    .flatMap(boundControlsIn)
+    .filter(isOnReached)) {
     const node = nodeOf(binding);
-    if (node !== undefined)
+    if (node !== undefined && suggestion !== "insertion")
       onNode.set(node.key, (onNode.get(node.key) ?? 0) + 1);
   }
-  const values = new Map<string, { node: BoundNode; value: string }>();
+  const values = new Map<
+    string,
+    { node: BoundNode; value: string; earlier: string[] }
+  >();
   let unwritten = 0;
+  let replaced = 0;
   const edits = [
     ...controls.flatMap((control) => {
-      const { binding, access } = control;
-      const { added, at, base, isSuggested, isUntyped, prompt } =
+      const { binding, access, suggestion } = control;
+      // A control an insertion adds is there once that is accepted.
+      if (suggestion === "insertion") return [];
+      const { added, at, base, isAccepted, isSuggested, isUntyped, prompt } =
         recordOf(control);
       const text = textOf(control);
       const node = nodeOf(binding);
       // The last control on a node states what it shows, a prompt nothing. One
       // no one typed in leaves the node the value it came with.
       if (added !== undefined && node && onNode.get(node.key) === 1)
-        return showsPrompt(control, prompt)
+        return statesNothing(control, prompt)
           ? []
           : {
               binding,
               access,
               text: isUntyped && text === base ? node.value : text,
               at: Number.POSITIVE_INFINITY,
+              isAccepted,
             };
       if (added === "piece") return [];
       // Judging the tracked text in a control states what is left, which the
@@ -243,22 +256,34 @@ export const saveBoundControls = async ({
         node !== undefined &&
         text !== node.value &&
         isFilledOnOpen(control);
-      return text !== base || isJudged ? { binding, access, text, at } : [];
+      return text !== base || isJudged
+        ? { binding, access, text, at, isAccepted }
+        : [];
     }),
     ...changes.removed.flatMap(
-      ({ binding, access, shown, isCounted, record }) => {
-        const text = shown === record.prompt ? "" : shown;
-        return isCounted && record.added !== "piece" && text !== record.base
-          ? { binding, access, text, at: record.at }
-          : [];
-      },
+      ({ binding, access, text, isCounted, record }) =>
+        isCounted && record.added !== "piece" && text !== record.base
+          ? {
+              binding,
+              access,
+              text,
+              at: record.at,
+              isAccepted: record.isAccepted,
+            }
+          : [],
     ),
   ].toSorted((left, right) => left.at - right.at);
-  for (const { binding, access, text } of edits) {
+  for (const { binding, access, text, isAccepted } of edits) {
     const node = nodeOf(binding);
     if (node === undefined || access === "unsupported")
       unwritten += text === node?.value ? 0 : 1;
-    else values.set(node.key, { node, value: text });
+    else {
+      const last = values.get(node.key);
+      const earlier = last === undefined ? [] : [...last.earlier, last.value];
+      if (isAccepted === true)
+        replaced += earlier.filter((value) => value !== text).length;
+      values.set(node.key, { node, value: text, earlier });
+    }
   }
 
   const stores = new Map<string, string>();
@@ -304,9 +329,10 @@ export const saveBoundControls = async ({
   const isFilledIn = (control: BoundControl) => {
     const isMarked = control.properties[0].showingPlaceholder;
     if (isMarked === undefined) return false;
+    const { added, isTouched, prompt } = recordOf(control);
     return isMarked
-      ? !showsPrompt(control, recordOf(control).prompt)
-      : recordOf(control).isTouched;
+      ? (isTouched || added !== undefined) && !showsPrompt(control, prompt)
+      : isTouched;
   };
   let written = document;
   let unmatched = 0;
@@ -376,6 +402,7 @@ export const saveBoundControls = async ({
     unmatched,
     unbound,
     unwritten,
+    replaced,
   };
 };
 
