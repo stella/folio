@@ -428,7 +428,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
   );
 });
 
-test("tracked input addresses skip rendered deletions after bookmark atoms", () => {
+test("input addresses inside rendered deletions stay at the caret after bookmark atoms", () => {
   assertProperty(
     fc.property(
       fc.boolean(),
@@ -465,9 +465,7 @@ test("tracked input addresses skip rendered deletions after bookmark atoms", () 
           for (let offset = 1; offset < node.nodeSize; offset += 1) {
             expect(
               session.projection.inputAddressAt(position + offset).unwrap(),
-            ).toEqual(
-              session.projection.addressAt(position + node.nodeSize).unwrap(),
-            );
+            ).toEqual(session.projection.addressAt(position + offset).unwrap());
             exercised += 1;
           }
         });
