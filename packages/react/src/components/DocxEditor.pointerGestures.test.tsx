@@ -70,7 +70,12 @@ const mount = async (source: GestureSource): Promise<GestureEditor> => {
     container.remove();
   });
   await act(async () => editor.current?.ensureEditorView({ focus: false }));
-  await actUntil(() => container.querySelector(BODY) !== null);
+  // The pages are painted before the view that takes a drag exists.
+  await actUntil(
+    () =>
+      Boolean(editor.current?.getEditorRef()?.getView()) &&
+      container.querySelector(BODY) !== null,
+  );
   const held = editor.current ?? panic("Expected the mounted editor");
   const pages = held.getEditorRef() ?? panic("Expected the pages");
   if (source.header)

@@ -131,7 +131,10 @@ const dragAtZoom = async (
     await act(async () => {
       editor.current?.ensureEditorView({ focus: false });
     });
-    await actUntil(() => container.querySelector(selector) !== null);
+    // The pages are painted before the view that takes a resize exists.
+    await actUntil(
+      () => views.length > 0 && container.querySelector(selector) !== null,
+    );
     const handle =
       container.querySelector<HTMLElement>(selector) ??
       panic(`No handle ${selector}.`);
