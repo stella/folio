@@ -18,6 +18,11 @@ import {
   installEqualLetters,
   type LineKeyEditor,
 } from "@stll/folio-core/__tests__/typedLineKeys";
+import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import {
+  type CanonicalMemoryRoom,
+  createCanonicalMemoryRoom,
+} from "@stll/folio-core/controller/canonicalRoomTransport";
 import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
@@ -166,3 +171,61 @@ test("the boxes around the pages fit them in the pass that paints them", () =>
     expect(atOnce).toEqual({ page: "480px", viewport: "480px" });
     fonts.resolve(true);
   }));
+
+const createRoomCollaboration = (): CanonicalRoomCollaboration => {
+  let room: CanonicalMemoryRoom | undefined;
+  return {
+    snapshot: "opening-in-a-room",
+    actor: "opening",
+    connect: (base) => {
+      room ??= createCanonicalMemoryRoom(base);
+      const connection = room.connect();
+      return Object.assign(connection, { close: connection.disconnect });
+    },
+  };
+};
+
+for (const askForView of [false, true]) {
+  test(`a document opened in a room is painted, a view asked for during its font wait: ${askForView}`, async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const fonts = Promise.withResolvers<boolean>();
+    holdFonts(fonts.promise);
+    try {
+      await act(async () => {
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              ref={editor}
+              accessibleName="Document editor"
+              collaboration={createRoomCollaboration()}
+              document={createEmptyDocument({ initialText: "MMMM" })}
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        );
+      });
+      const painted = () =>
+        container.querySelector(".layout-page-content")?.textContent ?? null;
+      expect(painted()).toBeNull();
+      if (askForView)
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      await act(async () => {
+        fonts.resolve(true);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+      expect(painted()).toBe("MMMM");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+}

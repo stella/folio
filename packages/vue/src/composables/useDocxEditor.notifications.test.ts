@@ -403,6 +403,22 @@ test("an edit still unreported when another document opens is not reported", asy
   }
 });
 
+test("a model that cannot be read leaves the running load alone", async () => {
+  const { adapter, unmount } = await mountDefaultEditor("First");
+  try {
+    const running = adapter.loadBuffer(
+      await createDocx(createEmptyDocument({ initialText: "Second" })),
+    );
+    const malformed = createEmptyDocument();
+    Reflect.deleteProperty(malformed, "package");
+    expect(() => adapter.loadDocument(malformed)).toThrow();
+    await running;
+    expect(adapter.editorView.value?.state.doc.textContent).toBe("Second");
+  } finally {
+    unmount();
+  }
+});
+
 test("an edit is reported after a composition that began before its report was due", async () => {
   const { adapter, changes, unmount } = await mountDefaultEditor("Body");
   jest.useFakeTimers();

@@ -650,7 +650,6 @@ export function useDocxEditor(
   let destroyed = false;
   /** The opened document's first layout, until its pages are painted. */
   const openingLayout = createOpeningLayout();
-  let cancelOpening: (() => void) | undefined;
   const editorView = shallowRef<EditorView | null>(null);
   const editorState = shallowRef<EditorState | null>(null);
   const canonicalRoom = (): CanonicalRoomCollaboration | undefined =>
@@ -1190,21 +1189,18 @@ export function useDocxEditor(
 
   type BeginOpeningOptions = {
     state: EditorState;
-    /** Whether the load and view the wait began for are still in place. */
-    isCurrent: () => boolean;
-    layOut: (stage: FirstPaintStage) => void;
+    layOut: (state: EditorState, stage: FirstPaintStage) => void;
   };
 
-  function beginOpening({ state, isCurrent, layOut }: BeginOpeningOptions) {
-    cancelOpening?.();
-    cancelOpening = openingLayout.open({
+  function beginOpening({ state, layOut }: BeginOpeningOptions) {
+    openingLayout.open({
       documentIdentity: String(loadSequence),
       fonts: waitForInitialLayoutFonts(docModel.value, state.doc),
       preview: (finish) => {
         const show = openingPreview?.();
         // The view may have been typed in while the fonts loaded.
-        const shown = editorView.value?.state ?? state;
-        if (!show || !isCurrent() || shown.doc.childCount < 2) return null;
+        const shown = readLayoutState() ?? state;
+        if (!show || shown.doc.childCount < 2) return null;
         return stageOpening({
           show,
           run: (compute) => runLayoutPipeline(shown, {}, compute),
@@ -1213,7 +1209,7 @@ export function useDocxEditor(
         });
       },
       layout: (stage) => {
-        if (isCurrent()) layOut(stage);
+        layOut(readLayoutState() ?? state, stage);
       },
     });
   }
@@ -1244,19 +1240,18 @@ export function useDocxEditor(
     };
 
     if (layout.value !== null && session.lastPmDoc?.eq(view.state.doc)) {
+      // A wait begun again for these pages has nothing left to lay out.
+      openingLayout.settle();
       syncCoordinator.requestRender();
       onEditorViewReady?.(view);
       focusReadyView();
       return;
     }
 
-    const sequence = loadSequence;
     beginOpening({
       state: view.state,
-      isCurrent: () =>
-        !destroyed && loadSequence === sequence && manager.getView() === view,
-      layOut: () => {
-        runLayoutPipeline(view.state, { reason: "initial" });
+      layOut: (state) => {
+        runLayoutPipeline(state, { reason: "initial" });
         syncCoordinator.requestRender();
       },
     });
@@ -1326,7 +1321,7 @@ export function useDocxEditor(
   }
 
   function remountForNewDocument(): void {
-    cancelOpening?.();
+    openingLayout.close(String(loadSequence));
     // A new document is a truly external swap: tear the view down and rebuild it
     // so the seed state + initial layout run fresh, and advance the load
     // identity the hidden-editor manager compares on its next sync. The freshly
@@ -1388,16 +1383,10 @@ export function useDocxEditor(
           reason: "mount",
         });
       editorState.value = initialState;
-      const sequence = loadSequence;
       beginOpening({
         state: initialState,
-        isCurrent: () =>
-          !destroyed &&
-          loadSequence === sequence &&
-          docModel.value === model &&
-          !manager.getView(),
-        layOut: (stage) => {
-          runLayoutPipeline(initialState, {
+        layOut: (state, stage) => {
+          runLayoutPipeline(state, {
             reason: "initial",
             firstPaintStage: stage,
           });
@@ -1464,12 +1453,14 @@ export function useDocxEditor(
 
   function loadDocument(doc: Document): void {
     if (destroyed) return;
-    const generation = (loadGeneration += 1);
-    parseError.value = null;
     // A host's document may hold reactive proxies; the model is its raw
     // data, which the copies the host is handed can clone.
     const raw = rawDocument(doc);
-    if (holdsUniqueParagraphIds(raw)) {
+    // Throws on a malformed model, before it could supersede a running load.
+    const hasIds = holdsUniqueParagraphIds(raw);
+    const generation = (loadGeneration += 1);
+    parseError.value = null;
+    if (hasIds) {
       commitLoadedDocument(raw);
       return;
     }
@@ -1665,7 +1656,7 @@ export function useDocxEditor(
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
-    cancelOpening?.();
+    openingLayout.close(String(loadSequence));
     scheduler.dispose();
     manager.destroyView();
     changeNotifiers.cancelAll();

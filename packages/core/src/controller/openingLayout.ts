@@ -13,6 +13,11 @@
  *   pass replaces pages that were already read. A face that loads afterwards
  *   relays out through `watchLayoutFontLoads`, only if it changes a width.
  *
+ * There is one wait, for the open document. Only the next `open()` takes it
+ * over, and only `close()`, for a document replaced or closed, drops it with
+ * nothing in its place: a caller cannot leave an open document unpainted by
+ * cancelling the wait it began itself.
+ *
  * @packageDocumentation
  * @internal
  */
@@ -32,15 +37,20 @@ type Opening = {
    * to lay out at once.
    */
   preview: (finish: (stage: FirstPaintStage) => void) => (() => void) | null;
-  /** Lays the document out. Not called once the wait was settled or cancelled. */
+  /**
+   * Lays the document out from its state by then: its view may have been made
+   * or destroyed meanwhile. Not called once the wait ended another way.
+   */
   layout: (stage: FirstPaintStage) => void;
   /** Another pass laid the document out instead. */
   onSettled?: () => void;
 };
 
 export type OpeningLayout = {
-  /** Start waiting. Returns the cancellation, for a document replaced or closed. */
-  open: (opening: Opening) => () => void;
+  /** Start waiting, in place of the wait there is. */
+  open: (opening: Opening) => void;
+  /** The document was replaced or closed: nothing of it is laid out any more. */
+  close: (documentIdentity: string) => void;
   isPending: () => boolean;
   /** Whether the first layout of this document is still to come. */
   waitsFor: (documentIdentity: string) => boolean;
@@ -58,20 +68,19 @@ type PendingOpening = {
 };
 
 export const createOpeningLayout = (): OpeningLayout => {
-  // The wait of the prepared state and the wait of its view can overlap.
-  const pending = new Set<PendingOpening>();
+  let pending: PendingOpening | null = null;
   return {
     open({ documentIdentity, fonts, preview, layout, onSettled }) {
       let cancelPreview: (() => void) | null = null;
       const entry: PendingOpening = {
         documentIdentity,
         end: () => {
-          pending.delete(entry);
+          if (pending === entry) pending = null;
           cancelPreview?.();
           cancelPreview = null;
         },
         complete: (stage) => {
-          if (!pending.has(entry)) return;
+          if (pending !== entry) return;
           entry.end();
           layout(stage);
         },
@@ -80,26 +89,25 @@ export const createOpeningLayout = (): OpeningLayout => {
           onSettled?.();
         },
       };
-      pending.add(entry);
+      pending?.end();
+      pending = entry;
       const start = () => {
-        if (!pending.has(entry)) return;
+        if (pending !== entry) return;
         const cancel = preview(entry.complete);
         if (cancel === null) entry.complete("firstPaint");
-        else if (pending.has(entry)) cancelPreview = cancel;
+        else if (pending === entry) cancelPreview = cancel;
         else cancel();
       };
       void fonts.then(start, start);
-      return entry.end;
     },
-    isPending: () => pending.size > 0,
+    close: (documentIdentity) => {
+      if (pending?.documentIdentity === documentIdentity) pending.end();
+    },
+    isPending: () => pending !== null,
     waitsFor: (documentIdentity) =>
-      [...pending].some((entry) => entry.documentIdentity === documentIdentity),
-    finish: () => {
-      for (const entry of [...pending]) entry.complete("firstPaint");
-    },
-    settle: () => {
-      for (const entry of [...pending]) entry.settled();
-    },
+      pending?.documentIdentity === documentIdentity,
+    finish: () => pending?.complete("firstPaint"),
+    settle: () => pending?.settled(),
   };
 };
 

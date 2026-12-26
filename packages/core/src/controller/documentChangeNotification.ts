@@ -44,6 +44,8 @@ export const createDocumentChangeNotifiers = ({
 }: DocumentChangeNotifiersOptions): {
   create: () => DocumentChangeNotifier;
   cancelAll: () => void;
+  /** Commits an open composition at once, as leaving its view does. */
+  finishComposition: () => void;
 } => {
   const notifiers: DocumentChangeNotifier[] = [];
 
@@ -115,6 +117,10 @@ export const createDocumentChangeNotifiers = ({
     create,
     cancelAll: () => {
       for (const notifier of notifiers) notifier.cancel();
+    },
+    finishComposition: () => {
+      for (const view of composingViews() ?? [])
+        view?.dom.dispatchEvent(new FocusEvent("blur"));
     },
   };
 };
