@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -1770,13 +1770,13 @@ describe("the expected drops", () => {
   test("name files and drops as the corpus and the audit do", async () => {
     const drops = await loadExpectedPdfDrops();
     const { sources } = await loadCorpusLock();
-    const locked = new Map<string, string>(
-      sources.flatMap(({ id, files }) =>
-        files.map((file) => [`${id}/${file.path}`, file.sha256] as const),
+    const locked = new Set(
+      sources.flatMap(({ files }) =>
+        files.map((file) => `${basename(file.path)} ${file.sha256}`),
       ),
     );
     for (const { document, sha256, item } of drops) {
-      expect(locked.get(document)).toBe(sha256);
+      expect(locked).toContain(`${document} ${sha256}`);
       expect(item).not.toContain(" in block ");
     }
   });
