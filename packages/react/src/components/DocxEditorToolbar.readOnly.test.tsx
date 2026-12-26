@@ -790,7 +790,13 @@ test("while editable, the same controls are enabled and run their action", async
       );
     });
   }
-  // A press on an editable control still hands focus back to the editor.
+  // A press on an editable control that opens nothing still hands focus back
+  // to the editor.
+  recorder.refocuses = 0;
+  await activate(
+    toolbar.querySelector<HTMLElement>('button[aria-label="Bold"]') ??
+      panic("Expected the bold button"),
+  );
   await wait(20);
   expect(recorder.refocuses).toBeGreaterThan(0);
 });
