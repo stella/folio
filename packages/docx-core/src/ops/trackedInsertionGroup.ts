@@ -186,6 +186,7 @@ export const tryTrackedInsertionGroup = ({
       document,
       op,
       anchor,
+      previous: anchorAt > 0 ? body.content[anchorAt - 1] : undefined,
       ...(following === undefined ? {} : { following }),
       validatedNeighbor: side === "after" ? (following ?? anchor) : anchor,
       paragraphIds,
