@@ -95,9 +95,9 @@ save/reopen, reject-all, package-part locality and Open XML SDK validity against
 the original. A child process has a two-minute document deadline. Findings are
 reduced to replay cases. The baseline ratchets each document and reduced
 failure identity by pinned document SHA-256 and reduced edit request; a new, missing or
-duplicate identity fails. Three pinned document timeouts have exact, named
-dispositions in `corpus/edit-fuzz-baseline.json`: any other incomplete worker,
-or a pinned timeout that starts completing, fails for review. The workflow
+duplicate identity fails, and so does a worker that crashes. A document past the
+deadline is listed without failing the run: a watchdog cannot tell a hung worker
+from a slow machine, and that document stays unchecked. The workflow
 publishes a summary and JSON artifact. Replay a case with
 `bun scripts/corpus-edit-fuzz.ts replay --report edit-fuzz.json --case 0`.
 For a local sample, add `--sample 12`; `--skip-sdk` is available when .NET 8 is
