@@ -9,8 +9,7 @@ import {
 
 // What a host pushes into the editor's own plugins shows in the running
 // editor, and goes when the host takes it away. The preview is painted on the
-// pages in both editors; AI suggestions are the React editor's alone, drawn over
-// its pages; AI citations mark the editing view.
+// pages in both editors and AI citations mark the editing view.
 
 const FAMILY_META = "stll.folio.meta.";
 
@@ -26,6 +25,12 @@ const push = async (page: Page, family: string, payload: unknown) =>
     },
     [`${FAMILY_META}${family}`, payload] as const,
   );
+
+/**
+ * Where the editors differ: only React draws AI suggestions over its pages by
+ * default. Each side is checked, so an editor that changes has to change this.
+ */
+const PAINTED_SUGGESTIONS = { react: 1, vue: 0 } as const;
 
 const RANGE = { from: 1, to: 6 };
 
@@ -83,12 +88,12 @@ forEachAdapter(
     });
     const editing = page.locator(".ProseMirror").first();
     await expect(editing.locator(".folio-ai-citation")).not.toHaveCount(0);
-    if (adapter.name === "react")
-      await expect(
-        page
-          .locator("[data-folio-ai-suggestions-overlay] .folio-ai-suggestion")
-          .first(),
-      ).toBeVisible();
+    await expect(
+      page
+        .locator("[data-folio-ai-suggestions-overlay] .folio-ai-suggestion")
+        .filter({ visible: true }),
+      `AI suggestions the ${adapter.name} editor draws over its pages`,
+    ).toHaveCount(PAINTED_SUGGESTIONS[adapter.name]);
 
     await push(page, "templatePreviewValues", { preview: null });
     await push(page, "aiSuggestionDecorations", {

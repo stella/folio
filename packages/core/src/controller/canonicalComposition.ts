@@ -9,6 +9,7 @@ import {
 } from "prosemirror-model";
 import {
   EditorState,
+  type Plugin,
   type Selection,
   TextSelection,
   type Transaction,
@@ -17,6 +18,11 @@ import type { EditorView } from "prosemirror-view";
 
 import { splitsSurrogatePair } from "../ai-edits/character-boundaries";
 import { CanonicalSessionError } from "../canonical/canonicalSession";
+import { placeAcross } from "../internal/placeRange";
+import {
+  hostMessagesOf,
+  repeatHostMessages,
+} from "../internal/viewStatePlugins";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -97,6 +103,16 @@ type CompositionState =
 type CompositionFinish =
   | { type: "idle" | "cancelled" | "refused" }
   | { type: "committed"; text: string | null };
+
+/** The host changed what the view shows; the document is the one it was. */
+export type HostChange = {
+  before: EditorState;
+  after: EditorState;
+  /** What it told the plugins it has, or the plugins it has from now on. */
+  change:
+    | { type: "message"; transaction: Transaction }
+    | { type: "plugins"; plugins: readonly Plugin[] };
+};
 
 type CompletedReceipt = {
   view: EditorView;
@@ -313,7 +329,7 @@ export const createCanonicalComposition = (
   ) => void;
   updated: (text: string) => void;
   flushed: (view: EditorView) => void;
-  follow: (change: (state: EditorState) => EditorState) => void;
+  hostChanged: (change: HostChange) => void;
   settle: (view: EditorView) => void;
   recover: (view: EditorView, unplaced?: string | null) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
@@ -324,6 +340,17 @@ export const createCanonicalComposition = (
   let authorizedNativeState: EditorState | null = null;
   let completed: CompletedComposition = { type: "idle" };
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * What the host told the view since the composition began, each with the
+   * document its positions name. The state a composition started from holds
+   * none of it: that one says where the composed text goes.
+   */
+  let hostMessages: {
+    messages: ReturnType<typeof hostMessagesOf>;
+    doc: PMNode;
+  }[] = [];
+  /** A host can answer the commit with a message, which comes after the others. */
+  let isConcluding = false;
   /** The browser began again mid-composition; its proposals no longer say where. */
   let restarted = false;
   /** The whole composed text the browser last announced. */
@@ -338,6 +365,44 @@ export const createCanonicalComposition = (
     view.updateState(shown);
     options.shown?.();
   };
+  /** A state of the composition with what the host has shown since its start. */
+  const withHostMessages = (
+    baseline: EditorState,
+    held: EditorState,
+  ): EditorState => {
+    const { from, to } = baseline.selection;
+    const composedSize = (doc: PMNode) =>
+      doc.content.size - baseline.doc.content.size + to - from;
+    let next = held;
+    for (const { messages, doc } of hostMessages)
+      next = repeatHostMessages({
+        state: next,
+        messages,
+        place: placeAcross({
+          start: from,
+          named: composedSize(doc),
+          held: composedSize(held.doc),
+          // Both hold the text from before it, or both hold composed text.
+          relation:
+            doc.eq(baseline.doc) === held.doc.eq(baseline.doc)
+              ? "same"
+              : "other",
+        }),
+      });
+    return next;
+  };
+  /** The view holds another state of the same document and selection rules. */
+  const followView = (before: EditorState, after: EditorState) => {
+    if (authorizedNativeState === before) authorizedNativeState = after;
+    if (completed.type !== "idle" && completed.receipt.state === before)
+      completed = {
+        ...completed,
+        receipt: { ...completed.receipt, state: after },
+      };
+  };
+  /** Back to where the composition started, as the host shows it now. */
+  const showStart = (view: EditorView, baseline: EditorState) =>
+    show(view, withHostMessages(baseline, baseline));
   const selectedText = (
     baseline: EditorState,
     proposed: Pick<EditorState, "doc">,
@@ -646,7 +711,20 @@ export const createCanonicalComposition = (
     clearTimer();
     authorizedNativeState = null;
     if (state.type === "committed") return { type: "idle" };
-    const result = conclude(view, commit, state);
+    const { baseline } = state;
+    isConcluding = true;
+    let result: CompositionFinish;
+    try {
+      result = conclude(view, commit, state);
+    } finally {
+      isConcluding = false;
+    }
+    if (hostMessages.length > 0 && !view.isDestroyed) {
+      const held = view.state;
+      show(view, withHostMessages(baseline, held));
+      followView(held, view.state);
+    }
+    hostMessages = [];
     options.settled?.();
     return result;
   };
@@ -817,13 +895,34 @@ export const createCanonicalComposition = (
         schedule(view);
     },
     settle,
-    /**
-     * The host changed what the view shows. A composition ends in the state it
-     * started from, so that one takes the change too.
-     */
-    follow: (change: (state: EditorState) => EditorState) => {
-      if (state.type !== "committed")
-        state = { ...state, baseline: change(state.baseline) };
+    hostChanged: ({ before, after, change }: HostChange) => {
+      switch (change.type) {
+        case "message": {
+          // A caret or typing marks of its own end what the last composition
+          // can correct; what is only shown does not.
+          const { selectionSet, storedMarksSet } = change.transaction;
+          if (!selectionSet && !storedMarksSet) followView(before, after);
+          const messages = hostMessagesOf(before, change.transaction);
+          if (
+            messages.length > 0 &&
+            (state.type !== "committed" || isConcluding)
+          )
+            hostMessages.push({ messages, doc: before.doc });
+          break;
+        }
+        case "plugins":
+          followView(before, after);
+          if (state.type !== "committed")
+            state = {
+              ...state,
+              baseline: state.baseline.reconfigure({
+                plugins: change.plugins,
+              }),
+            };
+          break;
+        default:
+          change satisfies never;
+      }
     },
     /** An input that names no target says what was composed if nothing else did. */
     recover: (view: EditorView, unplaced: string | null = null) => {
@@ -915,11 +1014,11 @@ export const createCanonicalComposition = (
         return true;
       }
       if (state.type === "refused") {
-        show(view, state.baseline);
+        showStart(view, state.baseline);
         return true;
       }
       if (restarted) {
-        show(view, state.baseline);
+        showStart(view, state.baseline);
         return true;
       }
       if (
@@ -934,7 +1033,7 @@ export const createCanonicalComposition = (
       authorizedNativeState = null;
       const applied = applyNative(view, transaction);
       if (applied.isErr()) {
-        show(view, state.baseline);
+        showStart(view, state.baseline);
         state = {
           type: "refused",
           baseline: state.baseline,
@@ -949,7 +1048,7 @@ export const createCanonicalComposition = (
       }
       // Validate the entire proposal against one plain replacement, including plugin output.
       if (!replacement(state.baseline, applied.value.state)) {
-        show(view, state.baseline);
+        showStart(view, state.baseline);
         state = {
           type: "refused",
           baseline: state.baseline,

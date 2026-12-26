@@ -14,6 +14,12 @@ export type AtomicRange = {
   to: number;
 };
 
+/**
+ * On a transaction that only changes what is shown while an input method
+ * composes: the browser holds its caret there, wherever a span appears.
+ */
+export const HOLD_SELECTION_META = "folioHoldSelection";
+
 const around = (
   ranges: readonly AtomicRange[],
   position: number,

@@ -12,9 +12,16 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { type EditorState, Plugin, type PluginKey } from "prosemirror-state";
+import {
+  type EditorState,
+  Plugin,
+  type PluginKey,
+  type Transaction,
+} from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
+import { committedPositions } from "../../internal/committedPositions";
+import type { RepeatMessage } from "../../internal/placeRange";
 import { createPluginKeyOwner, type PluginKeyOwner } from "../pluginKeyOwner";
 
 export const aiCitationDecorationsKey: Readonly<{
@@ -34,6 +41,13 @@ export type AICitationRange = {
   from: number;
   to: number;
 };
+
+type AICitationMeta =
+  | { type: typeof SET_META; citations: AICitationRange[] }
+  | { type: typeof ACTIVE_META; activeId: string | null };
+
+const messageOf = (tr: Transaction) =>
+  tr.getMeta(aiCitationDecorationsKey) as AICitationMeta | undefined;
 
 type AICitationDecorationState = {
   citations: AICitationRange[];
@@ -96,10 +110,7 @@ export function createAICitationDecorationsPlugin(): Plugin<AICitationDecoration
         };
       },
       apply(tr, prev, _oldState, newState): AICitationDecorationState {
-        const meta = tr.getMeta(aiCitationDecorationsKey) as
-          | { type: typeof SET_META; citations: AICitationRange[] }
-          | { type: typeof ACTIVE_META; activeId: string | null }
-          | undefined;
+        const meta = messageOf(tr);
 
         if (meta?.type === SET_META) {
           return {
@@ -126,10 +137,19 @@ export function createAICitationDecorationsPlugin(): Plugin<AICitationDecoration
         }
 
         if (tr.docChanged) {
+          if (prev.citations.length === 0) return prev;
+          const positions = committedPositions(tr);
           // oxlint-disable-next-line unicorn/no-array-method-this-argument -- DecorationSet.map is not Array#map
-          const mapped = prev.decorationSet.map(tr.mapping, tr.doc);
+          const mapped = prev.decorationSet.map(positions, tr.doc);
           return {
-            citations: prev.citations,
+            // A change of the active citation draws them all from these.
+            citations: prev.citations.map((citation) => ({
+              ...citation,
+              // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Mapping#map is not Array#map
+              from: positions.map(citation.from, 1),
+              // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Mapping#map is not Array#map
+              to: positions.map(citation.to, -1),
+            })),
             activeId: prev.activeId,
             decorationSet: mapped,
           };
@@ -144,6 +164,22 @@ export function createAICitationDecorationsPlugin(): Plugin<AICitationDecoration
     },
   });
 }
+
+export const repeatAICitations: RepeatMessage = ({ told, tr, place }) => {
+  const meta = messageOf(told);
+  tr.setMeta(
+    aiCitationDecorationsKey,
+    meta?.type === SET_META
+      ? {
+          type: SET_META,
+          citations: meta.citations.map((citation) => ({
+            ...citation,
+            ...place(citation),
+          })),
+        }
+      : meta,
+  );
+};
 
 export function setAICitationsMeta(citations: AICitationRange[]): {
   key: PluginKeyOwner<AICitationDecorationState>;

@@ -25,7 +25,10 @@ import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
-import { createCanonicalComposition } from "./canonicalComposition";
+import {
+  createCanonicalComposition,
+  type HostChange,
+} from "./canonicalComposition";
 
 const INVALID_REQUEST: CanonicalRefusalGround = {
   condition: CANONICAL_CONDITION.invalidRequest,
@@ -201,7 +204,7 @@ export const createCanonicalInputBoundary = (
   reset: () => void;
   readonly isComposing: boolean;
   acceptComposition: (view: EditorView, transaction: Transaction) => boolean;
-  followHost: (change: (state: EditorState) => EditorState) => void;
+  hostChanged: (change: HostChange) => void;
   handleTextInput: (
     view: EditorView,
     from: number,
@@ -343,7 +346,7 @@ export const createCanonicalInputBoundary = (
       return composition.active;
     },
     acceptComposition: composition.accept,
-    followHost: composition.follow,
+    hostChanged: composition.hostChanged,
     handleTextInput: (
       view: EditorView,
       from: number,

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import fc from "fast-check";
+import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -8,6 +9,18 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import type { AISuggestion } from "../ai-suggestions/types";
+import {
+  aiCitationDecorationsKey,
+  createAICitationDecorationsPlugin,
+  setActiveCitationMeta,
+  setAICitationsMeta,
+} from "../prosemirror/plugins/aiCitationDecorations";
+import {
+  aiSuggestionDecorationsKey,
+  createAISuggestionDecorationsPlugin,
+  setAISuggestionsMeta,
+} from "../prosemirror/plugins/aiSuggestionDecorations";
 import {
   createTemplatePreviewValuesPlugin,
   setTemplatePreviewValues,
@@ -24,20 +37,30 @@ afterAll(() => {
   releaseDom?.();
 });
 
-const SOURCE = "Dear {{client}}";
+const MARKER = "{{client}}";
+const SOURCE = `Alpha ${MARKER} beta`;
+const CARETS = {
+  start: 0,
+  marker: SOURCE.indexOf("ient"),
+  end: SOURCE.length,
+} as const;
 
 const openEditor = () => {
   const host = document.body.appendChild(document.createElement("div"));
   const source = createEmptyDocument({ initialText: SOURCE });
   const refusals: string[] = [];
-  let plugins = [createTemplatePreviewValuesPlugin()];
+  const ranged = [
+    createAISuggestionDecorationsPlugin(),
+    createAICitationDecorationsPlugin(),
+  ];
+  let preview = [createTemplatePreviewValuesPlugin()];
   const manager = createHiddenEditorManager({
     getHost: () => host,
     getDocument: () => source,
     getStyles: () => null,
     getEmbeddedFontFamilyMap: () => undefined,
     getExtensionManager: () => undefined,
-    getExternalPlugins: () => plugins,
+    getExternalPlugins: () => [...ranged, ...preview],
     getReadOnly: () => false,
     getDocumentIdentity: () => "view-state",
     getDocumentContext: () => source,
@@ -56,9 +79,9 @@ const openEditor = () => {
   return {
     view,
     refusals,
-    hostPlugins: () => plugins,
-    replacePlugins: (next: typeof plugins) => {
-      plugins = next;
+    hostPreview: () => preview,
+    replacePreview: (next: typeof preview) => {
+      preview = next;
       manager.syncExternalDocument();
     },
     close: () => {
@@ -68,10 +91,47 @@ const openEditor = () => {
   };
 };
 
-/** What a host does to its preview, and at which point of a composition. */
+const STAGES = ["started", "shown", "ended", "settled"] as const;
+type Stage = (typeof STAGES)[number];
+
+/** Text a suggestion or a citation can stand on. */
+const TARGETS = ["Alpha", "beta", "composed"] as const;
+
+/** What a host pushes, and at which point of a composition. */
 const changeArb = fc.record({
-  type: fc.constantFrom("value", "replace", "remove"),
-  at: fc.constantFrom("started", "shown", "ended"),
+  push: fc.oneof(
+    fc.record({
+      type: fc.constant("preview" as const),
+      plugin: fc.constantFrom("keep", "replace", "remove"),
+    }),
+    fc.record({
+      type: fc.constantFrom("suggestion", "citation"),
+      target: fc.constantFrom(...TARGETS),
+    }),
+  ),
+  at: fc.constantFrom(...STAGES),
+});
+
+/** How a composition ends; the corrected ones end in another text. */
+const ENDINGS = [
+  "kept",
+  "cancelled",
+  "correctedByFinal",
+  "correctedBeforeEnd",
+  "correctedAfterCommit",
+] as const;
+
+const suggestionOn = (from: number, to: number): AISuggestion => ({
+  id: "suggestion",
+  topic: "",
+  severity: "style",
+  range: { from, to },
+  originalText: "",
+  suggestedText: "",
+  contextBefore: "",
+  contextAfter: "",
+  rationale: "",
+  status: "pending",
 });
 
 test(
@@ -83,34 +143,78 @@ test(
         fc.property(
           fc.array(changeArb, { minLength: 1, maxLength: 4 }),
           fc.constantFrom("漢", "かな", "é"),
+          fc.constantFrom(...ENDINGS),
+          fc.constantFrom("start", "marker", "end"),
           fc.boolean(),
           fc.boolean(),
-          (changes, text, isKept, isRewritten) => {
+          (changes, text, ending, place, isPreviewOn, isRewritten) => {
             const editor = openEditor();
             const { view } = editor;
-            try {
+            const show = (value: string) =>
               setTemplatePreviewValues(view(), {
                 mode: "plain",
-                values: { client: "first" },
+                values: { client: value },
               });
-              let shown: string | undefined = "first";
-              const change = (at: (typeof changes)[number]["at"]) => {
-                for (const [index, { type }] of changes
-                  .filter((step) => step.at === at)
+            const push = ({
+              key,
+              payload,
+            }:
+              | ReturnType<typeof setAISuggestionsMeta>
+              | ReturnType<typeof setAICitationsMeta>
+              | ReturnType<typeof setActiveCitationMeta>) =>
+              view().dispatch(view().state.tr.setMeta(key, payload));
+            try {
+              view().dispatch(
+                view().state.tr.setSelection(
+                  TextSelection.create(view().state.doc, 1 + CARETS[place]),
+                ),
+              );
+              let shown: string | undefined;
+              if (isPreviewOn) {
+                shown = "first";
+                show(shown);
+              }
+              /** The text the composition stands for, as far as it has come. */
+              let composed: string = text;
+              const { from } = view().state.selection;
+              const at = from - 1;
+              const marked = new Map<string, (typeof TARGETS)[number]>();
+              const change = (stage: Stage) => {
+                for (const [index, { push: pushed }] of changes
+                  .filter((step) => step.at === stage)
                   .entries()) {
-                  const value = `${at}-${index}`;
-                  if (type !== "value")
-                    editor.replacePlugins(
-                      type === "remove"
-                        ? []
-                        : [createTemplatePreviewValuesPlugin()],
-                    );
-                  if (type !== "remove")
-                    setTemplatePreviewValues(view(), {
-                      mode: "plain",
-                      values: { client: value },
-                    });
-                  shown = editor.hostPlugins().length === 0 ? undefined : value;
+                  if (pushed.type === "preview") {
+                    const value = `${stage}-${index}`;
+                    if (pushed.plugin !== "keep")
+                      editor.replacePreview(
+                        pushed.plugin === "remove"
+                          ? []
+                          : [createTemplatePreviewValuesPlugin()],
+                      );
+                    if (pushed.plugin !== "remove") show(value);
+                    shown =
+                      editor.hostPreview().length === 0 ? undefined : value;
+                    continue;
+                  }
+                  const read = view().state.doc.textContent;
+                  // A refused proposal is not on show, so nothing stands on it.
+                  const isComposedShown =
+                    pushed.target === "composed" && read.includes(composed);
+                  const target =
+                    pushed.target === "composed" && !isComposedShown
+                      ? "Alpha"
+                      : pushed.target;
+                  const word = target === "composed" ? composed : target;
+                  const start = 1 + read.indexOf(word);
+                  const range = { from: start, to: start + word.length };
+                  marked.set(pushed.type, target);
+                  push(
+                    pushed.type === "suggestion"
+                      ? setAISuggestionsMeta([
+                          suggestionOn(range.from, range.to),
+                        ])
+                      : setAICitationsMeta([{ id: "citation", ...range }]),
+                  );
                 }
               };
               const send = (type: string, data: string) => {
@@ -119,47 +223,144 @@ test(
                 Object.defineProperty(event, "data", { value: data });
                 view().dom.dispatchEvent(event);
               };
+              const propose = (
+                data: string,
+                inputType: "insertCompositionText" | "insertFromComposition",
+                replaced: number,
+              ) => {
+                view().dom.dispatchEvent(
+                  new InputEvent("beforeinput", {
+                    inputType,
+                    data,
+                    isComposing: inputType === "insertCompositionText",
+                    bubbles: true,
+                  }),
+                );
+                const { tr, schema } = view().state;
+                tr.insertText(data, from, from + replaced);
+                // A refused proposal is off the view, and a correction then
+                // replaces nothing: it is the next letter.
+                if (isRewritten && !ending.startsWith("corrected"))
+                  tr.addMark(from, from + data.length, schema.mark("bold"));
+                view().dispatch(tr.setMeta("composition", 1));
+              };
 
               send("compositionstart", "");
               change("started");
-              view().dom.dispatchEvent(
-                new InputEvent("beforeinput", {
-                  inputType: "insertCompositionText",
-                  data: text,
-                  isComposing: true,
-                  bubbles: true,
-                }),
-              );
-              const { tr, schema, selection } = view().state;
-              const { from } = selection;
-              tr.insertText(text, from);
-              if (isRewritten)
-                tr.addMark(from, from + text.length, schema.mark("bold"));
-              view().dispatch(tr.setMeta("composition", 1));
+              // The browser composes where its caret stood, whatever is shown.
+              expect(view().state.selection.from).toBe(from);
+              propose(text, "insertCompositionText", 0);
               change("shown");
-              send("compositionend", isKept ? text : "");
-              change("ended");
+              const corrected = `${text}済`;
+              let final = text;
+              switch (ending) {
+                case "kept":
+                  send("compositionend", text);
+                  break;
+                case "cancelled":
+                  send("compositionend", "");
+                  final = "";
+                  break;
+                case "correctedByFinal":
+                  propose(corrected, "insertFromComposition", text.length);
+                  composed = corrected;
+                  change("ended");
+                  send("compositionend", corrected);
+                  final = corrected;
+                  break;
+                case "correctedBeforeEnd": {
+                  // The browser names the text it replaces.
+                  const start = view().domAtPos(from);
+                  const end = view().domAtPos(
+                    from + view().state.doc.content.size - (SOURCE.length + 2),
+                  );
+                  const event = new InputEvent("beforeinput", {
+                    inputType: "insertReplacementText",
+                    data: corrected,
+                    bubbles: true,
+                    cancelable: true,
+                  });
+                  Object.defineProperty(event, "getTargetRanges", {
+                    value: () => [
+                      {
+                        startContainer: start.node,
+                        startOffset: start.offset,
+                        endContainer: end.node,
+                        endOffset: end.offset,
+                      },
+                    ],
+                  });
+                  view().dom.dispatchEvent(event);
+                  composed = corrected;
+                  final = corrected;
+                  break;
+                }
+                case "correctedAfterCommit":
+                  send("compositionend", text);
+                  break;
+                default:
+                  ending satisfies never;
+              }
+              if (ending !== "correctedByFinal") change("ended");
               jest.runAllTimers();
+              change("settled");
+              if (ending === "correctedAfterCommit") {
+                // A browser leaves its caret behind the text it wrote.
+                const caret = view().domAtPos(view().state.selection.head);
+                document.getSelection()?.collapse(caret.node, caret.offset);
+                propose(corrected, "insertFromComposition", text.length);
+                final = corrected;
+                jest.runAllTimers();
+              }
+              push(setActiveCitationMeta("citation"));
 
               const { state } = view();
+              const expected = SOURCE.slice(0, at) + final + SOURCE.slice(at);
               expect(editor.refusals).toEqual([]);
-              expect(state.doc.textContent).toBe(
-                isKept ? text + SOURCE : SOURCE,
-              );
+              expect(state.doc.textContent).toBe(expected);
               expect(
                 state.plugins.filter(templatePreviewValuesKey.owns),
-              ).toEqual(editor.hostPlugins());
-              expect(
-                templatePreviewValuesKey
-                  .getState(state)
-                  ?.entries.map(({ value }) => value),
-              ).toEqual(shown === undefined ? undefined : [shown]);
+              ).toEqual(editor.hostPreview());
+              const entries = templatePreviewValuesKey
+                .getState(state)
+                ?.entries.map(({ value }) => value);
+              if (editor.hostPreview().length === 0)
+                expect(entries).toBeUndefined();
+              else
+                expect(entries).toEqual(
+                  shown !== undefined && expected.includes(MARKER)
+                    ? [shown]
+                    : [],
+                );
+              const suggested = aiSuggestionDecorationsKey
+                .getState(state)
+                ?.suggestions.map(({ range }) => range);
+              const cited = aiCitationDecorationsKey
+                .getState(state)
+                ?.decorationSet.find();
+              for (const [type, ranges] of [
+                ["suggestion", suggested],
+                ["citation", cited],
+              ] as const) {
+                const target = marked.get(type);
+                // A later correction is an edit of its own to the marked text.
+                if (target === "composed" && ending === "correctedAfterCommit")
+                  continue;
+                const read = (ranges ?? [])
+                  .filter((range) => range.from < range.to)
+                  .map((range) => state.doc.textBetween(range.from, range.to));
+                const word = target === "composed" ? final : target;
+                expect({ type, read }).toEqual({
+                  type,
+                  read: word === undefined || word === "" ? [] : [word],
+                });
+              }
             } finally {
               editor.close();
             }
           },
         ),
-        { id: "view-state-in-a-composition", numRuns: 150 },
+        { id: "view-state-in-a-composition", numRuns: 400 },
       );
     } finally {
       jest.useRealTimers();

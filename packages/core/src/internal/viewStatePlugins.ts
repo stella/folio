@@ -5,25 +5,37 @@
 
 import type { EditorState, Plugin, Transaction } from "prosemirror-state";
 
-import { aiCitationDecorationsKey } from "../prosemirror/plugins/aiCitationDecorations";
-import { aiSuggestionDecorationsKey } from "../prosemirror/plugins/aiSuggestionDecorations";
+import {
+  aiCitationDecorationsKey,
+  repeatAICitations,
+} from "../prosemirror/plugins/aiCitationDecorations";
+import {
+  aiSuggestionDecorationsKey,
+  repeatAISuggestions,
+} from "../prosemirror/plugins/aiSuggestionDecorations";
 import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
 import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
-import { templateSlashMenuKey } from "../prosemirror/plugins/templateSlashMenu";
+import {
+  repeatTemplateSlashMenu,
+  templateSlashMenuKey,
+} from "../prosemirror/plugins/templateSlashMenu";
+import type { PlaceRange, RepeatMessage } from "./placeRange";
 
 /** A plugin key owner, whatever state its plugins hold. */
 type PluginFamily = {
   key: string;
   owns: (plugin: Plugin) => boolean;
   get: (state: EditorState) => Plugin | undefined;
+  /** Repeats a message that names positions; any other is repeated as it is. */
+  repeat?: RepeatMessage;
 };
 
 export const VIEW_STATE_PLUGIN_FAMILIES: readonly PluginFamily[] = [
-  aiCitationDecorationsKey,
-  aiSuggestionDecorationsKey,
+  { ...aiCitationDecorationsKey, repeat: repeatAICitations },
+  { ...aiSuggestionDecorationsKey, repeat: repeatAISuggestions },
   templateDirectivesKey,
   templatePreviewValuesKey,
-  templateSlashMenuKey,
+  { ...templateSlashMenuKey, repeat: repeatTemplateSlashMenu },
 ];
 
 export const isViewStatePlugin = (plugin: Plugin): boolean =>
@@ -40,16 +52,43 @@ export const withOnePluginPerFamily = (plugins: readonly Plugin[]): Plugin[] =>
     return family === undefined || plugins.findIndex(family.owns) === index;
   });
 
-/** A state with what a transaction tells these plugins, and nothing else of it. */
-export const withViewStateOf = (
+/** What a host told these plugins in one message, for the plugins it told. */
+type HostMessage = {
+  family: PluginFamily;
+  plugin: Plugin;
+  told: Transaction;
+};
+
+export const hostMessagesOf = (
   state: EditorState,
   transaction: Transaction,
-): EditorState => {
-  const told = VIEW_STATE_PLUGIN_FAMILIES.filter(
-    ({ key }) => transaction.getMeta(key) !== undefined,
+): readonly HostMessage[] =>
+  VIEW_STATE_PLUGIN_FAMILIES.flatMap((family) => {
+    const plugin = family.get(state);
+    return transaction.getMeta(family.key) === undefined || plugin === undefined
+      ? []
+      : [{ family, plugin, told: transaction }];
+  });
+
+type RepeatHostMessagesOptions = {
+  state: EditorState;
+  messages: readonly HostMessage[];
+  place: PlaceRange;
+};
+
+/** A state told the same again; a plugin that was replaced since hears nothing. */
+export const repeatHostMessages = ({
+  state,
+  messages,
+  place,
+}: RepeatHostMessagesOptions): EditorState => {
+  const heard = messages.filter(
+    ({ family, plugin }) => family.get(state) === plugin,
   );
-  if (told.length === 0) return state;
+  if (heard.length === 0) return state;
   const { tr } = state;
-  for (const { key } of told) tr.setMeta(key, transaction.getMeta(key));
+  for (const { family, told } of heard)
+    if (family.repeat) family.repeat({ told, tr, place });
+    else tr.setMeta(family.key, told.getMeta(family.key));
   return state.apply(tr);
 };

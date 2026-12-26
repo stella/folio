@@ -71,12 +71,12 @@ import { takeOwnedDocument } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
 import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import type { LaidOutFlow } from "../fields/flowPlaces";
+import { HOLD_SELECTION_META } from "../internal/atomicRanges";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
   isViewStatePlugin,
   VIEW_STATE_PLUGIN_FAMILIES,
   withOnePluginPerFamily,
-  withViewStateOf,
 } from "../internal/viewStatePlugins";
 import {
   type EditingFontContext,
@@ -2298,7 +2298,10 @@ export const createHiddenEditorManager = (
           lastInputRule = undefined;
           editorSession.session.breakUndoGroup();
         }
-        const applied = view.state.applyTransaction(transaction);
+        const { state: before } = view;
+        if (input.isComposing && !transaction.selectionSet)
+          transaction.setMeta(HOLD_SELECTION_META, true);
+        const applied = before.applyTransaction(transaction);
         const noteIssue = noteReferenceTransactionIssue(transaction);
         if (noteIssue)
           deps.onSessionRefusal?.(
@@ -2334,7 +2337,11 @@ export const createHiddenEditorManager = (
         );
         retainMarkupViewSource(view.state, applied.state);
         view.updateState(applied.state);
-        input.followHost((state) => withViewStateOf(state, transaction));
+        input.hostChanged({
+          before,
+          after: applied.state,
+          change: { type: "message", transaction },
+        });
 
         const docChanged = documentEdits.length > 0;
         const selectionChanged = applied.transactions.some(
@@ -2860,7 +2867,11 @@ export const createHiddenEditorManager = (
     );
     plugins.push(...external.filter(isViewStatePlugin));
     view.updateState(state.reconfigure({ plugins }));
-    input.followHost((started) => started.reconfigure({ plugins }));
+    input.hostChanged({
+      before: state,
+      after: view.state,
+      change: { type: "plugins", plugins },
+    });
     // The pages follow what these plugins hold through the state's updates.
     deps.onTransaction({
       transactions: [],

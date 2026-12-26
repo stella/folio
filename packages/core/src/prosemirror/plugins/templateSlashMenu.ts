@@ -26,6 +26,7 @@ import type {
 import { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import type { RepeatMessage } from "../../internal/placeRange";
 import { hasEditorCommandOwner } from "../executeEditorCommand";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import { getTemplateDirectives } from "./templateDirectives";
@@ -84,6 +85,16 @@ export const templateSlashMenuKey: Readonly<{
   get: (state: EditorState) => Plugin<TemplateSlashMenuState> | undefined;
   getState: (state: EditorState) => TemplateSlashMenuState | undefined;
 }> = createPluginKeyOwner<TemplateSlashMenuState>("templateSlashMenu");
+
+export const repeatTemplateSlashMenu: RepeatMessage = ({ told, tr, place }) => {
+  const meta = told.getMeta(templateSlashMenuKey) as Meta | undefined;
+  tr.setMeta(
+    templateSlashMenuKey,
+    meta?.type === "open"
+      ? { ...meta, from: place({ from: meta.from, to: meta.from + 1 }).from }
+      : meta,
+  );
+};
 
 /** Whether the char immediately before `pos` is a marker boundary (start of the
  *  text block or whitespace). This is the misfire guard: a `/` mid-token (dates,

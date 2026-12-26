@@ -23,7 +23,12 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { type EditorState, Plugin, type PluginKey } from "prosemirror-state";
+import {
+  type EditorState,
+  Plugin,
+  type PluginKey,
+  type Transaction,
+} from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
@@ -31,9 +36,11 @@ import { isFieldPath } from "@stll/template-conditions";
 
 import {
   type AtomicRange,
+  HOLD_SELECTION_META,
   selectionAcrossAtomicRange,
   selectionOutsideAtomicRanges,
 } from "../../internal/atomicRanges";
+import { committedPositions } from "../../internal/committedPositions";
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
 import { closestHtmlElement, findHtmlElement } from "../../utils/domGuards";
 import { readPaintedStart } from "../../utils/paintedPositions";
@@ -551,6 +558,46 @@ function buildDecorationSet(
   return DecorationSet.create(doc, decorations);
 }
 
+/**
+ * The decorations from before an edit, where it only moved what they stand on,
+ * or null. Kept ones are not drawn again, however many there are.
+ */
+function movedDecorationSet(
+  tr: Transaction,
+  prev: TemplatePreviewState,
+  { entries, hidden }: TemplatePreviewProjection,
+): DecorationSet | null {
+  const positions = committedPositions(tr);
+  const [map, ...others] = positions.maps;
+  if (map === undefined || others.length > 0) return null;
+  const isMoved = (
+    before: readonly TemplatePreviewHiddenRange[],
+    after: readonly TemplatePreviewHiddenRange[],
+  ): boolean =>
+    before.length === after.length &&
+    before.every(({ from, to, expr }, index) => {
+      const next = after[index];
+      return (
+        expr === next?.expr &&
+        positions.map(from, 1) === next.from &&
+        positions.map(to, -1) === next.to
+      );
+    });
+  if (!isMoved(prev.entries, entries) || !isMoved(prev.hidden, hidden))
+    return null;
+  // What hides a span follows the blocks inside it.
+  const edited: AtomicRange[] = [];
+  map.forEach((from, to) => {
+    edited.push({ from, to });
+  });
+  const isHiddenEdited = edited.some(({ from, to }) =>
+    prev.hidden.some((range) => from <= range.to && to >= range.from),
+  );
+  if (isHiddenEdited) return null;
+  // oxlint-disable-next-line unicorn/no-array-method-this-argument -- DecorationSet.map is not Array#map
+  return prev.decorationSet.map(positions, tr.doc);
+}
+
 export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState> {
   return new Plugin<TemplatePreviewState>({
     key: templatePreviewValuesKey.createKey(),
@@ -585,18 +632,18 @@ export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState
             preview: prev.preview,
             entries: projection.entries,
             hidden: projection.hidden,
-            decorationSet: buildDecorationSet(
-              newState.doc,
-              projection,
-              prev.preview.mode,
-            ),
+            decorationSet:
+              movedDecorationSet(tr, prev, projection) ??
+              buildDecorationSet(newState.doc, projection, prev.preview.mode),
           };
         }
         return prev;
       },
     },
     // Runs for a display change too: values can arrive around the caret.
-    appendTransaction(_transactions, oldState, newState) {
+    appendTransaction(transactions, oldState, newState) {
+      if (transactions.some((tr) => tr.getMeta(HOLD_SELECTION_META) === true))
+        return null;
       const outside = selectionOutsideAtomicRanges(
         oldState.selection,
         newState.selection,

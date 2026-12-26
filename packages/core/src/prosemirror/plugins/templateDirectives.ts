@@ -31,7 +31,11 @@ import {
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import { createDocScanPlugin, getDocScanRanges } from "./createDocScanPlugin";
 import type { DocScanState } from "./createDocScanPlugin";
-import { collectBlockChunks, joinChunks, offsetToDocPos } from "./pmTextScan";
+import {
+  collectTextblockChunks,
+  joinChunks,
+  offsetToDocPos,
+} from "./pmTextScan";
 
 export type { DirectiveKind };
 
@@ -161,10 +165,11 @@ const directiveConditionPath = (meta: MarkerMeta): string | undefined =>
     ? meta.expr
     : undefined;
 
-export const scanDirectives = (doc: PMNode): DirectiveRange[] => {
+/** The directives of one textblock, with positions relative to it. */
+const scanTextblock = (block: PMNode): readonly DirectiveRange[] => {
   const ranges: DirectiveRange[] = [];
 
-  for (const chunks of collectBlockChunks(doc)) {
+  for (const chunks of collectTextblockChunks(block, 0)) {
     const joined = joinChunks(chunks);
     const trimmed = joined.trim();
 
@@ -211,6 +216,29 @@ export const scanDirectives = (doc: PMNode): DirectiveRange[] => {
     }
   }
 
+  return ranges;
+};
+
+/** An edit keeps the node of every block it leaves alone, and so its scan. */
+const scannedTextblocks = new WeakMap<PMNode, readonly DirectiveRange[]>();
+
+export const scanDirectives = (doc: PMNode): DirectiveRange[] => {
+  const ranges: DirectiveRange[] = [];
+  doc.descendants((node, position) => {
+    if (!node.isTextblock) return true;
+    let scanned = scannedTextblocks.get(node);
+    if (scanned === undefined) {
+      scanned = scanTextblock(node);
+      scannedTextblocks.set(node, scanned);
+    }
+    for (const range of scanned)
+      ranges.push({
+        ...range,
+        from: range.from + position,
+        to: range.to + position,
+      });
+    return false;
+  });
   return ranges;
 };
 
