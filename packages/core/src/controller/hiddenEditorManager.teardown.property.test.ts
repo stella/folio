@@ -24,6 +24,7 @@ const FAULT_SITES = [
   "viewReadyCallback",
   "selectionCallback",
   "remoteSelectionsCallback",
+  "roomConnect",
   "roomClose",
 ] as const;
 type FaultSite = (typeof FAULT_SITES)[number];
@@ -47,6 +48,8 @@ type Step = {
   action: Action;
   /** Each throws once, when it is next reached. */
   faults: readonly FaultSite[];
+  /** Each syncs once, when it is next reached, before it may throw. */
+  resyncs: readonly FaultSite[];
 };
 
 type Scenario = {
@@ -63,6 +66,9 @@ const scenarioArb: fc.Arbitrary<Scenario> = fc.record({
     fc.record({
       action: fc.constantFrom(...ACTIONS),
       faults: fc.uniqueArray(fc.constantFrom(...FAULT_SITES), { maxLength: 2 }),
+      resyncs: fc.uniqueArray(fc.constantFrom(...FAULT_SITES), {
+        maxLength: 2,
+      }),
     }),
     { minLength: 1, maxLength: 14 },
   ),
@@ -99,7 +105,9 @@ const openHarness = (hosting: Scenario["hosting"]) => {
 
   const armed = new Set<FaultSite>();
   let fired: Error[] = [];
+  const resyncing = new Set<FaultSite>();
   const reach = (site: FaultSite): void => {
+    if (resyncing.delete(site)) manager.syncExternalDocument();
     if (!armed.delete(site)) return;
     const fault = new TypeError(site);
     fired.push(fault);
@@ -145,6 +153,7 @@ const openHarness = (hosting: Scenario["hosting"]) => {
       snapshot,
       actor: "local",
       connect: () => {
+        reach("roomConnect");
         const connection = room.connect();
         connections += 1;
         return Object.assign(connection, {
@@ -265,9 +274,10 @@ const openHarness = (hosting: Scenario["hosting"]) => {
     faultyPluginViews: () => faultyPluginViews,
     connections: () => connections,
     /** Run one step; what it throws is the first fault it reached. */
-    step: ({ action, faults }: Step): void => {
+    step: ({ action, faults, resyncs }: Step): void => {
       fired = [];
       for (const site of faults) armed.add(site);
+      for (const site of resyncs) resyncing.add(site);
       let thrown: unknown;
       try {
         run(action);
@@ -276,7 +286,10 @@ const openHarness = (hosting: Scenario["hosting"]) => {
       }
       expect(thrown).toBe(fired.at(0));
     },
-    disarm: () => armed.clear(),
+    disarm: () => {
+      armed.clear();
+      resyncing.clear();
+    },
     /** The text of the document `finish` leaves the host showing. */
     finish: (finish: Scenario["finish"]): string => {
       if (finish === "nextDocument" || shown === undefined) shown = load();

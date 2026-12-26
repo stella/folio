@@ -25,11 +25,16 @@ const typeText = (view: { dom: HTMLElement }, data: string): void => {
   );
 };
 
-/** An editor whose plugin and room run `onPluginOpen` and `onConnect` first. */
+/** An editor whose plugin, room and host callbacks run `hooks` first. */
 const openHarness = ({ inRoom = true, deferView = false } = {}) => {
   const host = document.createElement("div");
   document.body.append(host);
-  const hooks = { onPluginOpen: () => {}, onConnect: () => {} };
+  const hooks = {
+    onPluginOpen: () => {},
+    onConnect: () => {},
+    onReady: () => {},
+    onSelection: () => {},
+  };
   const counts = { attempts: 0, connections: 0, ready: 0, pluginViews: 0 };
   const load = (text: string) => {
     const loaded = createEmptyDocument({ initialText: text });
@@ -74,12 +79,13 @@ const openHarness = ({ inRoom = true, deferView = false } = {}) => {
       };
     },
   });
+  let plugins = [plugin];
   const manager = createHiddenEditorManager({
     getHost: () => host,
     getDocument: () => shown.document,
     getStyles: () => null,
     getExtensionManager: () => undefined,
-    getExternalPlugins: () => [plugin],
+    getExternalPlugins: () => plugins,
     getCanonicalRoom: () => shown.room,
     getReadOnly: () => false,
     getDocumentIdentity: () => shown.identity,
@@ -87,21 +93,26 @@ const openHarness = ({ inRoom = true, deferView = false } = {}) => {
     onTransaction: () => {},
     onCanonicalCompositionLayout: () => {},
     getEmbeddedFontFamilyMap: () => undefined,
-    onSelectionChange: () => {},
+    onSelectionChange: () => hooks.onSelection(),
     onSessionRefusal: () => {},
     onKeyDown: () => false,
     onReadOnlyEditAttempt: () => {},
     onEditorViewReady: () => {
       counts.ready += 1;
+      hooks.onReady();
     },
     onEditorViewDestroy: () => {},
     onRemoteSelectionsChange: () => {},
     deferView: () => deferView,
   });
   return {
+    host,
     manager,
     hooks,
     counts,
+    usePlugins: (next: Plugin[]) => {
+      plugins = next;
+    },
     show: (text: string) => {
       shown = load(text);
     },
@@ -121,6 +132,16 @@ const openHarness = ({ inRoom = true, deferView = false } = {}) => {
       expect(counts.connections).toBe(0);
       host.remove();
     },
+  };
+};
+
+/** Run `action` once, however often the hook is reached. */
+const once = (action: () => void): (() => void) => {
+  let pending = true;
+  return () => {
+    if (!pending) return;
+    pending = false;
+    action();
   };
 };
 
@@ -238,4 +259,173 @@ describe("hiddenEditorManager adopting a document", () => {
       editor.close();
     }
   });
+
+  test("a room that syncs while it opens after a plugin threw is the only one", async () => {
+    const editor = openHarness();
+    try {
+      editor.manager.syncExternalDocument();
+      await settle();
+      const { attempts } = editor.counts;
+      editor.show("Second");
+      editor.hooks.onPluginOpen = failOnce(new TypeError("open"));
+      editor.hooks.onConnect = once(() =>
+        editor.manager.syncExternalDocument(),
+      );
+      expect(() => editor.manager.syncExternalDocument()).toThrow("open");
+      expect(editor.counts.attempts).toBe(attempts + 1);
+      expect(editor.counts.connections).toBe(1);
+      editor.manager.syncExternalDocument();
+      await editor.expectEditable("Second");
+    } finally {
+      editor.close();
+    }
+  });
+
+  for (const callback of ["onConnect", "onReady", "onSelection"] as const) {
+    test(`a failure that stays does not recurse through ${callback}`, async () => {
+      const editor = openHarness();
+      const fail = () => {
+        throw new TypeError("stays");
+      };
+      let calls = 0;
+      // The cap ends a recursion before the stack does.
+      const resync = () => {
+        calls += 1;
+        if (calls < 20) editor.manager.syncExternalDocument();
+      };
+      try {
+        if (callback === "onReady") editor.hooks.onConnect = fail;
+        else {
+          editor.manager.syncExternalDocument();
+          await settle();
+          editor.show("Second");
+          editor.hooks.onPluginOpen = fail;
+        }
+        editor.hooks[callback] = resync;
+        const { attempts } = editor.counts;
+        expect(() => editor.manager.syncExternalDocument()).toThrow("stays");
+        expect(calls).toBe(1);
+        expect(editor.counts.attempts).toBe(attempts + 1);
+        expect(editor.counts.connections).toBe(callback === "onReady" ? 0 : 1);
+      } finally {
+        editor.close();
+      }
+    });
+  }
+
+  for (const call of ["ensureView", "syncExternalDocument"] as const) {
+    test(`${call} from a plugin of the first view opens no second one`, async () => {
+      const editor = openHarness();
+      try {
+        editor.hooks.onPluginOpen = once(() => editor.manager[call]());
+        editor.manager.syncExternalDocument();
+        expect(editor.host.childElementCount).toBe(1);
+        expect(editor.counts.ready).toBe(1);
+        await editor.expectEditable("First");
+      } finally {
+        editor.close();
+      }
+    });
+  }
+
+  test("a document a plugin of the first view syncs is shown", async () => {
+    const editor = openHarness();
+    try {
+      editor.hooks.onPluginOpen = once(() => {
+        editor.show("Second");
+        editor.manager.syncExternalDocument();
+      });
+      editor.manager.syncExternalDocument();
+      expect(editor.host.childElementCount).toBe(1);
+      await editor.expectEditable("Second");
+    } finally {
+      editor.close();
+    }
+  });
+
+  for (const failing of [false, true]) {
+    test(`a view closed by its plugin while it opens is gone (plugin throws: ${String(failing)})`, async () => {
+      const editor = openHarness();
+      try {
+        editor.hooks.onPluginOpen = once(() => {
+          editor.manager.destroyView();
+          if (failing) throw new TypeError("open");
+        });
+        if (failing)
+          expect(() => editor.manager.syncExternalDocument()).toThrow("open");
+        else editor.manager.syncExternalDocument();
+        expect(editor.manager.getView()).toBeNull();
+        expect(editor.manager.readCanonicalDocument()).toBeNull();
+        expect(editor.host.childElementCount).toBe(0);
+        expect(editor.counts).toMatchObject({
+          connections: 0,
+          pluginViews: 0,
+          ready: 0,
+        });
+        editor.manager.syncExternalDocument();
+        await editor.expectEditable("First");
+      } finally {
+        editor.close();
+      }
+    });
+  }
+
+  test("a view closes the plugin views left from a longer plugin list", () => {
+    const editor = openHarness({ inRoom: false });
+    let open = 0;
+    const throwing = Array.from(
+      { length: 80 },
+      () =>
+        new Plugin({
+          view: () => {
+            open += 1;
+            return {
+              destroy: () => {
+                open -= 1;
+                throw new TypeError("close");
+              },
+            };
+          },
+        }),
+    );
+    try {
+      editor.usePlugins(throwing);
+      editor.manager.syncExternalDocument();
+      expect(open).toBe(throwing.length);
+      editor.usePlugins([]);
+      editor.show("Second");
+      expect(() => editor.manager.syncExternalDocument()).toThrow("close");
+      const view = editor.manager.getView() ?? panic("Expected a view.");
+      expect(() => editor.manager.destroyView()).toThrow("close");
+      expect(open).toBe(0);
+      expect(view.isDestroyed).toBe(true);
+    } finally {
+      editor.close();
+    }
+  });
+
+  for (const change of ["closes", "replaces"] as const) {
+    test(`a room is left at once when opening it ${change} the document`, async () => {
+      const editor = openHarness();
+      try {
+        editor.hooks.onConnect = once(() => {
+          if (change === "closes") {
+            editor.manager.destroyView();
+            return;
+          }
+          editor.show("Second");
+          editor.manager.syncExternalDocument();
+        });
+        editor.manager.syncExternalDocument();
+        if (change === "closes") {
+          expect(editor.manager.getView()).toBeNull();
+          expect(editor.counts.connections).toBe(0);
+          editor.manager.syncExternalDocument();
+          await editor.expectEditable("First");
+        } else await editor.expectEditable("Second");
+      } finally {
+        editor.close();
+      }
+    });
+  }
 });

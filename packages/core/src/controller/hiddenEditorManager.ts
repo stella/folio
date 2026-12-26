@@ -228,7 +228,10 @@ import {
   type HiddenEditorApi,
   type HiddenEditorAutocomplete,
 } from "./hiddenEditorApi";
-import { createHiddenEditorViewPhase } from "./hiddenEditorViewPhase";
+import {
+  createHiddenEditorViewPhase,
+  type HiddenEditorViewPhase,
+} from "./hiddenEditorViewPhase";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
 import { runEveryStep } from "./runEveryStep";
 
@@ -631,21 +634,46 @@ type ShownDocument = {
   documentIdentity: string;
   canonicalRoom: CanonicalRoomCollaboration | null;
   /**
-   * `interrupted`: the host or a plugin threw before the view had all its
-   * plugin views and its room, which the next sync completes.
+   * `running`: the view is taking the document on, and a sync from the host's
+   * callbacks leaves it to that. `interrupted`: the host or a plugin threw
+   * before the view had all its plugin views and its room, which the next sync
+   * completes.
    */
-  adoption: "settled" | "interrupted";
+  adoption: "running" | "settled" | "interrupted";
 };
 
-/** Destroy `view` whole, whichever of its plugins throw as they go. */
+/** The views `mountEditorView` opened that still hold plugin views. */
+const holdsPluginViews = new WeakSet<EditorView>();
+
+/** Bounds the calls to a `destroy` that throws before it closes anything. */
+const MAX_DESTROY_ATTEMPTS = 1000;
+
+/**
+ * Destroy `view` whole, whichever of its plugins throw as they go.
+ *
+ * A plugin view that throws stops `destroy`, but is off the view's list by
+ * then, so the next call goes on with the rest. That list can be longer than
+ * the state's plugins: a state whose update threw may have left the views of
+ * the one before it. With every plugin view closed only node views can still
+ * throw, and those would again: such a call is the last one.
+ */
 const destroyEditorView = (view: EditorView): void => {
-  // A plugin that throws stops `destroy` with that plugin's view taken off the
-  // list; the next call goes on with the rest, and one after the end is a no-op.
-  const attempts = view.state.plugins.length + 1;
-  runEveryStep([
-    ...Array.from({ length: attempts }, () => () => view.destroy()),
-    () => view.dom.remove(),
-  ]);
+  let failure: { error: unknown } | undefined;
+  for (
+    let attempt = 0;
+    attempt < MAX_DESTROY_ATTEMPTS && !view.isDestroyed;
+    attempt += 1
+  ) {
+    const heldPluginViews = holdsPluginViews.has(view);
+    try {
+      view.destroy();
+    } catch (error) {
+      failure ??= { error };
+      if (!heldPluginViews) break;
+    }
+  }
+  view.dom.remove();
+  if (failure !== undefined) throw failure.error;
 };
 
 /** Mount a view in `host`. One whose plugin throws as it opens leaves nothing there. */
@@ -655,12 +683,13 @@ const mountEditorView = (
 ): EditorView => {
   let dom: HTMLElement | undefined;
   let opened: EditorView | undefined;
-  // The view's own plugins open first: this one hands over the view that a
-  // throwing constructor never returns.
+  // The view's own plugins open first and close last: this one hands over the
+  // view that a throwing constructor never returns, and is the last to go.
   const capture = new PMPlugin({
     view: (opening) => {
       opened = opening;
-      return {};
+      holdsPluginViews.add(opening);
+      return { destroy: () => holdsPluginViews.delete(opening) };
     },
   });
   try {
@@ -789,7 +818,7 @@ export const createHiddenEditorManager = (
   ): void => {
     leaveRoom();
     if (collaboration === undefined) return;
-    room = openCanonicalRoomEditor({
+    const opened = openCanonicalRoomEditor({
       collaboration,
       session,
       getState: () => (view === mountedView ? mountedView.state : null),
@@ -798,6 +827,16 @@ export const createHiddenEditorManager = (
       onRemoteSelections: (selections) =>
         deps.onRemoteSelectionsChange(selections),
     });
+    // Connecting runs host code, which can close the view or load a document.
+    if (
+      view !== mountedView ||
+      editorSession.type !== "canonical" ||
+      editorSession.session !== session
+    ) {
+      opened.leave();
+      return;
+    }
+    room = opened;
   };
   const seedSession = (
     document: ReadonlyDocument | null,
@@ -2524,8 +2563,38 @@ export const createHiddenEditorManager = (
     };
 
     const viewStartedAt = performance.now();
-    view = mountEditorView(host, editorProps);
-    const mounted = view;
+    const mounting: HiddenEditorViewPhase & { type: "mounting" } = {
+      type: "mounting",
+      request: "none",
+    };
+    let mounted: EditorView;
+    try {
+      mounted = viewPhase.during(mounting, () =>
+        mountEditorView(host, editorProps),
+      );
+    } catch (error) {
+      runEveryStep([
+        () => {
+          throw error;
+        },
+        () => {
+          if (mounting.request === "close") resetSession();
+        },
+      ]);
+      throw error;
+    }
+    if (mounting.request === "close") {
+      // The host never heard of this view, so it hears nothing of its end.
+      runEveryStep([
+        () =>
+          viewPhase.during({ type: "destroying", cause: "closed" }, () =>
+            destroyEditorView(mounted),
+          ),
+        resetSession,
+      ]);
+      return;
+    }
+    view = mounted;
     releaseViewOwners = registerViewOwners(mounted, {
       command: executeCanonicalCommand,
       clipboard: (slice, edit) =>
@@ -2539,72 +2608,98 @@ export const createHiddenEditorManager = (
     syncHiddenEditorAccessibility(view, deps.getReadOnly());
     const { session } = editorSession;
     runEveryStep([
-      () => adoptSession(mounted, session),
+      () =>
+        adoptSession({
+          adopting: mounted,
+          session,
+          documentIdentity: currentInputs.documentIdentity,
+          canonicalRoom: currentInputs.canonicalRoom,
+          announce: [
+            () => {
+              if (view === mounted) deps.onEditorViewReady(mounted);
+            },
+            () => {
+              if (!replacesView || view !== mounted) return;
+              replacesView = false;
+              if (host.ownerDocument.activeElement === host) {
+                // A view that is not editable leaves the focus where it is, on
+                // a host that cannot hold it any longer.
+                if (mounted.editable) mounted.focus();
+                else mounted.dom.focus({ preventScroll: true });
+              }
+              host.removeAttribute("tabindex");
+              deps.onSelectionChange(mounted.state);
+            },
+          ],
+        }),
       () => {
-        if (view === mounted) deps.onEditorViewReady(mounted);
-      },
-      () => {
-        if (!replacesView || view !== mounted) return;
-        replacesView = false;
-        if (host.ownerDocument.activeElement === host) {
-          // A view that is not editable leaves the focus where it is, on a host
-          // that cannot hold it any longer.
-          if (mounted.editable) mounted.focus();
-          else mounted.dom.focus({ preventScroll: true });
-        }
-        host.removeAttribute("tabindex");
-        deps.onSelectionChange(mounted.state);
+        if (mounting.request === "sync") syncExternalDocument();
       },
     ]);
   };
 
+  type AdoptSessionOptions = {
+    adopting: EditorView;
+    session: CanonicalSession;
+    documentIdentity: string;
+    canonicalRoom: CanonicalRoomCollaboration | null;
+    /** The state the view takes; left out when it shows it already. */
+    state?: EditorState;
+    /** Tell the host of the view, once it is adopted or interrupted. */
+    announce: readonly (() => void)[];
+  };
+
   /**
-   * Make `adopting` the view of `session`: it takes `state`, when given one it
-   * does not show yet, and joins the room the host names unless it is in one.
+   * Make `adopting` the view of `session`: it takes `state` and joins the room
+   * the host names unless it is in one.
    *
-   * What is shown is recorded first, so a host or plugin that syncs from in
-   * here finds the document adopted. Each step runs whether or not the one
-   * before it threw; each sync finishes an interrupted adoption at most once.
+   * Each step runs whether or not the one before it threw. The adoption runs
+   * until the last callback of the host returned, so a callback that syncs
+   * never starts another; only then can a later sync finish an interrupted one.
    */
-  const adoptSession = (
-    adopting: EditorView,
-    session: CanonicalSession,
-    state?: EditorState,
-  ): void => {
-    const canonicalRoom = deps.getCanonicalRoom?.() ?? null;
+  const adoptSession = ({
+    adopting,
+    session,
+    documentIdentity,
+    canonicalRoom,
+    state,
+    announce,
+  }: AdoptSessionOptions): void => {
     const shown: ShownDocument = {
-      documentIdentity: deps.getDocumentIdentity(),
+      documentIdentity,
       canonicalRoom,
-      adoption: "settled",
+      adoption: "running",
     };
     lastShown = shown;
+    let outcome: "settled" | "interrupted" = "interrupted";
     // A nested call can close the view or have it adopt another document.
     const isCurrent = (): boolean => view === adopting && lastShown === shown;
-    const orInterrupt = (step: () => void) => (): void => {
-      try {
-        step();
-      } catch (error) {
-        if (lastShown === shown) shown.adoption = "interrupted";
-        throw error;
-      }
-    };
     runEveryStep([
-      orInterrupt(() => {
-        if (state === undefined) return;
-        const updateStartedAt = performance.now();
-        adopting.updateState(state);
-        recordHiddenEditorPhase(
-          "external-document",
-          "update-state",
-          performance.now() - updateStartedAt,
-        );
-      }),
-      orInterrupt(() => {
-        if (isCurrent() && room === undefined)
-          openRoomForView(adopting, session, canonicalRoom ?? undefined);
-      }),
+      () => {
+        runEveryStep([
+          () => {
+            if (state === undefined) return;
+            const updateStartedAt = performance.now();
+            adopting.updateState(state);
+            recordHiddenEditorPhase(
+              "external-document",
+              "update-state",
+              performance.now() - updateStartedAt,
+            );
+          },
+          () => {
+            if (isCurrent() && room === undefined)
+              openRoomForView(adopting, session, canonicalRoom ?? undefined);
+          },
+        ]);
+        outcome = "settled";
+      },
       () => {
         if (isCurrent()) syncEditable();
+      },
+      ...announce,
+      () => {
+        shown.adoption = outcome;
       },
     ]);
   };
@@ -2658,7 +2753,11 @@ export const createHiddenEditorManager = (
 
   const destroyView = (): void => {
     cancelMount();
-    if (viewPhase.isHeld()) return;
+    if (viewPhase.isHeld()) {
+      const phase = viewPhase.read();
+      if (phase.type === "mounting") phase.request = "close";
+      return;
+    }
     if (view === null) {
       resetSession();
       return;
@@ -2740,6 +2839,9 @@ export const createHiddenEditorManager = (
   // being passed back through the parent component's state.
   const syncExternalDocument = (): void => {
     if (viewPhase.isHeld()) {
+      const phase = viewPhase.read();
+      if (phase.type === "mounting" && phase.request === "none")
+        phase.request = "sync";
       return;
     }
     retireReplacedView();
@@ -2785,17 +2887,20 @@ export const createHiddenEditorManager = (
       currentDocId === lastShown?.documentIdentity &&
       currentCanonicalRoom === lastShown.canonicalRoom
     ) {
+      if (lastShown.adoption === "running") return;
       if (
         lastShown.adoption === "interrupted" &&
         editorSession.type === "canonical"
       ) {
         // The session stays: it may hold edits made since. A new plugin list
         // has the view open every plugin view again.
-        adoptAndSelect(
-          view,
-          editorSession.session,
-          view.state.reconfigure({ plugins: [...view.state.plugins] }),
-        );
+        adoptState({
+          adopting: view,
+          session: editorSession.session,
+          documentIdentity: currentDocId,
+          canonicalRoom: currentCanonicalRoom,
+          state: view.state.reconfigure({ plugins: [...view.state.plugins] }),
+        });
         if (view === null) return;
       }
       const { state } = view;
@@ -2822,24 +2927,25 @@ export const createHiddenEditorManager = (
       return;
     }
 
-    adoptAndSelect(
-      view,
-      editorSession.session,
-      canonicalState(editorSession.session),
-    );
+    adoptState({
+      adopting: view,
+      session: editorSession.session,
+      documentIdentity: currentDocId,
+      canonicalRoom: currentCanonicalRoom,
+      state: canonicalState(editorSession.session),
+    });
   };
 
-  const adoptAndSelect = (
-    adopting: EditorView,
-    session: CanonicalSession,
-    state: EditorState,
-  ): void =>
-    runEveryStep([
-      () => adoptSession(adopting, session, state),
-      () => {
-        if (view === adopting) deps.onSelectionChange(adopting.state);
-      },
-    ]);
+  const adoptState = (options: Omit<AdoptSessionOptions, "announce">): void =>
+    adoptSession({
+      ...options,
+      announce: [
+        () => {
+          if (view === options.adopting)
+            deps.onSelectionChange(options.adopting.state);
+        },
+      ],
+    });
 
   const syncEditable = (): void => {
     if (!view) {

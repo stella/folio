@@ -6,6 +6,11 @@
  */
 export type HiddenEditorViewPhase =
   | { type: "open" }
+  /**
+   * The view's plugins open; the manager does not have the view yet. What the
+   * host asks for meanwhile waits in `request`, a close before a sync.
+   */
+  | { type: "mounting"; request: "none" | "sync" | "close" }
   /** An open composition ends without its text. */
   | { type: "droppingComposition" }
   /** The focus goes to the host before the view does. */
@@ -24,10 +29,10 @@ export type HiddenEditorViewPhaseOwner = {
    * Hold the view in `phase` while `work` runs. The phase around it is back
    * when `work` returns or throws, so holds nest.
    */
-  during: (
+  during: <T>(
     phase: Exclude<HiddenEditorViewPhase, { type: "open" }>,
-    work: () => void,
-  ) => void;
+    work: () => T,
+  ) => T;
 };
 
 /** The phase of one manager's view; `during` is its only writer. */
@@ -40,7 +45,7 @@ export const createHiddenEditorViewPhase = (): HiddenEditorViewPhaseOwner => {
       const outer = current;
       current = phase;
       try {
-        work();
+        return work();
       } finally {
         current = outer;
       }
