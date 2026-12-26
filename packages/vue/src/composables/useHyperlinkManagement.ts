@@ -40,7 +40,8 @@ export type HyperlinkSubmitData = {
   url?: string;
   bookmark?: string;
   displayText: string;
-  tooltip: string;
+  /** Absent keeps the link's own; "" takes it off. */
+  tooltip?: string | undefined;
 };
 
 export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
@@ -59,13 +60,13 @@ export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
       if (factory) {
         executeEditorCommand(
           view,
-          factory(data.displayText, href, data.tooltip || undefined),
+          factory(data.displayText, href, data.tooltip),
         );
       }
     } else {
       const factory = cmds["setHyperlink"];
       if (factory) {
-        executeEditorCommand(view, factory(href, data.tooltip || undefined));
+        executeEditorCommand(view, factory(href, data.tooltip));
       }
     }
     view.focus();

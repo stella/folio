@@ -19,6 +19,10 @@ declare global {
   var __folioSaveAttempt: SelectiveSaveAttempt | undefined;
 }
 
+import {
+  chooseTrackingMode,
+  expectTrackingMode,
+} from "../../../tests/support/editorToolbar";
 import type { EditorMessage, HostMessage } from "../src/protocol";
 import {
   openWebview,
@@ -239,8 +243,9 @@ test("the VS Code bundle round-trips a document under the webview policy", async
   await waitForSent(page, { type: "serialized", requestId: 2 });
   await expectReportedWriter(page, 2);
 
-  // The toolbar's track-changes toggle reports the mode back to the host.
-  await page.getByRole("button", { name: "Toggle track changes" }).click();
+  // The toolbar's choice of mode reports back to the host.
+  await expectTrackingMode(page, "Suggesting");
+  await chooseTrackingMode(page, "Editing");
   await waitForSent(page, { type: "modeChanged", mode: "editing" });
 
   // Reload the saved bytes: the document is replaced and nothing counts as an edit.

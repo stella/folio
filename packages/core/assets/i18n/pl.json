@@ -15,6 +15,7 @@
     "bold": "Pogrubienie",
     "boldShortcut": "Pogrubienie (Ctrl+B)",
     "bulletList": "Lista punktowana",
+    "changesGroup": "Zmiany",
     "checkingDocxEditDescription": "Nadal trwa sprawdzanie, czy ten DOCX można bezpiecznie edytować. Spróbuj ponownie, gdy dokument się załaduje.",
     "checkingDocxEditTitle": "Sprawdzanie dokumentu",
     "clearDate": "Wyczyść datę",
@@ -43,6 +44,7 @@
     "comment": "Komentarz",
     "comments": {
       "addPlaceholder": "Dodaj komentarz...",
+      "authors": "Autorzy komentarzy",
       "cancel": "Anuluj",
       "hideAll": "Ukryj komentarze",
       "moreReplies": "{count} więcej odpowiedzi",
@@ -133,6 +135,7 @@
         "displayTextHint": "Domyślnie używany jest zaznaczony tekst",
         "displayTextLabel": "Tekst do wyświetlenia",
         "displayTextPlaceholder": "Tekst do wyświetlenia",
+        "documentChanged": "Dokument zmienił się, gdy to okno było otwarte, dlatego link nie został zapisany. Zamknij okno i spróbuj ponownie.",
         "invalidUrl": "Wprowadź prawidłowy adres URL",
         "linkTo": "Połącz z",
         "removeLink": "Usuń link",
@@ -493,10 +496,12 @@
     "lockFile": "Zablokuj plik",
     "markupView": {
       "allMarkup": "Cała adiustacja",
+      "label": "Widoczna adiustacja",
       "noMarkup": "Bez adiustacji",
       "original": "Oryginał",
       "simple": "Prosta adiustacja"
     },
+    "moreActions": "Więcej działań",
     "moreFormatting": "Więcej formatowania",
     "networkError": "Błąd sieci. Sprawdź połączenie z internetem i spróbuj ponownie.",
     "nextChange": "Następna zmiana",
@@ -556,6 +561,7 @@
     "selectAll": "Zaznacz wszystkie",
     "showDetails": "Pokaż szczegóły",
     "somethingWentWrong": "Coś poszło nie tak",
+    "styleGroup": "Styl",
     "styles": {
       "heading1": "Nagłówek 1",
       "heading2": "Nagłówek 2",
@@ -563,7 +569,8 @@
       "normalText": "Normalny",
       "selectAriaLabel": "Wybierz styl akapitu",
       "subtitle": "Podtytuł",
-      "title": "Tytuł"
+      "title": "Tytuł",
+      "unnamed": "Styl bez nazwy"
     },
     "synced": "Zsynchronizowano",
     "syncing": "Synchronizowanie",
@@ -654,12 +661,17 @@
       "tableOfContents": "Spis treści",
       "watermark": "Znak wodny"
     },
+    "toolbarLoadFailed": "Pasek narzędzi nie został wczytany.",
     "trackedChanges": {
       "heldByLock": "Zablokowana kontrolka zawartości uniemożliwia zaakceptowanie lub odrzucenie tej zmiany.",
       "mainTextOnly": "Zmiany można przeglądać tylko w tekście głównym.",
       "replaced": "Zamieniono",
       "unknown": "Nieznane",
       "with": "na"
+    },
+    "trackingMode": {
+      "label": "Tryb edycji",
+      "suggesting": "Sugerowanie"
     },
     "trackingOff": "Śledzenie: wyłączone",
     "trackingOn": "Śledzenie: włączone",

@@ -15,6 +15,7 @@
     "bold": "Tučné",
     "boldShortcut": "Tučné (Ctrl+B)",
     "bulletList": "Odrážkový zoznam",
+    "changesGroup": "Zmeny",
     "checkingDocxEditDescription": "Ešte sa kontroluje, či možno tento DOCX bezpečne upravovať. Skúste to znova, keď sa dokument načíta.",
     "checkingDocxEditTitle": "Kontrola dokumentu",
     "clearDate": "Vymazať dátum",
@@ -43,6 +44,7 @@
     "comment": "Komentár",
     "comments": {
       "addPlaceholder": "Pridať komentár...",
+      "authors": "Autori komentárov",
       "cancel": "Zrušiť",
       "hideAll": "Skryť komentáre",
       "moreReplies": "{count} ďalších odpovedí",
@@ -133,6 +135,7 @@
         "displayTextHint": "Predvolene sa použije vybratý text",
         "displayTextLabel": "Zobrazovaný text",
         "displayTextPlaceholder": "Text na zobrazenie",
+        "documentChanged": "Dokument sa zmenil, keď bolo toto okno otvorené, odkaz sa preto neuložil. Zatvorte okno a skúste to znova.",
         "invalidUrl": "Zadajte platnú URL adresu",
         "linkTo": "Prepojiť na",
         "removeLink": "Odstrániť prepojenie",
@@ -493,10 +496,12 @@
     "lockFile": "Zamknúť súbor",
     "markupView": {
       "allMarkup": "Všetky revízie",
+      "label": "Zobrazené revízie",
       "noMarkup": "Bez revízií",
       "original": "Pôvodný",
       "simple": "Jednoduché revízie"
     },
+    "moreActions": "Ďalšie akcie",
     "moreFormatting": "Ďalšie formátovanie",
     "networkError": "Chyba siete. Skontrolujte internetové pripojenie a skúste znova.",
     "nextChange": "Ďalšia zmena",
@@ -556,6 +561,7 @@
     "selectAll": "Vybrať všetko",
     "showDetails": "Zobraziť detaily",
     "somethingWentWrong": "Niečo sa pokazilo",
+    "styleGroup": "Štýl",
     "styles": {
       "heading1": "Nadpis 1",
       "heading2": "Nadpis 2",
@@ -563,7 +569,8 @@
       "normalText": "Normálny",
       "selectAriaLabel": "Vybrať štýl odseku",
       "subtitle": "Podnadpis",
-      "title": "Názov"
+      "title": "Názov",
+      "unnamed": "Štýl bez názvu"
     },
     "synced": "Synchronizované",
     "syncing": "Synchronizuje sa",
@@ -654,12 +661,17 @@
       "tableOfContents": "Obsah",
       "watermark": "Vodotlač"
     },
+    "toolbarLoadFailed": "Panel nástrojov sa nenačítal.",
     "trackedChanges": {
       "heldByLock": "Uzamknutý ovládací prvok obsahu bráni prijatiu alebo odmietnutiu tejto zmeny.",
       "mainTextOnly": "Zmeny možno prechádzať a vybavovať len v hlavnom texte.",
       "replaced": "Nahradené",
       "unknown": "Neznáme",
       "with": "za"
+    },
+    "trackingMode": {
+      "label": "Režim úprav",
+      "suggesting": "Návrhy"
     },
     "trackingOff": "Sledovanie: vypnuté",
     "trackingOn": "Sledovanie: zapnuté",

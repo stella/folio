@@ -7,6 +7,7 @@ import type {} from "../parity/canonicalBridge";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import type {} from "../parity/parity-fixture";
 import { PLAYGROUND_PORTS } from "../parity/playgroundHosts";
+import { revealTool } from "../support/editorToolbar";
 
 declare global {
   var __folioPlayground:
@@ -216,7 +217,7 @@ for (const adapter of adapters) {
         .click();
       if (adapter.name === "React") {
         const insert = page.locator('[data-testid="toolbar-insert-table"]');
-        await expect(insert).toBeVisible();
+        await revealTool(page, insert);
         await insert.click();
       } else {
         // Vue's Insert > Table picker runs the same core insertTableInView.

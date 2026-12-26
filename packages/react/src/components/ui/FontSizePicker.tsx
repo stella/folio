@@ -91,7 +91,7 @@ export function FontSizePicker({
         gate={readOnlyGate}
         ariaLabel={ariaLabel}
         width={triggerStyle.width}
-        className="tabular-nums"
+        className="px-0 tabular-nums [&_svg]:hidden"
       >
         {selectedLabel ?? placeholder}
       </ReadOnlyPicker>
@@ -99,11 +99,14 @@ export function FontSizePicker({
   }
 
   return (
-    <Select value={selectedLabel} onValueChange={handleValueChange}>
+    <Select // `null` is "none chosen"; `undefined` would leave the first value for good.
+      value={selectedLabel ?? null}
+      onValueChange={handleValueChange}
+    >
       <SelectTrigger
         aria-label={ariaLabel}
         size="sm"
-        className="min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text-muted)] tabular-nums shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
+        className="folio-font-size-picker min-h-0 min-w-0 justify-center border-transparent px-0 text-center bg-transparent text-sm text-[var(--doc-text)] tabular-nums shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)] [&_svg]:hidden"
         style={triggerStyle}
       >
         <SelectValue placeholder={placeholder} />

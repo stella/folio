@@ -138,9 +138,10 @@ jobs:
       interactions_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).interactions) }}
       # Full depth runs every spec in the interactions job; a pull request runs
       # the specs its changed paths select (scripts/interaction-spec-owners.ts).
-      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && (steps.interaction-specs.outputs.specs != '' || steps.interaction-specs.outputs.parity_specs != ''))) }}
+      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && (steps.interaction-specs.outputs.specs != '' || steps.interaction-specs.outputs.parity_specs != '' || steps.interaction-specs.outputs.webview_specs != ''))) }}
       interaction_specs: ${{ steps.interaction-specs.outputs.specs }}
       interaction_parity_specs: ${{ steps.interaction-specs.outputs.parity_specs }}
+      interaction_webview_specs: ${{ steps.interaction-specs.outputs.webview_specs }}
       differential_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).differential) }}
       test_shards: ${{ steps.test-shards.outputs.test_shards }}
       packaged_consumer_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || steps.api-plan.outputs.packaged_consumer_required == 'true' || fromJSON(steps.plan.outputs.areas).packaged_consumer) }}
@@ -1154,6 +1155,14 @@ jobs:
           read -ra specs <<< "$PARITY_SPECS"
           bunx playwright test --project=parity "${specs[@]}" --workers=1 --output=test-results/parity
 
+      - name: Run the selected VS Code bundle specs
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' && needs.ci-plan.outputs.interaction_webview_specs != '' }}
+        env:
+          WEBVIEW_SPECS: ${{ needs.ci-plan.outputs.interaction_webview_specs }}
+        run: |
+          read -ra specs <<< "$WEBVIEW_SPECS"
+          bun run --cwd packages/editor-web test:e2e "${specs[@]}"
+
       - name: Upload failed interaction artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1415,8 +1424,10 @@ jobs:
         env:
           FOLIO_PACKED_TARBALLS: test-results/package-tarballs
 
+      # A pull request runs the smoke when its paths select the VS Code bundle's
+      # specs: both drive the editor's chrome inside another host.
       - name: Install Playwright Chromium
-        if: needs.ci-plan.outputs.suite_depth == 'full'
+        if: needs.ci-plan.outputs.suite_depth == 'full' || needs.ci-plan.outputs.interaction_webview_specs != ''
         uses: ./.github/actions/playwright-deps
 
       # Runtime half of the same gate: serve the built consumer and drive it in a
@@ -1424,7 +1435,7 @@ jobs:
       # build time but fails to spawn/execute, and UI strings missing from the
       # shipped runtime catalog (IntlError: MISSING_MESSAGE).
       - name: Runtime smoke over packed tarballs
-        if: needs.ci-plan.outputs.suite_depth == 'full'
+        if: needs.ci-plan.outputs.suite_depth == 'full' || needs.ci-plan.outputs.interaction_webview_specs != ''
         run: bun run test:packaged-consumer-smoke
         env:
           FOLIO_PACKED_TARBALLS: test-results/package-tarballs
