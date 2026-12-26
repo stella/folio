@@ -28,7 +28,9 @@ inputs:
     required: false
     default: none
   save:
-    description: Save the install cache after the job; false restores only.
+    description: >-
+      Save the install cache after a job on main, where every run can read it.
+      Runs on other refs, and false, restore only.
     required: false
     default: "true"
 
@@ -183,7 +185,7 @@ runs:
       # Caches downloaded package tarballs (~/.bun/install/cache), not
       # node_modules, so `bun ci` still resolves against the frozen lockfile
       # and only skips re-downloading unchanged packages.
-      if: inputs.install-cache == 'actions' && inputs.save != 'false'
+      if: inputs.install-cache == 'actions' && inputs.save != 'false' && github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
@@ -192,7 +194,7 @@ runs:
           bun-install-${{ runner.os }}-${{ steps.version.outputs.version }}-
 
     - name: Restore Bun install cache without saving
-      if: inputs.install-cache == 'actions' && inputs.save == 'false'
+      if: inputs.install-cache == 'actions' && (inputs.save == 'false' || github.ref != 'refs/heads/main')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
