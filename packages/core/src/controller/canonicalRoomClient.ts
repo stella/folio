@@ -152,9 +152,12 @@ export const createCanonicalRoomClient = ({
     ]);
   };
 
-  const deliver = (batches: readonly unknown[]): void =>
+  /** Batches a subscriber's change of leader outdates come again from the new one. */
+  const deliver = (batches: readonly unknown[]): void => {
+    const current = transition;
     runEveryStep(
       batches.map((value) => () => {
+        if (transition !== current) return;
         const batch = validateSequencedBatch(value);
         if (batch.isErr()) {
           onInvalid(batch.error.message, batch.error);
@@ -168,6 +171,7 @@ export const createCanonicalRoomClient = ({
         );
       }),
     );
+  };
 
   const settleAnswer = (value: unknown): void => {
     const outcome = decodeRoomSubmission(value);

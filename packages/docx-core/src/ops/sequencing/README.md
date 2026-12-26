@@ -405,8 +405,8 @@ lost silently. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
 a composition is pending. The controller holds no Yjs state. A subscriber or
-listener that throws keeps no other from being told: each hears every batch,
-then the first error reaches whoever delivered it.
+listener that throws keeps no other from being told: as batches arrive, each
+hears every one, then the first error reaches whoever delivered them.
 
 ## Room transports
 

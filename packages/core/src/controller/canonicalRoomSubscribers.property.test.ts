@@ -222,6 +222,34 @@ test("a throwing connection listener keeps no lease call from the next authority
   expect((await lease).isErr()).toBe(true);
 });
 
+test("a subscriber's change of leader ends the old leader's delivery", async () => {
+  const room = await createRoomPeers(emptyRoomCoverage());
+  const { journal } = servedJournal(room, 2);
+  const client = createCanonicalRoomClient({
+    snapshot: room.snapshot,
+    self: "reader",
+    post: () => {},
+    presenceRefreshMs: 0,
+    onInvalid: (message) => panic(message),
+  });
+  const { transport } = client;
+  client.receive({ type: "leader", term: 1, headRev: 0 });
+  const heard: string[] = [];
+  transport.onConnection((connected) => {
+    if (connected)
+      transport.subscribe(0, ({ revision }) => heard.push(`new ${revision}`));
+  });
+  transport.subscribe(0, ({ revision }) => {
+    heard.push(`old ${revision}`);
+    client.receive({ type: "leader", term: 2, headRev: 0 });
+  });
+  client.receive({ type: "sequenced", term: 1, batches: journal });
+  expect(heard).toEqual(["old 1"]);
+  client.receive({ type: "sequenced", term: 2, batches: journal });
+  expect(heard).toEqual(["old 1", "new 1", "new 2"]);
+  client.close();
+});
+
 test("a throwing commit listener keeps no commit from a room's binding", async () => {
   const { base } = await createRoomPeers(emptyRoomCoverage());
   const session = createCanonicalSession(base).unwrap();
