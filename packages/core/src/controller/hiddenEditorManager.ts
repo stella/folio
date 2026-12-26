@@ -134,6 +134,8 @@ import {
 } from "../prosemirror/noteReferenceOccurrences";
 import { fieldsByParagraph } from "../prosemirror/numberedRefFields";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
+import { aiCitationDecorationsKey } from "../prosemirror/plugins/aiCitationDecorations";
+import { aiSuggestionDecorationsKey } from "../prosemirror/plugins/aiSuggestionDecorations";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import {
   createDocumentStyleContextPlugin,
@@ -141,6 +143,7 @@ import {
 } from "../prosemirror/plugins/documentStyles";
 import { createHiddenEditorLayoutWindowPlugin } from "../prosemirror/plugins/hiddenEditorLayoutWindow";
 import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
+import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
 import {
   getTemplateSlashMenu,
   markTemplateSlashInput,
@@ -619,8 +622,20 @@ const samePreparedSessionInputs = (
   left.extensionManager === right.extensionManager &&
   samePluginList(left.externalPlugins, right.externalPlugins);
 
-const isTemplatePlugin = (plugin: Plugin) =>
-  templateDirectivesKey.owns(plugin) || templateSlashMenuKey.owns(plugin);
+/**
+ * Host plugins whose state the pages, overlays and menus read. The live editor
+ * keeps them whole, so what a host pushes into them is shown.
+ */
+const VIEW_STATE_PLUGINS = [
+  aiCitationDecorationsKey,
+  aiSuggestionDecorationsKey,
+  templateDirectivesKey,
+  templatePreviewValuesKey,
+  templateSlashMenuKey,
+] as const;
+
+const isViewStatePlugin = (plugin: Plugin) =>
+  VIEW_STATE_PLUGINS.some((family) => family.owns(plugin));
 
 /** What mounts a deferred view when no input or call needs it first. */
 type DeferredMountTrigger =
@@ -906,10 +921,9 @@ export const createHiddenEditorManager = (
           ...(deps.getExtensionManager()?.getPlugins() ?? []),
           ...deps.getExternalPlugins(),
         ].flatMap(({ props }) => clipboardTransformPlugin(props)),
-        // Template scans and the slash trigger need state in the projection.
         // Other host plugins remain observers and cannot append edits.
         ...deps.getExternalPlugins().flatMap((plugin) => {
-          if (isTemplatePlugin(plugin)) return [plugin];
+          if (isViewStatePlugin(plugin)) return [plugin];
           const { view: observe } = plugin.spec;
           return observe === undefined ? [] : [new PMPlugin({ view: observe })];
         }),
@@ -2834,20 +2848,21 @@ export const createHiddenEditorManager = (
     ]);
   };
 
-  /** Give the open view, if any, the host's current template plugins. */
-  const refreshTemplatePlugins = (): void => {
+  /** Give the open view, if any, the host's current view-state plugins. */
+  const refreshViewStatePlugins = (): void => {
     if (view === null) return;
     const { state } = view;
     const external = deps.getExternalPlugins();
     if (
-      templateDirectivesKey.get(state) ===
-        external.find(templateDirectivesKey.owns) &&
-      templateSlashMenuKey.get(state) ===
-        external.find(templateSlashMenuKey.owns)
+      VIEW_STATE_PLUGINS.every(
+        (family) => family.get(state) === external.find(family.owns),
+      )
     )
       return;
-    const plugins = state.plugins.filter((plugin) => !isTemplatePlugin(plugin));
-    plugins.push(...external.filter(isTemplatePlugin));
+    const plugins = state.plugins.filter(
+      (plugin) => !isViewStatePlugin(plugin),
+    );
+    plugins.push(...external.filter(isViewStatePlugin));
     view.updateState(state.reconfigure({ plugins }));
   };
 
@@ -2919,7 +2934,7 @@ export const createHiddenEditorManager = (
           state: view.state.reconfigure({ plugins: [...view.state.plugins] }),
         });
       }
-      refreshTemplatePlugins();
+      refreshViewStatePlugins();
       return;
     }
 

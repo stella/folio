@@ -39,9 +39,24 @@ import { expectCommentRangeBoundaryAttrs } from "../prosemirror/commentRangeBoun
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { insertTableOfContentsInView } from "../prosemirror/insertOperations";
 import {
+  aiCitationDecorationsKey,
+  createAICitationDecorationsPlugin,
+  setAICitationsMeta,
+} from "../prosemirror/plugins/aiCitationDecorations";
+import {
+  aiSuggestionDecorationsKey,
+  createAISuggestionDecorationsPlugin,
+  setAISuggestionsMeta,
+} from "../prosemirror/plugins/aiSuggestionDecorations";
+import {
   createTemplateDirectivesPlugin,
   getTemplateDirectives,
 } from "../prosemirror/plugins/templateDirectives";
+import {
+  createTemplatePreviewValuesPlugin,
+  setTemplatePreviewValues,
+  templatePreviewValuesKey,
+} from "../prosemirror/plugins/templatePreviewValues";
 import {
   getTemplateSlashMenu,
   templateSlashMenuPlugin,
@@ -504,6 +519,83 @@ for (const session of ["canonical"] as const) {
     });
   }
 }
+
+test.each(["at mount", "added later"] as const)(
+  "the live editor keeps what a host shows through folio's plugins, installed %s",
+  (installed) => {
+    const releaseDom = acquireHarnessDom();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const source = createEmptyDocument({ initialText: "Dear {{ client }}" });
+    const plugins = [
+      createAISuggestionDecorationsPlugin(),
+      createAICitationDecorationsPlugin(),
+      createTemplatePreviewValuesPlugin(),
+    ];
+    let enabled = installed === "at mount";
+    const { deps } = makeDeps({
+      getHost: () => host,
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getExternalPlugins: () => (enabled ? plugins : []),
+    });
+    const manager = createHiddenEditorManager(deps);
+    try {
+      manager.ensureView();
+      enabled = true;
+      manager.syncExternalDocument();
+      const view = manager.getView() ?? panic("Expected a body view");
+      const range = { from: 1, to: 5 };
+      const suggestions = setAISuggestionsMeta([
+        {
+          id: "suggestion",
+          topic: "Greeting",
+          status: "pending",
+          severity: "style",
+          range,
+          originalText: "Dear",
+          suggestedText: "Hello",
+          contextBefore: "",
+          contextAfter: "",
+          rationale: "",
+        },
+      ]);
+      const citations = setAICitationsMeta([{ id: "citation", ...range }]);
+      view.dispatch(
+        view.state.tr
+          .setMeta(suggestions.key, suggestions.payload)
+          .setMeta(citations.key, citations.payload),
+      );
+      setTemplatePreviewValues(view, {
+        mode: "highlighted",
+        values: { client: "ACME" },
+      });
+      const shown = () => ({
+        suggestions: aiSuggestionDecorationsKey
+          .getState(view.state)
+          ?.suggestions.map(({ id }) => id),
+        citations: aiCitationDecorationsKey
+          .getState(view.state)
+          ?.citations.map(({ id }) => id),
+        values: templatePreviewValuesKey
+          .getState(view.state)
+          ?.entries.map(({ value }) => value),
+      });
+      const expected = {
+        suggestions: ["suggestion"],
+        citations: ["citation"],
+        values: ["ACME"],
+      };
+      expect(shown()).toEqual(expected);
+      manager.syncExternalDocument();
+      expect(shown()).toEqual(expected);
+    } finally {
+      manager.destroyView();
+      host.remove();
+      releaseDom();
+    }
+  },
+);
 
 test.each(["", "Dear "] as const)(
   "a canonical template command after %j replaces only the typed range",
