@@ -2673,6 +2673,19 @@ const patchNumberingByNamespace = ({
   );
 };
 
+const numberingRoot = (xml: string): XmlElement | null => {
+  const root = parseXmlDocument(xml);
+  return root &&
+    getLocalName(root.name) === "numbering" &&
+    WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(root) ?? "")
+    ? root
+    : null;
+};
+
+/** Whether the part has a root that definitions can stand in. */
+export const hasNumberingRoot = (xml: string): boolean =>
+  numberingRoot(xml) !== null;
+
 /** Both save paths must write changed definitions and newly referenced instances together. */
 export const patchNumberingDefinitions = ({
   originalXml,
@@ -2693,13 +2706,8 @@ export const patchNumberingDefinitions = ({
   ) {
     return originalXml;
   }
-  const original = parseXmlDocument(originalXml);
-  if (
-    !original ||
-    getLocalName(original.name) !== "numbering" ||
-    !WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(original) ?? "")
-  )
-    return null;
+  const original = numberingRoot(originalXml);
+  if (original === null) return null;
   const rootAttributes = rootChanged
     ? numberingRootAttributes({
         original,
@@ -2710,8 +2718,9 @@ export const patchNumberingDefinitions = ({
     : undefined;
   // The literal splice below finds `<w:abstractNum` / `<w:num`; any other
   // spelling goes through the parser, which reads definitions by namespace,
-  // as does a root whose attributes change.
+  // as does a root whose attributes change or that closes itself.
   if (
+    !originalXml.includes(NUMBERING_CLOSE_ROOT) ||
     rootAttributes !== undefined ||
     getNamespacePrefix(original.name ?? "") !== "w" ||
     !hasCanonicalWordprocessingPrefixes(originalXml)
