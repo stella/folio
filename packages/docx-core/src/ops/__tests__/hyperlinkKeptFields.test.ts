@@ -5,8 +5,13 @@
  * goes once the link points to an anchor in this one, and the link's runs
  * keep how they look.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import fc from "fast-check";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import type {
   Document,
   Hyperlink,
@@ -18,6 +23,8 @@ import { contractViolation } from "../contract";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import type { HyperlinkEditorIntent } from "../hyperlinkIntent";
 import { OP_STORIES } from "../types";
+
+setDefaultTimeout(propertyTestTimeout(30_000));
 
 const FIELDS = {
   rId: "rIdLink",
@@ -243,5 +250,82 @@ describe("writing new text over a link", () => {
         { type: "run", content: [{ type: "text", text: "our page" }] },
       ],
     });
+  });
+});
+
+/** Addresses as files hold them, also those an edit could not write anew. */
+const storedAddress = fc.oneof(
+  fc.constantFrom(
+    "ftp://example.test/file",
+    "HTTPS://Example.TEST",
+    " https://example.test/a b ",
+    "file:///share/a.docx",
+    "../terms.docx",
+    "custom:x",
+  ),
+  fc.webUrl(),
+  fc.string({ minLength: 1 }).filter((value) => !value.startsWith("#")),
+);
+const addressFields: fc.Arbitrary<Pick<Hyperlink, "href" | "anchor" | "rId">> =
+  fc.oneof(
+    fc.record(
+      {
+        href: storedAddress,
+        anchor: fc.constant("part"),
+        rId: fc.constant("r"),
+      },
+      { requiredKeys: ["href"] },
+    ),
+    fc.record(
+      { anchor: fc.constant("part"), rId: fc.constant("r") },
+      { requiredKeys: [] },
+    ),
+  );
+
+describe("an address an edit leaves as it is", () => {
+  test("is stored as it was, whatever the edit changes beside it", () => {
+    assertProperty(
+      fc.property(
+        addressFields,
+        fc.constantFrom("tooltip", "text"),
+        (address, changed) => {
+          const source: Hyperlink = {
+            type: "hyperlink",
+            tooltip: "Old page",
+            ...address,
+            children: [coloured("site")],
+          };
+          const range = {
+            from: at(0),
+            to: at(4),
+            href:
+              address.href ??
+              (address.anchor === undefined ? "" : `#${address.anchor}`),
+          };
+          const result = onlyLink(
+            edited(
+              [source],
+              changed === "tooltip"
+                ? { type: "setHyperlink", ...range, tooltip: "New page" }
+                : { type: "insertHyperlink", ...range, text: "page" },
+            ),
+          );
+          expect(result?.fields).toEqual({
+            type: "hyperlink",
+            ...address,
+            tooltip: changed === "tooltip" ? "New page" : "Old page",
+          });
+        },
+      ),
+      { id: "hyperlink-untouched-address", numRuns: 200 },
+    );
+  });
+
+  test("gives up its tooltip to an empty one", () => {
+    const intent = { ...retarget(4, FIELDS.href), tooltip: "" };
+    const { tooltip: _tooltip, ...kept } = FIELDS;
+    expect(
+      onlyLink(edited([link([coloured("site")])], intent))?.fields,
+    ).toEqual({ type: "hyperlink", ...kept });
   });
 });

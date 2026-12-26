@@ -12,6 +12,7 @@ import {
   interactionModuleGraph,
   interactionSpecs,
   isParitySpec,
+  isWebviewSpec,
   selectInteractionSpecs,
 } from "./interaction-spec-owners";
 
@@ -99,6 +100,21 @@ test("a table painter change selects the table row break spec", () => {
     "tests/visual/table-row-break.interactions.spec.ts",
   );
   expect(selected.length).toBeLessThan(specs.length);
+});
+
+test("a toolbar change selects the specs of the VS Code bundle", () => {
+  const webview = specs.filter(isWebviewSpec);
+  expect(webview).toContain("packages/editor-web/tests/webview.spec.ts");
+  for (const file of [
+    "packages/react/src/components/EditorBar.tsx",
+    "packages/react/src/components/TrackingModePicker.tsx",
+    "tests/support/editorToolbar.ts",
+    "packages/editor-web/src/mount.tsx",
+  ])
+    expect(select(file)).toEqual(expect.arrayContaining(webview));
+  expect(
+    select("packages/core/src/layout-painter/renderTable.ts"),
+  ).not.toContain("packages/editor-web/tests/webview.spec.ts");
 });
 
 test("a changed spec selects itself and a changed helper selects its importers", () => {

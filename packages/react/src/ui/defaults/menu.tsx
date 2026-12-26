@@ -12,6 +12,7 @@ import type {
   FolioMenuSeparatorProps,
   FolioMenuTriggerProps,
 } from "../folio-ui";
+import { usePopupDirection } from "../popupDirection";
 
 /**
  * Built-in, dependency-light Menu parts used when a consumer does not inject
@@ -41,6 +42,7 @@ function DefaultMenuPopup({
   alignOffset,
   ...props
 }: FolioMenuPopupProps): JSX.Element {
+  const direction = usePopupDirection();
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -55,6 +57,7 @@ function DefaultMenuPopup({
       >
         <MenuPrimitive.Popup
           className={cn("folio-default-menu-popup", className)}
+          dir={direction}
           {...props}
         >
           {children}

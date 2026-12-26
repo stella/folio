@@ -501,8 +501,15 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     return control() ?? panic(`Missing ${label}.`);
   };
   const toggle = async () => {
-    const button = await waitForControl("Ruler");
+    // The ruler's switch stands in the toolbar's "…" popup.
+    const more = await waitForControl("More formatting");
+    await act(async () => more.click());
+    const button =
+      document.querySelector<HTMLElement>(
+        '[data-testid="toolbar-toggle-ruler"]',
+      ) ?? panic("Missing the ruler's switch.");
     await act(async () => button.click());
+    await act(async () => more.click());
   };
   try {
     await Promise.all([

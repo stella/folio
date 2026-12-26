@@ -6,6 +6,7 @@
  */
 
 import { sameListState } from "@stll/folio-core/prosemirror";
+import { parseDOMHighlightColor } from "@stll/folio-core/prosemirror/extensions/marks/HighlightExtension";
 import type {
   ParagraphFormatting,
   TextFormatting,
@@ -156,8 +157,10 @@ export function applyFormattingAction(
         if (action.value === "" || action.value === "none") {
           newFormatting.highlight = "none";
         } else {
-          newFormatting.highlight = (mapHexToHighlightName(action.value) ||
-            "yellow") as NonNullable<TextFormatting["highlight"]>;
+          newFormatting.highlight =
+            parseDOMHighlightColor(
+              mapHexToHighlightName(action.value) ?? action.value,
+            ) ?? "yellow";
         }
         return newFormatting;
       case "alignment":

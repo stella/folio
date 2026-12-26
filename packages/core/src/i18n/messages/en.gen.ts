@@ -19,6 +19,7 @@ export const messages: FolioMessages = {
     "bold": "Bold",
     "boldShortcut": "Bold (Ctrl+B)",
     "bulletList": "Bullet List",
+    "changesGroup": "Changes",
     "checkingDocxEditDescription": "This DOCX is still being checked for safe editing. Try again when the document finishes loading.",
     "checkingDocxEditTitle": "Checking document",
     "clearDate": "Clear date",
@@ -47,6 +48,7 @@ export const messages: FolioMessages = {
     "comment": "Comment",
     "comments": {
       "addPlaceholder": "Add a comment...",
+      "authors": "Comment authors",
       "cancel": "Cancel",
       "hideAll": "Hide comments",
       "moreReplies": "{count} more replies",
@@ -137,6 +139,7 @@ export const messages: FolioMessages = {
         "displayTextHint": "Defaults to the selected text",
         "displayTextLabel": "Display text",
         "displayTextPlaceholder": "Text to display",
+        "documentChanged": "The document changed while this window was open, so the link was not saved. Close the window and try again.",
         "invalidUrl": "Enter a valid URL",
         "linkTo": "Link to",
         "removeLink": "Remove link",
@@ -497,10 +500,12 @@ export const messages: FolioMessages = {
     "lockFile": "Lock file",
     "markupView": {
       "allMarkup": "All Markup",
+      "label": "Shown markup",
       "noMarkup": "No Markup",
       "original": "Original",
       "simple": "Simple Markup"
     },
+    "moreActions": "More actions",
     "moreFormatting": "More formatting",
     "networkError": "Network error. Please check your internet connection and try again.",
     "nextChange": "Next Change",
@@ -560,6 +565,7 @@ export const messages: FolioMessages = {
     "selectAll": "Select all",
     "showDetails": "Show details",
     "somethingWentWrong": "Something went wrong",
+    "styleGroup": "Style",
     "styles": {
       "heading1": "Heading 1",
       "heading2": "Heading 2",
@@ -567,7 +573,8 @@ export const messages: FolioMessages = {
       "normalText": "Normal",
       "selectAriaLabel": "Select paragraph style",
       "subtitle": "Subtitle",
-      "title": "Title"
+      "title": "Title",
+      "unnamed": "Unnamed style"
     },
     "synced": "Synced",
     "syncing": "Syncing",
@@ -658,12 +665,17 @@ export const messages: FolioMessages = {
       "tableOfContents": "Table of Contents",
       "watermark": "Watermark"
     },
+    "toolbarLoadFailed": "The toolbar did not load.",
     "trackedChanges": {
       "heldByLock": "A locked content control prevents accepting or rejecting this change.",
       "mainTextOnly": "Changes can be reviewed in the main text only.",
       "replaced": "Replaced",
       "unknown": "Unknown",
       "with": "with"
+    },
+    "trackingMode": {
+      "label": "Editing mode",
+      "suggesting": "Suggesting"
     },
     "trackingOff": "Tracking: Off",
     "trackingOn": "Tracking: On",

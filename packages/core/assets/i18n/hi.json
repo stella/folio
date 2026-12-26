@@ -15,6 +15,7 @@
     "bold": "बोल्ड",
     "boldShortcut": "बोल्ड (Ctrl+B)",
     "bulletList": "बुलेट सूची",
+    "changesGroup": "परिवर्तन",
     "checkingDocxEditDescription": "अभी भी जाँच की जा रही है कि इस DOCX को सुरक्षित रूप से संपादित किया जा सकता है या नहीं। दस्तावेज़ लोड होने के बाद फिर से प्रयास करें।",
     "checkingDocxEditTitle": "दस्तावेज़ की जाँच हो रही है",
     "clearDate": "दिनांक साफ़ करें",
@@ -43,6 +44,7 @@
     "comment": "टिप्पणी",
     "comments": {
       "addPlaceholder": "एक टिप्पणी जोड़ें...",
+      "authors": "टिप्पणियों के लेखक",
       "cancel": "रद्द करें",
       "hideAll": "टिप्पणियाँ छिपाएँ",
       "moreReplies": "{count} और उत्तर",
@@ -133,6 +135,7 @@
         "displayTextHint": "डिफ़ॉल्ट रूप से चयनित पाठ",
         "displayTextLabel": "प्रदर्शित पाठ",
         "displayTextPlaceholder": "प्रदर्शित करने के लिए पाठ",
+        "documentChanged": "यह विंडो खुली रहने के दौरान दस्तावेज़ बदल गया, इसलिए लिंक सहेजा नहीं गया। विंडो बंद करें और फिर से प्रयास करें।",
         "invalidUrl": "मान्य URL दर्ज करें",
         "linkTo": "इससे लिंक करें",
         "removeLink": "लिंक हटाएँ",
@@ -493,10 +496,12 @@
     "lockFile": "फ़ाइल लॉक करें",
     "markupView": {
       "allMarkup": "सभी मार्कअप",
+      "label": "दिखाया गया मार्कअप",
       "noMarkup": "कोई मार्कअप नहीं",
       "original": "मूल",
       "simple": "सरल मार्कअप"
     },
+    "moreActions": "अन्य क्रियाएँ",
     "moreFormatting": "अधिक प्रारूपण",
     "networkError": "नेटवर्क त्रुटि। अपना इंटरनेट कनेक्शन जाँचें और फिर से प्रयास करें।",
     "nextChange": "अगला परिवर्तन",
@@ -556,6 +561,7 @@
     "selectAll": "सभी चुनें",
     "showDetails": "विवरण दिखाएं",
     "somethingWentWrong": "कुछ गलत हो गया",
+    "styleGroup": "शैली",
     "styles": {
       "heading1": "शीर्षक 1",
       "heading2": "शीर्षक 2",
@@ -563,7 +569,8 @@
       "normalText": "सामान्य",
       "selectAriaLabel": "अनुच्छेद शैली चुनें",
       "subtitle": "उपशीर्षक",
-      "title": "शीर्षक"
+      "title": "शीर्षक",
+      "unnamed": "अनाम शैली"
     },
     "synced": "सिंक किया गया",
     "syncing": "सिंक हो रहा है",
@@ -654,12 +661,17 @@
       "tableOfContents": "विषय-सूची",
       "watermark": "वॉटरमार्क"
     },
+    "toolbarLoadFailed": "टूलबार लोड नहीं हुआ।",
     "trackedChanges": {
       "heldByLock": "एक लॉक किया गया सामग्री नियंत्रण इस परिवर्तन को स्वीकार या अस्वीकार करने से रोकता है।",
       "mainTextOnly": "परिवर्तनों की समीक्षा केवल मुख्य पाठ में की जा सकती है।",
       "replaced": "बदला गया",
       "unknown": "अज्ञात",
       "with": "से"
+    },
+    "trackingMode": {
+      "label": "संपादन मोड",
+      "suggesting": "सुझाव"
     },
     "trackingOff": "ट्रैकिंग: बंद",
     "trackingOn": "ट्रैकिंग: चालू",

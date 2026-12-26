@@ -44,11 +44,14 @@ const tableDocument = (rowHeight: number) => {
           height: { value: rowHeight, type: "dxa" },
           heightRule: "atLeast",
         },
+        // With ids the document opens as it is; without them it is prepared
+        // and painted a second time, which can replace a pressed handle.
         cells: ["A", "B"].map((text) => ({
           type: "tableCell",
           content: [
             {
               type: "paragraph",
+              paraId: `0000000${text}`,
               content: [{ type: "run", content: [{ type: "text", text }] }],
             },
           ],
@@ -131,7 +134,10 @@ const dragAtZoom = async (
     await act(async () => {
       editor.current?.ensureEditorView({ focus: false });
     });
-    await actUntil(() => container.querySelector(selector) !== null);
+    // The pages are painted before the view that takes a resize exists.
+    await actUntil(
+      () => views.length > 0 && container.querySelector(selector) !== null,
+    );
     const handle =
       container.querySelector<HTMLElement>(selector) ??
       panic(`No handle ${selector}.`);

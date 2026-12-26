@@ -127,6 +127,16 @@ export const ArrowUpToLine = /* @__PURE__ */ icon(
   ],
 );
 
+export const ALargeSmallIcon = /* @__PURE__ */ icon(
+  "lucide lucide-a-large-small",
+  [
+    ["path", { d: "m15 16 2.536-7.328a1.02 1.02 1 0 1 1.928 0L22 16" }],
+    ["path", { d: "M15.697 14h5.606" }],
+    ["path", { d: "m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16" }],
+    ["path", { d: "M3.304 13h6.392" }],
+  ],
+);
+
 export const BaselineIcon = /* @__PURE__ */ icon("lucide lucide-baseline", [
   ["path", { d: "M4 20h16" }],
   ["path", { d: "m6 16 6-12 6 12" }],
@@ -221,6 +231,18 @@ export const FileIcon = /* @__PURE__ */ icon("lucide lucide-file", [
   ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5" }],
 ]);
 
+export const FileDiffIcon = /* @__PURE__ */ icon("lucide lucide-file-diff", [
+  [
+    "path",
+    {
+      d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+    },
+  ],
+  ["path", { d: "M9 10h6" }],
+  ["path", { d: "M12 13V7" }],
+  ["path", { d: "M9 17h6" }],
+]);
+
 export const FileWarningIcon = /* @__PURE__ */ icon(
   "lucide lucide-file-exclamation-point lucide-file-warning",
   [
@@ -249,6 +271,19 @@ export const Grid3x3 = /* @__PURE__ */ icon(
     ["path", { d: "M3 15h18" }],
     ["path", { d: "M9 3v18" }],
     ["path", { d: "M15 3v18" }],
+  ],
+);
+
+export const HighlighterIcon = /* @__PURE__ */ icon(
+  "lucide lucide-highlighter",
+  [
+    ["path", { d: "m9 11-6 6v3h9l3-3" }],
+    [
+      "path",
+      {
+        d: "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
+      },
+    ],
   ],
 );
 
@@ -331,7 +366,7 @@ export const ListTreeIcon = /* @__PURE__ */ icon("lucide lucide-list-tree", [
   ["path", { d: "M3 5v12a2 2 0 0 0 2 2h3" }],
 ]);
 
-export const MessageSquarePlus = /* @__PURE__ */ icon(
+export const MessageSquarePlusIcon = /* @__PURE__ */ icon(
   "lucide lucide-message-square-plus",
   [
     [
@@ -359,6 +394,10 @@ export const MessageSquareTextIcon = /* @__PURE__ */ icon(
     ["path", { d: "M7 7h8" }],
   ],
 );
+
+export const MinusIcon = /* @__PURE__ */ icon("lucide lucide-minus", [
+  ["path", { d: "M5 12h14" }],
+]);
 
 export const MoreHorizontalIcon = /* @__PURE__ */ icon(
   "lucide lucide-ellipsis lucide-more-horizontal",
@@ -439,6 +478,11 @@ export const PilcrowIcon = /* @__PURE__ */ icon("lucide lucide-pilcrow", [
   ["path", { d: "M13 4v16" }],
   ["path", { d: "M17 4v16" }],
   ["path", { d: "M19 4H9.5a4.5 4.5 0 0 0 0 9H13" }],
+]);
+
+export const PlusIcon = /* @__PURE__ */ icon("lucide lucide-plus", [
+  ["path", { d: "M5 12h14" }],
+  ["path", { d: "M12 5v14" }],
 ]);
 
 export const Redo2Icon = /* @__PURE__ */ icon("lucide lucide-redo-2", [
@@ -616,4 +660,11 @@ export const UnlinkIcon = /* @__PURE__ */ icon(
 export const XIcon = /* @__PURE__ */ icon("lucide lucide-x", [
   ["path", { d: "M18 6 6 18" }],
   ["path", { d: "m6 6 12 12" }],
+]);
+
+export const ZoomInIcon = /* @__PURE__ */ icon("lucide lucide-zoom-in", [
+  ["circle", { cx: "11", cy: "11", r: "8" }],
+  ["line", { x1: "21", x2: "16.65", y1: "21", y2: "16.65" }],
+  ["line", { x1: "11", x2: "11", y1: "8", y2: "14" }],
+  ["line", { x1: "8", x2: "14", y1: "11", y2: "11" }],
 ]);

@@ -15,6 +15,7 @@
     "bold": "Félkövér",
     "boldShortcut": "Félkövér (Ctrl+B)",
     "bulletList": "Felsorolás",
+    "changesGroup": "Módosítások",
     "checkingDocxEditDescription": "Még folyamatban van annak ellenőrzése, hogy ez a DOCX biztonságosan szerkeszthető-e. Próbálja újra, amikor a dokumentum betöltődött.",
     "checkingDocxEditTitle": "Dokumentum ellenőrzése",
     "clearDate": "Dátum törlése",
@@ -43,6 +44,7 @@
     "comment": "Megjegyzés",
     "comments": {
       "addPlaceholder": "Megjegyzés hozzáadása…",
+      "authors": "Megjegyzések szerzői",
       "cancel": "Mégse",
       "hideAll": "Megjegyzések elrejtése",
       "moreReplies": "még {count} válasz",
@@ -133,6 +135,7 @@
         "displayTextHint": "Alapértelmezés szerint a kijelölt szöveg",
         "displayTextLabel": "Megjelenő szöveg",
         "displayTextPlaceholder": "Megjelenítendő szöveg",
+        "documentChanged": "A dokumentum megváltozott, amíg ez az ablak nyitva volt, ezért a hivatkozás nem lett mentve. Zárja be az ablakot, és próbálja újra.",
         "invalidUrl": "Adjon meg érvényes URL-címet",
         "linkTo": "Hivatkozás erre",
         "removeLink": "Hivatkozás eltávolítása",
@@ -493,10 +496,12 @@
     "lockFile": "Fájl zárolása",
     "markupView": {
       "allMarkup": "Az összes korrektúra",
+      "label": "Megjelenített korrektúra",
       "noMarkup": "Nincs korrektúra",
       "original": "Az eredeti",
       "simple": "Az egyszerű korrektúra"
     },
+    "moreActions": "További műveletek",
     "moreFormatting": "További formázás",
     "networkError": "Hálózati hiba. Ellenőrizze az internetkapcsolatát, és próbálja újra.",
     "nextChange": "Következő módosítás",
@@ -556,6 +561,7 @@
     "selectAll": "Összes kijelölése",
     "showDetails": "Részletek megjelenítése",
     "somethingWentWrong": "Hiba történt",
+    "styleGroup": "Stílus",
     "styles": {
       "heading1": "Címsor 1",
       "heading2": "Címsor 2",
@@ -563,7 +569,8 @@
       "normalText": "Normál",
       "selectAriaLabel": "Bekezdésstílus kiválasztása",
       "subtitle": "Alcím",
-      "title": "Cím"
+      "title": "Cím",
+      "unnamed": "Névtelen stílus"
     },
     "synced": "Szinkronizálva",
     "syncing": "Szinkronizálás",
@@ -654,12 +661,17 @@
       "tableOfContents": "Tartalomjegyzék",
       "watermark": "Vízjel"
     },
+    "toolbarLoadFailed": "Az eszköztár nem töltődött be.",
     "trackedChanges": {
       "heldByLock": "Egy zárolt tartalomvezérlő megakadályozza a módosítás elfogadását vagy elutasítását.",
       "mainTextOnly": "A módosítások csak a főszövegben nézhetők át.",
       "replaced": "Lecserélve",
       "unknown": "Ismeretlen",
       "with": "erre:"
+    },
+    "trackingMode": {
+      "label": "Szerkesztési mód",
+      "suggesting": "Javaslattétel"
     },
     "trackingOff": "Korrektúra: ki",
     "trackingOn": "Korrektúra: be",

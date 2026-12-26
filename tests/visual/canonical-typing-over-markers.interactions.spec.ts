@@ -17,6 +17,7 @@ import {
 } from "../parity/canonicalInteractionAssertions";
 import { canonicalLoadFixture } from "../parity/canonicalLoadFixture";
 import { test } from "../parity/canonicalTest";
+import { chooseTrackingMode } from "../support/editorToolbar";
 
 const shape = DOCUMENT_SHAPES.find(({ id }) => id === "invisible-markers");
 if (shape === undefined) throw new TypeError("Missing the markers shape.");
@@ -58,10 +59,7 @@ for (const [adapter, port] of [
       await page.waitForSelector(".layout-page");
       await clearRefusals(page);
       await loadReady(page, source);
-      if (mode === "suggesting")
-        await page
-          .getByRole("button", { name: "Toggle Track Changes" })
-          .click();
+      if (mode === "suggesting") await chooseTrackingMode(page, "Suggesting");
       await page.locator(".layout-page").first().click();
       await page.keyboard.press(`${MODIFIER}+a`);
       await page.keyboard.type("xyz");

@@ -16,7 +16,7 @@ import {
   ClipboardPaste as ClipboardPasteIcon,
   Copy as CopyIcon,
   Grid3x3 as Grid3x3Icon,
-  MessageSquarePlus as MessageSquarePlusIcon,
+  MessageSquarePlusIcon,
   Scissors as ScissorsIcon,
   SquareDashed as SquareDashedIcon,
   TextSelect as TextSelectIcon,

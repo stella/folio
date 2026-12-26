@@ -15,6 +15,7 @@
     "bold": "Paryškintasis",
     "boldShortcut": "Paryškintasis (Ctrl+B)",
     "bulletList": "Ženklelių sąrašas",
+    "changesGroup": "Keitimai",
     "checkingDocxEditDescription": "Vis dar tikrinama, ar šį DOCX galima saugiai redaguoti. Bandykite dar kartą, kai dokumentas baigs krautis.",
     "checkingDocxEditTitle": "Tikrinamas dokumentas",
     "clearDate": "Išvalyti datą",
@@ -43,6 +44,7 @@
     "comment": "Komentaras",
     "comments": {
       "addPlaceholder": "Pridėti komentarą…",
+      "authors": "Komentarų autoriai",
       "cancel": "Atšaukti",
       "hideAll": "Slėpti komentarus",
       "moreReplies": "Dar {count} atsakymų",
@@ -133,6 +135,7 @@
         "displayTextHint": "Numatytasis yra pažymėtas tekstas",
         "displayTextLabel": "Rodomas tekstas",
         "displayTextPlaceholder": "Rodytinas tekstas",
+        "documentChanged": "Dokumentas pasikeitė, kol šis langas buvo atidarytas, todėl nuoroda neišsaugota. Uždarykite langą ir bandykite dar kartą.",
         "invalidUrl": "Įveskite tinkamą URL",
         "linkTo": "Sieti su",
         "removeLink": "Pašalinti saitą",
@@ -493,10 +496,12 @@
     "lockFile": "Užrakinti failą",
     "markupView": {
       "allMarkup": "Visi keitimai",
+      "label": "Rodomi keitimai",
       "noMarkup": "Nėra keitimų",
       "original": "Pradinis",
       "simple": "Supaprastintas žymėjimas"
     },
+    "moreActions": "Daugiau veiksmų",
     "moreFormatting": "Daugiau formatavimo",
     "networkError": "Tinklo klaida. Patikrinkite interneto ryšį ir bandykite dar kartą.",
     "nextChange": "Kitas keitimas",
@@ -556,6 +561,7 @@
     "selectAll": "Pasirinkti visus",
     "showDetails": "Rodyti detales",
     "somethingWentWrong": "Kažkas nepavyko",
+    "styleGroup": "Stilius",
     "styles": {
       "heading1": "1 antraštė",
       "heading2": "2 antraštė",
@@ -563,7 +569,8 @@
       "normalText": "Įprastas",
       "selectAriaLabel": "Pasirinkite pastraipos stilių",
       "subtitle": "Paantraštė",
-      "title": "Pavadinimas"
+      "title": "Pavadinimas",
+      "unnamed": "Stilius be pavadinimo"
     },
     "synced": "Sinchronizuota",
     "syncing": "Sinchronizuojama",
@@ -654,12 +661,17 @@
       "tableOfContents": "Turinys",
       "watermark": "Vandens ženklas"
     },
+    "toolbarLoadFailed": "Įrankių juosta neįkelta.",
     "trackedChanges": {
       "heldByLock": "Užrakintas turinio valdiklis neleidžia priimti ar atmesti šio pakeitimo.",
       "mainTextOnly": "Pakeitimus galima peržiūrėti tik pagrindiniame tekste.",
       "replaced": "Pakeista",
       "unknown": "Nežinoma",
       "with": "į"
+    },
+    "trackingMode": {
+      "label": "Redagavimo režimas",
+      "suggesting": "Siūlymai"
     },
     "trackingOff": "Sekimas: išjungtas",
     "trackingOn": "Sekimas: įjungtas",

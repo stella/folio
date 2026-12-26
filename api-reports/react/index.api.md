@@ -705,17 +705,14 @@ export type FontOption = {
 };
 
 // @public (undocumented)
-export function FormattingBar(props: FormattingBarProps): React_2.JSX.Element;
+export function FormattingBar(props: FormattingBarProps): JSX.Element;
 
 // @public (undocumented)
 export type FormattingBarProps = {
     children?: ReactNode;
-    priorityExtra?: ReactNode;
-    panelToggles?: ReactNode;
-    inlineExtra?: ReactNode;
+    trackingMode?: TrackingModeControl | undefined;
     stylePickerLabel?: string | undefined;
     stylePickerLabelStyle?: CSSProperties | undefined;
-    inline?: boolean;
 } & ToolbarProps;
 
 // @public

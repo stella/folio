@@ -9,6 +9,7 @@ import type {
   FolioSelectTriggerProps,
   FolioSelectValueProps,
 } from "../folio-ui";
+import { usePopupDirection } from "../popupDirection";
 
 /**
  * Built-in, dependency-light Select parts used when a consumer does not inject
@@ -40,16 +41,16 @@ function DefaultSelectTrigger({
         <svg
           aria-hidden="true"
           fill="none"
-          height="16"
+          height="14"
           stroke="currentColor"
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeWidth="2"
           viewBox="0 0 24 24"
-          width="16"
+          width="14"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+          <path d="m6 9 6 6 6-6" />
         </svg>
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
@@ -73,6 +74,7 @@ function DefaultSelectPopup({
   children,
   ...props
 }: FolioSelectPopupProps): JSX.Element {
+  const direction = usePopupDirection();
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -86,6 +88,7 @@ function DefaultSelectPopup({
       >
         <SelectPrimitive.Popup
           className={cn("folio-default-select-popup", className)}
+          dir={direction}
           {...props}
         >
           <SelectPrimitive.List>{children}</SelectPrimitive.List>

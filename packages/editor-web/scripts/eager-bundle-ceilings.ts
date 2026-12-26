@@ -9,12 +9,12 @@
 // moves them; the eager check fails a change that edits this file together
 // with package source.
 //
-// Main at 8f2a3e0e865c measured React 4,031,246 / 1,282,932 / 907,890 and
-// Vue 3,934,216 / 1,252,732 / 907,998 bytes (minified / gzip / ops).
+// Main at 59f30c019303 measured React 4,090,026 / 1,306,019 / 911,265 and
+// Vue 3,992,155 / 1,274,973 / 911,373 bytes (minified / gzip / ops).
 
 import type { EagerAdapter, EagerMetrics } from "./eager-growth";
 
 export const EAGER_BUNDLE_CEILINGS = {
-  react: { minified: 4_096_000, gzip: 1_307_000, docxOps: 972_000 },
-  vue: { minified: 3_999_000, gzip: 1_277_000, docxOps: 972_000 },
+  react: { minified: 4_155_000, gzip: 1_331_000, docxOps: 976_000 },
+  vue: { minified: 4_057_000, gzip: 1_299_000, docxOps: 976_000 },
 } as const satisfies Record<EagerAdapter, EagerMetrics>;

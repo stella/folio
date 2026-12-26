@@ -2,6 +2,11 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  chooseTrackingMode,
+  expectTrackingMode,
+} from "../support/editorToolbar";
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -55,15 +60,11 @@ const ROUTES = [
   },
   {
     route: "the toolbar",
-    turnOn: (page: Page) =>
-      page.getByRole("button", { name: "Toggle Track Changes" }).click(),
+    turnOn: (page: Page) => chooseTrackingMode(page, "Suggesting"),
   },
 ] as const;
 
-const expectTrackingOn = (page: Page) =>
-  expect(
-    page.getByRole("button", { name: "Toggle Track Changes" }),
-  ).toHaveAttribute("aria-pressed", "true");
+const expectTrackingOn = (page: Page) => expectTrackingMode(page, "Suggesting");
 
 for (const { route, turnOn } of ROUTES) {
   test.describe(`tracking turned on through ${route} before the first click`, () => {
@@ -145,10 +146,8 @@ test("tracking turned off before the first click leaves edits direct", async ({
 }) => {
   await page.goto("/?session=canonical");
   await open(page);
-  const toggle = page.getByRole("button", { name: "Toggle Track Changes" });
-  await toggle.click();
-  await expectTrackingOn(page);
-  await toggle.click();
+  await chooseTrackingMode(page, "Suggesting");
+  await chooseTrackingMode(page, "Editing");
   await word(page, "Alpha beta gamma").click();
   await page.keyboard.type("Z");
   await page.waitForTimeout(300);
