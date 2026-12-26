@@ -1471,6 +1471,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       [panelOverlay, setPanelOverlay],
     );
 
+    const isInMainText = !hfEditPosition && !activeNoteStory;
     const readActiveEditorStory = useCallback(() => {
       const bodyView = bodyEditorViewRef.current;
       return resolveActiveEditorStory({
@@ -3129,8 +3130,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
       if (contextMenu.trackedChange) {
         // The change under the pointer, which the actions resolve.
-        const held = contextMenu.trackedChange.heldByLock;
-        const reason = t("trackedChanges.heldByLock");
+        const held = isInMainText
+          ? contextMenu.trackedChange.heldByLock
+          : { accept: true, reject: true };
+        const reason = t(
+          isInMainText
+            ? "trackedChanges.heldByLock"
+            : "trackedChanges.mainTextOnly",
+        );
         items.push(
           {
             action: "acceptChange",
@@ -3176,6 +3183,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       contextMenu.hasSelection,
       contextMenu.cursorInTable,
       contextMenu.trackedChange,
+      isInMainText,
       contextMenu.listNumbering,
       customContextMenuItems,
       readOnly,
@@ -3435,7 +3443,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           }
           case "acceptChange": {
             const range = contextTrackedChange;
-            if (!range) break;
+            if (!range || !isInMainText) break;
             resolveCanonicalReviewRange({
               editor: pagedEditorRef.current?.getEditor(),
               ...range,
@@ -3445,7 +3453,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           }
           case "rejectChange": {
             const range = contextTrackedChange;
-            if (!range) break;
+            if (!range || !isInMainText) break;
             resolveCanonicalReviewRange({
               editor: pagedEditorRef.current?.getEditor(),
               ...range,
@@ -3483,6 +3491,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         contextSelectionFrom,
         contextSelectionTo,
         contextTrackedChange,
+        isInMainText,
         startCommentDraft,
         t,
       ],
@@ -4464,8 +4473,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [setDisplayMode],
     );
+    // Review acts on the main text; from a header, footer or note it would
+    // settle a change the person does not see.
+    const getReviewView = useCallback(() => {
+      const active = getActiveEditorStory();
+      return canonicalStoryFor(active) === OP_STORIES.MAIN ? active.view : null;
+    }, [canonicalStoryFor, getActiveEditorStory]);
     const handleAcceptActiveChange = useCallback(() => {
-      const view = pagedEditorRef.current?.getView();
+      const view = getReviewView();
       if (!view) {
         return;
       }
@@ -4476,9 +4491,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         ...range,
         resolution: "accept",
       });
-    }, []);
+    }, [getReviewView]);
     const handleRejectActiveChange = useCallback(() => {
-      const view = pagedEditorRef.current?.getView();
+      const view = getReviewView();
       if (!view) {
         return;
       }
@@ -4489,9 +4504,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         ...range,
         resolution: "reject",
       });
-    }, []);
+    }, [getReviewView]);
     const handlePreviousChange = useCallback(() => {
-      const view = pagedEditorRef.current?.getView();
+      const view = getReviewView();
       if (!view) {
         return;
       }
@@ -4509,9 +4524,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       requestAnimationFrame(() => {
         pagedEditorRef.current?.scrollToPosition(change.from);
       });
-    }, []);
+    }, [getReviewView]);
     const handleNextChange = useCallback(() => {
-      const view = pagedEditorRef.current?.getView();
+      const view = getReviewView();
       if (!view) {
         return;
       }
@@ -4529,7 +4544,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       requestAnimationFrame(() => {
         pagedEditorRef.current?.scrollToPosition(change.from);
       });
-    }, []);
+    }, [getReviewView]);
     const handleOpenInsertSymbol = useCallback(
       () => setShowInsertSymbol(true),
       [],
@@ -5301,6 +5316,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           visibleCommentAuthorSet={visibleCommentAuthorSet}
                           setCommentAuthorVisible={setCommentAuthorVisible}
                           activeTrackedChange={state.activeTrackedChange}
+                          isInMainText={isInMainText}
                           handleAcceptActiveChange={handleAcceptActiveChange}
                           handleRejectActiveChange={handleRejectActiveChange}
                           handlePreviousChange={handlePreviousChange}

@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Uzamčený ovládací prvek obsahu brání přijetí nebo odmítnutí této změny.",
+      "mainTextOnly": "Změny lze procházet a vyřizovat jen v hlavním textu.",
       "replaced": "Nahrazeno",
       "unknown": "Neznámý",
       "with": "za"

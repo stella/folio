@@ -75,6 +75,8 @@ export type DocxEditorToolbarProps = Omit<
   visibleCommentAuthorSet: ReadonlySet<string>;
   setCommentAuthorVisible: (author: string, visible: boolean) => void;
   activeTrackedChange: EditorState["activeTrackedChange"];
+  /** Changes are reviewed in the main text, not in headers, footers or notes. */
+  isInMainText: boolean;
   handleAcceptActiveChange: () => void;
   handleRejectActiveChange: () => void;
   handlePreviousChange: () => void;
@@ -106,6 +108,7 @@ export function DocxEditorToolbar({
   visibleCommentAuthorSet,
   setCommentAuthorVisible,
   activeTrackedChange,
+  isInMainText,
   handleAcceptActiveChange,
   handleRejectActiveChange,
   handlePreviousChange,
@@ -120,6 +123,8 @@ export function DocxEditorToolbar({
 }: DocxEditorToolbarProps) {
   const t = useTranslations("folio");
   const readOnlyGate = useReadOnlyGate(readOnly);
+  const heldByLock = t("trackedChanges.heldByLock");
+  const elsewhere = isInMainText ? undefined : t("trackedChanges.mainTextOnly");
   const {
     Button,
     Menu: {
@@ -291,11 +296,10 @@ export function DocxEditorToolbar({
         )}
         <ToolbarButton
           onClick={handleAcceptActiveChange}
-          disabled={!activeTrackedChange}
+          disabled={isInMainText && !activeTrackedChange}
           disabledReason={
-            activeTrackedChange?.heldByLock.accept
-              ? t("trackedChanges.heldByLock")
-              : undefined
+            elsewhere ??
+            (activeTrackedChange?.heldByLock.accept ? heldByLock : undefined)
           }
           readOnlyGate={readOnlyGate}
           title={t("acceptChange")}
@@ -305,11 +309,10 @@ export function DocxEditorToolbar({
         </ToolbarButton>
         <ToolbarButton
           onClick={handleRejectActiveChange}
-          disabled={!activeTrackedChange}
+          disabled={isInMainText && !activeTrackedChange}
           disabledReason={
-            activeTrackedChange?.heldByLock.reject
-              ? t("trackedChanges.heldByLock")
-              : undefined
+            elsewhere ??
+            (activeTrackedChange?.heldByLock.reject ? heldByLock : undefined)
           }
           readOnlyGate={readOnlyGate}
           title={t("rejectChange")}
@@ -319,6 +322,7 @@ export function DocxEditorToolbar({
         </ToolbarButton>
         <ToolbarButton
           onClick={handlePreviousChange}
+          disabledReason={elsewhere}
           readOnlyGate={readOnlyGate}
           title={t("previousChange")}
           ariaLabel={t("previousChange")}
@@ -327,6 +331,7 @@ export function DocxEditorToolbar({
         </ToolbarButton>
         <ToolbarButton
           onClick={handleNextChange}
+          disabledReason={elsewhere}
           readOnlyGate={readOnlyGate}
           title={t("nextChange")}
           ariaLabel={t("nextChange")}
@@ -346,6 +351,9 @@ export function DocxEditorToolbar({
       MenuTrigger,
       activeTrackedChange,
       allCommentAuthorsVisible,
+      elsewhere,
+      heldByLock,
+      isInMainText,
       commentAuthors,
       commentVisibilityLabel,
       commentsCount,

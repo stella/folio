@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Egy zárolt tartalomvezérlő megakadályozza a módosítás elfogadását vagy elutasítását.",
+      "mainTextOnly": "A módosítások csak a főszövegben nézhetők át.",
       "replaced": "Lecserélve",
       "unknown": "Ismeretlen",
       "with": "erre:"

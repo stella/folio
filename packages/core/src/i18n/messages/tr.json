@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Kilitli bir içerik denetimi bu değişikliğin kabul edilmesini veya reddedilmesini engelliyor.",
+      "mainTextOnly": "Değişiklikler yalnızca ana metinde incelenebilir.",
       "replaced": "Değiştirildi",
       "unknown": "Bilinmiyor",
       "with": "yerine"

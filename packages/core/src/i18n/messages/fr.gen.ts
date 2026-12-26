@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Table des matières",
   "Filigrane",
   "Un contrôle de contenu verrouillé empêche d’accepter ou de refuser cette modification.",
+  "Les modifications ne peuvent être révisées que dans le texte principal.",
   "Remplacé",
   "Inconnu",
   "par",

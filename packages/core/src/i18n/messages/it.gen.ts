@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Sommario",
   "Filigrana",
   "Un controllo del contenuto bloccato impedisce di accettare o rifiutare questa modifica.",
+  "Le modifiche si possono rivedere solo nel testo principale.",
   "Sostituito",
   "Sconosciuto",
   "con",
