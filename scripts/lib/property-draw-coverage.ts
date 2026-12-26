@@ -587,7 +587,7 @@ export const drawCoverageAssertions = (
         const name = callee.type === "Identifier" ? callee.name : "";
         if (FIXED_RUNNERS.has(name)) continue;
         if (
-          (isFastCheckCall(runner, new Set(["assert", "check"])) ||
+          (isFastCheckCall(runner, new Set(["assert"])) ||
             PROPERTY_RUNNERS.has(name)) &&
           seeded(runner.arguments[1])
         )
@@ -689,7 +689,7 @@ export const drawCoverageAssertions = (
   const runnerName = (call: CallNode): string => {
     const callee = unwrap(call.callee);
     if (callee.type === "Identifier") return callee.name;
-    return isFastCheckCall(call, new Set(["assert", "check"])) ? "fc" : "";
+    return isFastCheckCall(call, new Set(["assert"])) ? "fc" : "";
   };
   const builtProperty = (node: Node | undefined): CallNode | undefined => {
     const target = node === undefined ? undefined : unwrap(node);

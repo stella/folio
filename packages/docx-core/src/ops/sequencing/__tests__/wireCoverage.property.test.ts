@@ -33,6 +33,8 @@ import {
 setDefaultTimeout(propertyTestTimeout(120_000));
 
 const NUM_RUNS = 60;
+/** Enough cases that the rarest listed operation, a comment deletion, appears. */
+const COVERAGE_RUNS = 300;
 
 const sendable = (ops: readonly DocumentOp[], observed: Set<string>) => {
   const batch = {
@@ -93,7 +95,7 @@ describe("canonical operation wire coverage", () => {
       id: "canonical operation wire coverage",
     });
     const observed = new Set<string>();
-    await checkCoverageSample(law(observed), NUM_RUNS);
+    await checkCoverageSample(law(observed), COVERAGE_RUNS);
     // The sample reaches text, block, table, list, note, header, package,
     // section and comment operations and the inverses of comment edits.
     for (const type of [
