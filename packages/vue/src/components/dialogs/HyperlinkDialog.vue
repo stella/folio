@@ -135,6 +135,7 @@
 import type { EditorView } from "prosemirror-view";
 import { computed, nextTick, ref, watch } from "vue";
 
+import type { HyperlinkSubmitData } from "../../composables/useHyperlinkManagement";
 import { useTranslation } from "../../i18n";
 
 const { t } = useTranslation();
@@ -147,15 +148,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "close"): void;
-  (
-    e: "submit",
-    data: {
-      url?: string;
-      bookmark?: string;
-      displayText: string;
-      tooltip?: string | undefined;
-    },
-  ): void;
+  (e: "submit", data: HyperlinkSubmitData): void;
   (e: "remove"): void;
 }>();
 

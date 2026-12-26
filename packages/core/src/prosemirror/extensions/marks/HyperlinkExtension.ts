@@ -3,7 +3,7 @@
  */
 
 import { panic } from "better-result";
-import type { AttributeSpec, Mark, Node as PMNode } from "prosemirror-model";
+import type { AttributeSpec, Mark } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
@@ -211,79 +211,57 @@ export const HyperlinkExtension: (
     const documentHyperlinkType = (state: EditorState) =>
       state.schema.marks["hyperlink"] ?? panic("Missing mark type: hyperlink");
 
-    const linkOf = ({ marks }: PMNode): Mark | undefined =>
-      marks.find((mark) => mark.type.name === "hyperlink");
-
-    /** The links an edit of the selection replaces, in document order. A caret
-     *  replaces none, also inside a link. */
+    /**
+     * The link of each selected text, in document order: `undefined` where it
+     * has none. A caret selects no text, also inside a link.
+     */
     const selectedLinks = ({
       doc,
       selection: { from, to, empty },
-    }: EditorState): Mark[] => {
-      const links: Mark[] = [];
+    }: EditorState) => {
+      const links: (Mark | undefined)[] = [];
       if (empty) return links;
-      doc.nodesBetween(from, to, (node) => {
-        const link = linkOf(node);
-        if (link !== undefined) links.push(link);
+      doc.nodesBetween(from, to, ({ isText, marks }) => {
+        const link = marks.find((mark) => mark.type.name === "hyperlink");
+        if (link || isText) links.push(link);
       });
       return links;
     };
 
-    /** The link the selected text starts in, whose tooltip a retyping keeps. */
-    const leadingLink = ({
-      doc,
-      selection: { from, to },
-    }: EditorState): Mark | undefined => {
-      const texts: PMNode[] = [];
-      doc.nodesBetween(from, to, (node) => {
-        if (node.isText) texts.push(node);
-        return texts.length === 0;
-      });
-      const first = texts.at(0);
-      return first && linkOf(first);
-    };
-
-    /** The link in the selection that already has this very address. */
-    const heldLink = (state: EditorState, href: string): Mark | undefined =>
-      selectedLinks(state).find(
-        (link) => expectHyperlinkMarkAttrs(link).href === href,
-      );
-
     /**
-     * The tooltip a link edit asks for, as the document operation takes it:
-     * absent keeps the replaced link's own, and an empty one takes it off. A
-     * link made new has none to take off, so an empty one asks for nothing.
+     * What a link edit writes. An address the document already holds stays as
+     * it is, whatever its form; any other is input, and is normalized. No
+     * tooltip keeps the replaced link's own and an empty one takes it off; a
+     * new link has none to take off, so there an empty one asks for nothing.
      */
-    const requestedTooltip = (
+    const linkEdit = (
       state: EditorState,
+      typedHref: string,
       tooltip: string | undefined,
-    ): { tooltip?: string } =>
-      tooltip === undefined ||
-      (tooltip === "" && selectedLinks(state).length === 0)
-        ? {}
-        : { tooltip };
-
-    type EditedMarkOptions = {
-      href: string;
-      tooltip: string | undefined;
-      /** The link whose tooltip stays when the edit names none. */
-      replaced: Mark | undefined;
-    };
-
-    /** An address the document already holds stays as it is, whatever its
-     *  form; any other is input, and is normalized. */
-    const editedMark = (
-      state: EditorState,
-      { href, tooltip, replaced }: EditedMarkOptions,
-    ): Mark => {
-      const held = heldLink(state, href);
-      const ownTooltip = replaced && expectHyperlinkMarkAttrs(replaced).tooltip;
-      return documentHyperlinkType(state).create({
-        ...(held === undefined
-          ? { href: normalizeHyperlinkInput(href) }
-          : held.attrs),
-        tooltip: (tooltip ?? ownTooltip) || null,
-      });
+    ) => {
+      const links = selectedLinks(state);
+      const held = links.find(
+        (link) => link && expectHyperlinkMarkAttrs(link).href === typedHref,
+      );
+      const href = held ? typedHref : normalizeHyperlinkInput(typedHref);
+      return {
+        links,
+        mark: (replaced: Mark | undefined) =>
+          documentHyperlinkType(state).create({
+            ...held?.attrs,
+            href,
+            tooltip:
+              (tooltip ??
+                (replaced && expectHyperlinkMarkAttrs(replaced).tooltip)) ||
+              null,
+          }),
+        request: {
+          href,
+          ...(tooltip === undefined || (tooltip === "" && !links.some(Boolean))
+            ? {}
+            : { tooltip }),
+        },
+      };
     };
 
     const setHyperlink = (href: string, tooltip?: string): Command =>
@@ -297,12 +275,8 @@ export const HyperlinkExtension: (
           }
 
           if (dispatch) {
-            const mark = editedMark(state, {
-              href,
-              tooltip,
-              replaced: selectedLinks(state).at(0),
-            });
-            let tr = state.tr.addMark(from, to, mark);
+            const { links, mark } = linkEdit(state, href, tooltip);
+            let tr = state.tr.addMark(from, to, mark(links.find(Boolean)));
             // A field stands between the linked runs: a link in the file holds
             // no field, and marking one would lose it on save.
             state.doc.nodesBetween(from, to, (node, position) => {
@@ -332,10 +306,7 @@ export const HyperlinkExtension: (
                 {
                   type: "setHyperlink",
                   ...canonicalSelectionRange(state),
-                  href: heldLink(state, href)
-                    ? href
-                    : normalizeHyperlinkInput(href),
-                  ...requestedTooltip(state, tooltip),
+                  ...linkEdit(state, href, tooltip).request,
                 },
               ],
       );
@@ -408,12 +379,9 @@ export const HyperlinkExtension: (
       withCanonicalCommand(
         (state, dispatch) => {
           if (dispatch) {
-            const mark = editedMark(state, {
-              href,
-              tooltip,
-              replaced: leadingLink(state),
-            });
-            const textNode = state.schema.text(text, [mark]);
+            // Retyped text keeps the tooltip of the link it starts in.
+            const { links, mark } = linkEdit(state, href, tooltip);
+            const textNode = state.schema.text(text, [mark(links.at(0))]);
             dispatch(
               state.tr.replaceSelectionWith(textNode, false).scrollIntoView(),
             );
@@ -428,10 +396,7 @@ export const HyperlinkExtension: (
                   type: "insertHyperlink",
                   ...canonicalSelectionRange(state),
                   text,
-                  href: heldLink(state, href)
-                    ? href
-                    : normalizeHyperlinkInput(href),
-                  ...requestedTooltip(state, tooltip),
+                  ...linkEdit(state, href, tooltip).request,
                 },
               ],
       );
