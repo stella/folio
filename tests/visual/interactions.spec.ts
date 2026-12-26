@@ -1165,6 +1165,7 @@ test.describe("zoom", () => {
     // The toolbar zoom widget (a labelled "Zoom" group holding a Select) is the
     // canonical zoom UI. Open it and pick 150%; the editor zoom must follow.
     const zoomGroup = page.getByRole("group", { name: "Zoom" });
+    await revealTool(page, zoomGroup);
     await zoomGroup.getByRole("combobox").click();
     await page.getByRole("option", { name: "150%" }).click();
     await page.waitForTimeout(200);

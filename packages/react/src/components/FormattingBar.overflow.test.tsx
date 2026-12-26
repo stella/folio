@@ -11,6 +11,7 @@ import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
+import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { FormattingBar } from "./FormattingBar";
 
@@ -100,7 +101,7 @@ afterEach(async () => {
   Object.assign(layout, { bar: 0, tool: 80, text: 1 });
 });
 
-const mountBar = async (width: number) => {
+const mountBar = async (width: number, isTracked = true) => {
   layout.bar = width;
   const container = document.createElement("div");
   document.body.append(container);
@@ -109,7 +110,7 @@ const mountBar = async (width: number) => {
     await act(async () => root.unmount());
     container.remove();
   });
-  await act(async () =>
+  const render = (hasMode: boolean) =>
     root.render(
       <IntlProvider
         locale="en"
@@ -122,16 +123,17 @@ const mountBar = async (width: number) => {
           onAddComment={noop}
           onInsertLink={noop}
           onToggleRuler={noop}
-          trackingMode={TRACKING_MODE}
+          trackingMode={hasMode ? TRACKING_MODE : undefined}
         />
       </IntlProvider>,
-    ),
-  );
+    );
+  await act(async () => render(isTracked));
   const bar =
     container.querySelector<HTMLElement>('[role="toolbar"]') ??
     panic("Expected the toolbar to mount");
   return {
     bar,
+    setTracked: (hasMode: boolean) => act(async () => render(hasMode)),
     tools: () =>
       [...bar.querySelectorAll(`[${TOOL}]`)].map((tool) =>
         tool.getAttribute(TOOL),
@@ -157,7 +159,22 @@ test("a wider bar never loses a tool, and the same width always shows the same t
     expect(mode()).not.toBe(null);
     last = now;
   }
-  expect(more()).toBe(null);
+  // With all the room there is, the bar holds these and no more; the rest
+  // keeps its place in the "…" popup.
+  expect(last).toEqual([
+    "history",
+    "style",
+    "font",
+    "fontSize",
+    "emphasis",
+    "color",
+    "highlight",
+    "lists",
+    "alignment",
+    "comment",
+    "link",
+  ]);
+  expect(more()).not.toBe(null);
   // On the way back, with other tools in the bar, the answer is the same.
   for (const bar of WIDTHS.toReversed()) {
     await relayout({ bar });
@@ -191,4 +208,22 @@ test("a tool that leaves the bar hands the focus to the button that holds it", a
   await relayout({ bar: 420 });
   expect(link.isConnected).toBe(false);
   expect(document.activeElement).toBe(more());
+});
+
+test("the tracking mode that joins or leaves keeps every other tool's element and the focus", async () => {
+  const { bar, setTracked } = await mountBar(1600, false);
+  const elements = () => [...bar.querySelectorAll(`[${TOOL}] button`)];
+  const before = elements();
+  const last = itemAt(
+    [...bar.querySelectorAll<HTMLElement>(`[${TOOL}] button`)],
+    -1,
+  );
+  await act(async () => last.focus());
+  for (const hasMode of [true, false]) {
+    await setTracked(hasMode);
+    expect(
+      elements().map((element, index) => element === before[index]),
+    ).toEqual(before.map(() => true));
+    expect(document.activeElement).toBe(last);
+  }
 });

@@ -224,6 +224,7 @@ const useReviewTools = ({
         icon: <EyeIcon size={ICON_SIZE} />,
         content: {
           type: "control",
+          isFlexible: true,
           control: (
             <StSelect
               value={displayMode}
@@ -233,7 +234,7 @@ const useReviewTools = ({
               <StSelectTrigger
                 aria-label={t("markupView.label")}
                 size="sm"
-                className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)]"
+                className="folio-toolbar-picker h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)]"
               >
                 <StSelectValue />
               </StSelectTrigger>

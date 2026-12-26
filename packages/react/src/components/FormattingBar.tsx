@@ -25,8 +25,10 @@ import { resolveHighlightColor } from "@stll/folio-core/utils/colorResolver";
 import { cn } from "../lib/utils";
 import { useFolioUI } from "../ui/folio-ui";
 import type { ColorPreset } from "../ui/folio-ui";
+import { PopupDirectionProvider } from "../ui/popupDirection";
 import { containedHandler } from "../utils/contained-handler";
 import {
+  ALargeSmallIcon,
   AlignLeftIcon,
   BaselineIcon,
   BoldIcon,
@@ -84,7 +86,11 @@ import { createDefaultListState, ListButtons } from "./ui/ListButtons";
 import { normalizeFontFamilies } from "./ui/normalizeFontFamilies";
 import { StylePicker } from "./ui/StylePicker";
 import { ZoomControl } from "./ui/ZoomControl";
-import { TOOLBAR_TOOL_ATTRIBUTE, useToolbarFit } from "./useToolbarFit";
+import {
+  TOOLBAR_LABEL_ID,
+  TOOLBAR_TOOL_ATTRIBUTE,
+  useToolbarFit,
+} from "./useToolbarFit";
 
 const ICON_SIZE = 16;
 /** The sizes Word accepts, in points. */
@@ -117,8 +123,9 @@ const DOCUMENT_COLOR_PRESETS: ColorPreset[] = [
   { label: "Light Gray", value: "C0C0C0" },
 ];
 
-/** Every tool the bar can hold, the one that stays longest first. `label` is
- *  the tracking mode's name: before it only its icon stands. */
+/** Every tool the bar can hold, the one that stays longest first; all others
+ *  stand in the "…" popup at every width. `label` is the tracking mode's name:
+ *  before it only its icon stands. */
 const RANKING = [
   "history",
   "emphasis",
@@ -132,24 +139,14 @@ const RANKING = [
   "highlight",
   "alignment",
   "link",
-  "insert",
-  "outline",
-  "comments",
   "host",
-  "painter",
-  "indents",
-  "direction",
-  "zoom",
-  "ruler",
-  "changes",
-  "markup",
-  "commentAuthors",
 ] as const;
 
-type ToolId = Exclude<(typeof RANKING)[number], "label">;
+type BarToolId = Exclude<(typeof RANKING)[number], "label">;
+type ToolId = (typeof OVERFLOW_BLOCKS)[number][number][number];
 
 type RankedTool =
-  { type: "label" } | { type: "tool"; id: ToolId; section: string };
+  { type: "label" } | { type: "tool"; id: BarToolId; section: string };
 
 /** The order the tools stand in, in the bar. */
 const BAR_ORDER = [
@@ -160,23 +157,12 @@ const BAR_ORDER = [
   "emphasis",
   "color",
   "highlight",
-  "painter",
   "lists",
-  "indents",
   "alignment",
-  "direction",
   "comment",
   "link",
-  "insert",
-  "changes",
-  "markup",
-  "outline",
-  "comments",
-  "commentAuthors",
-  "ruler",
-  "zoom",
   "host",
-] as const satisfies readonly ToolId[];
+] as const satisfies readonly BarToolId[];
 
 /** Tools of one section stand side by side, with a line around them. */
 const SECTION = {
@@ -187,41 +173,42 @@ const SECTION = {
   emphasis: "text",
   color: "text",
   highlight: "text",
-  painter: "text",
   lists: "paragraph",
-  indents: "paragraph",
   alignment: "paragraph",
-  direction: "paragraph",
   comment: "insert",
   link: "insert",
-  insert: "insert",
-  changes: "review",
-  markup: "review",
-  outline: "view",
-  comments: "view",
-  commentAuthors: "view",
-  ruler: "view",
-  zoom: "view",
   host: "host",
-} as const satisfies Record<ToolId, string>;
+} as const satisfies Record<BarToolId, string>;
 
-/** The rows of the "…" popup, in blocks. Tools of one row share its name. */
+/** The rows of the "…" popup, in blocks, with a place for every tool. Tools
+ *  of one row share its name. */
 const OVERFLOW_BLOCKS = [
+  [["changes"], ["markup"]],
+  [["comments", "commentAuthors"]],
   [["history"], ["emphasis"], ["comment"]],
   [["style"], ["font", "fontSize"], ["color", "highlight"], ["painter"]],
   [["lists", "indents"], ["alignment", "direction"], ["link"], ["insert"]],
-  [["changes"], ["markup"]],
-  [["zoom"], ["ruler"], ["outline"], ["comments", "commentAuthors"]],
+  [["zoom"], ["ruler"], ["outline"]],
   [["host"]],
-] as const satisfies readonly (readonly (readonly [ToolId, ...ToolId[]])[])[];
+] as const;
 
-type OverflowRow = readonly [ToolbarTool, ...ToolbarTool[]];
+const BAR_TOOLS: ReadonlySet<ToolId> = new Set(BAR_ORDER);
+
+/** The keys name the place, not what stands in it now, so a tool that joins or
+ *  leaves the popup does not replace the elements around it. */
+type OverflowBlock = {
+  key: ToolId;
+  rows: {
+    key: ToolId;
+    tools: readonly [ToolbarTool, ...ToolbarTool[]];
+  }[];
+};
 
 /** Tools a host component of folio adds to the bar's own. */
 export type ExtraToolbarTools = Partial<
   Record<
     "changes" | "markup" | "outline" | "comments" | "commentAuthors",
-    Omit<ToolbarTool, "id" | "section">
+    Omit<ToolbarTool, "id">
   >
 >;
 
@@ -802,10 +789,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     );
   }
 
-  const toolContents: Record<
-    ToolId,
-    Omit<ToolbarTool, "id" | "section"> | null
-  > = {
+  const toolContents: Record<ToolId, Omit<ToolbarTool, "id"> | null> = {
     history: {
       label: t("historyGroup"),
       icon: <Undo2Icon size={ICON_SIZE} />,
@@ -839,6 +823,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
           icon: <TypeIcon size={ICON_SIZE} />,
           content: {
             type: "control",
+            isFlexible: true,
             control: (
               <KeepFocusAcrossSwap swapped={gated}>
                 <StylePicker
@@ -860,9 +845,10 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     font: showFontPicker
       ? {
           label: t("fontGroup"),
-          icon: <BaselineIcon size={ICON_SIZE} />,
+          icon: <ALargeSmallIcon size={ICON_SIZE} />,
           content: {
             type: "control",
+            isFlexible: true,
             control: (
               <KeepFocusAcrossSwap swapped={gated}>
                 <FontPicker
@@ -881,7 +867,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     fontSize: showFontSizePicker
       ? {
           label: t("fontSize"),
-          icon: <BaselineIcon size={ICON_SIZE} />,
+          icon: <ALargeSmallIcon size={ICON_SIZE} />,
           content: {
             type: "control",
             control: (
@@ -1222,10 +1208,12 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   };
 
   const tools = new Map<ToolId, ToolbarTool>();
-  for (const id of BAR_ORDER) {
+  let isMorePinned = false;
+  for (const id of OVERFLOW_BLOCKS.flat(2)) {
     const content = toolContents[id];
-    if (content !== null)
-      tools.set(id, { ...content, id, section: SECTION[id] });
+    if (content === null) continue;
+    tools.set(id, { ...content, id });
+    isMorePinned ||= !BAR_TOOLS.has(id);
   }
   const ranked: RankedTool[] = [];
   for (const id of RANKING) {
@@ -1249,34 +1237,38 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     probeButton: probeButtonRef,
     more: moreRef,
   }));
-  const { fitting, onFocusCapture, onBlurCapture } = useToolbarFit({
+  const { direction, hidden, onFocusCapture, onBlurCapture } = useToolbarFit({
     refs: fitRefs,
     ranked,
+    isMorePinned,
   });
-  const standing = new Set<ToolId>();
-  let isLabelled = false;
-  for (const entry of ranked.slice(0, fitting)) {
-    if (entry.type === "label") isLabelled = true;
-    else standing.add(entry.id);
+  const isLabelled = !hidden.has(TOOLBAR_LABEL_ID);
+  const standing = new Set<BarToolId>();
+  for (const entry of ranked) {
+    if (entry.type === "tool" && !hidden.has(entry.id)) standing.add(entry.id);
   }
 
   const barTools = BAR_ORDER.flatMap((id) => {
     const tool = tools.get(id);
-    return tool !== undefined && standing.has(id) ? [tool] : [];
+    return tool !== undefined && standing.has(id)
+      ? [{ id, tool, section: SECTION[id] }]
+      : [];
   });
-  const overflowBlocks: OverflowRow[][] = [];
+  const drawn: ReadonlySet<ToolId> = new Set(barTools.map(({ id }) => id));
+  const overflowBlocks: OverflowBlock[] = [];
   for (const block of OVERFLOW_BLOCKS) {
-    const rows: OverflowRow[] = [];
+    const rows: OverflowBlock["rows"] = [];
     for (const row of block) {
-      const hidden: ToolbarTool[] = [];
+      const inPopup: ToolbarTool[] = [];
       for (const id of row) {
         const tool = tools.get(id);
-        if (tool !== undefined && !standing.has(id)) hidden.push(tool);
+        if (tool !== undefined && !drawn.has(id)) inPopup.push(tool);
       }
-      const [first, ...rest] = hidden;
-      if (first !== undefined) rows.push([first, ...rest]);
+      const [first, ...rest] = inPopup;
+      if (first !== undefined)
+        rows.push({ key: row[0], tools: [first, ...rest] });
     }
-    if (rows.length > 0) overflowBlocks.push(rows);
+    if (rows.length > 0) overflowBlocks.push({ key: block[0][0], rows });
   }
 
   const moreFormattingLabel = t("moreFormatting");
@@ -1296,91 +1288,93 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   );
 
   return (
-    <div
-      ref={barRef}
-      className={cn(
-        "relative flex h-11 w-full min-w-0 items-center rounded-xl border border-[var(--doc-border)] bg-[var(--doc-page)] px-1.5 shadow-[0_1px_3px_rgb(20_40_80/0.07)]",
-        className,
-      )}
-      style={{ gap: TOOLBAR_GAP_PX, ...style }}
-      role="toolbar"
-      aria-label={t("formattingToolbar")}
-      tabIndex={-1}
-      data-folio-toolbar="true"
-      onBlurCapture={onBlurCapture}
-      onFocusCapture={onFocusCapture}
-      onMouseDown={containedHandler(handleBarMouseDown)}
-      onMouseUp={containedHandler(handleBarMouseUp)}
-    >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute size-0 overflow-hidden text-sm"
+    <PopupDirectionProvider value={direction}>
+      <div
+        ref={barRef}
+        className={cn(
+          "relative flex h-11 w-full min-w-0 items-center rounded-xl border border-[var(--doc-border)] bg-[var(--doc-page)] px-1.5 shadow-[0_1px_3px_rgb(20_40_80/0.07)]",
+          className,
+        )}
+        style={{ gap: TOOLBAR_GAP_PX, ...style }}
+        role="toolbar"
+        aria-label={t("formattingToolbar")}
+        tabIndex={-1}
+        data-folio-toolbar="true"
+        onBlurCapture={onBlurCapture}
+        onFocusCapture={onFocusCapture}
+        onMouseDown={containedHandler(handleBarMouseDown)}
+        onMouseUp={containedHandler(handleBarMouseUp)}
       >
-        <span className="inline-block whitespace-nowrap" ref={probeRef}>
-          {[...tools.values()].map(({ label }) => label).join(" ")}
-        </span>
-        <span className="inline-block w-8" ref={probeButtonRef} />
-      </span>
-      {barTools.map((tool, index) => (
-        <React.Fragment key={tool.id}>
-          {index > 0 && barTools[index - 1]?.section !== tool.section && (
-            <ToolbarSeparator />
-          )}
-          <div
-            className="flex shrink-0 items-center"
-            {...{ [TOOLBAR_TOOL_ATTRIBUTE]: tool.id }}
-          >
-            <BarTool tool={tool} />
-          </div>
-        </React.Fragment>
-      ))}
-      {overflowBlocks.length > 0 && (
-        <Popover>
-          <PopoverTrigger render={overflowTrigger} />
-          <PopoverPopup
-            align="end"
-            className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(21rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
-          >
-            {/* The bar hands the focus back to the text after a press; in the
-                popup it stays for the next one. */}
-            {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- stops the bar's refocus; the controls inside are the controls */}
-            <div data-folio-toolbar="true" onMouseUp={stopPropagation}>
-              {overflowBlocks.map((block, index) => (
-                <div
-                  className={cn(
-                    "flex flex-col",
-                    index > 0 &&
-                      "mt-1 border-t border-[var(--doc-border)] pt-1",
-                  )}
-                  key={block.map(([{ id }]) => id).join(" ")}
-                >
-                  {block.map((row) => (
-                    <ToolbarRow
-                      key={row[0].id}
-                      label={row[0].label}
-                      tools={row}
-                    />
-                  ))}
-                </div>
-              ))}
-            </div>
-          </PopoverPopup>
-        </Popover>
-      )}
-      {trackingMode && (
-        <div
-          className="ms-auto flex shrink-0 items-center"
-          data-labelled={isLabelled}
-          ref={pinnedRef}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute size-0 overflow-hidden text-sm"
         >
-          <TrackingModePicker
-            control={trackingMode}
-            isLabelled={isLabelled}
-            labelRef={pinnedLabelRef}
-          />
-        </div>
-      )}
-    </div>
+          <span className="inline-block whitespace-nowrap" ref={probeRef}>
+            {[...tools.values()].map(({ label }) => label).join(" ")}
+          </span>
+          <span className="inline-block w-8" ref={probeButtonRef} />
+        </span>
+        {barTools.map(({ id, tool, section }, index) => (
+          <React.Fragment key={id}>
+            {index > 0 && barTools[index - 1]?.section !== section && (
+              <ToolbarSeparator />
+            )}
+            <div
+              className="flex shrink-0 items-center"
+              {...{ [TOOLBAR_TOOL_ATTRIBUTE]: id }}
+            >
+              <BarTool tool={tool} />
+            </div>
+          </React.Fragment>
+        ))}
+        {overflowBlocks.length > 0 && (
+          <Popover>
+            <PopoverTrigger render={overflowTrigger} />
+            <PopoverPopup
+              align="end"
+              className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(21rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
+            >
+              {/* The bar hands the focus back to the text after a press; in the
+                popup it stays for the next one. */}
+              {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- stops the bar's refocus; the controls inside are the controls */}
+              <div data-folio-toolbar="true" onMouseUp={stopPropagation}>
+                {overflowBlocks.map(({ key, rows }, index) => (
+                  <div
+                    className={cn(
+                      "flex flex-col",
+                      index > 0 &&
+                        "mt-1 border-t border-[var(--doc-border)] pt-1",
+                    )}
+                    key={key}
+                  >
+                    {rows.map((row) => (
+                      <ToolbarRow
+                        key={row.key}
+                        label={row.tools[0].label}
+                        tools={row.tools}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </PopoverPopup>
+          </Popover>
+        )}
+        {trackingMode && (
+          <div
+            className="ms-auto flex shrink-0 items-center"
+            data-labelled={isLabelled}
+            ref={pinnedRef}
+          >
+            <TrackingModePicker
+              control={trackingMode}
+              isLabelled={isLabelled}
+              labelRef={pinnedLabelRef}
+            />
+          </div>
+        )}
+      </div>
+    </PopupDirectionProvider>
   );
 }
 

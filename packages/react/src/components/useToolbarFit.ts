@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 
+import type { PopupDirection } from "../ui/popupDirection";
 import { fitToolbar, TOOLBAR_GAP_PX } from "./toolbarFit";
 
 /** Marks a tool in the bar with its id, so its width can be read. */
@@ -13,6 +14,15 @@ export const TOOLBAR_TOOL_ATTRIBUTE = "data-folio-tool";
 
 export type ToolbarRankEntry =
   { type: "tool"; id: string; section: string } | { type: "label" };
+
+/** The words of the control that always stands. */
+export const TOOLBAR_LABEL_ID = Symbol("toolbar label");
+type ToolbarEntryId = string | typeof TOOLBAR_LABEL_ID;
+
+const entryId = (entry: ToolbarRankEntry): ToolbarEntryId =>
+  entry.type === "label" ? TOOLBAR_LABEL_ID : entry.id;
+
+const NONE_HIDDEN: ReadonlySet<ToolbarEntryId> = new Set();
 
 /** A width is read in whole pixels, so half a pixel may be missing from it. */
 const ROUNDING_PX = 0.5;
@@ -43,27 +53,36 @@ type UseToolbarFitOptions = {
   refs: ToolbarFitRefs;
   /** The most important entry first. */
   ranked: readonly ToolbarRankEntry[];
+  /** The "…" button also holds tools that never stand in the bar. */
+  isMorePinned: boolean;
 };
 
 type ToolbarFit = {
-  /** How many of `ranked` stand in the bar, counted from the front. */
-  fitting: number;
+  /** The way the bar reads, for the popups it opens. */
+  direction: PopupDirection;
+  /** Entries of `ranked` without room in the bar. */
+  hidden: ReadonlySet<ToolbarEntryId>;
   /** For the bar: follow the focus, which a tool takes along as it leaves. */
   onFocusCapture: (event: FocusEvent<HTMLElement>) => void;
   onBlurCapture: () => void;
 };
 
 /**
- * How many of `ranked` stand in the bar. Every tool is drawn once to read its
+ * Which of `ranked` have no room in the bar. Every tool is drawn once to read its
  * width, which is kept while it is away; the answer is settled before the
  * browser paints. A change of language, fonts or text size makes the kept
  * widths wrong, so then every tool is read again.
+ *
+ * The answer names tools and is no count: when a tool joins or leaves the list,
+ * the others stay where they are, and keep their elements and the focus.
  */
 export const useToolbarFit = ({
   refs,
   ranked,
+  isMorePinned,
 }: UseToolbarFitOptions): ToolbarFit => {
-  const [fitting, setFitting] = useState(ranked.length);
+  const [hidden, setHidden] = useState(NONE_HIDDEN);
+  const [direction, setDirection] = useState<PopupDirection>("ltr");
   const widths = useRef(new Map<string, number>());
   const probed = useRef<number | null>(null);
   const focused = useRef<Element | null>(null);
@@ -79,7 +98,17 @@ export const useToolbarFit = ({
     const bar = refs.bar.current;
     if (bar === null) return undefined;
 
+    const hide = (entriesOut: readonly ToolbarRankEntry[]) =>
+      setHidden((current) => {
+        const next = new Set(entriesOut.map(entryId));
+        return next.size === current.size &&
+          [...next].every((id) => current.has(id))
+          ? current
+          : next;
+      });
     const settle = () => {
+      const barStyle = getComputedStyle(bar);
+      setDirection(barStyle.direction === "rtl" ? "rtl" : "ltr");
       const probe = widthOf(refs.probe.current);
       if (probed.current !== probe) {
         probed.current = probe;
@@ -95,10 +124,10 @@ export const useToolbarFit = ({
         (entry) => entry.type === "tool" && !widths.current.has(entry.id),
       );
       if (isUnread) {
-        setFitting(entries.length);
+        hide([]);
         return;
       }
-      const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(bar);
+      const { paddingInlineStart, paddingInlineEnd } = barStyle;
       const padding =
         (Number.parseFloat(paddingInlineStart) || 0) +
         (Number.parseFloat(paddingInlineEnd) || 0);
@@ -109,7 +138,7 @@ export const useToolbarFit = ({
         pinned === null
           ? 0
           : widthOf(pinned) - (isLabelDrawn ? label : 0) + TOOLBAR_GAP_PX;
-      setFitting(
+      const fitting =
         // Without a layout engine nothing has a width, and everything stands.
         bar.clientWidth === 0
           ? entries.length
@@ -117,6 +146,7 @@ export const useToolbarFit = ({
               available: bar.clientWidth - padding,
               pinned: pinnedWidth,
               more: widthOf(refs.probeButton.current),
+              isMorePinned,
               ranked: entries.map((entry) =>
                 entry.type === "label"
                   ? { type: "label", width: label }
@@ -126,8 +156,8 @@ export const useToolbarFit = ({
                       width: widths.current.get(entry.id) ?? 0,
                     },
               ),
-            }),
-      );
+            });
+      hide(entries.slice(fitting));
     };
 
     settle();
@@ -138,7 +168,7 @@ export const useToolbarFit = ({
       refs.probeButton.current,
       refs.pinnedLabel.current,
       ...entries
-        .slice(0, fitting)
+        .filter((entry) => !hidden.has(entryId(entry)))
         .map((entry) =>
           entry.type === "tool" ? toolElement(bar, entry.id) : null,
         ),
@@ -146,7 +176,7 @@ export const useToolbarFit = ({
       if (element !== null) observer.observe(element);
     }
     return () => observer.disconnect();
-  }, [refs, entries, fitting]);
+  }, [refs, entries, hidden, isMorePinned]);
 
   // A tool that leaves the bar takes the focus with it; the button that now
   // holds it takes over, so the keyboard does not start from the page's top.
@@ -159,7 +189,8 @@ export const useToolbarFit = ({
   });
 
   return {
-    fitting,
+    direction,
+    hidden,
     onFocusCapture: ({ currentTarget, target }) => {
       focused.current = currentTarget.contains(target) ? target : null;
     },

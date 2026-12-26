@@ -20,12 +20,13 @@ const entry: fc.Arbitrary<RankedToolbarEntry> = fc.oneof(
 const toolbar = fc.record({
   pinned: fc.integer({ min: 0, max: 80 }),
   more: fc.integer({ min: 20, max: 48 }),
+  isMorePinned: fc.boolean(),
   ranked: fc.array(entry, { maxLength: 18 }),
 });
 
 /** What the kept entries take in the bar, counted from what is drawn. */
 const drawnWidth = (
-  { pinned, more, ranked }: Parameters<typeof fitToolbar>[0],
+  { pinned, more, isMorePinned, ranked }: Parameters<typeof fitToolbar>[0],
   count: number,
 ): number => {
   const kept = ranked.slice(0, count);
@@ -34,13 +35,13 @@ const drawnWidth = (
     0,
     new Set(tools.map(({ section }) => section)).size - 1,
   );
-  const neighbours =
-    tools.length + separators + (count < ranked.length ? 1 : 0);
+  const needsMore = isMorePinned || count < ranked.length;
+  const neighbours = tools.length + separators + (needsMore ? 1 : 0);
   return (
     pinned +
     kept.reduce((sum, item) => sum + item.width, 0) +
     separators * TOOLBAR_SEPARATOR_PX +
-    (count < ranked.length ? more : 0) +
+    (needsMore ? more : 0) +
     neighbours * TOOLBAR_GAP_PX
   );
 };

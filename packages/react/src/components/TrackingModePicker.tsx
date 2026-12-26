@@ -62,7 +62,7 @@ export const TrackingModePicker = ({
         className={cn(
           "folio-tracking-mode h-8 min-h-0 w-auto min-w-0 shrink-0 rounded-md border-transparent px-2 text-sm shadow-none",
           isSuggesting
-            ? "bg-[var(--doc-suggesting-surface)] text-[var(--doc-suggesting-text)]"
+            ? "folio-suggesting-mode bg-[var(--doc-suggesting-surface)] text-[var(--doc-suggesting-text)]"
             : "bg-transparent text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         )}
         size="sm"

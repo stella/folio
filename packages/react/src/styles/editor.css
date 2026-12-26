@@ -1849,6 +1849,39 @@
   font-size: 0.875rem;
 }
 
+/* On the bar a select is as quiet as the buttons beside it. A host's utility
+   classes sit in a cascade layer and would lose to the defaults above. */
+[data-folio-toolbar] .folio-default-select-trigger {
+  border-color: transparent;
+  background: transparent;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger:hover,
+[data-folio-toolbar] .folio-default-select-trigger[data-popup-open] {
+  background: var(--doc-primary-light);
+}
+
+/* A row of the "…" popup: its name keeps its width, a picker gives way. */
+.folio-toolbar-row .folio-toolbar-row-name {
+  flex: 1 0.001 auto;
+  min-width: 0;
+}
+
+.folio-toolbar-row .folio-toolbar-picker {
+  flex-shrink: 1;
+  min-width: 3.5rem;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger.folio-font-size-picker {
+  justify-content: center;
+  padding: 0;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger.folio-suggesting-mode {
+  background: var(--doc-suggesting-surface);
+  color: var(--doc-suggesting-text);
+}
+
 :where(.folio-default-select-icon) {
   display: inline-flex;
   flex-shrink: 0;

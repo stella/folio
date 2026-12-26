@@ -8,7 +8,12 @@ import { type JSX, type MouseEvent, type ReactNode, useMemo } from "react";
 
 import { cn } from "../lib/utils";
 import { useFolioUI } from "../ui/folio-ui";
-import { ToolbarButton, ToolbarGroup } from "./toolbarPrimitives";
+import { CheckIcon } from "./editorIcons";
+import {
+  KeepFocusAcrossSwap,
+  ToolbarButton,
+  ToolbarGroup,
+} from "./toolbarPrimitives";
 import type { ReadOnlyGate } from "./toolbarReadOnly";
 
 export type ToolbarAction = {
@@ -38,12 +43,15 @@ export type ToolbarAction = {
 
 export type ToolbarTool = {
   id: string;
-  /** Tools of one section stand together, with a line around them. */
-  section: string;
   label: string;
   icon: ReactNode;
   content:
-    | { type: "control"; control: ReactNode }
+    | {
+        type: "control";
+        control: ReactNode;
+        /** Gives up width in a narrow row, before the row's name does. */
+        isFlexible?: true;
+      }
     | { type: "actions"; actions: readonly ToolbarAction[] };
 };
 
@@ -63,6 +71,7 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
     () => (
       <ToolbarButton
         active={action.active}
+        isActiveShown={!isRow}
         ariaLabel={action.ariaLabel ?? action.label}
         className={cn(
           isRow && "h-9 w-full justify-start gap-2.5 px-2 text-sm",
@@ -83,6 +92,9 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
           <span className="flex-1 truncate text-start">{action.label}</span>
         )}
         {action.badge}
+        {isRow && action.active === true && (
+          <CheckIcon className="shrink-0" size={16} />
+        )}
       </ToolbarButton>
     ),
     [action, isRow],
@@ -91,10 +103,11 @@ const ActionButton = ({ action, look }: ActionButtonProps): JSX.Element => {
   const isRefused =
     action.disabledReason !== undefined ||
     (action.readOnlyGate ?? null) !== null;
-  return look === "bar" || action.after === "stay" || isRefused ? (
-    button
-  ) : (
-    <PopoverClose render={button} />
+  if (look === "bar" || action.after === "stay") return button;
+  return (
+    <KeepFocusAcrossSwap swapped={isRefused}>
+      {isRefused ? button : <PopoverClose render={button} />}
+    </KeepFocusAcrossSwap>
   );
 };
 
@@ -113,6 +126,9 @@ export const BarTool = ({ tool }: { tool: ToolbarTool }): JSX.Element => {
     <ToolbarGroup label={tool.label}>{buttons}</ToolbarGroup>
   );
 };
+
+const isFlexible = ({ content }: ToolbarTool): boolean =>
+  content.type === "control" && content.isFlexible === true;
 
 type ToolbarRowProps = {
   label: string;
@@ -134,23 +150,34 @@ export const ToolbarRow = ({ label, tools }: ToolbarRowProps): JSX.Element => {
   return (
     <div
       aria-label={label}
-      className="flex min-h-9 items-center gap-2.5 ps-2 text-sm text-[var(--doc-text)]"
+      className="folio-toolbar-row flex min-h-9 items-center gap-2.5 ps-2 text-sm text-[var(--doc-text)]"
       role="group"
     >
       <span aria-hidden="true" className="flex w-4 shrink-0 justify-center">
         {first.icon}
       </span>
-      <span aria-hidden="true" className="flex-1 truncate">
+      <span aria-hidden="true" className="folio-toolbar-row-name truncate">
         {label}
       </span>
-      <div className="flex shrink-0 items-center justify-end gap-0.5">
-        {tools.map(({ content, id }) =>
-          content.type === "control" ? (
-            <div className="flex items-center gap-0.5" key={id}>
-              {content.control}
+      <div
+        className={cn(
+          "flex items-center justify-end gap-0.5",
+          tools.some(isFlexible) ? "min-w-0" : "shrink-0",
+        )}
+      >
+        {tools.map((tool) =>
+          tool.content.type === "control" ? (
+            <div
+              className={cn(
+                "flex items-center gap-0.5",
+                isFlexible(tool) ? "min-w-0" : "shrink-0",
+              )}
+              key={tool.id}
+            >
+              {tool.content.control}
             </div>
           ) : (
-            content.actions.map((action) => (
+            tool.content.actions.map((action) => (
               <ActionButton action={action} key={action.label} look="icon" />
             ))
           ),

@@ -162,7 +162,7 @@ export function ListButtons({
             unavailable={!canOutdent}
             readOnlyGate={readOnlyGate}
           >
-            <IndentDecreaseIcon size={ICON_SIZE} />
+            <IndentDecreaseIcon className="rtl:-scale-x-100" size={ICON_SIZE} />
           </ListButton>
           <ListButton
             label={t("increaseIndent")}
@@ -171,7 +171,7 @@ export function ListButtons({
             unavailable={false}
             readOnlyGate={readOnlyGate}
           >
-            <IndentIncreaseIcon size={ICON_SIZE} />
+            <IndentIncreaseIcon className="rtl:-scale-x-100" size={ICON_SIZE} />
           </ListButton>
         </>
       )}

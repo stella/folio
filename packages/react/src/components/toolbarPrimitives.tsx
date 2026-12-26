@@ -268,6 +268,8 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
    * toggle exposes `aria-pressed`.
    */
   active?: boolean | undefined;
+  /** `false` where the content already shows the pressed state. */
+  isActiveShown?: boolean | undefined;
   /** Nothing to act on: natively disabled, with no reason to give. */
   disabled?: boolean | undefined;
   /**
@@ -329,6 +331,7 @@ const SEPARATOR_STYLE = {
  */
 export function ToolbarButton({
   active,
+  isActiveShown = true,
   disabled = false,
   disabledReason,
   readOnlyGate,
@@ -379,6 +382,7 @@ export function ToolbarButton({
         "antialiased",
         "text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         active &&
+          isActiveShown &&
           "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         inert && INERT_CONTROL_CLASS,
         className,
@@ -444,7 +448,11 @@ export function ReadOnlyPicker({
       ariaLabel={ariaLabel}
       aria-labelledby={`${purposeId} ${valueId}`}
       testId={testId}
-      className={cn("gap-0.5", width !== undefined && "px-2", className)}
+      className={cn(
+        "folio-toolbar-picker gap-0.5",
+        width !== undefined && "px-2",
+        className,
+      )}
       style={style}
     >
       <span id={purposeId} hidden>

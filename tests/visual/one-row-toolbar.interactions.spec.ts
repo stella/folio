@@ -28,6 +28,16 @@ const open = async (page: Page, width: number) => {
   await expect(page.locator(".layout-page").first()).toBeVisible();
 };
 
+/** The canonical session opens an empty document. */
+const typeWords = async (page: Page) => {
+  const paragraph = page
+    .locator(".layout-page-content .layout-paragraph")
+    .first();
+  await paragraph.click();
+  await page.keyboard.type("The parties agree");
+  await expect(paragraph).toContainText("The parties agree");
+};
+
 const barTools = (page: Page): Promise<(string | null)[]> =>
   toolbar(page).evaluate((bar) =>
     Array.from(bar.querySelectorAll("[data-folio-tool]"), (tool) =>
@@ -125,6 +135,87 @@ test("a phone keeps undo, emphasis and the comment in the bar", async ({
   await open(page, 390);
   expect(await barTools(page)).toEqual(["history", "emphasis", "comment"]);
   await expect(page.getByTestId("toolbar-more")).toBeVisible();
+});
+
+test("a wide bar holds the approved tools, with the style and size in force", async ({
+  page,
+}) => {
+  await open(page, 1280);
+  await typeWords(page);
+  expect(await barTools(page)).toEqual([
+    "history",
+    "style",
+    "font",
+    "fontSize",
+    "emphasis",
+    "color",
+    "highlight",
+    "lists",
+    "alignment",
+    "comment",
+    "link",
+  ]);
+  await expect(page.getByTestId("toolbar-more")).toBeVisible();
+  // The size is known only after the bar has drawn, and still shows.
+  await expect(toolbar(page).locator(".folio-font-size-picker")).toHaveText(
+    /^\d+(?:\.5)?$/u,
+  );
+  // The style's name, not its id.
+  await expect(toolbar(page).locator(".folio-style-picker")).toHaveText(
+    "Body Text",
+  );
+});
+
+/** What a row of the open popup cuts off or lets out, and where its icon is. */
+const popupRows = (page: Page) =>
+  page.locator(".folio-toolbar-row").evaluateAll((rows) =>
+    rows.map((row) => {
+      const box = row.getBoundingClientRect();
+      const name = row.querySelector<HTMLElement>(".folio-toolbar-row-name");
+      const icon = row.querySelector("svg")?.getBoundingClientRect();
+      return {
+        name: name?.textContent,
+        isNameCut: name !== null && name.scrollWidth > name.clientWidth,
+        isWide: row.scrollWidth > row.clientWidth,
+        iconFromStart:
+          getComputedStyle(row).direction === "rtl"
+            ? box.right - (icon?.right ?? 0)
+            : (icon?.left ?? 0) - box.left,
+      };
+    }),
+  );
+
+for (const locale of LOCALES) {
+  test(`the popup names every row in full and reads with the bar: ${locale}`, async ({
+    page,
+  }) => {
+    await open(page, 390);
+    await typeWords(page);
+    await page.getByTestId("language-select").selectOption(locale);
+    await page.getByTestId("toolbar-more").click();
+    const popup = page.locator(".folio-default-popover-popup");
+    await expect(popup).toHaveCSS("direction", locale === "ar" ? "rtl" : "ltr");
+    const rows = await popupRows(page);
+    expect(rows.length).toBeGreaterThan(4);
+    for (const row of rows) {
+      expect(row).toMatchObject({ isNameCut: false, isWide: false });
+      expect(row.iconFromStart, row.name ?? "").toBeLessThan(16);
+    }
+  });
+}
+
+test("a switch in the popup says it is on with a check mark", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await page.getByTestId("toolbar-more").click();
+  const ruler = page.getByTestId("toolbar-toggle-ruler");
+  const wasOn = (await ruler.getAttribute("aria-pressed")) === "true";
+  const check = ruler.locator("svg.lucide-check");
+  await expect(check).toHaveCount(wasOn ? 1 : 0);
+  await ruler.click();
+  await expect(ruler).toHaveAttribute("aria-pressed", String(!wasOn));
+  await expect(check).toHaveCount(wasOn ? 0 : 1);
 });
 
 test("a wider bar never loses a tool, and the way back shows the same", async ({
@@ -228,11 +319,11 @@ test("the keyboard chooses the mode, hears it and types in it", async ({
   await mode.focus();
   for (const name of ["Suggesting", "Editing"] as const) {
     await page.keyboard.press("Enter");
-    const options = page.getByRole("option");
+    const options = page.getByRole("listbox").getByRole("option");
     await expect(options).toHaveCount(2);
     // The mode in force is the one the list says is chosen.
     await expect(
-      page.getByRole("option", { selected: true }),
+      page.getByRole("listbox").getByRole("option", { selected: true }),
     ).not.toHaveAccessibleName(name);
     await page.keyboard.press(name === "Suggesting" ? "ArrowDown" : "ArrowUp");
     await page.keyboard.press("Enter");
@@ -262,8 +353,7 @@ test("the keyboard chooses the mode, hears it and types in it", async ({
 
 test("the link button links the selected words", async ({ page }) => {
   await open(page, 390);
-  const text = page.locator(".layout-page-content .layout-paragraph").first();
-  await text.click();
+  await typeWords(page);
   await page.keyboard.press("Home");
   await page.keyboard.press("Shift+End");
   const link = page.getByTestId("toolbar-insert-link");
@@ -286,7 +376,7 @@ test("the comment button opens a comment on the selected words", async ({
   await open(page, 390);
   const comment = page.getByTestId("toolbar-add-comment");
   await expect(comment).toBeDisabled();
-  await page.locator(".layout-page-content .layout-paragraph").first().click();
+  await typeWords(page);
   await page.keyboard.press("Home");
   await page.keyboard.press("Shift+End");
   await expect(comment).toBeEnabled();

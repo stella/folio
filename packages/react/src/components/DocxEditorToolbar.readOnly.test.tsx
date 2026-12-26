@@ -24,6 +24,7 @@ import {
   READ_ONLY_REASON_MESSAGE_KEY,
 } from "@stll/folio-core/managers/EditorModeManager";
 
+import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { DocxEditorToolbar } from "./DocxEditorToolbar";
 
@@ -110,17 +111,24 @@ afterEach(async () => {
 
 const POPUP_SELECTOR = '[role="listbox"], [role="dialog"], [role="menu"]';
 
+// The two places a tool can stand: the bar, and the "…" popup.
+const PLACES = ["bar", "popup"] as const;
+type Place = (typeof PLACES)[number];
+
 // Every control the read-only toolbar renders that is not an edit control, by
 // accessible name (or test id, or text when unnamed): viewing, navigation and
 // panel controls stay usable. The rendered set must equal this list exactly,
 // so a new toolbar control has to be gated or listed here.
-const NON_EDIT_CONTROLS = new Set([
-  "Shown markup", // review display mode: how changes render
-  "Comments", // comments panel
-  "Document outline", // outline panel
-  "Ruler",
-  "100%", // zoom
-]);
+const NON_EDIT_CONTROLS = {
+  bar: ["More formatting"],
+  popup: [
+    "Shown markup", // review display mode: how changes render
+    "Comments", // comments panel
+    "Document outline", // outline panel
+    "Ruler",
+    "100%", // zoom
+  ],
+} as const satisfies Record<Place, readonly string[]>;
 
 // Outdent needs an indent to act on, the size steps a size; accept/reject need
 // an active change.
@@ -366,26 +374,70 @@ const activate = async (control: HTMLElement) => {
 const wait = (ms: number) =>
   act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
+/** The element that holds the tools of `place`, opened when it is the popup. */
+const openPlace = async (
+  toolbar: HTMLElement,
+  place: Place,
+): Promise<HTMLElement> => {
+  if (place === "bar") return toolbar;
+  const more =
+    toolbar.querySelector<HTMLElement>('[data-testid="toolbar-more"]') ??
+    panic("Expected the button of the popup");
+  if (more.getAttribute("aria-expanded") !== "true") await activate(more);
+  await wait(20);
+  // The popup focuses its first tool, whose hint then shows.
+  await act(async () => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  });
+  const popups = [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="dialog"] [data-folio-toolbar]',
+    ),
+  ];
+  expect(popups).toHaveLength(1);
+  return itemAt(popups, 0);
+};
+
+/** Closes the "…" popup, so the next toolbar opens its own alone. */
+const closePopup = async () => {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  await wait(20);
+};
+
+const openPopups = (): number =>
+  document.querySelectorAll(POPUP_SELECTOR).length;
+
 const opensOwnPopup = (control: HTMLElement): boolean =>
   control.getAttribute("aria-expanded") === "true";
 
-test.each(REASONS)(
-  "while read-only (%s), every edit control stays reachable and reports the attempt",
-  async (reason) => {
+test.each(
+  REASONS.flatMap((reason) => PLACES.map((place) => [reason, place] as const)),
+)(
+  "while read-only (%s), every edit control of the %s stays reachable and reports the attempt",
+  async (reason, place) => {
     const description =
       REASON_DESCRIPTION.get(reason) ?? panic(`No description for ${reason}`);
-    const { toolbar, recorder } = await renderToolbar(reason);
+    const { toolbar: bar, recorder } = await renderToolbar(reason);
+    const toolbar = await openPlace(bar, place);
+    const popupsBefore = openPopups();
     const gated = gatedControls(toolbar);
 
     expect(gated.map(controlName)).toEqual(
-      expect.arrayContaining(["Undo", "Bold"]),
+      expect.arrayContaining(
+        place === "bar" ? ["Undo", "Bold"] : ["Format Painter", "Next Change"],
+      ),
     );
     // Every control is either gated or a known non-edit control, so a new
     // edit control that skips the gate fails here.
     const ungated = allControls(toolbar)
       .filter((control) => !gated.includes(control))
       .map(controlName);
-    expect(ungated.toSorted()).toEqual([...NON_EDIT_CONTROLS].toSorted());
+    expect(ungated.toSorted()).toEqual(NON_EDIT_CONTROLS[place].toSorted());
 
     for (const control of gated) {
       const name = controlName(control);
@@ -429,9 +481,7 @@ test.each(REASONS)(
         editAttempts: recorder.editAttempts,
         actions: recorder.actions,
         refocuses: recorder.refocuses,
-        popupOpened:
-          opensOwnPopup(control) ||
-          document.querySelector(POPUP_SELECTOR) !== null,
+        popupOpened: opensOwnPopup(control) || openPopups() !== popupsBefore,
       }).toEqual({
         name,
         editAttempts: 1,
@@ -567,9 +617,10 @@ test("a gated control explains itself on hover, focus and touch, stays focusable
 });
 
 test("accept and reject of a change a lock holds explain why and do nothing", async () => {
-  const { toolbar, recorder } = await renderToolbar(null, {
+  const { toolbar: bar, recorder } = await renderToolbar(null, {
     activeTrackedChange: HELD_CHANGE,
   });
+  const toolbar = await openPlace(bar, "popup");
   const held = catalogText("trackedChanges.heldByLock");
   for (const name of ["Accept Change", "Reject Change"]) {
     const control =
@@ -618,35 +669,43 @@ test("the tracking mode stands only where a press changes it", async () => {
   expect(modeIn(untracked.toolbar)).toEqual([]);
 });
 
-test("unlocking from a read-only control keeps keyboard focus on that control", async () => {
-  const { toolbar: probe } = await renderToolbar("viewing-mode");
-  const names = gatedControls(probe).map(controlName);
-  expect(names.length).toBeGreaterThan(0);
+test.each(PLACES)(
+  "unlocking from a read-only control keeps keyboard focus on that control: %s",
+  async (place) => {
+    const { toolbar: probeBar } = await renderToolbar("viewing-mode");
+    const probe = await openPlace(probeBar, place);
+    const names = gatedControls(probe).map(controlName);
+    await closePopup();
+    expect(names.length).toBeGreaterThan(0);
 
-  for (const name of names) {
-    const { toolbar, recorder } = await renderToolbar("viewing-mode", {
-      unlockOnAttempt: true,
-    });
-    const control =
-      gatedControls(toolbar).find((element) => controlName(element) === name) ??
-      panic(`Expected ${name}`);
-    await act(async () => control.focus());
-    await act(async () => control.click());
-    expect({ name, attempts: recorder.editAttempts }).toEqual({
-      name,
-      attempts: 1,
-    });
-    expect(gatedControls(toolbar)).toEqual([]);
-    const focused = document.activeElement;
-    expect({
-      name,
-      focused:
-        focused instanceof HTMLElement && toolbar.contains(focused)
-          ? controlName(focused)
-          : null,
-    }).toEqual({ name, focused: name });
-  }
-});
+    for (const name of names) {
+      const { toolbar: bar, recorder } = await renderToolbar("viewing-mode", {
+        unlockOnAttempt: true,
+      });
+      const toolbar = await openPlace(bar, place);
+      const control =
+        gatedControls(toolbar).find(
+          (element) => controlName(element) === name,
+        ) ?? panic(`Expected ${name}`);
+      await act(async () => control.focus());
+      await act(async () => control.click());
+      expect({ name, attempts: recorder.editAttempts }).toEqual({
+        name,
+        attempts: 1,
+      });
+      expect(gatedControls(toolbar)).toEqual([]);
+      const focused = document.activeElement;
+      expect({
+        name,
+        focused:
+          focused instanceof HTMLElement && toolbar.contains(focused)
+            ? controlName(focused)
+            : null,
+      }).toEqual({ name, focused: name });
+      await closePopup();
+    }
+  },
+);
 
 test("a formatting shortcut while read-only reports one attempt, even when held", async () => {
   const { toolbar, recorder } = await renderToolbar("viewing-mode", {
@@ -782,30 +841,38 @@ test("a control with nothing to act on stays natively disabled while read-only",
   }).toEqual({ disabled: true, ariaDisabled: null });
 });
 
-test("locking from an editable control keeps keyboard focus on that control", async () => {
-  const { toolbar: probe } = await renderToolbar("viewing-mode");
-  const names = gatedControls(probe).map(controlName);
-  expect(names.length).toBeGreaterThan(0);
+test.each(PLACES)(
+  "locking from an editable control keeps keyboard focus on that control: %s",
+  async (place) => {
+    const { toolbar: probeBar } = await renderToolbar("viewing-mode");
+    const probe = await openPlace(probeBar, place);
+    const names = gatedControls(probe).map(controlName);
+    await closePopup();
+    expect(names.length).toBeGreaterThan(0);
 
-  for (const name of names) {
-    const { toolbar, setReason } = await renderToolbar(null);
-    const control =
-      allControls(toolbar).find((element) => controlName(element) === name) ??
-      panic(`Expected ${name}`);
-    await act(async () => control.focus());
-    await setReason("viewing-mode");
-    const focused = document.activeElement;
-    expect({
-      name,
-      focused:
-        focused instanceof HTMLElement && toolbar.contains(focused)
-          ? controlName(focused)
-          : null,
-      gated: focused?.getAttribute("aria-disabled") ?? null,
-      popupOpened: document.querySelector(POPUP_SELECTOR) !== null,
-    }).toEqual({ name, focused: name, gated: "true", popupOpened: false });
-  }
-});
+    for (const name of names) {
+      const { toolbar: bar, setReason } = await renderToolbar(null);
+      const toolbar = await openPlace(bar, place);
+      const popupsBefore = openPopups();
+      const control =
+        allControls(toolbar).find((element) => controlName(element) === name) ??
+        panic(`Expected ${name}`);
+      await act(async () => control.focus());
+      await setReason("viewing-mode");
+      const focused = document.activeElement;
+      expect({
+        name,
+        focused:
+          focused instanceof HTMLElement && toolbar.contains(focused)
+            ? controlName(focused)
+            : null,
+        gated: focused?.getAttribute("aria-disabled") ?? null,
+        popupOpened: openPopups() !== popupsBefore,
+      }).toEqual({ name, focused: name, gated: "true", popupOpened: false });
+      await closePopup();
+    }
+  },
+);
 
 const HOST_FIELDS = (
   <>

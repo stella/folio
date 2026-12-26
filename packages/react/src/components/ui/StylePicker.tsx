@@ -15,6 +15,7 @@ import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import { useFolioUI } from "../../ui/folio-ui";
 import { ReadOnlyPicker } from "../toolbarPrimitives";
 import type { ReadOnlyGate } from "../toolbarReadOnly";
+import { styleDisplayName } from "./styleDisplayName";
 
 // ============================================================================
 // TYPES
@@ -153,7 +154,6 @@ export function StylePicker({
   const {
     Root: Select,
     Trigger: SelectTrigger,
-    Value: SelectValue,
     Popup: SelectPopup,
     Item: SelectItem,
   } = useFolioUI().Select;
@@ -168,7 +168,7 @@ export function StylePicker({
         const def = DEFAULT_STYLES.find((d) => d.styleId === s.styleId);
         return {
           styleId: s.styleId,
-          name: s.name || s.styleId,
+          name: styleDisplayName(s.name || s.styleId),
           type: s.type,
           isDefault: s.default,
           qFormat: s.qFormat,
@@ -182,20 +182,21 @@ export function StylePicker({
     return docStyles.toSorted((a, b) => a.priority - b.priority);
   }, [styles]);
 
-  // The collapsed trigger shows the applied style's name. `SelectValue` can only
-  // render it when a matching gallery item exists, but the gallery filter
-  // (qFormat / hidden / semiHidden) can drop the style that is actually applied
-  // — e.g. a doc whose "Normal" is semiHidden, or a table/custom style — leaving
-  // the trigger blank. Resolve a fallback name from the full styles list then.
+  // The collapsed trigger shows the applied style's name, never its id, which
+  // is what `SelectValue` alone would show. The gallery filter (qFormat /
+  // hidden / semiHidden) can drop the style that is actually applied, e.g. a
+  // doc whose "Normal" is semiHidden, so the full styles list is asked too.
   const triggerLabel = React.useMemo(() => {
     if (displayLabel !== undefined) {
       return displayLabel;
     }
     const current = value || "Normal";
-    if (styleOptions.some((s) => s.styleId === current)) {
-      return undefined;
+    const listed = styleOptions.find((s) => s.styleId === current);
+    if (listed !== undefined) {
+      return listed.name;
     }
-    return styles?.find((s) => s.styleId === current)?.name || current;
+    const name = styles?.find((s) => s.styleId === current)?.name;
+    return name ? styleDisplayName(name) : current;
   }, [displayLabel, value, styleOptions, styles]);
   const handleValueChange = React.useCallback(
     (nextValue: string | null) => onChange?.(nextValue ?? ""),
@@ -209,7 +210,6 @@ export function StylePicker({
   );
 
   if (readOnlyGate) {
-    const current = value || "Normal";
     return (
       <ReadOnlyPicker
         gate={readOnlyGate}
@@ -218,9 +218,7 @@ export function StylePicker({
         width={triggerStyle.width}
         className={className}
       >
-        {triggerLabel ??
-          styleOptions.find((s) => s.styleId === current)?.name ??
-          current}
+        {triggerLabel}
       </ReadOnlyPicker>
     );
   }
@@ -230,20 +228,16 @@ export function StylePicker({
       <SelectTrigger
         aria-label={t("styles.selectAriaLabel")}
         size="sm"
-        className={`folio-style-picker h-8 min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)] ${className ?? ""}`}
+        className={`folio-toolbar-picker folio-style-picker h-8 min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)] ${className ?? ""}`}
         style={triggerStyle}
       >
-        {triggerLabel !== undefined ? (
-          <span
-            className="data-placeholder:text-muted-foreground flex flex-1 items-center gap-2 truncate"
-            data-slot="select-value"
-            style={displayLabelStyle}
-          >
-            {triggerLabel}
-          </span>
-        ) : (
-          <SelectValue />
-        )}
+        <span
+          className="min-w-0 flex-1 truncate text-start"
+          data-slot="select-value"
+          style={displayLabelStyle}
+        >
+          {triggerLabel}
+        </span>
       </SelectTrigger>
       <SelectPopup>
         {styleOptions.map((style) => (

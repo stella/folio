@@ -22,6 +22,8 @@ type FitToolbarOptions = {
   pinned: number;
   /** The button that holds the tools without room. */
   more: number;
+  /** That button stands even when everything fits: it holds other tools. */
+  isMorePinned: boolean;
   /** The most important entry first. */
   ranked: readonly RankedToolbarEntry[];
 };
@@ -31,6 +33,7 @@ export const fitToolbar = ({
   available,
   pinned,
   more,
+  isMorePinned,
   ranked,
 }: FitToolbarOptions): number => {
   const sections = new Set<string>();
@@ -46,8 +49,8 @@ export const fitToolbar = ({
       sections.add(entry.section);
     }
     const count = index + 1;
-    const hidesSome = count < ranked.length;
-    if (used + (hidesSome ? more + TOOLBAR_GAP_PX : 0) <= available) {
+    const needsMore = isMorePinned || count < ranked.length;
+    if (used + (needsMore ? more + TOOLBAR_GAP_PX : 0) <= available) {
       fitting = count;
     }
   }
