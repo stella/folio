@@ -103,6 +103,21 @@ const TABLE =
   `<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
   `<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
 
+const tableAround = (content: string): string =>
+  TABLE.replace(`<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`, content);
+
+/** Text, a picture anchored behind it, and more text, in one paragraph. */
+const FLOATING_PICTURE_AND_TEXT = PICTURE.replace(
+  "<wp:inline>",
+  `<wp:anchor behindDoc="1">` +
+    `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>`,
+)
+  .replace(`<wp:docPr id="3"`, `<wp:wrapNone/><wp:docPr id="3"`)
+  .replace("</wp:inline>", "</wp:anchor>")
+  .replace("<w:p>", "<w:p><w:r><w:t>Before</w:t></w:r>")
+  .replace("</w:p>", "<w:r><w:t>and the words after it</w:t></w:r></w:p>");
+
 const TEXT_BOX =
   `<w:p><w:r><w:drawing><wp:anchor behindDoc="0">` +
   `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
@@ -394,6 +409,24 @@ describe("a clean export", () => {
     ).replace(`<w:r><w:t>${BOX_TEXT}</w:t></w:r>`, "");
     const audit = await exported(BODY, { header: emptyBox });
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a picture floating in a nested table is found with the outer one", async () => {
+    const audit = await exported(
+      tableAround(`${tableAround(FLOATING_PICTURE_AND_TEXT)}<w:p/>`),
+    );
+    expect(
+      itemsOf(audit).filter(({ kind }) => kind === PDF_ITEM_KINDS.picture),
+    ).toHaveLength(1);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    expect(
+      kindsAndLayers(
+        displayListDrops(itemsOf(audit), {
+          ...audit,
+          list: withFirstEmptied(audit.list, isImage),
+        }),
+      ),
+    ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
   });
 
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {

@@ -13,9 +13,10 @@
  * - layout to display list: each placed text run's characters are painted as
  *   glyphs inside its block's hit region (or an enclosing block's, for content
  *   a rotation or clip flattened), each picture's bytes are painted by an image
- *   primitive and each chart or diagram preview paints its backdrop, in its
- *   own block's region on one of its pages, and a text box's fill and its
- *   outline each paint a primitive of their own in its region;
+ *   primitive in its own or an enclosing block's region on one of its pages,
+ *   each chart or diagram preview paints its backdrop in its own block's
+ *   region on one of its pages, and a text box's fill and its outline each
+ *   paint a primitive of their own in its region;
  * - display list to PDF: each page's content stream shows at least as many
  *   images, text runs and filled or stroked paths as the page's primitives
  *   ask for.
@@ -1476,8 +1477,9 @@ const pagesOf = ({ pages }: ItemPlace): number[] =>
   [...pages].toSorted((left, right) => left - right);
 
 /**
- * The keys a text item's glyphs are counted under, its own block first: the
- * builder names the block a glyph run paints, not the run.
+ * The keys a text item's glyphs or a picture's image are counted under, its
+ * own block first: the builder names the block it paints, not the run, and
+ * paints a picture floating in a nested table with the outermost one.
  */
 const ownedScopes = ({ owner, scopes }: ItemPlace): string[] =>
   scopes.map((scope) => owner + scope);
@@ -1504,8 +1506,8 @@ const claimDrawn = (
       return (
         image !== undefined &&
         pagesOf(placed).some((pageIndex) =>
-          drawn.pictures.take(
-            pageKey(ownKey(placed), pageIndex) + String(image),
+          ownedScopes(placed).some((key) =>
+            drawn.pictures.take(pageKey(key, pageIndex) + String(image)),
           ),
         )
       );
