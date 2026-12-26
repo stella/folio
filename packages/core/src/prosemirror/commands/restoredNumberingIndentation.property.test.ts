@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -350,7 +350,7 @@ test(
   "restored numbering keeps style, direct, and level indentation provenance",
   async () => {
     await assertProperty(
-      fc.asyncProperty(fc.integer({ min: 100, max: 10_000 }), async (base) => {
+      fc.property(fc.integer({ min: 100, max: 10_000 }), async (base) => {
         const indents: Indents = {
           styleLeft: base,
           styleFirstLine: base + 10,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -16,8 +16,8 @@ import { OP_STORIES } from "../types";
 // Physical offsets counted deleted characters; marker rules need visible offsets.
 test(
   "logical paragraph gaps round-trip through retained deleted source text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.record({

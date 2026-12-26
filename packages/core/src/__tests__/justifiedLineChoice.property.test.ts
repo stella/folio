@@ -3,7 +3,7 @@
  * natural width, read from a package and laid out (`compatibilityMode` 15).
  */
 import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -64,7 +64,7 @@ const entry: fc.Arbitrary<Entry> = fc.record({
 
 test("a justified line takes a word when its spaces narrow by half of what they would widen", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(entry, { minLength: 20, maxLength: 40 }),
       async (entries) => {
         const body = entries

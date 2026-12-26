@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -9,8 +9,8 @@ import { tableFragmentBottomBorders } from "./tableFragmentBorderGeometry";
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
-test("a split row projects every visible bottom border onto its fragment edge", () => {
-  fc.assert(
+test("a split row projects every visible bottom border onto its fragment edge", async () => {
+  await fc.assert(
     fc.property(
       fc.array(
         fc.record({

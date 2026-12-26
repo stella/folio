@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   failureMarker,
@@ -26,6 +26,7 @@ import {
   isAwaitingIssue,
   type Issue,
   type IssueStore,
+  type JudgedFinding,
   listedFingerprints,
   NEW_ISSUE_BRAKE,
   NEW_ISSUE_WINDOW_MS,
@@ -159,6 +160,94 @@ const legacy = (closedAt: string | null = null): Issue => {
     ? { ...fields, state: "open", closedAt }
     : { ...fields, state: "closed", closedAt, disposition: FIXED };
 };
+
+describe("where a finding stands", () => {
+  const judge = async (
+    fake: ReturnType<typeof fakeStore>,
+    findings: Finding[],
+    date = context.date,
+  ) => {
+    let judged: readonly JudgedFinding[] = [];
+    await fileClasses({
+      findings,
+      context: { ...context, date, runUrl: `${context.runUrl}#${date}` },
+      store: fake.store,
+      known: new Map(),
+      countsClean: false,
+      judged: (standings) => {
+        judged = standings;
+      },
+    });
+    return judged.map(({ issue, standing, isListed }) => ({
+      issue,
+      standing,
+      isListed,
+    }));
+  };
+
+  test("one is known only while its issue is open", async () => {
+    const fake = fakeStore();
+    expect(await judge(fake, [familyCase(0)])).toEqual([
+      { issue: "#1", standing: "opened", isListed: false },
+    ]);
+    expect(await judge(fake, [familyCase(0), familyCase(1)])).toEqual([
+      { issue: "#1", standing: "open", isListed: true },
+      { issue: "#1", standing: "open", isListed: false },
+    ]);
+    const [issue] = fake.issues;
+    if (issue === undefined) throw new Error("Expected an issue");
+    const closed = (disposition: ClosedIssueDisposition) =>
+      fakeStore([
+        { ...issue, state: "closed", closedAt: context.date, disposition },
+      ]);
+    expect(await judge(closed(SUPERSEDED), [familyCase(0)])).toEqual([
+      { issue: "#1", standing: "closed", isListed: true },
+    ]);
+    expect(await judge(closed(FIXED), [familyCase(0)])).toEqual([
+      { issue: "#1", standing: "reopened", isListed: true },
+    ]);
+    const later = new Date(
+      Date.parse(context.date) + REOPEN_WITHIN_MS + 1,
+    ).toISOString();
+    expect(await judge(closed(FIXED), [familyCase(0)], later)).toEqual([
+      { issue: "#2", standing: "opened", isListed: false },
+    ]);
+  });
+
+  test("one past the brake waits for an issue", async () => {
+    const recent = Array.from(
+      { length: NEW_ISSUE_BRAKE },
+      (_, index) =>
+        ({
+          number: index + 1,
+          title: `Another family ${index}`,
+          body: null,
+          createdAt: context.date,
+          state: "open",
+          closedAt: null,
+        }) satisfies Issue,
+    );
+    expect(await judge(fakeStore(recent), [familyCase(0)])).toMatchObject([
+      { standing: "awaiting" },
+    ]);
+  });
+
+  test("a failed lookup of the issues fails the run", async () => {
+    const fake = fakeStore();
+    fake.store.list = () => Promise.reject(new Error("No answer"));
+    await expect(judge(fake, [familyCase(0)])).rejects.toThrow("No answer");
+  });
+
+  test("a run with a known finding is no clean run for any issue", async () => {
+    const fake = fakeStore();
+    await judge(fake, [familyCase(0)]);
+    await judge(fake, [finding(1, "block texts differ")]);
+    const before = fake.issues.map(({ body }) => body);
+    expect(before).toHaveLength(2);
+    await judge(fake, [familyCase(0)], "2026-10-03T12:00:00Z");
+    expect(fake.issues.at(1)?.body).toBe(before.at(1) ?? "");
+  });
+});
 
 describe("class issue filing", () => {
   test("pin coordinates reach the issue without replacing the replay path or adding raw values", async () => {
@@ -1595,7 +1684,7 @@ describe("close reasons decide what a recurring family does", () => {
     "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(findingArbitrary, {
             minLength: 1,
             maxLength: 8,

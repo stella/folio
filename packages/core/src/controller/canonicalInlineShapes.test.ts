@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   findStoryBody,
@@ -140,7 +140,7 @@ const checkShape = (
   }
 };
 
-test("generated source union shapes activate with exact logical gaps or explain a typed refusal", () => {
+test("generated source union shapes activate with exact logical gaps or explain a typed refusal", async () => {
   const exercise = (text: string) => {
     // Note references share one model discriminator branch; pin each factory's producer kind.
     for (const [kind, factory] of Object.entries(CANONICAL_RUN_SHAPE_FACTORIES))
@@ -155,7 +155,7 @@ test("generated source union shapes activate with exact logical gaps or explain 
     for (const fixture of fixtures) checkShape(fixture);
   };
   for (const text of ["\u00a0", "e\u0301", "契約", "😀"]) exercise(text);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc
         .array(fc.constantFrom("a", "\u00a0", "e\u0301", "契", "約", "😀"), {
@@ -188,8 +188,8 @@ test("structured field caches keep text safety checks despite atomic projection"
   }
 });
 
-test("input inside retained deletion maps through preceding zero-width source markers", () => {
-  assertProperty(
+test("input inside retained deletion maps through preceding zero-width source markers", async () => {
+  await assertProperty(
     fc.property(fc.integer({ min: 2, max: 8 }), (length) => {
       const fixture = CANONICAL_PARAGRAPH_SHAPE_FACTORIES.bookmarkStart().at(0);
       if (!fixture) panic("Bookmark fixture is absent");

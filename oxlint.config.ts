@@ -180,6 +180,7 @@ export default library({
     "./.oxlint-plugins/folio-test-dom.ts",
     "./.oxlint-plugins/folio-painted-positions.ts",
     "./.oxlint-plugins/folio-subprocess-bounds.ts",
+    "./.oxlint-plugins/folio-async-properties.ts",
     "./.oxlint-plugins/folio-story-paragraphs.ts",
     "./.oxlint-plugins/folio-replay-oracle.ts",
   ],
@@ -1044,6 +1045,17 @@ export default library({
       ],
       rules: {
         "folio-subprocess-bounds/bounded-child-tests": "error",
+      },
+    },
+    {
+      // Every property run is awaited: a dropped promise lets the test pass
+      // before a counterexample is found. See
+      // `.oxlint-plugins/folio-async-properties.ts` and
+      // `scripts/async-properties-lint.test.ts`, which lints the
+      // `test/__fixtures__` files covered here.
+      files: ["**/*.{ts,tsx,mts}"],
+      rules: {
+        "folio-async-properties/awaited-runs": "error",
       },
     },
     ...baselineOverrides(),

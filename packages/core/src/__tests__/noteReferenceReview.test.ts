@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Node as PMNode } from "prosemirror-model";
@@ -595,7 +595,7 @@ describe("a save keeps the notes the package held without a reference", () => {
     "every note, comment anchor and part survives a canonical save and the editors' sweep",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({ referenced: fc.boolean(), commented: fc.boolean() }),
             { minLength: 1, maxLength: 4 },

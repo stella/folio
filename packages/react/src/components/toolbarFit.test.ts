@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -52,8 +52,8 @@ const drawnWidth = (
   );
 };
 
-test("at every width the bar holds as much as fits, and more room never hides a tool", () => {
-  assertProperty(
+test("at every width the bar holds as much as fits, and more room never hides a tool", async () => {
+  await assertProperty(
     fc.property(toolbar, (input) => {
       let previous = 0;
       const widest = drawnWidth(

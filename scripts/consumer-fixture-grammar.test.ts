@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FolioDocxReviewer } from "../packages/core/src/ai-edits/headless";
 import { ZipArchive } from "../packages/docx-core/src/zip/archive";
@@ -302,7 +302,7 @@ describe("grammar flow files", () => {
 
   test(
     "corpus mutations preserve the grammar fixture needed for replay",
-    () => {
+    async () => {
       const fixtureSpec = {
         version: 1,
         sections: [{ size: "A4", blocks: [{ k: "p", id: 1, content: [] }] }],
@@ -322,7 +322,7 @@ describe("grammar flow files", () => {
         fixtureSpec,
         fixtureDigest: fixtureSpecDigest(fixtureSpec),
       } satisfies FlowFile;
-      assertProperty(
+      await assertProperty(
         fc.property(fc.constant(parent), fc.nat(), (flow, seed) => {
           const mutant = mutateFlow(flow, createRandom(seed), {
             donors: [flow],

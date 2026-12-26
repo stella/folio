@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import {
@@ -163,8 +163,8 @@ describe("ST_Border members", () => {
 
   test(
     "every member survives a save unchanged, in every container",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ST_BORDER_VALUES),
           fc.constantFrom(...TIER_NAMES),
@@ -180,8 +180,8 @@ describe("ST_Border members", () => {
 
   test(
     "a token outside the enumeration survives verbatim, as a token",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc
             .string({ minLength: 1, maxLength: 24 })
@@ -233,8 +233,8 @@ describe("ST_Border members", () => {
 
   test(
     "every tier reads a border the same way",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ST_BORDER_VALUES),
           fc.constantFrom(...BORDER_ATTRIBUTE_VARIANTS),

@@ -1,6 +1,6 @@
 import { type InferOk, panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { assertExactModel } from "../../../../../test/exactModel";
@@ -273,9 +273,9 @@ const compile = ({
 
 // The broad intent property tested each action in isolation. These sequences
 // retain adjacent equal authored records while same-stamp wrappers accumulate.
-test("generated same-author insertion bursts preserve exact authored seams", () => {
+test("generated same-author insertion bursts preserve exact authored seams", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       shapeArbitrary,
       fc.array(
@@ -367,8 +367,8 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
   expect([...refusals]).toStrictEqual([]);
 });
 
-test("generated replacement preserves authored hyperlink cuts after emptying an unselected wrapper", () => {
-  assertProperty(
+test("generated replacement preserves authored hyperlink cuts after emptying an unselected wrapper", async () => {
+  await assertProperty(
     fc.property(fc.constantFrom("edited", "revised"), (replacementText) => {
       for (const wrapper of ["insertion", "moveTo"] as const) {
         for (const location of ["body", "table"] as const) {
@@ -478,9 +478,9 @@ test("generated replacement preserves authored hyperlink cuts after emptying an 
   );
 });
 
-test("generated deletion cuts accept and reject at the recorded wrapper depth", () => {
+test("generated deletion cuts accept and reject at the recorded wrapper depth", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       shapeArbitrary,
       fc.nat(50),
@@ -542,9 +542,9 @@ const runsIn = (content: readonly ParagraphContent[]): Run[] => {
   return runs;
 };
 
-test("generated later property rejection retains earlier cut provenance", () => {
+test("generated later property rejection retains earlier cut provenance", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       shapeArbitrary,
       fc.nat(10),
@@ -638,9 +638,9 @@ test("generated later property rejection retains earlier cut provenance", () => 
 });
 
 // Same-range formatting fixtures missed seams blocked by independent pending reviews.
-test("overlapping formatting rejection preserves authored runs in either resolution order", () => {
+test("overlapping formatting rejection preserves authored runs in either resolution order", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(shapeArbitrary, fc.boolean(), (shape, reverse) => {
       const original = fixture(shape);
       const unit = shape.token === "😀" ? 2 : 1;
@@ -697,9 +697,9 @@ test("overlapping formatting rejection preserves authored runs in either resolut
 
 // A later review adds slots to the retained run. Prefix identity transfers
 // restore only the recorded slots and preserve the appended review action.
-test("generated retained source identities survive a later pending formatting action", () => {
+test("generated retained source identities survive a later pending formatting action", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(shapeArbitrary, (shape) => {
       for (const includeDeleted of [false, true]) {
         const original = fixture(
@@ -797,9 +797,9 @@ test("generated retained source identities survive a later pending formatting ac
   expect([...refusals]).toStrictEqual([]);
 });
 
-test("generated source-review acceptance retires its pending deletion transfer", () => {
+test("generated source-review acceptance retires its pending deletion transfer", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(shapeArbitrary, (shape) => {
       const original = fixture(Object.assign({}, shape, { priorReview: true }));
       const intent: EditorIntent = {
@@ -908,14 +908,14 @@ test("malformed journal resolution provenance refuses atomically", () => {
 
 // The original range property never split an already pending deletion.
 // Rebinding must follow its exact cut pieces across paragraph boundaries.
-test("generated pending deletion splits preserve resolution order and exact histories", () => {
+test("generated pending deletion splits preserve resolution order and exact histories", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
   // A paragraph break inside an inline content control is refused
   // (`insideInlineControl`): the split stands outside one.
   const outsideControls = shapeArbitrary.filter(
     ({ wrapper }) => wrapper !== "control" && wrapper !== "nested",
   );
-  assertProperty(
+  await assertProperty(
     fc.property(outsideControls, (shape) => {
       const original = fixture(Object.assign({}, shape, { priorReview: true }));
       const unit = shape.token === "😀" ? 2 : 1;
@@ -983,9 +983,9 @@ test("generated pending deletion splits preserve resolution order and exact hist
 
 // A replacement can strand a deletion's inner source seam at a control edge.
 // Resolving the deletion first must retain that fact for the payload blocker.
-test("generated nested replacements preserve reviewed source seams in every resolution order", () => {
+test("generated nested replacements preserve reviewed source seams in every resolution order", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       shapeArbitrary,
       fc.nat(30),
@@ -1155,9 +1155,9 @@ test("generated nested replacements preserve reviewed source seams in every reso
 
 // Comment anchors are deliberately retained by replacement in either mode.
 // Atom width remains physical, including references between selected text.
-test("generated comment-bearing replacements share the planned anchor policy", () => {
+test("generated comment-bearing replacements share the planned anchor policy", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 3 }),
       fc.integer({ min: 0, max: 3 }),
@@ -1252,9 +1252,9 @@ test("generated comment-bearing replacements share the planned anchor policy", (
 // Earlier replacement generators selected whole text-only paragraphs. A
 // zero-width leaf at the trailing endpoint moves to the leading offset when
 // direct deletion runs; insertion must keep the input gap's affinity.
-test("generated replacements preserve input affinity around zero-width leaves", () => {
+test("generated replacements preserve input affinity around zero-width leaves", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.integer({ min: 2, max: 6 }),
       fc.nat(20),
@@ -1397,9 +1397,9 @@ test("generated replacements preserve input affinity around zero-width leaves", 
 
 // Primitive seam inverses cannot reconstruct repartitioned retained-slot
 // hints. Exercise every cut producer against an existing pending deletion.
-test("generated provenance-bearing cuts capture exact inverse source state", () => {
+test("generated provenance-bearing cuts capture exact inverse source state", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       shapeArbitrary,
       fc.constantFrom(
@@ -1501,9 +1501,9 @@ test("generated provenance-bearing cuts capture exact inverse source state", () 
   expect([...refusals]).toStrictEqual([]);
 });
 
-test("generated replacement retains prior removed revisions and visible inserted ownership", () => {
+test("generated replacement retains prior removed revisions and visible inserted ownership", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.integer({ min: 2, max: 6 }),
       fc.nat(20),
@@ -1605,8 +1605,8 @@ test("generated replacement retains prior removed revisions and visible inserted
 
 // Joining independent wrappers can produce a pending record whose inverse
 // split would manufacture source-slot transfers absent from either source.
-test("generated provenance-bearing joins restore independent empty transfer metadata", () => {
-  assertProperty(
+test("generated provenance-bearing joins restore independent empty transfer metadata", async () => {
+  await assertProperty(
     fc.property(shapeArbitrary, (shape) => {
       const original = fixture(Object.assign({}, shape, { priorReview: true }));
       for (const [
@@ -1654,9 +1654,9 @@ test("generated provenance-bearing joins restore independent empty transfer meta
 
 // Paragraph rejection previously merged every alike inner authored wrapper,
 // and a later pending insertion could erase the source-cut seam altogether.
-test("generated paragraph cut depths preserve authored wrappers and deferred split seams", () => {
+test("generated paragraph cut depths preserve authored wrappers and deferred split seams", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.boolean(),
       fc.integer({ min: 0, max: 3 }),
@@ -1865,9 +1865,9 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
 
 // Earlier broad fixtures supplied ample IDs and tested only isolated actions.
 // Action stamps must never displace the IDs assigned to inherited source cuts.
-test("generated compound intents reserve source IDs before additional action stamps", () => {
+test("generated compound intents reserve source IDs before additional action stamps", async () => {
   const refusals = new Map<DocumentOpRefusalReason, number>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.integer({ min: 1, max: 30 }),
       fc.integer({ min: 1, max: 3 }),
@@ -2011,8 +2011,8 @@ test("generated compound intents reserve source IDs before additional action sta
 
 // Identity restoration previously updated physical wrappers and retained
 // slots while leaving deferred blocker references and selected IDs stale.
-test("generated retained wrapper transfers rebase deferred references and selected lineage", () => {
-  assertProperty(
+test("generated retained wrapper transfers rebase deferred references and selected lineage", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 5, max: 30 }),
       fc.boolean(),
@@ -2167,8 +2167,8 @@ test("generated retained wrapper transfers rebase deferred references and select
 
 // The range law already generates replacement shapes; this sequence isolates
 // a deletion cut exposed by rejecting the subsequently inserted paragraph.
-test("generated replacement breaks restore deletion cut depths across paragraphs", () => {
-  assertProperty(
+test("generated replacement breaks restore deletion cut depths across paragraphs", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 3, max: 12 }),
       fc.nat(20),

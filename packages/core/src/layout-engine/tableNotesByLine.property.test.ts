@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -258,8 +258,8 @@ const shows = (fragment: TableFragment, line: Placed): boolean => {
 describe("footnotes of a table row that breaks", () => {
   test(
     "each stands on the page of the line that refers to it, below the body",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(caseArb, (input) => {
           const { layout, lines, heights } = layoutCase(input);
           const pagesOf = (line: Placed) =>

@@ -5,7 +5,7 @@
  * relationships, whichever save path runs and whether review history is kept.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -196,7 +196,7 @@ const saved = async (
 describe("settings part survival", () => {
   test("a save keeps the settings part and its relationships as written", async () => {
     await assertProperty(
-      fc.asyncProperty(sourceArbitrary, async (source) => {
+      fc.property(sourceArbitrary, async (source) => {
         const { buffer, settings, rels } = await packageOf(source);
         const zip = await ZipArchive.read(await saved(buffer, source));
 

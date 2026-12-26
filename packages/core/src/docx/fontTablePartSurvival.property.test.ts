@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -97,8 +97,8 @@ describe("the font table's reader covers what the schema declares", () => {
 });
 
 describe("a font survives a rebuild from the model", () => {
-  test("any subset of CT_Font's children comes back, in place", () => {
-    fc.assert(
+  test("any subset of CT_Font's children comes back, in place", async () => {
+    await fc.assert(
       fc.property(
         fc.subarray([...FONT_CHILDREN], { minLength: 1 }),
         (children) => {
@@ -111,8 +111,8 @@ describe("a font survives a rebuild from the model", () => {
     );
   });
 
-  test("a rebuilt part is a fixed point of the reader", () => {
-    fc.assert(
+  test("a rebuilt part is a fixed point of the reader", async () => {
+    await fc.assert(
       fc.property(
         fc.subarray([...FONT_CHILDREN], { minLength: 1 }),
         (children) => {

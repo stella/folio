@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -249,8 +249,8 @@ describe("wp:docPr decorative and hidden", () => {
     expect(image?.decorative).toBeUndefined();
   });
 
-  test("every fact survives a real save and the editor round trip", () => {
-    fc.assert(
+  test("every fact survives a real save and the editor round trip", async () => {
+    await fc.assert(
       fc.property(factsArbitrary, (facts) => {
         const parsed = parseDrawingXml(drawingXml(facts));
         expect(parsed).not.toBeNull();

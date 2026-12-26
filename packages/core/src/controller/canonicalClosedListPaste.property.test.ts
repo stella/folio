@@ -28,6 +28,7 @@ import type { Document } from "../types/document";
 const closedListTrace = (lastItem: string) =>
   ({
     shape: "plain-markdown",
+
     actions: [
       { kind: "selectionDrag", target: "paragraphs" },
       { kind: "delete" },
@@ -100,7 +101,7 @@ test(
   "closed lists preserve both boundaries at a tracked deletion seam",
   async () => {
     await assertProperty(
-      fc.asyncProperty(traces, async ({ shape, actions: [, , paste] }) => {
+      fc.property(traces, async ({ shape, actions: [, , paste] }) => {
         const source = await parseShapeDocument(
           new Uint8Array(await shapeArrayBuffer(shape)),
         );

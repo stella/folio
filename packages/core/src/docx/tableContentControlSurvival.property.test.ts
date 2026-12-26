@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -308,7 +308,7 @@ describe("a table content control keeps its wrapper", () => {
     "a row-level control survives every declared sibling, on every leg",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...TABLE_SIBLINGS),
           fc.constantFrom(...LEG_VALUES),
           async (sibling, leg) => {
@@ -341,7 +341,7 @@ describe("a table content control keeps its wrapper", () => {
     "a cell-level control survives every declared sibling, on every leg",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...ROW_SIBLINGS),
           fc.constantFrom(...LEG_VALUES),
           async (sibling, leg) => {

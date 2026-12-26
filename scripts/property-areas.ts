@@ -243,8 +243,7 @@ export const propertyFileProfile = ({
           callee.object.type === "Identifier" &&
           callee.object.name === "fc" &&
           callee.property.type === "Identifier" &&
-          (callee.property.name === "assert" ||
-            callee.property.name === "check"))
+          callee.property.name === "assert")
       ) {
         drivers.push(node);
         ancestry.set(node, [...ancestors]);

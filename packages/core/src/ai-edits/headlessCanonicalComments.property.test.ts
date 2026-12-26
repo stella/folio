@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -138,7 +138,7 @@ const packaged = async (document: Document): Promise<ArrayBuffer | null> => {
 };
 
 const generatedComments = (tally: Map<string, number>) =>
-  fc.asyncProperty(reviewerDocumentArbitrary, async (document) => {
+  fc.property(reviewerDocumentArbitrary, async (document) => {
     const buffer = await packaged(document);
     const outcome = buffer === null ? "notAPackage" : await commentLaws(buffer);
     tally.set(outcome, (tally.get(outcome) ?? 0) + 1);

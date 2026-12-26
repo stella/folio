@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -34,7 +34,7 @@ const text = fc
 
 test("repeated undo restores every removed paragraph's original source ownership", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(text, { minLength: 2, maxLength: 5 }),
       fc.nat(),
       text,
@@ -102,7 +102,7 @@ test(
   "cross-paragraph history preserves exact owners while reopening establishes fresh captures",
   async () => {
     const law = (counts: { cases: number }) =>
-      fc.asyncProperty(text, text, async (initial, replacement) => {
+      fc.property(text, text, async (initial, replacement) => {
         // Exercise both property-source classes on every generated case.
         for (const sourceKind of ["captured", "uncaptured"] as const) {
           counts.cases += 1;

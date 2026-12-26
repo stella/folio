@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, type Plugin } from "prosemirror-state";
 
 import {
@@ -225,8 +225,8 @@ const expectedSplit = (runs: number, ordinal: number): Split => ({
 describe("a bookmark marker inside an inline wrapper keeps its parent and its place", () => {
   for (const wrapper of WRAPPERS) {
     for (const marker of MARKERS) {
-      test(`${wrapper.label} keeps a ${marker.label} inside itself across a save`, () => {
-        fc.assert(
+      test(`${wrapper.label} keeps a ${marker.label} inside itself across a save`, async () => {
+        await fc.assert(
           fc.property(
             fc
               .integer({ min: 0, max: 3 })
@@ -253,8 +253,8 @@ describe("a bookmark marker inside an inline wrapper keeps its parent and its pl
         );
       });
 
-      test(`${wrapper.label} keeps a ${marker.label} inside itself through the editor`, () => {
-        fc.assert(
+      test(`${wrapper.label} keeps a ${marker.label} inside itself through the editor`, async () => {
+        await fc.assert(
           fc.property(
             fc
               .integer({ min: 0, max: 3 })

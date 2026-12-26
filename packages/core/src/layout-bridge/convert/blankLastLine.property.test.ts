@@ -4,7 +4,7 @@
  * package, where the mark, the runs and the style each state a font.
  */
 import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -122,7 +122,7 @@ const lastLineOf = (block: ParagraphBlock) => {
 
 test("a blank last line is as high as an empty paragraph with its mark", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         style: statedFont,
         character: statedFont,

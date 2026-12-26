@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createCanonicalEditorHarness } from "../../../../test/canonicalEditorHarness";
 import { assertExactModel } from "../../../../test/exactModel";
@@ -37,7 +37,7 @@ test(
   "the registry's undo and redo commands step a canonical session's journal as its own undo and redo do",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...EDITOR_MODES),
         fc.integer({ min: 1, max: 8 }),
         fc.array(stepArbitrary, { minLength: 1, maxLength: 16 }),

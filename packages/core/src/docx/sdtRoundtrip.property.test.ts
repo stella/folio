@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -570,8 +570,8 @@ function buildSpec(
 // ============================================================================
 
 describe("sdtPr property tests", () => {
-  test("prefix invariance: alt-prefix sdtPr parses to same projection as canonical", () => {
-    fc.assert(
+  test("prefix invariance: alt-prefix sdtPr parses to same projection as canonical", async () => {
+    await fc.assert(
       fc.property(
         // Build the spec body once on canonical prefixes, then re-render the
         // same logical content under random alt prefixes.
@@ -600,8 +600,8 @@ describe("sdtPr property tests", () => {
   // PROPERTY 2 — OnOff invariance
   // --------------------------------------------------------------------------
 
-  test("OnOff invariance: showingPlcHdr accepts every spec form", () => {
-    fc.assert(
+  test("OnOff invariance: showingPlcHdr accepts every spec form", async () => {
+    await fc.assert(
       fc.property(arbOnOffForm, (form) => {
         const valAttr = renderOnOffAttr(form, "w");
         const xml = buildSdtPrXml(
@@ -615,8 +615,8 @@ describe("sdtPr property tests", () => {
     );
   });
 
-  test("OnOff invariance: w14:checked val accepts every spec form", () => {
-    fc.assert(
+  test("OnOff invariance: w14:checked val accepts every spec form", async () => {
+    await fc.assert(
       fc.property(arbOnOffForm, (form) => {
         const valAttr = renderOnOffAttr(form, "w14");
         const xml = buildSdtPrXml(
@@ -635,8 +635,8 @@ describe("sdtPr property tests", () => {
   // PROPERTY 3 — Round-trip equivalence
   // --------------------------------------------------------------------------
 
-  test("round-trip: parse → save → re-parse yields the same projection", () => {
-    fc.assert(
+  test("round-trip: parse → save → re-parse yields the same projection", async () => {
+    await fc.assert(
       fc.property(arbSdtSpec, (spec) => {
         const props1 = parseSdtPrPair(spec.sdtPrXml, spec.sdtEndPrXml);
         // Every capture carries the namespace bindings it uses, so the

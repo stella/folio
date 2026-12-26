@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -77,14 +77,14 @@ const actualPropertyDrivers = (
           drives =
             (callee.type === "Identifier" &&
               (callee.name === "assertProperty" ||
-                callee.name === "assertKnownProperty")) ||
+                callee.name === "assertKnownProperty" ||
+                callee.name === "runDetails")) ||
             (callee.type === "MemberExpression" &&
               !callee.computed &&
               callee.object.type === "Identifier" &&
               callee.object.name === "fc" &&
               callee.property.type === "Identifier" &&
-              (callee.property.name === "assert" ||
-                callee.property.name === "check"));
+              callee.property.name === "assert");
         }
         return !drives;
       });
@@ -470,7 +470,7 @@ describe("property scheduling profiles", () => {
       const BASE_BUDGET = 30_000;
       setDefaultTimeout(propertyTestTimeout(BASE_BUDGET));
       test("default", () => { assertProperty(p); fc.assert(q); });
-      test("explicit", () => { fc.check(r); }, propertyTestTimeout(10_000));
+      test("explicit", () => { runDetails(r); }, propertyTestTimeout(10_000));
     `);
     expect(profile).toEqual({
       drivers: 3,
@@ -486,7 +486,7 @@ describe("property scheduling profiles", () => {
       setDefaultTimeout(subprocessTestTimeout());
       test("default", () => { assertProperty(p); });
       test("children", () => { assertProperty(q); }, subprocessTestTimeout(RUNS));
-      test("own work", () => { fc.check(r); }, subprocessTestTimeout(1, 30_000));
+      test("own work", () => { runDetails(r); }, subprocessTestTimeout(1, 30_000));
     `),
     ).toEqual({
       drivers: 3,
@@ -979,9 +979,9 @@ describe("continuous property shards", () => {
 
   test(
     "a plan loads no shard past its budget and places every file once, or refuses a measured file over it",
-    () => {
+    async () => {
       const budget = 28 * MINUTE_MS;
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(
             fc.record({
@@ -1094,7 +1094,7 @@ describe("continuous property shards", () => {
         "test-results/property-timings-${{ matrix.shard }}.json",
       ],
       [
-        "failure()",
+        "always() && steps.fuzz.outcome != 'success' && steps.fuzz.outcome != 'skipped'",
         "continuous-fuzz-property-${{ matrix.shard }}",
         "test-results/property-fuzz.log",
       ],

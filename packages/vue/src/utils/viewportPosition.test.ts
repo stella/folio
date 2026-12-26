@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -9,8 +9,8 @@ import { viewportPosition } from "./viewportPosition";
 
 test(
   "viewport overlays reconstruct painted client coordinates across zoom and host scroll",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           left: fc.integer({ min: -10000, max: 10000 }),

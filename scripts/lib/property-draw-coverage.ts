@@ -587,7 +587,7 @@ export const drawCoverageAssertions = (
         const name = callee.type === "Identifier" ? callee.name : "";
         if (FIXED_RUNNERS.has(name)) continue;
         if (
-          (isFastCheckCall(runner, new Set(["assert", "check"])) ||
+          (isFastCheckCall(runner, new Set(["assert"])) ||
             PROPERTY_RUNNERS.has(name)) &&
           seeded(runner.arguments[1])
         )
@@ -639,11 +639,19 @@ export const drawCoverageAssertions = (
       isFastCheckCall(node, new Set(["sample"])) &&
       !seeded(node.arguments[1])
     ) {
-      // The sample itself, or the binding it is stored in: where it is
+      // The awaited sample itself, or the binding it is stored in: where it is
       // iterated, each value is a draw.
-      const parent = parentOf(node);
-      const uses: Node[] = [node];
-      if (parent?.type === "VariableDeclarator" && parent.init === node) {
+      let sample: Node = node;
+      let parent = parentOf(sample);
+      while (
+        parent?.type === "AwaitExpression" ||
+        parent?.type === "ParenthesizedExpression"
+      ) {
+        sample = parent;
+        parent = parentOf(sample);
+      }
+      const uses: Node[] = [sample];
+      if (parent?.type === "VariableDeclarator" && parent.init === sample) {
         const key = resolveKey(parent.id);
         for (const use of nodes)
           if (
@@ -681,7 +689,7 @@ export const drawCoverageAssertions = (
   const runnerName = (call: CallNode): string => {
     const callee = unwrap(call.callee);
     if (callee.type === "Identifier") return callee.name;
-    return isFastCheckCall(call, new Set(["assert", "check"])) ? "fc" : "";
+    return isFastCheckCall(call, new Set(["assert"])) ? "fc" : "";
   };
   const builtProperty = (node: Node | undefined): CallNode | undefined => {
     const target = node === undefined ? undefined : unwrap(node);

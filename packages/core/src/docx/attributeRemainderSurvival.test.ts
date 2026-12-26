@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 
@@ -130,7 +130,7 @@ describe("the attribute remainder survives a save", () => {
     "every subset of the rsid family comes back on the element it was written on",
     async () => {
       await fc.assert(
-        fc.asyncProperty(chosenArbitrary, async (chosen) => {
+        fc.property(chosenArbitrary, async (chosen) => {
           const saved = await documentPartOf(
             await save(await open(documentXml(chosen))),
           );
@@ -174,7 +174,7 @@ describe("the attribute remainder follows the record through the editor", () => 
     "an authored element's remainder survives the projection unchanged",
     async () => {
       await fc.assert(
-        fc.asyncProperty(chosenArbitrary, async (chosen) => {
+        fc.property(chosenArbitrary, async (chosen) => {
           const parsed = await open(documentXml(chosen));
           const projected = fromProseDoc(toProseDoc(parsed), parsed, {
             stylesheetSource: { type: "package" },
@@ -532,7 +532,7 @@ describe("the attribute remainder holds in every block container", () => {
       `${container}: a record inside it keeps the remainder it was authored with`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(containerArbitrary, async (chosen) => {
+          fc.property(containerArbitrary, async (chosen) => {
             const parsed = await open(
               containerDocumentXml(wrap(recordsXml(chosen))),
             );
@@ -560,7 +560,7 @@ describe("the attribute remainder holds in every block container", () => {
       `${container}: a copy the editor made inside it claims no revision session`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(containerArbitrary, async (chosen) => {
+          fc.property(containerArbitrary, async (chosen) => {
             const parsed = await open(
               containerDocumentXml(wrap(recordsXml(chosen))),
             );
@@ -656,7 +656,7 @@ describe("the section break belongs to the last paragraph of its section", () =>
     "splitting the section-ending paragraph writes one w:sectPr, on the last half",
     async () => {
       await fc.assert(
-        fc.asyncProperty(sectionArbitrary, async ({ copies, ...chosen }) => {
+        fc.property(sectionArbitrary, async ({ copies, ...chosen }) => {
           const parsed = await open(sectionDocumentXml(chosen));
           const authored = await documentPartOf(await save(parsed));
 

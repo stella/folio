@@ -30,17 +30,3 @@ export const executeEditorCommand = (
   if (decision !== undefined) return succeeded(decision);
   return command(view.state, (transaction) => view.dispatch(transaction), view);
 };
-
-/** Legacy command chains stop at the first owner decision, including refusal. */
-export const executeFirstEditorCommand = (
-  view: EditorView,
-  commands: readonly Command[],
-): boolean => {
-  for (const command of commands) {
-    const decision = viewOwnersOf(view)?.command(command);
-    if (decision !== undefined) return succeeded(decision);
-    if (command(view.state, (transaction) => view.dispatch(transaction), view))
-      return true;
-  }
-  return false;
-};

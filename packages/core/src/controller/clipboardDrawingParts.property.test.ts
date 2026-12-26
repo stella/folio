@@ -9,7 +9,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   DOMParser,
   DOMSerializer,
@@ -325,7 +325,7 @@ describe("drawings copied between stories", () => {
       const releaseDom = acquireHarnessDom();
       try {
         await assertProperty(
-          fc.asyncProperty(placement, async ({ box, from, into, gesture }) => {
+          fc.property(placement, async ({ box, from, into, gesture }) => {
             const opened = await openWith(box);
             const session = createCanonicalSession(opened).unwrap();
             const sourceDoc = stateOf(session, from.story);

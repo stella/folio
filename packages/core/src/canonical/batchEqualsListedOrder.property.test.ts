@@ -10,7 +10,7 @@
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   LISTED_ORDER_FAMILIES,
@@ -71,7 +71,7 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
     ]),
   );
   await assertKnownProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...PAIR_CONTAINERS),
       fc.constantFrom(...MODES),
       fc.tuple(

@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -121,8 +121,8 @@ const propertySet = fc
   );
 
 describe("w:sdtPr survives a rebuild", () => {
-  test("parse → save is the identity on any subset of CT_SdtPr, in schema order", () => {
-    fc.assert(
+  test("parse → save is the identity on any subset of CT_SdtPr, in schema order", async () => {
+    await fc.assert(
       fc.property(propertySet, (body) => {
         expect(roundTrip(body)).toBe(
           body.length === 0 ? "<w:sdtPr/>" : `<w:sdtPr>${body}</w:sdtPr>`,
@@ -132,8 +132,8 @@ describe("w:sdtPr survives a rebuild", () => {
     );
   });
 
-  test("parse(save(parse(x))) = parse(x)", () => {
-    fc.assert(
+  test("parse(save(parse(x))) = parse(x)", async () => {
+    await fc.assert(
       fc.property(propertySet, (body) => {
         expect(
           parse(

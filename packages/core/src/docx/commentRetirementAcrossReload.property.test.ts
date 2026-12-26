@@ -8,7 +8,7 @@
  * another author's pending change.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -402,7 +402,7 @@ const gapOf = (drawn: Case, { paragraph, at, past }: Point): Gap => {
 };
 
 const law = (tally: Tally) =>
-  fc.asyncProperty(caseArbitrary, async (drawn) => {
+  fc.property(caseArbitrary, async (drawn) => {
     const opened = await reload(build(drawn));
     const from = gapOf(drawn, drawn.from);
     const end = gapOf(drawn, drawn.to);

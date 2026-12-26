@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -187,7 +187,7 @@ describe("a container's verbatim sink survives the editor projection", () => {
     "every marker comes back between the siblings it was written between",
     async () => {
       await fc.assert(
-        fc.asyncProperty(placementArbitrary, async (placement) => {
+        fc.property(placementArbitrary, async (placement) => {
           const parsed = await open(documentXml(placement));
           // The save leg is the premise: a sink the parser never filled would
           // make the editor assertion below vacuous.
@@ -211,7 +211,7 @@ describe("a container's verbatim sink survives the editor projection", () => {
     "an edit elsewhere in the document leaves the sink where it was",
     async () => {
       await fc.assert(
-        fc.asyncProperty(placementArbitrary, async (placement) => {
+        fc.property(placementArbitrary, async (placement) => {
           const parsed = await open(documentXml(placement));
           const projected = toProseDoc(parsed);
           const created = schema.nodes["paragraph"]?.createAndFill();

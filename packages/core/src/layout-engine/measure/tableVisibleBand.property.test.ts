@@ -5,7 +5,7 @@
  */
 
 import { describe, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -50,8 +50,8 @@ const rowNearBandEdge = bandArbitrary.chain((band) =>
 describe("table visible band", () => {
   test(
     "a rounding error never moves a row across a band edge",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           rowNearBandEdge,
           roundingError,

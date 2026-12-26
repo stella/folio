@@ -4,7 +4,7 @@
  * and a reopen, and undo and redo step it.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { DOCUMENT_OP_TYPES } from "@stll/docx-core/ops";

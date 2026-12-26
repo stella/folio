@@ -1,6 +1,6 @@
 /** Direct whole-table laws: exact inverse, determinism, locality and contract closure. */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
@@ -340,8 +340,8 @@ const fixtureFor = (shape: Shape, family: (typeof families)[number]) => {
 describe("whole table operation properties", () => {
   test(
     "whole-table revisions retain authored table records through review and undo",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(shapes, fc.boolean(), (shape, insert) => {
           const source = tableFor(shape, "plain");
           const bookmarkId = 141;
@@ -451,8 +451,8 @@ describe("whole table operation properties", () => {
   for (const family of families) {
     test(
       `${family}: L4 inverse, L5 determinism, L6 locality and L7 contract`,
-      () => {
-        assertProperty(
+      async () => {
+        await assertProperty(
           fc.property(
             shapes.map((shape) => ({
               ...shape,
@@ -526,8 +526,8 @@ describe("whole table operation properties", () => {
 
   test(
     "unowned final cell marks refuse whole-table insertion and removal without mutation",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(shapes, (shape) => {
           const markedShape = {
             ...shape,
@@ -565,8 +565,8 @@ describe("whole table operation properties", () => {
 
   test(
     "unsupported table records refuse insertion and removal without mutation",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           shapes,
           fc.constantFrom("invalidText", "missingFinalParagraph", "emptyRow"),

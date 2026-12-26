@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
@@ -212,7 +212,7 @@ const markers = (document: Document): (string | null)[] =>
 describe("list rendering fixed point under a no-op rebuild", () => {
   test("generated numbering definitions keep their metadata and markers", async () => {
     await assertProperty(
-      fc.asyncProperty(numberedDocumentArb, async (model) => {
+      fc.property(numberedDocumentArb, async (model) => {
         const document = await parseDocx(await createDocx(model), {
           preloadFonts: false,
           detectVariables: false,
@@ -229,7 +229,7 @@ describe("list rendering fixed point under a no-op rebuild", () => {
 
   test("generated symbol-font bullets and folded LISTNUM fields preserve parsed rendering", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         numberedDocumentArb,
         fc.boolean(),
         fc.boolean(),

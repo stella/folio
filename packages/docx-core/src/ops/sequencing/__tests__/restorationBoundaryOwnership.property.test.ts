@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -68,8 +68,8 @@ const inOrder = ({ document, first, second }: InOrderOptions) => {
 
 test(
   "restoring either end of a revision keeps concurrent edits outside its identity",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("a", "β", "中"), {
           minLength: 2,

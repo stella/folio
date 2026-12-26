@@ -8,7 +8,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -249,8 +249,8 @@ const paragraphArbitrary: fc.Arbitrary<Paragraph> = fc
 
 test(
   "the editor keeps every leaf of a link whose wrapper holds what a link cannot",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(paragraphArbitrary, (paragraph) => {
         const back = throughTheEditor(paragraph);
         expect(leaves(back.content)).toBe(leaves(paragraph.content));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deepStrictEqual } from "node:assert/strict";
 
 import { failureMarker } from "../test/consumer-scenarios/support/failure-fingerprints";
@@ -101,8 +101,8 @@ describe("named properties", () => {
       }),
     );
 
-  test("a failing case throws its named symptom; the original error is its cause", () => {
-    const outcome = smallNumbers().run([10]);
+  test("a failing case throws its named symptom; the original error is its cause", async () => {
+    const outcome = await smallNumbers().run([10], {});
     if (outcome === null || outcome instanceof fc.PreconditionFailure)
       throw new Error("Expected a property failure");
     const error = outcome.error as InvariantViolation;
@@ -129,10 +129,9 @@ describe("named properties", () => {
     expect(renamed.fingerprint).toBe(plain.fingerprint);
   });
 
-  test("passing and precondition outcomes are unchanged", () => {
+  test("passing and precondition outcomes are unchanged", async () => {
     const property = smallNumbers();
-    expect(property.run([2])).toBeNull();
-    expect(property.run([3])).toBeInstanceOf(fc.PreconditionFailure);
-    expect(property.isAsync()).toBe(false);
+    expect(await property.run([2], {})).toBeNull();
+    expect(await property.run([3], {})).toBeInstanceOf(fc.PreconditionFailure);
   });
 });

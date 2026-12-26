@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -91,8 +91,8 @@ describe("computePanelLayout", () => {
     expect(totalTrackWidth).toBeLessThanOrEqual(1500);
   });
 
-  test("the tracks it hands out always fit beside the page", () => {
-    fc.assert(
+  test("the tracks it hands out always fit beside the page", async () => {
+    await fc.assert(
       fc.property(input, (layoutInput) => {
         const layout = computePanelLayout(layoutInput);
         const taken =
@@ -111,8 +111,8 @@ describe("computePanelLayout", () => {
     );
   });
 
-  test("a panel the user did not ask for takes no room", () => {
-    fc.assert(
+  test("a panel the user did not ask for takes no room", async () => {
+    await fc.assert(
       fc.property(input, (layoutInput) => {
         const layout = computePanelLayout(layoutInput);
         expect(layout.outline === "none").toBe(
@@ -126,7 +126,7 @@ describe("computePanelLayout", () => {
     );
   });
 
-  test("more width never demotes a panel", () => {
+  test("more width never demotes a panel", async () => {
     const monotonicLayout = fc.property(
       input,
       fc.integer({ min: 0, max: 2000 }),
@@ -144,18 +144,18 @@ describe("computePanelLayout", () => {
         );
       },
     );
-    fc.assert(
+    await fc.assert(
       monotonicLayout,
       propertyConfig({
         seed: -448549325,
         path: "66:5:0:0:0:0:1:0:6:1:3:4:4:4:4:3",
       }),
     );
-    fc.assert(monotonicLayout, propertyConfig());
+    await fc.assert(monotonicLayout, propertyConfig());
   });
 
-  test("the tier names the presentation", () => {
-    fc.assert(
+  test("the tier names the presentation", async () => {
+    await fc.assert(
       fc.property(input, (layoutInput) => {
         const layout = computePanelLayout(layoutInput);
         const hasDrawer =

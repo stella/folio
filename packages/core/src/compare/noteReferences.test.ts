@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -227,7 +227,7 @@ describe.each(SESSIONS)("%s session", (session) => {
       "restored references get result-owned identities across document-local import collisions",
       async () => {
         await assertProperty(
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 0, max: BASE.length - 1 }),
             fc.array(
               fc.oneof(

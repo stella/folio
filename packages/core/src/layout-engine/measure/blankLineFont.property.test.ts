@@ -1,5 +1,5 @@
 import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -16,8 +16,8 @@ beforeEach(installFixedWidthProvider);
 const size = fc.integer({ min: 6, max: 40 });
 const face = fc.constantFrom("Arial", "Georgia", "Courier New");
 
-test("a break sizes its blank line by its own font, and by the default where it states none", () => {
-  assertProperty(
+test("a break sizes its blank line by its own font, and by the default where it states none", async () => {
+  await assertProperty(
     fc.property(
       fc.record({ size, face, alternate: face }),
       fc.record(
@@ -50,8 +50,8 @@ test("a break sizes its blank line by its own font, and by the default where it 
   );
 });
 
-test("a blank last line of a list item is as high as the item's larger mark", () => {
-  assertProperty(
+test("a blank last line of a list item is as high as the item's larger mark", async () => {
+  await assertProperty(
     fc.property(size, fc.integer({ min: 1, max: 20 }), (markSize, more) => {
       const lastLineHeight = (last: Run): number | undefined => {
         const block: ParagraphBlock = {

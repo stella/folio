@@ -6,7 +6,7 @@
  * the run shares with the mark is kept, and nothing is turned off.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -154,7 +154,7 @@ const typedAndSaved = async (source: ArrayBuffer): Promise<ArrayBuffer> => {
 describe("a paragraph with a style, rewritten on save", () => {
   test("writes its runs as they were stated, whatever the mark states", async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (example) => {
+      fc.property(caseArbitrary, async (example) => {
         const source = await documentOf(example);
         let saved: ArrayBuffer;
         if (example.edit === "typed") saved = await typedAndSaved(source);

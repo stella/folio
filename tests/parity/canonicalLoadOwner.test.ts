@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -12,7 +12,7 @@ test(
   async () => {
     const initialStates = ["previous", "absent"] as const;
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 5 }),
         fc.string(),
         async (delay, text) => {

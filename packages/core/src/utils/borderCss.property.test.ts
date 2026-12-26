@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { BORDER_STYLES, type BorderStyle } from "@stll/docx-core/model";
@@ -69,8 +69,8 @@ describe("border style rendering", () => {
 
   test(
     "every member renders the same through the bridge and the DOM helpers",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...BORDER_STYLES), (style) => {
           const painted = cssBorderStyle(style);
           // The bridge returns no border rather than a `none` style, and

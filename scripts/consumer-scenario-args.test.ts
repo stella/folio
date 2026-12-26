@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -176,8 +176,8 @@ test("every environment name embedded in a scenario replay is in the input table
   );
 });
 
-test("generated replay settings round-trip entirely through CLI flags", () => {
-  assertProperty(
+test("generated replay settings round-trip entirely through CLI flags", async () => {
+  await assertProperty(
     fc.property(
       fc.record({
         seed: fc.integer().map(String),
@@ -234,7 +234,7 @@ test("flow replay inputs override overlapping run inputs", () => {
   expect(parseConsumerArgs(argvOf(command), "/repo")).toMatchObject(flowInputs);
 });
 
-test("merged run and flow replay inputs round-trip without repeated flags", () => {
+test("merged run and flow replay inputs round-trip without repeated flags", async () => {
   const inputNames = CONSUMER_SCENARIO_REPLAY_INPUTS.map(({ flag }) =>
     flag
       .slice(2)
@@ -244,7 +244,7 @@ test("merged run and flow replay inputs round-trip without repeated flags", () =
     fc.constantFrom(...inputNames),
     fc.stringMatching(/^[a-zA-Z0-9_-]{1,30}$/u),
   );
-  assertProperty(
+  await assertProperty(
     fc.property(inputs, inputs, (runInputs, flowInputs) => {
       const merged = { ...runInputs, ...flowInputs };
       const command = consumerScenarioReplay({ inputs: merged });
@@ -272,8 +272,8 @@ test("merged run and flow replay inputs round-trip without repeated flags", () =
   );
 });
 
-test("CLI replay flags resolve to the same inputs as environment variables", () => {
-  assertProperty(
+test("CLI replay flags resolve to the same inputs as environment variables", async () => {
+  await assertProperty(
     fc.property(
       fc.record({
         seed: fc.string({ minLength: 1, maxLength: 20 }),

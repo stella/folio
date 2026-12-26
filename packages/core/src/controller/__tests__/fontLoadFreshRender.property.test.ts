@@ -20,12 +20,13 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../test/property-testing";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { buildFontString } from "../../layout-engine/measure/measureHelpers";
@@ -247,10 +248,10 @@ const committedIsFresh = (verdict: FreshRenderVerdict): boolean =>
   JSON.stringify(verdict.committed) === JSON.stringify(verdict.fresh);
 
 describe("fresh-render equivalence under font loads", () => {
-  test("once the needed subsets have loaded, the settled layout equals a preloaded one", () => {
-    withFakeTextMeasure(
-      () => {
-        fc.assert(
+  test("once the needed subsets have loaded, the settled layout equals a preloaded one", async () => {
+    await withFakeTextMeasure(
+      async () => {
+        await fc.assert(
           fc.property(scenarios, (scenario) => {
             const verdict = runScenario({ scenario, mutant: null });
             expect(verdict.staleCommits).toEqual([]);
@@ -264,11 +265,11 @@ describe("fresh-render equivalence under font loads", () => {
   });
 
   describe("oracle self-check against the #1141 mutants", () => {
-    const mutantIsCaught = (mutant: FontMutant): boolean => {
+    const mutantIsCaught = async (mutant: FontMutant): Promise<boolean> => {
       let caught = false;
-      withFakeTextMeasure(
-        () => {
-          const result = fc.check(
+      await withFakeTextMeasure(
+        async () => {
+          const result = await runDetails(
             fc.property(scenarios, (scenario) =>
               committedIsFresh(runScenario({ scenario, mutant })),
             ),
@@ -281,12 +282,12 @@ describe("fresh-render equivalence under font loads", () => {
       return caught;
     };
 
-    test("a load event that lays nothing out is caught", () => {
-      expect(mutantIsCaught(FONT_MUTANT.unwatched)).toBe(true);
+    test("a load event that lays nothing out is caught", async () => {
+      expect(await mutantIsCaught(FONT_MUTANT.unwatched)).toBe(true);
     });
 
-    test("measurements not bound to their font set are caught", () => {
-      expect(mutantIsCaught(FONT_MUTANT.unbound)).toBe(true);
+    test("measurements not bound to their font set are caught", async () => {
+      expect(await mutantIsCaught(FONT_MUTANT.unbound)).toBe(true);
     });
   });
 });

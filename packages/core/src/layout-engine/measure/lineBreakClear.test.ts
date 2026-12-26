@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -129,7 +129,7 @@ describe("text-wrapping line break clear (left, right, all)", () => {
 
   test(
     "findClearBreakY never overlaps any matching float on the cleared side(s) and is monotonic",
-    () => {
+    async () => {
       const zoneArb = fc
         .record({
           side: fc.constantFrom(
@@ -157,7 +157,7 @@ describe("text-wrapping line break clear (left, right, all)", () => {
           return zone;
         });
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 300 }),
           fc.integer({ min: 10, max: 30 }),

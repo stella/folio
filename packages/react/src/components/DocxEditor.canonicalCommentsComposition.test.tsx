@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 import { afterAll, expect, setSystemTime, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { IntlProvider } from "use-intl";
 
@@ -197,7 +197,7 @@ for (const shape of SHAPES) {
         `canonical comments render during ${shape} ${mode} composition ${completion}`,
         async () => {
           await assertProperty(
-            fc.asyncProperty(
+            fc.property(
               fc.constantFrom("!", "?", "Ω"),
               fc.constantFrom("beforeSelection", "beforeRender", "afterRender"),
               async (preEdit, timerPhase) => {

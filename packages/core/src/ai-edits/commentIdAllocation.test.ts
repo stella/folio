@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 
@@ -33,7 +33,7 @@ describe("headless comment IDs", () => {
       // Existing uniqueness fixtures lacked an upper-bound oracle and authored
       // high IDs. Generate both comment and revision spaces across the full range.
       await assertProperty(
-        fc.asyncProperty(existingIds, async (ids) => {
+        fc.property(existingIds, async (ids) => {
           const document = createEmptyDocument();
           document.package.document.comments = ids.map((id) => ({
             id,

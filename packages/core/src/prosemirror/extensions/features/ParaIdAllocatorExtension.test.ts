@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { history, redo, undo } from "prosemirror-history";
 import { Fragment, Schema, Slice } from "prosemirror-model";
 import { EditorState, Plugin } from "prosemirror-state";
@@ -267,9 +267,9 @@ describe("ParaIdAllocatorExtension", () => {
 
   test(
     "initial IDs are unique, reproducible and keep each first authored ID",
-    () => {
+    async () => {
       const authored = ["11111111", "22222222", "00000000", null] as const;
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.array(
             fc.record({

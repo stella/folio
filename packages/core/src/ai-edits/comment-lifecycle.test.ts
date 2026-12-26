@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -315,7 +315,7 @@ describe("accepted deletion comment anchors", () => {
   test.each(["canonical"] as const)(
     "a range survives exactly when covered non-carrier content survives in %s",
     async (session) => {
-      const property = fc.asyncProperty(
+      const property = fc.property(
         fc.record({
           deletedTextCount: fc.integer({ min: 1, max: 4 }),
           survivors: fc.array(

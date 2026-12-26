@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
@@ -770,7 +770,7 @@ test("an insertion before an original paragraph, split, saved and half deleted r
 describe("resolving random tracked work", () => {
   test("resolving gives the same paragraph ids whether or not the document was saved on the way", async () => {
     await assertProperty(
-      fc.asyncProperty(identityCaseArbitrary, async ({ intents, saves }) => {
+      fc.property(identityCaseArbitrary, async ({ intents, saves }) => {
         for (const decision of ["reject", "accept"] as const) {
           const live = await runSaving(intents, saves, false);
           const saved = await runSaving(intents, saves, true);
@@ -794,7 +794,7 @@ describe("resolving random tracked work", () => {
   test("reject restores, accept equals direct, and both survive a save", async () => {
     const original = read(await open());
     const resolutionProperty = (counts: { comparedWithDirect: number }) =>
-      fc.asyncProperty(caseArbitrary, async ({ mode, intents }) => {
+      fc.property(caseArbitrary, async ({ mode, intents }) => {
         const reviewer = await open();
         const steps = run(reviewer, mode, intents);
         const pending = read(reviewer);
@@ -864,7 +864,7 @@ describe("resolving random tracked work", () => {
 
   test("a comment reads the same across a save, whatever tracked edits follow it", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         intentArbitrary,
         fc.array(intentArbitrary, { minLength: 1, maxLength: 3 }),
         async (comment, edits) => {

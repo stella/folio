@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { applyDocumentOps } from "@stll/docx-core/ops";
@@ -654,8 +654,8 @@ const PLAIN: Case = {
 describe("REF fields", () => {
   test(
     "show on the page what updating them writes",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(caseArb, (input) =>
           withFakeTextMeasure(() => {
             const { document, instruction, covered } = buildCase(input);

@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import type { EditorState } from "prosemirror-state";
 
@@ -1373,7 +1373,7 @@ describe("a random batch with overlapping, nested and duplicate targets", () => 
         namedProperty(
           "batch.conflicts-refused-rest-sequential",
           "A batch refuses each conflict and applies the rest as one at a time would",
-          fc.asyncProperty(
+          fc.property(
             fc.array(operationArbitrary, { minLength: 2, maxLength: 7 }),
             fc.constantFrom(...MODES),
             async (generated, mode) => {
@@ -1559,7 +1559,7 @@ describe("a random batch with distinct paragraph-property patches", () => {
     "applies accepted patches in planner order against an independent replay",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.tuple(operationArbitrary, paragraphPatchArbitrary), {
             minLength: 2,
             maxLength: 7,

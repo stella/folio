@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -60,8 +60,8 @@ describe("the underline mark reader honours the `none` token", () => {
 
   test(
     "a mark exists for exactly the styles that paint something",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(underlineStyleArbitrary, (style) => {
           const mark = underlineMarkOf(
             textFormattingToMarks({ underline: { style } }, schema),
@@ -90,8 +90,8 @@ describe("the underline mark reader honours the `none` token", () => {
 
   test(
     "the stored-mark path agrees with document conversion over the whole enum",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           underlineStyleArbitrary,
           fc.boolean(),

@@ -16,7 +16,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -162,7 +162,7 @@ test(
   "a merge separates the words that follow it once accepted in every mode",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
+      fc.property(caseArbitrary, async (setup) => {
         const direct = await replay(setup, "direct");
         for (const mode of ["tracked-changes", "suggested"] as const) {
           const reviewed = await replay(setup, mode);

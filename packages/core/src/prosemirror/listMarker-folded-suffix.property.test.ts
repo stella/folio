@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
@@ -14,8 +14,8 @@ import { CLEARED_LIST_RENDERING_ATTRS } from "./listMarker";
 import { hasListRendering, listRenderingAttrPatch } from "./listRenderingAttrs";
 import { schema } from "./schema";
 
-test("folded LISTNUM display text stays literal while numbered and symbol-font bullet markers resolve", () => {
-  assertProperty(
+test("folded LISTNUM display text stays literal while numbered and symbol-font bullet markers resolve", async () => {
+  await assertProperty(
     fc.property(
       fc.record({
         suffix: fc.string({
@@ -158,8 +158,8 @@ test("none numbering renders only for a legal-numbering level", () => {
   expect(hasListRendering(legalNone)).toBe(true);
 });
 
-test("unnumbered parent levels restart children without painting a parent marker", () => {
-  assertProperty(
+test("unnumbered parent levels restart children without painting a parent marker", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 2, maxLength: 6 }),
       fc.integer({ min: 1, max: 12 }),

@@ -5,7 +5,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -249,8 +249,8 @@ describe("earlier tracked changes in a paragraph mark's formatting change", () =
       }
     });
 
-  test("all at once decides as one at a time, in any order", () => {
-    assertProperty(
+  test("all at once decides as one at a time, in any order", async () => {
+    await assertProperty(
       anyOrderLaw({ restated: 0, earlier: 0, twice: 0, linked: 0 }),
       {
         id: "earlier mark records resolve in any order",
@@ -289,8 +289,8 @@ describe("earlier tracked changes in a paragraph mark's formatting change", () =
     return left.length === 0 ? document : resolve(document, left, decision);
   };
 
-  test("two decisions of one mark give one document in either order", () => {
-    assertProperty(
+  test("two decisions of one mark give one document in either order", async () => {
+    await assertProperty(
       fc.property(
         shapes,
         fc.nat({ max: 2 }),
@@ -321,9 +321,9 @@ describe("earlier tracked changes in a paragraph mark's formatting change", () =
     );
   });
 
-  test("the generated marks restate records and hold other earlier ones", () => {
+  test("the generated marks restate records and hold other earlier ones", async () => {
     const tally = { restated: 0, earlier: 0, twice: 0, linked: 0 };
-    checkCoverageSample(anyOrderLaw(tally), 200);
+    await checkCoverageSample(anyOrderLaw(tally), 200);
     expect(tally.restated).toBeGreaterThan(30);
     expect(tally.earlier).toBeGreaterThan(30);
     expect(tally.twice).toBeGreaterThan(30);

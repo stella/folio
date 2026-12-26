@@ -1,7 +1,7 @@
 /** No generated document, and no operation on one, ends a section in a table cell. */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -33,8 +33,8 @@ setDefaultTimeout(propertyTestTimeout(60_000));
 
 const NUM_RUNS = 1_000;
 
-test("no operation on a generated document ends a section in a table cell", () => {
-  assertProperty(
+test("no operation on a generated document ends a section in a table cell", async () => {
+  await assertProperty(
     fc.property(
       fc.oneof(documentArbitrary, reviewDocumentArbitrary),
       opSeedArbitrary,
@@ -144,16 +144,16 @@ const arrivedSections = (tally: Map<Outcome, number>) =>
     },
   );
 
-test("a section a cell arrived with only stays or goes", () => {
-  assertProperty(arrivedSections(new Map()), {
+test("a section a cell arrived with only stays or goes", async () => {
+  await assertProperty(arrivedSections(new Map()), {
     id: "a section a cell arrived with only stays or goes",
     numRuns: NUM_RUNS,
   });
 });
 
-test("the cases keep, remove and refuse", () => {
+test("the cases keep, remove and refuse", async () => {
   const tally = new Map<Outcome, number>();
-  checkCoverageSample(arrivedSections(tally), 400);
+  await checkCoverageSample(arrivedSections(tally), 400);
   expect({
     kept: (tally.get("kept") ?? 0) >= 100,
     removed: (tally.get("removed") ?? 0) >= 10,

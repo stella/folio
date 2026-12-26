@@ -9,7 +9,7 @@
  * invalid ones, and each version is run both ways.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -282,7 +282,7 @@ describe("a story conversion's passes kept from the last one", () => {
       refused: 0,
       continuing: 0,
     };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.keptContinuation).toBeGreaterThan(300);
     expect(counts.keptValidation).toBeGreaterThan(300);
     expect(counts.refused).toBeGreaterThan(30);

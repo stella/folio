@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -319,6 +319,12 @@ const decision = fc.constantFrom(
   REVISION_DECISIONS.REJECT,
 );
 
+/** The next value of an iterator drawn without an end. */
+const drawn = <T>(values: Iterator<T>): T => {
+  const next = values.next();
+  return next.done === true ? panic("An endless draw ended") : next.value;
+};
+
 test(
   "selective review of a table-side insertion keeps source identities and completes as decided",
   async () => {
@@ -327,7 +333,7 @@ test(
         scenario,
         decision,
         decision,
-        fc.infiniteStream(fc.nat()),
+        fc.iterator(fc.nat(), { minLength: Number.POSITIVE_INFINITY }),
         (setting, insertion, deletion, shuffle) => {
           const produced = producer(setting);
           const decisions = { insertion, deletion };
@@ -335,7 +341,7 @@ test(
             .flatMap(({ change, ids }) =>
               ids.map((id) => ({ id, decision: decisions[change] })),
             )
-            .map((step) => ({ step, key: shuffle.next().value }))
+            .map((step) => ({ step, key: drawn(shuffle) }))
             .toSorted((left, right) => left.key - right.key)
             .map(({ step }) => step);
           const reviewed = review(produced, steps);
@@ -361,13 +367,15 @@ test(
     await assertProperty(
       fc.property(
         scenario,
-        fc.infiniteStream(fc.tuple(fc.nat(), decision)),
+        fc.iterator(fc.tuple(fc.nat(), decision), {
+          minLength: Number.POSITIVE_INFINITY,
+        }),
         (setting, draws) => {
           const produced = producer(setting);
           const steps = produced.changes
             .flatMap(({ ids }) => ids)
             .map((id) => {
-              const [key, chosen] = draws.next().value;
+              const [key, chosen] = drawn(draws);
               return { key, step: { id, decision: chosen } };
             })
             .toSorted((left, right) => left.key - right.key)

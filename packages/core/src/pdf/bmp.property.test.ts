@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -103,8 +103,8 @@ const limitsOf = (pixels: number) => ({
 describe("decodeBmp", () => {
   test(
     "gives back every pixel of every depth and row order",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(gridArbitrary, (grid) => {
           const decoded = decodeBmp(writeBmp(grid), limitsOf(1000));
           if (decoded.isErr()) {
@@ -126,8 +126,8 @@ describe("decodeBmp", () => {
 
   test(
     "refuses a file cut short anywhere, without throwing",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           gridArbitrary,
           fc.integer({ min: 1, max: 400 }),

@@ -6,7 +6,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 /**
  * Exploration reports (test/property-exploration.ts): under pull request and
  * merge group CI a property failure that only the commit's seed found is
@@ -29,6 +29,7 @@ import {
   overridePinnedSeedsForTesting,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../test/property-testing";
 import { extractFailureMarkers } from "./failure-fingerprints";
 import { blockingFindings, propertyReplays } from "./fuzz-ejection";
@@ -91,10 +92,10 @@ const reportingCi = (
 };
 
 /** Run `body` with console.error captured; returns the logged lines. */
-const logged = (body: () => void): string[] => {
+const logged = async (body: () => Promise<void>): Promise<string[]> => {
   const spy = spyOn(console, "error").mockImplementation(() => {});
   try {
-    body();
+    await body();
     return spy.mock.calls.map((parts) => parts.join(" "));
   } finally {
     spy.mockRestore();
@@ -167,10 +168,10 @@ describe("which failures are exploration", () => {
 });
 
 describe("report mode", () => {
-  test("a generated failure is logged, recorded and passes", () => {
+  test("a generated failure is logged, recorded and passes", async () => {
     const directory = reportingCi();
-    const lines = logged(() => {
-      assertProperty(
+    const lines = await logged(async () => {
+      await assertProperty(
         fc.property(fc.nat(), (value) => value < 10),
         { id: "generated failure reports", numRuns: 200 },
       );
@@ -209,10 +210,28 @@ describe("report mode", () => {
     expect(blockingFindings(findings)).toEqual([]);
   });
 
-  test("a reported finding prints its failure detail beside its marker", () => {
+  test("a run its caller judges reports nothing", async () => {
+    const directory = reportingCi();
+    const fails = () => fc.property(fc.integer(), () => false);
+    const lines = await logged(async () => {
+      const details = await runDetails(fails(), propertyConfig({ numRuns: 5 }));
+      expect(details.failed).toBe(true);
+    });
+    expect(lines).toEqual([]);
+    expect(readdirSync(directory)).toEqual([]);
+    // The same run asserted does report.
+    const asserted = await logged(
+      async () => await fc.assert(fails(), propertyConfig({ numRuns: 5 })),
+    );
+    expect(asserted.some((line) => line.startsWith("PROPERTY_FAILURE "))).toBe(
+      true,
+    );
+  });
+
+  test("a reported finding prints its failure detail beside its marker", async () => {
     reportingCi();
-    const lines = logged(() => {
-      assertProperty(
+    const lines = await logged(async () => {
+      await assertProperty(
         fc.property(fc.nat(), (value) => {
           expect({ value: value < 10 ? 0 : "too large" }).toEqual({
             value: 0,
@@ -230,17 +249,17 @@ describe("report mode", () => {
     expect(detail).toContain("too large");
   });
 
-  test("a property file the change adds or changes fails on a generated case", () => {
+  test("a property file the change adds or changes fails on a generated case", async () => {
     const directory = reportingCi({
       FOLIO_FUZZ_EXPLORATION_OWNED: JSON.stringify([FILE]),
     });
-    const lines = logged(() => {
-      expect(() => {
+    const lines = await logged(async () => {
+      await expect(
         assertProperty(
           fc.property(fc.nat(), (value) => value < 10),
           { id: "owned generated failure fails", numRuns: 200 },
-        );
-      }).toThrow(`${FILE} is added or changed by this change`);
+        ),
+      ).rejects.toThrow(`${FILE} is added or changed by this change`);
     });
     const markers = extractFailureMarkers(lines.join("\n"));
     expect(markers).toHaveLength(1);
@@ -250,93 +269,93 @@ describe("report mode", () => {
     reportingCi({
       FOLIO_FUZZ_EXPLORATION_OWNED: JSON.stringify(["scripts/other.test.ts"]),
     });
-    logged(() => {
-      assertProperty(
+    await logged(async () => {
+      await assertProperty(
         fc.property(fc.nat(), (value) => value < 10),
         { id: "unowned generated failure reports", numRuns: 200 },
       );
     });
   });
 
-  test("a caller seed, PROPERTY_TEST_SEED or an example still fails", () => {
+  test("a caller seed, PROPERTY_TEST_SEED or an example still fails", async () => {
     reportingCi();
-    logged(() => {
-      expect(() => {
+    await logged(async () => {
+      await expect(
         fc.assert(
           fc.property(fc.nat(), (value) => value < 10),
           propertyConfig({ seed: 5, numRuns: 200 }),
-        );
-      }).toThrow("Replay: ");
+        ),
+      ).rejects.toThrow("Replay: ");
     });
     reportingCi({ PROPERTY_TEST_SEED: "5" });
-    logged(() => {
-      expect(() => {
+    await logged(async () => {
+      await expect(
         assertProperty(
           fc.property(fc.nat(), (value) => value < 10),
           { id: "environment seed fails", numRuns: 200 },
-        );
-      }).toThrow("Replay: ");
+        ),
+      ).rejects.toThrow("Replay: ");
     });
     reportingCi();
-    logged(() => {
-      expect(() => {
+    await logged(async () => {
+      await expect(
         assertProperty(
           fc.property(fc.nat(), (value) => value !== 1_000_003),
           { id: "example fails", numRuns: 1, examples: [[1_000_003]] },
-        );
-      }).toThrow("Replay: ");
+        ),
+      ).rejects.toThrow("Replay: ");
     });
   });
 
-  test("a pinned seed still fails", () => {
+  test("a pinned seed still fails", async () => {
     reportingCi();
     overridePinnedSeedsForTesting({
       [`${FILE}::pinned seed fails`]: [
         { seed: 11, note: "test", date: "2026-10-25" },
       ],
     });
-    const lines = logged(() => {
-      expect(() => {
+    const lines = await logged(async () => {
+      await expect(
         assertProperty(
           fc.property(fc.nat(), () => false),
           { id: "pinned seed fails", numRuns: 5 },
-        );
-      }).toThrow("Pinned regression seed 11");
+        ),
+      ).rejects.toThrow("Pinned regression seed 11");
     });
     expect(extractFailureMarkers(lines.join("\n"))[0]?.exploration).toBe(
       undefined,
     );
   });
 
-  test("without report mode a generated failure fails", () => {
+  test("without report mode a generated failure fails", async () => {
     withEnv({ CI: "true", GITHUB_SHA: "e".repeat(40) });
-    logged(() => {
-      expect(() => {
+    await logged(async () => {
+      await expect(
         assertProperty(
           fc.property(fc.nat(), (value) => value < 10),
           { id: "generated failure blocks", numRuns: 200 },
-        );
-      }).toThrow("Replay: ");
+        ),
+      ).rejects.toThrow("Replay: ");
     });
   });
 
-  test("known-failure acceptance keeps failing on a cause that stops reproducing", () => {
+  test("known-failure acceptance keeps failing on a cause that stops reproducing", async () => {
     reportingCi();
     const expectedFailures = [
       { family: "never", fingerprint: "0123456789abcdef" },
     ];
-    logged(() => {
-      expect(() => {
+    await logged(async () => {
+      await expect(
         assertKnownProperty(
           fc.property(fc.nat(), () => true),
           { id: "known cause gone", numRuns: 20, expectedFailures },
-        );
-      }).toThrow("no longer reproduces");
+        ),
+      ).rejects.toThrow("no longer reproduces");
     });
     // An unrecorded generated failure stops the search: reported, and the
     // causes it had not reached are not judged.
-    const lines = logged(() => {
-      assertKnownProperty(
+    const lines = await logged(async () => {
+      await assertKnownProperty(
         fc.property(fc.nat(), (value) => value < 10),
         { id: "known with a new failure", numRuns: 200, expectedFailures },
       );

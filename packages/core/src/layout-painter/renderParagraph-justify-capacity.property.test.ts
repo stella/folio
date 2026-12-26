@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -51,8 +51,8 @@ const firstLineCase = fc.record({
 
 test(
   "an overfull justified first line gives back the overflow its punctuation cannot hang",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         firstLineCase,
         ({

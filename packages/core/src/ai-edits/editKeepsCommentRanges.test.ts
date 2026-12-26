@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -198,7 +198,7 @@ describe.each(SESSIONS)("%s", (session) => {
   const outcome = DISJOINT_REPLACEMENT_OUTCOME;
   test("tracked replacement never widens disjoint comment ranges on rejection", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 1, max: 8 }), {
           minLength: 2,
           maxLength: 5,

@@ -11,7 +11,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -202,7 +202,7 @@ test(
   "every story projects a list paragraph as the body does",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(itemArbitrary, { minLength: 1, maxLength: 6 }),
         expectSameListLayoutInEveryStory,
       ),

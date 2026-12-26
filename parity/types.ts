@@ -9,6 +9,8 @@
  * zoom cannot skew coordinates).
  */
 
+import type { Divergence } from "./reportContract";
+
 export type ReferenceRendererId = "libreoffice" | "word";
 
 /** Review presentation compared for one renderer/Folio slice. External
@@ -79,40 +81,7 @@ export type DocGeom = {
   meta: Record<string, string>;
 };
 
-/** A divergence between an external reference renderer and folio. */
-export type Divergence =
-  | { kind: "page-count"; reference: number; folio: number }
-  /** Same line of text landed on different pages. */
-  | {
-      kind: "pagination";
-      text: string;
-      referencePage: number;
-      folioPage: number;
-    }
-  /** One reference line corresponds to 2+ folio lines, or vice versa. */
-  | {
-      kind: "line-break";
-      page: number;
-      referenceTexts: string[];
-      folioTexts: string[];
-    }
-  /** Line present in reference output but never matched in folio. */
-  | { kind: "missing-line"; page: number; text: string }
-  /** Line present in folio output but never matched in the reference. */
-  | { kind: "extra-line"; page: number; text: string }
-  /** Matched line starts at a different horizontal position. */
-  | { kind: "x-drift"; page: number; text: string; deltaPt: number }
-  /** Matched line's vertical residual after per-page median-offset correction. */
-  | { kind: "y-drift"; page: number; text: string; residualPt: number }
-  /** Matched line's ink width differs (font metric / measurement divergence). */
-  | { kind: "width-drift"; page: number; text: string; deltaPt: number }
-  /** Lines aligned positionally but their text content differs. */
-  | {
-      kind: "text-mismatch";
-      page: number;
-      referenceText: string;
-      folioText: string;
-    };
+export type { Divergence } from "./reportContract";
 
 export type DivergenceKind = Divergence["kind"];
 

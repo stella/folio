@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   EditorState,
   TextSelection,
@@ -78,8 +78,8 @@ const gatedView = (text: string, gate: Gate): DocumentEditView => {
 
 test(
   "an outcome is the gate's decision; the document only tells applied from unchanged",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.string({ maxLength: 12 }).filter((text) => !/[\r\n]/u.test(text)),
         fc.constantFrom(...Object.values(GATE)),
@@ -191,10 +191,10 @@ const COMMAND_STEP = { insert: "insert", select: "select" } as const;
 
 test(
   "an edit with no command owner is applied when any of its steps changed the document",
-  () => {
+  async () => {
     const releaseDom = acquireHarnessDom();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(fc.constantFrom(...Object.values(COMMAND_STEP)), {
             minLength: 1,

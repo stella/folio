@@ -71,8 +71,16 @@ test("in a header the change tools leave the changes of the body alone", async (
     document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
   /** The button, in the bar or in its "…" popup. */
   const button = async (name: string) => {
+    // The bar loads after the document shows, and the popup after its click.
+    await actUntil(
+      () => find(name) !== null || find("More formatting") !== null,
+    );
+    if (find(name) === null) {
+      await actUntil(() => (find(name) ?? find("More formatting")) !== null);
+    }
     if (find(name) === null) {
       await act(async () => find("More formatting")?.click());
+      await actUntil(() => find(name) !== null);
     }
     return find(name) ?? panic(`Expected the "${name}" button`);
   };

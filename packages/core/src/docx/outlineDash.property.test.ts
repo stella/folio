@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import {
@@ -195,8 +195,8 @@ describe("a preset line dash is read, painted and written in its own vocabulary"
 
   test(
     "every member round-trips on a shape outline",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ST_PRESET_LINE_DASH_VALS), (dash) => {
           expect(shapeDashRoundTrip(dash)).toEqual({
             parsed: dash,
@@ -211,8 +211,8 @@ describe("a preset line dash is read, painted and written in its own vocabulary"
 
   test(
     "every member round-trips on a text box outline",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ST_PRESET_LINE_DASH_VALS), (dash) => {
           expect(textBoxDashRoundTrip(dash)).toEqual({
             parsed: dash,
@@ -227,8 +227,8 @@ describe("a preset line dash is read, painted and written in its own vocabulary"
 
   test(
     "a token outside the enumeration survives verbatim, as a token",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc
             .string({ minLength: 1, maxLength: 24 })

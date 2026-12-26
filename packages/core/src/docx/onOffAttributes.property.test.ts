@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -92,8 +92,8 @@ describe("ST_OnOff attributes", () => {
 
   test(
     "every spelling reads the same on a paragraph and on a style",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ON_OFF_SPELLINGS), (spelling) => {
           const expected = expectedValue(spelling);
           const paragraph = parseParagraphTier(spelling);
@@ -112,8 +112,8 @@ describe("ST_OnOff attributes", () => {
 
   test(
     "a saved paragraph re-reads as the value it was parsed from",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ON_OFF_SPELLINGS), (spelling) => {
           const parsed = parseParagraphTier(spelling);
           const saved = parseXmlDocument(
@@ -144,8 +144,8 @@ describe("ST_OnOff attributes", () => {
   // rule is: outside the six ST_OnOff spellings, the author said nothing.
   test(
     "an unrecognised value reads as absent in both shapes, and nothing throws",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.string({ maxLength: 24 }), (raw) => {
           const value = raw.replaceAll(/["&<>]/gu, "");
           if (ON_OFF_SPELLINGS.includes(value as OnOffSpelling)) {
@@ -181,8 +181,8 @@ describe("ST_OnOff attributes", () => {
 
   test(
     "a recognised spelling reads the same in both shapes",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ON_OFF_SPELLINGS), (spelling) => {
           if (spelling === null) {
             return;

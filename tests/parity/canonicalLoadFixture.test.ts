@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { prepareCanonicalDocxInput } from "../../packages/core/src/docx/canonicalSessionInput";
 import { parseDocx } from "../../packages/core/src/docx/parser";
@@ -47,7 +47,7 @@ test(
   "canonical load fixtures match the loader across paragraph identity input classes",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.string({
           unit: fc.constantFrom("a", "b", " ", "é", "😀"),
           maxLength: 20,

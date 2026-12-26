@@ -9,7 +9,7 @@
  * own attributes and retires the other's with its paragraph identity.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type Document,
@@ -194,7 +194,7 @@ const checkSurvival = async ({
 describe("foreign attributes through edits and a save", () => {
   test("a save holds exactly the foreign attributes the edited model holds", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           paragraphs: fc.integer({ min: 1, max: 4 }),
           edits: fc.array(editArbitrary, { maxLength: 5 }),

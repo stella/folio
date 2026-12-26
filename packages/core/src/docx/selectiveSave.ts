@@ -79,6 +79,7 @@ import {
 } from "./serializer/noteSerializer";
 import { serializeNumberingXml } from "./serializer/numberingSerializer";
 import { readRootNamespaceBindings } from "./serializer/partNamespaces";
+import type { SourceReplayOptions } from "./sourceBlockMatching";
 import {
   createReplayFragmentValidation,
   spelledForKeptRoot,
@@ -439,6 +440,7 @@ async function patchNumberingPart(
 }
 
 export type SelectiveSaveOptions = SaveDiagnosticOptions &
+  SourceReplayOptions &
   DocumentBodyAuthorityOptions &
   HeaderFootersAsReadOptions & {
     /** Changed paragraph IDs to selectively patch */
@@ -721,6 +723,7 @@ async function writeChangedParts({
         {
           xml: originalDocXml,
           bodyAuthority: options.bodyAuthority,
+          refilledParagraphs: options.refilledParagraphs,
           onDiagnostic: collectDiagnostic,
           fragmentValidation,
           structuralReplay: structuralChange ? "empty-source" : undefined,
@@ -934,6 +937,7 @@ async function writeChangedParts({
     for (const [path, xml] of await collectHeaderFooterUpdates(doc, {
       sourceZip: zip,
       onDiagnostic: collectDiagnostic,
+      refilledParagraphs: options.refilledParagraphs,
       ...(options.headerFootersAsRead === undefined
         ? {}
         : { headerFootersAsRead: options.headerFootersAsRead }),

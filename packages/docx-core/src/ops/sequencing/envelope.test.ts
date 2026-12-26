@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import {
@@ -159,8 +159,8 @@ test("unknown envelopes refuse invalid identities, revisions, schemas and keys",
   expect(parseDocumentBatch("{invalid").isErr()).toBe(true);
 });
 
-test("surplus identity pools retain their JSON and apply like consumed-only pools", () => {
-  assertProperty(
+test("surplus identity pools retain their JSON and apply like consumed-only pools", async () => {
+  await assertProperty(
     fc.property(fc.nat(32), fc.nat(32), (revisionCount, controlCount) => {
       const documents = [
         {
@@ -755,7 +755,7 @@ test("paragraph records and operation targets decode to uppercase without changi
   }
 });
 
-test("paragraph edits, position transforms and collisions ignore independent hex case", () => {
+test("paragraph edits, position transforms and collisions ignore independent hex case", async () => {
   const spelling = fc
     .array(fc.boolean(), { minLength: 8, maxLength: 8 })
     .map((mask) =>
@@ -763,7 +763,7 @@ test("paragraph edits, position transforms and collisions ignore independent hex
         .map((char, index) => (mask[index] ? char.toUpperCase() : char))
         .join(""),
     );
-  assertProperty(
+  await assertProperty(
     fc.property(spelling, spelling, spelling, (paraId, blockId, newBlockId) => {
       const create = validateDocumentBatch(
         withOp({

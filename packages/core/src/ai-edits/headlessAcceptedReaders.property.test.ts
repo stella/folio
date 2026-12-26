@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -142,7 +142,7 @@ describe("the accepted view a reader shows", () => {
     "generated documents read as a reviewer's Accept All leaves them",
     async () => {
       await assertProperty(
-        fc.asyncProperty(reviewerDocumentArbitrary, async (document) => {
+        fc.property(reviewerDocumentArbitrary, async (document) => {
           const buffer = await packaged(document);
           if (buffer !== null) await acceptedViewLaws(buffer);
         }),
