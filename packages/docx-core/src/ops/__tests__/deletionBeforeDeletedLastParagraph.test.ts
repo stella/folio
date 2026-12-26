@@ -368,3 +368,62 @@ test("deleting before an empty final paragraph takes back the linked property ch
   );
   expect(undone(sequential)).toEqual(document);
 });
+
+test.each([
+  { before: "nothing" },
+  { before: "a table" },
+  { before: "a plain paragraph" },
+] as const)(
+  "four paragraphs after $before, deleted one at a time from the last, accept as deleted directly",
+  ({ before }) => {
+    const { blocks } = BEFORE[before];
+    const run = [
+      paragraph("0000000A", "Plain.", undefined),
+      paragraph("0000000B", "Numbered.", FORMATTINGS.numbered),
+      paragraph("0000000C", "Aligned.", FORMATTINGS["right-aligned"]),
+      paragraph("0000000D", "Centered.", FORMATTINGS.centered),
+    ];
+    const document: Document = {
+      package: {
+        document: { content: [...structuredClone(blocks), ...run] },
+      },
+    };
+    const ids = ["0000000D", "0000000C", "0000000B", "0000000A"];
+    for (let count = 1; count <= ids.length; count += 1) {
+      const pending = applyAll(
+        document,
+        ids.slice(0, count).map((id, index): DocumentOp => {
+          const first = 100 + 20 * index;
+          return {
+            type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+            story: OP_STORIES.MAIN,
+            blockIds: [id],
+            revision: { id: first, ...MODES.tracked },
+            newIds: {
+              revision: Array.from(
+                { length: 8 },
+                (_, offset) => first + 1 + offset,
+              ),
+            },
+          };
+        }),
+      );
+      // Directly, the paragraph left last is stored under the last one's id.
+      const direct = applyAll(
+        document,
+        Array.from({ length: count }, (): DocumentOp => ({
+          type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+          story: OP_STORIES.MAIN,
+          blockIds: ["0000000D"],
+        })),
+      );
+      expect(resolve(pending.document, REVISION_DECISIONS.ACCEPT)).toEqual(
+        direct.document,
+      );
+      expect(resolve(pending.document, REVISION_DECISIONS.REJECT)).toEqual(
+        document,
+      );
+      expect(undone(pending)).toEqual(document);
+    }
+  },
+);
