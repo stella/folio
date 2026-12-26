@@ -605,7 +605,7 @@ test("an authority refuses a room seeded from another document", async () => {
   expect(other.isErr() && other.error.reason).toBe("snapshotMismatch");
 });
 
-test("an authority whose host throws on a refused entry goes on, and answers a repeated request as before", async () => {
+test("an authority whose host throws on a refused entry goes on and leaves no request behind", async () => {
   const room = await createRoomPeers(emptyRoomCoverage());
   const doc = new Y.Doc();
   let reports = 0;
@@ -632,6 +632,7 @@ test("an authority whose host throws on a refused entry goes on, and answers a r
   const first = answers.get(JSON.stringify(["lease", "actor-0", "first"]));
   const recorded = journal.length;
   expect(first).toBeDefined();
+  expect(inbox.length).toBe(0);
 
   inbox.push([lease("second")]);
   expect(
