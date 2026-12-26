@@ -241,15 +241,15 @@ function findCharacterInLine({
   // Adjust X for alignment
   const adjustedX = Math.max(0, x - alignmentOffset);
 
-  // If X is before content, return start position
-  if (adjustedX <= 0) {
-    return { charOffset: 0, pmPosition: pmStart };
-  }
-
   // Get runs for this line
   const runs = sliceRunsForLine(block, line);
+  const showsValueAt = (index: number): boolean => {
+    const run = runs.at(index);
+    return run?.kind === "text" && run.templatePreview !== undefined;
+  };
 
-  if (runs.length === 0) {
+  // Before the content is its start; a value says itself which end it shows.
+  if (runs.length === 0 || (adjustedX <= 0 && !showsValueAt(0))) {
     return { charOffset: 0, pmPosition: pmStart };
   }
 
@@ -338,7 +338,10 @@ function findCharacterInLine({
       const measurement = measureRunBefore(run, runs[runIndex + 1]);
       const runEndX = currentX + measurement.width;
 
-      if (adjustedX <= runEndX) {
+      if (
+        adjustedX <= runEndX ||
+        (runIndex === runs.length - 1 && showsValueAt(-1))
+      ) {
         // Click is within this run - find exact character
         const localX = adjustedX - currentX;
         const charInRun = snapPastTrailingSurrogate(

@@ -301,8 +301,9 @@ test(
       fc.property(
         valueArb,
         fc.integer({ min: 5, max: 40 }),
+        fc.integer({ min: 1, max: 25 }),
         fc.double({ min: 0.01, max: 0.99, noNaN: true }),
-        (value, markerLength, share) => {
+        (value, markerLength, columns, share) => {
           const start = 1;
           const end = start + markerLength;
           const [block] = applyTemplatePreviewToBlocks(
@@ -329,39 +330,59 @@ test(
             },
           );
           if (block?.kind !== "paragraph") panic("Expected the paragraph.");
-          let width = 0;
-          for (const run of block.runs) {
-            if (run.kind !== "text" || run.templatePreview === undefined)
-              continue;
-            width += measureTextWidth(
-              run.text,
-              buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE),
-            );
-          }
           // At the very middle either end will do.
           fc.pre(Math.abs(share - 0.5) > 0.01);
-          const click = clickToPositionInParagraph({
-            fragment: {
-              kind: "paragraph",
-              blockId: block.id,
-              x: 0,
-              y: 0,
-              width: 10_000,
-              height: LINE,
-              fromLine: 0,
-              toLine: 1,
-            },
-            block,
-            measure: {
-              kind: "paragraph",
-              lines: wrap(block, 1000),
-              totalHeight: LINE,
-            },
-            pageIndex: 0,
-            localX: width * share,
-            localY: 5,
+          const lines = wrap(block, columns);
+          const shown = lines.flatMap((line, index) => {
+            let width = 0;
+            let isLastInLine = false;
+            for (const [at, run] of block.runs.entries()) {
+              if (at < line.fromRun || at > line.toRun) continue;
+              if (run.kind !== "text") continue;
+              isLastInLine = run.templatePreview !== undefined;
+              if (run.templatePreview === undefined) continue;
+              width += measureTextWidth(
+                run.text.slice(
+                  at === line.fromRun ? line.fromChar : 0,
+                  at === line.toRun ? line.toChar : undefined,
+                ),
+                buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE),
+              );
+            }
+            return width === 0 ? [] : [{ index, width, isLastInLine }];
           });
-          expect(click?.pmPosition).toBe(share < 0.5 ? start : end);
+          for (const [at, { index, width, isLastInLine }] of shown.entries()) {
+            const places = [-5, 0, width * share];
+            // Past the value is the text after it, where there is some.
+            if (isLastInLine) places.push(width + 5);
+            for (const x of places) {
+              let expected = x * 2 < width ? start : end;
+              if (shown.length > 1 && at === 0) expected = start;
+              if (shown.length > 1 && at === shown.length - 1) expected = end;
+              const click = clickToPositionInParagraph({
+                fragment: {
+                  kind: "paragraph",
+                  blockId: block.id,
+                  x: 0,
+                  y: 0,
+                  width: 10_000,
+                  height: lines.length * LINE,
+                  fromLine: 0,
+                  toLine: lines.length,
+                },
+                block,
+                measure: {
+                  kind: "paragraph",
+                  lines,
+                  totalHeight: lines.length * LINE,
+                },
+                pageIndex: 0,
+                localX: x,
+                localY: index * LINE + 5,
+              });
+              expect(click?.pmPosition).toBe(expected);
+            }
+          }
         },
       ),
       { id: "formatted-template-value-click", numRuns: 200 },
