@@ -17,12 +17,6 @@
     },
   },
   "trustedDependencies": [],
-  "overrides": {
-    "fast-uri": "3.1.9",
-    "follow-redirects": "1.16.3",
-    "markdown-it": "14.3.3",
-    "undici": "7.30.2",
-  },
   "packages": {
     "@azure/abort-controller": ["@azure/abort-controller@2.2.0", "", { "dependencies": { "tslib": "^2.6.2" } }, "sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg=="],
 

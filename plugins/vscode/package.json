@@ -49,12 +49,6 @@
     "ovsx": "1.5.0",
     "vscode-previous-types": "npm:@types/vscode@1.85.0"
   },
-  "overrides": {
-    "fast-uri": "3.1.9",
-    "follow-redirects": "1.16.3",
-    "markdown-it": "14.3.3",
-    "undici": "7.30.2"
-  },
   "contributes": {
     "commands": [
       {
