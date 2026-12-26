@@ -128,8 +128,6 @@ export type UsePagesPointerOptions = {
   getActiveNoteView: () => EditorView | null;
 };
 
-const MULTI_CLICK_DELAY = 500;
-
 export type UsePagesPointerReturn = {
   tableInsertButton: Ref<TableInsertButton | null>;
   hfEdit: ShallowRef<HfEditState | null>;
@@ -173,11 +171,6 @@ export function usePagesPointer(
   // ─── Inline header/footer editor ────────────────────────────────────────
   // The edit descriptor is replaced atomically when the active painted page changes.
   const hfEdit = shallowRef<HfEditState | null>(null);
-
-  // ─── Multi-click detection (double = word, triple = paragraph) ──────────
-  let lastClickTime = 0;
-  let lastClickPos: number | null = null;
-  let clickCount = 0;
 
   // ─── Drag-to-select ─────────────────────────────────────────────────────
   let isDragging = false;
@@ -745,23 +738,14 @@ export function usePagesPointer(
       return;
     }
 
-    // Multi-click detection
-    const now = Date.now();
-    if (now - lastClickTime < MULTI_CLICK_DELAY && lastClickPos === pos) {
-      clickCount++;
-    } else {
-      clickCount = 1;
-    }
-    lastClickTime = now;
-    lastClickPos = pos;
-
-    if (clickCount === 2) {
+    // Double = word, triple = paragraph. The browser counts by where the
+    // pointer is: two places can stand for one position.
+    if (event.detail === 2) {
       const marker = shownTemplateMarkerAt(view.state, event);
       if (marker === undefined) selectWord(pos);
       else setPmSelection(marker.from, marker.to);
-    } else if (clickCount >= 3) {
+    } else if (event.detail >= 3) {
       selectParagraph(pos);
-      clickCount = 0;
     } else if (event.shiftKey) {
       // Single click — shift-click extends, plain click collapses.
       const { from } = view.state.selection;
