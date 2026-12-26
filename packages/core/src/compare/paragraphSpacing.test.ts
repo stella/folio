@@ -894,6 +894,7 @@ describe("paragraph spacing comparison", () => {
         TEXT,
       ]);
       expectDirectSpacing(accepted, FULL_SPACING, 1);
+      expect(accepted.snapshot().blocks.at(1)?.styleId).toBe(NEXT_STYLE_ID);
 
       const rejecting = await open(session, pending);
       expect(rejecting.rejectAll().resolved).toBeGreaterThan(0);
@@ -901,6 +902,7 @@ describe("paragraph spacing comparison", () => {
       expect(rejected.snapshot().blocks.map(({ text }) => text)).toEqual([
         TEXT,
       ]);
+      expect(rejected.snapshot().blocks.at(0)?.styleId).not.toBe(NEXT_STYLE_ID);
       expectDirectSpacing(rejected, originalSpacing);
     },
   );

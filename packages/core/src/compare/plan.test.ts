@@ -308,8 +308,8 @@ describe("table row pairing", () => {
       "table-delete",
       "table-insert",
     ]);
+    // The new table goes in first, so it comes after the deleted one.
     expect(operations).toEqual([
-      { id: "compare-1", type: "deleteTable", blockId: "a" },
       {
         id: "compare-2",
         type: "insertTable",
@@ -317,6 +317,7 @@ describe("table row pairing", () => {
         position: "before",
         rows: [["Shared"]],
       },
+      { id: "compare-1", type: "deleteTable", blockId: "a" },
     ]);
   });
 
@@ -416,9 +417,11 @@ describe("document-terminal paragraph carrier", () => {
       expect.objectContaining({ type: "deleteBlock", blockId: "base-carrier" }),
     );
     expect(changes.map(({ kind }) => kind)).toEqual(["delete", "table-delete"]);
+    // The table goes first: the paragraph cannot go while it stands between
+    // two tables.
     expect(operations).toEqual([
-      { id: "compare-1", type: "deleteBlock", blockId: "between" },
       { id: "compare-2", type: "deleteTable", blockId: "removed" },
+      { id: "compare-1", type: "deleteBlock", blockId: "between" },
     ]);
   });
 
@@ -447,8 +450,8 @@ describe("document-terminal paragraph carrier", () => {
       "table-insert",
       "delete",
     ]);
+    // The new table goes in first, so it comes after the deleted one.
     expect(operations).toEqual([
-      { id: "compare-1", type: "deleteTable", blockId: "source" },
       {
         id: "compare-2",
         type: "insertTable",
@@ -456,6 +459,7 @@ describe("document-terminal paragraph carrier", () => {
         position: "after",
         rows: [["Target terminal table"]],
       },
+      { id: "compare-1", type: "deleteTable", blockId: "source" },
       { id: "compare-3", type: "deleteBlock", blockId: "base-carrier" },
     ]);
   });
@@ -548,9 +552,11 @@ describe("document-terminal paragraph carrier", () => {
     expect(changes).not.toContainEqual(
       expect.objectContaining({ baseBlockId: "bravo" }),
     );
-    expect(operations).toContainEqual(
-      expect.objectContaining({ type: "mergeBlockWithNext", blockId: "bravo" }),
-    );
+    // Deleting a container's last paragraph takes the break before it, so
+    // nothing is left for a merge to do.
+    expect(operations).toEqual([
+      { id: "compare-1", type: "deleteBlock", blockId: "charlie" },
+    ]);
   });
 
   test("paragraphs a cell gains join that cell, not the next cell's removed run", () => {
