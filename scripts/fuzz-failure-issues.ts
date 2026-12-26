@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -206,6 +206,7 @@ const parseArgs = (argv: readonly string[]) => {
     sha: null as string | null,
     source: "a fuzz run",
     dryRun: false,
+    untrackedOutput: null as string | null,
     result: null as RunResult | null,
     lane: null as string | null,
     trigger: null as RunTrigger | null,
@@ -226,6 +227,8 @@ const parseArgs = (argv: readonly string[]) => {
     else if (arg === "--playwright-root-dir")
       options.playwrightRootDir = value() || ".";
     else if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--untracked-output")
+      options.untrackedOutput = value() || null;
     else if (arg === "--lane") {
       const lane = value();
       if (!LANE.test(lane))
@@ -397,7 +400,7 @@ export const reopenWithComment = async (
   });
 };
 
-type Label = { name: string; color: string; description: string };
+export type Label = { name: string; color: string; description: string };
 export const createLabel = async ({
   name,
   color,
@@ -452,16 +455,16 @@ export const parseClosingCommitPages = (pages: unknown): string | null => {
   return commit;
 };
 
-export const githubIssueStore = () =>
+export const githubIssueStore = (label: Label = LABEL) =>
   ({
     list: async () =>
       parseIssuePages(
         await ghPages(
-          `repos/{owner}/{repo}/issues?state=all&labels=${LABEL.name}`,
+          `repos/{owner}/{repo}/issues?state=all&labels=${label.name}`,
         ),
       ),
     create: async (title, body) => {
-      await createLabel(LABEL);
+      await createLabel(label);
       const url = (
         await gh(
           [
@@ -470,7 +473,7 @@ export const githubIssueStore = () =>
             "--title",
             title,
             "--label",
-            LABEL.name,
+            label.name,
             "--body-file",
             writeBody(body),
           ],
@@ -1425,7 +1428,16 @@ const main = async (): Promise<void> => {
     throw new UnknownFindingsError({
       message: `The run failed beyond its findings: ${unexplained.join("; ")}`,
     });
-  requireKnown(judged);
+  if (options.untrackedOutput === null) {
+    requireKnown(judged);
+    return;
+  }
+  // The workflow fails in a step of its own, so that a run red over findings
+  // filed here reads apart from one whose filing failed (scheduled-jobs.ts).
+  const known = Result.try(() => requireKnown(judged));
+  if (known.isOk()) return;
+  console.error(known.error);
+  appendFileSync(options.untrackedOutput, "untracked=true\n");
 };
 
 if (import.meta.main) {

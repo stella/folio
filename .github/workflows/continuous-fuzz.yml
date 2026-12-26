@@ -329,6 +329,7 @@ jobs:
           path: fuzz-results
 
       - name: Open or update one issue per root cause
+        id: filing
         run: |
           if compgen -G 'fuzz-results/continuous-fuzz-property-*/property-fuzz.log' > /dev/null; then
             RESULT=failure
@@ -339,10 +340,16 @@ jobs:
           --artifact-root fuzz-results \
           --log-pattern 'continuous-fuzz-property-*/property-fuzz.log' \
           --lane continuous-fuzz --result "${RESULT}" --trigger "${TRIGGER}" \
-          --source "continuous fuzz" --run-url "${RUN_URL}" --sha "${GITHUB_SHA}"
+          --source "continuous fuzz" --run-url "${RUN_URL}" --sha "${GITHUB_SHA}" \
+          --untracked-output "${GITHUB_OUTPUT}"
         env:
           RESULT: ${{ (contains(needs.*.result, 'failure') || needs.consumer-fuzz.outputs.consumer_fuzz_outcome == 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
           TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      # Named in scripts/scheduled-jobs.ts: red only over findings filed above.
+      - name: Fail on findings no open issue tracked
+        if: steps.filing.outputs.untracked == 'true'
+        run: exit 1
