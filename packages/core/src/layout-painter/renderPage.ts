@@ -117,6 +117,10 @@ import {
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
 import type { BlockLookup } from "./index";
+import {
+  enforcedMinimumFontSize,
+  keepDocumentTextSize,
+} from "./minimumFontSize";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles, pageShellStyles } from "./pageShellStyles";
 import { applyPreviewBleed, paintedImageSource } from "./previewSvg";
@@ -3537,7 +3541,7 @@ export function renderPages(
         totalPages,
         options,
       );
-      pageEl = renderPage(page, context, pageOptions);
+      pageEl = renderMountedPage(page, context, pageOptions);
     } else {
       pageEl = createShell(page, i);
     }
@@ -3695,6 +3699,20 @@ function emitPainterPainted(container: HTMLElement): void {
   container.dispatchEvent(event);
 }
 
+/** A page as the browser showing it has to be given it. */
+const renderMountedPage = (
+  page: Page,
+  context: RenderContext,
+  options: RenderPageOptions,
+): HTMLElement => {
+  const pageEl = renderPage(page, context, options);
+  keepDocumentTextSize(
+    pageEl,
+    enforcedMinimumFontSize(options.document ?? document),
+  );
+  return pageEl;
+};
+
 /**
  * Populate a page shell with full rendered content.
  */
@@ -3717,7 +3735,7 @@ function populatePageShell(
     totalPages,
     options,
   );
-  const fullPageEl = renderPage(data.page, context, pageOptions);
+  const fullPageEl = renderMountedPage(data.page, context, pageOptions);
 
   // Strip any overlay left behind by the lightweight virtualized shell setup,
   // otherwise the overlay carried over from renderPage() stacks on top of it
@@ -3939,7 +3957,7 @@ function repopulatePageContent(
   );
 
   // Render a full page off-screen
-  const fullPageEl = renderPage(data.page, context, pageOptions);
+  const fullPageEl = renderMountedPage(data.page, context, pageOptions);
 
   // Extract the new content area from the rendered page
   const newContentEl = fullPageEl.querySelector(`.${PAGE_CLASS_NAMES.content}`);

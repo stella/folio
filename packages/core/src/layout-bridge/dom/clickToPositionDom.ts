@@ -31,7 +31,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
-import { paintedPageScale } from "../../utils/paintedScale";
+import { paintedPageScale, paintedTextScale } from "../../utils/paintedScale";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
@@ -651,7 +651,7 @@ export function getCollapsedLineEdgeCaretGeometry(
   const lineRect = line?.getBoundingClientRect();
   const lineScale =
     line && line.offsetWidth > 0 && lineRect
-      ? lineRect.width / line.offsetWidth
+      ? (lineRect.width / line.offsetWidth) * paintedTextScale(line)
       : 1;
   const inlineDirection = spanRect.left <= anchorRect.left ? -1 : 1;
   const trailingAdvance =
@@ -813,7 +813,8 @@ export const resolvePaintedCaret = (
 
 /** An element's own height as the zoomed page shows it, turned or not. */
 const paintedHeightOf = (element: HTMLElement): number =>
-  element.offsetHeight * (paintedPageScale(element) ?? 0);
+  (element.offsetHeight / paintedTextScale(element)) *
+  (paintedPageScale(element) ?? 0);
 
 const lineHeightAt = (element: Element): number => {
   const line = closestHtmlElement(element, ".layout-line");
