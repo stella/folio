@@ -299,6 +299,41 @@ test("shared reporter queues writes, preserves matrix artifacts, and requires fa
   expect(filing?.["run"]).toContain('--log-pattern "$LOG_PATTERN"');
 });
 
+test("every scheduled filing fails over untracked findings in a step of its own", () => {
+  const filings = readdirSync(WORKFLOWS)
+    .filter((file) => file.endsWith(".yml"))
+    .flatMap((file) => {
+      const { jobs } = parseWorkflow(
+        readFileSync(path.join(WORKFLOWS, file), "utf8"),
+        file,
+      );
+      return Object.values(jobs).flatMap((job) => {
+        const listed = isRecord(job) ? job["steps"] : undefined;
+        const steps = Array.isArray(listed) ? listed.filter(isRecord) : [];
+        const at = steps.findIndex((step) =>
+          /fuzz-failure-issues\.ts[\s\S]*--untracked-output "\$\{?GITHUB_OUTPUT\}?"/u.test(
+            String(step["run"]),
+          ),
+        );
+        return at < 0
+          ? []
+          : [{ file, id: steps[at]?.["id"], verdict: steps[at + 1] }];
+      });
+    });
+  expect(filings.map(({ file }) => file).toSorted()).toEqual([
+    "continuous-fuzz.yml",
+    "fuzz-failure-report.yml",
+  ]);
+  for (const { id, verdict } of filings) {
+    expect(id).toBe("filing");
+    expect(verdict).toEqual({
+      name: "Fail on findings no open issue tracked",
+      if: "steps.filing.outputs.untracked == 'true'",
+      run: "exit 1",
+    });
+  }
+});
+
 test("unfamiliar nightly runners must declare reporting, and exemptions cannot hide marker producers", () => {
   expect(
     nightlyDefects({

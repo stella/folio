@@ -470,7 +470,11 @@ authority may still sequence the batch, where the place is gone, while the
 editor takes no local edits, or for an actor the authority no longer admits,
 and one text goes back at most three times. Only text a person typed or pasted
 goes back: runs, tabs and line breaks, not a refused deletion, decision or
-pasted structure, nor an edit a host made, which hears of the refusal. After a disconnection the unanswered batch is submitted again
+pasted structure, nor an edit a host made, which hears of the refusal. What a
+suggestion struck as it replaced text of one paragraph is struck again in the
+same batch, with ids of its own: only what its author had struck, still stands
+and nobody struck or decided since. Where that cannot be, and the last time,
+the text goes back alone. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
 a composition is pending. The controller holds no Yjs state. A subscriber or

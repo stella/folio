@@ -53,6 +53,8 @@ type UseDocumentLoaderParams = {
   onReset: () => void;
   /** Set the document loading slice of EditorState. */
   setDocumentLoadState: (state: DocumentLoadState) => void;
+  /** Whether a hidden editor, shown again, opens the host's source again. */
+  isReopenedWhenShown: boolean;
 };
 
 type UseDocumentLoaderReturn = {
@@ -92,6 +94,7 @@ export const useDocumentLoader = ({
   onCompatibilityChange,
   onReset,
   setDocumentLoadState,
+  isReopenedWhenShown,
 }: UseDocumentLoaderParams): UseDocumentLoaderReturn => {
   /** Original DOCX buffer kept for selective save / full repack. */
   const originalBufferRef = useRef<ArrayBuffer | null>(null);
@@ -165,7 +168,24 @@ export const useDocumentLoader = ({
       void api.loadBuffer(source.buffer, { password: loadPassword });
     },
   );
+  // An editor hidden and shown again runs this effect again for the document
+  // it already shows, whose edits another load would drop.
+  const isReopened = useEffectEvent(() => isReopenedWhenShown);
+  const committedSourceRef = useRef<Pick<
+    UseDocumentLoaderParams,
+    "documentBuffer" | "initialDocument" | "password"
+  > | null>(null);
   useEffect(() => {
+    const committed = committedSourceRef.current;
+    if (
+      committed !== null &&
+      !isReopened() &&
+      committed.documentBuffer === documentBuffer &&
+      committed.initialDocument === initialDocument &&
+      committed.password === password
+    )
+      return;
+    committedSourceRef.current = { documentBuffer, initialDocument, password };
     loadCommittedSource({
       source: getDocumentLoadSource({ documentBuffer, initialDocument }),
       loadPassword: password,

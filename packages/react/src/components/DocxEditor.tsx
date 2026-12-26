@@ -1753,6 +1753,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       setDocumentLoadState: useCallback((documentLoad: DocumentLoadState) => {
         setState((prev) => ({ ...prev, documentLoad }));
       }, []),
+      // After a failed load no document is shown. In a room the edits come
+      // back from its journal, which starts at the source.
+      isReopenedWhenShown:
+        canonicalRoom !== undefined || state.documentLoad.status === "error",
     });
     const { loadBuffer, loadParsedDocument, loadedDocumentIdentity } =
       documentLoader;

@@ -1635,6 +1635,7 @@ export type ReturningText = {
     readonly at: TextPosition;
     readonly runs: readonly ReturningRun[];
     readonly author?: string;
+    readonly struck?: readonly TextSpan[];
 };
 
 // @public
@@ -2084,6 +2085,12 @@ export type TextPosition = {
     blockId: string;
     offset: number;
     zeroWidthBefore?: number;
+};
+
+// @public
+export type TextSpan = {
+    readonly from: TextPosition;
+    readonly to: TextPosition;
 };
 
 // @public

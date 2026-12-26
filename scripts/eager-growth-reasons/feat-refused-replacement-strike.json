@@ -1,0 +1,5 @@
+{
+  "reason": "When a suggested replacement goes back after the room could not merge it, the text it struck is struck again with it. The shared editing client follows that text's place over every later change together with the text that returns, so the code belongs to the client that loads with the operations and has to be there when a refusal arrives.",
+  "react": { "docxOps": 2370 },
+  "vue": { "docxOps": 2370 }
+}

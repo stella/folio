@@ -11,7 +11,6 @@ import { describe, expect, test } from "bun:test";
 
 import {
   BATCH_REJECTION_REASONS,
-  BatchRejection,
   type BatchRejectionReason,
   type DocumentBatch,
   OP_STORIES,
@@ -20,6 +19,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import { itemAt } from "../../../../test/itemAt";
+import type { ParagraphContent } from "../types/document";
 import {
   type CrossingPeer,
   type CrossingRoomOptions,
@@ -28,70 +28,10 @@ import {
   type PeerMode,
 } from "./__tests__/crossingPeers";
 import { crossingPlaces } from "./__tests__/crossingPlaces";
-import type {
-  CanonicalMemoryConnection,
-  CanonicalRoomSubmission,
-  CanonicalRoomTransport,
-} from "./canonicalRoomTransport";
+import { refusingTransport } from "./__tests__/refusingTransport";
 
 const holds = (letter: string) => (batch: DocumentBatch) =>
   JSON.stringify(batch.ops).includes(`"text":"${letter}"`);
-
-/**
- * A transport refusing the batches `refuses` names, once `answer` is called.
- * They never reach the room.
- */
-const refusingTransport = (
-  refuses: (batch: DocumentBatch, sent: number) => boolean,
-  reason: BatchRejectionReason = BATCH_REJECTION_REASONS.CONFLICT,
-) => {
-  const waiting: (() => void)[] = [];
-  const sent: DocumentBatch[] = [];
-  let refused = 0;
-  return {
-    sent,
-    get waiting() {
-      return waiting.length;
-    },
-    get refused() {
-      return refused;
-    },
-    answer: () => {
-      for (const reply of waiting.splice(0)) reply();
-    },
-    through: (
-      connection: CanonicalMemoryConnection,
-    ): CanonicalRoomTransport => ({
-      snapshot: connection.snapshot,
-      get headRev() {
-        return connection.headRev;
-      },
-      get connected() {
-        return connection.connected;
-      },
-      submit: (batch) => {
-        sent.push(batch);
-        if (!refuses(batch, refused)) return connection.submit(batch);
-        refused += 1;
-        return new Promise<CanonicalRoomSubmission>((resolve) => {
-          waiting.push(() =>
-            resolve({
-              type: "reject",
-              opId: batch.opId,
-              reason: new BatchRejection({ reason, message: "Refused." }),
-              headRev: connection.headRev,
-            }),
-          );
-        });
-      },
-      subscribe: (after, onSequenced) =>
-        connection.subscribe(after, onSequenced),
-      onConnection: (listener) => connection.onConnection(listener),
-      grantIdLease: (actor) => connection.grantIdLease(actor),
-      renewIdLease: (actor, kind) => connection.renewIdLease(actor, kind),
-    }),
-  };
-};
 
 const TEXT = "....";
 
@@ -554,5 +494,174 @@ describe("the text is not typed again", () => {
     room.input(writer, { type: "backspace" });
     await settleAll();
     expectText(opened, TEXT);
+  });
+});
+
+/** The characters of the first paragraph a tracked deletion holds. */
+const struckIn = (opened: Pick<Opened, "room">): string => {
+  const textIn = (items: readonly ParagraphContent[]): string =>
+    items
+      .map((item) => {
+        if (item.type === "run")
+          return item.content
+            .map((held) => (held.type === "text" ? held.text : ""))
+            .join("");
+        return item.type === "deletion" || item.type === "insertion"
+          ? textIn(item.content)
+          : "";
+      })
+      .join("");
+  const strikes = (items: readonly ParagraphContent[]): string =>
+    items
+      .map((item) => {
+        if (item.type === "deletion") return textIn(item.content);
+        return item.type === "insertion" ? strikes(item.content) : "";
+      })
+      .join("");
+  return strikes(contentOf(opened));
+};
+
+describe("a refused suggested replacement", () => {
+  const WORD = { document: paragraphDocument("01234567") };
+  const replace = (
+    { room }: Pick<Opened, "room">,
+    person: CrossingPeer,
+    [from, to]: readonly [number, number],
+    text: string,
+  ): void => {
+    room.input(person, { type: "select", from, to });
+    room.input(person, { type: "text", text });
+  };
+  const strike = (
+    { room }: Pick<Opened, "room">,
+    person: CrossingPeer,
+    [from, to]: readonly [number, number],
+  ): void => {
+    room.input(person, { type: "select", from, to });
+    room.input(person, { type: "backspace" });
+  };
+
+  test("strikes the old text again, in one step to undo", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      options: WORD,
+    });
+    const { room, writer, other, type, settleAll, refusing } = opened;
+    const before = contentOf(opened);
+    replace(opened, writer, [2, 5], "B");
+    await settleAll();
+    expectText(opened, "01234B567");
+    expect(struckIn(opened)).toBe("234");
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
+    // One batch: the room takes the strike with the text or neither.
+    expect(refusing.sent).toHaveLength(2);
+    const ids = refusing.sent.map((batch) =>
+      batch.ops.flatMap((op) =>
+        "revision" in op && op.revision !== undefined ? [op.revision.id] : [],
+      ),
+    );
+    expect(itemAt(ids, 1).length).toBe(itemAt(ids, 0).length);
+    expect(itemAt(ids, 1).filter((id) => itemAt(ids, 0).includes(id))).toEqual(
+      [],
+    );
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expect(contentOf(opened)).toEqual(before);
+    type(other, "X", 0);
+    await settleAll();
+    expectText(opened, "X01234567");
+  });
+
+  test("leaves what others typed in between", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      options: WORD,
+    });
+    const { writer, other, type, settleAll, room } = opened;
+    replace(opened, writer, [2, 6], "B");
+    type(other, "X", 4);
+    await settleAll();
+    expect(struckIn(opened)).toBe("2345");
+    expect(itemAt(room.texts(), 0).replace("B", "")).toBe("0123X4567");
+    expectText(opened, itemAt(room.texts(), 0));
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expect(struckIn(opened)).toBe("");
+    expectText(opened, "0123X4567");
+  });
+
+  test("leaves what somebody else struck to them", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      options: WORD,
+    });
+    const { writer, room, settleAll } = opened;
+    const third = await room.join("third", "suggesting");
+    replace(opened, writer, [2, 6], "B");
+    strike(opened, third, [3, 5]);
+    await settleAll();
+    expect(struckIn(opened)).toBe("2345");
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expect(struckIn(opened)).toBe("34");
+    expectText(opened, "01234567");
+  });
+
+  test("leaves what somebody decided to keep", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      options: WORD,
+    });
+    const { writer, other, room, settleAll } = opened;
+    const third = await room.join("third", "suggesting");
+    strike(opened, third, [3, 5]);
+    await settleAll();
+    replace(opened, writer, [2, 6], "B");
+    room.input(other, { type: "decide", resolution: "reject", index: 0 });
+    await settleAll();
+    expect(struckIn(opened)).not.toMatch(/[34]/u);
+    expectText(opened, itemAt(room.texts(), 0));
+  });
+
+  test("goes back without the strike the last time", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      times: 3,
+      options: WORD,
+    });
+    replace(opened, opened.writer, [2, 5], "B");
+    await opened.settleAll();
+    expect(opened.refusing.sent).toHaveLength(4);
+    expect(struckIn(opened)).toBe("");
+    const text = itemAt(opened.room.texts(), 0);
+    expect(text.replace("B", "")).toBe("01234567");
+    expectText(opened, text);
+  });
+
+  test("strikes nothing when its text was taken away again", async () => {
+    const opened = await openRefused({
+      letters: "B",
+      mode: "suggesting",
+      options: WORD,
+    });
+    replace(opened, opened.writer, [2, 5], "B");
+    opened.room.input(opened.writer, { type: "backspace" });
+    await opened.settleAll();
+    expect(struckIn(opened)).toBe("");
+    expectText(opened, "01234567");
+  });
+
+  test("made directly gets its text back and deletes nothing", async () => {
+    const opened = await openRefused({ letters: "B", options: WORD });
+    replace(opened, opened.writer, [2, 5], "B");
+    await opened.settleAll();
+    const text = itemAt(opened.room.texts(), 0);
+    expect(text.replace("B", "")).toBe("01234567");
+    expectText(opened, text);
   });
 });

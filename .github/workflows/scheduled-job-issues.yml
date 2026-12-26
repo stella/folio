@@ -1,0 +1,43 @@
+name: Scheduled job issues
+
+# One issue per scheduled workflow that fails or no longer runs, closed when it
+# passes again (scripts/scheduled-jobs.ts). The workflows are read from the
+# committed files, so a new schedule needs nothing here.
+on:
+  schedule:
+    # 10:47 UTC daily: the nightly runs have finished.
+    - cron: "47 10 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scheduled-job-issues
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync the scheduled job issues
+    if: github.repository == 'stella/folio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
+        with:
+          bun-version-file: "package.json"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Open, update and close the issues
+        run: bun scripts/scheduled-jobs.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

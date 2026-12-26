@@ -29,6 +29,7 @@ const SERIALIZED: Readonly<Record<string, string>> = {
   "publish-crate.yml": "one crate release at a time",
   "publish-vscode.yml": "one extension release at a time",
   "publish.yml": "one package release at a time",
+  "scheduled-job-issues.yml": "one writer for the scheduled job issues",
   "test-timing-refresh.yml": "one timing refresh pull request at a time",
 };
 

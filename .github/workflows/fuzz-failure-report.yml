@@ -54,11 +54,12 @@ jobs:
           path: fuzz-results
 
       - name: Open or update findings
+        id: filing
         run: >-
           bun scripts/fuzz-failure-issues.ts
           --artifact-root fuzz-results --log-pattern "$LOG_PATTERN"
           --lane "$LANE" --result "$RESULT" --trigger "$TRIGGER" --run-url "$RUN_URL"
-          --sha "$RUN_SHA"
+          --sha "$RUN_SHA" --untracked-output "$GITHUB_OUTPUT"
         env:
           LOG_PATTERN: ${{ inputs.log-pattern }}
           LANE: ${{ inputs.lane }}
@@ -69,3 +70,8 @@ jobs:
           RUN_URL: >-
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_SHA: ${{ github.sha }}
+
+      # Named in scripts/scheduled-jobs.ts: red only over findings filed above.
+      - name: Fail on findings no open issue tracked
+        if: steps.filing.outputs.untracked == 'true'
+        run: exit 1

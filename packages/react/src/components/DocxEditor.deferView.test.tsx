@@ -7,6 +7,11 @@ import { IntlProvider } from "use-intl";
 
 import * as afterFirstPaint from "@stll/folio-core/controller/afterFirstPaint";
 import * as canonicalInputTimer from "@stll/folio-core/controller/canonicalInputTimer";
+import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import {
+  type CanonicalMemoryRoom,
+  createCanonicalMemoryRoom,
+} from "@stll/folio-core/controller/canonicalRoomTransport";
 import * as deferredDisplayListPainter from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor";
 import * as fontReadiness from "@stll/folio-core/controller/fontReadiness";
@@ -626,7 +631,14 @@ const mountRecordingHost = async (
   };
   const show = async (name: string, shown: Document) =>
     act(async () => render(name, { document: shown }));
-  await act(async () => render("first", { document: first, ...firstProps }));
+  await act(async () =>
+    render(
+      "first",
+      firstProps.documentBuffer
+        ? firstProps
+        : { document: first, ...firstProps },
+    ),
+  );
   await waitFor(() => editorRef.current?.getEditor()?.getView() !== null);
   const view = editorRef.current?.getEditor()?.getView();
   if (!view) throw new Error("Expected the first document's view");
@@ -692,6 +704,204 @@ test("React reopen: a composition open during the swap reaches neither document 
     }
   }
 });
+
+/** Hides the first editor for longer than a notification waits, then shows it. */
+const hideAndShow = async (
+  host: Awaited<ReturnType<typeof mountRecordingHost>>,
+  props: Partial<DocxEditorProps>,
+) => {
+  await act(async () => host.render("first", props, "hidden"));
+  await host.settle();
+  expect(host.received).toEqual([]);
+  await act(async () => host.render("first", props));
+  await waitFor(() => Boolean(host.ref().getEditor()?.getView()));
+  await host.settle();
+  const view = host.ref().getEditor()?.getView();
+  if (!view) throw new Error("Expected the shown editor's view");
+  return view;
+};
+
+test("React: an editor hidden and shown again keeps an edit made just before and reports it once", async () => {
+  const { document: first, buffer } = await createProofDocument(REPLACED_TEXT);
+  const sources: Partial<DocxEditorProps>[] = [
+    { document: first },
+    { documentBuffer: buffer },
+  ];
+  for (const props of sources) {
+    for (const strictMode of [false, true]) {
+      for (const edit of ["typed", "composed"] as const) {
+        const host = await mountRecordingHost(first, {
+          strictMode,
+          firstProps: props,
+        });
+        try {
+          const label = `${Object.keys(props).join()} ${edit}, strict: ${strictMode}`;
+          const text = edit === "typed" ? "X" : "\u3042";
+          await act(async () => {
+            host.view.focus();
+            if (edit === "typed") typeInto(host.view, text);
+            else composeInto(host.view, text);
+          });
+          const view = await hideAndShow(host, props);
+          const expected = `${text}${REPLACED_TEXT}`;
+          expect(view.state.doc.textContent, label).toBe(expected);
+          expect(host.received.map(textOf), label).toEqual([expected]);
+          await act(async () => typeInto(view, "Y"));
+          await host.settle();
+          expect(view.state.doc.textContent).toContain(text);
+          expect(host.received.map(textOf), label).toEqual([
+            expected,
+            view.state.doc.textContent,
+          ]);
+        } finally {
+          await host.cleanup();
+        }
+      }
+    }
+  }
+}, 60_000);
+
+test("React: an editor hidden and shown again with nothing unreported reports nothing", async () => {
+  const { document: first } = await createProofDocument(REPLACED_TEXT);
+  const host = await mountRecordingHost(first);
+  try {
+    await act(async () => typeInto(host.view, "X"));
+    await host.settle();
+    expect(host.received).toHaveLength(1);
+    host.received.length = 0;
+    const view = await hideAndShow(host, { document: first });
+    expect(view.state.doc.textContent).toBe(`X${REPLACED_TEXT}`);
+    expect(host.received).toEqual([]);
+  } finally {
+    await host.cleanup();
+  }
+});
+
+test("React: a hidden editor shown with another document reports nothing of the first", async () => {
+  const { document: first } = await createProofDocument(REPLACED_TEXT);
+  const { document: second } = await createProofDocument("Second document");
+  const host = await mountRecordingHost(first);
+  try {
+    await act(async () => typeInto(host.view, "X"));
+    await act(async () => host.render("first", { document: first }, "hidden"));
+    await host.show("second", second);
+    await host.settle();
+    expect(host.received).toEqual([]);
+    expect(host.ref().getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Second document",
+    );
+  } finally {
+    await host.cleanup();
+  }
+});
+
+test("React: after a failed load, an editor hidden and shown again opens the host's document", async () => {
+  const { document: first } = await createProofDocument(REPLACED_TEXT);
+  const broken = new Uint8Array([1, 2, 3]).buffer;
+  const host = await mountRecordingHost(first);
+  try {
+    await act(async () => host.ref().loadDocumentBuffer(broken));
+    await waitFor(() => host.heard.some((entry) => entry.includes(" error: ")));
+    host.heard.length = 0;
+    await act(async () => host.render("first", { document: first }, "hidden"));
+    await act(async () => host.render("first", { document: first }));
+    await waitFor(() => Boolean(host.ref().getEditor()?.getView()));
+    expect(host.heard).toContain("first opened");
+    expect(host.ref().getEditor()?.getView()?.state.doc.textContent).toBe(
+      REPLACED_TEXT,
+    );
+  } finally {
+    await host.cleanup();
+  }
+});
+
+/** Peers of one room in memory; `hold` keeps what they send from arriving. */
+const createSharedRoom = () => {
+  let room: CanonicalMemoryRoom | undefined;
+  let held: (() => void)[] | null = null;
+  return {
+    join: (actor: string): CanonicalRoomCollaboration => ({
+      snapshot: "shared",
+      actor,
+      connect: (base) => {
+        room ??= createCanonicalMemoryRoom({
+          ...base,
+          schedule: (hop) => {
+            if (held === null) queueMicrotask(hop);
+            else held.push(hop);
+          },
+        });
+        const connection = room.connect();
+        return Object.assign(connection, { close: connection.disconnect });
+      },
+    }),
+    hold: () => {
+      held = [];
+    },
+    release: () => {
+      const hops = held ?? [];
+      held = null;
+      for (const hop of hops) hop();
+    },
+    text: () => (room ? textOf(room.document) : null),
+  };
+};
+
+const ROOM_TIMINGS = [
+  "sent, then hidden",
+  "hidden at once",
+  "hidden while the room is silent",
+] as const;
+
+test("React room: an editor hidden and shown again holds each peer's edits once", async () => {
+  const { document: first, buffer } = await createProofDocument("Shared text");
+  const sources: Partial<DocxEditorProps>[] = [
+    { document: first },
+    { documentBuffer: buffer },
+  ];
+  for (const source of sources) {
+    for (const timing of ROOM_TIMINGS) {
+      const room = createSharedRoom();
+      const props = { ...source, collaboration: room.join("one") };
+      const host = await mountRecordingHost(first, { firstProps: props });
+      const peer = await mountRecordingHost(first, {
+        firstProps: { ...source, collaboration: room.join("two") },
+      });
+      const viewOf = (mounted: typeof host) => {
+        const view = mounted.ref().getEditor()?.getView();
+        if (!view) throw new Error("Expected the editor's view");
+        return view;
+      };
+      const label = `${Object.keys(source).join()} ${timing}`;
+      try {
+        if (timing === "hidden while the room is silent") room.hold();
+        await act(async () => typeInto(host.view, "X"));
+        if (timing === "sent, then hidden") await host.settle();
+        await act(async () => host.render("first", props, "hidden"));
+        room.release();
+        await host.settle();
+        await act(async () => typeInto(viewOf(peer), "P"));
+        await host.settle();
+        await act(async () => host.render("first", props));
+        await waitFor(() => Boolean(host.ref().getEditor()?.getView()));
+        await host.settle();
+        await act(async () => typeInto(viewOf(host), "Y"));
+        await host.settle();
+        // What never reached the room is not in the document it reopens from.
+        const expected =
+          timing === "hidden while the room is silent"
+            ? "YPShared text"
+            : "YPXShared text";
+        expect(room.text(), label).toBe(expected);
+        expect(viewOf(host).state.doc.textContent, label).toBe(expected);
+        expect(viewOf(peer).state.doc.textContent, label).toBe(expected);
+      } finally {
+        await host.cleanup();
+        await peer.cleanup();
+      }
+    }
+  }
+}, 60_000);
 
 test("React: no document loaded mounts nothing and reports no error", async () => {
   const errors: Error[] = [];
