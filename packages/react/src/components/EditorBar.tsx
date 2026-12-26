@@ -1202,9 +1202,11 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         {overflowBlocks.length > 0 && (
           <Popover>
             <PopoverTrigger render={overflowTrigger} />
+            {/* A host's popup stands outside the editor's root, where the
+              --doc-* colours have no value. */}
             <PopoverPopup
               align="end"
-              className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(23rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
+              className="folio-root flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(23rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
             >
               {/* The bar hands the focus back to the text after a press; in the
                 popup it stays for the next one. */}
