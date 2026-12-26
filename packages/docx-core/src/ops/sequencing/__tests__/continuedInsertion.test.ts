@@ -8,7 +8,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { NO_READER_CAPTURES } from "../../../model/content";
-import type { Document, ParagraphContent } from "../../../model/document";
+import type { Document, ParagraphContent, Run } from "../../../model/document";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -30,8 +30,10 @@ const at = (offset: number) => ({
 
 const INFO = { id: 7, author: "Writer", date: "2026-01-01T00:00:00Z" };
 
-const run = (text: string) =>
-  ({ type: "run", content: [{ type: "text", text }] }) as const;
+const run = (text: string): Run => ({
+  type: "run",
+  content: [{ type: "text", text }],
+});
 
 const insertion = (text: string): ParagraphContent => ({
   type: "insertion",
@@ -94,7 +96,7 @@ const sequence = (
     .unwrap()
     .blocks.find(({ kind }) => kind === "revision")?.start;
   if (revisionId === undefined) panic("A lease must hold revision ids.");
-  const answers = [
+  const answers: string[] = [
     sequencer.submit(batch("first", first(revisionId))),
     sequencer.submit(batch("second", second)),
   ].map(({ type }) => type);

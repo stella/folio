@@ -37,6 +37,8 @@ import {
   type InsertContentOp,
   type JoinInlineOp,
   type SetRunPropsOp,
+  SPLIT_HALVES,
+  type SplitBlockOp,
   type TextPosition,
 } from "../types";
 import {
@@ -61,6 +63,8 @@ import {
 
 type Pair = {
   op: DocumentOp;
+  /** What `op` found where it was sequenced, when it is the foreign one. */
+  opEffect?: SequencedOpEffect | undefined;
   over: DocumentOp;
   effect: SequencedOpEffect | undefined;
   order: "before" | "after";
@@ -289,12 +293,15 @@ const splitsBesideInsertion = (
 /**
  * The half a paragraph split at an untracked insertion's gap leaves the
  * insertion in, in either order: the first, against the text it was typed
- * after, or the second where nothing stands before it. Undefined when the
+ * after, or the second where nothing stands before it but something after.
+ * In an empty paragraph it is the first, which keeps the paragraph's id
+ * either way, so later edits addressed to it land the same. Undefined when the
  * insertion supplies ids for a record it cuts there: the record's halves
  * would take other ids in the two orders.
  */
 const halfAtSplit = (
   insertion: InsertContentOp,
+  inEmptyParagraph = false,
 ): "first" | "second" | undefined => {
   const continued = continuedHalf(insertion);
   if (continued !== undefined) return continued;
@@ -305,8 +312,19 @@ const halfAtSplit = (
     namesZeroWidthLeaf(insertion.at)
   )
     return undefined;
-  return insertion.at.offset === 0 ? "second" : "first";
+  return insertion.at.offset === 0 && !inEmptyParagraph ? "second" : "first";
 };
+
+/** Whether a split found its paragraph empty: a cut at its start ended it too. */
+const splitsEmptyParagraph = (
+  split: SplitBlockOp,
+  effect: SequencedOpEffect | undefined,
+): boolean =>
+  split.at.offset === 0 &&
+  (split.newHalf ??
+    (effect?.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
+      ? effect.newHalf
+      : undefined)) === SPLIT_HALVES.SECOND;
 
 /** Two insertions at one gap, either of them typed into standing records. */
 const continuedAtSharedGap = (
@@ -347,7 +365,7 @@ const pointOverInsertion = (
         | "joinInline";
     }
   >,
-  { over, effect, order }: Pair & { over: InsertContentOp },
+  { over, opEffect, effect, order }: Pair & { over: InsertContentOp },
 ): Transformed => {
   const tie =
     sameParagraph(op.at, over.at) &&
@@ -419,7 +437,12 @@ const pointOverInsertion = (
     );
   const half =
     tie && op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
-      ? halfAtSplit(over)
+      ? halfAtSplit(
+          over,
+          splitsEmptyParagraph(op, opEffect) ||
+            (effect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+              effect.paragraphLength === 0),
+        )
       : undefined;
   const mapping: PointMapping = {
     over,
@@ -774,7 +797,9 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
     }
     const split =
       over.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && sameOffset(op.at, over.at);
-    const half = split ? halfAtSplit(op) : undefined;
+    const half = split
+      ? halfAtSplit(op, splitsEmptyParagraph(over, effect))
+      : undefined;
     // Only a tracked insertion has no half of its own at a split's point: the
     // one sequenced later goes after the other, into the second half.
     const at = mapPoint(op.at, "after", {

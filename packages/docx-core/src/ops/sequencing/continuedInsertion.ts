@@ -34,7 +34,6 @@ import {
   type TextPosition,
 } from "../types";
 import { restoreDocumentOp } from "../wire";
-import type { applyBatch } from "./applyBatch";
 
 /** The records typed text goes into rather than beside. */
 const CONTINUED_RECORDS: ReadonlySet<InlineNode["type"]> = new Set([
@@ -91,7 +90,7 @@ const depthOf = ({ openStart, openEnd }: InlineSlice): number =>
   Math.max(openStart, openEnd);
 
 /** Whether an operation types into standing records. */
-export const continuesRecords = (op: DocumentOp): op is InsertContentOp =>
+export const continuesRecords = (op: DocumentOp): boolean =>
   op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
   depthOf(op.slice) > 0 &&
   continuedRecords(op.slice) !== undefined;
@@ -232,11 +231,9 @@ const placements = (
   ];
 };
 
-type RebasedBatch = {
+type RebasedBatch<Applied> = {
   ops: readonly DocumentOp[];
-  applied: ReturnType<typeof applyBatch> extends Result<infer Value, unknown>
-    ? Value
-    : never;
+  applied: Applied;
   /** Whether an insertion went elsewhere than its operation said. */
   displaced: boolean;
 };
@@ -251,11 +248,14 @@ type RebasedBatch = {
  * operations that applied: they are what is sequenced, so every receiver
  * applies them as they are.
  */
-export const applyRebasedBatch = (
+export const applyRebasedBatch = <Applied extends { document: Document }>(
   document: Document,
   ops: readonly DocumentOp[],
-  apply: typeof applyBatch,
-): Result<RebasedBatch, DocumentOpRefusal> => {
+  apply: (
+    current: Document,
+    batchOps: readonly DocumentOp[],
+  ) => Result<Applied, DocumentOpRefusal>,
+): Result<RebasedBatch<Applied>, DocumentOpRefusal> => {
   const whole = apply(document, ops);
   if (whole.isOk())
     return Result.ok({ ops, applied: whole.value, displaced: false });

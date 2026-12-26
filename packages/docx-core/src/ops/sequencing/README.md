@@ -148,7 +148,8 @@ a paragraph a concurrent join appends refuses, as for text.
 
 A paragraph split at an insertion's point leaves the content in the first
 half, against the text it was typed after, or in the second when nothing
-stands before it, whichever applies first. An insertion that supplies ids
+stands before it, whichever applies first. In an empty
+paragraph it stays in the first, which keeps the paragraph's id either way. An insertion that supplies ids
 for a record it cuts there refuses. A tracked insertion is a cut at a
 tracked change's edge (see below): the one sequenced later goes after the
 other, as two insertions at one gap do.

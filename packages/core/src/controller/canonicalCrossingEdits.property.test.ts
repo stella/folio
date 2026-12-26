@@ -153,6 +153,8 @@ const typesAcross = async (
   const texts = room.texts();
   const text = itemAt(texts, 0);
   expect(new Set(texts)).toEqual(new Set([text]));
+  const [held, ...shownBy] = room.contents();
+  for (const content of shownBy) expect(content).toEqual(held ?? []);
   expect(
     [...people, late].flatMap(({ events }) =>
       events.filter((event) => event.type === "stopped"),

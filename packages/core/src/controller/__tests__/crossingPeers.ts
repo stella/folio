@@ -318,6 +318,16 @@ export const openCrossingRoom = async ({
       textOf(room.document),
       ...peers.map(({ session }) => textOf(readModel(session.document))),
     ],
+    /** Every peer's paragraphs of the story, ids and records too, and the room's first. */
+    contents: () =>
+      [
+        room.document,
+        ...peers.map(({ session }) => readModel(session.document)),
+      ].map((model) =>
+        storyParagraphs(storyBody(model, story)).map(
+          ({ paragraph: { paraId, content } }) => ({ paraId, content }),
+        ),
+      ),
     selectionOf,
     refusals: () =>
       peers.flatMap(({ actor, events }) =>

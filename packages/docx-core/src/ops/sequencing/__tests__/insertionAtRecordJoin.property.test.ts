@@ -12,7 +12,7 @@ import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import { storyBody, storyParagraphs } from "../../blocks";
 import { equalForStaleness } from "../../equality";
 import { zeroWidthLeavesAt } from "../../leaves";
-import { paragraphLength } from "../../offsets";
+import { paragraphLength, paragraphLogicalText } from "../../offsets";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -429,6 +429,11 @@ const formattedText = (document: Document) =>
     ),
   );
 
+const textsOf = (document: Document): string[] =>
+  storyParagraphs(storyBody(document, MAIN)).map(({ paragraph: held }) =>
+    paragraphLogicalText(held),
+  );
+
 type Reached = {
   accepted: number;
   seams: number;
@@ -656,7 +661,63 @@ describe("an insertion beside a paragraph join that merges records", () => {
       const beyond = [{ kind: "delete" as const, at: 2, width: 1 }];
       expect(seamsOf(example({ ...over, second: "bd", tail: beyond }))).toBe(1);
       // The seam typing brings along goes too, and the typed text stands.
-      expect(seamsOf(example({ ...over, typed: true }))).toBe(0);
+      const typed = replayOf(example({ ...over, typed: true }));
+      expect(typed?.seamed?.document).toBeDefined();
+      if (typed?.seamed === undefined) return;
+      const typedFirst = insertionFirst(
+        typed.base,
+        typed.insertion,
+        typed.sequenced,
+        typed.history,
+      );
+      expect(textsOf(typed.seamed.document)).toEqual(["ax", "next"]);
+      // One batch joining and deleting refuses over typing sequenced first.
+      expect(typedFirst && textsOf(typedFirst)).toEqual(
+        together ? undefined : ["ax", "next"],
+      );
+      expect(typed.seamed.ops.some(isYieldingSeam)).toBe(false);
     },
   );
+
+  const EMPTIED = [
+    { kind: "delete", at: 0, width: 2 },
+    { kind: "split", at: 0, width: 1 },
+  ] as const;
+
+  test.each([
+    ["", { distance: 1, tail: [...EMPTIED] }, ["x", "", "next"]],
+    [
+      " and typed into",
+      {
+        distance: 0,
+        tail: [...EMPTIED, { kind: "insert" as const, at: 0, width: 1 }],
+      },
+      ["yx", "", "next"],
+    ],
+  ])(
+    "keeps its paragraph when that is emptied, split%s",
+    (_, picked, texts) => {
+      const replay = replayOf(example({ ...FIRST_END, ...picked }));
+      const other =
+        replay &&
+        insertionFirst(
+          replay.base,
+          replay.insertion,
+          replay.sequenced,
+          replay.history,
+        );
+      expect(replay?.seamed && textsOf(replay.seamed.document)).toEqual(texts);
+      expect(replay?.seamed?.document).toEqual(other);
+    },
+  );
+
+  test("is refused in either order beside text inheriting its run", () => {
+    const tail = [...EMPTIED, { kind: "insertText" as const, at: 0, width: 1 }];
+    const replay = replayOf(example({ ...FIRST_END, tail }));
+    expect(replay).toBeDefined();
+    if (replay === undefined) return;
+    const { base, insertion, sequenced, history } = replay;
+    expect(replay.seamed).toBeUndefined();
+    expect(insertionFirst(base, insertion, sequenced, history)).toBeUndefined();
+  });
 });

@@ -167,6 +167,8 @@ const refusal = (op: DocumentOp, over: DocumentOp, message: string) =>
 
 type PairOptions = {
   op: DocumentOp;
+  /** What `op` found where it was sequenced, when it is the foreign one. */
+  opEffect?: SequencedOpEffect | undefined;
   over: DocumentOp;
   effect: SequencedOpEffect | undefined;
   order: "before" | "after";
@@ -364,6 +366,7 @@ const decisionOverEdit = ({
 
 const transformRestoredOp = ({
   op,
+  opEffect,
   over,
   effect,
   order,
@@ -418,7 +421,13 @@ const transformRestoredOp = ({
       "Overlapping a potentially fragmented tracked deletion requires source-bound revision identities.",
     );
   // Inline insertions, and inline record splits and joins.
-  const inline = rules.transformInlinePair({ op, over, effect, order });
+  const inline = rules.transformInlinePair({
+    op,
+    opEffect,
+    over,
+    effect,
+    order,
+  });
   if (inline !== undefined) return inline;
   if (
     op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION &&
@@ -1213,6 +1222,7 @@ export const rebaseBatch = (
               ? Result.ok([remoteOp])
               : transformOp({
                   op: remoteOp,
+                  opEffect: remoteEffect,
                   over: op,
                   effect: undefined,
                   order: reciprocalOrder,

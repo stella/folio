@@ -102,7 +102,7 @@ export const clientOver = (
     sequenced: readonly DocumentOp[],
     source: BatchSource,
   ): readonly ClientChangeBatch[] | undefined => {
-    const steps = [
+    const steps: (ClientBatchOps & { moved?: string })[] = [
       ...previousEntries.toReversed().map(({ batch, inverse }) => ({
         kind: CLIENT_BATCH_KINDS.INVERSE,
         ops: inverse,
@@ -120,17 +120,23 @@ export const clientOver = (
     const folded = foldClientBatches(previous, steps, kernel.applyBatch);
     if (folded.isErr()) return undefined;
     const { effects } = folded.value;
-    return steps.map(({ kind, ops, ...own }, index) => ({
-      kind,
-      ops,
-      moved: "moved" in own ? own.moved : undefined,
+    const envelope: Omit<SequencedBatch, "ops"> = {
       schema: DOCUMENT_OP_SCHEMA_VERSION,
       opId: source.opId,
       actor: source.actor,
       revision: source.revision,
       baseRev: source.revision - 1,
-      effects: effects[index] ?? panic("A folded batch reports its effects."),
-    }));
+    };
+    return steps.map((step, index) =>
+      Object.assign(
+        {
+          effects:
+            effects[index] ?? panic("A folded batch reports its effects."),
+        },
+        envelope,
+        step,
+      ),
+    );
   };
 
   // Every pending batch undone, the sequenced ops applied, the survivors

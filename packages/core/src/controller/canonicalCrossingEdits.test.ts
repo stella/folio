@@ -69,6 +69,8 @@ const cross = async ({
   await opened.deliver();
   await opened.join("third", "direct");
   await opened.deliver();
+  const [held, ...shownBy] = opened.contents();
+  for (const content of shownBy) expect(content).toEqual(held ?? []);
   return {
     texts: opened.texts(),
     refused: opened.refusals().map(({ actor }) => actor),
@@ -221,6 +223,24 @@ describe("a letter continuing typed text crosses", () => {
             expect(refused).toEqual([]);
             expect(texts).toEqual(shown(text[peerMode]));
           }
+        });
+});
+
+describe("a letter typed into an empty paragraph the peer splits", () => {
+  for (const writer of MODES)
+    for (const peer of MODES)
+      for (const first of ["writer", "peer"] as const)
+        test(`${writer} against ${peer}, the ${first} first`, async () => {
+          const { texts, refused } = await cross({
+            room: { document: paragraphDocument("") },
+            modes: { writer, peer },
+            first,
+            writer: [type("1")],
+            peer: [ENTER],
+          });
+          expect(refused).toEqual([]);
+          expect(new Set(texts).size).toBe(1);
+          expect(texts[0]?.replace("\n", "")).toBe("1");
         });
 });
 
