@@ -1,5 +1,78 @@
 # @stll/folio-core
 
+## 0.108.0
+
+### Minor Changes
+
+- [#5068](https://github.com/stella/folio/pull/5068) [`7bda4a3`](https://github.com/stella/folio/commit/7bda4a324c98b22e107a8234eb29124ac0e26cf3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Increase Indent and Decrease Indent step the left indent of a paragraph outside a list, in both adapters, and the Vue toolbar's buttons change the level of a list item. `applyIndentStep` decides between the two for both toolbars and replaces `executeFirstEditorCommand`.
+
+- [#5051](https://github.com/stella/folio/pull/5051) [`00c4e15`](https://github.com/stella/folio/commit/00c4e15a112034cb4de837eff873543e66f19e7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The React toolbar is one row at every width. The most used tools stay by importance for as long as they fit; all others are named rows of the "…" menu, which reads in the direction of the bar, and the switch between editing and suggesting stands at the end of the bar. While a document has inserted or deleted text, the tools for the previous and next change and for accepting or rejecting one stand in the bar when there is room, and in the menu otherwise. The bar gains buttons for a link, a comment and the highlight color (`onInsertLink`, `onAddComment` and `canAddComment` on `FormattingBar`). An editor whose mode the host fixes names the mode without offering a choice. The style picker shows the name a built-in style is known by, never its id, and the font size shows once it is known.
+
+  Breaking: `FormattingBar` drops four props:
+
+  - `priorityExtra`: pass the switch between editing and suggesting as `trackingMode`, and any other control as a child.
+  - `inlineExtra`: pass the controls as children.
+  - `panelToggles`: pass the toggles as children. Children stand in the bar while they fit and in the "…" menu otherwise.
+  - `inline`: remove it. The bar is always one row and measures the room it has, so it can stand in a row of yours as it is.
+
+- [#5033](https://github.com/stella/folio/pull/5033) [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Run every text drag, cell drag and table resize on the pages through one shared pointer gesture. In the Vue editor, dragging past the end of a cell's text now selects the whole cell, and the insert button stays away while a border is dragged. `useTableResize` is gone: the Vue editor resizes tables itself.
+
+- [#5018](https://github.com/stella/folio/pull/5018) [`54abfac`](https://github.com/stella/folio/commit/54abfac9c57b590e0357f2bdb9129ef77cbbd740) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint straight lines and connectors without text on the page and in the display list, with their place, direction, color, width and dash, taken from the shape or from the theme line its style names. Arrow heads are kept in the document but not painted. A mirrored or turned picture is placed alike by both. A drawing kept as markup pastes into another document with that markup, and one that cannot cross is left out without the text around it.
+
+- [#5022](https://github.com/stella/folio/pull/5022) [`52cd352`](https://github.com/stella/folio/commit/52cd3521633ce1215a20972e18699ca27e1cc03c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Dragging a table's column, row or edge border ends at the pointer at every zoom level, and a border held at its smallest size waits there until the pointer returns to it. In Vue, a column border in a right-to-left table now moves the right way.
+
+  `@stll/folio-core/prosemirror/tableResize` no longer exports `TWIPS_PER_PIXEL` and `clampRowResizeDelta`. Convert with `screenPixelsToTwips`, which takes the zoom, or with `pixelsToTwips` and `twipsToPixels` from `@stll/folio-core/utils/units`; `extentDragStep` holds a row or an edge column at its minimum.
+
+### Patch Changes
+
+- [#5062](https://github.com/stella/folio/pull/5062) [`03249fb`](https://github.com/stella/folio/commit/03249fb9a26c8637645bdf45e9f29c79c2bc83c6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A suggested change in a content control bound to a document property, a paragraph break included, is an edit of that property once it is accepted. Until then, the property and the other controls bound to it keep their value. Rejecting the suggestion leaves them as they are, or, where the file arrived with the suggested value already in the property, restores the earlier value, also when the control is then removed. When accepting a suggestion replaces another value typed in a control on the same property, the save reports `boundControlReplaced`.
+
+- [#5027](https://github.com/stella/folio/pull/5027) [`45fd03c`](https://github.com/stella/folio/commit/45fd03c8ebd9b3875feb3eae53d3102282adf603) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Offer the tools for tracked changes in the main text only: in a header, footer or note they say so.
+
+- [#5046](https://github.com/stella/folio/pull/5046) [`8e0586c`](https://github.com/stella/folio/commit/8e0586c77d69ccddbe293626c62464749db32c1e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text composed with an input method when the browser rewrites the paragraph around it, and when the next composition starts right after the last. A peer's edit that waited for the composition no longer shifts where its text goes.
+
+- [#5049](https://github.com/stella/folio/pull/5049) [`5564343`](https://github.com/stella/folio/commit/5564343ad7b5d7aea23dd61d605dadea5a6177cd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep composed text when a typed letter follows at once, also a letter an input method types without a composition, and take an undo pressed right after one.
+
+- [#5054](https://github.com/stella/folio/pull/5054) [`59f30c0`](https://github.com/stella/folio/commit/59f30c019303f8ba42dcd6b66c8ab8c261de5f6e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text at its full width when it moves to the next page or column, away from a floating table it was measured beside.
+
+- [#5045](https://github.com/stella/folio/pull/5045) [`41fc7f4`](https://github.com/stella/folio/commit/41fc7f485a10ff2b322b5f5f290de47f3b96dd86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Draw arcs and preset outlines of shapes inside a drawing group.
+
+- [#5061](https://github.com/stella/folio/pull/5061) [`d31d127`](https://github.com/stella/folio/commit/d31d1271db0f50655a66d142847a8795bcfce58c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Draw all of a header or footer paragraph's text when a picture is anchored in the middle of it, also inside table cells.
+
+- [#5020](https://github.com/stella/folio/pull/5020) [`86358bc`](https://github.com/stella/folio/commit/86358bcdeddd168b061f609557bd19497e64ba5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Release the hidden editor's view, its plugin views and its room in full when a host callback or a plugin throws while the view opens or closes, then pass the first error on. When one throws while the view takes on a document, the next sync completes the view's plugin views and its room. A sync from a callback or plugin during that time opens no second view or room, and a close takes effect once the view has opened.
+
+- [#5070](https://github.com/stella/folio/pull/5070) [`5341a84`](https://github.com/stella/folio/commit/5341a8444f1e299ef4191ad8d521bf018bcda5a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text, paragraphs, tables and pictures no longer go into the instruction of a field that opens in one paragraph and reaches its result in a later one, where nothing shows them. An edit at the visible end of the paragraph goes before the field. One with no visible place is refused: a document operation is skipped with the reason `insideFieldInstruction`, naming the first and last paragraph of the field, and the editor shows that the change was not applied.
+
+- [#5051](https://github.com/stella/folio/pull/5051) [`00c4e15`](https://github.com/stella/folio/commit/00c4e15a112034cb4de837eff873543e66f19e7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the link dialog on the link it was opened on, open with its text when the document does not take the link, and accept the addresses a document can hold. An address that an edit leaves alone stays exactly as the document stores it, an empty tooltip takes the tooltip off, no tooltip keeps the link's own, and an address the document cannot take leaves the link as it was. `HyperlinkDialog` hosts may return `{ refused }` from `onSubmit` and `onRemove` to say why; any other answer closes the dialog.
+
+- [#5045](https://github.com/stella/folio/pull/5045) [`41fc7f4`](https://github.com/stella/folio/commit/41fc7f485a10ff2b322b5f5f290de47f3b96dd86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint page text at the document's size in browsers that enforce a minimum font size.
+
+- [#5033](https://github.com/stella/folio/pull/5033) [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - End a page drag or table resize when the pointer comes back with its button up, keep a drag from a table cell into the text below it a text selection, and commit a resize in a table that was rebuilt with the same content.
+
+- [#5033](https://github.com/stella/folio/pull/5033) [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Commit a table resize in the table it started on when the document changes during the drag, and commit nothing when that table changed or is gone.
+
+- [#5025](https://github.com/stella/folio/pull/5025) [`8f874dc`](https://github.com/stella/folio/commit/8f874dcbe1fdfb9ce0a0f250b6b1b5e56447c5e9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A Yjs room's authority goes on taking requests after its host's `onError` threw.
+
+- [#5029](https://github.com/stella/folio/pull/5029) [`630bfe7`](https://github.com/stella/folio/commit/630bfe7bb20341b18ea85f48f2dc4f7e87d21152) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Deliver every arriving batch, connection change, presence update and session commit to every subscriber when one of them throws, then pass the first error on.
+
+- [#5061](https://github.com/stella/folio/pull/5061) [`d31d127`](https://github.com/stella/folio/commit/d31d1271db0f50655a66d142847a8795bcfce58c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save documents whose pictures are linked files, or name a relationship or media the package does not hold: the picture keeps the binding it arrived with.
+
+- [#5029](https://github.com/stella/folio/pull/5029) [`630bfe7`](https://github.com/stella/folio/commit/630bfe7bb20341b18ea85f48f2dc4f7e87d21152) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the section breaks among deleted paragraphs with their own operations, so a section setting made at the same time applies to the section it was made for or is refused.
+
+- [#5060](https://github.com/stella/folio/pull/5060) [`34e6896`](https://github.com/stella/folio/commit/34e6896fe7b5f2b16c5a1be92a7b218ee43865c7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Ship only the declarations the exports reach. Modules that the exports keep private no longer add type files of their own; every public import resolves its types as before.
+
+- [#5048](https://github.com/stella/folio/pull/5048) [`87369bc`](https://github.com/stella/folio/commit/87369bc6f05b4e0601991e94454d39b239d9831b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the caret in a header or footer when the tracked-changes view joins its paragraph with the next one or hides the text around it, as in the main text. Find and jump to the right text in a footnote whose paragraphs the view joins or whose changes it hides.
+
+- [#5023](https://github.com/stella/folio/pull/5023) [`58111c9`](https://github.com/stella/folio/commit/58111c9992e824a398bcd13383a728a3b2702ba0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - In suggesting mode, inserting a section break or changing its type is recorded as a tracked change a reviewer can accept or reject. A change no OOXML revision can record, such as removing a section break, is refused with the "can't be tracked" notice instead of applying untracked.
+
+- [#5050](https://github.com/stella/folio/pull/5050) [`3805a20`](https://github.com/stella/folio/commit/3805a20097b0e976afba5b3c609e00b28eabb622) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text clear of a floating table when another table, picture or text box is anchored beside it. Show a drawing canvas or shape group that holds large pictures, which was left blank.
+
+- [#5052](https://github.com/stella/folio/pull/5052) [`27412e3`](https://github.com/stella/folio/commit/27412e32a569b1d6440aad6471a4f7ddb0562d07) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Merge text that continues a suggestion, or goes into a content control or link, with what others type, delete, format or split in the same paragraph.
+
+- [#5058](https://github.com/stella/folio/pull/5058) [`d63a55b`](https://github.com/stella/folio/commit/d63a55b2ba9b57c411b44933c9e8168304bc5173) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text typed inside struck text goes in at the caret, between the two parts of the deletion.
+- Updated dependencies [[`a1208d9`](https://github.com/stella/folio/commit/a1208d948ea354b42f50a7d8aa50a02f54bab6d8), [`ddb8a00`](https://github.com/stella/folio/commit/ddb8a00dccf5bc5d3b09782e043f58728a8a7636), [`00c4e15`](https://github.com/stella/folio/commit/00c4e15a112034cb4de837eff873543e66f19e7b), [`630bfe7`](https://github.com/stella/folio/commit/630bfe7bb20341b18ea85f48f2dc4f7e87d21152), [`54abfac`](https://github.com/stella/folio/commit/54abfac9c57b590e0357f2bdb9129ef77cbbd740), [`27412e3`](https://github.com/stella/folio/commit/27412e32a569b1d6440aad6471a4f7ddb0562d07)]:
+  - @stll/docx-core@0.65.0
+
 ## 0.107.0
 
 ### Minor Changes
