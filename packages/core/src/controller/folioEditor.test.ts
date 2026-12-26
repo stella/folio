@@ -181,6 +181,7 @@ describe("createFolioEditor", () => {
     for (const action of [
       "beginComposition",
       "endComposition",
+      "settleComposition",
       "breakUndoGroup",
     ] as const) {
       expect(editor.updateCanonicalInputLifecycle(action)).toBe(
