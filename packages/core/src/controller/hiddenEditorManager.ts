@@ -2335,12 +2335,15 @@ export const createHiddenEditorManager = (
             !isCommentRecordsSync(appliedTransaction),
         );
         retainMarkupViewSource(view.state, applied.state);
+        // Before the view tells anyone, who may answer with a message of their
+        // own. A message a plugin turned down was never told.
+        if (applied.transactions.includes(transaction))
+          input.hostChanged({
+            before,
+            after: applied.state,
+            change: { type: "message", transaction },
+          });
         view.updateState(applied.state);
-        input.hostChanged({
-          before,
-          after: applied.state,
-          change: { type: "message", transaction },
-        });
 
         const docChanged = documentEdits.length > 0;
         const selectionChanged = applied.transactions.some(

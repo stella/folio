@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import fc from "fast-check";
-import { TextSelection } from "prosemirror-state";
+import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -45,7 +45,15 @@ const CARETS = {
   end: SOURCE.length,
 } as const;
 
-const openEditor = (mode: "editing" | "suggesting" = "editing") => {
+type HostParts = {
+  observers?: Plugin[];
+  onTransaction?: (options: { docChanged: boolean }) => void;
+};
+
+const openEditor = (
+  mode: "editing" | "suggesting" = "editing",
+  { observers = [], onTransaction = () => {} }: HostParts = {},
+) => {
   const host = document.body.appendChild(document.createElement("div"));
   const source = createEmptyDocument({ initialText: SOURCE });
   const refusals: string[] = [];
@@ -60,13 +68,13 @@ const openEditor = (mode: "editing" | "suggesting" = "editing") => {
     getStyles: () => null,
     getEmbeddedFontFamilyMap: () => undefined,
     getExtensionManager: () => undefined,
-    getExternalPlugins: () => [...ranged, ...preview],
+    getExternalPlugins: () => [...ranged, ...preview, ...observers],
     getReadOnly: () => false,
     getDocumentIdentity: () => "view-state",
     getEditingMode: () => mode,
     getSuggestionAuthor: () => "writer",
     getDocumentContext: () => source,
-    onTransaction: () => {},
+    onTransaction,
     onCanonicalCompositionLayout: () => {},
     onSelectionChange: () => {},
     onKeyDown: () => false,
@@ -642,6 +650,121 @@ test("a suggestion on suggested text leaves out the struck text beside it", () =
     expect(view().state.doc.textContent).toBe(`Alph漢${SOURCE.slice(4)}`);
     expect(suggestedText(view())).toEqual(["漢"]);
   } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+const PREVIEW_AT_START = { from: 1, to: 1, text: "漢" } as const;
+const showValue = (view: EditorView, client: string) =>
+  setTemplatePreviewValues(view, { mode: "plain", values: { client } });
+const shownValues = ({ state }: EditorView) =>
+  (templatePreviewValuesKey.getState(state)?.entries ?? []).map(
+    ({ value }) => value,
+  );
+
+test("a value a host answers with during a composition is the one that stays", () => {
+  jest.useFakeTimers();
+  let hasAnswered = false;
+  const answering = new Plugin({
+    view: () => ({
+      update: (view) => {
+        if (hasAnswered || shownValues(view)[0] !== "Beta") return;
+        hasAnswered = true;
+        showValue(view, "Gamma");
+      },
+    }),
+  });
+  const { view, close } = openEditor("editing", { observers: [answering] });
+  try {
+    caretAt(view(), 1);
+    composeOnce(view, PREVIEW_AT_START, {
+      shown: () => showValue(view(), "Beta"),
+      end: "漢",
+    });
+    expect(shownValues(view())).toEqual(["Gamma"]);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+test("a message a plugin turned down is not repeated after a composition", () => {
+  jest.useFakeTimers();
+  const { view, close, replacePreview } = openEditor();
+  try {
+    const { spec } = createTemplatePreviewValuesPlugin();
+    replacePreview([
+      new Plugin({
+        ...spec,
+        filterTransaction: (tr) => tr.getMeta("turnedDown") !== true,
+      }),
+    ]);
+    caretAt(view(), 1);
+    composeOnce(view, PREVIEW_AT_START, {
+      shown: () => {
+        showValue(view(), "Beta");
+        view().dispatch(
+          view()
+            .state.tr.setMeta(templatePreviewValuesKey.key, null)
+            .setMeta("turnedDown", true),
+        );
+      },
+      end: "漢",
+    });
+    expect(shownValues(view())).toEqual(["Beta"]);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+test("a plugin taken out during a composition comes back without its value", () => {
+  jest.useFakeTimers();
+  const { view, close, hostPreview, replacePreview } = openEditor();
+  try {
+    const kept = hostPreview();
+    caretAt(view(), 1);
+    composeOnce(view, PREVIEW_AT_START, {
+      shown: () => {
+        showValue(view(), "Beta");
+        replacePreview([]);
+        replacePreview(kept);
+        expect(shownValues(view())).toEqual([]);
+      },
+      end: "漢",
+    });
+    expect(shownValues(view())).toEqual([]);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+test("a value stays shown when the host fails on the composition's commit", () => {
+  jest.useFakeTimers();
+  let isFailing = false;
+  const { view, close } = openEditor("editing", {
+    onTransaction: ({ docChanged }) => {
+      if (docChanged && isFailing) panic("The host failed");
+    },
+  });
+  try {
+    caretAt(view(), 1);
+    isFailing = true;
+    let failure: unknown;
+    try {
+      composeOnce(view, PREVIEW_AT_START, {
+        shown: () => showValue(view(), "Beta"),
+        end: "漢",
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(String(failure)).toContain("The host failed");
+    expect(shownValues(view())).toEqual(["Beta"]);
+  } finally {
+    isFailing = false;
     close();
     jest.useRealTimers();
   }

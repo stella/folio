@@ -695,15 +695,15 @@ export const createCanonicalComposition = (
       result = conclude(view, commit, state);
     } finally {
       isConcluding = false;
-    }
-    if (hostMessages.length > 0 && !view.isDestroyed) {
       const held = view.state;
       const told = withHostMessages(baseline, held);
-      // Nothing holds the caret any more: it leaves what is shown by now.
-      show(view, told.apply(told.tr));
-      followView(held, view.state);
+      hostMessages = [];
+      if (told !== held && !view.isDestroyed) {
+        // Nothing holds the caret any more: it leaves what is shown by now.
+        show(view, told.apply(told.tr));
+        followView(held, view.state);
+      }
     }
-    hostMessages = [];
     options.settled?.();
     return result;
   };
@@ -891,6 +891,13 @@ export const createCanonicalComposition = (
         }
         case "plugins":
           followView(before, after);
+          // A plugin that comes back starts anew.
+          hostMessages = hostMessages.map(({ messages, doc }) => ({
+            messages: messages.filter(({ plugin }) =>
+              change.plugins.includes(plugin),
+            ),
+            doc,
+          }));
           if (state.type !== "committed")
             state = {
               ...state,

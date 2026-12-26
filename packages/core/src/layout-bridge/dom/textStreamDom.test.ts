@@ -7,6 +7,8 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import { spanTextOffset } from "../../internal/paintedSpan";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
+import { measurePaintedSpanRange } from "./textStreamDom";
 
 let releaseDom: (() => void) | undefined;
 beforeAll(() => {
@@ -112,4 +114,14 @@ test("literal model ranges retain their exact UTF-16 offsets", () => {
     ),
     propertyConfig({ numRuns: 100 }),
   );
+});
+
+test("an empty range measures nothing of a value painted as one piece", () => {
+  const span = document.createElement("span");
+  span.className = TEMPLATE_PREVIEW_RUN_CLASS;
+  span.dataset["pmStart"] = "1";
+  span.dataset["pmEnd"] = "9";
+  span.textContent = "Beta";
+  expect(measurePaintedSpanRange(span, 5, 5).type).toBe("outside");
+  expect(measurePaintedSpanRange(span, 5, 6).type).toBe("text");
 });

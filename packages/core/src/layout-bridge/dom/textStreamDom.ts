@@ -108,6 +108,7 @@ export const measurePaintedSpanRange = (
   if (
     !Number.isFinite(pmStart) ||
     !Number.isFinite(pmEnd) ||
+    from >= to ||
     pmEnd <= from ||
     pmStart >= to
   ) {
