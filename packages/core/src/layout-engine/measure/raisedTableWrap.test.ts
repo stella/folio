@@ -348,7 +348,10 @@ const besideTwoTables = (
       {
         height: id === "left" ? 600 : 800,
         heightRule: "exact",
-        cells: [{ blocks: [paragraph(`${id}-cell`, ["Cell"])] }],
+        id: `${id}-row`,
+        cells: [
+          { id: `${id}-cell`, blocks: [paragraph(`${id}-text`, ["Cell"])] },
+        ],
       },
     ],
     floating:
