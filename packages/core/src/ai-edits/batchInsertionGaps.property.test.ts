@@ -1,8 +1,8 @@
 /**
  * The blocks one batch puts beside shared anchors land in the gaps the same
- * insertions land in made one at a time, and the blocks a batch puts in one
- * gap keep the batch's order: a later insertion after a block lands after
- * what the batch already put there. That holds tracked and directly alike,
+ * insertions land in made one at a time, and the blocks a batch puts beside
+ * one anchor keep the batch's order: a later insertion after a block lands
+ * after what the batch already put there. That holds tracked and directly alike,
  * and accepting the tracked batch gives what the direct one gives.
  *
  * Small documents of three or four paragraphs, some with a table, start
@@ -32,6 +32,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import type { FolioDocumentOperation } from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
@@ -274,12 +275,27 @@ const oneAtATime = async (setup: Case) => {
 
 /** The batch's blocks once accepted, and the order the gaps they land in give. */
 const replay = async (setup: Case) => {
-  const { gaps, deletes, surviving } = await oneAtATime(setup);
+  const { gaps, deletes } = await oneAtATime(setup);
   // An insertion refused at its turn, a table beside a pending break say, is
   // left out of the batch.
+  const reader = await prepared(setup);
+  const blocks = reader.snapshot().blocks.length;
+  reader.acceptAll();
+  const endsWordless = reader.snapshot().blocks.length < blocks;
+  // Nor is a table after a block the batch put before a last paragraph with
+  // no words, which took over the deleted break (the fixed case below).
+  const takesBreak = (gap: number, before: number) =>
+    endsWordless &&
+    gap === blocks - 1 &&
+    setup.insertions.some(
+      ({ kind }, at) => at < before && kind === "paragraph" && gaps[at] === gap,
+    );
   const kept = setup.insertions.flatMap((insertion, at) => {
     const gap = gaps[at];
-    return gap === undefined ? [] : [{ insertion, at, gap }];
+    return gap === undefined ||
+      (insertion.kind === "table" && takesBreak(gap, at))
+      ? []
+      : [{ insertion, at, gap }];
   });
   const operations = (anchors: readonly string[]) => [
     ...kept.map(({ insertion, at }) => operationOf(insertion, at, anchors)),
@@ -298,21 +314,53 @@ const replay = async (setup: Case) => {
   tracked.reviewer.acceptAll();
   direct.reviewer.acceptAll();
   const accepted = labelsOf(tracked.reviewer);
-  const expected: string[] = [];
-  const byGap = kept.toSorted((a, b) => a.gap - b.gap || a.at - b.at);
-  for (const [index, block] of [...tracked.before, undefined].entries()) {
-    for (const { at, gap } of byGap) if (gap === index) expected.push(`I${at}`);
-    const label = block?.label;
-    if (label !== undefined && label !== expected.at(-1))
-      if (surviving.has(label)) expected.push(label);
-  }
+  // Compare both tracked-changes and direct batches against restated single
+  // calls in listed order (`expectBatchEqualsReplay`).
+  const sourceReviewer = await prepared(setup);
+  const sourceBytes = await sourceReviewer.toBuffer();
+  const sourceAnchors = anchorsOf(sourceReviewer);
+  // Whole first, refused operations included: what the batch leaves out
+  // below bears only on the order read from the gaps.
+  const whole = [
+    ...setup.insertions.map((insertion, at) =>
+      operationOf(insertion, at, sourceAnchors),
+    ),
+    ...(setup.deletes === undefined
+      ? []
+      : [
+          {
+            id: "delete",
+            type: "deleteBlock",
+            blockId: sourceAnchors[setup.deletes % sourceAnchors.length] ?? "",
+          } satisfies FolioDocumentOperation,
+        ]),
+  ];
+  for (const mode of ["tracked-changes", "direct"] as const)
+    await expectBatchEqualsReplay({
+      bytes: sourceBytes,
+      mode,
+      operations: whole,
+    });
+  const ops = operations(sourceAnchors);
+  const trackedReplay = await expectBatchEqualsReplay({
+    bytes: sourceBytes,
+    mode: "tracked-changes",
+    operations: ops,
+  });
+  const directReplay = await expectBatchEqualsReplay({
+    bytes: sourceBytes,
+    mode: "direct",
+    operations: ops,
+  });
+  trackedReplay.replayReviewer.acceptAll();
   return {
     kept,
     tracked,
     direct,
     accepted,
     directAccepted: labelsOf(direct.reviewer),
-    expected,
+    expected: labelsOf(trackedReplay.replayReviewer),
+    directReplay: directReplay.batchResult,
   };
 };
 
@@ -645,10 +693,11 @@ test(
 );
 
 // Seed 5150: the last paragraph emptied, its join pending, deleted as a
-// paragraph goes before it and a table after the one before it. The blocks
-// landed before it leave the deletion nothing to do, as one at a time.
+// paragraph goes before it and a table after the one before it. The paragraph
+// lands after the words and takes over their deleted break. The table goes
+// right after the words, in a batch as on its own.
 test.each(["tracked-changes", "direct"] as const)(
-  "a deletion the batch's blocks leave nothing to do is skipped (%s)",
+  "a table listed after a block that took over a deleted break goes right after the words (%s)",
   async (mode) => {
     const setup: Case = {
       ...plain,
@@ -657,26 +706,40 @@ test.each(["tracked-changes", "direct"] as const)(
       insertions: [paragraph("before", 2), table("after", 1)],
       deletes: 2,
     };
-    const reviewer = await prepared(setup);
-    const anchors = anchorsOf(reviewer);
-    const result = reviewer.applyOperations(
-      [
+    const send = async (together: boolean) => {
+      const reviewer = await prepared(setup);
+      const anchors = anchorsOf(reviewer);
+      const operations: FolioDocumentOperation[] = [
         ...setup.insertions.map((insertion, at) =>
           operationOf(insertion, at, anchors),
         ),
         { id: "delete", type: "deleteBlock", blockId: anchors[2] ?? "" },
-      ],
-      {
-        snapshot: reviewer.snapshot(),
-        undefinedReferences: "refuse",
-        mode,
-      },
-    );
-    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
-      { id: "delete", reason: "noopOperation" },
+      ];
+      const batches = together
+        ? [operations]
+        : operations.map((operation) => [operation]);
+      const skipped = batches.flatMap((batch) =>
+        reviewer
+          .applyOperations(batch, {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+            mode,
+          })
+          .skipped.map(({ id, reason }) => ({ id, reason })),
+      );
+      reviewer.acceptAll();
+      const texts = reviewer
+        .snapshot()
+        .blocks.flatMap(({ text }) => (text === "" ? [] : [text]));
+      return { skipped, texts };
+    };
+    expect(await send(true)).toEqual(await send(false));
+    expect((await send(false)).texts).toEqual([
+      "P0 clause.",
+      "P1 clause.",
+      "I1 term",
+      "I0 alone.",
     ]);
-    reviewer.acceptAll();
-    expect(labelsOf(reviewer)).toEqual(["P0", "P1", "I0", "I1"]);
   },
 );
 
@@ -704,7 +767,9 @@ test.each(["tracked-changes", "direct"] as const)(
     );
     expect(result.skipped).toEqual([]);
     reviewer.acceptAll();
-    // Each paragraph on its own, so a merge of the two inserted ones fails.
+    // Under batch rule "Gaps", `insertAfter(P2)` lands right after `P2`
+    // (joined into `P3`), and `insertAfter(P3)` lands right after `P3`, ahead
+    // of `I0` (matching single calls in listed order).
     expect(
       reviewer
         .snapshot()
@@ -713,8 +778,8 @@ test.each(["tracked-changes", "direct"] as const)(
       "P0 clause.",
       "P1 clause.",
       "P3 clause.",
-      "I0 alone.",
       "I1 alone.",
+      "I0 alone.",
     ]);
   },
 );

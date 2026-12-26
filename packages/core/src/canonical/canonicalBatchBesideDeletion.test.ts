@@ -177,7 +177,7 @@ test.each(["deletion first", "table first"] as const)(
   },
 );
 
-test("a paragraph moved past a deletion copies the paragraph it was put after", async () => {
+test("a paragraph inserted after a heading lands right after it and copies its style", async () => {
   const reviewer = await FolioDocxReviewer.fromBuffer(
     await bytesOf(`## Heading A\n\nBody B.\n\n${TABLE}`),
     { author: "Reviewer" },
@@ -197,6 +197,8 @@ test("a paragraph moved past a deletion copies the paragraph it was put after", 
     },
   );
   expect(result.skipped).toEqual([]);
+  // Under batch rule "Gaps", `insertAfterBlock(heading)` lands right after
+  // `heading`, ahead of `insertBeforeBlock(body)`.
   expect(
     reviewer
       .snapshot()
@@ -204,8 +206,8 @@ test("a paragraph moved past a deletion copies the paragraph it was put after", 
       .map(({ text, styleId }) => ({ text, styleId: styleId ?? null })),
   ).toEqual([
     { text: "Heading A", styleId: "Heading2" },
-    { text: "X.", styleId: null },
     { text: "Y.", styleId: "Heading2" },
+    { text: "X.", styleId: null },
     { text: "", styleId: null },
   ]);
 });

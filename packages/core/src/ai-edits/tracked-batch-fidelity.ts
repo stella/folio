@@ -26,19 +26,17 @@ import type {
   ParagraphFormatting,
 } from "../types/document";
 
+/** The content Accept All may not lose; every check here derives from it. */
 const protectionKinds = ["note", "drawing", "field", "comment"] as const;
-type ProtectionKind = (typeof protectionKinds)[number];
+export type ProtectionKind = (typeof protectionKinds)[number];
 export type Inventory = Record<ProtectionKind, Map<string, number>>;
 
 const add = (items: Map<string, number>, key: string): void => {
   items.set(key, (items.get(key) ?? 0) + 1);
 };
 
-/**
- * The protected content `after` holds as a pending deletion and `before` did
- * not: an edit the reviewer sees as deleted, which Accept All may remove.
- */
-export const newlyDeletedProtectedContent = (
+/** The protected content `after` holds beyond what `before` does. */
+export const addedInventory = (
   before: Inventory,
   after: Inventory,
 ): Inventory => {
@@ -268,10 +266,7 @@ export const newlyDeletedProtectedBlocks = (
   before: readonly BlockContent[],
   after: readonly BlockContent[],
 ): Inventory =>
-  newlyDeletedProtectedContent(
-    deletedModelInventory(before),
-    deletedModelInventory(after),
-  );
+  addedInventory(deletedModelInventory(before), deletedModelInventory(after));
 
 /** The kind of protected content missing from the accepted blocks. */
 export const missingProtectedBlockKind = (
@@ -286,3 +281,40 @@ export const missingProtectedBlockKind = (
     retiredCommentIds,
     deleted,
   );
+
+/** How much more of each protected thing `after` holds than `before`. */
+const gainedContent = (
+  before: readonly BlockContent[],
+  after: readonly BlockContent[],
+): Inventory => addedInventory(modelInventory(before), modelInventory(after));
+
+/** A story's changed blocks before and after an edit. */
+type BlockChange = {
+  removed: readonly BlockContent[];
+  added: readonly BlockContent[];
+};
+
+/** The protected content an edit adds that is not itself pending deletion. */
+export const addedProtectedContent = (
+  { removed, added }: BlockChange,
+  createdCommentIds: ReadonlySet<number>,
+): Inventory | null => {
+  const gained = gainedContent(removed, added);
+  for (const id of createdCommentIds) gained.comment.set(String(id), 1);
+  return protectionKinds.every((kind) => gained[kind].size === 0)
+    ? null
+    : gained;
+};
+
+/** Whether the accepted blocks lack protected content the edit adds. */
+export const losesAddedContent = (
+  expected: Inventory,
+  live: BlockChange,
+  accepted: BlockChange,
+): boolean =>
+  missingProtectedContent(
+    expected,
+    gainedContent(accepted.removed, accepted.added),
+    [],
+    newlyDeletedProtectedBlocks(live.removed, live.added),
+  ) !== null;

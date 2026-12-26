@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "title": "#4619: an insertion copies the new heading after a pending merge [8ebe51a5aaf2e570]",
+  "title": "#4619: a merge, a table and an insertion in one batch, right before this change too [8ebe51a5aaf2e570]",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "styleNumbered",
   "mode": "tracked-changes",
-  "seed": 1579,
+  "seed": 484230676,
   "steps": [
     {
       "action": "suggest_changes",
@@ -51,5 +51,5 @@
       ]
     }
   ],
-  "origin": "Reduced from seed 484230676. Replay seed checks every batch at sampled depth."
+  "origin": "shrunk from unpin of 4cf9a1081eed30ab"
 }

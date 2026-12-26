@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion before a pending deletion, listed after the next paragraph's [dfbe919a79038bba]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 188249016,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2963780184,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3157296279,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Buyer"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice+insert of 5357fe6df34ec3c5"
+}

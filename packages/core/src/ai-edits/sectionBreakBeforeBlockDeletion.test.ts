@@ -16,7 +16,11 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "../document-operations";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import type { BlockContent, Document } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
@@ -261,35 +265,51 @@ describe.each(Object.keys(FOLLOWERS) as Follower[])(
 );
 
 /**
- * Removed with the table after it in one batch, the paragraph stands before
+ * Removed after the table behind it in one batch, the paragraph stands before
  * the paragraph past that table, as in the body: its break goes with its mark,
- * and the paragraph before keeps its own.
+ * and the paragraph before keeps its own. Listed first, it goes while the
+ * table stands, and leaves what a call of its own leaves.
  */
 describe.each(SESSIONS)(
   "%s: a section-ending paragraph deleted with the table after it",
   (session) => {
-    const deleteBoth = (
+    const deletions = (
       reviewer: FolioDocxReviewer,
-      mode: FolioAIEditApplyMode,
-    ) => {
+    ): FolioDocumentOperation[] => {
       const content = reviewer.getContent();
       const idOf = (text: string) => {
         const block = content.find((candidate) => candidate.text === text);
         if (!block) throw new Error(`no block "${text}"`);
         return block.id;
       };
-      return reviewer.applyDocumentOperations(
+      return [
+        { id: "table", type: "deleteTable", blockId: idOf(TEXT.inside) },
+        { id: "delete", type: "deleteBlock", blockId: idOf(TEXT.ends) },
+      ];
+    };
+    const deleteBoth = (
+      reviewer: FolioDocxReviewer,
+      mode: FolioAIEditApplyMode,
+    ) =>
+      reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode,
-          operations: [
-            { id: "delete", type: "deleteBlock", blockId: idOf(TEXT.ends) },
-            { id: "table", type: "deleteTable", blockId: idOf(TEXT.inside) },
-          ],
+          operations: deletions(reviewer),
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
-    };
+
+    test.each(["direct", "tracked-changes"] as const)(
+      "in either listed order, leaves what separate calls leave (%s)",
+      async (mode) => {
+        const bytes = await fixture("table");
+        const operations = deletions(await open(bytes, session));
+        for (const listed of [operations, operations.toReversed()])
+          // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+          await expectBatchEqualsReplay({ bytes, mode, operations: listed });
+      },
+    );
 
     test("directly and tracked then accepted, the break goes", async () => {
       const source = await fixture("table");

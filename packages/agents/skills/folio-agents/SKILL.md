@@ -156,10 +156,11 @@ stay exported for validation-only paths.
   reuse an id for a different operation (that fails the call); omit ids to
   have fresh ones generated.
 - Every operation of one `suggest_changes` call addresses the document as it
-  was read. Give each block or stretch of text at most one operation that
-  deletes, rewrites, splits or merges it: a later operation on a target an
-  earlier one of the same call already claims is skipped
-  (`removedContent`). Send it again, on its own, after re-reading.
+  was read, and the operations run in the order listed, with the result
+  separate calls in that order give. Do not adjust ids or offsets for the
+  operations listed before. An operation whose text an earlier one removed,
+  rewrote or split apart is skipped (`removedContent`), and one whose block
+  an earlier one took away with `missingBlock`: re-read, then send it again.
 - Offsets and ranges count UTF-16 code units and must fall between two
   characters: not inside an emoji, and for a text change or split not between
   a letter and its combining marks either (`splitsCharacter`, with the

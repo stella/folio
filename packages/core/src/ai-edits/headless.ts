@@ -3177,6 +3177,10 @@ export class FolioDocxReviewer {
    * {@link applyOperations} method delegates here so both APIs keep identical
    * edit semantics.
    *
+   * A batch gives what the same operations give as separate calls in the
+   * order listed: see
+   * {@link https://github.com/stella/folio/blob/main/docs/document-operation-batches.md}.
+   *
    * Each `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` carries
    * `precondition.blockContentHash`, unless `options.snapshot` names the
    * snapshot the batch was read from.

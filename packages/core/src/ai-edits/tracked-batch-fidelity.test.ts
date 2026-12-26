@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   OperationSession,
   paragraphsDocx,
@@ -107,8 +108,9 @@ test("the reference batch reports the same retired comment and keeps it on rejec
   expect(anchoredCommentIdsInProseDoc(reference.state.doc)).toEqual(new Set());
 });
 
-test("refuses a tracked batch whose combined deletions remove an unreported comment", async () => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(await source());
+test("names the comment that a tracked batch's combined deletions remove, as separate calls do", async () => {
+  const bytes = await source();
+  const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
   const original = reviewer.toDocument();
   const comments = reviewer.getComments();
   expect(comments.map(({ anchoredText }) => anchoredText)).toEqual([
@@ -133,18 +135,33 @@ test("refuses a tracked batch whose combined deletions remove an unreported comm
       { ...batch, dryRun },
       { undefinedReferences: "refuse" },
     );
-    expect(result.status).toBe(dryRun ? "previewed" : "rejected");
-    expect(result.applied).toEqual([]);
-    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
-      batch.operations.map(({ id }) => ({ id, reason: "invalidResult" })),
-    );
-    expect(result.skipped.at(0)?.message).toMatch(/Accept All.*comment/u);
-    expect(result.receipts).toEqual([]);
-    expect(result.undoHandle).toBeNull();
-    expect(reviewer.toDocument()).toEqual(original);
-    expect(reviewer.getComments()).toEqual(comments);
-    expect(reviewer.getChanges()).toEqual([]);
+    expect(result.status).toBe(dryRun ? "previewed" : "committed");
+    expect(result.skipped).toEqual([]);
+    // The deletion that strikes the comment's last word names the comment.
+    expect(
+      result.applied.map(({ id, retiredCommentIds }) => [
+        id,
+        retiredCommentIds ?? [],
+      ]),
+    ).toEqual([
+      ["delete-head", []],
+      ["delete-ing", [1]],
+      ["replace-wording", []],
+    ]);
+    if (dryRun) expect(reviewer.toDocument()).toEqual(original);
   }
+  const rejected = reviewer.fork();
+  rejected.rejectAll();
+  expect(
+    rejected.getComments().map(({ anchoredText }) => anchoredText),
+  ).toEqual([commentQuote]);
+  reviewer.acceptAll();
+  expect(reviewer.getComments()).toEqual([]);
+  await expectBatchEqualsReplay({
+    bytes,
+    mode: "tracked-changes",
+    operations: batch.operations,
+  });
 });
 
 for (const session of ["canonical"] as const) {

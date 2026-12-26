@@ -16,7 +16,7 @@ import {
   hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
-import { sequentialGroups } from "../support/batch-replay-order.ts";
+import { applyChecked } from "../support/batch-outcome.ts";
 import {
   COLLISION_FIXTURES,
   FIXTURES,
@@ -45,7 +45,6 @@ import {
   type Operation,
 } from "../support/operations.ts";
 import {
-  applyChecked,
   assertRequestedOutcome,
   capture,
   compareComments,
@@ -58,6 +57,7 @@ import {
   OPERATION_TYPES,
   retireNoteReferences,
   type Row,
+  rowsOf,
 } from "../support/oracle.ts";
 import { compareTableGeometry } from "../support/table-oracle.ts";
 import { blocksOfStory } from "../support/targets.ts";
@@ -253,20 +253,14 @@ describe("the requested-outcome oracle", () => {
     };
     const check = (operations: AppliedOperation[], actual: Row[]) => {
       const model = modelOf(beforeRows);
-      for (const group of sequentialGroups({
-        applied: operations,
-        preRows: beforeRows,
-        mode: "direct",
-      })) {
-        for (const operation of group) expectOperation(model, operation);
-      }
+      for (const operation of operations) expectOperation(model, operation);
       return compareWithModel(model, actual);
     };
     const numbered = { numId: 100, level: 0 };
 
     assert.deepEqual(
       check(
-        [properties, insertion],
+        [insertion, properties],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -283,7 +277,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.deepEqual(
       check(
-        [insertion, properties],
+        [properties, insertion],
         [
           row("inserted", "Inserted.", {
             kind: "listItem",
@@ -314,7 +308,7 @@ describe("the requested-outcome oracle", () => {
     };
     assert.deepEqual(
       check(
-        [withoutInheritance, properties],
+        [properties, withoutInheritance],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -331,7 +325,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.deepEqual(
       check(
-        [explicitNone, properties],
+        [properties, explicitNone],
         [
           row("inserted", "Inserted.", {
             kind: "paragraph",
@@ -351,7 +345,7 @@ describe("the requested-outcome oracle", () => {
     );
     assert.match(
       check(
-        [insertion, properties],
+        [properties, insertion],
         [
           row("inserted", "Inserted.", { kind: "paragraph" }),
           row("anchor", "Anchor.", {
@@ -462,19 +456,11 @@ describe("the requested-outcome oracle", () => {
       };
       return model;
     };
-    // Operations at one position run in reverse input order, so the batch is
-    // stated back to front to name the order they execute in.
     const applyOrdered = (
       model: ReturnType<typeof modelOf>,
-      inExecutionOrder: AppliedOperation[],
+      operations: AppliedOperation[],
     ) => {
-      for (const group of sequentialGroups({
-        applied: inExecutionOrder.toReversed(),
-        preRows: [row("anchor", "Anchor.")],
-        mode: "direct",
-      })) {
-        for (const operation of group) expectOperation(model, operation);
-      }
+      for (const operation of operations) expectOperation(model, operation);
       return model;
     };
     const newList = {
@@ -1494,8 +1480,8 @@ test("accepting a table insertion exposes its first cell to the join of an inser
     const joined = await applyChecked(
       reviewer,
       [
-        { type: "mergeBlockWithNext", blockId: opening.id, separator },
         { type: "deleteBlock", blockId: neighbor.id },
+        { type: "mergeBlockWithNext", blockId: opening.id, separator },
       ],
       "tracked-changes",
       "join across the removed neighbor into the accepted table",
@@ -2017,7 +2003,7 @@ describe("a paragraph property edit replayed after its block's deletion", () => 
 
 describe("findings the oracle pins", () => {
   for (const mode of ["direct", "tracked-changes"] as const) {
-    test(`two paragraph-property operations on one block in one batch: the later one is refused (${mode})`, async () => {
+    test(`two paragraph-property operations on one block in one batch: both apply, as separate calls do (${mode})`, async () => {
       const reviewer = await openReviewer(await plainDocument());
       const block = blocksOf(reviewer).at(-1) as Block;
       const align = (alignment: string): Operation => ({
@@ -2031,8 +2017,9 @@ describe("findings the oracle pins", () => {
         mode,
         `alignment twice (${mode})`,
       );
-      assert.deepEqual(applied, ["op-1"]);
-      assert.deepEqual(issues, ["op-2: removedContent"]);
+      assert.deepEqual(applied, ["op-1", "op-2"]);
+      assert.deepEqual(issues, []);
+      assert.equal(rowsOf(reviewer).at(-1)?.directAlignment, "right");
     });
   }
 

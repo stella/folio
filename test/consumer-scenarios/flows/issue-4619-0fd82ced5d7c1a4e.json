@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "title": "#4619: a merge into a paragraph deleted before it, and a split after both [0fd82ced5d7c1a4e]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1402630883,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3162679199,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "splitBlock",
+          "blockId": "31617F9A",
+          "offset": 1
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1402630883"
+}

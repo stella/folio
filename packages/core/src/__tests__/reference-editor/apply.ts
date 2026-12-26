@@ -9,7 +9,7 @@ import {
 } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 import { TableMap } from "prosemirror-tables";
-import { canSplit, type Mapping } from "prosemirror-transform";
+import { canSplit } from "prosemirror-transform";
 
 import {
   CONTENT_CONTROL_LOCK,
@@ -20,20 +20,7 @@ import {
   type ParagraphMarkChange,
   REVIEW_CARRIERS,
 } from "@stll/docx-core/model";
-import {
-  BATCH_ANNOTATION_KINDS,
-  type BatchAnnotationKind,
-  type BatchBlockAccess,
-  type BatchOrderAddress,
-  contentRank,
-  deletionRemovesBlock,
-  type FinalBreakCandidate,
-  finalBreakCarrier,
-  groupInsertionRuns,
-  orderAddressingBeforeRemoval,
-  orderBatchOperations,
-  SPLIT_HALVES,
-} from "@stll/docx-core/ops";
+import { SPLIT_HALVES } from "@stll/docx-core/ops";
 
 import {
   type FolioAIEditApplyOutcome,
@@ -43,7 +30,6 @@ import {
   type FolioWordDiffOptions,
   SUGGESTED_SUPPORTED_OPERATION_TYPES,
 } from "../../ai-edits/applyTypes";
-import { type BatchClaim, BatchClaims } from "../../ai-edits/batch-claims";
 import { stripBlockIdentityAttrs } from "../../ai-edits/block-identity";
 import {
   blockContentHash,
@@ -59,7 +45,15 @@ import {
   cleanTextInlineNodes,
   resolveCleanTextRange,
 } from "../../ai-edits/clean-text";
-import { directJoinSurvivor, directJoinTakes } from "../../ai-edits/directJoin";
+import { directJoinSurvivor } from "../../ai-edits/directJoin";
+import {
+  type ClaimedEdit,
+  type EditClaim,
+  editClaim,
+  followedOnlyByDeletedParagraphs,
+  isInsertedPPrMark,
+  isPlainDeletedPPrMark,
+} from "../../ai-edits/editClaims";
 import {
   createExistingRevisionGuard,
   EXISTING_REVISION_CONFLICT_MESSAGE,
@@ -114,34 +108,17 @@ import {
   pendingJoinBounds,
 } from "../../ai-edits/pendingJoin";
 import {
-  getFolioDocumentOperationRemovedBlockIds,
-  getTrackedFolioDocumentOperationCarrierBlockId,
-  getTrackedFolioDocumentOperationRemovedBlockIds,
-} from "../../ai-edits/removed-blocks";
-import {
   collectNoteReferenceLabels,
   hashFolioAIBlockStructuralBoundaries,
   hashFolioAIBlockText,
   isHiddenTableRow,
 } from "../../ai-edits/snapshot";
 import {
-  followedOnlyByDeletedParagraphs,
-  isInsertedPPrMark,
-  isPlainDeletedPPrMark,
-  snapshotBatchClaim,
-  type SnapshotBatchOperation,
-} from "../../ai-edits/snapshotBatchFacts";
-import {
   mergeTableRectangle,
   mergeTrackedVerticalTableCells,
   splitTableRectangle,
   splitTrackedVerticalTableCell,
 } from "../../ai-edits/table-cell-mutations";
-import {
-  planTableMutations,
-  type TableMutationPlanTarget,
-  type TableRectangle,
-} from "../../ai-edits/table-mutation-plan";
 import {
   applyTableColumnDeletion,
   applyTableColumnInsertions,
@@ -150,7 +127,6 @@ import {
   describeUnplacedCellTexts,
   findTableColumnInsertion,
   findTableRowInsertion,
-  getTableColumnCoordinateKey,
   markTableRowContent,
   type TableColumnDeletion,
   type TableColumnInsertion,
@@ -161,6 +137,7 @@ import {
   findEnclosingTableCell,
   findEnclosingTableRow,
   findOutermostTableBoundary,
+  type TableRectangle,
   tableRectangleCutsMergedCell,
 } from "../../ai-edits/table-targets";
 import {
@@ -184,7 +161,6 @@ import type {
   FolioAIEditSkipReason,
   FolioAIEditSnapshot,
   FolioAIInlineFormattingPatch,
-  FolioAIResolvedEditOperation as FolioAIEditOperation,
 } from "../../ai-edits/types";
 import {
   findUndefinedOperationReference,
@@ -192,6 +168,7 @@ import {
 } from "../../ai-edits/undefinedReferences";
 import {
   createWordDiffSession,
+  scopedWordDiffOptions,
   wordDiffSessionFromOptions,
 } from "../../ai-edits/word-diff";
 import type { FolioContentStatedNumbering } from "../../compare/content-types";
@@ -239,11 +216,7 @@ import {
 import { encloseWholeControls } from "../../prosemirror/contentControlRevisions";
 import { JOINED_RUNS_RESTYLED_META } from "../../prosemirror/extensions/features/JoinedRunStyleExtension";
 import { TEXT_BOX_ANCHOR_NODE_NAME } from "../../prosemirror/extensions/nodes/TextBoxAnchorExtension";
-import {
-  insertionGap,
-  insertionGapEnd,
-  InsertionGapOrder,
-} from "../../prosemirror/insertionGaps";
+import { insertionGap } from "../../prosemirror/insertionGaps";
 import {
   blockBoundariesOf,
   carriesCommentAnchor,
@@ -356,6 +329,7 @@ import type {
 } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import { canonicalJson } from "../../utils/canonicalJson";
+import { applyInListedOrder, pairedMoveIds } from "./listedOrder";
 import {
   joinAtParagraphMark,
   requestDeterministicParaIds,
@@ -418,6 +392,18 @@ type ApplyFolioAIEditOperationsInternalOptions =
     revisionIdSeed?: number;
     wordDiffMode?: "bounded" | "coarse";
   };
+
+type ApplyOneOperationOptions = Omit<
+  ApplyFolioAIEditOperationsInternalOptions,
+  "operations"
+> & {
+  /** The one operation of this run, or none. */
+  operations: readonly RequestedEditOperation[];
+  /** The move ids whose two halves the batch lists. */
+  moves: ReadonlySet<string>;
+  /** When the batch ran, for revisions without a stamp. */
+  date: string;
+};
 
 const coarseWordDiff: ReturnType<typeof createWordDiffSession>["diff"] = (
   before,
@@ -499,16 +485,6 @@ const commitProvisionalComment = ({
   return tr;
 };
 
-/** Operations that only add marks: they move no position of the document. */
-const ANNOTATION_KIND_OF: ReadonlyMap<
-  FolioAIEditOperation["type"],
-  BatchAnnotationKind
-> = new Map([
-  ["formatRange", BATCH_ANNOTATION_KINDS.FORMATTING],
-  ["commentOnRange", BATCH_ANNOTATION_KINDS.COMMENT],
-  ["commentOnBlock", BATCH_ANNOTATION_KINDS.COMMENT],
-]);
-
 type ResolvedOperationFields = {
   operation: StagedOperation;
   from: number;
@@ -540,12 +516,6 @@ type ResolvedOperationFields = {
   joinSide?: "before" | "after";
   /** Where the batch read the join to put the block, which `boundaryComments` describes. */
   joinAt?: number;
-  /**
-   * The gap a block insertion lands in, as the batch read it: where it puts
-   * the block. The batch's blocks of one gap land in the order it names them
-   * (`InsertionGapOrder`).
-   */
-  gap?: number;
   tableRowInsertion?: TableRowInsertion;
   /**
    * The comments running across the new row's place as the batch read it.
@@ -568,20 +538,6 @@ type ResolvedOperationFields = {
    * operation has proved that it changed the document and produced an anchor.
    */
   commentText?: string;
-  /**
-   * Position in the input `operations` array, used as a secondary
-   * sort key so same-position operations preserve the AI's logical
-   * ordering when applied bottom-up.
-   */
-  originalIndex: number;
-  /**
-   * How many steps of the batch's transaction `from`, `to`, `blockFrom` and
-   * `blockTo` already account for: 0 as resolved, against the document the
-   * batch read. Nested table coordinates stay in that document's positions.
-   */
-  readAt?: number;
-  /** `blockFrom` in the document the batch read, for lookups made there. */
-  batchBlockFrom?: number;
 };
 
 const REPLACE_BLOCK_IMPACT = {
@@ -611,11 +567,11 @@ type ResolvedOperation =
 
 type ResolvedBaseReplaceBlockOperation = Omit<
   ResolvedReplaceBlockOperation,
-  "originalIndex" | "commentText"
+  "commentText"
 >;
 type ResolvedBaseNonReplaceBlockOperation = Omit<
   Exclude<ResolvedOperation, ResolvedReplaceBlockOperation>,
-  "originalIndex" | "commentText"
+  "commentText"
 >;
 type ResolvedBase =
   ResolvedBaseReplaceBlockOperation | ResolvedBaseNonReplaceBlockOperation;
@@ -1124,9 +1080,8 @@ const withoutRevisionsOnZeroWidthAnchors = (
 const undeletedContentAtomRanges = (
   tr: Transaction,
   blockFrom: number,
-  readAt: number,
 ): { from: number; to: number }[] => {
-  const position = tr.mapping.slice(readAt).map(blockFrom);
+  const position = tr.mapping.map(blockFrom);
   const block = tr.doc.nodeAt(position);
   if (!block?.isTextblock) {
     return [];
@@ -1466,7 +1421,7 @@ const applyReplaceBlockStyleId = ({
     return { tr, revisionId: null, revisionIds: [] };
   }
 
-  const blockPosition = sinceRead(tr, item).map(item.blockFrom, -1);
+  const blockPosition = tr.mapping.map(item.blockFrom, -1);
   const block = tr.doc.nodeAt(blockPosition);
   if (!block) {
     return { tr, revisionId: null, revisionIds: [] };
@@ -2117,28 +2072,6 @@ type TableCellMerge = {
 
 type TableCellSplit = TableCellMerge;
 
-const getTableMutationPlanTarget = (
-  item: ResolvedBase,
-): TableMutationPlanTarget => {
-  if (item.tableCellMerge) {
-    return { type: "mergeCells", ...item.tableCellMerge };
-  }
-  if (item.tableCellSplit) {
-    return { type: "splitCell", ...item.tableCellSplit };
-  }
-
-  const tablePosition =
-    item.tableRowInsertion?.tableStart !== undefined
-      ? item.tableRowInsertion.tableStart - 1
-      : (item.tableRowDeletion?.tablePosition ??
-        item.tableColumnInsertion?.tablePosition ??
-        item.tableColumnDeletion?.tablePosition);
-  if (tablePosition !== undefined) {
-    return { type: "tableStructure", tablePosition };
-  }
-  return { type: "none" };
-};
-
 /**
  * `insertion`, resolved against the document as it was read, placed through
  * what `tr` has already changed. The batch runs from the end backwards, so
@@ -2163,20 +2096,19 @@ const mapTableRowInsertion = (
   };
 };
 
-type BatchClaimOptions = {
+type ItemClaimOptions = {
   item: ResolvedBase;
   doc: PMNode;
   producesTrackedChanges: boolean;
 };
 
-/** What `item` claims of the document its batch resolved against; see `batch-claims.ts`. */
-const batchClaimOf = ({
+/** What `item` claims of the document it resolved against. */
+const claimOf = ({
   item,
   doc,
   producesTrackedChanges,
-}: BatchClaimOptions): BatchClaim => {
-  const claim = (operation: SnapshotBatchOperation) =>
-    snapshotBatchClaim({ item: operation, doc, producesTrackedChanges });
+}: ItemClaimOptions): EditClaim => {
+  const claim = (operation: ClaimedEdit) => editClaim({ item: operation, doc });
   const block = item.blockFrom;
   switch (item.operation.type) {
     case "replaceInBlock":
@@ -2244,14 +2176,19 @@ const batchClaimOf = ({
     case "insertTableColumn":
     case "mergeTableCells":
     case "splitTableCell": {
-      const target = getTableMutationPlanTarget(item);
-      let axis: "row" | "column" | "cell" = "cell";
-      if (item.operation.type === "insertTableRow") axis = "row";
-      if (item.operation.type === "insertTableColumn") axis = "column";
-      if (target.type === "none") {
-        return { type: "unclaimed" };
-      }
-      return claim({ type: "tableStructure", target, axis });
+      const tablePosition =
+        item.tableCellMerge?.tablePosition ??
+        item.tableCellSplit?.tablePosition ??
+        item.tableColumnInsertion?.tablePosition ??
+        (item.tableRowInsertion === undefined
+          ? undefined
+          : item.tableRowInsertion.tableStart - 1);
+      if (tablePosition === undefined) return { type: "unclaimed" };
+      return claim({
+        type: "tableStructure",
+        tablePosition,
+        ...(item.tableCellMerge && { merge: item.tableCellMerge.rectangle }),
+      });
     }
     case "deleteNote":
       return { type: "unclaimed" };
@@ -2265,7 +2202,7 @@ const batchClaimOf = ({
  */
 const lockTouchesOf = (
   item: ResolvedBase,
-  claim: BatchClaim,
+  claim: EditClaim,
 ): LockedControlTouch[] => {
   switch (claim.type) {
     case "text":
@@ -2447,79 +2384,6 @@ type BuiltInsertedParagraphs = {
   nextRevisionId: number;
 };
 
-const isBatchableParagraphInsertion = (
-  item: ResolvedOperation,
-  mode: FolioAIEditApplyMode,
-): boolean => {
-  if (
-    item.operation.type !== "insertAfterBlock" &&
-    item.operation.type !== "insertBeforeBlock"
-  ) {
-    return false;
-  }
-  // One beside a pending join lands where the join puts it, not in the gap
-  // the run shares.
-  if (item.joinSide !== undefined) return false;
-  // A comment id is committed only after its operation has produced a real
-  // anchor. Keep commented insertions on the per-operation path so no batch
-  // can expose another operation's provisional anchor.
-  if (item.commentText !== undefined) {
-    return false;
-  }
-  const insertTexts = item.insertTexts ?? [""];
-  const isEmptyInsert =
-    insertTexts.length === 1 && insertTexts[0]?.length === 0;
-  return !(
-    mode === "tracked-changes" &&
-    item.operation.pageBreakBefore === true &&
-    isEmptyInsert
-  );
-};
-
-const insertionWithLiveAnchor = (
-  item: ResolvedOperation,
-  tr: Transaction,
-  joinedInto: ReadonlyMap<string, string>,
-): ResolvedOperation | null => {
-  if (
-    item.operation.type !== "insertAfterBlock" &&
-    item.operation.type !== "insertBeforeBlock"
-  ) {
-    panic("Only paragraph insertions have insertion anchors", {
-      operationId: item.operation.id,
-    });
-  }
-  const mapped = liveBlockResult(tr, item, 1);
-  const anchor = mapped.deletedAcross ? null : tr.doc.nodeAt(mapped.pos);
-  let paraId: unknown = item.blockNode.attrs["paraId"];
-  // A retracted break leaves the next paragraph, with its identity: the anchor
-  // reads as the paragraph it joined.
-  while (typeof paraId === "string" && joinedInto.has(paraId)) {
-    paraId = joinedInto.get(paraId);
-  }
-  if (
-    !anchor?.isTextblock ||
-    anchor.type !== item.blockNode.type ||
-    (typeof paraId === "string" && anchor.attrs["paraId"] !== paraId)
-  ) {
-    return null;
-  }
-  return { ...item, blockNode: anchor };
-};
-
-/** Operations that place a block in a gap between blocks. */
-const BLOCK_INSERTION_TYPES: ReadonlySet<FolioAIEditOperation["type"]> =
-  new Set([
-    "insertAfterBlock",
-    "insertBeforeBlock",
-    "insertTable",
-    "insertSignatureTable",
-  ]);
-
-/** The steps of `tr` since `item` read its positions. */
-const sinceRead = (tr: Transaction, item: ResolvedOperation): Mapping =>
-  tr.mapping.slice(item.readAt ?? 0);
-
 /**
  * Where the block `item` names stands now, mapped from the document the
  * batch read, so the result also says whether an earlier step deleted it.
@@ -2528,47 +2392,7 @@ const liveBlockResult = (
   tr: Transaction,
   item: ResolvedOperation,
   assoc?: -1 | 1,
-) => tr.mapping.mapResult(item.batchBlockFrom ?? item.blockFrom, assoc);
-
-/**
- * `item` with its positions read in the document as it stands now. A batch
- * runs its operations in the shared order (`orderAddressingBeforeRemoval`),
- * which can run an edit before one further left; every operation therefore
- * reads its positions through the steps already taken rather than the
- * document the batch read. A block's start stays with its content and its
- * end with what precedes it.
- */
-const readNow = (
-  item: ResolvedOperation,
-  tr: Transaction,
-): ResolvedOperation => {
-  const steps = tr.mapping.maps.length;
-  if ((item.readAt ?? 0) === steps) return item;
-  const mapping = sinceRead(tr, item);
-  const blockFrom = mapping.map(item.blockFrom, 1);
-  const blockTo = Math.max(blockFrom, mapping.map(item.blockTo, -1));
-  let from: number;
-  let to: number;
-  if (item.from === item.to) {
-    // A block insertion lands ahead of the blocks already inserted into its
-    // gap: operations at one gap run in reverse of the order the batch names
-    // them (`compareBatchOrder`), so those come after it.
-    const side: -1 | 1 =
-      item.from === item.blockTo ||
-      BLOCK_INSERTION_TYPES.has(item.operation.type)
-        ? -1
-        : 1;
-    from = mapping.map(item.from, side);
-    to = from;
-  } else {
-    from = mapping.map(item.from, 1);
-    to = Math.max(from, mapping.map(item.to, -1));
-  }
-  // `blockNode` stays the block as the batch read it: an operation reads the
-  // content it was resolved against, not what an earlier one of the batch
-  // added to the block (a merge's separator), as one at a time it would.
-  return { ...item, from, to, blockFrom, blockTo, readAt: steps };
-};
+) => tr.mapping.mapResult(item.blockFrom, assoc);
 
 type PendingJoinSurvivorOptions = {
   doc: PMNode;
@@ -2577,11 +2401,6 @@ type PendingJoinSurvivorOptions = {
   cleanText: string;
   noteReferences: NoteReferenceLabels;
   removedBreakPositions?: ReadonlySet<number>;
-  /**
-   * Whether a block the running batch put in starts in `[from, to)`: a join
-   * does not run past one (see `pendingJoinSurvivor`).
-   */
-  batchBlockIn?: (from: number, to: number) => boolean;
 };
 
 /**
@@ -2589,9 +2408,7 @@ type PendingJoinSurvivorOptions = {
  * break is pending removal while its words stay, accepting runs them into the
  * paragraph the join leaves, which already carries the joined paragraph's
  * properties (see `carryParagraphProperties`). Null when the paragraph stands
- * alone, or goes whole as a pending deletion. A block the running batch put
- * between the two takes the break pending removal once the batch is done, and
- * the paragraph then stands alone too: it reads as itself, not as the block.
+ * alone, or goes whole as a pending deletion.
  */
 const pendingJoinSurvivor = ({
   doc,
@@ -2599,7 +2416,6 @@ const pendingJoinSurvivor = ({
   cleanText,
   noteReferences,
   removedBreakPositions,
-  batchBlockIn,
 }: PendingJoinSurvivorOptions): number | null => {
   const paragraph = doc.nodeAt(paragraphPos);
   if (
@@ -2616,9 +2432,6 @@ const pendingJoinSurvivor = ({
   });
   const left = survivor === null ? null : doc.nodeAt(survivor);
   if (survivor === null || left?.type !== paragraph.type) return null;
-  if (batchBlockIn?.(paragraphPos + paragraph.nodeSize, survivor + 1)) {
-    return null;
-  }
   // A paragraph that is itself wholly pending deletion, its break too, is
   // gone once accepted: the words stay in the paragraph they stood in.
   return isDeletedPPrMark(left.attrs["pPrMark"]) &&
@@ -2642,8 +2455,6 @@ type InsertionFormattingAnchorOptions = {
   noteReferences: NoteReferenceLabels;
   /** Breaks this batch's final deletions will retire: the join reads past them. */
   removedBreakPositions: ReadonlySet<number>;
-  /** The blocks the batch has put in so far: the join stops at them. */
-  gapOrder: InsertionGapOrder;
 };
 
 /**
@@ -2651,10 +2462,7 @@ type InsertionFormattingAnchorOptions = {
  * its anchor: a paragraph a pending join runs into another reads as that one,
  * as the joined paragraph does when the merge is applied directly. A
  * suggestion is read against the document as it stands, where the join has
- * not run anything together yet, so it copies the paragraph it names. The
- * blocks the batch already put in are not that paragraph: each insertion
- * reads the properties it asked for, and an insertion that asked for none
- * reads the anchor, never another insertion of the batch.
+ * not run anything together yet, so it copies the paragraph it names.
  */
 const insertionFormattingAnchor = ({
   item,
@@ -2662,10 +2470,9 @@ const insertionFormattingAnchor = ({
   mode,
   noteReferences,
   removedBreakPositions,
-  gapOrder,
 }: InsertionFormattingAnchorOptions): ResolvedOperation => {
   if (mode === "suggested") return item;
-  const position = sinceRead(tr, item).map(item.blockFrom, 1);
+  const position = tr.mapping.map(item.blockFrom, 1);
   const anchor = tr.doc.nodeAt(position);
   if (anchor?.type !== item.blockNode.type) return item;
   const survivor = pendingJoinSurvivor({
@@ -2677,7 +2484,6 @@ const insertionFormattingAnchor = ({
     }).text,
     noteReferences,
     removedBreakPositions,
-    batchBlockIn: (from, to) => gapOrder.holdsBlockIn(tr, from, to),
   });
   const source = survivor === null ? null : tr.doc.nodeAt(survivor);
   return source ? { ...item, blockNode: source } : item;
@@ -2704,7 +2510,7 @@ const insertionAt = ({
   noteReferences,
 }: InsertionAtOptions): number => {
   if (item.joinSide === undefined) return item.from;
-  const position = sinceRead(tr, item).map(item.blockFrom, 1);
+  const position = tr.mapping.map(item.blockFrom, 1);
   if (tr.doc.nodeAt(position)?.type.name !== "paragraph") return item.from;
   const bounds = pendingJoinBounds({
     doc: tr.doc,
@@ -3346,62 +3152,6 @@ const finalParagraphPredecessor = (doc: PMNode, at: number) => {
 const retiredFinalBreak = (doc: PMNode, at: number) =>
   finalParagraphPredecessor(doc, at);
 
-/**
- * The paragraph a direct replay leaves at a container's end when the batch
- * deletes every paragraph back to the container's start or a table.
- *
- * Applied directly, the batch runs right to left: each deleted paragraph that
- * a paragraph precedes goes, and the leftmost of the run is the one emptied
- * and kept, with its own properties. Tracked, the run's breaks are deleted
- * and the container's own last mark stays on the emptied final paragraph, so
- * that paragraph must take the leftmost one's properties for accepting to
- * read the same. Paragraphs and tables an earlier batch deleted are absent
- * from the direct document and are looked past; a table this batch deletes
- * still stands when the run collapses, so the run starts after it.
- *
- * Null when a surviving paragraph precedes the run (its break retires
- * instead) or the run is the emptied paragraph alone.
- */
-const collapsedFinalRunSource = (
-  doc: PMNode,
-  at: number,
-  batchRevisionIds: ReadonlySet<number>,
-): { node: PMNode; position: number } | null => {
-  const emptied = doc.nodeAt(at);
-  if (emptied?.type.name !== "paragraph") return null;
-  const $emptied = doc.resolve(at);
-  if (!paragraphEndsItsContainer($emptied, emptied.type.name)) return null;
-  const before: FinalBreakCandidate<{ node: PMNode; position: number }>[] = [];
-  let position = at;
-  for (let index = $emptied.index() - 1; index >= 0; index--) {
-    const node = $emptied.parent.child(index);
-    position -= node.nodeSize;
-    if (node.type.spec["tableRole"] === "table") {
-      let deletedEarlier = node.childCount > 0;
-      node.forEach((row) => {
-        const { trDel } = expectTableRowAttrs(row);
-        deletedEarlier &&=
-          trDel != null && !batchRevisionIds.has(trDel.revisionId);
-      });
-      if (deletedEarlier) continue;
-      break;
-    }
-    if (node.type !== emptied.type) break;
-    const mark: unknown = node.attrs["pPrMark"];
-    if (!isPlainDeletedPPrMark(mark) || !holdsOnlyDeletedContent(node)) {
-      before.push({ paragraph: { node, position }, deleted: false });
-      break;
-    }
-    // A paragraph an earlier batch deleted is absent from the direct document.
-    const revisionId = addedOrDeletedBreakRevisionId(mark);
-    if (revisionId !== null && batchRevisionIds.has(revisionId)) {
-      before.push({ paragraph: { node, position }, deleted: true });
-    }
-  }
-  const carrier = finalBreakCarrier(before);
-  return carrier.type === "runStart" ? carrier.paragraph : null;
-};
-
 type CanRetractFinalBreakOptions = { predecessor: PMNode; target: PMNode };
 
 /**
@@ -3626,7 +3376,7 @@ const paragraphPropertyRevisionTargets = ({
   tr,
   deletedFinalParagraphs,
 }: ParagraphPropertyRevisionTargetsOptions): PMNode[] => {
-  const position = sinceRead(tr, item).map(
+  const position = tr.mapping.map(
     item.blockFrom,
     item.operation.type === "replaceBlock" ? -1 : 1,
   );
@@ -4053,22 +3803,6 @@ const withRetiredFinalParagraphs = ({
     }
     const predecessor = retiredFinalBreak(tr.doc, at);
     if (!predecessor) {
-      const source = collapsedFinalRunSource(tr.doc, at, batchRevisionIds);
-      if (!source) continue;
-      const revisionId = nextRevisionId;
-      const carried = carryParagraphProperties({
-        tr,
-        position: at,
-        source: source.node,
-        styleResolver,
-        numbering,
-        revision: { id: revisionId, author, date, ...revisionExtras },
-      });
-      if (carried.tracked) {
-        nextRevisionId++;
-        addedRevisions.push({ operationId, revisionId });
-      }
-      if (carried.changed) resolvedOperationIds.add(operationId);
       continue;
     }
     const { node: previous } = predecessor;
@@ -5186,10 +4920,12 @@ const markTerminalTableReviewCarrier = (tr: Transaction, before: PMNode) => {
   }
 };
 
-const applyFolioAIEditOperationsInternal = ({
+const applyOneOperation = ({
   view,
   snapshot,
   operations: requestedOperations,
+  moves,
+  date: batchDate,
   mode = "tracked-changes",
   author = "AI",
   initials,
@@ -5203,7 +4939,7 @@ const applyFolioAIEditOperationsInternal = ({
   refuseCrossAuthorRevisions,
   undefinedReferences,
   numberingIdsElsewhere,
-}: ApplyFolioAIEditOperationsInternalOptions): FolioAIEditApplyOutcome => {
+}: ApplyOneOperationOptions): FolioAIEditApplyOutcome => {
   seedRevisionIdsFromDoc(view.state.doc);
   const applied: FolioAIEditAppliedOperation[] = [];
   const skipped: FolioAIEditSkippedOperation[] = [];
@@ -5257,7 +4993,7 @@ const applyFolioAIEditOperationsInternal = ({
   // A state without the styles plugin cannot say which definitions exist.
   const styleDefinitions = getDocumentStyleDefinitions(view.state);
   // Stage new-list requests as private references so planning stays pure;
-  // the batch-order owner below replaces them with minted instances.
+  // the code below replaces them with minted instances.
   const operations = stageNewListOperations(requestedOperations);
   let numbering = getDocumentNumbering(view.state);
   const formattingFromStyleForInsertion = (item: ResolvedOperation) => {
@@ -5280,15 +5016,8 @@ const applyFolioAIEditOperationsInternal = ({
       styleResolver,
     });
   };
-  const claimedTableRows = new Set<string>();
-  const claimedTableColumns = new Set<string>();
-  const batchClaims = new BatchClaims();
   const lockedControls = (): readonly LockedControlSpan[] =>
     lockedControlSpans(view.state.doc);
-  const removedBlocksBy = new Map<
-    string,
-    { id: string; type: FolioAIEditOperation["type"] }
-  >();
   const diffText: ReturnType<typeof createWordDiffSession>["diff"] =
     wordDiffMode === "coarse"
       ? coarseWordDiff
@@ -5332,7 +5061,7 @@ const applyFolioAIEditOperationsInternal = ({
       ? null
       : new Set(numbering?.definitions.nums.map(({ numId }) => numId) ?? []);
 
-  for (const [index, operation] of operations.entries()) {
+  for (const operation of operations) {
     const commentText = getOperationCommentText(operation);
     if (
       commentText !== undefined &&
@@ -5386,72 +5115,7 @@ const applyFolioAIEditOperationsInternal = ({
       continue;
     }
 
-    const deletion = resolution.operation.tableRowDeletion;
-    if (deletion) {
-      const rowKey = `${deletion.tablePosition}:${deletion.rowIndex}`;
-      if (claimedTableRows.has(rowKey)) {
-        skipped.push({ id: operation.id, reason: "noopOperation" });
-        continue;
-      }
-    }
-
-    const columnDeletion = resolution.operation.tableColumnDeletion;
-    if (columnDeletion) {
-      const columnKey = getTableColumnCoordinateKey(columnDeletion);
-      if (claimedTableColumns.has(columnKey)) {
-        skipped.push({ id: operation.id, reason: "noopOperation" });
-        continue;
-      }
-    }
-
-    const targetBlockId =
-      "range" in operation ? operation.range.blockId : operation.blockId;
-    const targetsBlockIdentity = ![
-      "insertAfterBlock",
-      "insertBeforeBlock",
-      "insertSignatureTable",
-      "insertTable",
-      "deleteTable",
-      "insertTableRow",
-      "deleteTableRow",
-      "insertTableColumn",
-      "deleteTableColumn",
-      "mergeTableCells",
-      "splitTableCell",
-    ].includes(operation.type);
-    const removedBy = targetsBlockIdentity
-      ? removedBlocksBy.get(targetBlockId)
-      : undefined;
-    const continuesMergeChain =
-      operation.type === "mergeBlockWithNext" &&
-      removedBy?.type === "mergeBlockWithNext";
-    // A property edit of a paragraph a merge joins away or a deletion takes
-    // out runs before it (`orderAddressingBeforeRemoval`), whichever the
-    // batch names first: the merge then gives the merged paragraph the first
-    // one's properties, and the deletion removes the formatted paragraph, in
-    // either mode. A container's last paragraph is left to the batch claims.
-    const formatsBeforeRemoval =
-      operation.type === "setBlockParagraphProperties" &&
-      (removedBy?.type === "mergeBlockWithNext" ||
-        removedBy?.type === "deleteBlock");
-    if (
-      removedBy !== undefined &&
-      !continuesMergeChain &&
-      !formatsBeforeRemoval
-    ) {
-      skipped.push({
-        id: operation.id,
-        reason: "removedContent",
-        message: `operation ${JSON.stringify(removedBy.id)}, earlier in this batch, already claims its target.`,
-      });
-      continue;
-    }
-
-    // Every operation resolved against the document as it was read; one whose
-    // target an earlier operation of the batch deletes, rewrites, splits,
-    // merges or overlaps would be applied to positions that operation already
-    // moved. See `batch-claims.ts`.
-    const claim = batchClaimOf({
+    const claim = claimOf({
       item: resolution.operation,
       doc: view.state.doc,
       producesTrackedChanges,
@@ -5492,49 +5156,6 @@ const applyFolioAIEditOperationsInternal = ({
       });
       continue;
     }
-    const claimedBy = batchClaims.conflictOf(claim);
-    if (claimedBy !== null) {
-      skipped.push({
-        id: operation.id,
-        reason: "removedContent",
-        message: `operation ${JSON.stringify(claimedBy)}, earlier in this batch, already claims its target.`,
-      });
-      continue;
-    }
-    batchClaims.add(operation.id, claim);
-    const carrierBlockId = producesTrackedChanges
-      ? getTrackedFolioDocumentOperationCarrierBlockId(
-          snapshot.blocks,
-          requestedOperations[index] ??
-            panic("A planned operation lost its input", { index }),
-          removedBlocksBy,
-        )
-      : undefined;
-    const getRemovedBlockIds = producesTrackedChanges
-      ? getTrackedFolioDocumentOperationRemovedBlockIds
-      : getFolioDocumentOperationRemovedBlockIds;
-    const requestedOperation =
-      requestedOperations[index] ??
-      panic("A planned operation lost its input", { index });
-    for (const removedBlockId of getRemovedBlockIds(
-      snapshot.blocks,
-      requestedOperation,
-    )) {
-      if (!removedBlocksBy.has(removedBlockId)) {
-        removedBlocksBy.set(removedBlockId, {
-          id: operation.id,
-          type: operation.type,
-        });
-      }
-    }
-    if (carrierBlockId !== undefined) removedBlocksBy.delete(carrierBlockId);
-    if (deletion) {
-      claimedTableRows.add(`${deletion.tablePosition}:${deletion.rowIndex}`);
-    }
-    if (columnDeletion) {
-      claimedTableColumns.add(getTableColumnCoordinateKey(columnDeletion));
-    }
-
     if (
       (operation.type === "insertAfterBlock" ||
         operation.type === "insertBeforeBlock") &&
@@ -5551,27 +5172,11 @@ const applyFolioAIEditOperationsInternal = ({
 
     resolved.push({
       ...resolution.operation,
-      batchBlockFrom: resolution.operation.blockFrom,
-      ...(BLOCK_INSERTION_TYPES.has(resolution.operation.operation.type) && {
-        gap: resolution.operation.joinAt ?? resolution.operation.from,
-      }),
-      originalIndex: index,
       ...(commentText !== undefined && { commentText }),
     });
   }
 
-  const tablePlan = planTableMutations(
-    resolved.map((item) => ({
-      item,
-      operationId: item.operation.id,
-      target: getTableMutationPlanTarget(item),
-    })),
-    view.state.doc,
-  );
-  skipped.push(...tablePlan.skipped);
-  const executableResolved = tablePlan.executable;
-
-  if (executableResolved.length === 0) {
+  if (resolved.length === 0) {
     return {
       applied,
       skipped,
@@ -5581,106 +5186,21 @@ const applyFolioAIEditOperationsInternal = ({
     };
   }
 
-  // A `moveId` names one relocation. It is a move only when it reaches both
-  // halves: `w:moveTo` without its `w:moveFrom` is a relocation from nowhere,
-  // and a reader accepting it would see text appear with no source. An
-  // unpaired id degrades to a plain insertion or deletion and is reported.
-  const moveSideCounts = new Map<string, { from: number; to: number }>();
-  for (const { operation } of executableResolved) {
-    const moveId =
-      operation.type === "deleteBlock" ||
-      operation.type === "insertAfterBlock" ||
-      operation.type === "insertBeforeBlock"
-        ? operation.moveId
-        : undefined;
-    if (moveId === undefined) {
+  const isPairedMove = (moveId: string | undefined): moveId is string =>
+    moveId !== undefined && moves.has(moveId);
+  for (const { operation } of resolved) {
+    if (
+      operation.type !== "deleteBlock" &&
+      operation.type !== "insertAfterBlock" &&
+      operation.type !== "insertBeforeBlock"
+    )
       continue;
-    }
-    const counts = moveSideCounts.get(moveId) ?? { from: 0, to: 0 };
-    if (operation.type === "deleteBlock") {
-      counts.from += 1;
-    } else {
-      counts.to += 1;
-    }
-    moveSideCounts.set(moveId, counts);
-  }
-  const refusedMoveIds = new Set<string>();
-  if (isSuggested) {
-    for (const candidate of executableResolved) {
-      if (
-        candidate.operation.type !== "insertBeforeBlock" ||
-        candidate.operation.moveId === undefined
-      ) {
-        continue;
-      }
-      const moveId = candidate.operation.moveId;
-      const sourceRunsBeforeDestination = executableResolved.some(
-        ({ operation, blockFrom }) =>
-          operation.type === "deleteBlock" &&
-          operation.moveId === moveId &&
-          blockFrom === candidate.blockFrom,
-      );
-      if (sourceRunsBeforeDestination) {
-        refusedMoveIds.add(moveId);
-      }
-    }
-  }
-  const isPairedMove = (moveId: string | undefined): moveId is string => {
-    if (moveId === undefined || refusedMoveIds.has(moveId)) {
-      return false;
-    }
-    const counts = moveSideCounts.get(moveId);
-    return counts?.from === 1 && counts.to === 1;
-  };
-  for (const { operation } of executableResolved) {
-    const moveId =
-      operation.type === "deleteBlock" ||
-      operation.type === "insertAfterBlock" ||
-      operation.type === "insertBeforeBlock"
-        ? operation.moveId
-        : undefined;
-    if (moveId !== undefined && !isPairedMove(moveId)) {
+    const { moveId } = operation;
+    if (moveId !== undefined && !isPairedMove(moveId))
       normalizations.push({ id: operation.id, code: "unpairedMove", moveId });
-    }
   }
 
   let tr = view.state.tr;
-  /** The blocks the batch has put into each gap so far. */
-  const gapOrder = new InsertionGapOrder();
-  /**
-   * Where `items`, block insertions of one gap, land next to the blocks of
-   * their gap already in; undefined while none is, and they land where they
-   * are placed, at `placed`.
-   */
-  const gapLanding = (
-    items: readonly ResolvedOperation[],
-    placed: number,
-  ): number | undefined => {
-    const gap = items[0]?.gap;
-    if (gap === undefined) return undefined;
-    const orders = items
-      .map(({ originalIndex }) => originalIndex)
-      .toSorted((left, right) => left - right);
-    return gapOrder.landing(tr, gap, orders, placed);
-  };
-  /** Note `items` (document order) just put at `at`, as `blocks` each. */
-  const gapLanded = (
-    items: readonly ResolvedOperation[],
-    blocks: readonly (PMNode | readonly PMNode[])[],
-    at: number,
-  ): void => {
-    const gap = items[0]?.gap;
-    if (gap === undefined) return;
-    gapOrder.record(
-      tr,
-      gap,
-      items.map((landed, index) => ({
-        order: landed.originalIndex,
-        size: Fragment.from(blocks[index] as PMNode | PMNode[]).size,
-      })),
-      at,
-    );
-  };
   /** The pending joins before the batch: see `withJoinsEndingWhereTheyDid`. */
   const joinsBefore = isSuggested ? [] : pendingJoinsOf(view.state.doc);
   /** Breaks a tracked `deleteBlock` kept as a join's end: see `withKeptJoinBreaksSettled`. */
@@ -5731,236 +5251,12 @@ const applyFolioAIEditOperationsInternal = ({
       claimedThrough = revisionSeed;
     }
   };
-  const date = revisionStamp?.date ?? new Date().toISOString();
-  const insertedColumnCounts = new Map<string, number>();
+  const date = revisionStamp?.date ?? batchDate;
   // Rows a direct column deletion leaves without cells close once the batch
   // is done, so a column the batch inserts beside them keeps them, as
   // accepting the same batch tracked does.
   const emptiedRows: RowsEmptiedInBatch = { pending: false };
 
-  // A tracked deletion can retract a split's inserted paragraph mark while
-  // the split halves are adjacent. If this batch also places a table after
-  // the deleted half, do the retraction first, then place the table before
-  // the joined paragraph. The table would otherwise sit between the halves
-  // and leave an empty paragraph when the deletion is accepted.
-  const tableAfterDeletedSplit = new Map<number, Mark[]>();
-  if (mode === "tracked-changes") {
-    const afterTables = new Map<number, Set<number>>();
-    for (const item of executableResolved) {
-      if (
-        item.operation.type !== "insertTable" ||
-        item.operation.position === "before"
-      )
-        continue;
-      const boundaries = afterTables.get(item.blockFrom) ?? new Set<number>();
-      boundaries.add(item.from);
-      afterTables.set(item.blockFrom, boundaries);
-    }
-    for (const item of executableResolved) {
-      if (item.operation.type !== "deleteBlock") continue;
-      if (!isInsertedPPrMark(item.blockNode.attrs["pPrMark"])) continue;
-      const at = view.state.doc.resolve(item.blockFrom);
-      const continuation = at.parent.maybeChild(at.index() + 1);
-      if (continuation?.type !== item.blockNode.type) continue;
-      if (afterTables.get(item.blockFrom)?.has(item.blockTo)) {
-        tableAfterDeletedSplit.set(
-          item.blockFrom,
-          commentsAcrossBlockBoundary(view.state.doc, item.blockTo),
-        );
-      }
-    }
-  }
-
-  // Sort right-to-left so each tr.insert / tr.delete leaves earlier
-  // positions intact. Column insertions run before deletions at the
-  // same snapshot coordinate; the deletion path accounts for those
-  // inserted columns so it still removes the original target. Other
-  // ties use reverse input order so repeated insertions retain their
-  // requested sequence.
-  //
-  // Annotations — comments and formatting, which add marks and move no
-  // position — go first, onto the text as it was read. An edit inside one then
-  // carries it like any mark around it, rather than the annotation landing on
-  // positions the edit already moved (see `batch-claims.ts`). Formatting runs
-  // ahead of comments and in input order, so a later write of a property
-  // replaces an earlier one, as one at a time.
-  const batchAddress = (item: ResolvedOperation): BatchOrderAddress => {
-    const cell = item.tableCellMerge ?? item.tableCellSplit;
-    if (cell) {
-      return {
-        type: "cell",
-        tablePosition: cell.tablePosition,
-        bottom: cell.rectangle.bottom,
-        right: cell.rectangle.right,
-        inputIndex: item.originalIndex,
-      };
-    }
-    const column = item.tableColumnInsertion ?? item.tableColumnDeletion;
-    if (column) {
-      return {
-        type: "column",
-        tablePosition: column.tablePosition,
-        columnIndex: column.columnIndex,
-        insertion: item.tableColumnInsertion !== undefined,
-        inputIndex: item.originalIndex,
-      };
-    }
-    const annotation = ANNOTATION_KIND_OF.get(item.operation.type);
-    if (annotation !== undefined) {
-      return {
-        type: "annotation",
-        kind: annotation,
-        position: item.from,
-        inputIndex: item.originalIndex,
-      };
-    }
-    const hasDeletedSplit = tableAfterDeletedSplit.has(item.blockFrom);
-    let position = item.from;
-    if (hasDeletedSplit && item.operation.type === "deleteBlock") {
-      position = item.blockTo;
-    } else if (BLOCK_INSERTION_TYPES.has(item.operation.type)) {
-      // A block put in a gap with blocks accepting removes whole orders as
-      // at the gap's end, beside the block after them, as once they are
-      // removed: a property edit of that block runs where it would without
-      // them.
-      position = insertionGapEnd(view.state.doc, item.from);
-    }
-    return {
-      type: "content",
-      position,
-      rank: contentRank(item.operation, { hasDeletedSplit }),
-      inputIndex: item.originalIndex,
-    };
-  };
-  const batchDeletions = new Set(
-    executableResolved.flatMap((item) =>
-      item.operation.type === "deleteBlock" ? [item.blockFrom] : [],
-    ),
-  );
-  // Paragraphs a direct merge of the batch joins into the next one.
-  const directlyJoinedAway = new Set(
-    producesTrackedChanges
-      ? []
-      : executableResolved.flatMap((item) =>
-          item.operation.type === "mergeBlockWithNext" ? [item.blockFrom] : [],
-        ),
-  );
-  // Blocks by their position before the batch.
-  const blockAccess = (item: ResolvedOperation): BatchBlockAccess<number> => {
-    const doc = view.state.doc;
-    if (item.operation.type === "mergeBlockWithNext") {
-      const next = paragraphJoinAfter(doc, item.blockTo);
-      if (!next) return { addresses: [item.blockFrom], removes: [] };
-      // Tracked, both paragraphs stay until the merge is accepted; directly,
-      // the join retires one id and rewrites the other paragraph.
-      return {
-        addresses: [item.blockFrom],
-        removes: producesTrackedChanges
-          ? [next.nextPosition]
-          : directJoinTakes(item.blockFrom, next.nextPosition),
-      };
-    }
-    // Removing a table row or table takes its blocks with it: it names its
-    // anchor only to find what it removes.
-    if (
-      item.operation.type === "deleteTableRow" ||
-      item.operation.type === "deleteTable"
-    ) {
-      return { addresses: [], removes: [item.blockFrom] };
-    }
-    // A column or cell edit names a table through its anchor, and runs after
-    // ordinary content edits at coordinates it read (`compareBatchOrder`).
-    if (
-      item.tableColumnInsertion ??
-      item.tableColumnDeletion ??
-      item.tableCellMerge ??
-      item.tableCellSplit
-    ) {
-      return { addresses: [], removes: [] };
-    }
-    // A paragraph inserted before one a direct merge joins away goes into
-    // the gap before the joined paragraph, which the join keeps: it names
-    // no content the join changes, so it need not run first.
-    if (
-      item.operation.type === "insertBeforeBlock" &&
-      directlyJoinedAway.has(item.blockFrom)
-    ) {
-      return { addresses: [], removes: [] };
-    }
-    if (item.operation.type !== "deleteBlock") {
-      return { addresses: [item.blockFrom], removes: [] };
-    }
-    const at = doc.resolve(item.blockFrom);
-    // The paragraphs before it, up to the container's start or anything else
-    // (a table), and which of them the batch deletes.
-    const before: FinalBreakCandidate<number>[] = [];
-    let position = at.pos;
-    for (let index = at.index() - 1; index >= 0; index -= 1) {
-      const previous = at.parent.child(index);
-      position -= previous.nodeSize;
-      if (previous.type !== item.blockNode.type) break;
-      before.push({
-        paragraph: position,
-        deleted: batchDeletions.has(position),
-      });
-    }
-    // A block the batch puts after it ends the container instead.
-    const appended = executableResolved.some(
-      (other) =>
-        other.blockFrom === item.blockFrom &&
-        (other.operation.type === "insertAfterBlock" ||
-          (other.operation.type === "insertTable" &&
-            other.operation.position !== "before")),
-    );
-    const removes = deletionRemovesBlock({
-      endsContainer:
-        !appended && paragraphEndsItsContainer(at, item.blockNode.type.name),
-      carrier: finalBreakCarrier(before).type,
-    });
-    return { addresses: [], removes: removes ? [item.blockFrom] : [] };
-  };
-  const groupRuns = (items: readonly ResolvedOperation[]) => {
-    const groups = groupInsertionRuns(
-      items,
-      (candidate) =>
-        isBatchableParagraphInsertion(candidate, mode) ? candidate.from : null,
-      (candidate) => candidate.operation.type === "setBlockParagraphProperties",
-    );
-    // An edit of a paragraph's properties listed after every block put before
-    // it runs ahead of them, as in the canonical session, also where a block
-    // put after the one above starts their run first.
-    for (const edit of items) {
-      if (edit.operation.type !== "setBlockParagraphProperties") continue;
-      const copies = items.filter(
-        ({ operation, blockFrom }) =>
-          operation.type === "insertBeforeBlock" &&
-          blockFrom === edit.blockFrom,
-      );
-      if (
-        copies.some(({ originalIndex }) => originalIndex > edit.originalIndex)
-      )
-        continue;
-      const run = groups.findIndex((group) =>
-        group.some((item) => copies.includes(item)),
-      );
-      const own = groups.findIndex((group) => group.includes(edit));
-      if (run !== -1 && run < own)
-        groups.splice(run, 0, ...groups.splice(own, 1));
-    }
-    return groups;
-  };
-  // Insertions at one gap land as one requested sequence, so a run moves ahead
-  // of what removes a block it names as a whole, as one at a time it would.
-  const executionOrder = orderAddressingBeforeRemoval(
-    groupRuns(orderBatchOperations(executableResolved, batchAddress)),
-    (run) => {
-      const access = run.map(blockAccess);
-      return {
-        addresses: access.flatMap(({ addresses }) => addresses),
-        removes: access.flatMap(({ removes }) => removes),
-      };
-    },
-  ).flat();
   type WillApplyNewListOperations = {
     status: "willApply";
     items: ResolvedOperation[];
@@ -5980,100 +5276,23 @@ const applyFolioAIEditOperationsInternal = ({
         });
     }
   };
-  // A paragraph-property write places nothing in a gap, so equal-gap
-  // insertions on either side of it run together and inherit alike.
-  /** Paragraphs a retracted break of this batch joined, to the one it left. */
-  const joinedInto = new Map<string, string>();
-  const executionGroups = groupRuns(executionOrder);
-  /** Property revisions moving a superseded deleted break wrote, by owner. */
-  const movedBreakRevisions: RotatedAddedFinalBreaks["synthesizedRevisions"] =
-    [];
-  // Whether the last group put in a paragraph, which may supersede a break.
-  let landedParagraphs = false;
-  for (const executionGroup of executionGroups) {
-    if (landedParagraphs) {
-      // Later operations read the boundary as after those insertions alone.
-      continueSharedRevisionIds();
-      const moved = withSupersededDeletedBreaksMoved({
-        tr,
-        batchRevisionIds: new Set(
-          applied.flatMap(({ revisionIds }) => revisionIds ?? []),
-        ),
-        revisionSeed,
-        author,
-        date,
-        initials,
-        styleResolver: styleResolver ?? null,
-        numbering,
-      });
-      revisionSeed = moved.nextRevisionId;
-      claimSharedRevisionIds(revisionSeed);
-      movedBreakRevisions.push(...moved.synthesizedRevisions);
-    }
-    landedParagraphs = executionGroup.some(
-      ({ operation }) =>
-        BLOCK_INSERTION_TYPES.has(operation.type) ||
-        operation.type === "splitBlock",
-    );
-    // Recheck every insertion against the live anchor, including insertions
-    // sharing a gap. Earlier edits can delete its text or its containing row.
-    const insertionState = tr;
-    const insertionRun = executionGroup.flatMap((resolvedCandidate) => {
-      const candidate = readNow(resolvedCandidate, insertionState);
-      if (
-        candidate.operation.type !== "insertAfterBlock" &&
-        candidate.operation.type !== "insertBeforeBlock"
-      ) {
-        return [candidate];
-      }
-      const liveCandidate = insertionWithLiveAnchor(
-        candidate,
-        insertionState,
-        joinedInto,
-      );
-      if (!liveCandidate) {
-        if (!isSuggested) return [candidate];
-        if (candidate.operation.moveId !== undefined) {
-          refusedMoveIds.add(candidate.operation.moveId);
-        }
-        skipped.push({
-          id: candidate.operation.id,
-          reason: isSuggested ? "pendingDeletion" : "missingBlock",
-        });
-        return [];
-      }
-      if (isSuggested) {
-        const blockFrom = sinceRead(insertionState, candidate).map(
-          candidate.blockFrom,
-          1,
-        );
-        if (
-          isPendingDeletion(
-            insertionState.doc,
-            blockFrom,
-            liveCandidate.blockNode,
-            buildCleanBlockText(liveCandidate.blockNode, blockFrom, {
-              fieldResults: "text",
-              noteReferences,
-            }).text,
-          )
-        ) {
-          if (candidate.operation.moveId !== undefined) {
-            refusedMoveIds.add(candidate.operation.moveId);
-          }
-          skipped.push({
-            id: candidate.operation.id,
-            reason: "pendingDeletion",
-          });
-          return [];
-        }
-      }
-      return [liveCandidate];
-    });
-    if (insertionRun.length === 0) continue;
-    const item = insertionRun.at(0);
-    if (!item) {
-      panic("The operation execution group was empty");
+  for (const item of resolved) {
+    if (
+      isSuggested &&
+      (item.operation.type === "insertAfterBlock" ||
+        item.operation.type === "insertBeforeBlock") &&
+      isPendingDeletion(
+        tr.doc,
+        item.blockFrom,
+        item.blockNode,
+        buildCleanBlockText(item.blockNode, item.blockFrom, {
+          fieldResults: "text",
+          noteReferences,
+        }).text,
+      )
+    ) {
+      skipped.push({ id: item.operation.id, reason: "pendingDeletion" });
+      continue;
     }
     continueSharedRevisionIds();
     if (mode === "tracked-changes" && writesParagraphPropertyChange(item)) {
@@ -6111,79 +5330,6 @@ const applyFolioAIEditOperationsInternal = ({
         });
         continue;
       }
-    }
-    if (insertionRun.length > 1) {
-      // A batchable insertion run has no operation-local refusal after this
-      // point. Mint all of its lists together so their execution order stays
-      // the allocation order.
-      allocateNewLists({ status: "willApply", items: insertionRun });
-      const nodeGroups: PMNode[][] = [];
-      const runApplied: FolioAIEditAppliedOperation[] = [];
-      for (const insertion of insertionRun) {
-        const insertionSuggestionId = isSuggested
-          ? (insertion.operation.suggestionId ?? insertion.operation.id)
-          : null;
-        const formatted = insertionFormattingAnchor({
-          item: insertion,
-          tr,
-          mode,
-          noteReferences,
-          removedBreakPositions: pendingRemovedFinalBreakPositions(
-            tr,
-            deletedFinalParagraphs,
-          ),
-          gapOrder,
-        });
-        const built = buildInsertedParagraphs({
-          item: formatted,
-          schema: view.state.schema,
-          formattingFromStyle: formattingFromStyleForInsertion(formatted),
-          mode,
-          author,
-          date,
-          initials,
-          commentMark: null,
-          suggestionId: insertionSuggestionId,
-          revisionSeed,
-          isPairedMove,
-          numbering,
-          styleResolver,
-        });
-        revisionSeed = built.nextRevisionId;
-        claimSharedRevisionIds(revisionSeed);
-        nodeGroups.push(built.nodes);
-        runApplied.push({
-          id: insertion.operation.id,
-          ...(built.revisionIds[0] !== undefined && {
-            revisionId: built.revisionIds[0],
-            revisionIds: built.revisionIds,
-          }),
-          ...(insertionSuggestionId !== null && {
-            suggestionId: insertionSuggestionId,
-          }),
-        });
-      }
-      const nodes: PMNode[] = [];
-      for (const group of nodeGroups.toReversed()) {
-        for (const node of group) {
-          nodes.push(node);
-        }
-      }
-      // The run lands on one boundary, so it takes the comments running
-      // across it as the batch read them, as a single insertion does.
-      const placed = insertionAt({ item, tr, noteReferences });
-      const runAt = gapLanding(insertionRun, placed) ?? placed;
-      tr = insertBlocksInsideComments({
-        tr,
-        at: runAt,
-        blocks: nodes,
-        ...(item.boundaryComments !== undefined && {
-          carriedComments: item.boundaryComments,
-        }),
-      });
-      gapLanded(insertionRun.toReversed(), nodeGroups.toReversed(), runAt);
-      applied.push(...runApplied);
-      continue;
     }
     const provisionalCommentId =
       item.commentText !== undefined
@@ -6440,9 +5586,7 @@ const applyFolioAIEditOperationsInternal = ({
         if (
           changesStyle &&
           isDeletedPPrMark(
-            tr.doc.nodeAt(sinceRead(tr, item).map(item.blockFrom, -1))?.attrs[
-              "pPrMark"
-            ],
+            tr.doc.nodeAt(tr.mapping.map(item.blockFrom, -1))?.attrs["pPrMark"],
           )
         ) {
           skipped.push({
@@ -6657,7 +5801,6 @@ const applyFolioAIEditOperationsInternal = ({
             tr,
             deletedFinalParagraphs,
           ),
-          gapOrder,
         });
         const built = buildInsertedParagraphs({
           item: formatted,
@@ -6679,19 +5822,13 @@ const applyFolioAIEditOperationsInternal = ({
           appliedRevisionIds = built.revisionIds;
         }
         const placement = insertionPlacement({ item, tr, noteReferences });
-        const landed = gapLanding([item], placement.at);
-        // Beside blocks of its gap already in, it carries what the batch read
-        // across that gap, as they do.
-        const comments =
-          landed === undefined ? placement.comments : item.boundaryComments;
-        const insertedAt = landed ?? placement.at;
+        const { at: insertedAt, comments } = placement;
         tr = insertBlocksInsideComments({
           tr,
           at: insertedAt,
           blocks: built.nodes,
           ...(comments !== undefined && { carriedComments: comments }),
         });
-        gapLanded([item], [built.nodes], insertedAt);
         break;
       }
       case "insertSignatureTable": {
@@ -6728,10 +5865,7 @@ const applyFolioAIEditOperationsInternal = ({
           );
           appliedRevisionIds = [revisionId];
         }
-        const placed = insertionAt({ item, tr, noteReferences });
-        const insertedAt = gapLanding([item], placed) ?? placed;
-        tr = tr.insert(insertedAt, node);
-        gapLanded([item], [node], insertedAt);
+        tr = tr.insert(insertionAt({ item, tr, noteReferences }), node);
         break;
       }
       case "insertTableRow": {
@@ -6813,12 +5947,6 @@ const applyFolioAIEditOperationsInternal = ({
         );
         operationRevisionSeed += result.revisionIds.length;
         appliedRevisionIds = [...result.revisionIds];
-        const columnKey = getTableColumnCoordinateKey(insertion);
-        insertedColumnCounts.set(
-          columnKey,
-          (insertedColumnCounts.get(columnKey) ?? 0) +
-            (item.operation.columnCount ?? 1),
-        );
         break;
       }
       case "deleteTableColumn": {
@@ -6830,12 +5958,11 @@ const applyFolioAIEditOperationsInternal = ({
           });
           continue;
         }
-        const columnKey = getTableColumnCoordinateKey(deletion);
         const revision: TableStructureRevision | null = structuralRevision;
         const result = applyTableColumnDeletion({
           tr,
           deletion,
-          insertedColumnCount: insertedColumnCounts.get(columnKey) ?? 0,
+          insertedColumnCount: 0,
           revision,
           emptiedRows,
         });
@@ -7207,11 +6334,7 @@ const applyFolioAIEditOperationsInternal = ({
           // field sits outside it whenever it leads or trails the words.
           // Deleting a block deletes what is in it: left unmarked, accepting
           // the deletion kept a paragraph standing around an orphan image.
-          const atomRanges = undeletedContentAtomRanges(
-            tr,
-            item.blockFrom,
-            item.readAt ?? 0,
-          );
+          const atomRanges = undeletedContentAtomRanges(tr, item.blockFrom);
           for (const { from, to } of atomRanges) {
             addTrackedDeletionMark({
               insertionPolicy: "preserve-pending",
@@ -7223,8 +6346,8 @@ const applyFolioAIEditOperationsInternal = ({
           }
           for (const anchorId of textBoxAnchorIdsBetween(
             tr.doc,
-            sinceRead(tr, item).map(item.blockFrom),
-            sinceRead(tr, item).map(item.blockTo),
+            tr.mapping.map(item.blockFrom),
+            tr.mapping.map(item.blockTo),
           )) {
             deletedTextBoxAnchorIds.add(anchorId);
           }
@@ -7265,7 +6388,7 @@ const applyFolioAIEditOperationsInternal = ({
           // A relocation's source break is `w:moveFrom`, not `w:del`: the two
           // resolve alike, and the kind is what tells a reader this end has a
           // matching one elsewhere rather than being a deletion of its own.
-          let markPosition = sinceRead(tr, item).map(item.blockFrom);
+          let markPosition = tr.mapping.map(item.blockFrom);
           const markOwner = tr.doc.nodeAt(markPosition);
           const ownerMark =
             markOwner && expectParagraphAttrs(markOwner).pPrMark;
@@ -7494,63 +6617,33 @@ const applyFolioAIEditOperationsInternal = ({
         if (producesTrackedChanges) {
           appliedRevisionIds = [operationRevisionSeed++];
         }
-        const carriedComments = tableAfterDeletedSplit.get(
-          item.batchBlockFrom ?? item.blockFrom,
-        );
-        // Only once the deletion has retracted the split anchor; an
-        // insertion that addresses it runs first and finds it standing.
-        const usesRetractedSplit =
-          carriedComments !== undefined &&
-          item.from === item.blockTo &&
-          liveBlockResult(tr, item, 1).deletedAcross;
         const placement = insertionPlacement({ item, tr, noteReferences });
-        // Beside blocks of its gap already in, it lands by the order the
-        // batch names them (`InsertionGapOrder`), wherever they went.
-        const landed = gapLanding([item], placement.at);
-        let at =
-          landed ??
-          (usesRetractedSplit
-            ? sinceRead(tr, item).map(item.blockFrom, -1)
-            : placement.at);
-        let insertionComments =
-          landed === undefined
-            ? (carriedComments ?? placement.comments)
-            : item.boundaryComments;
-        if (landed === undefined && !usesRetractedSplit) {
-          const boundary = tr.doc.resolve(at);
-          const before = boundary.nodeBefore;
-          const finalDeleted = deletedFinalParagraphAfter(
-            boundary,
-            "paragraph",
-          );
-          // An earlier batch retired the final break onto the paragraph the
-          // table follows, so accepting runs that paragraph into the deleted
-          // tail: the table goes after the tail, which accepting removes. A
-          // final deletion of this batch retires nothing yet; whether it does
-          // is read once the batch is finished (`withRetiredFinalParagraphs`),
-          // with this table standing at its anchor.
-          if (
-            before?.type.name === "paragraph" &&
-            finalDeleted !== null &&
-            isPlainDeletedPPrMark(before.attrs["pPrMark"]) &&
-            !holdsOnlyDeletedContent(before)
-          ) {
-            insertionComments = commentsAcrossBlockBoundary(tr.doc, at);
-            const final = tr.doc.nodeAt(finalDeleted);
-            if (!final) {
-              panic(
-                "A deleted final paragraph vanished before table insertion",
-                { finalDeleted },
-              );
-            }
-            tr.setNodeAttribute(at - before.nodeSize, "pPrMark", null);
-            tr.setNodeAttribute(
+        let { at, comments: insertionComments } = placement;
+        const boundary = tr.doc.resolve(at);
+        const before = boundary.nodeBefore;
+        const finalDeleted = deletedFinalParagraphAfter(boundary, "paragraph");
+        // An earlier batch retired the final break onto the paragraph the
+        // table follows, so accepting runs that paragraph into the deleted
+        // tail: the table goes after the tail, which accepting removes. A
+        // final deletion of this batch retires nothing yet; whether it does
+        // is read once the batch is finished (`withRetiredFinalParagraphs`),
+        // with this table standing at its anchor.
+        if (
+          before?.type.name === "paragraph" &&
+          finalDeleted !== null &&
+          isPlainDeletedPPrMark(before.attrs["pPrMark"]) &&
+          !holdsOnlyDeletedContent(before)
+        ) {
+          insertionComments = commentsAcrossBlockBoundary(tr.doc, at);
+          const final = tr.doc.nodeAt(finalDeleted);
+          if (!final) {
+            panic("A deleted final paragraph vanished before table insertion", {
               finalDeleted,
-              "pPrMark",
-              before.attrs["pPrMark"],
-            );
-            at = finalDeleted + final.nodeSize;
+            });
           }
+          tr.setNodeAttribute(at - before.nodeSize, "pPrMark", null);
+          tr.setNodeAttribute(finalDeleted, "pPrMark", before.attrs["pPrMark"]);
+          at = finalDeleted + final.nodeSize;
         }
         tr = insertBlocksInsideComments({
           tr,
@@ -7560,7 +6653,6 @@ const applyFolioAIEditOperationsInternal = ({
             carriedComments: insertionComments,
           }),
         });
-        gapLanded([item], [table], at);
         markStructuralChange(tr);
         break;
       }
@@ -7646,10 +6738,8 @@ const applyFolioAIEditOperationsInternal = ({
         // the stale attributes dropped that mark without a trace: the
         // properties applied, the merge silently did not.
         //
-        // The batch refuses an operation on a paragraph another of its
-        // operations removes before it gets here (see `batch-claims.ts`); a
-        // position that maps into removed content, or onto a paragraph that is
-        // not this one, still never receives its properties. `deletedAfter`
+        // A position that maps into removed content, or onto a paragraph that
+        // is not this one, never receives the properties. `deletedAfter`
         // cannot say so: a paragraph inserted right before this one sets it
         // as well, though this one is still there.
         const mapped = liveBlockResult(tr, item);
@@ -7738,7 +6828,7 @@ const applyFolioAIEditOperationsInternal = ({
           if (secondHalf?.type.name !== "paragraph")
             panic("A direct split lost its newly created second paragraph.");
           // This half is new. Release the copied identity/source now, before
-          // a join elsewhere in the batch claims the original mark's id.
+          // a later join claims the original mark's id.
           tr = tr.setNodeMarkup(
             secondPosition,
             undefined,
@@ -8116,11 +7206,6 @@ const applyFolioAIEditOperationsInternal = ({
               next,
               styleResolver,
             });
-            const firstId: unknown = paragraph.attrs["paraId"];
-            const nextId: unknown = next.attrs["paraId"];
-            if (typeof firstId === "string" && typeof nextId === "string") {
-              joinedInto.set(firstId, nextId);
-            }
             // It reads as the first paragraph, as a direct merge does, under
             // a property change recording what the paragraph left had:
             // rejecting restores its own, whether or not the first's words
@@ -8448,7 +7533,6 @@ const applyFolioAIEditOperationsInternal = ({
       }
     }
     for (const { ownerRevisionId, revisionId } of [
-      ...movedBreakRevisions,
       ...rotated.synthesizedRevisions,
     ]) {
       const receiptIndex = receiptIndexByRevisionId.get(ownerRevisionId);
@@ -8540,7 +7624,7 @@ const applyFolioAIEditOperationsInternal = ({
     if (directJoinIdentities.length > 0 || directFinalDeletions.length > 0) {
       const appliedIds = new Set(applied.map(({ id }) => id));
       const insertedBefore = new Set(
-        executableResolved.flatMap(({ operation }) =>
+        resolved.flatMap(({ operation }) =>
           operation.type === "insertBeforeBlock" && appliedIds.has(operation.id)
             ? [operation.blockId]
             : [],
@@ -8678,6 +7762,45 @@ const applyFolioAIEditOperationsInternal = ({
     ...(normalizations.length > 0 && { normalizations }),
     nextRevisionId: revisionSeed,
   };
+};
+
+const applyFolioAIEditOperationsInternal = (
+  options: ApplyFolioAIEditOperationsInternalOptions,
+): FolioAIEditApplyOutcome => {
+  const { operations, revisionIdSeed, revisionStamp } = options;
+  const run = {
+    ...options,
+    moves: pairedMoveIds(operations),
+    date: new Date().toISOString(),
+  };
+  if (operations.length <= 1) return applyOneOperation(run);
+  return applyInListedOrder({
+    view: options.view,
+    snapshot: options.snapshot,
+    operations,
+    mode: options.mode ?? "tracked-changes",
+    idSeed: revisionIdSeed ?? revisionStamp?.idSeed ?? peekRevisionId(),
+    startRun: () => {
+      // The operations of a batch share one allowance for comparing words.
+      const shared =
+        options.wordDiffMode === "coarse"
+          ? {}
+          : { wordDiff: scopedWordDiffOptions(options.wordDiff) };
+      return ({ view, snapshot, operation, idSeed, moves }) =>
+        applyOneOperation({
+          ...run,
+          ...shared,
+          moves,
+          view,
+          snapshot,
+          operations: [operation],
+          ...(revisionIdSeed !== undefined && { revisionIdSeed: idSeed }),
+          ...(revisionStamp !== undefined && {
+            revisionStamp: { ...revisionStamp, idSeed },
+          }),
+        });
+    },
+  });
 };
 
 export const applyFolioAIEditOperations = (

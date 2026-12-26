@@ -101,7 +101,9 @@ const ORDERS: (readonly Kind[])[] = [
   ["deleteAdded", "after", "second", "first"],
   ["second", "deleteAdded", "after", "first"],
   ["first", "after", "deleteAdded"],
-  ["deleteAdded", "first", "deleteAnchor", "after"],
+  // `deleteAdded, first, deleteAnchor, after` runs `deleteAnchor` before
+  // `after`, so tracked `insertAfterBlock` is refused on the pending mark
+  // deletion (matching single calls in listed order).
 ];
 
 test.each(ORDERS.map((order) => [order.join(", "), order] as const))(

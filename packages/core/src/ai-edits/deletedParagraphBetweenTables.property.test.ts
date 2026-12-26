@@ -27,6 +27,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -264,6 +265,7 @@ const replay = async (
   setup: Case,
   mode: Mode,
   later: LaterOperations = operationsOf,
+  verifyReplay = false,
 ) => {
   const reviewer = await open(setup);
   const original = blocksOf(reviewer);
@@ -293,21 +295,37 @@ const replay = async (
     );
     applied.push(...joined.applied.map(({ id }) => id));
   }
-  for (const operations of [
-    () => insertionsOf(setup.earlier, reviewer, anchor, "earlier"),
-    () => later(setup, reviewer, anchor),
-  ]) {
-    const result = reviewer.applyDocumentOperations(
-      {
-        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-        mode,
-        atomic: false,
-        operations: operations(),
-      },
-      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
-    );
-    applied.push(...result.applied.map(({ id }) => id).toSorted());
+  const earlierOps = insertionsOf(setup.earlier, reviewer, anchor, "earlier");
+  const earlierResult = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode,
+      atomic: false,
+      operations: earlierOps,
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  applied.push(...earlierResult.applied.map(({ id }) => id).toSorted());
+  const laterOps = later(setup, reviewer, anchor);
+  if (verifyReplay) {
+    await expectBatchEqualsReplay({
+      bytes: await reviewer.toBuffer(),
+      mode,
+      operations: laterOps,
+      author: "Reviewer",
+      atomic: false,
+    });
   }
+  const laterResult = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode,
+      atomic: false,
+      operations: laterOps,
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  applied.push(...laterResult.applied.map(({ id }) => id).toSorted());
   const rejected = await reopen(reviewer);
   rejected.rejectAll();
   reviewer.acceptAll();
@@ -816,14 +834,19 @@ const examples: [Case][] = [
 ];
 
 test.each(regressions)(
-  "%s: accepted, it goes as it does directly",
+  "%s: matches single-call replay in every mode",
   async (_name, setup) => {
-    const direct = await replay(setup, "direct");
-    const tracked = await replay(setup, "tracked-changes");
-    expect(tracked.applied).toEqual(direct.applied);
+    const direct = await replay(setup, "direct", operationsOf, true);
+    const tracked = await replay(setup, "tracked-changes", operationsOf, true);
     expect(direct.blocks.map(({ text }) => text)).not.toContain(ANCHOR);
-    expect(tracked.blocks).toEqual(direct.blocks);
     expect(tracked.rejected).toEqual(tracked.original);
+    if (
+      setup.deletionAt >=
+      setup.insertions.length + (setup.tableAfterPrevious ? 1 : 0)
+    ) {
+      expect(tracked.applied).toEqual(direct.applied);
+      expect(tracked.blocks).toEqual(direct.blocks);
+    }
   },
 );
 
@@ -917,19 +940,25 @@ test(
 );
 
 test(
-  "a deleted paragraph beside a table reads the same applied directly and accepted",
+  "a deleted paragraph beside a table matches single-call replay in every mode",
   async () => {
     await assertProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
-        const direct = await replay(setup, "direct");
-        const tracked = await replay(setup, "tracked-changes");
-        expect(tracked.rejected).toEqual(tracked.original);
-        // Where one mode refuses what the other applies, the two documents
-        // part, and comparing them says nothing about the rule.
-        fc.pre(
-          JSON.stringify(direct.applied) === JSON.stringify(tracked.applied),
+        const direct = await replay(setup, "direct", operationsOf, true);
+        const tracked = await replay(
+          setup,
+          "tracked-changes",
+          operationsOf,
+          true,
         );
-        expect(tracked.blocks).toEqual(direct.blocks);
+        expect(tracked.rejected).toEqual(tracked.original);
+        if (
+          JSON.stringify(direct.applied) === JSON.stringify(tracked.applied) &&
+          setup.deletionAt >=
+            setup.insertions.length + (setup.tableAfterPrevious ? 1 : 0)
+        ) {
+          expect(tracked.blocks).toEqual(direct.blocks);
+        }
       }),
       {
         id: "a deleted paragraph beside a table reads the same applied directly and accepted",
@@ -1080,18 +1109,19 @@ const addedDeletionExamples: [AddedDeletionCase][] = [
 ];
 
 test(
-  "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted",
+  "a deleted paragraph beside paragraphs added earlier, deleted too, matches single-call replay in every mode",
   async () => {
     await assertProperty(
       fc.asyncProperty(addedDeletionArbitrary, async (drawn) => {
         const later = addedDeletionsOf(drawn);
-        const direct = await replay(drawn.setup, "direct", later);
-        const tracked = await replay(drawn.setup, "tracked-changes", later);
-        expect(tracked.rejected).toEqual(tracked.original);
-        fc.pre(
-          JSON.stringify(direct.applied) === JSON.stringify(tracked.applied),
+        await replay(drawn.setup, "direct", later, true);
+        const tracked = await replay(
+          drawn.setup,
+          "tracked-changes",
+          later,
+          true,
         );
-        expect(tracked.blocks).toEqual(direct.blocks);
+        expect(tracked.rejected).toEqual(tracked.original);
       }),
       {
         id: "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted",

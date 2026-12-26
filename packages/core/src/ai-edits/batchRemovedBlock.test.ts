@@ -63,11 +63,13 @@ describe("a batch that removes a block and then formats it", () => {
       { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
-    expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
-      "center",
-      "delete",
+    // Under listed-order execution (batch rule "Paragraph identity"), `delete` removes
+    // the paragraph first, so `center` is skipped with `missingBlock` and
+    // leaves the next paragraph untouched.
+    expect(result.applied.map(({ id }) => id)).toEqual(["delete"]);
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "center", reason: "missingBlock" },
     ]);
-    expect(result.skipped).toEqual([]);
     expect(reviewer.getContent().map(({ text }) => text)).toEqual([
       "First clause.",
       "Third clause.",
@@ -200,12 +202,17 @@ describe("a batch that removes a block and then formats it", () => {
       },
     );
 
+    // Under listed-order execution (batch rule "The rule"), `delete-content` on
+    // the final carrier runs first, leaving `merge-into-carrier` with a
+    // pending paragraph-mark deletion and `format-carrier` applying to the
+    // carrier.
     expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
       "delete-content",
       "format-carrier",
-      "merge-into-carrier",
     ]);
-    expect(result.skipped).toEqual([]);
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "merge-into-carrier", reason: "noopOperation" },
+    ]);
   });
 });
 

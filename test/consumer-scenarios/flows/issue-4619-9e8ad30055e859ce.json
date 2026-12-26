@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "title": "#4619: a merge that realigns the joined paragraph, which the batch then deletes [9e8ad30055e859ce]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 1797766459,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 832051879,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 1101252625,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "@1",
+          "mergedParagraphProperties": {
+            "alignment": "center"
+          }
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+dropOperation+unpin of 16f98bb26505780f"
+}

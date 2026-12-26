@@ -22,11 +22,6 @@ const INSERTION_PROPERTIES = {
   paragraph: { alignment: "center", spacing: { spaceAfter: 240 } },
 } as const;
 
-// The canonical session refuses to move a pending formatting change onto a
-// new final paragraph.
-const FINAL_MARK_REFUSAL =
-  "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.";
-
 const shape = (reviewer: FolioDocxReviewer) =>
   reviewer.snapshot().blocks.map((block) => {
     if (block.kind === "diagnostic")
@@ -62,9 +57,9 @@ for (const engine of [
         for (const session of ["live", "reopened"] as const) {
           test(`insert ${kind} after the last survivor of ${removed} terminal deletions (${finalKind}) / ${session} (${engine})`, async () => {
             // A heading's deletion leaves its pending style change on the
-            // survivor's mark, which a tracked insertion would move onto the
-            // new final paragraph.
-            const refused = engine === "canonical" && finalKind === "heading";
+            // final mark, so the insertion takes over the break the last
+            // survivor lost: rejected alone, it leaves that mark, empty.
+            const leavesMark = finalKind === "heading";
             const bytes = await createDocx(
               fromMarkdown(
                 Array.from(
@@ -128,23 +123,11 @@ for (const engine of [
                 ],
                 INSERTION_STAMP,
               );
-              if (refused && mode !== "direct") {
-                expect(inserted.applied).toEqual([]);
-                expect(inserted.skipped).toEqual([
-                  expect.objectContaining({
-                    id: "insert",
-                    reason: "pendingParagraphPropertyChange",
-                    message: FINAL_MARK_REFUSAL,
-                  }),
-                ]);
-                return;
-              }
               expect(inserted.skipped).toEqual([]);
               expect(inserted.applied).toHaveLength(1);
             };
             replay(direct, "direct");
             replay(tracked, "tracked-changes");
-            if (refused) return;
             replay(rejected, "tracked-changes");
             replay(selectivelyRejected, "tracked-changes");
             if (session === "reopened") {
@@ -170,10 +153,16 @@ for (const engine of [
                 .some(({ date }) => date === INSERTION_STAMP.date),
             ).toBe(false);
             selectivelyRejected.acceptAll();
-            expect(shape(selectivelyRejected)).toEqual(before.slice(0, 2));
-            expect(
-              shape(await open(await selectivelyRejected.toBuffer())),
-            ).toEqual(before.slice(0, 2));
+            for (const read of [
+              selectivelyRejected,
+              await open(await selectivelyRejected.toBuffer()),
+            ]) {
+              const left = shape(read);
+              expect(left.slice(0, 2)).toEqual(before.slice(0, 2));
+              expect(left.slice(2).map(({ text }) => text)).toEqual(
+                leavesMark ? [""] : [],
+              );
+            }
             tracked.acceptAll();
             expect(shape(tracked)).toEqual(shape(direct));
             rejected.rejectAll();

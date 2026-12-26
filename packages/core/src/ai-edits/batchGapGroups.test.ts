@@ -116,16 +116,16 @@ describe.each(MODES)("one accepted gap, %s", (mode) => {
     expect(batch).toEqual(oneAtATime);
   });
 
-  test("a table put there after a paragraph the batch put there first applies", async () => {
+  test("a table put there after a paragraph is refused, the paragraph apart from the words", async () => {
     const { batch, oneAtATime } = await batchAndOneAtATime(
       three,
       finalDeleted,
       mode,
       (ids) => [paragraphBefore(ids), tableBefore(ids)],
     );
-    expect(oneAtATime.skipped).toEqual([]);
+    expect(oneAtATime.skipped).toEqual(["table:pendingParagraphMarkDeletion"]);
     expect(batch).toEqual(oneAtATime);
-    expect(batch.accepted).toEqual(["P0 clause.", "P1 clause.Added.", "Cell"]);
+    expect(batch.accepted).toEqual(["P0 clause.", "P1 clause.", "Added."]);
   });
 
   test("a block put beside a paragraph a direct deletion joins away stays beside it", async () => {

@@ -291,6 +291,30 @@
       "digest": "69dd6d6a",
       "note": "#3726: a merge below the deletion of a row whose first cell starts a vertical merge is refused in either mode (path at factor 4).",
       "date": "2026-11-27"
+    },
+    {
+      "seed": -2080958946,
+      "path": "26:3:5:13:2:10:11:10:11:10:10:11:12:11:10:10:16:13:13:18:13:17:15:17:21:15:15:13:13:13:13:13:13:13:24:17:15:13:13:21:6:3:4:5:2:15:18:17",
+      "digest": "abc76a5e",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n0\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n2\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n4\"}]},[{\"anchor\":4,\"other\":267688593,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":641859123,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"after\",\"valueCount\":2}]]",
+      "note": "A cell pending removal by a tracked merge still names its column, so an edit there is refused as a pending table change.",
+      "date": "2026-12-24"
+    },
+    {
+      "seed": 678085838,
+      "path": "96:3:3:6:9:9:10:13:13:13:11:11:11:11:11:12:12:22:3:4:5:5:5:28:22:22:24:22:36:24:24",
+      "digest": "736edbba",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n5\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"deleteTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1090895001,\"other\":1496913286,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A merge is refused tracked while a deleted row it would cut still stands, and applied directly.",
+      "date": "2026-12-24"
+    },
+    {
+      "seed": 703614156,
+      "path": "52:3:3:15:13:34:23:29:24:25:25:25:26:29:24:24:24:24:24:24:24:24",
+      "digest": "bd6caac4",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":1,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n6\"}]},[{\"anchor\":627267373,\"other\":99365864,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1656905087,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A row added before one whose empty first cell a merge listed before it covered: the row is named through a cell of its own, not the paragraph the merge hid.",
+      "date": "2026-12-25"
     }
   ],
   "keep merges whole across mixed batches on nested merged tables": [
@@ -315,6 +339,54 @@
       "counterexample": "[{\"rows\":1,\"columns\":1,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\",\"nested\":{\"rows\":3,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n0\"},{\"row\":1,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"}]}}]},[{\"anchor\":363083496,\"other\":0,\"kind\":\"splitTableCell\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":15724081,\"other\":0,\"kind\":\"replaceBlock\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":559405376,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
       "note": "#4208: a split of a cell a column deletion only narrows left a half in the removed column, losing a replacement written there.",
       "date": "2026-12-07"
+    },
+    {
+      "seed": -414916344,
+      "path": "80:4:4:4:7:11:7:7:9:9:9:9:9:16:10:6:16:13:7:9:8:9:9:9:9:16:2:23:8:15:2:13",
+      "digest": "0dfc2ef7",
+      "counterexample": "[{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c0\",\"nested\":{\"rows\":3,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":2,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n5\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n6\"}]}},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c1\"},{\"row\":0,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c2\"},{\"row\":1,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c3\"},{\"row\":1,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c4\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c5\"},{\"row\":2,\"column\":2,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c6\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{__proto__:null,\"anchor\":1638303871,\"other\":107879148,\"kind\":\"mergeTableCells\",\"position\":\"after\",\"valueCount\":undefined},{__proto__:null,\"anchor\":943623764,\"other\":616212091,\"kind\":\"deleteTableRow\",\"position\":\"before\",\"valueCount\":2}]]",
+      "note": "A row a merge collapsed in a nested table stays gone after a column joins the outer table.",
+      "date": "2026-12-23"
+    },
+    {
+      "seed": 1723084018,
+      "path": "46:0:1:1:0:0:3:1:2:2:13:5:8:5:9:10:0:0:1:1:1:1:1:1:9:3:3:3:3:3:3:3:3:3:5:3:4:3:3:3:3:4:3:3:4:4:4:4:4:5:4:6:5:4:7:8:5:5:4:6:4:4:4:5:5:5",
+      "digest": "2d0e32cb",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"c0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c1\",\"nested\":{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]}},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"c2\"}]},[{\"anchor\":0,\"other\":545080195,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":116513360,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A nested table a merge of the outer table moves keeps its rows.",
+      "date": "2026-12-23"
+    },
+    {
+      "seed": 1650166212,
+      "path": "28:2:4:4:5:0:2:3:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:3:2:2:5:3:3:3:4:3:3:7:3:3:3:6:2:3:4:2:2:2:2:3:3:4:3:9:3:3",
+      "digest": "a06f600a",
+      "counterexample": "[{\"rows\":2,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":0,\"column\":2,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n4\"}]},[{\"anchor\":0,\"other\":18718517,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1060880526,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A column boundary every row merges across is skipped, not placed at the merged cell's edge.",
+      "date": "2026-12-24"
+    },
+    {
+      "seed": 912480725,
+      "path": "21:1:1:1:1:1:1:1:1:1:1:3:2:14:2:2:4:2:2:2:6:7:7:7:7:7:7:7:7:7:7:7:7",
+      "digest": "1ac4aecf",
+      "counterexample": "[{\"rows\":2,\"columns\":3,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":2,\"columnSpan\":2,\"text\":\"n1\"},{\"row\":1,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]},[{\"anchor\":31553986,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A continuation cell whose records share an object survives the editor's cell transport.",
+      "date": "2026-12-24"
+    },
+    {
+      "seed": -1378972141,
+      "path": "62:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:7:8:1:1:8:17:6:8:6:6:8:14:8:8:8:8:1:2:2",
+      "digest": "24bd1404",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\"}]},[{\"anchor\":655830469,\"other\":1902074369,\"kind\":\"mergeTableCells\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"after\",\"valueCount\":undefined}]]",
+      "note": "A row put after a cell a pending merge spans down keeps cells of its own, or is refused.",
+      "date": "2026-12-24"
+    },
+    {
+      "seed": -233828896,
+      "path": "32:0:0:0:0:0:0:0:0:0:0:1:1:2:2:3:2:5:2:2:2:2:2:2:2:2:2:2:4:2:2:2:2:2:3:2:2:2:2:2:3:4:4:4:17:8:4:4:4:4:4:11:11:11",
+      "digest": "5275f333",
+      "counterexample": "[{\"rows\":2,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n0\"},{\"row\":0,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"}]},[{\"anchor\":0,\"other\":0,\"kind\":\"splitTableCell\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":369354124,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":1082118806,\"other\":0,\"kind\":\"insertTableRow\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "A row inserted beside a cell that a split of the same batch shows again, once the column of the other cell is deleted.",
+      "date": "2026-12-26"
     }
   ]
 }

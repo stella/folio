@@ -1,0 +1,5 @@
+{
+  "reason": "An insertion beside a paragraph pending deletion works out which block takes over the deleted paragraph's break and records where that break came from, so both decisions give the right paragraphs. This is part of the block insertion operation, which runs on every apply.",
+  "react": { "docxOps": 2700 },
+  "vue": { "docxOps": 2700 }
+}

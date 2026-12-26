@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "title": "#4619: two tables around a deletion, after an accepted split and an insertion [f5b413f8188c4879]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 1518300418,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "1BF99289",
+          "offset": 1
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "accept one",
+      "seed": 3506379175
+    },
+    {
+      "action": "core batch",
+      "seed": 2,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7735D914",
+          "text": "Schedule"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "7B806329",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "1BF99289"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin of 1cc03748407dea46"
+}

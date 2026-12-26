@@ -46,9 +46,6 @@ import {
   freshLeasedIds,
   ID_LEASE_KINDS,
   type IdLease,
-  type InsertBlocksOp,
-  type InsertContentOp,
-  type InsertTextOp,
   isBlockBoundary,
   normalizeForOps,
   OP_STORIES,
@@ -90,6 +87,7 @@ import { ListNormalizationCache } from "../docx/listModelNormalization";
 import { copyNormalizedSourceParts } from "../docx/normalizedSourceParts";
 import {
   cloneDocumentWithParagraphPropertySources,
+  cloneWithParagraphPropertySources,
   copyDocumentParagraphPropertySourceContract,
   getProseParagraphPropertySourceToken,
   markParagraphPropertySourceTransfers,
@@ -132,7 +130,9 @@ import {
   collectPairedBookmarkIds,
   footnoteToProseDoc,
   headerFooterToProseDoc,
+  patchProseDocWindow,
   ProjectionBlockCache,
+  projectProseDoc,
   toProseDoc,
 } from "../prosemirror/conversion/toProseDoc";
 import { COMMENT_RANGE_BOUNDARY_NODE_NAME } from "../prosemirror/extensions/nodes/CommentRangeBoundaryExtension";
@@ -181,14 +181,15 @@ import {
 } from "./canonicalMutationOps";
 import {
   type BlockParagraph,
+  BlockStarts,
   type ParagraphAddress,
   ParagraphIdIndex,
   type ParagraphInline,
   type ParagraphSlot,
   type ProjectedBlock,
   sameIdOrder,
-  storyFactContributions,
   type StoryProjectionFacts,
+  updatedStoryFacts,
 } from "./canonicalProjectionBlocks";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 import {
@@ -210,6 +211,7 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
+  carryTouchedPropertySources,
   preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
@@ -568,15 +570,15 @@ class CanonicalProjection {
   readonly index: ParagraphIdIndex;
   readonly facts: StoryProjectionFacts;
   readonly reusable: boolean;
-  /** Where each top-level node starts. */
-  private readonly starts: readonly number[];
+  /** Where each top-level node starts, shifted in O(1) across window edits. */
+  private cachedStarts: BlockStarts | undefined;
   private readonly addresses: Map<string, ParagraphAddress>;
 
   constructor(
     options: CanonicalProjectionOptions,
     /** What a projection of an equal document already worked out. */
     held?: {
-      starts: readonly number[];
+      starts: BlockStarts | undefined;
       addresses: Map<string, ParagraphAddress>;
     },
   ) {
@@ -588,17 +590,31 @@ class CanonicalProjection {
     this.facts = options.facts;
     this.reusable = options.reusable;
     this.addresses = held?.addresses ?? new Map();
-    if (held !== undefined) {
-      this.starts = held.starts;
-      return;
-    }
-    const starts: number[] = [];
-    let position = 0;
-    for (let child = 0; child < this.doc.childCount; child += 1) {
-      starts.push(position);
-      position += this.doc.child(child).nodeSize;
-    }
-    this.starts = starts;
+    this.cachedStarts = held?.starts;
+  }
+
+  private get starts(): BlockStarts {
+    return (this.cachedStarts ??= BlockStarts.of(this.doc));
+  }
+
+  replacedStarts({
+    start,
+    end,
+    doc,
+    window,
+  }: {
+    start: number;
+    end: number;
+    doc: PMNode;
+    window: readonly ProjectedBlock[];
+  }): BlockStarts | undefined {
+    return this.cachedStarts?.replaced({
+      start,
+      end,
+      previousDoc: this.doc,
+      doc,
+      window,
+    });
   }
 
   /**
@@ -618,7 +634,7 @@ class CanonicalProjection {
         facts: this.facts,
         reusable: this.reusable,
       },
-      { starts: this.starts, addresses: this.addresses },
+      { starts: this.cachedStarts, addresses: this.addresses },
     );
   }
 
@@ -641,7 +657,7 @@ class CanonicalProjection {
       blockId: entry.blockId,
       container: entry.container ?? this.content,
       start:
-        (this.starts[block] ?? panic("Missing block start")) + entry.offset,
+        (this.starts.get(block) ?? panic("Missing block start")) + entry.offset,
       text: inline.value.text,
       gaps: inline.value.gaps,
       node: entry.node,
@@ -680,14 +696,14 @@ class CanonicalProjection {
     let block = -1;
     while (low <= high) {
       const middle = (low + high) >> 1;
-      if ((this.starts[middle] ?? 0) < position) {
+      if ((this.starts.get(middle) ?? 0) < position) {
         block = middle;
         low = middle + 1;
       } else high = middle - 1;
     }
     const paragraphs = this.blocks[block]?.paragraphs;
     if (paragraphs === undefined) return undefined;
-    const relative = position - (this.starts[block] ?? 0);
+    const relative = position - (this.starts.get(block) ?? 0);
     low = 0;
     high = paragraphs.length - 1;
     let found = -1;
@@ -1100,11 +1116,12 @@ type ProjectStoryOptions = {
   /** A projection of the story whose top-level blocks this one may keep. */
   previous?: CanonicalProjection;
   /**
-   * Align each paragraph's source with its node when the paragraph is first
-   * addressed, not now, unless it holds comments: for a session opening a
-   * story, which addresses few of its paragraphs before an edit.
+   * Align each paragraph only when first addressed. True on initial session
+   * open and on unpublished intermediate drafts; false on commits.
    */
   deferInline?: boolean;
+  /** Whether to validate the ProseMirror document. False only on unpublished drafts. */
+  validate?: boolean;
 };
 
 /** Whether a paragraph anchors a text box, which converts to a block of its own. */
@@ -1643,6 +1660,13 @@ type StoryWalkOptions = {
   inline: InlineProjectionCache | undefined;
   /** Whether a walk of every block aligns each paragraph only when it is first addressed. */
   deferInline: boolean;
+  /** Precomputed story facts when `patchProseDocWindow` already checked the window. */
+  precomputedWindow?: {
+    start: number;
+    end: number;
+    newEnd: number;
+    facts: StoryProjectionFacts;
+  };
 };
 
 const passCommentMarkers = (
@@ -1673,9 +1697,11 @@ const projectEveryBlock = ({
   const pairedBookmarkIds = collectPairedBookmarkIds(content);
   const rangedIds = new Set<number>();
   const referencedIds = new Set<number>();
+  const commentIds = new Set<number>();
   const commentWalk = {
     markersOf,
     visit(item: { type: string; id: number }) {
+      commentIds.add(item.id);
       if (item.type === "commentRangeStart") rangedIds.add(item.id);
       if (item.type === "commentReference") referencedIds.add(item.id);
     },
@@ -1691,6 +1717,7 @@ const projectEveryBlock = ({
     pairedBookmarkIds,
     rangedIds,
     pointIds: new Set([...referencedIds].filter((id) => !rangedIds.has(id))),
+    commentIds,
   };
   const open = new OpenComments([]);
   const passComments = commentPasser(markersOf, open);
@@ -1807,41 +1834,64 @@ const projectEveryBlock = ({
  */
 const projectChangedBlocks = (
   previous: CanonicalProjection,
-  { doc, content, story, markersOf, inline }: StoryWalkOptions,
+  {
+    doc,
+    content,
+    story,
+    markersOf,
+    inline,
+    deferInline,
+    precomputedWindow,
+  }: StoryWalkOptions,
 ): CanonicalProjection | undefined => {
   if (!previous.reusable || !sameStory(previous.story, story)) return undefined;
   const before = previous.blocks;
   const count = content.length;
   if (doc.childCount !== count) return undefined;
-  const unchanged = (block: ProjectedBlock | undefined, at: number): boolean =>
-    block !== undefined &&
-    block.source === content[at] &&
-    block.node === doc.child(at);
-  let start = 0;
-  while (
-    start < count &&
-    start < before.length &&
-    unchanged(before[start], start)
-  )
-    start += 1;
-  let after = 0;
-  while (
-    after < count - start &&
-    after < before.length - start &&
-    unchanged(before[before.length - 1 - after], count - 1 - after)
-  )
-    after += 1;
-  const end = before.length - after;
-  const newEnd = count - after;
-  // The bookmarks paired and the comments ranged across the story stay the
-  // same when the walked blocks contribute what the ones they replace did.
-  if (
-    !sameIdOrder(
-      storyFactContributions(previous.content.slice(start, end), markersOf),
-      storyFactContributions(content.slice(start, newEnd), markersOf),
+  let start: number;
+  let end: number;
+  let newEnd: number;
+  let facts: StoryProjectionFacts | undefined;
+  if (precomputedWindow !== undefined) {
+    start = precomputedWindow.start;
+    end = precomputedWindow.end;
+    newEnd = precomputedWindow.newEnd;
+    facts = precomputedWindow.facts;
+  } else {
+    const unchanged = (
+      block: ProjectedBlock | undefined,
+      at: number,
+    ): boolean =>
+      block !== undefined &&
+      block.source === content[at] &&
+      block.node === doc.child(at);
+    start = 0;
+    while (
+      start < count &&
+      start < before.length &&
+      unchanged(before[start], start)
     )
-  )
-    return undefined;
+      start += 1;
+    let after = 0;
+    while (
+      after < count - start &&
+      after < before.length - start &&
+      unchanged(before[before.length - 1 - after], count - 1 - after)
+    )
+      after += 1;
+    end = before.length - after;
+    newEnd = count - after;
+    // The bookmarks paired and the comments ranged across the story stay the
+    // same when the walked blocks contribute what the ones they replace did, or
+    // only introduce brand-new comment ids closed inside the replaced window.
+    facts = updatedStoryFacts({
+      previous: previous.facts,
+      before: previous.content.slice(start, end),
+      after: content.slice(start, newEnd),
+      markersOf,
+    });
+  }
+  if (facts === undefined) return undefined;
   const removed = new Set<string>();
   for (let index = start; index < end; index += 1)
     for (const id of before[index]?.sourceIds ?? []) removed.add(id);
@@ -1859,7 +1909,7 @@ const projectChangedBlocks = (
   const projectedSources = new Set<Paragraph>();
   const projectedBoxed = new Set<Paragraph>();
   const walk: BlockWalk = {
-    facts: previous.facts,
+    facts,
     open,
     content,
     locate: (paraId) => sources.get(paraId),
@@ -1882,8 +1932,8 @@ const projectChangedBlocks = (
       continuationSources,
     ),
     inline,
-    // The blocks an edit changed are aligned as it commits.
-    deferInline: false,
+    // Committed edits align eagerly; unpublished drafts align on first read.
+    deferInline,
   };
   const window: ProjectedBlock[] = [];
   for (let index = start; index < newEnd; index += 1) {
@@ -1912,15 +1962,21 @@ const projectChangedBlocks = (
   )
     return undefined;
   const blocks = [...before.slice(0, start), ...window, ...before.slice(end)];
-  return new CanonicalProjection({
-    doc,
-    story,
-    content,
-    blocks,
-    index: previous.index.replaced({ start, end, removed, window, blocks }),
-    facts: previous.facts,
-    reusable: true,
-  });
+  const nextStarts = previous.replacedStarts({ start, end, doc, window });
+  return new CanonicalProjection(
+    {
+      doc,
+      story,
+      content,
+      blocks,
+      index: previous.index.replaced({ start, end, removed, window, blocks }),
+      facts,
+      reusable: true,
+    },
+    nextStarts === undefined
+      ? undefined
+      : { starts: nextStarts, addresses: new Map() },
+  );
 };
 
 const project = ({
@@ -1930,6 +1986,7 @@ const project = ({
   caches,
   previous,
   deferInline,
+  validate,
 }: ProjectStoryOptions): Result<CanonicalProjection, CanonicalSessionError> => {
   const body = findStoryBody(document, story);
   if (!body) return refuse("The canonical story no longer exists.", STALE);
@@ -1945,16 +2002,73 @@ const project = ({
       numbering: document.package.numbering,
     }),
     tableReviewGeometry: "physical" as const,
+    ...(validate === false ? { validate: false } : {}),
   };
+  const markersOf = caches?.comments.read ?? paragraphCommentMarkers;
+  let precomputedWindow: StoryWalkOptions["precomputedWindow"];
   const converted = Result.try({
     try: () => {
-      if (story === OP_STORIES.MAIN)
-        return toProseDoc(
+      if (story === OP_STORIES.MAIN) {
+        if (
+          previous !== undefined &&
+          previous.reusable &&
+          sameStory(previous.story, story) &&
+          caches !== undefined &&
+          previous.doc.childCount === previous.content.length
+        ) {
+          const prevContent = previous.content;
+          const nextContent = body.content;
+          let start = 0;
+          while (
+            start < nextContent.length &&
+            start < prevContent.length &&
+            prevContent[start] === nextContent[start]
+          )
+            start += 1;
+          let after = 0;
+          while (
+            after < nextContent.length - start &&
+            after < prevContent.length - start &&
+            prevContent[prevContent.length - 1 - after] ===
+              nextContent[nextContent.length - 1 - after]
+          )
+            after += 1;
+          const end = prevContent.length - after;
+          const newEnd = nextContent.length - after;
+          const nextFacts = updatedStoryFacts({
+            previous: previous.facts,
+            before: prevContent.slice(start, end),
+            after: nextContent.slice(start, newEnd),
+            markersOf,
+          });
+          if (nextFacts !== undefined) {
+            const patched = patchProseDocWindow({
+              document,
+              previousDoc: previous.doc,
+              previousContent: prevContent,
+              start,
+              end,
+              newEnd,
+              pairedBookmarkIds: nextFacts.pairedBookmarkIds,
+              rangedCommentIds: nextFacts.rangedIds,
+              openBefore: previous.blocks[start - 1]?.openAfter ?? [],
+              followingOpenBefore: previous.blocks[end]?.openBefore,
+              options: { ...options, blockCache: caches.blocks },
+            });
+            if (patched !== undefined) {
+              precomputedWindow = { start, end, newEnd, facts: nextFacts };
+              return patched;
+            }
+          }
+        }
+        const convert = validate === false ? projectProseDoc : toProseDoc;
+        return convert(
           document,
           caches === undefined
             ? options
             : { ...options, blockCache: caches.blocks },
         );
+      }
       if (story.kind === "header" || story.kind === "footer")
         return headerFooterToProseDoc(body.content, options);
       return footnoteToProseDoc(body.content, options);
@@ -1971,11 +2085,11 @@ const project = ({
     doc: converted.value,
     content: body.content,
     story,
-    markersOf: caches?.comments.read ?? paragraphCommentMarkers,
+    markersOf,
     inline: caches?.inline,
-    // A projection after an edit aligns every paragraph it walks, so a
-    // commit is refused when its result does not align.
-    deferInline: deferInline === true && previous === undefined,
+    // Committed edits align eagerly; initial open and unpublished drafts defer.
+    deferInline: deferInline === true,
+    ...(precomputedWindow === undefined ? {} : { precomputedWindow }),
   };
   const kept =
     previous === undefined ? undefined : projectChangedBlocks(previous, walk);
@@ -2295,6 +2409,11 @@ export const publishCanonicalProjection = ({
 export type CanonicalSessionAdmission =
   typeof CANONICAL_ADMISSION.edit | typeof CANONICAL_ADMISSION.comparison;
 
+export type CanonicalStagedBatch = {
+  readonly ops: readonly DocumentOp[];
+  readonly normalizeAfter?: true;
+};
+
 type StageOptions = {
   typing?: CanonicalTyping;
   /** Defaults to an edit. */
@@ -2306,6 +2425,7 @@ type StageOptions = {
   history: CanonicalHistoryEffect;
   propertySourceDocument?: Document;
   stagedApplied?: AppliedDocumentOp;
+  stagedBatches?: readonly CanonicalStagedBatch[];
   story?: OpStory;
   previousProjection?: CanonicalProjection;
   /**
@@ -2329,11 +2449,11 @@ type JournalledOpsOptions = {
   batches: CanonicalBatches;
   postSelection: CanonicalSelection;
   stagedApplied?: AppliedDocumentOp;
+  stagedBatches?: readonly CanonicalStagedBatch[];
   semantic?: CanonicalInputSemantic;
   admission?: CanonicalAdmission;
 };
 
-type StageableOperation = InsertBlocksOp | InsertContentOp | InsertTextOp;
 type OperationEffect = Pick<AppliedDocumentOp, "inverse" | "touched"> & {
   document?: never;
 };
@@ -2342,6 +2462,7 @@ type VerifiedOperation = {
   readonly document: ReadonlyDocument;
   readonly revisions: readonly number[];
   readonly folded: readonly number[];
+  readonly absorbed: AppliedDocumentOp["touched"]["absorbed"];
 };
 
 type CanonicalSessionSeedOptions = {
@@ -3393,7 +3514,10 @@ class CanonicalSession {
     if (mode.isErr()) return refuseOp(mode.error);
     const compiled = this.requireMutationOps().compileEditorIntent(
       this.currentDocument,
-      { intent, mode: mode.value },
+      {
+        intent,
+        mode: mode.value,
+      },
     );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
@@ -3796,58 +3920,84 @@ class CanonicalSession {
       {
         before: Document;
         document: Document;
-        op: StageableOperation;
+        ops: DocumentOp[];
         effect: OperationEffect;
         recorded: RecordedRevisionIds;
       }
     >();
     let document = base;
-    // Each verified operation applied as its own batch.
+    // Each verified operation batch applied in turn.
     const batches: DocumentOp[][] = [];
     const effects: OperationEffect[] = [];
     const recorded: RecordedRevisionIds[] = [];
 
-    return {
-      apply: (
-        before: Document,
-        input: StageableOperation,
-      ): Result<VerifiedOperation, DocumentOpRefusal> => {
-        // Own the operation that is both applied and journalled. Neither
-        // caller changes nor a speculative attempt can rewrite that pairing.
-        const op = structuredClone(input);
-        return this.requireMutationOps()
-          .applyDocumentOps(before, [op])
-          .map((applied) => {
-            const {
-              document: next,
-              inverse,
-              touched,
-              revisions,
-              folded,
-            } = applied;
-            const view = Object.freeze({
-              document: next,
-              revisions: Object.freeze([...revisions]),
-              folded: Object.freeze([...folded]),
-            });
-            verified.set(view, {
-              before,
-              document: next,
-              op,
-              effect: { inverse, touched },
-              recorded: { revisions, folded },
-            });
-            return view;
+    const applyBatch = (
+      before: Document,
+      input: readonly DocumentOp[],
+    ): Result<VerifiedOperation, DocumentOpRefusal> => {
+      // Own the operations that are both applied and journalled. Neither
+      // caller changes nor a speculative attempt can rewrite that pairing.
+      const ops = cloneWithParagraphPropertySources([...input]);
+      return this.requireMutationOps()
+        .applyDocumentOps(before, ops)
+        .map((applied) => {
+          const {
+            document: rawNext,
+            inverse,
+            touched,
+            revisions,
+            folded,
+          } = applied;
+          // Carry property sources onto unsealed touched paragraphs before draft
+          // projections seal them, so final staging reuses cached blocks.
+          const next = carryTouchedPropertySources({
+            target: rawNext,
+            source: before,
+            stories: changedStories({ document: rawNext, previous: before }),
+            touched,
           });
-      },
-      append: (view: VerifiedOperation): boolean => {
-        const step = verified.get(view);
-        if (step === undefined || step.before !== document) return false;
-        verified.delete(view);
-        document = step.document;
-        batches.push([step.op]);
-        effects.push(step.effect);
-        recorded.push(step.recorded);
+          const view = Object.freeze({
+            document: next,
+            revisions: Object.freeze([...revisions]),
+            folded: Object.freeze([...folded]),
+            absorbed: touched.absorbed,
+          });
+          verified.set(view, {
+            before,
+            document: next,
+            ops,
+            effect: { inverse, touched },
+            recorded: { revisions, folded },
+          });
+          return view;
+        });
+    };
+
+    return {
+      applyBatch,
+      append: (views: readonly VerifiedOperation[]): boolean => {
+        // Validate the entire chain first so a broken step leaves staging untouched.
+        const resolved: {
+          view: VerifiedOperation;
+          step: NonNullable<ReturnType<typeof verified.get>>;
+        }[] = [];
+        const seen = new Set<VerifiedOperation>();
+        let cursor = document;
+        for (const view of views) {
+          if (seen.has(view)) return false;
+          const step = verified.get(view);
+          if (step === undefined || step.before !== cursor) return false;
+          seen.add(view);
+          resolved.push({ view, step });
+          cursor = step.document;
+        }
+        for (const { view, step } of resolved) {
+          verified.delete(view);
+          document = step.document;
+          batches.push(step.ops);
+          effects.push(step.effect);
+          recorded.push(step.recorded);
+        }
         return true;
       },
       prepare: (
@@ -3877,12 +4027,13 @@ class CanonicalSession {
       /** Stage batches the compiler applied itself, in turn, under this admission. */
       prepareBatches: (
         state: EditorState,
-        compiled: CanonicalBatches,
+        compiled: readonly CanonicalStagedBatch[],
         postSelection: CanonicalSelection,
       ): Result<CanonicalCommit, CanonicalSessionError> =>
         this.prepareJournalledOps({
           state,
-          batches: compiled,
+          batches: compiled.map(({ ops }) => ops),
+          stagedBatches: compiled,
           postSelection,
           admission,
         }),
@@ -3894,6 +4045,7 @@ class CanonicalSession {
     batches,
     postSelection,
     stagedApplied,
+    stagedBatches,
     semantic = "structure",
     admission,
   }: JournalledOpsOptions): Result<CanonicalCommit, CanonicalSessionError> {
@@ -3916,6 +4068,7 @@ class CanonicalSession {
       origin: "input",
       history: "opened",
       ...(stagedApplied === undefined ? {} : { stagedApplied }),
+      ...(stagedBatches === undefined ? {} : { stagedBatches }),
       ...(admission === undefined ? {} : { admission }),
       onPublish: (inverse, version, shown) => {
         const entry = {
@@ -4321,6 +4474,31 @@ class CanonicalSession {
         projection: projected.value,
       });
     return projected;
+  }
+
+  /**
+   * Project a staged draft document incrementally from `previous`, reusing
+   * unchanged top-level block conversions and projections.
+   */
+  projectDraft(
+    document: Document,
+    story: OpStory,
+    previous: CanonicalProjection,
+  ): Result<CanonicalProjection, CanonicalSessionError> {
+    return project({
+      document,
+      styles: this.styles,
+      caches: this.caches,
+      story,
+      previous,
+      deferInline: true,
+      validate: false,
+    });
+  }
+
+  normalizeListDraft(document: Document): Document {
+    return normalizeCanonicalListRendering(document, this.caches.lists)
+      .document;
   }
 
   /**
@@ -4812,6 +4990,7 @@ class CanonicalSession {
     onPublish,
     propertySourceDocument,
     stagedApplied,
+    stagedBatches,
     story = OP_STORIES.MAIN,
     previousProjection,
     remote,
@@ -4827,12 +5006,53 @@ class CanonicalSession {
     if (previous.isErr()) return previous;
     const checked = this.checkState(state, previous.value);
     if (checked.isErr()) return checked;
+    const applyStagedBatches = () => {
+      const mutationOps = this.requireMutationOps();
+      const nonEmptyStaged = stagedBatches?.filter(({ ops }) => ops.length > 0);
+      if (
+        nonEmptyStaged === undefined ||
+        !nonEmptyStaged.some(({ normalizeAfter }) => normalizeAfter === true)
+      ) {
+        return mutationOps.applyDocumentBatches(this.currentDocument, batches);
+      }
+      let current = this.currentDocument;
+      const effects: Parameters<
+        typeof mutationOps.combineEditEffects
+      >[1][number][] = [];
+      for (const entry of nonEmptyStaged) {
+        const step = mutationOps.applyDocumentOps(current, entry.ops);
+        if (step.isErr()) return step;
+        let stepDoc = step.value.document;
+        let stepInverse = step.value.inverse;
+        if (
+          entry.normalizeAfter === true &&
+          stepDoc.package.numbering !== undefined
+        ) {
+          const normalizedStep = normalizeCanonicalListRendering(
+            stepDoc,
+            this.caches.lists,
+          );
+          if (normalizedStep.document !== stepDoc) {
+            stepDoc = normalizedStep.document;
+            // Undo takes the step's numbering back before the step itself.
+            stepInverse = mutationOps.inverseMeetingDocument(
+              stepDoc,
+              normalizedStep.inverse.concat(stepInverse),
+            );
+          }
+        }
+        const { document: _stepDocument, ...stepEffects } = step.value;
+        effects.push({
+          ...stepEffects,
+          inverse: stepInverse,
+        });
+        current = stepDoc;
+      }
+      return Result.ok(mutationOps.combineEditEffects(current, effects));
+    };
     const applied =
       stagedApplied === undefined
-        ? this.requireMutationOps().applyDocumentBatches(
-            this.currentDocument,
-            batches,
-          )
+        ? applyStagedBatches()
         : Result.ok(stagedApplied);
     if (applied.isErr()) return refuseOp(applied.error);
     if (applied.value.inverse.length === 0)

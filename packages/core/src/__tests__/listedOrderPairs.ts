@@ -10,13 +10,7 @@ import { panic } from "better-result";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import {
-  coversMode,
-  distanceOf,
-  type ListedOrderDifference,
-  type ListedOrderFamily,
-  type ListedOrderKind,
-} from "../../../../test/consumer-scenarios/support/listed-order-families";
+import { replayInListedOrder } from "../../../../test/consumer-scenarios/support/contract-replay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createFolioAITextRangeHandle } from "../ai-edits/snapshot";
 import {
@@ -48,6 +42,30 @@ const ENDING =
   aligned("1000000C", "Charlie three", "center");
 const OPENING = `<w:p w14:paraId="10000003"><w:r><w:t>Opening</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:ins w:id="9" ${STAMP}><w:r><w:t> added</w:t></w:r></w:ins></w:p>`;
 const PLAIN = paragraph("10000004", "Plain");
+
+type ListedOrderKind =
+  | "delete"
+  | "merge"
+  | "mergeSpaced"
+  | "mergeAligned"
+  | "properties"
+  | "insertBefore"
+  | "insertAfter"
+  | "tableBefore"
+  | "tableAfter"
+  | "replace"
+  | "empty"
+  | "find"
+  | "findRepeated"
+  | "comment"
+  | "split"
+  | "replaceRange"
+  | "formatRange"
+  | "commentRange";
+
+/** How a batch differs from its operations in turn. */
+export type ListedOrderDifference =
+  "keepsUnmapped" | "refuses" | "applies" | "reason" | "document";
 
 export const PAIR_CONTAINERS = ["body", "cell", "footnote"] as const;
 export type PairContainer = (typeof PAIR_CONTAINERS)[number];
@@ -303,61 +321,6 @@ export const operationBefore = (edit: PairEdit): FolioDocumentOperation =>
     ? edit.operation
     : edit.operationAt(edit.place, PAIR_BLOCKS[edit.at].text);
 
-/** Where a place of `before` stands in `after`, or nothing once changed. */
-const movedWithin = (
-  before: string,
-  after: string,
-  { from, to }: Pick<Place, "from" | "to">,
-): Pick<Place, "from" | "to"> | undefined => {
-  const limit = Math.min(before.length, after.length);
-  let prefix = 0;
-  while (prefix < limit && before[prefix] === after[prefix]) prefix += 1;
-  if (to <= prefix) return { from, to };
-  let suffix = 0;
-  while (
-    suffix < limit - prefix &&
-    before.at(-1 - suffix) === after.at(-1 - suffix)
-  )
-    suffix += 1;
-  const shift = after.length - before.length;
-  return from >= before.length - suffix
-    ? { from: from + shift, to: to + shift }
-    : undefined;
-};
-
-type Block = { id: string; text: string };
-/**
- * The place an edit named before the batch, in the document the edit before
- * it left: in its own paragraph, or in the one that took its text over.
- */
-const placeNow = (
-  edit: PairEdit & PlacedEdit,
-  blocks: readonly Block[],
-): { place: Place; text: string } | undefined => {
-  const { text: before } = PAIR_BLOCKS[edit.at];
-  const own = blocks.find(({ id }) => id === edit.place.blockId);
-  const within = own && movedWithin(before, own.text, edit.place);
-  if (own && within)
-    return { place: { blockId: own.id, ...within }, text: own.text };
-  // No paragraph shares a word with another, so its words find the text.
-  const words = before.slice(edit.place.from).trimStart();
-  const other = blocks.find(
-    ({ id, text }) => id !== edit.place.blockId && text.includes(words),
-  );
-  if (other === undefined) return undefined;
-  const from = other.text.indexOf(before.slice(edit.place.from));
-  return from < 0
-    ? undefined
-    : {
-        place: {
-          blockId: other.id,
-          from,
-          to: from + edit.place.to - edit.place.from,
-        },
-        text: other.text,
-      };
-};
-
 /** One edit's answer, and the saved parts as they stand after both. */
 export type PairOutcome = {
   answers: string[];
@@ -368,7 +331,10 @@ export type PairOutcome = {
 /** The second edit has nothing left to address. */
 type Unmapped = { unmapped: true };
 
-const savedParts = async (reviewer: FolioDocxReviewer): Promise<string> => {
+/** The saved parts, new ids numbered in order of appearance. */
+export const savedParts = async (
+  reviewer: FolioDocxReviewer,
+): Promise<string> => {
   const zip = await ZipArchive.read(await reviewer.toBuffer());
   let parts = "";
   // Comments are numbered over all parts: a range names its comment by id.
@@ -488,52 +454,25 @@ export const pairAsBatch = async (run: PairRun): Promise<PairOutcome> => {
   return outcomeOf(reviewer, run, answers);
 };
 
-/**
- * What an edit inserts after: its paragraph or, for a table put after a
- * paragraph in a cell, the table that cell is in. Nothing for other edits.
- */
-const insertsAfter = (
-  { kind, at }: PairEdit,
-  container: PairContainer,
-): string | null => {
-  if (kind === "insertAfter") return at;
-  if (kind !== "tableAfter") return null;
-  return container === "cell" ? "table" : at;
-};
-
 export const pairInTurn = async (
   run: PairRun,
 ): Promise<PairOutcome | Unmapped> => {
-  const [first, second] = run.edits;
-  const anchor = insertsAfter(first, run.container);
-  if (anchor === null || anchor !== insertsAfter(second, run.container))
-    return sentInTurn(run);
-  // Sent alone, each lands right after the anchor, before what stands there.
-  // Neither reads the other, so the later one sent first leaves them in the
-  // order listed.
-  const turn = await sentInTurn({ ...run, edits: [second, first] });
-  return "unmapped" in turn
-    ? turn
-    : { ...turn, answers: turn.answers.toReversed() };
-};
-
-const sentInTurn = async (run: PairRun): Promise<PairOutcome | Unmapped> => {
   const reviewer = await open(run.bytes);
-  const [first, second] = run.edits;
-  const answers = send(reviewer, run, [operationBefore(first)], 0);
-  let operation = operationBefore(second);
-  if (second.type === "placed") {
-    const snapshot =
-      run.container === "footnote"
-        ? reviewer.snapshotStory(STORY)
-        : reviewer.snapshot();
-    const now = placeNow(second, snapshot?.blocks ?? []);
-    if (now === undefined) return { unmapped: true };
-    operation = second.operationAt(now.place, now.text);
-  }
-  const [answer = "applied"] = send(reviewer, run, [operation], 1);
-  if (answer === "missingBlock") return { unmapped: true };
-  return outcomeOf(reviewer, run, [...answers, answer]);
+  const { outcomes } = replayInListedOrder({
+    target: reviewer,
+    operations: run.edits.map(operationBefore),
+    mode: run.mode,
+    ...(run.container === "footnote" ? { story: STORY } : {}),
+    stampForIndex: (order) => ({
+      date: "2026-01-02T03:04:05Z",
+      idSeed: 100 * (order + 1),
+    }),
+    read: () => undefined,
+  });
+  const answers = outcomes.map((outcome) =>
+    outcome.status === "applied" ? "applied" : outcome.reason,
+  );
+  return outcomeOf(reviewer, run, answers);
 };
 
 /** The message each way to differ fails with. */
@@ -549,22 +488,6 @@ const sameDocuments = (left: PairOutcome, right: PairOutcome): boolean =>
   left.live === right.live &&
   left.accepted === right.accepted &&
   left.rejected === right.rejected;
-
-/**
- * Whether the batch refused its second edit as stale and left what its first
- * edit leaves alone.
- */
-export const refusesSecondAsStale = async (run: PairRun): Promise<boolean> => {
-  const batch = await pairAsBatch(run);
-  if (batch.answers[1] !== "staleRange") return false;
-  const reviewer = await open(run.bytes);
-  const alone = await outcomeOf(
-    reviewer,
-    run,
-    send(reviewer, run, [operationBefore(run.edits[0])], 0),
-  );
-  return batch.answers[0] === alone.answers[0] && sameDocuments(batch, alone);
-};
 
 export const pairDifference = async (
   run: PairRun,
@@ -651,30 +574,6 @@ export type Pair = [
   readonly [PairEdit, PairEdit],
 ];
 
-const BLOCK_ORDER = [PAIR_BLOCKS.A.id, PAIR_BLOCKS.B.id, PAIR_BLOCKS.C.id];
-
-/**
- * Whether `family` lists this pair, its blocks standing as in `blockIds`:
- * a document with a paragraph between two of them puts them further apart.
- */
-export const holdsPair = (
-  family: ListedOrderFamily,
-  [container, pairMode, [first, second]]: Pair,
-  blockIds: readonly string[] = BLOCK_ORDER,
-): boolean => {
-  const positionOf = ({ at }: PairEdit) => {
-    const position = blockIds.indexOf(PAIR_BLOCKS[at].id);
-    if (position < 0) throw new TypeError(`Block ${at} is not in the document`);
-    return position;
-  };
-  const distance = distanceOf(positionOf(first), positionOf(second));
-  return (
-    coversMode(family, pairMode) &&
-    (family.containers?.includes(container) ?? true) &&
-    (family.pairs[`${first.kind} ${distance}`]?.includes(second.kind) ?? false)
-  );
-};
-
 type PendingStep = {
   mode: FolioDocumentOperationMode;
   operation: FolioDocumentOperation;
@@ -735,16 +634,12 @@ export const PENDING_DOCUMENTS = {
 } as const satisfies Record<string, readonly PendingStep[]>;
 export type PendingDocument = keyof typeof PENDING_DOCUMENTS;
 
-const PAIR_IDS: ReadonlySet<string> = new Set(
-  Object.values(PAIR_BLOCKS).map(({ id }) => id),
-);
-
-/**
- * A pending document, its body's paragraphs, and those blank or with a mark
- * pending: a struck mark, or a paragraph the pending edits put in.
- */
-export const createPendingPairDocument = async (name: PendingDocument) => {
-  const reviewer = await open(await createPairDocument("body"));
+/** A pending document, packed. */
+export const createPendingPairDocument = async (
+  name: PendingDocument,
+  container: Exclude<PairContainer, "footnote"> = "body",
+) => {
+  const reviewer = await open(await createPairDocument(container));
   for (const { mode, operation } of PENDING_DOCUMENTS[name]) {
     const { skipped } = reviewer.applyDocumentOperations(
       {
@@ -757,22 +652,5 @@ export const createPendingPairDocument = async (name: PendingDocument) => {
     if (skipped.length > 0)
       throw new TypeError(`The document ${name} refuses its own edit`);
   }
-  const rows = reviewer.snapshot().blocks;
-  const markDeleted = new Set(
-    reviewer
-      .getChanges()
-      .flatMap(({ type, blockId }) =>
-        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
-      ),
-  );
-  const unsettled = new Set(
-    rows.flatMap(({ id, text }) =>
-      text === "" ||
-      markDeleted.has(id) ||
-      (id !== "10000003" && !PAIR_IDS.has(id))
-        ? [id]
-        : [],
-    ),
-  );
-  return { bytes: await reviewer.toBuffer(), rows, unsettled };
+  return { bytes: await reviewer.toBuffer() };
 };

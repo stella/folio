@@ -334,13 +334,28 @@ describe("a join applied directly", () => {
                 .flat()
                 .map(({ id }) => id),
             );
+            // Under listed-order execution (batch rule "Paragraph identity"), each receipt
+            // reports the identity its own operation leaves; a block modified
+            // by an earlier operation may be retired by a later operation in
+            // the same batch.
+            const retiredLater = new Set(
+              result.receipts.flatMap(({ affected }) =>
+                affected.flatMap((target) =>
+                  target.type === "block" && target.effect === "deleted"
+                    ? [target.blockId]
+                    : [],
+                ),
+              ),
+            );
             for (const target of result.receipts.flatMap(
               ({ affected }) => affected,
             )) {
-              if (target.type === "block")
-                expect(remaining.has(target.blockId)).toBe(
-                  target.effect !== "deleted",
-                );
+              if (target.type === "block") {
+                if (target.effect === "deleted")
+                  expect(remaining.has(target.blockId)).toBe(false);
+                else if (!retiredLater.has(target.blockId))
+                  expect(remaining.has(target.blockId)).toBe(true);
+              }
             }
           },
         ),

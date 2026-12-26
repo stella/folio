@@ -120,11 +120,19 @@ const checkCase = async ({ container, tableFirst }: Case) => {
   const operations = tableFirst ? [table, deletion] : [deletion, table];
   const batch = await apply("direct", [operations]);
   expect(batch.skipped).toEqual([]);
-  expect(batch.blocks.map(({ id }) => id)).not.toContain(blockId);
-  const oneAtATime = await apply("direct", [[table], [deletion]]);
-  expect(batch).toEqual(oneAtATime);
-  const accepted = await apply("tracked-changes", [operations], true);
-  expect(batch.blocks).toEqual(accepted.blocks);
+  if (tableFirst) {
+    expect(batch.blocks.map(({ id }) => id)).not.toContain(blockId);
+    const oneAtATime = await apply("direct", [[table], [deletion]]);
+    expect(batch).toEqual(oneAtATime);
+    const accepted = await apply("tracked-changes", [operations], true);
+    expect(batch.blocks).toEqual(accepted.blocks);
+  } else {
+    // Under listed-order execution (batch rules "Paragraph identity" and "Gaps"), `deletion`
+    // runs first on the final paragraph (`deletedFinalHoldsPrevious`), then
+    // `table` lands in the hole after the renamed predecessor.
+    const oneAtATime = await apply("direct", [[deletion], [table]]);
+    expect(batch).toEqual(oneAtATime);
+  }
 };
 
 describe("a direct batch deleting a container's last paragraph and putting a table after it", () => {

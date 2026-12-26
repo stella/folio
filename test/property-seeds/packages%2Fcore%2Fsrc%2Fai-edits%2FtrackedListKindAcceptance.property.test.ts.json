@@ -7,6 +7,46 @@
       "counterexample": "[{\"earlier\":[[{\"type\":\"delete\",\"at\":11}]],\"batch\":[{\"type\":\"merge\",\"at\":10,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":10,\"numbering\":\"none\",\"styleId\":undefined},{\"type\":\"split\",\"at\":0,\"offset\":1}]}]",
       "note": "#4621: a paragraph put before a merge following a whole deletion copies the merged heading",
       "date": "2026-12-19"
+    },
+    {
+      "seed": 2114130864,
+      "path": "37:1:1:2:2:2:2:3:5:3",
+      "digest": "78816a03",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"delete\",\"at\":0}],[{\"type\":\"insertAfter\",\"at\":0,\"numbering\":\"none\",\"styleId\":\"Heading2\"}]],\"batch\":[{\"type\":\"merge\",\"at\":0,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"merge\",\"at\":10,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"newList\"}}]}]",
+      "note": "#4621: a paragraph merged onto an earlier insertion, and the last one merged into a new list, keep their kinds once accepted",
+      "date": "2026-12-25"
+    },
+    {
+      "seed": 1223825610,
+      "path": "8:3:3:4:4:4:12:11:11",
+      "digest": "53d63c2f",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"split\",\"at\":3,\"offset\":1},{\"type\":\"delete\",\"at\":4}]],\"batch\":[{\"type\":\"merge\",\"at\":11,\"properties\":undefined},{\"type\":\"merge\",\"at\":3,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]}]",
+      "note": "#4621: two merges around a pending split beside a deleted paragraph take the properties each asks for",
+      "date": "2026-12-25"
+    },
+    {
+      "seed": 246111399,
+      "path": "15:4:4:5:7:10",
+      "digest": "2d55b1ec",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"split\",\"at\":4,\"offset\":1},{\"type\":\"delete\",\"at\":0}]],\"batch\":[{\"type\":\"merge\",\"at\":2,\"properties\":undefined},{\"type\":\"merge\",\"at\":3,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]}]",
+      "note": "#4621: a merge listed before one of the paragraph it joins leaves the heading the later one asks for",
+      "date": "2026-12-25"
+    },
+    {
+      "seed": -1820268465,
+      "path": "140:0:1:5:5:11:10:16:15:15:15:15:15:15:15",
+      "digest": "5295bcb6",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"insertBefore\",\"at\":0,\"numbering\":\"none\",\"styleId\":\"Heading2\"},{\"type\":\"insertBefore\",\"at\":9,\"numbering\":\"none\",\"styleId\":\"Heading2\"}]],\"batch\":[{\"type\":\"merge\",\"at\":8,\"properties\":undefined},{\"type\":\"merge\",\"at\":9,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":0,\"numbering\":\"none\",\"styleId\":\"Heading2\"}]}]",
+      "note": "#4621: neighbouring merges beside an earlier insertion, with a paragraph put before them, end in the heading asked for",
+      "date": "2026-12-25"
+    },
+    {
+      "seed": 188259778,
+      "path": "214:2:2:2:2:2:2:2:2:2:3:7:8:8:8:8",
+      "digest": "45744e31",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"insertBefore\",\"at\":0,\"numbering\":\"none\",\"styleId\":\"Heading2\"},{\"type\":\"properties\",\"at\":0,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}],[{\"type\":\"properties\",\"at\":0,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]],\"batch\":[{\"type\":\"delete\",\"at\":11},{\"type\":\"insertBefore\",\"at\":1,\"numbering\":\"none\",\"styleId\":\"Heading2\"}]}]",
+      "note": "a paragraph put before one the same batch deletes copies that paragraph tracked and its neighbour directly, as separate calls do",
+      "date": "2026-12-25"
     }
   ]
 }

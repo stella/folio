@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "#4619: two suggested insertions after an accepted deletion and an insertion, right before this change too [cd43de80eebfc979]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1117110551,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3324747246,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "accept one",
+      "seed": 3764759325
+    },
+    {
+      "action": "story batch",
+      "seed": 2946817802,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Notice",
+          "numbering": {
+            "kind": "reference",
+            "numId": 1
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2493534432,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Goods"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "483CD5EB",
+          "text": "Supplier",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+swap+splice of e4866d1d7ec9ef69"
+}

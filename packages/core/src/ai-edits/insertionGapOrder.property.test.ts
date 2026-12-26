@@ -17,11 +17,12 @@
  * anchor too. Between batches the reviewer may save and reopen the package,
  * accept every change, or both.
  *
- * A block put after a block lands right after it; one put before a block
- * lands before the blocks right before it that accepting removes whole. The
- * blocks a batch puts at one place keep the batch's order (`requestedOrder`),
- * and each keeps the properties it asked for: one that asked for none reads
- * as the anchor, never as another block of the batch.
+ * A block put after a block lands right after it, and after what the batch
+ * already put right after it; one put before a block lands right before it,
+ * past the blocks there that accepting removes whole (`requestedOrder`, the
+ * rule "Gaps" of docs/document-operation-batches.md). Each keeps the
+ * properties it asked for, over those of the block it is put beside: the
+ * anchor, or the block of the batch it follows.
  *
  * A block's id is its paragraph's: accepting a join leaves the next
  * paragraph's id (the reference rule), so the blocks the sides name are read
@@ -34,10 +35,12 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { type HeldBlockIds, heldBlockIds } from "../__tests__/heldBlockIds";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -169,12 +172,13 @@ const insertionOf = (
 /** What stands between the anchor and the next paragraph, in order. */
 type Stretch = (Placed & { isTable?: true })[];
 
-/**
- * Each inserted paragraph reads as it asked: in the heading style when it
- * asked for it, centered when it asked for that, and otherwise as the plain
- * anchor, whatever the other blocks of its batch asked for.
- */
-const looksOf = (blocks: readonly Block[], looks: ReadonlyMap<string, Look>) =>
+type ReadLook = { heading: boolean; centered: boolean };
+
+/** How each inserted paragraph reads, beside what it asked for and what it is to read as. */
+const looksOf = (
+  blocks: readonly Block[],
+  looks: ReadonlyMap<string, { asked: Look; reads: ReadLook | undefined }>,
+) =>
   blocks.flatMap((block) => {
     const named = LABEL.exec(block.text)?.[0];
     const look = named === undefined ? undefined : looks.get(named);
@@ -182,42 +186,71 @@ const looksOf = (blocks: readonly Block[], looks: ReadonlyMap<string, Look>) =>
     return [
       {
         label: named,
-        asked: look,
-        heading: block.styleId === HEADING,
-        centered: block.alignment === "center",
+        asked: look.asked,
+        expected: look.reads,
+        reads: {
+          heading: block.styleId === HEADING,
+          centered: block.alignment === "center",
+        },
       },
     ];
   });
 
 /**
- * The places a batch puts `insertions` at, read before it runs, then each
- * place's blocks in the batch's order, right to left. After the anchor is
- * right after it, after the table right after the table; before the next
- * paragraph is before the table right before it when accepting removes it.
+ * `stretch` once a batch put `insertions` there, each at its turn. After the
+ * anchor or the table is right after it and what the batch already put there;
+ * before the next paragraph is right before it, or before the table there
+ * when accepting removes it.
  */
 const requestedOrder = (
   stretch: Stretch,
   insertions: readonly (Placed & { side: Side })[],
   tableGoes: boolean,
 ): Stretch => {
-  const tableAt = stretch.findIndex((entry) => entry.isTable === true);
-  const placeOf = (side: Side): number => {
-    if (side === "afterAnchor") return 0;
-    if (side === "afterTable") return tableAt + 1;
-    let at = stretch.length;
-    if (tableGoes && at > 0 && stretch[at - 1]?.isTable) at -= 1;
-    return at;
-  };
-  const places = new Map<number, Placed[]>();
-  for (const { side, ...placed } of insertions) {
-    const place = placeOf(side);
-    places.set(place, [...(places.get(place) ?? []), placed]);
-  }
   const result = [...stretch];
-  for (const place of [...places.keys()].toSorted((a, b) => b - a)) {
-    result.splice(place, 0, ...(places.get(place) ?? []));
+  const lastAfter = new Map<Side, Stretch[number]>();
+  for (const { side, ...placed } of insertions) {
+    if (side === "beforeNext") {
+      const beforeTable = tableGoes && result.at(-1)?.isTable === true;
+      result.splice(beforeTable ? -1 : result.length, 0, placed);
+      continue;
+    }
+    const last =
+      lastAfter.get(side) ??
+      (side === "afterTable"
+        ? result.find((entry) => entry.isTable === true)
+        : undefined);
+    result.splice(last === undefined ? 0 : result.indexOf(last) + 1, 0, placed);
+    lastAfter.set(side, placed);
   }
   return result;
+};
+
+/**
+ * The look an inserted paragraph ends with: what it asked for, over the look
+ * of the block of its batch it follows. Undefined where that is no paragraph
+ * that states one.
+ */
+const looksAsked = (
+  insertions: readonly (Insertion & { label: string })[],
+): { label: string; asked: Look; reads: ReadLook | undefined }[] => {
+  const followed = new Map<Side, ReadLook | undefined>();
+  return insertions.flatMap(({ kind, side, look, label: name }) => {
+    const states = kind === "paragraph" || kind === "paragraphs";
+    const beside =
+      (side === "afterAnchor" || side === "afterTable") && followed.has(side)
+        ? followed.get(side)
+        : { heading: false, centered: false };
+    const reads =
+      !states || beside === undefined
+        ? undefined
+        : {
+            heading: look === "heading" || beside.heading,
+            centered: look === "centered" || beside.centered,
+          };
+    followed.set(side, reads);
+    return states ? [{ label: name, asked: look, reads }] : [];
+  });
 };
 
 /** The block `side` puts blocks beside, as `held` reads it, and on which side. */
@@ -286,6 +319,7 @@ const applyBatch = (
   reviewer: FolioDocxReviewer,
   mode: Mode,
   operations: FolioDocumentOperation[],
+  allowSkips = false,
 ) => {
   const result = reviewer.applyDocumentOperations(
     {
@@ -296,7 +330,7 @@ const applyBatch = (
     },
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
-  expect(result.skipped).toEqual([]);
+  if (!allowSkips) expect(result.skipped).toEqual([]);
   // A suggestion stays out of the package until accepted, which turns it
   // into an ordinary tracked change.
   const suggestionIds = new Set(
@@ -305,6 +339,7 @@ const applyBatch = (
   for (const suggestionId of suggestionIds) {
     expect(reviewer.acceptSuggestion(suggestionId)).toBe(true);
   }
+  return result;
 };
 
 /**
@@ -315,6 +350,7 @@ const replay = async (
   setup: Case,
   mode: Mode,
   session?: HeadlessReviewerSession,
+  verifyReplay = false,
 ) => {
   let reviewer = await open(setup, session);
   // What each side puts blocks beside, by its words: accepting can join the
@@ -356,17 +392,9 @@ const replay = async (
   }
   /** What stands right before the anchor, after the opening, in order. */
   const ahead: Placed[] = [];
-  const looks = new Map<string, Look>();
+  const looks = new Map<string, { asked: Look; reads: ReadLook | undefined }>();
+  let refused = 0;
   for (const [index, batch] of setup.batches.entries()) {
-    const placed = batch.insertions.map(({ kind, side }, at) => ({
-      label: `B${index}I${at}`,
-      table: kind === "table" || kind === "signature",
-      side,
-    }));
-    for (const [at, insertion] of batch.insertions.entries()) {
-      if (insertion.kind === "paragraph" || insertion.kind === "paragraphs")
-        looks.set(`B${index}I${at}`, insertion.look);
-    }
     const operations: FolioDocumentOperation[] = [];
     for (const [at, insertion] of batch.insertions.entries()) {
       operations.push(
@@ -384,7 +412,32 @@ const replay = async (
         blockId: anchorOf(held, "beforeAnchor").blockId,
       });
     }
-    applyBatch(reviewer, mode, operations);
+    if (verifyReplay) {
+      await expectBatchEqualsReplay({
+        bytes: await reviewer.toBuffer(),
+        mode,
+        operations,
+        author: "Reviewer",
+        atomic: false,
+      });
+    }
+    const { skipped } = applyBatch(reviewer, mode, operations, verifyReplay);
+    refused += skipped.length;
+    // What a separate call refuses at its turn is put nowhere.
+    const refusedIds = new Set(skipped.map(({ id }) => id));
+    const landed = batch.insertions.flatMap((insertion, at) => {
+      const name = `B${index}I${at}`;
+      return refusedIds.has(`insert-${name}`)
+        ? []
+        : [{ ...insertion, label: name }];
+    });
+    const placed = landed.map(({ kind, side, label: name }) => ({
+      label: name,
+      table: kind === "table" || kind === "signature",
+      side,
+    }));
+    for (const { label: name, ...look } of looksAsked(landed))
+      looks.set(name, look);
     // Before the anchor is one gap, after what earlier batches put there.
     for (const { side, label: name, table } of placed) {
       if (side === "beforeAnchor") ahead.push({ label: name, table });
@@ -408,6 +461,8 @@ const replay = async (
   return {
     accepted,
     looks: looksOf(accepted, looks),
+    /** How many operations were refused, as separate calls are. */
+    refused,
     /** What stands between the anchor and the next paragraph while pending. */
     pending: stretch.map(({ label, table }) => ({ label, table })),
     /** What stands before the anchor, after the opening. */
@@ -695,9 +750,7 @@ test.each(
     };
     const reviewed = await replay(setup, "suggested", session);
     expect(labelsOf(reviewed.accepted)).toEqual(label(reviewed.requested));
-    expect(
-      reviewed.looks.map(({ heading, centered }) => ({ heading, centered })),
-    ).toEqual(
+    expect(reviewed.looks.map(({ reads }) => reads)).toEqual(
       looks.map((look) => ({
         heading: look === "heading",
         centered: look === "centered",
@@ -955,41 +1008,71 @@ const examples: [Case][] = [
   ],
 ];
 
+/** Cases read, those with nothing refused, and those compared with direct. */
+type Tally = { checked: number; whole: number; direct: number };
+
+const createOrderProperty = (tally: Tally) =>
+  fc.asyncProperty(caseArbitrary, async (setup) => {
+    // Every generated batch sequence is checked against the contract
+    // replay oracle in `setup.mode` (and in `direct` when the table is
+    // still present to anchor `afterTable`).
+    const reviewed = await replay(setup, setup.mode, undefined, true);
+    const afterRemovedTable =
+      setup.table === "removed" &&
+      setup.batches.some((batch) =>
+        batch.insertions.some(({ side }) => side === "afterTable"),
+      );
+    const direct = afterRemovedTable
+      ? undefined
+      : await replay(setup, "direct", undefined, true);
+
+    // `replay` holds each refusal to what a call of its own answers; what
+    // was refused is put nowhere, and the rest still stands in order.
+    if (
+      !readsApart(reviewed.requested) ||
+      !readsApart([...reviewed.pending, { label: NEXT, table: false }])
+    )
+      return;
+    expect(labelsOf(reviewed.accepted)).toEqual(label(reviewed.requested));
+    const read = reviewed.looks.filter(
+      ({ expected }) => expected !== undefined,
+    );
+    expect<{ name: string | undefined; reads: ReadLook | undefined }[]>(
+      read.map(({ label: name, reads }) => ({ name, reads })),
+    ).toEqual(
+      read.map(({ label: name, expected }) => ({ name, reads: expected })),
+    );
+    tally.checked += 1;
+    if (reviewed.refused > 0) return;
+    tally.whole += 1;
+    if (direct === undefined) return;
+    expect(direct.accepted).toEqual(reviewed.accepted);
+    tally.direct += 1;
+  });
+
 test(
-  "blocks put beside one anchor land in requested order in every mode",
+  "blocks put beside one anchor match single-call replay in every mode",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
-        const reviewed = await replay(setup, setup.mode);
-        fc.pre(
-          readsApart(reviewed.requested) &&
-            readsApart([...reviewed.pending, { label: NEXT, table: false }]),
-        );
-        expect(labelsOf(reviewed.accepted)).toEqual(label(reviewed.requested));
-        expect(reviewed.looks).toEqual(
-          reviewed.looks.map((look) => ({
-            ...look,
-            heading: look.asked === "heading",
-            centered: look.asked === "centered",
-          })),
-        );
-        // Applied directly, a removed table is gone before anything is put
-        // after it.
-        const afterRemovedTable =
-          setup.table === "removed" &&
-          setup.batches.some((batch) =>
-            batch.insertions.some(({ side }) => side === "afterTable"),
-          );
-        if (afterRemovedTable) return;
-        const direct = await replay(setup, "direct");
-        expect(direct.accepted).toEqual(reviewed.accepted);
-      }),
+      createOrderProperty({ checked: 0, whole: 0, direct: 0 }),
       {
         id: "blocks put beside one anchor land in requested order in every mode",
         numRuns: 80,
         examples,
       },
     );
+  },
+  propertyTestTimeout(120_000),
+);
+
+test(
+  "the cases beside one anchor reach order, looks and the direct comparison",
+  async () => {
+    const tally = { checked: 0, whole: 0, direct: 0 };
+    await checkCoverageSample(createOrderProperty(tally), 60);
+    expect(tally.checked).toBeGreaterThan(20);
+    expect(tally.whole).toBeGreaterThan(15);
+    expect(tally.direct).toBeGreaterThan(10);
   },
   propertyTestTimeout(120_000),
 );

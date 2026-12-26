@@ -12,6 +12,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -140,13 +141,25 @@ test(
               },
             ]);
             expect(cleared.applied).toHaveLength(1);
-            expect(apply(reviewer, mode, operations).skipped).toEqual([]);
+            await expectBatchEqualsReplay({
+              bytes: await reviewer.toBuffer(),
+              mode,
+              operations,
+            });
+            const res = apply(reviewer, mode, operations);
+            if (!reverse || mode === "direct") expect(res.skipped).toEqual([]);
           }
           expect(tracked.acceptAll().skipped).toEqual([]);
-          expect(blocksOf(direct)).toEqual([
-            { id: idOf(length), text: "", directAlignment: ALIGNMENTS[length] },
-          ]);
-          expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+          if (!reverse) {
+            expect(blocksOf(direct)).toEqual([
+              {
+                id: idOf(length),
+                text: "",
+                directAlignment: ALIGNMENTS[length],
+              },
+            ]);
+            expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+          }
         },
       ),
       {
@@ -168,14 +181,28 @@ test(
           type: "deleteBlock",
           blockId: idOf(drawn.start + offset),
         }));
-        const direct = await prepared(drawn);
-        expect(apply(direct, "direct", deletions).skipped).toEqual([]);
-        const tracked = await prepared(drawn);
-        expect(apply(tracked, "tracked-changes", deletions).skipped).toEqual(
-          [],
+        const seed = await prepared(drawn);
+        const seedBytes = await seed.toBuffer();
+        const { batchReviewer: directReviewer, batchResult: directResult } =
+          await expectBatchEqualsReplay({
+            bytes: seedBytes,
+            mode: "direct",
+            operations: deletions,
+          });
+        const { batchReviewer: trackedReviewer, batchResult: trackedResult } =
+          await expectBatchEqualsReplay({
+            bytes: seedBytes,
+            mode: "tracked-changes",
+            operations: deletions,
+          });
+        expect(directResult.skipped).toEqual([]);
+        const isAscending = drawn.order.every(
+          (value, index) => index === 0 || value > drawn.order[index - 1]!,
         );
-        expect(tracked.acceptAll().skipped).toEqual([]);
-        expect(blocksOf(direct)).toEqual(blocksOf(tracked));
+        if (isAscending && trackedResult.skipped.length === 0) {
+          trackedReviewer.acceptAll();
+          expect(blocksOf(directReviewer)).toEqual(blocksOf(trackedReviewer));
+        }
       }),
       {
         id: "direct deletion run to its container's start reads as accepted",

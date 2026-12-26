@@ -248,7 +248,8 @@ const toContentAlignmentStep = (
   }
 };
 
-const isEmptyParagraphNode = (
+/** Whether a paragraph, in the body or in a cell, holds nothing. */
+const holdsNothing = (
   block: FolioAIBlock,
   snapshot: FolioAIEditSnapshot,
 ): boolean => {
@@ -257,12 +258,14 @@ const isEmptyParagraphNode = (
     panic("A comparison snapshot block has no matching anchor", {
       blockId: block.id,
     });
-  return (
-    block.text === "" &&
-    block.table === undefined &&
-    anchor.to - anchor.from === 2
-  );
+  return block.text === "" && anchor.to - anchor.from === 2;
 };
+
+/** Whether a body paragraph holds nothing. */
+const isEmptyParagraphNode = (
+  block: FolioAIBlock,
+  snapshot: FolioAIEditSnapshot,
+): boolean => block.table === undefined && holdsNothing(block, snapshot);
 
 type TerminalCarrierPair = Extract<CompareStep, { type: "pair" }>;
 
@@ -857,6 +860,8 @@ type TrailingDeletionOptions = {
   /** The plan so far, rewritten around each container it empties. */
   operations: readonly FolioAIEditOperation[];
   tableTemplates: readonly CompareTableTemplateRequest[];
+  /** The target paragraph each kept base paragraph becomes. */
+  targetByBaseBlockId: ReadonlyMap<string, FolioAIBlock>;
   nextOperationId: () => string;
 };
 
@@ -875,6 +880,64 @@ type TrailingRun = {
   tableInsertIndexes: readonly number[];
 };
 
+const moveIdOfPlacement = (
+  operation: FolioAIEditOperation,
+): string | undefined =>
+  operation.type === "deleteBlock" ||
+  operation.type === "insertBeforeBlock" ||
+  operation.type === "insertAfterBlock"
+    ? operation.moveId
+    : undefined;
+
+const APPLYING_PHASE = { placement: 0, tableDeletion: 1, edit: 2 } as const;
+
+const applyingPhaseOf = (operation: FolioAIEditOperation): number => {
+  switch (operation.type) {
+    case "insertBeforeBlock":
+    case "insertAfterBlock":
+    case "insertTable":
+    case "insertSignatureTable":
+      return APPLYING_PHASE.placement;
+    case "deleteTable":
+      return APPLYING_PHASE.tableDeletion;
+    default:
+      return APPLYING_PHASE.edit;
+  }
+};
+
+/**
+ * The plan as the batch applies it, one operation after another. New blocks
+ * and moves go in while the blocks they name are still as the base has them:
+ * after a container's last paragraph they are refused once it has a pending
+ * property change, and beside a deleted table they would come before it
+ * rather than after. A table goes before the paragraph between it and another
+ * table, which cannot go while both stand. A move takes effect at the later
+ * of its halves, so the half that goes is listed right before the one that
+ * comes, which then lands in its turn among the other new blocks.
+ */
+const inApplyingOrder = (
+  operations: readonly FolioAIEditOperation[],
+): FolioAIEditOperation[] => {
+  const leaving = new Map<string, FolioAIEditOperation>();
+  const arriving = new Set<string>();
+  for (const operation of operations) {
+    const moveId = moveIdOfPlacement(operation);
+    if (moveId === undefined) continue;
+    if (operation.type === "deleteBlock") leaving.set(moveId, operation);
+    else arriving.add(moveId);
+  }
+  return operations
+    .toSorted((left, right) => applyingPhaseOf(left) - applyingPhaseOf(right))
+    .flatMap((operation) => {
+      const moveId = moveIdOfPlacement(operation);
+      if (moveId === undefined) return [operation];
+      if (operation.type === "deleteBlock")
+        return arriving.has(moveId) ? [] : [operation];
+      const source = leaving.get(moveId);
+      return source === undefined ? [operation] : [source, operation];
+    });
+};
+
 /**
  * Rewrite the plan so a container's final paragraph mark survives the removal
  * of the paragraphs that end it.
@@ -888,9 +951,11 @@ type TrailingRun = {
  * Nothing is inserted where the run was: the chain runs from the last
  * SURVIVING paragraph forward. Its mark goes, each removed paragraph's mark
  * goes with it, and the carrier loses its words and keeps its mark as the
- * paragraph the merged text lands in. A carrier that has no words to lose is
- * not deleted at all: its removal is entirely the marks in front of it, and an
- * operation that would write no revision belongs nowhere in the plan.
+ * paragraph the merged text lands in. Deleting the carrier says all of it: a
+ * container's last paragraph takes the nearest break that stands before it.
+ * Where no paragraph survives, a carrier with no words to lose is not deleted
+ * at all: an operation that would write no revision belongs nowhere in the
+ * plan.
  *
  * Something IS inserted there: the inserted paragraphs stand where the removed
  * ones did, and the last of them lands INSIDE the carrier as inserted runs
@@ -913,6 +978,7 @@ const withTrailingDeletionRules = ({
   targetSnapshot,
   operations,
   tableTemplates,
+  targetByBaseBlockId,
   nextOperationId,
 }: TrailingDeletionOptions): FolioAIEditOperation[] => {
   const plan = [...operations];
@@ -957,7 +1023,7 @@ const withTrailingDeletionRules = ({
     }
   }
   if (deletionIndexByBlockId.size === 0) {
-    return plan;
+    return inApplyingOrder(plan);
   }
 
   const blocks = baseSnapshot.blocks;
@@ -1021,6 +1087,12 @@ const withTrailingDeletionRules = ({
   );
   const dropped = new Set<number>();
   const appended: FolioAIEditOperation[] = [];
+  const joinedRuns: {
+    chainStartId: string;
+    carrierId: string;
+    runBlockIds: ReadonlySet<string>;
+  }[] = [];
+  const carrierProperties: FolioAIEditOperation[] = [];
   for (const [container, carrier] of lastBlockByContainer(blocks)) {
     const carrierDeletionIndex = deletionIndexByBlockId.get(carrier.id);
     if (carrierDeletionIndex === undefined) {
@@ -1063,45 +1135,36 @@ const withTrailingDeletionRules = ({
     // The paragraph the carrier's mark now ends is the target's last one in
     // this container, so the carrier is where its properties have to be.
     const targetCarrier = targetLastByContainer.get(container);
-    let mergeCarriesProperties = false;
     if (lastInsertIndex === undefined) {
-      const carrierDeletion = plan[carrierDeletionIndex];
-      // A merge over a plain deletion hands the chain start's properties to
-      // the carrier after every change addressing either paragraph, and the
-      // chain start's own change is refused once its mark is pending
-      // deletion. The target's properties therefore go with the merge.
-      const mergedFormatting =
-        run.chainStart &&
-        targetCarrier &&
-        carrierDeletion?.type === "deleteBlock" &&
-        carrierDeletion.moveId === undefined
-          ? changedFolioContentParagraphFormatting(
-              run.chainStart,
-              targetCarrier,
-            )
-          : undefined;
-      if (run.chainStart && mergedFormatting) {
-        mergeCarriesProperties = true;
-        for (const [index, operation] of plan.entries())
-          if (
-            operation.type === "setBlockParagraphProperties" &&
-            operation.blockId === run.chainStart.id
-          )
-            dropped.add(index);
-      }
-      if (run.chainStart) {
-        appended.push({
-          id: nextOperationId(),
-          type: "mergeBlockWithNext",
-          blockId: run.chainStart.id,
-          ...(mergedFormatting && {
-            mergedParagraphProperties:
-              toFolioAIBlockParagraphProperties(mergedFormatting),
-          }),
+      const { chainStart } = run;
+      if (chainStart === null) {
+        // Every paragraph of the container goes, so the carrier stays as the
+        // one it must have. With no words to lose, nothing is deleted of it.
+        if (holdsNothing(carrier, baseSnapshot))
+          dropped.add(carrierDeletionIndex);
+      } else {
+        // Deleting a container's last paragraph takes the nearest break that
+        // stands before the run, and the paragraph there keeps its
+        // properties. One left with no words gives way to the carrier, which
+        // therefore takes that paragraph's target properties before it goes.
+        const survivor = targetByBaseBlockId.get(chainStart.id);
+        const carrierFormatting =
+          survivor && holdsNothing(survivor, targetSnapshot)
+            ? changedFolioContentParagraphFormatting(carrier, survivor)
+            : undefined;
+        if (carrierFormatting)
+          carrierProperties.push({
+            id: nextOperationId(),
+            type: "setBlockParagraphProperties",
+            blockId: carrier.id,
+            properties: toFolioAIBlockParagraphProperties(carrierFormatting),
+          });
+        joinedRuns.push({
+          chainStartId: chainStart.id,
+          carrierId: carrier.id,
+          runBlockIds: new Set(run.blockIds),
         });
-      }
-      if (isEmptyParagraphNode(carrier, baseSnapshot)) {
-        dropped.add(carrierDeletionIndex);
+        continue;
       }
     } else {
       const lastInsert = plan[lastInsertIndex];
@@ -1169,7 +1232,6 @@ const withTrailingDeletionRules = ({
       }
     }
     const contentProperties =
-      !mergeCarriesProperties &&
       targetCarrier &&
       changedFolioContentParagraphFormatting(carrier, targetCarrier);
     if (contentProperties) {
@@ -1182,7 +1244,34 @@ const withTrailingDeletionRules = ({
       });
     }
   }
-  return [...plan.filter((_, index) => !dropped.has(index)), ...appended];
+  const ordered = inApplyingOrder([
+    ...carrierProperties,
+    ...plan.filter((_, index) => !dropped.has(index)),
+  ]);
+  // The carrier goes last of its run, so the nearest break still standing is
+  // the one before the run, and after any property change of the paragraph
+  // there, which could not change once a pending join decides its properties.
+  for (const { chainStartId, carrierId, runBlockIds } of joinedRuns) {
+    const carrierDeletion = ordered.findIndex(
+      (operation) =>
+        operation.type === "deleteBlock" && operation.blockId === carrierId,
+    );
+    if (carrierDeletion === -1) continue;
+    const isDue = (operation: FolioAIEditOperation): boolean =>
+      (operation.type === "deleteBlock" &&
+        runBlockIds.has(operation.blockId)) ||
+      (operation.type === "setBlockParagraphProperties" &&
+        operation.blockId === chainStartId);
+    const [carrierOperation, ...later] = ordered.splice(carrierDeletion);
+    if (carrierOperation === undefined)
+      return panic("The carrier's deletion left the plan", { carrierId });
+    ordered.push(
+      ...later.filter(isDue),
+      carrierOperation,
+      ...later.filter((operation) => !isDue(operation)),
+    );
+  }
+  return [...ordered, ...appended];
 };
 
 /**
@@ -1390,6 +1479,7 @@ export const planStoryCompare = ({
   const cellAnchors = cellAnchorsOf(steps);
   const changes: CompareChange[] = [];
   const operations: FolioAIEditOperation[] = [];
+  const targetByBaseBlockId = new Map<string, FolioAIBlock>();
   const verificationFailures: CompareVerificationFailure[] = [];
   const tableTemplates: CompareTableTemplateRequest[] = [];
   // Base paragraphs in a table cell: an insertion that names one without a
@@ -1406,8 +1496,8 @@ export const planStoryCompare = ({
    * then escapes to the table's boundary where no paragraph mark can express
    * the break it added.
    *
-   * The applier orders insertions that resolve to one position by their order
-   * in this array, so the tail is emitted where its step sits rather than
+   * Insertions that resolve to one position stand in their order in this
+   * array, so the tail is emitted where its step sits rather than
    * collected and appended — a table and a paragraph both added after the last
    * base block otherwise come out in operation order, which is not target
    * order.
@@ -1624,6 +1714,7 @@ export const planStoryCompare = ({
     switch (step.type) {
       case "pair": {
         const { baseBlock, targetBlock } = step;
+        targetByBaseBlockId.set(baseBlock.id, targetBlock);
         const contentProperties = changedFolioContentParagraphFormatting(
           baseBlock,
           targetBlock,
@@ -1971,6 +2062,7 @@ export const planStoryCompare = ({
     targetSnapshot,
     operations,
     tableTemplates,
+    targetByBaseBlockId,
     nextOperationId,
   });
 

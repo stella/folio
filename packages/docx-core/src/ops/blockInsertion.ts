@@ -7,6 +7,7 @@ import {
   finalizeParagraphFormatting,
   type Paragraph,
   type ParagraphMarkChange,
+  type ParagraphMarkDeletion,
   type ParagraphMarkPropertyChange,
   type ParagraphPropertyChange,
   type TrackedChangeInfo,
@@ -27,6 +28,7 @@ import {
   storyBody,
 } from "./blocks";
 import { validateOpsDocument } from "./contract";
+import { joinReceiver, receiverTakesBlock } from "./deletedBreakReceiver";
 import type { DocumentEdit, DocumentEditEffects } from "./edits";
 import { structurallyEqual } from "./equality";
 import { firstSurvivorFields } from "./firstSurvivor";
@@ -40,12 +42,15 @@ import {
   slotKey,
 } from "./ids";
 import { asMoveHalf } from "./moves";
-import { paragraphLength } from "./offsets";
+import { paragraphHoldsContentOnceAccepted, paragraphLength } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
 import {
+  identitiesOutside,
   nonemptyBlockReplacementEffects,
   validateBlockReplacement as validateReplacement,
 } from "./paragraphPrimitive";
+import { getParagraphPropertySnapshot } from "./paragraphPropertySnapshot";
+import { blockFollower, isBlockBoundary } from "./rangeBoundaries";
 import {
   DOCUMENT_OP_REFUSAL_REASONS,
   DocumentOpRefusal,
@@ -55,11 +60,13 @@ import type { ApplyOps } from "./resolve";
 import {
   foldedParagraphPropertyChange,
   paragraphMarkPropertyChange,
+  paragraphPropertiesOf,
   paragraphPropertyChange,
   paragraphPropertyFoldConflict,
   sameMarkFormatting,
   sameParagraphProperties,
   stampInfo,
+  withMarkFormatting,
   WRAP_KINDS,
   wrapTracked,
 } from "./review";
@@ -250,6 +257,268 @@ const paragraphReplacement =
     blocks: before ? [...blocks, replacedAnchor] : [replacedAnchor, ...blocks],
   });
 
+type DeletedBreakTakeoverOptions = {
+  /** The list the insertion's anchor stands in. */
+  list: readonly BlockContent[];
+  /** Where the anchor, whose break is pending deletion, stands in it. */
+  index: number;
+  blocks: readonly Paragraph[];
+  revision: RevisionStamp | undefined;
+  /** The insertion is the destination of a move. */
+  move: true | undefined;
+};
+
+type DeletedBreakTakeover = {
+  anchor: Paragraph;
+  /** The anchor with its break kept, and the new paragraphs after it. */
+  kept: Paragraph[];
+  /** The paragraph the join leaves. */
+  final: Paragraph;
+  receiver: Paragraph;
+};
+
+/** A mark's pending deletion or move away, and the mark without it. */
+const liftedDeletion = (mark: ParagraphMarkChange | undefined) => {
+  if (mark?.deletion !== undefined) {
+    const { deletion, ...added } = mark;
+    const { takenFrom: _takenFrom, ...held } = deletion;
+    return { deletion: held, mark: added, cut: {} };
+  }
+  if (
+    (mark?.kind !== "del" && mark?.kind !== "moveFrom") ||
+    mark.joinsPastTables !== undefined ||
+    mark.awaitsFollower !== undefined ||
+    mark.handsOverProperties !== undefined
+  )
+    return undefined;
+  const { kind, info, alsoRecorded, resolutionJoin, splitDate } = mark;
+  // Records of one removal are deletions; any other says more than the
+  // deletion a new mark can hold.
+  if (alsoRecorded?.some((record) => record.kind !== "del") === true)
+    return undefined;
+  return {
+    deletion: {
+      info,
+      ...(kind === "moveFrom" ? { kind } : {}),
+      ...(alsoRecorded === undefined ? {} : { alsoRecorded }),
+    },
+    mark: undefined,
+    cut: {
+      ...(resolutionJoin === undefined ? {} : { resolutionJoin }),
+      ...(splitDate === undefined ? {} : { splitDate }),
+    },
+  };
+};
+
+/**
+ * Where the paragraph stands whose words a deleted break runs through `index`
+ * of `list`: that one, or the first before it past paragraphs going whole.
+ * Every place in such a join is this one: right after those words.
+ */
+const joinedWordsAt = (
+  list: readonly BlockContent[],
+  index: number,
+): number | undefined => {
+  for (let at = index; at >= 0; at -= 1) {
+    const block = list[at];
+    if (block !== undefined && isBlockBoundary(block)) continue;
+    if (block?.type !== "paragraph" || !markGoes(block)) return undefined;
+    if (paragraphHoldsContentOnceAccepted(block)) return at;
+  }
+  return undefined;
+};
+
+/**
+ * An insertion after a paragraph whose deleted break runs it into a paragraph
+ * that keeps nothing, as deleting a container's last paragraph records it:
+ * the deletion takes the last new break instead, as if the new paragraphs had
+ * stood there when it was made. Accepting then leaves the anchor as it is and
+ * the last new paragraph where the deleted one ended, with its properties,
+ * which the deletion's property change records; rejecting gives the deleted
+ * paragraph back. The words read with the properties that paragraph shows, so
+ * a property change it already holds is refused, whoever made it, unless the
+ * words' own paragraph states the same ones: standing apart again, they would
+ * lose the change. `undefined` where the join keeps words or ends elsewhere.
+ */
+const deletedBreakTakeover = ({
+  list,
+  index,
+  blocks,
+  revision,
+  move,
+}: DeletedBreakTakeoverOptions): Result<
+  DeletedBreakTakeover | undefined,
+  DocumentOpRefusal
+> => {
+  const anchor = list[index];
+  if (anchor?.type !== "paragraph" || anchor.sectionProperties !== undefined)
+    return Result.ok(undefined);
+  const lifted = liftedDeletion(anchor.pPrMark);
+  const last = blocks.at(-1);
+  if (
+    lifted === undefined ||
+    last === undefined ||
+    blocks.some(({ pPrMark }) => pPrMark !== undefined)
+  )
+    return Result.ok(undefined);
+  let final: Paragraph | undefined;
+  for (let at = index; final === undefined;) {
+    const { block, index: next } = blockFollower(list, at);
+    if (
+      block?.type !== "paragraph" ||
+      paragraphHoldsContentOnceAccepted(block) ||
+      (markGoes(block) && block.sectionProperties !== undefined)
+    )
+      return Result.ok(undefined);
+    at = next;
+    if (block.pPrMark === undefined || !markGoes(block)) final = block;
+  }
+  if (!receiverTakesBlock(final, anchor))
+    return Result.err(
+      new DocumentOpRefusal({
+        opType: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+        reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
+        message:
+          "An insertion before a deleted last paragraph needs that paragraph's properties free of another pending change.",
+      }),
+    );
+  const suggested = revision?.suggestionId !== undefined;
+  const receiver = joinReceiver({
+    final,
+    current: paragraphPropertiesOf(getParagraphPropertySnapshot(last)),
+    deletion: lifted.deletion.info,
+    keepsPending: suggested,
+  });
+  const deletion: ParagraphMarkDeletion =
+    suggested && anchor.paraId !== undefined
+      ? {
+          ...lifted.deletion,
+          takenFrom: anchor.pPrMark?.deletion?.takenFrom ?? {
+            blockId: anchor.paraId,
+            ...lifted.cut,
+          },
+        }
+      : lifted.deletion;
+  const added: Paragraph[] = [];
+  for (const paragraph of blocks) {
+    let content = paragraph.content;
+    if (revision !== undefined) {
+      const wrapped = insertedContent({ paragraph, revision, move });
+      if (wrapped.isErr()) return Result.err(wrapped.error);
+      content = wrapped.value;
+    }
+    const mark: ParagraphMarkChange | undefined =
+      revision === undefined
+        ? undefined
+        : {
+            kind: move === true ? "moveTo" : "ins",
+            info: stampInfo(revision),
+          };
+    if (paragraph !== last)
+      added.push({
+        ...paragraph,
+        content,
+        ...(mark === undefined ? {} : { pPrMark: mark }),
+      });
+    else
+      added.push({
+        ...paragraph,
+        content,
+        pPrMark:
+          mark === undefined
+            ? { ...lifted.deletion, kind: lifted.deletion.kind ?? "del" }
+            : { ...mark, deletion },
+      });
+  }
+  const { pPrMark: _lifted, ...standing } = anchor;
+  return Result.ok({
+    anchor,
+    kept: [
+      {
+        ...standing,
+        ...(lifted.mark === undefined ? {} : { pPrMark: lifted.mark }),
+      },
+      ...added,
+    ],
+    final,
+    receiver,
+  });
+};
+
+type InsertTakingDeletedBreakOptions = {
+  document: Document;
+  op: InsertBlocksOp;
+  applyOps: ApplyOps;
+  takeover: DeletedBreakTakeover;
+};
+
+const insertTakingDeletedBreak = ({
+  document,
+  op,
+  applyOps,
+  takeover: { anchor, kept, final, receiver },
+}: InsertTakingDeletedBreakOptions): Result<
+  DocumentEdit,
+  DocumentOpRefusal
+> => {
+  const refuse = (reason: DocumentOpRefusal["reason"], message: string) =>
+    Result.err(new DocumentOpRefusal({ reason, message, opType: op.type }));
+  const before = [anchor, final];
+  const fresh = freshenIdentities({
+    before,
+    after: [...kept, receiver],
+    newIds: op.newIds ?? {},
+    usedElsewhere: () => identitiesOutside(document, before),
+  });
+  switch (fresh.kind) {
+    case "needsIds":
+      return refuse(
+        DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+        "Inserted paragraph review records need more revision ids.",
+      );
+    case "invalidId":
+      return refuse(
+        DOCUMENT_OP_REFUSAL_REASONS.INVALID_NEW_ID,
+        "An inserted review record has an invalid revision id.",
+      );
+    case "fresh": {
+      const received =
+        fresh.paragraphs.at(-1) ?? panic("The join leaves a paragraph.");
+      const replacement = (
+        expected: Paragraph,
+        blocks: Paragraph[],
+      ): ReplaceBlocksOp => ({
+        type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+        story: op.story,
+        expected: [expected],
+        blocks,
+      });
+      const applied = applyOps(document, [
+        ...(receiver === final ? [] : [replacement(final, [received])]),
+        replacement(anchor, fresh.paragraphs.slice(0, -1)),
+      ]);
+      return applied.isErr()
+        ? refuse(applied.error.reason, applied.error.message)
+        : Result.ok({
+            ...applied.value,
+            touched: {
+              modified: (receiver === final ? [anchor] : before).flatMap(
+                ({ paraId }) => (paraId === undefined ? [] : [paraId]),
+              ),
+              inserted: op.blocks.flatMap(({ paraId }) =>
+                paraId === undefined ? [] : [paraId],
+              ),
+              removed: [],
+            },
+          });
+    }
+    default: {
+      const unreachable: never = fresh;
+      return unreachable;
+    }
+  }
+};
+
 type TakenOverPropertyChangesOptions = {
   /** The anchor whose mark the last new paragraph takes over. */
   source: Paragraph;
@@ -378,10 +647,54 @@ const takenOverMarks = ({
   );
 };
 
+const blockBefore = (
+  blocks: readonly BlockContent[],
+  index: number,
+): BlockContent | undefined => (index > 0 ? blocks[index - 1] : undefined);
+
+/**
+ * Whether `source`, a container's final paragraph, keeps its pending property
+ * changes as `taker` takes its mark over: its own insertion recorded them, as
+ * `previous`, the paragraph before it, gave it its mark, and they do not say
+ * of `taker` what they say of `source`, whose properties differ. `taker` then
+ * records what the mark had before both. With the same properties the changes
+ * go with the mark, as those of a paragraph that was there before do. One a
+ * pending join decides stays with that join.
+ */
+const keepsOwnPropertyChanges = (
+  source: Paragraph,
+  previous: BlockContent | undefined,
+  taker: Paragraph | undefined,
+): boolean =>
+  !sameParagraphProperties(
+    finalizeParagraphFormatting(source.formatting),
+    finalizeParagraphFormatting(taker?.formatting),
+  ) &&
+  previous?.type === "paragraph" &&
+  previous.pPrMark?.survivor === "first" &&
+  source.pPrMark === undefined &&
+  (source.propertyChanges?.length ?? 0) > 0 &&
+  (source.propertyChanges ?? []).every(
+    ({ resolvesWith }) => resolvesWith === undefined,
+  );
+
+/** `paragraph` as it was before its pending property changes. */
+const withoutPropertyChanges = (paragraph: Paragraph): Paragraph => {
+  const { propertyChanges, formatting, ...rest } = paragraph;
+  const [first] = propertyChanges ?? [];
+  if (first === undefined) return paragraph;
+  const previous = withMarkFormatting(first.previousFormatting, formatting);
+  return previous === undefined ? rest : { ...rest, formatting: previous };
+};
+
 type TrackedParagraphReplacementOptions = {
   op: InsertBlocksOp;
   revision: RevisionStamp;
   source: Paragraph;
+  /** The block before `source`. */
+  previous: BlockContent | undefined;
+  /** No block follows `source` in its container. */
+  endsList: boolean;
   anchor: Paragraph;
   takesOverMark: boolean;
   canonicalBlocks: readonly Paragraph[];
@@ -393,6 +706,8 @@ const trackedParagraphReplacement = ({
   op,
   revision,
   source,
+  previous,
+  endsList,
   anchor,
   takesOverMark,
   canonicalBlocks,
@@ -423,6 +738,10 @@ const trackedParagraphReplacement = ({
     added: { kind: markKind, info: stampInfo(revision), ...survivor },
   });
   if (marks.isErr()) return marks;
+  const anchorKeepsChanges =
+    takesOverMark &&
+    endsList &&
+    keepsOwnPropertyChanges(source, previous, op.blocks.at(-1));
   const blocks: Paragraph[] = [];
   for (const [index, paragraph] of canonicalBlocks.entries()) {
     const wrapped = insertedContent({
@@ -451,11 +770,18 @@ const trackedParagraphReplacement = ({
     // split's second half takes them: its properties before are the
     // anchor's, and other properties fold into a pending change of them.
     const taken = {
-      source,
+      source: anchorKeepsChanges ? withoutPropertyChanges(source) : source,
       current: finalizeParagraphFormatting(paragraph.formatting),
       revision,
     };
-    const propertyChanges = takenOverPropertyChanges(taken);
+    // After a new paragraph with its own record, one is made in any case:
+    // accepting that paragraph gives the mark its properties, and this record
+    // is what then says so.
+    const propertyChanges = anchorKeepsChanges
+      ? Result.ok([
+          paragraphPropertyChange(stampInfo(revision), taken.source, undefined),
+        ])
+      : takenOverPropertyChanges(taken);
     if (propertyChanges.isErr()) return propertyChanges;
     const markChange = takenOverMarkChange(taken);
     if (markChange.isErr()) return markChange;
@@ -475,13 +801,15 @@ const trackedParagraphReplacement = ({
   }
   const anchorBlocks: Paragraph[] = [];
   if (takesOverMark) {
-    // Its property changes went with its former mark.
-    const {
-      propertyChanges: _moved,
-      markPropertyChange: _markMoved,
-      ...kept
-    } = source;
-    anchorBlocks.push({ ...kept, pPrMark: marks.value.anchor });
+    // Its property changes went with its former mark, unless they are its own.
+    const { propertyChanges, markPropertyChange: _markMoved, ...kept } = source;
+    anchorBlocks.push({
+      ...kept,
+      ...(anchorKeepsChanges && propertyChanges !== undefined
+        ? { propertyChanges }
+        : {}),
+      pPrMark: marks.value.anchor,
+    });
   }
   // The anchor's own records are carried over and keep their ids, those of
   // its mark on the paragraph that took the mark over; only the records this
@@ -527,6 +855,8 @@ type PrepareTrackedParagraphInsertionOptions = {
   op: InsertBlocksOp;
   /** Source record addressed by the operation and its next virtual neighbor. */
   anchor: Paragraph;
+  /** The block before the anchor. */
+  previous: BlockContent | undefined;
   /** Omitted at the end of the virtual main-story list. */
   following?: Paragraph;
   /** A neighbor in the already validated virtual document represented by both indexes. */
@@ -560,11 +890,14 @@ type FinalMarkTakeoverRefusal = {
  * review or a pending property or mark run-property change, each refused by
  * its own reason. A property change moves where `taker`, the new final
  * paragraph, has the same properties: the record then says of it what it said
- * of `paragraph`, and rejecting the insertion gives it back as it was. One a
- * pending join decides stays with that join.
+ * of `paragraph`, and rejecting the insertion gives it back as it was. One
+ * the paragraph's own insertion recorded stays with it
+ * (`keepsOwnPropertyChanges`). One a pending join decides stays with that
+ * join.
  */
 const finalMarkTakeoverRefusal = (
   paragraph: Paragraph,
+  previous: BlockContent | undefined,
   taker: Paragraph | undefined,
 ): FinalMarkTakeoverRefusal | undefined => {
   if (paragraph.pPrMark !== undefined)
@@ -582,6 +915,7 @@ const finalMarkTakeoverRefusal = (
   const changes = paragraph.propertyChanges ?? [];
   if (
     changes.length === 0 ||
+    keepsOwnPropertyChanges(paragraph, previous, taker) ||
     (changes.every(({ resolvesWith }) => resolvesWith === undefined) &&
       sameParagraphProperties(
         finalizeParagraphFormatting(paragraph.formatting),
@@ -600,6 +934,7 @@ export const prepareTrackedParagraphInsertion = ({
   document,
   op,
   anchor: source,
+  previous,
   following,
   validatedNeighbor,
   paragraphIds,
@@ -616,6 +951,7 @@ export const prepareTrackedParagraphInsertion = ({
     (op.at.type !== "after" && op.at.type !== "before") ||
     source.paraId === undefined ||
     source.reviewCarrier !== undefined ||
+    (op.at.type === "after" && markGoes(source)) ||
     idKey(source.paraId) !== idKey(op.at.blockId) ||
     (document.package.footnotes?.length ?? 0) > 0 ||
     (document.package.endnotes?.length ?? 0) > 0
@@ -643,7 +979,7 @@ export const prepareTrackedParagraphInsertion = ({
   )
     return Result.ok({ type: "unsupported" });
   const refused = takesOverMark
-    ? finalMarkTakeoverRefusal(source, incoming)
+    ? finalMarkTakeoverRefusal(source, previous, incoming)
     : undefined;
   if (refused !== undefined)
     return Result.err(new DocumentOpRefusal({ opType: op.type, ...refused }));
@@ -683,6 +1019,8 @@ export const prepareTrackedParagraphInsertion = ({
     op,
     revision: op.revision,
     source,
+    previous,
+    endsList: following === undefined,
     anchor,
     takesOverMark,
     canonicalBlocks,
@@ -1050,6 +1388,27 @@ export const insertBlocks = ({
     return insertSectionBreaks({ document, op, applyOps });
   // Use the following paragraph as the unchanged boundary whenever possible.
   const list = blockListAt(body.content, location.list);
+  const words = joinedWordsAt(
+    list,
+    op.at.type === "after" ? location.index : location.index - 1,
+  );
+  if (words !== undefined) {
+    const takeover = deletedBreakTakeover({
+      list,
+      index: words,
+      blocks: op.blocks.map(canonicalizeInsertedParagraph),
+      revision: op.revision,
+      move: op.move,
+    });
+    if (takeover.isErr()) return Result.err(takeover.error);
+    if (takeover.value !== undefined)
+      return insertTakingDeletedBreak({
+        document,
+        op,
+        applyOps,
+        takeover: takeover.value,
+      });
+  }
   const following = list[location.index + 1];
   const before = op.at.type === "before" || following?.type === "paragraph";
   const anchor =
@@ -1096,7 +1455,11 @@ export const insertBlocks = ({
   // that paragraph.
   const refused =
     takesOverMark && following === undefined
-      ? finalMarkTakeoverRefusal(location.paragraph, op.blocks.at(-1))
+      ? finalMarkTakeoverRefusal(
+          location.paragraph,
+          blockBefore(list, location.index),
+          op.blocks.at(-1),
+        )
       : undefined;
   if (refused !== undefined) return refuse(refused.reason, refused.message);
   const replacement = paragraphReplacement({ op, before, anchor });
@@ -1220,6 +1583,8 @@ export const insertBlocks = ({
     op,
     revision: op.revision,
     source: location.paragraph,
+    previous: blockBefore(list, location.index),
+    endsList: following === undefined,
     anchor,
     takesOverMark,
     canonicalBlocks,

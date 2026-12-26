@@ -20,6 +20,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -362,26 +363,38 @@ describe("reject all after accepting one of several suggestions", () => {
   test.each(SESSIONS)(
     "an accepted deleted last break is in the saved package (%s)",
     async (session) => {
-      const flow = await open(await fixture(session), session);
-      const last = idOf(flow, LINES[4]);
-      apply({
-        reviewer: flow,
+      const bytes = await fixture(session);
+      const probe = await open(bytes, session);
+      const last = idOf(probe, LINES[4]);
+      const insertFirst: FolioDocumentOperation = {
+        id: "first",
+        type: "insertBeforeBlock",
+        blockId: last,
+        text: "First added clause.",
+      };
+      const insertSecond: FolioDocumentOperation = {
+        id: "second",
+        type: "insertBeforeBlock",
+        blockId: last,
+        text: "Second added clause.",
+      };
+      const deleteLast: FolioDocumentOperation = {
+        id: "delete",
+        type: "deleteBlock",
+        blockId: last,
+      };
+      // Both orders match single-call replay in suggested mode.
+      await expectBatchEqualsReplay({
+        bytes,
         mode: "suggested",
-        operations: [
-          { id: "delete", type: "deleteBlock", blockId: last },
-          {
-            id: "first",
-            type: "insertBeforeBlock",
-            blockId: last,
-            text: "First added clause.",
-          },
-          {
-            id: "second",
-            type: "insertBeforeBlock",
-            blockId: last,
-            text: "Second added clause.",
-          },
-        ],
+        operations: [deleteLast, insertFirst, insertSecond],
+        author: "Test",
+      });
+      const { batchReviewer: flow } = await expectBatchEqualsReplay({
+        bytes,
+        mode: "suggested",
+        operations: [insertFirst, insertSecond, deleteLast],
+        author: "Test",
       });
       const deletedBreak = flow
         .getChanges()

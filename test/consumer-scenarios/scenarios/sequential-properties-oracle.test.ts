@@ -6,215 +6,152 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
   type FolioDocumentOperationBatchInput,
-  FolioDocxReviewer,
 } from "@stll/folio-core/server";
 
-import { sequentialGroups } from "../support/batch-replay-order.ts";
-import {
-  AUTHOR,
-  openReviewer,
-  packDocument,
-  type ReviewerEngine,
-  toArrayBuffer,
-} from "../support/documents.ts";
-import { type Row, rowsOf } from "../support/oracle.ts";
-import { createParagraphIdentityRemapping } from "../support/paragraph-identity.ts";
+import { openReviewer, packDocument } from "../support/documents.ts";
+import { compareWithReplay } from "../support/listed-replay.ts";
 
-const paragraphRows = (count: number): Row[] =>
-  Array.from({ length: count }, (_, index) => ({
-    id: `paragraph-${index}`,
-    text: `Clause ${index}.`,
-    kind: "paragraph",
+const clauses = (count: number): string =>
+  Array.from({ length: count }, (_, index) => `Clause ${index}.`).join("\n\n");
+
+const MODES = ["direct", "tracked-changes", "suggested"] as const;
+
+/** A packed document and the ids of its blocks. */
+const documentOf = async (markdown: string) => {
+  const fixture = await packDocument(fromMarkdown(markdown));
+  const ids = (await openReviewer(fixture)).getContent().map(({ id }) => id);
+  return { fixture, ids };
+};
+
+const deletionsOf = (ids: readonly string[]): FolioDocumentOperation[] =>
+  ids.map((blockId) => ({
+    id: `delete-${blockId}`,
+    type: "deleteBlock",
+    blockId,
   }));
 
-test("retiring a final break keeps mixed insertions in one gap in request order", () => {
+test("a final deletion listed between two insertions equals the listed replay", async () => {
   for (let count = 3; count <= 6; count++) {
-    const preRows = paragraphRows(count);
-    const anchor = preRows.at(-3);
-    const last = preRows.at(-1);
+    const { fixture, ids } = await documentOf(clauses(count));
+    const anchor = ids.at(-3);
+    const last = ids.at(-1);
     assert.ok(anchor && last);
-    const paragraph = {
+    const paragraph: FolioDocumentOperation = {
       id: "paragraph",
       type: "insertAfterBlock",
-      blockId: anchor.id,
+      blockId: anchor,
       text: "Delivery",
     };
-    const table = {
+    const table: FolioDocumentOperation = {
       id: "table",
       type: "insertTable",
-      blockId: anchor.id,
+      blockId: anchor,
       rows: [["Period", "12 months"]],
     };
-    const drop = { id: "drop", type: "deleteBlock", blockId: last.id };
-    for (const applied of [
-      [paragraph, drop, table],
-      [table, drop, paragraph],
-    ]) {
-      const groups = sequentialGroups({ applied, preRows, mode: "direct" });
-      assert.deepEqual(
-        groups.find((group) => group.includes(paragraph)),
-        applied.filter((operation) => operation !== drop),
-      );
-    }
+    for (const operations of [
+      [paragraph, ...deletionsOf([last]), table],
+      [table, ...deletionsOf([last]), paragraph],
+    ])
+      await compareWithReplay(fixture, "direct", operations);
   }
 });
 
-test("sequential replay orders every property-edit sibling before terminal break retirement", () => {
-  for (let count = 2; count <= 6; count++) {
-    const preRows = paragraphRows(count);
+test("a property edit beside the deletion of every later paragraph equals the listed replay", async () => {
+  for (let count = 2; count <= 4; count++) {
+    const { fixture, ids } = await documentOf(clauses(count));
     for (let removed = 1; removed < count; removed++) {
-      const carrier = preRows.at(count - removed - 1);
+      const index = count - removed - 1;
+      const carrier = ids.at(index);
       assert.ok(carrier);
-      const deletions = preRows.slice(count - removed).map(({ id }) => ({
-        id: `delete-${id}`,
-        type: "deleteBlock",
-        blockId: id,
-      }));
+      const deletions = deletionsOf(ids.slice(count - removed));
       for (const property of [
         {
           id: "patch",
           type: "setBlockParagraphProperties",
-          blockId: carrier.id,
+          blockId: carrier,
           properties: { spacing: null },
         },
         {
           id: "restyle",
           type: "replaceBlock",
-          blockId: carrier.id,
-          text: carrier.text,
+          blockId: carrier,
+          text: `Clause ${index}.`,
           styleId: "Heading2",
         },
-      ]) {
-        for (const applied of [
+      ] satisfies FolioDocumentOperation[])
+        for (const operations of [
           [property, ...deletions],
           [...deletions, property],
-        ]) {
-          for (const mode of [
-            "direct",
-            "suggested",
-            "tracked-changes",
-          ] as const) {
-            const ordered = sequentialGroups({ applied, preRows, mode }).flat();
-            assert.deepEqual(
-              ordered.map(({ id }) => id).toSorted(),
-              applied.map(({ id }) => id).toSorted(),
-            );
-            const lastDeletion = deletions.at(-1)?.id;
-            const propertyAt = ordered.findIndex(
-              ({ id }) => id === property.id,
-            );
-            const retirementAt = ordered.findIndex(
-              ({ id }) => id === lastDeletion,
-            );
-            if (mode !== "suggested") {
-              assert.ok(propertyAt < retirementAt);
-            } else {
-              assert.equal(propertyAt, ordered.length - 1);
-            }
-            if (mode === "suggested") {
-              const earlierDeletions = new Set(
-                deletions.slice(0, -1).map(({ id }) => id),
-              );
-              assert.ok(
-                ordered
-                  .slice(retirementAt + 1)
-                  .every(({ id }) => !earlierDeletions.has(id)),
-              );
-            }
-          }
-        }
-      }
+        ])
+          for (const mode of MODES)
+            await compareWithReplay(fixture, mode, operations);
     }
   }
 });
 
-test("a merge and the final deletion on its mark replay in reverse request order", () => {
+test("a merge and the final deletion on its mark equal the listed replay in either order", async () => {
   for (let count = 2; count <= 6; count++) {
-    const preRows = paragraphRows(count);
-    const carrier = preRows.at(-2);
-    const final = preRows.at(-1);
+    const { fixture, ids } = await documentOf(clauses(count));
+    const carrier = ids.at(-2);
+    const final = ids.at(-1);
     assert.ok(carrier && final);
-    const merge = {
+    const merge: FolioDocumentOperation = {
       id: "join",
       type: "mergeBlockWithNext",
-      blockId: carrier.id,
+      blockId: carrier,
       mergedParagraphProperties: { spacing: { spaceBefore: 120 } },
     };
-    const drop = { id: "drop", type: "deleteBlock", blockId: final.id };
-    for (const applied of [
-      [merge, drop],
-      [drop, merge],
-    ]) {
-      const groups = sequentialGroups({
-        applied,
-        preRows,
-        mode: "tracked-changes",
-      });
-      assert.deepEqual(groups.flat(), applied.toReversed());
-    }
+    const deletions = deletionsOf([final]);
+    for (const operations of [
+      [merge, ...deletions],
+      [...deletions, merge],
+    ])
+      await compareWithReplay(fixture, "tracked-changes", operations);
   }
 });
 
-test("appending after the old last paragraph leaves ordinary replay ordering", () => {
-  const preRows = paragraphRows(3);
-  const applied = [
+test("appending after a deleted last paragraph equals the listed replay", async () => {
+  const { fixture, ids } = await documentOf(clauses(3));
+  const [, middle, last] = ids;
+  assert.ok(middle && last);
+  await compareWithReplay(fixture, "tracked-changes", [
     {
       id: "patch",
       type: "setBlockParagraphProperties",
-      blockId: "paragraph-1",
+      blockId: middle,
       properties: { alignment: "center" },
     },
-    { id: "delete", type: "deleteBlock", blockId: "paragraph-2" },
+    ...deletionsOf([last]),
     {
       id: "append",
       type: "insertAfterBlock",
-      blockId: "paragraph-2",
+      blockId: last,
       text: "New last paragraph.",
     },
-  ];
-  assert.deepEqual(
-    sequentialGroups({ applied, preRows, mode: "tracked-changes" })
-      .flat()
-      .map(({ id }) => id),
-    ["append", "delete", "patch"],
-  );
+  ]);
 });
 
-test("terminal retirement ordering stays within each table cell", () => {
-  const preRows = paragraphRows(4).map((row, index) =>
-    Object.assign(row, {
-      table: {
-        outerTableIndex: 0,
-        tableIndex: 0,
-        rowIndex: 0,
-        cellIndex: Math.floor(index / 2),
-        gridColumnIndex: Math.floor(index / 2),
-        columnSpan: 1,
-        rowSpan: 1,
-      },
-    }),
+test("final deletions and property edits in two cells equal the listed replay", async () => {
+  const { fixture, ids } = await documentOf(
+    "| Left one<br>Left two | Right one<br>Right two |\n| --- | --- |",
   );
-  const applied = [
+  const [left, leftLast, right] = ids;
+  assert.ok(left && leftLast && right);
+  await compareWithReplay(fixture, "tracked-changes", [
     {
       id: "left-patch",
       type: "setBlockParagraphProperties",
-      blockId: "paragraph-0",
+      blockId: left,
       properties: { alignment: "center" },
     },
     {
       id: "right-patch",
       type: "setBlockParagraphProperties",
-      blockId: "paragraph-2",
+      blockId: right,
       properties: { alignment: "center" },
     },
-    { id: "left-delete", type: "deleteBlock", blockId: "paragraph-1" },
-  ];
-  assert.deepEqual(
-    sequentialGroups({ applied, preRows, mode: "tracked-changes" })
-      .flat()
-      .map(({ id }) => id),
-    ["right-patch", "left-patch", "left-delete"],
-  );
+    ...deletionsOf([leftLast]),
+  ]);
 });
 
 test("generated terminal deletions preserve property edits and rejection in real sequential replay", async () => {
@@ -256,7 +193,6 @@ test("generated terminal deletions preserve property edits and rejection in real
         1,
       );
       const before = new Uint8Array(await batch.toBuffer());
-      const sequential = await openReviewer(before);
       const rejected = await openReviewer(before);
       const preRows = batch.getContent();
       const operations = [
@@ -278,45 +214,18 @@ test("generated terminal deletions preserve property edits and rejection in real
         operations,
       } as const satisfies FolioDocumentOperationBatchInput;
       assert.equal(
-        batch.applyDocumentOperations(request, {
-          snapshot: batch.snapshot(),
-          undefinedReferences: "refuse",
-        }).applied.length,
-        operations.length,
-      );
-      assert.equal(
         rejected.applyDocumentOperations(request, {
           snapshot: rejected.snapshot(),
           undefinedReferences: "refuse",
         }).applied.length,
         operations.length,
       );
-      for (const group of sequentialGroups({
-        applied: operations,
-        preRows,
-        mode: request.mode,
-      })) {
-        const restated = group.map(({ id }) => {
-          const operation = operations.find((candidate) => candidate.id === id);
-          assert.ok(
-            operation,
-            `sequential group operation ${id} belongs to the batch`,
-          );
-          return operation;
-        });
-        const result = sequential.applyDocumentOperations(
-          { ...request, operations: restated },
-          { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
-        );
-        assert.deepEqual(
-          result.skipped,
-          [],
-          "every applied operation must re-resolve sequentially",
-        );
-      }
-      batch.acceptAll();
-      sequential.acceptAll();
-      assert.deepEqual(sequential.getContent(), batch.getContent());
+      const { answers } = await compareWithReplay(
+        before,
+        "tracked-changes",
+        operations,
+      );
+      assert.ok(answers.every((answer) => answer === "applied"));
       rejected.rejectAll();
       assert.deepEqual(rejected.getContent(), preRows);
     }
@@ -339,122 +248,43 @@ const RUN_BEFORE = {
   start: [],
 } as const;
 
-const openOn = (bytes: Uint8Array, session: ReviewerEngine) =>
-  FolioDocxReviewer.fromBuffer(toArrayBuffer(bytes), {
-    author: AUTHOR,
-    session,
-  });
-
-/** What accepting leaves of a reviewer's body, ids aside. */
-const acceptedView = async (
-  reviewer: Awaited<ReturnType<typeof openReviewer>>,
-  session: ReviewerEngine,
-) => {
-  const accepted = await openOn(
-    new Uint8Array(await reviewer.toBuffer()),
-    session,
-  );
-  accepted.acceptAll();
-  return rowsOf(accepted).map(({ id: _id, ...row }) => row);
-};
-
-// #1356: a batch deleting the paragraphs after a table collapsed into the
-// run's first one, while the one-at-a-time replay deleted that paragraph
-// before the final one and kept the final paragraph's own numbering.
-//
-// The collapse equals the operations one at a time only in that order (the
-// final paragraph first); the other order keeps the final paragraph's own
-// properties, directly and tracked.
-for (const session of ["canonical"] as const)
-  test(`a run deleted back to its container's start or a table settles on its first paragraph, batched and one at a time (${session} session)`, async () => {
-    for (const [before, prefix] of Object.entries(RUN_BEFORE)) {
-      for (let length = 2; length <= RUN_PARAGRAPHS.length; length++) {
-        for (let shift = 0; shift < RUN_PARAGRAPHS.length; shift++) {
-          const run = Array.from(
-            { length },
-            (_, index) =>
-              RUN_PARAGRAPHS[(index + shift) % RUN_PARAGRAPHS.length] ?? "",
+// Which paragraph a run deleted back to its container's start or a table
+// leaves depends on the order: with the final paragraph deleted first, the
+// run collapses into its first one; otherwise the final paragraph keeps its
+// own properties. Directly and tracked, one order leaves one document.
+test("a run deleted back to its container's start or a table equals the listed replay in either order", async () => {
+  for (const [before, prefix] of Object.entries(RUN_BEFORE))
+    for (let length = 2; length <= RUN_PARAGRAPHS.length; length++)
+      for (let shift = 0; shift < RUN_PARAGRAPHS.length; shift++) {
+        const run = Array.from(
+          { length },
+          (_, index) =>
+            RUN_PARAGRAPHS[(index + shift) % RUN_PARAGRAPHS.length] ?? "",
+        );
+        const fixture = await packDocument(
+          fromMarkdown([...prefix, ...run].join("\n\n")),
+        );
+        const deletions = deletionsOf(
+          (await openReviewer(fixture))
+            .getContent()
+            .flatMap(({ id, table }) => (table === undefined ? [id] : [])),
+        );
+        assert.equal(deletions.length, length);
+        for (const operations of [deletions, deletions.toReversed()]) {
+          const context = `${before}, ${run.join(" | ")}`;
+          const direct = await compareWithReplay(fixture, "direct", operations);
+          const tracked = await compareWithReplay(
+            fixture,
+            "tracked-changes",
+            operations,
           );
-          const fixture = await packDocument(
-            fromMarkdown([...prefix, ...run].join("\n\n")),
+          assert.ok(
+            [...direct.answers, ...tracked.answers].every(
+              (answer) => answer === "applied",
+            ),
+            context,
           );
-          const preRows = rowsOf(await openOn(fixture, session));
-          const deletions = preRows
-            .filter(({ table }) => table === undefined)
-            .map(({ id }) => ({
-              id: `delete-${id}`,
-              type: "deleteBlock" as const,
-              blockId: id,
-            }));
-          assert.equal(deletions.length, length);
-          const outcomes = new Map<string, unknown>();
-          for (const operations of [deletions, deletions.toReversed()]) {
-            for (const mode of ["direct", "tracked-changes"] as const) {
-              const request = {
-                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-                mode,
-                operations,
-              } as const satisfies Parameters<
-                Awaited<
-                  ReturnType<typeof openReviewer>
-                >["applyDocumentOperations"]
-              >[0];
-              const context = `${before}, ${run.join(" | ")}, ${mode}, ${operations === deletions ? "forward" : "reversed"}`;
-              const batch = await openOn(fixture, session);
-              const batched = batch.applyDocumentOperations(request, {
-                snapshot: batch.snapshot(),
-                undefinedReferences: "refuse",
-              });
-              assert.equal(batched.applied.length, length, context);
-              assert.deepEqual(batched.skipped, [], context);
-              const sequential = await openOn(fixture, session);
-              const paragraphIdentities = createParagraphIdentityRemapping();
-              for (const group of sequentialGroups({
-                applied: operations,
-                preRows,
-                mode,
-              })) {
-                const result = sequential.applyDocumentOperations(
-                  {
-                    ...request,
-                    operations: group.map(({ id }) => {
-                      const operation = operations.find(
-                        (candidate) => candidate.id === id,
-                      );
-                      assert.ok(operation, `${context}: ${id} is the batch's`);
-                      return {
-                        id: operation.id,
-                        type: operation.type,
-                        blockId: paragraphIdentities.resolve(
-                          operation.blockId,
-                          new Set(
-                            rowsOf(sequential).map(({ id: liveId }) => liveId),
-                          ),
-                        ),
-                      };
-                    }),
-                  },
-                  {
-                    snapshot: sequential.snapshot(),
-                    undefinedReferences: "refuse",
-                  },
-                );
-                paragraphIdentities.record({ applied: result.applied, mode });
-                assert.deepEqual(result.skipped, [], context);
-              }
-              const outcome = await acceptedView(batch, session);
-              assert.deepEqual(
-                await acceptedView(sequential, session),
-                outcome,
-                context,
-              );
-              outcomes.set(context, outcome);
-            }
-          }
-          // Direct and tracked, in either input order, leave one document.
-          const [first, ...rest] = outcomes.values();
-          for (const outcome of rest) assert.deepEqual(outcome, first);
+          assert.deepEqual(tracked.accepted, direct.accepted, context);
         }
       }
-    }
-  });
+});

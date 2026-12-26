@@ -622,7 +622,6 @@
   "packages/docx-core/src/ops/__tests__/unnamedRangeEnds.property.test.ts": 1710,
   "packages/docx-core/src/ops/__tests__/wirePresence.test.ts": 904,
   "packages/docx-core/src/ops/__tests__/zeroSpanGridFields.property.test.ts": 2,
-  "packages/docx-core/src/ops/batchOrder.property.test.ts": 50,
   "packages/docx-core/src/ops/sequencing/__tests__/blockInsertionPairs.test.ts": 121,
   "packages/docx-core/src/ops/sequencing/__tests__/canonicalConvergence.property.test.ts": 24288,
   "packages/docx-core/src/ops/sequencing/__tests__/decisionOverEdit.property.test.ts": 686,

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "title": "#4619: a right-aligned block after a last paragraph restyled before it, without `atomic` [4b95e0c1e96f29f6]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 258472397,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3289768353,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "04D9A0FF",
+          "text": "Notice"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3034003565,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnBlock",
+          "blockId": "7B806329",
+          "comment": {
+            "text": "Term"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3474015644,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "7735D914",
+          "properties": {
+            "numbering": {
+              "kind": "inherit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3282192053,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Second"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2018520713,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "581FD868"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 1954579516
+    },
+    {
+      "action": "story batch",
+      "seed": 3090368462,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "04D9A0FF",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Warranty",
+          "alignment": "right"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 258472397"
+}

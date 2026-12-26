@@ -168,10 +168,20 @@ describe("blocks put after a paragraph that holds text boxes", () => {
           const named = insertions
             .map(({ side, kind }) => `${side} ${kind}`)
             .join(", ");
+          // Under batch rule "Gaps", insertions after Host land right after
+          // Host (in listed order) and insertions before Next land right before
+          // Next (in listed order).
+          const afterHostLabels = insertions.flatMap(({ side }, index) =>
+            side === "afterHost" ? [`New ${index}`] : [],
+          );
+          const beforeNextLabels = insertions.flatMap(({ side }, index) =>
+            side === "beforeNext" ? [`New ${index}`] : [],
+          );
           const expected = [
             "Host",
             ...Array.from({ length: boxes }, (_, index) => `Box ${index}`),
-            ...insertions.map((_, index) => `New ${index}`),
+            ...afterHostLabels,
+            ...beforeNextLabels,
             "Next",
             "Closing",
           ].join("|");

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after a paragraph whose list level the batch changes [562c3eb78f4cb4e6]",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "tracked-changes",
+  "seed": 1550000020,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2232952561,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "10000001",
+          "properties": {
+            "numbering": {
+              "kind": "levelOnly",
+              "ilvl": 1
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "10000001",
+          "text": "Warranty",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin+reseed of 354052304ddf7426",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "blocks": [
+          {
+            "k": "p",
+            "id": 1,
+            "content": []
+          }
+        ],
+        "size": "A4"
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "b1fefde5b5b2c363"
+}

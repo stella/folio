@@ -621,17 +621,17 @@ describe("inserting after a deleted final paragraph", () => {
               version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
               mode,
               operations: [
-                ...deleted.map((target, index) => ({
-                  id: `delete-${index}`,
-                  type: "deleteBlock" as const,
-                  blockId: idOf(reviewer, target),
-                })),
                 {
                   id: "table",
                   type: "insertTable",
                   blockId: idOf(reviewer, anchor),
                   rows: [["Term", "Value"]],
                 },
+                ...deleted.map((target, index) => ({
+                  id: `delete-${index}`,
+                  type: "deleteBlock" as const,
+                  blockId: idOf(reviewer, target),
+                })),
               ],
             },
             {

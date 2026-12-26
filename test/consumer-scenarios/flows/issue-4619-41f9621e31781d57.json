@@ -1,12 +1,30 @@
 {
   "version": 1,
-  "title": "#4619: a suggested insertion follows the deletion that retires its anchor mark [41f9621e31781d57]",
+  "title": "#4619: a suggested deletion, formatting and an insertion, right before this change too [41f9621e31781d57]",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "emoji",
   "mode": "suggested",
-  "seed": 1579,
+  "seed": 528424102,
   "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1728154245,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 0,
+            "endOffset": 1,
+            "selectedTextHash": "h3mzufv"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
     {
       "action": "mistake",
       "seed": 1664213048
@@ -82,5 +100,5 @@
       ]
     }
   ],
-  "origin": "Reduced from seed 528424102. Replay seed checks every batch at sampled depth."
+  "origin": "shrunk from collisions flow seed 528424102"
 }

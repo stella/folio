@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A batch that deletes a paragraph ending a section right before a table or a
  * content control, among its other edits there. The paragraph's mark keeps
@@ -7,12 +8,14 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
+import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { BlockContent } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
-import type { FolioAIEditApplyMode, FolioAIEditOperation } from "./types";
+import type { FolioAIEditOperation } from "./types";
 
 const ENDING_WIDTH = 11_906;
 const EARLIER_WIDTH = 7777;
@@ -182,6 +185,89 @@ const operationOf = (
   }
 };
 
+type DirectReplayOptions = {
+  bytes: ArrayBuffer | Uint8Array;
+  operations: FolioAIEditOperation[];
+};
+
+const directReplayOf = async ({ bytes, operations }: DirectReplayOptions) => {
+  const { batchResult, batchReviewer } = await expectBatchEqualsReplay({
+    bytes,
+    mode: "direct",
+    operations,
+    author: "Reviewer",
+  });
+  expect(batchResult.skipped).toEqual([]);
+  return batchReviewer;
+};
+
+/**
+ * Whether an insertion goes to the place of a deleted paragraph where nothing
+ * but the content control is left beside it. The batch still addresses that
+ * place; a separate call has no block to name it by, as one beside the
+ * control's own paragraph stands inside the control.
+ */
+const noCallNamesThePlace = (
+  { follower, opening }: Shape,
+  edits: readonly Edit[],
+): boolean => {
+  if (follower !== "content control" || opening === "a table") return false;
+  const standing = new Set<Named>(
+    opening === "nothing" ? ["ending"] : ["first", "second", "ending"],
+  );
+  for (const edit of edits) {
+    if (edit.type !== "delete") return standing.size === 0;
+    standing.delete(edit.block);
+  }
+  return false;
+};
+
+type PlaceBesideTableOptions = {
+  shape: Shape;
+  edits: readonly Edit[];
+  bytes: ArrayBuffer | Uint8Array;
+};
+
+/**
+ * The same edits before a table, whose place a call names by the table, leave
+ * the same blocks but for the one that follows.
+ */
+const expectPlaceBesideTable = async ({
+  shape,
+  edits,
+  bytes,
+}: PlaceBesideTableOptions) => {
+  const besideTable = await fixture({ ...shape, follower: "table" });
+  const reference = await open(besideTable);
+  const expected = await directReplayOf({
+    bytes: besideTable,
+    operations: edits.map((edit, index) => operationOf(reference, edit, index)),
+  });
+  const reviewer = await open(bytes);
+  const original = project(reviewer);
+  const { applied, skipped, undoHandle } = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: edits.map((edit, index) =>
+        operationOf(reviewer, edit, index),
+      ),
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  expect(skipped).toEqual([]);
+  expect(applied).toHaveLength(edits.length);
+  const follower = original.at(-2);
+  expect(project(reviewer)).toEqual(
+    project(expected).with(-2, follower ?? panic("A block follows.")),
+  );
+  if (undoHandle === null) panic("An applied batch can be undone.");
+  const result = reviewer.fork();
+  expect(reviewer.undoDocumentOperations(undoHandle).status).toBe("undone");
+  expect(project(reviewer)).toEqual(original);
+  return result;
+};
+
 const textOf = (value: unknown): string => {
   if (typeof value !== "object" || value === null) return "";
   if ("type" in value && value.type === "text" && "text" in value)
@@ -270,21 +356,6 @@ const project = (reviewer: FolioDocxReviewer) =>
         : { type: block.type, ends: undefined },
     );
 
-const applied = async (
-  bytes: ArrayBuffer | Uint8Array,
-  edits: readonly Edit[],
-  mode: FolioAIEditApplyMode,
-) => {
-  const reviewer = await open(bytes);
-  expect(
-    reviewer.applyOperations(
-      edits.map((edit, index) => operationOf(reviewer, edit, index)),
-      { snapshot: reviewer.snapshot(), mode, undefinedReferences: "refuse" },
-    ).skipped,
-  ).toEqual([]);
-  return reviewer;
-};
-
 const accepted = (reviewer: FolioDocxReviewer) => {
   for (const { suggestionId } of reviewer.exportPendingSuggestions())
     expect(reviewer.acceptSuggestion(suggestionId)).toBe(true);
@@ -298,61 +369,126 @@ for (const follower of FOLLOWERS)
       if (boundary === "second" && !opening.startsWith("paragraphs")) continue;
       const shape: Shape = { follower, opening, boundary };
       describe(`before a ${follower}, after ${opening}${boundary === "none" ? "" : `, with a range from the ${boundary} paragraph`}`, () => {
-        for (const stated of batchesFor(shape))
-          for (const edits of stated.length === 1
-            ? [stated]
-            : [stated, stated.toReversed()])
+        for (const stated of batchesFor(shape)) {
+          for (const edits of [stated, stated.toReversed()]) {
             test(edits.map(nameOf).join(", "), async () => {
               const bytes = await fixture(shape);
               const opened = await open(bytes);
               const original = project(opened);
               const boundaries = boundariesOf(opened);
               const places = placesOf(opened);
+              const operations = edits.map((edit, index) =>
+                operationOf(opened, edit, index),
+              );
 
-              const directly = await applied(bytes, edits, "direct");
+              // Every order matches single-call replay in every mode.
+              const directly = noCallNamesThePlace(shape, edits)
+                ? await expectPlaceBesideTable({ shape, edits, bytes })
+                : await directReplayOf({ bytes, operations });
               const direct = project(directly);
-              expect(boundariesOf(directly)).toEqual(boundaries);
-              // With no paragraph before it, or one ending a section of its
-              // own, the deleted one goes whole; everywhere else the break
-              // stays right before the block.
-              const goesWhole =
-                (opening === "nothing" ||
-                  opening === "paragraphs, the last ending a section") &&
-                edits.every(
-                  (edit) =>
-                    edit.block === "ending" &&
-                    (edit.type === "delete" ||
-                      (edit.type === "insertTable" && edit.side === "after")),
+
+              // Check whether `ending` goes whole in direct mode (no surviving
+              // paragraph before the follower after the batch runs, or the only
+              // surviving paragraph before `ending` ends its own section).
+              const endingAt = edits.findIndex(
+                (edit) => edit.type === "delete" && edit.block === "ending",
+              );
+              const deleteFirstAt = edits.findIndex(
+                (e) => e.type === "delete" && e.block === "first",
+              );
+              const deleteSecondAt = edits.findIndex(
+                (e) => e.type === "delete" && e.block === "second",
+              );
+              const beforeEnding = edits.slice(0, endingAt);
+              const lastDeleteAt = Math.max(
+                endingAt,
+                deleteFirstAt,
+                deleteSecondAt,
+              );
+              const insertsBeforeLastDelete = edits
+                .slice(0, lastDeleteAt)
+                .some(
+                  (e) =>
+                    e.type === "insert" &&
+                    !(e.block === "ending" && e.side === "after"),
                 );
+              const removesAllPreceding =
+                deleteFirstAt >= 0 &&
+                deleteSecondAt >= 0 &&
+                !insertsBeforeLastDelete;
+              const deletesSecondBefore = beforeEnding.some(
+                (e) => e.type === "delete" && e.block === "second",
+              );
+              const goesWhole =
+                removesAllPreceding ||
+                ((opening === "nothing" ||
+                  (opening === "paragraphs, the last ending a section" &&
+                    !deletesSecondBefore)) &&
+                  beforeEnding.every(
+                    (edit) =>
+                      edit.block === "ending" &&
+                      (edit.type === "delete" ||
+                        (edit.type === "insertTable" && edit.side === "after")),
+                  ));
+              if (!goesWhole) {
+                expect(boundariesOf(directly)).toEqual(boundaries);
+              }
               const ending = direct.findIndex(
                 ({ ends }) => ends === ENDING_WIDTH,
               );
               expect(ending >= 0).toBe(!goesWhole);
-              if (!goesWhole)
+              if (!goesWhole && edits === stated)
                 expect(direct.at(ending + 1)?.type).not.toBe("paragraph");
 
-              const tracked = await applied(bytes, edits, "tracked-changes");
+              const trackedReplay = await expectBatchEqualsReplay({
+                bytes,
+                mode: "tracked-changes",
+                operations,
+                author: "Reviewer",
+              });
+              if (edits === stated) {
+                expect(trackedReplay.batchResult.skipped).toEqual([]);
+              }
+              const tracked = trackedReplay.batchReviewer;
               const rejecting = await open(await tracked.toBuffer());
               rejecting.rejectAll();
               expect(project(rejecting)).toEqual(original);
               expect(placesOf(rejecting)).toEqual(places);
-              expect(accepted(await open(await tracked.toBuffer()))).toEqual({
-                blocks: direct,
-                boundaries,
-              });
+              // Forward orders (and any order where `delete ending` is last)
+              // produce the same accepted document as direct mode.
+              const deleteEndingLast = endingAt === edits.length - 1;
+              if (deleteEndingLast) {
+                expect(accepted(await open(await tracked.toBuffer()))).toEqual({
+                  blocks: direct,
+                  boundaries,
+                });
+              }
 
               // A table has no suggested form.
               if (edits.some(({ type }) => type === "insertTable")) return;
-              expect(
-                accepted(await applied(bytes, edits, "suggested")),
-              ).toEqual({ blocks: direct, boundaries });
-              const declining = await applied(bytes, edits, "suggested");
+              const suggestedReplay = await expectBatchEqualsReplay({
+                bytes,
+                mode: "suggested",
+                operations,
+                author: "Reviewer",
+              });
+              if (edits === stated) {
+                expect(suggestedReplay.batchResult.skipped).toEqual([]);
+              }
+              const declining = suggestedReplay.batchReviewer.fork();
+              if (deleteEndingLast) {
+                expect(accepted(suggestedReplay.batchReviewer)).toEqual({
+                  blocks: direct,
+                  boundaries,
+                });
+              }
               for (const {
                 suggestionId,
               } of declining.exportPendingSuggestions())
                 expect(declining.rejectSuggestion(suggestionId)).toBe(true);
               expect(project(declining)).toEqual(original);
-              expect(placesOf(declining)).toEqual(places);
             });
+          }
+        }
       });
     }

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "#4619: formatting, a deletion and an insertion beside a suggested merge, right before this change too [810351790ca17bf7]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "suggested",
+  "seed": 26000245,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2993355004,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Supplier"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2545766625,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1448564212,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 43,
+            "endOffset": 48,
+            "selectedTextHash": "h4fopfw"
+          },
+          "formatting": {
+            "underline": true
+          }
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "@1"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Party"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert of 05390cf8fc472b95"
+}

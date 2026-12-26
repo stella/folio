@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "title": "#4619: a merge into a paragraph deleted before it, and a table after that paragraph [995bc2a6e6638a5e]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 476301935,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 585748939,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from swap of 5ee492e2a64ec60e"
+}

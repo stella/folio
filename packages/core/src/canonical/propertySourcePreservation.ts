@@ -175,13 +175,74 @@ export const preservePropertySources = ({
     const placeMatched = collectParagraphs(removed).some(
       ({ paraId }) => paraId === undefined,
     );
-    document = withParagraphCopies({
-      document,
-      story,
-      copies: placeMatched
-        ? carriedCopies(originals, derived, indentation)
-        : carriedCopies(removed, added, indentation),
-    });
+    const copies = placeMatched
+      ? carriedCopies(originals, derived, indentation)
+      : carriedCopies(removed, added, indentation);
+    if (copies.size > 0) {
+      document = withParagraphCopies({
+        document,
+        story,
+        copies,
+      });
+    }
+  }
+  copyDocumentParagraphPropertySourceContract(document, source);
+  return document;
+};
+
+export type CarryTouchedPropertySourcesOptions = {
+  target: Document;
+  source: Document;
+  stories: readonly OpStory[];
+  touched: {
+    readonly modified: readonly string[];
+    readonly inserted: readonly string[];
+  };
+};
+
+/**
+ * Carry same-`paraId` property sources from `source` onto unsealed paragraphs
+ * touched by one step, without running whole-batch split derivation. Final
+ * staging still runs {@link preservePropertySources} once on the committed
+ * document so split-half derivation sees the final text.
+ */
+export const carryTouchedPropertySources = ({
+  target,
+  source,
+  stories,
+  touched,
+}: CarryTouchedPropertySourcesOptions): Document => {
+  if (touched.modified.length === 0 && touched.inserted.length === 0)
+    return target;
+  const touchedIds = new Set([...touched.modified, ...touched.inserted]);
+  let document = target;
+  for (const story of stories) {
+    const originals = findStoryBody(source, story)?.content ?? [];
+    const derived = findStoryBody(document, story)?.content ?? [];
+    if (originals === derived) continue;
+    const { removed, added } = changedWindow(originals, derived);
+    const originalById = new Map<string, Paragraph>();
+    for (const paragraph of collectParagraphs(removed)) {
+      if (paragraph.paraId !== undefined && touchedIds.has(paragraph.paraId)) {
+        originalById.set(paragraph.paraId, paragraph);
+      }
+    }
+    if (originalById.size === 0) continue;
+    const copies = new Map<Paragraph, Paragraph>();
+    for (const paragraph of collectParagraphs(added)) {
+      if (paragraph.paraId === undefined) continue;
+      const original = originalById.get(paragraph.paraId);
+      if (original === undefined || original === paragraph) continue;
+      const carried = carryParagraphPropertySource({
+        target: copies.get(paragraph) ?? paragraph,
+        source: original,
+        indentation: "derive",
+      });
+      if (carried !== paragraph) copies.set(paragraph, carried);
+    }
+    if (copies.size > 0) {
+      document = withParagraphCopies({ document, story, copies });
+    }
   }
   copyDocumentParagraphPropertySourceContract(document, source);
   return document;

@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "title": "#4619: a property change, an insertion after it and a replacement [42ff5dc31df30f3e]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 108102359,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1307832502,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "6FFB97E7"
+        },
+        {
+          "type": "replaceBlock",
+          "blockId": "7735D914",
+          "text": "Party invoice term goods payment payment."
+        },
+        {
+          "type": "deleteTable",
+          "blockId": "4698C578"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 2947574724
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2251797857,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "5CFDAD72",
+          "text": "Clause delivery goods buyer."
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "7B806329",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "4698C578",
+            "startOffset": 0,
+            "endOffset": 6,
+            "selectedTextHash": "hp3j4we"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2059974266,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "026F31F4",
+            "startOffset": 0,
+            "endOffset": 4,
+            "selectedTextHash": "hyjscgl"
+          },
+          "formatting": {
+            "underline": true
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 732361729,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 7,
+            "endOffset": 16,
+            "selectedTextHash": "hnqfstq"
+          },
+          "comment": {
+            "text": "Check this word."
+          }
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 7,
+            "endOffset": 16,
+            "selectedTextHash": "hnqfstq"
+          },
+          "formatting": {
+            "italic": true
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "mistake",
+      "seed": 3763657685
+    },
+    {
+      "action": "core batch",
+      "seed": 668420532,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "1BF99289",
+          "offset": 6
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 2436045148,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "79D25458",
+          "text": "Invoice supplier goods notice delivery buyer."
+        },
+        {
+          "type": "insertTable",
+          "blockId": "@8",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 17,
+            "endOffset": 20,
+            "selectedTextHash": "h37779o"
+          },
+          "formatting": {
+            "bold": true
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "add_comment",
+      "seed": 284773350
+    },
+    {
+      "action": "story batch",
+      "seed": 1420562296,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Invoice delivery invoice.",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        },
+        {
+          "type": "replaceBlock",
+          "blockId": "581FD868",
+          "text": "Warranty delivery schedule warranty."
+        }
+      ],
+      "atomic": false
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 108102359"
+}

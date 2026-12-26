@@ -1057,6 +1057,39 @@ export const cloneDocumentWithParagraphPropertySources = (
   return cloned;
 };
 
+const copyPropertySourcesAcross = (target: unknown, source: unknown): void => {
+  if (
+    typeof source !== "object" ||
+    source === null ||
+    typeof target !== "object" ||
+    target === null ||
+    ArrayBuffer.isView(source)
+  )
+    return;
+  if (isParagraphObject(source) && isParagraphObject(target)) {
+    copyParagraphPropertySource(target, source);
+    transferParagraphPropertySnapshot({ source, target });
+  }
+  for (const key of Object.keys(source))
+    copyPropertySourcesAcross(
+      Reflect.get(target, key),
+      Reflect.get(source, key),
+    );
+};
+
+/**
+ * Deep-clone a value holding paragraphs at any depth, as an operation's
+ * payload does, keeping what each paragraph reads its properties from: a
+ * plain clone would state a list's or a style's indentation as its own.
+ */
+export const cloneWithParagraphPropertySources = <Value>(
+  value: Value,
+): Value => {
+  const cloned = structuredClone(value);
+  copyPropertySourcesAcross(cloned, value);
+  return cloned;
+};
+
 /**
  * Deep-clone a document's comments, keeping each comment paragraph's parsed
  * `w:pPr` owner, for a holder that writes its own comment list.

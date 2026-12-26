@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4619: a tracked merge and final deletion share the same break, without `atomic` [8eaab276c6a912e1]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2705858912,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "1BF99289",
+          "mergedParagraphProperties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Buyer"
+        }
+      ]
+    }
+  ],
+  "origin": "Reduced from seed 1825834754. Replay seed checks every batch at sampled depth.; atomic turned off"
+}

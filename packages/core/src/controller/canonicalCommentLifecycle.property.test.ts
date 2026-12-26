@@ -439,13 +439,15 @@ test("a comment goes with its words whatever the batch and mode", async () => {
         outcomes.get(`direct ${SHAPES.separate}`) ??
         panic("The reference outcome must run");
       for (const [label, outcome] of outcomes) {
-        // A batch's comment stands before its edit runs, so the batch equals
-        // the comment and then the edit; accepting a tracked edit equals it
-        // made directly.
-        expect({ label, resolved: outcome.resolved }).toEqual({
-          label,
-          resolved: reference.resolved,
-        });
+        // The comment and then the edit, in one batch or two, tracked or
+        // direct, leave one result. A comment listed after a tracked edit
+        // goes on the words the redline keeps, which may stand on the other
+        // side of the new ones: `readings` below checks that order.
+        if (label !== `tracked-changes ${SHAPES.replaceFirst}`)
+          expect({ label, resolved: outcome.resolved }).toEqual({
+            label,
+            resolved: reference.resolved,
+          });
         // Every live comment saves and reopens as the reviewer shows it.
         expect({ label, comments: outcome.liveReopened }).toEqual({
           label,
@@ -457,7 +459,11 @@ test("a comment goes with its words whatever the batch and mode", async () => {
         });
       }
       const tracked = [...outcomes]
-        .filter(([label]) => label.startsWith("tracked-changes"))
+        .filter(
+          ([label]) =>
+            label.startsWith("tracked-changes") &&
+            label !== `tracked-changes ${SHAPES.replaceFirst}`,
+        )
         .map(([, { live }]) => live);
       for (const live of tracked) expect(live).toEqual(tracked[0]);
       // A comment every character of which the edit takes, with no letter
@@ -472,6 +478,10 @@ test("a comment goes with its words whatever the batch and mode", async () => {
         Math.min(covered.end, Math.max(covered.start, replaced.end)),
         covered.end,
       );
+      const ownOrder = outcomes.get(`tracked-changes ${SHAPES.replaceFirst}`);
+      const readings = [reference, ...(ownOrder ? [ownOrder] : [])].map(
+        ({ resolved }) => resolved,
+      );
       const takenWhole =
         replaced.start <= covered.start && covered.end <= replaced.end;
       if (
@@ -480,12 +490,14 @@ test("a comment goes with its words whatever the batch and mode", async () => {
           input.replacement.includes(character),
         )
       )
-        expect(reference.resolved).toEqual([]);
+        for (const resolved of readings) expect(resolved).toEqual([]);
       if (!takenWhole) {
-        const anchored = (reference.resolved.at(0)?.anchoredText ?? "").trim();
-        expect(reference.resolved).toHaveLength(1);
-        expect(anchored.startsWith(keptBefore.trim())).toBe(true);
-        expect(anchored.endsWith(keptAfter.trim())).toBe(true);
+        for (const resolved of readings) {
+          const anchored = (resolved.at(0)?.anchoredText ?? "").trim();
+          expect(resolved).toHaveLength(1);
+          expect(anchored.startsWith(keptBefore.trim())).toBe(true);
+          expect(anchored.endsWith(keptAfter.trim())).toBe(true);
+        }
       }
     }),
     {

@@ -197,3 +197,76 @@ describe("the cells of an inserted row", () => {
     });
   }
 });
+
+// A list level states the indentation of its items: the paragraphs themselves
+// state none, and neither does a paragraph copied from one.
+describe("a row inserted beside a list item", () => {
+  const list = `<w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="7"/></w:num>`;
+  const cell = (text: string, properties: string) =>
+    `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:p>${properties}<w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const table = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell("Party", "")}${cell("Item", '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr></w:pPr>')}</w:tr></w:tbl>`;
+  const listedDocx = async (): Promise<ArrayBuffer> => {
+    const zip = await ZipArchive.read(await definitionsDocx(table));
+    const types = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
+    const rels =
+      (await zip.entry("word/_rels/document.xml.rels")?.text()) ?? "";
+    zip.set(
+      "word/numbering.xml",
+      `<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${list}</w:numbering>`,
+    );
+    if (!types.includes("/word/numbering.xml"))
+      zip.set(
+        "[Content_Types].xml",
+        types.replace(
+          "</Types>",
+          '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>',
+        ),
+      );
+    if (!rels.includes("numbering.xml"))
+      zip.set(
+        "word/_rels/document.xml.rels",
+        rels.replace(
+          "</Relationships>",
+          '<Relationship Id="rIdList" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>',
+        ),
+      );
+    return (await zip.generate()).slice().buffer;
+  };
+
+  for (const mode of MODES)
+    for (const position of ["after", "before"] as const)
+      for (const text of ["Another", ""])
+        test(`leaves the indentation to its list (${mode}, ${position}, ${text === "" ? "empty" : "with text"})`, async () => {
+          const reviewer = await FolioDocxReviewer.fromBuffer(
+            await listedDocx(),
+            { author: "Editor" },
+          );
+          const anchor = reviewer
+            .snapshot()
+            .blocks.find((block) => block.text === "Party");
+          if (anchor === undefined) throw new Error("no anchor block");
+          const result = reviewer.applyDocumentOperations(
+            {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode,
+              operations: [
+                {
+                  id: "row",
+                  type: "insertTableRow",
+                  blockId: anchor.id,
+                  position,
+                  cellTexts: ["Second", text],
+                },
+              ],
+            },
+            { undefinedReferences: "refuse" },
+          );
+          expect(result.skipped).toEqual([]);
+          const rows = await savedRows(reviewer);
+          expect(rows).toHaveLength(2);
+          for (const row of rows) {
+            expect(savedCells(row)[1]).toContain('<w:numId w:val="7"/>');
+            expect(row).not.toContain("<w:ind ");
+          }
+        });
+});

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion before a pending deletion the batch repeats [f8213d9a6224283e]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 757745849,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2141723283,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "6FFB97E7",
+          "text": "Supplier"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "new reviewer",
+      "seed": 3717524308
+    },
+    {
+      "action": "story batch",
+      "seed": 1630193707,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "6FFB97E7"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 1566252510,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "6FFB97E7"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "6FFB97E7",
+          "text": "Buyer"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 757745849"
+}

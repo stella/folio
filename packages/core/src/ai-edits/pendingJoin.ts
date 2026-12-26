@@ -17,6 +17,7 @@ import { joinedParagraphPosition } from "../prosemirror/commands/paragraphBookma
 import { isBlockBoundaryNode } from "../prosemirror/keptRangeBoundaries";
 import { paragraphLeftAfter } from "../prosemirror/paragraphPropertyCarry";
 import {
+  holdsOnlyInsertedContent,
   isDeletedPPrMark,
   markGoesWhenAccepted,
   paragraphGoes,
@@ -171,10 +172,9 @@ const joinsIn = (options: PendingJoinBoundsOptions): boolean =>
 
 /**
  * Whether a join read back from after a paragraph runs on across its mark: a
- * deleted one, or one an insertion added and another author deleted after
- * (`deletion`). A deletion its own author recorded beside the insertion (a
- * whole-paragraph deletion before a table keeps it there) ends the join read
- * back, as an added mark does.
+ * deleted one, or an added one deleted after (`deletion`). Before a table, a
+ * deletion its own author recorded beside the insertion (a whole-paragraph
+ * deletion keeps it there) ends the join read back, as an added mark does.
  */
 export const markJoinsOnFromBefore = (
   mark:
@@ -185,17 +185,15 @@ export const markJoinsOnFromBefore = (
       }
     | null
     | undefined,
+  into: "paragraph" | "table",
 ): boolean => {
   if (mark == null) return false;
   if (isDeletedPPrMark(mark)) return true;
   return (
     mark.deletion !== undefined &&
-    mark.deletion.info.author !== mark.info.author
+    (into === "paragraph" || mark.deletion.info.author !== mark.info.author)
   );
 };
-
-const joinsOnFromBefore = (paragraph: PMNode): boolean =>
-  markJoinsOnFromBefore(expectParagraphAttrs(paragraph).pPrMark);
 
 /**
  * The paragraph whose break, once gone, runs it into `position`, the start of
@@ -217,7 +215,15 @@ export const joinedFromBefore = (
     index -= 1;
   }
   const before = blockWithItsTextBoxesBefore(doc.resolve(end));
-  if (before?.node.type.name !== "paragraph" || !joinsOnFromBefore(before.node))
+  if (
+    before?.node.type.name !== "paragraph" ||
+    !markJoinsOnFromBefore(
+      expectParagraphAttrs(before.node).pPrMark,
+      doc.nodeAt(position)?.type.spec["tableRole"] === "table"
+        ? "table"
+        : "paragraph",
+    )
+  )
     return null;
   if (
     doc.nodeAt(position)?.type.name === "paragraph" &&
@@ -312,9 +318,10 @@ export type PendingJoinParagraphs = { first: number; last: number };
  * and a block before any of them goes before the first paragraph the join
  * takes in, empty ones included. Both directions cross the typed range
  * boundaries a join crosses (`joinedFromBefore`). A join into a paragraph
- * with no words left (an emptied final carrier, or one going whole) runs
- * nothing together, nor does a paragraph going whole with no join running
- * through it: blocks keep their places. As a batch runs, a paragraph an
+ * with no words left (an emptied final carrier, or one going whole) leaves
+ * no words on both sides (`insertionBeforeWordlessJoin` places a block put
+ * before it), nor does a paragraph going whole with no join running through
+ * it: blocks keep their places. As a batch runs, a paragraph an
  * earlier operation put in the join's way keeps words, so the join runs into
  * it (`endsAt`), and one put before the paragraph starts it again
  * (`startsFrom`).
@@ -379,6 +386,83 @@ export const pendingJoinParagraphs = (
   return { first: before, last: after };
 };
 
+/**
+ * Where a container's last paragraph was deleted, taking the break before it
+ * and leaving its own mark, the words before it run into that wordless mark:
+ * a block put after one of the paragraphs in the join goes after the mark, as
+ * they read as one paragraph. `survivor` is the paragraph holding it and `lastInserted` the last of
+ * the paragraphs already inserted after it, the survivor where none is. Null
+ * for a paragraph no such join runs through, and where anything else follows
+ * the mark: an emptied paragraph amid others keeps its place.
+ */
+const joinIntoDeletedLast = (
+  options: PendingJoinBoundsOptions,
+): { survivor: number; lastInserted: number } | null => {
+  const { doc, paragraphPos } = options;
+  const paragraph = doc.nodeAt(paragraphPos);
+  if (
+    paragraph?.type.name !== "paragraph" ||
+    keepsWords(options) ||
+    !joinRunsWordsInto(options)
+  )
+    return null;
+  const survivor = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
+    ? paragraphLeftAfter({ doc, paragraphPos })
+    : paragraphPos;
+  if (survivor === null || keepsWords({ ...options, paragraphPos: survivor }))
+    return null;
+  let lastInserted = survivor;
+  for (;;) {
+    const next = endOfParagraphWithItsTextBoxes(doc, lastInserted);
+    const node = doc.nodeAt(next);
+    if (node === null) return { survivor, lastInserted };
+    if (!holdsOnlyInsertedContent(node)) return null;
+    lastInserted = next;
+  }
+};
+
+/**
+ * The paragraph a block put before the one at `paragraphPos` goes after, where
+ * the words before it run into a deleted last paragraph
+ * (`joinIntoDeletedLast`): past the paragraphs already inserted there, so
+ * blocks put before one paragraph, one call after another, stand in the order
+ * they came. Null where the block goes before its paragraph or its join.
+ */
+const insertionBeforeWordlessJoin = (
+  options: PendingJoinBoundsOptions,
+): number | null => joinIntoDeletedLast(options)?.lastInserted ?? null;
+
+/**
+ * The paragraph whose words a pending join runs through the one at
+ * `paragraphPos` into a mark that keeps none, as deleting a container's last
+ * paragraph leaves it. A block put among those paragraphs goes right after
+ * this one and takes over its deleted break, so accepting runs no words into
+ * the block. `survivor` is the paragraph holding that mark. Null where no such
+ * join runs through, or where a paragraph after this place in the join keeps
+ * words.
+ */
+export const wordsJoinedIntoNone = (
+  options: PendingJoinBoundsOptions,
+): { words: number; survivor: number } | null => {
+  const { doc, paragraphPos } = options;
+  const paragraph = doc.nodeAt(paragraphPos);
+  if (paragraph?.type.name !== "paragraph" || keepsWords(options)) return null;
+  const survivor = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
+    ? paragraphLeftAfter({ doc, paragraphPos })
+    : paragraphPos;
+  if (survivor === null || keepsWords({ ...options, paragraphPos: survivor }))
+    return null;
+  // Read back from the mark: the last words before it are what runs into it.
+  let words: number | null = null;
+  for (
+    let previous = joinedFromBefore(doc, survivor);
+    previous !== null && words === null;
+    previous = joinedFromBefore(doc, previous)
+  )
+    if (keepsWords({ ...options, paragraphPos: previous })) words = previous;
+  return words !== null && words < paragraphPos ? { words, survivor } : null;
+};
+
 /** Where a paragraph put after one whose break is pending removal goes. */
 export type PendingBreakInsertion =
   /**
@@ -394,7 +478,8 @@ export type PendingBreakInsertion =
    * after it, as the same edits applied directly do: the paragraph keeps
    * words but the one its join leaves keeps none (a last-paragraph deletion
    * took it over), or the paragraph keeps none and reads as one paragraph
-   * with the one its join leaves (`pendingJoinParagraphs`).
+   * with the one its join leaves (`pendingJoinParagraphs`,
+   * `joinIntoDeletedLast`).
    */
   | {
       type: "afterJoin";
@@ -416,9 +501,13 @@ export const insertionAfterPendingBreak = (
     return { type: "afterParagraph" };
   if (!keepsWords(options)) {
     const { last } = pendingJoinParagraphs(options);
-    return last === paragraphPos
+    const survivor =
+      last === paragraphPos
+        ? (joinIntoDeletedLast(options)?.survivor ?? null)
+        : last;
+    return survivor === null
       ? { type: "afterParagraph" }
-      : { type: "afterJoin", survivor: last, keepsWords: false };
+      : { type: "afterJoin", survivor, keepsWords: false };
   }
   const survivor = paragraphLeftAfter({ doc, paragraphPos });
   return survivor === null ||
@@ -437,8 +526,10 @@ export const pendingJoinBounds = (
   options: PendingJoinBoundsOptions,
 ): { before: number; after: number } => {
   const { first, last } = pendingJoinParagraphs(options);
+  const past = insertionBeforeWordlessJoin(options);
   return {
-    before: first,
+    before:
+      past === null ? first : endOfParagraphWithItsTextBoxes(options.doc, past),
     after: endOfParagraphWithItsTextBoxes(options.doc, last),
   };
 };

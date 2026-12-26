@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   buildTableDocx,
   readReviewerTables,
@@ -91,10 +92,17 @@ describe.each(SESSIONS)("%s session", (session) => {
       ]),
     );
 
-  test("a row-removing merge cannot shift another merge's original row coordinates", async () => {
+  /** The batch as separate calls leave it, in the order listed. */
+  const expectAsSeparateCalls = (
+    bytes: ArrayBuffer,
+    mode: Mode,
+    operations: readonly FolioDocumentOperation[],
+  ) => expectBatchEqualsReplay({ bytes, mode, operations, author: "Tester" });
+
+  test("a merge after a row-removing merge joins the cells it names", async () => {
     // The right cell spanning the first two rows leaves row 1 with only left
-    // cells. The taller left merge runs first and removes that row; a shorter
-    // right merge would then read rows 2..3 as the original rows 3..4.
+    // cells. The taller left merge runs first and removes that row; the
+    // shorter right merge still joins the cells it names.
     const spec: TableSpec = {
       rows: 5,
       columns: 3,
@@ -116,31 +124,31 @@ describe.each(SESSIONS)("%s session", (session) => {
     };
     const base = await buildTableDocx(spec);
     const direct = await open(base);
+    const operations: FolioDocumentOperation[] = [
+      {
+        id: "tall",
+        type: "mergeTableCells",
+        blockId: blockId(direct, "left-4-1"),
+        endBlockId: blockId(direct, "left-0-0"),
+      },
+      {
+        id: "short",
+        type: "mergeTableCells",
+        blockId: blockId(direct, "right-middle"),
+        rowCount: 2,
+      },
+    ];
     const result = direct.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         mode: "direct",
-        operations: [
-          {
-            id: "tall",
-            type: "mergeTableCells",
-            blockId: blockId(direct, "left-4-1"),
-            endBlockId: blockId(direct, "left-0-0"),
-          },
-          {
-            id: "short",
-            type: "mergeTableCells",
-            blockId: blockId(direct, "right-middle"),
-            rowCount: 2,
-          },
-        ],
+        operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
     );
-    expect(result.applied.map(({ id }) => id)).toEqual(["tall"]);
-    expect(result.skipped).toEqual([
-      expect.objectContaining({ id: "short", reason: "unsupportedBlock" }),
-    ]);
+    expect(result.applied.map(({ id }) => id)).toEqual(["tall", "short"]);
+    expect(result.skipped).toEqual([]);
+    await expectAsSeparateCalls(base, "direct", operations);
     const reading = await readReviewerTables(direct);
     expect(tableReadingProblems(reading)).toEqual([]);
     const rightCells = reading.snapshot
@@ -149,7 +157,6 @@ describe.each(SESSIONS)("%s session", (session) => {
     expect(rightCells?.map(({ text, rowSpan }) => [text, rowSpan])).toEqual([
       ["right-top", 1],
       ["right-middle", 1],
-      ["", 1],
       ["right-bottom", 1],
     ]);
     for (const { text } of spec.cells) {
@@ -283,38 +290,44 @@ describe.each(SESSIONS)("%s session", (session) => {
       ],
     };
 
-    // Merging B1 over B2 leaves the second row nothing of its own, so the
-    // row goes and the cell the split names no longer spans it. The split
-    // is refused in both modes, whatever the order.
+    // Listed first, the split leaves each row a cell of its own, so the merge
+    // removes no row. A tracked split is pending when the merge comes, which
+    // then waits for it.
     test.each(["direct", "tracked-changes"] as const)(
-      "is refused (%s)",
+      "runs before a merge listed after it (%s)",
       async (mode) => {
-        const reviewer = await open(await buildTableDocx(SPLIT_AND_MERGE));
+        const base = await buildTableDocx(SPLIT_AND_MERGE);
+        const reviewer = await open(base);
+        const operations: FolioDocumentOperation[] = [
+          {
+            id: "split",
+            type: "splitTableCell",
+            blockId: blockId(reviewer, "A1"),
+          },
+          {
+            id: "merge",
+            type: "mergeTableCells",
+            blockId: blockId(reviewer, "B1"),
+            rowCount: 2,
+          },
+        ];
         const result = reviewer.applyDocumentOperations(
           {
             version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
             mode,
-            operations: [
-              {
-                id: "split",
-                type: "splitTableCell",
-                blockId: blockId(reviewer, "A1"),
-              },
-              {
-                id: "merge",
-                type: "mergeTableCells",
-                blockId: blockId(reviewer, "B1"),
-                rowCount: 2,
-              },
-            ],
+            operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
-        expect(result.skipped).toContainEqual(
-          expect.objectContaining({ id: "split", reason: "unsupportedBlock" }),
+        expect(result.applied.map(({ id }) => id)).toEqual(
+          mode === "direct" ? ["split", "merge"] : ["split"],
         );
+        expect(result.skipped.map(({ id, reason }) => [id, reason])).toEqual(
+          mode === "direct" ? [] : [["merge", "pendingTableChange"]],
+        );
+        await expectAsSeparateCalls(base, mode, operations);
         const reading =
-          mode === "direct" || result.applied.length === 0
+          mode === "direct"
             ? await readReviewerTables(reviewer)
             : await resolveTracked(reviewer, "accept");
         expect(tableReadingProblems(reading)).toEqual([]);
@@ -420,7 +433,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
         "column",
@@ -452,15 +465,18 @@ describe.each(SESSIONS)("%s session", (session) => {
       mode: Mode,
       build: (reviewer: FolioDocxReviewer) => FolioDocumentOperation[],
     ) => {
-      const reviewer = await open(await buildTableDocx(spec));
+      const base = await buildTableDocx(spec);
+      const reviewer = await open(base);
+      const operations = build(reviewer);
       const result = reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode,
-          operations: build(reviewer),
+          operations,
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
+      await expectAsSeparateCalls(base, mode, operations);
       return { reviewer, result };
     };
 
@@ -473,10 +489,10 @@ describe.each(SESSIONS)("%s session", (session) => {
         ? readReviewerTables(reviewer)
         : resolveTracked(reviewer, "accept");
 
-    // `cellTexts` fills the row as the source grid has it: the cell-shape edit
-    // is refused whatever its place in the request, so it never runs first.
+    // The merge runs first, so the row has one cell to fill, not two; a
+    // tracked merge is pending when the row comes, which then waits for it.
     test.each(["direct", "tracked-changes"] as const)(
-      "a merge reaching over the boundary is refused and the row keeps its source cells (%s)",
+      "a merge reaching over the boundary runs first, and the row finds it (%s)",
       async (mode) => {
         const { reviewer, result } = await applyBatch(PLAIN, mode, (live) => [
           {
@@ -494,32 +510,30 @@ describe.each(SESSIONS)("%s session", (session) => {
           },
         ]);
 
-        expect(result.applied.map(({ id }) => id)).toEqual(["row"]);
+        expect(result.applied.map(({ id }) => id)).toEqual(["merge"]);
         expect(result.issues).toEqual([
           expect.objectContaining({
-            operationId: "merge",
-            code: "unsupportedBlock",
+            operationId: "row",
+            code:
+              mode === "direct" ? "payloadDoesNotFit" : "pendingTableChange",
           }),
         ]);
         const reading = await settle(reviewer, mode);
         expect(tableReadingProblems(reading)).toEqual([]);
         expect(cells(reading)).toEqual([
           [
-            ["0:0", "1x1", "A1"],
+            ["0:0", "2x1", "A1\nA2"],
             ["0:1", "1x1", "B1"],
-            ["1:0", "1x1", "X"],
-            ["1:1", "1x1", "Y"],
-            ["2:0", "1x1", "A2"],
-            ["2:1", "1x1", "B2"],
-            ["3:0", "1x1", "A3"],
-            ["3:1", "1x1", "B3"],
+            ["1:1", "1x1", "B2"],
+            ["2:0", "1x1", "A3"],
+            ["2:1", "1x1", "B3"],
           ],
         ]);
       },
     );
 
     test.each(["direct", "tracked-changes"] as const)(
-      "a split of the merge crossing the boundary is refused and the row keeps its source capacity (%s)",
+      "a split of the merge crossing the boundary runs first, and the row takes the cells it leaves (%s)",
       async (mode) => {
         const { reviewer, result } = await applyBatch(
           MERGED_LEFT,
@@ -540,20 +554,17 @@ describe.each(SESSIONS)("%s session", (session) => {
           ],
         );
 
-        expect(result.applied.map(({ id }) => id)).toEqual(["row"]);
-        expect(result.issues).toEqual([
-          expect.objectContaining({
-            operationId: "split",
-            code: "unsupportedBlock",
-          }),
-        ]);
+        expect(result.applied.map(({ id }) => id)).toEqual(["split", "row"]);
+        expect(result.issues).toEqual([]);
         const reading = await settle(reviewer, mode);
         expect(tableReadingProblems(reading)).toEqual([]);
         expect(cells(reading)).toEqual([
           [
-            ["0:0", "3x1", "A1"],
+            ["0:0", "1x1", "A1"],
             ["0:1", "1x1", "B1"],
-            ["1:1", "1x1", "X"],
+            ["1:0", "1x1", "X"],
+            ["1:1", "1x1", ""],
+            ["2:0", "1x1", ""],
             ["2:1", "1x1", "B2"],
             ["3:0", "1x1", "A3"],
             ["3:1", "1x1", "B3"],
@@ -562,8 +573,8 @@ describe.each(SESSIONS)("%s session", (session) => {
       },
     );
 
-    // Inserted above the merge, the row would move the cells it names.
-    test("a merge below a row the batch inserts is refused rather than shifted onto the new row", async () => {
+    // The row moves the cells the merge names; the merge follows them.
+    test("a merge below a row the batch inserts joins the cells it names, not the new row", async () => {
       const { reviewer, result } = await applyBatch(PLAIN, "direct", (live) => [
         {
           id: "row",
@@ -580,18 +591,21 @@ describe.each(SESSIONS)("%s session", (session) => {
         },
       ]);
 
-      expect(result.applied.map(({ id }) => id)).toEqual(["row"]);
-      expect(result.issues).toEqual([
-        expect.objectContaining({
-          operationId: "merge",
-          code: "unsupportedBlock",
-        }),
-      ]);
+      expect(result.applied.map(({ id }) => id)).toEqual(["row", "merge"]);
+      expect(result.issues).toEqual([]);
       const reading = await settle(reviewer, "direct");
       expect(tableReadingProblems(reading)).toEqual([]);
-      expect(cells(reading)[0]?.map(([, span]) => span)).toEqual(
-        Array.from({ length: 8 }, () => "1x1"),
-      );
+      expect(cells(reading)).toEqual([
+        [
+          ["0:0", "1x1", "A1"],
+          ["0:1", "1x1", "B1"],
+          ["1:0", "1x1", "X"],
+          ["1:1", "1x1", "Y"],
+          ["2:0", "2x1", "A2\nA3"],
+          ["2:1", "1x1", "B2"],
+          ["3:1", "1x1", "B3"],
+        ],
+      ]);
     });
   });
 
@@ -634,15 +648,18 @@ describe.each(SESSIONS)("%s session", (session) => {
       mode: Mode,
       build: (reviewer: FolioDocxReviewer) => FolioDocumentOperation[],
     ) => {
-      const reviewer = await open(await buildTableDocx(BLANK_RIGHT));
+      const base = await buildTableDocx(BLANK_RIGHT);
+      const reviewer = await open(base);
+      const operations = build(reviewer);
       const result = reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode,
-          operations: build(reviewer),
+          operations,
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
+      await expectAsSeparateCalls(base, mode, operations);
       const reading =
         mode === "direct"
           ? await readReviewerTables(reviewer)
@@ -659,10 +676,9 @@ describe.each(SESSIONS)("%s session", (session) => {
     });
 
     // Applied directly, a folded cell's text moves into the merged cell; tracked,
-    // the merge takes only blank cells. An edit filling one would let the merge
-    // through in one mode and not the other, so both refuse the later of the two.
+    // the merge takes only blank cells, so one the edit filled refuses it.
     test.each(["direct", "tracked-changes"] as const)(
-      "refuses a merge after an edit of a cell it folds (%s)",
+      "a merge after an edit of a cell it folds finds the cell filled (%s)",
       async (mode) => {
         const { result, table } = await run(mode, (live) => [
           {
@@ -674,20 +690,25 @@ describe.each(SESSIONS)("%s session", (session) => {
           merge(live),
         ]);
 
-        expect(result.applied.map(({ id }) => id)).toEqual(["edit"]);
-        expect(result.skipped).toEqual([
-          expect.objectContaining({
-            id: "merge",
-            reason: "removedContent",
-          }),
-        ]);
+        expect(result.applied.map(({ id }) => id)).toEqual(
+          mode === "direct" ? ["edit", "merge"] : ["edit"],
+        );
+        expect(result.skipped.map(({ id, reason }) => [id, reason])).toEqual(
+          mode === "direct" ? [] : [["merge", "unsupportedBlock"]],
+        );
         expect(table).toEqual([
-          [
-            ["0:0", "1x1", "A1"],
-            ["0:1", "1x1", ""],
-            ["1:0", "1x1", "A2"],
-            ["1:1", "1x1", "X"],
-          ],
+          mode === "direct"
+            ? [
+                ["0:0", "1x1", "A1"],
+                ["0:1", "2x1", "X"],
+                ["1:0", "1x1", "A2"],
+              ]
+            : [
+                ["0:0", "1x1", "A1"],
+                ["0:1", "1x1", ""],
+                ["1:0", "1x1", "A2"],
+                ["1:1", "1x1", "X"],
+              ],
         ]);
       },
     );
@@ -709,7 +730,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         expect(result.skipped).toEqual([
           expect.objectContaining({
             id: "edit",
-            reason: "removedContent",
+            reason: "missingBlock",
           }),
         ]);
         expect(table).toEqual([
@@ -772,20 +793,19 @@ describe.each(SESSIONS)("%s session", (session) => {
           ["down", 1, merge],
           ["across", 0, sideways],
         ] as const)(
-          "refuses a merge %s after it",
+          "a merge %s after it finds the cell filled",
           async (_shape, row, merging) => {
             const { result } = await run(mode, (live) => [
               insertion(live, row, 1),
               merging(live),
             ]);
 
-            expect(result.applied.map(({ id }) => id)).toEqual(["insert"]);
-            expect(result.skipped).toEqual([
-              expect.objectContaining({
-                id: "merge",
-                reason: "removedContent",
-              }),
-            ]);
+            expect(result.applied.map(({ id }) => id)).toEqual(
+              mode === "direct" ? ["insert", "merge"] : ["insert"],
+            );
+            expect(
+              result.skipped.map(({ id, reason }) => [id, reason]),
+            ).toEqual(mode === "direct" ? [] : [["merge", "unsupportedBlock"]]);
           },
         );
 
@@ -794,7 +814,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           ["across", 0, sideways],
         ] as const)(
           "refuses it after a merge %s",
-          async (_shape, row, merging) => {
+          async (shape, row, merging) => {
             const { result } = await run(mode, (live) => [
               merging(live),
               insertion(live, row, 1),
@@ -804,7 +824,12 @@ describe.each(SESSIONS)("%s session", (session) => {
             expect(result.skipped).toEqual([
               expect.objectContaining({
                 id: "insert",
-                reason: "removedContent",
+                // A tracked merge across leaves the folded cell in place,
+                // pending deletion.
+                reason:
+                  mode === "tracked-changes" && shape === "across"
+                    ? "pendingDeletion"
+                    : "missingBlock",
               }),
             ]);
           },

@@ -69,7 +69,7 @@ const setup = (
   return { session, apply, state: () => state };
 };
 
-test("gap planning preserves scarce normal-order admission and leaves discarded preparations unpublished", () => {
+test("scarce ids go to the operations in listed order, and one left without any publishes nothing", () => {
   const lease = {
     blocks: [{ kind: "paragraph", start: 0x20000001, end: 0x20000003 }],
   } as const satisfies IdLease;
@@ -79,13 +79,14 @@ test("gap planning preserves scarce normal-order admission and leaves discarded 
     { id: "two", type: "insertAfterBlock", blockId: "10000001", text: "Y\nZ" },
     { id: "one", type: "insertBeforeBlock", blockId: "10000002", text: "X" },
   ]);
-  expect(result.applied.map(({ id }) => id)).toEqual(["one"]);
-  expect(result.skipped.map(({ id }) => id)).toEqual(["two"]);
+  expect(result.applied.map(({ id }) => id)).toEqual(["two"]);
+  expect(result.skipped.map(({ id }) => id)).toEqual(["one"]);
   expect(editor.session.version).toBe(1);
   expect([...editor.session.reservedBlockIds].toSorted()).toEqual([
     "10000001",
     "10000002",
     "20000001",
+    "20000002",
   ]);
   expect(source).toStrictEqual(original);
   expect(lease.blocks).toEqual([
@@ -146,7 +147,7 @@ test.each([
   },
 );
 
-test("reordered insertions retain normal-order paragraph and attached-comment allocation ownership", () => {
+test("paragraph and attached comment ids go to the insertions in listed order", () => {
   const beforeRight = {
     id: "second",
     type: "insertBeforeBlock",
@@ -161,27 +162,29 @@ test("reordered insertions retain normal-order paragraph and attached-comment al
     text: "First",
     comment: { text: "First comment" },
   } as const satisfies FolioDocumentOperation;
-  const normal = setup();
-  const normalSecond = normal.apply([beforeRight]);
-  const normalFirst = normal.apply([afterLeft]);
-  expect(normalSecond.skipped).toEqual([]);
-  expect(normalFirst.skipped).toEqual([]);
-  const planned = setup();
-  const result = planned.apply([afterLeft, beforeRight]);
-  expect(result.skipped).toEqual([]);
-  expect(result.applied).toEqual([
-    ...normalFirst.applied,
-    ...normalSecond.applied,
-  ]);
   const paragraphs = (editor: ReturnType<typeof setup>) =>
     readModel(editor.session.document)
       .package.document.content.filter((block) => block.type === "paragraph")
       .map(({ paraId, content }) => ({ paraId, content }));
-  expect(paragraphs(planned)).toStrictEqual(paragraphs(normal));
-  expect(
-    readModel(planned.session.document).package.document.comments,
-  ).toStrictEqual(readModel(normal.session.document).package.document.comments);
-  expect(planned.session.version).toBe(1);
+  for (const operations of [
+    [afterLeft, beforeRight],
+    [beforeRight, afterLeft],
+  ]) {
+    const separate = setup();
+    const answers = operations.map((operation) => separate.apply([operation]));
+    for (const { skipped } of answers) expect(skipped).toEqual([]);
+    const batch = setup();
+    const result = batch.apply(operations);
+    expect(result.skipped).toEqual([]);
+    expect(result.applied).toEqual(answers.flatMap(({ applied }) => applied));
+    expect(paragraphs(batch)).toStrictEqual(paragraphs(separate));
+    expect(
+      readModel(batch.session.document).package.document.comments,
+    ).toStrictEqual(
+      readModel(separate.session.document).package.document.comments,
+    );
+    expect(batch.session.version).toBe(1);
+  }
 });
 
 test("a comment on inserted lines needs no original-story enumeration", () => {

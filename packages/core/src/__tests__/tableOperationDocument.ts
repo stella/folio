@@ -477,6 +477,41 @@ const geometry = (cells: readonly Omit<ProjectedCell, "text">[]): string =>
     )
     .join(" ");
 
+/**
+ * HTML `<table>` has no representation for an OOXML `w:gridBefore` omitted
+ * leading cell, so `toMarkdown` places each row's cells starting at the first
+ * column not taken by a `rowspan` from above. Project the package cells the
+ * same way when comparing Markdown spans (exact `gridBefore` positions are
+ * still checked by `reading.saved.problems` and `reading.snapshot`).
+ */
+const htmlProjectedGeometry = (cells: readonly ProjectedCell[]): string => {
+  const taken = new Set<string>();
+  const placed: Omit<ProjectedCell, "text">[] = [];
+  let currentRow = -1;
+  let nextCol = 0;
+  for (const cell of cells) {
+    if (cell.row !== currentRow) {
+      currentRow = cell.row;
+      nextCol = 0;
+    }
+    while (taken.has(`${cell.row}:${nextCol}`)) nextCol += 1;
+    const column = nextCol;
+    placed.push({
+      row: cell.row,
+      column,
+      rowSpan: cell.rowSpan,
+      columnSpan: cell.columnSpan,
+    });
+    for (let r = cell.row; r < cell.row + cell.rowSpan; r += 1) {
+      for (let c = column; c < column + cell.columnSpan; c += 1) {
+        taken.add(`${r}:${c}`);
+      }
+    }
+    nextCol = column + cell.columnSpan;
+  }
+  return geometry(placed);
+};
+
 /** A reviewer's tables as the package, its reopened snapshot and its Markdown read them. */
 export type TableReading = {
   bytes: ArrayBuffer;
@@ -529,7 +564,7 @@ export const tableReadingProblems = (reading: TableReading): string[] => {
   const markdown = projectMarkdownTables(reading.saved.markdown).map(geometry);
   const topLevel = reading.saved.tables
     .filter((table) => table.topLevel)
-    .map(({ cells }) => geometry(cells));
+    .map(({ cells }) => htmlProjectedGeometry(cells));
   if (JSON.stringify(markdown) !== JSON.stringify(topLevel)) {
     problems.push(
       `markdown spans ${JSON.stringify(markdown)} disagree with package ${JSON.stringify(topLevel)}`,

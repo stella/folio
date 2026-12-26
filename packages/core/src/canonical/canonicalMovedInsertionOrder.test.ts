@@ -1,13 +1,13 @@
 /**
  * An insertion put before a paragraph the batch deletes, before a table,
  * lands after that paragraph directly, so the deletion has a paragraph to
- * run into. It still runs where it was put, as the same tracked insertion
- * does: the batch's edit of the paragraph's properties ordered before it is
- * in its copy in both modes, and the deletion runs after it, in every input
- * order.
+ * run into. It still runs where it is listed: a property edit of the
+ * paragraph listed before it is in its copy in both modes, one listed after
+ * is not, and every listing leaves what separate calls leave.
  */
 import { expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -53,7 +53,7 @@ const inserted = async (mode: Mode, operations: FolioDocumentOperation[]) => {
   return [block?.kind, block?.displayLabel ?? null];
 };
 
-test("a moved insertion copies its paragraph as both modes order it", async () => {
+test("a moved insertion copies its paragraph as listed, in both modes", async () => {
   const probe = await open();
   const target = probe.getContent()[1]?.id;
   if (target === undefined) throw new Error("Missing fixture");
@@ -67,10 +67,30 @@ test("a moved insertion copies its paragraph as both modes order it", async () =
       properties: { numbering: { kind: "newList", format: "bullet" } },
     },
   ];
-  // As requested, the property edit runs before the insertion: a bullet.
-  expect(await inserted("direct", operations)).toEqual(["listItem", "•"]);
-  for (const order of permutations(operations))
-    expect(await inserted("direct", order)).toEqual(
-      await inserted("tracked-changes", order),
-    );
+  const [insertion, deletion, properties] = operations;
+  if (
+    insertion === undefined ||
+    deletion === undefined ||
+    properties === undefined
+  )
+    throw new Error("Missing operation");
+  for (const mode of ["direct", "tracked-changes"] as const) {
+    expect(await inserted(mode, [properties, insertion, deletion])).toEqual([
+      "listItem",
+      "•",
+    ]);
+    expect(await inserted(mode, [insertion, properties, deletion])).toEqual([
+      "paragraph",
+      null,
+    ]);
+    const bytes = await createDocx(fromMarkdown(MARKDOWN));
+    const ids = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Editor",
+      session: "canonical",
+    });
+    expect(ids.getContent()[1]?.id).toBe(target);
+    for (const order of permutations(operations))
+      // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+      await expectBatchEqualsReplay({ bytes, mode, operations: order });
+  }
 });

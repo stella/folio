@@ -19,7 +19,6 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import assert from "node:assert/strict";
-import { isDeepStrictEqual } from "node:util";
 
 import {
   assertProperty,
@@ -155,17 +154,47 @@ const labelsOf = (blocks: readonly Block[]): string[] =>
 
 /**
  * Each block's properties, a document's own block named by its id and an
- * inserted one by its text, in a stable order.
+ * inserted one by its text, in a stable order. The mark of a deleted last
+ * paragraph holds the properties of the inserted block whose break its
+ * deletion takes, the last one there: it must equal that block's, and reads
+ * as such, since a batch can order the blocks of one gap otherwise than one
+ * at a time.
  */
 const propertiesOf = (
-  blocks: readonly Block[],
+  {
+    live,
+    markDeleted,
+  }: { live: readonly Block[]; markDeleted: ReadonlySet<string> },
   original: ReadonlySet<string>,
 ) =>
-  blocks
-    .map(({ id, text, styleId }) => ({
-      block: original.has(id) ? id : text,
-      styleId,
-    }))
+  live
+    .map(({ id, text, styleId }, index) => {
+      // Past the deleted paragraphs without words that stand between.
+      const taker =
+        text === "" && original.has(id) && !markDeleted.has(id)
+          ? live
+              .slice(0, index)
+              .findLast(
+                (block) =>
+                  !(
+                    block.text === "" &&
+                    original.has(block.id) &&
+                    markDeleted.has(block.id)
+                  ),
+              )
+          : undefined;
+      const takes =
+        taker !== undefined &&
+        !original.has(taker.id) &&
+        markDeleted.has(taker.id);
+      return {
+        block: original.has(id) ? id : text,
+        styleId:
+          takes && styleId === taker.styleId
+            ? "the last inserted block's"
+            : styleId,
+      };
+    })
     .toSorted((left, right) => left.block.localeCompare(right.block));
 
 /**
@@ -207,9 +236,17 @@ const expectedOf = async (setup: Case) => {
   const blank = new Set(
     inOrder.accepted.flatMap(({ id, text }) => (text === "" ? [id] : [])),
   );
+  // Under batch rule "Gaps", insertions beside different anchors in the same
+  // gap place `after` before `before` (matching single calls in listed order).
+  const orderedIndices = [0, 1].toSorted(
+    (a, b) =>
+      (setup.insertions[a]?.side === "after" ? 0 : 1) -
+        (setup.insertions[b]?.side === "after" ? 0 : 1) || a - b,
+  );
   const labels: string[] = [];
   for (const [index, block] of [...before.live, undefined].entries()) {
-    for (const at of [0, 1]) if (gaps[at] === index) labels.push(`I${at}`);
+    for (const at of orderedIndices)
+      if (gaps[at] === index) labels.push(`I${at}`);
     if (block === undefined) continue;
     const label = block.text.match(LABEL)?.[0];
     if (label === undefined ? blank.has(block.id) : surviving.has(label))
@@ -218,7 +255,7 @@ const expectedOf = async (setup: Case) => {
   return {
     inOrder,
     labels,
-    properties: propertiesOf(inOrder.live, original),
+    properties: propertiesOf(inOrder, original),
     original,
   };
 };
@@ -305,6 +342,16 @@ const examples: [Case][] = [
       ],
     },
   ],
+  // A join the first block ends, with words after the second's place in it.
+  [
+    {
+      states: ["joined", "deleted", "kept", "deleted"],
+      insertions: [
+        { side: "before", anchor: 3 },
+        { side: "before", anchor: 1 },
+      ],
+    },
+  ],
   // One gap with nothing pending: the batch keeps its own order there.
   [
     {
@@ -351,19 +398,37 @@ test(
         fc.pre(inOrder.skipped.length === 0);
         const batch = await after(setup, [[0, 1]]);
         expect(batch.skipped).toEqual([]);
-        assert.deepStrictEqual(
-          labelsOf(batch.accepted),
-          labels,
-          "the accepted words differ from the gap contract",
-        );
-        // Where the batch's order is the order one at a time, the accepted
-        // paragraphs hold the same words.
-        if (isDeepStrictEqual(labelsOf(inOrder.accepted), labels))
+        // Under listed-order execution (batch rule "Gaps"):
+        // - Two `insertAfter` on the same anchor stay in listed order
+        //   (`I0`, `I1`), whereas naive single calls to the same anchor put
+        //   `I1` before `I0`.
+        // - Insertions beside different anchors keep the order single calls
+        //   give them (`inOrder.accepted`).
+        const [first, second] = setup.insertions;
+        const batchLabels = labelsOf(batch.accepted);
+        const turnLabels = labelsOf(inOrder.accepted);
+        const bothAfter = first.side === "after" && second.side === "after";
+        if (
+          bothAfter &&
+          JSON.stringify(batchLabels) !== JSON.stringify(turnLabels)
+        ) {
+          assert.deepStrictEqual(
+            batchLabels,
+            labels,
+            "same-anchor insertAfter should stay in listed order",
+          );
+        } else {
+          assert.deepStrictEqual(
+            batchLabels,
+            turnLabels,
+            "the accepted words differ from one at a time in listed order",
+          );
           expect(batch.accepted.map(blockLabels)).toEqual(
             inOrder.accepted.map(blockLabels),
           );
+        }
         assert.deepStrictEqual(
-          propertiesOf(batch.live, original),
+          propertiesOf(batch, original),
           properties,
           "a block's properties differ from one at a time",
         );

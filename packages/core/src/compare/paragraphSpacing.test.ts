@@ -863,36 +863,14 @@ describe("paragraph spacing comparison", () => {
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
-      // Canonical folds the second spacing into the pending change (same
-      // author); legacy refuses it.
-      const folds = session === "canonical";
-      expect(mappedBatch.applied.map(({ id }) => id)).toEqual(
-        folds
-          ? ["mapped-second-spacing", "insert-before-pending"]
-          : ["insert-before-pending"],
-      );
-      expect(
-        mappedBatch.skipped.toSorted(({ id: left }, { id: right }) =>
-          left.localeCompare(right),
-        ),
-      ).toEqual([
-        // A second paragraph-property edit of one block in one batch.
-        {
-          id: "mapped-second-replacement-style",
-          reason: "removedContent",
-          message:
-            'operation "mapped-second-spacing", earlier in this batch, already claims its target.',
-        },
-        ...(folds
-          ? []
-          : [
-              {
-                id: "mapped-second-spacing",
-                reason: "pendingParagraphPropertyChange",
-              },
-            ]),
+      // In listed order the replacement's style joins the pending change the
+      // spacing before it wrote.
+      expect(mappedBatch.skipped).toEqual([]);
+      expect(mappedBatch.applied.map(({ id }) => id)).toEqual([
+        "mapped-second-spacing",
+        "mapped-second-replacement-style",
+        "insert-before-pending",
       ]);
-      const pendingSpacing = folds ? FULL_SPACING : firstTarget;
 
       const pending = await reviewer.toBuffer();
       const pendingXml = await mainDocumentXml(pending);
@@ -904,7 +882,7 @@ describe("paragraph spacing comparison", () => {
         panic("expected the original pending paragraph after the insertion");
       }
       expect(trackedParagraphPropertyParts(originalPendingParagraph)).toEqual({
-        current: expectedParagraphProperties(pendingSpacing),
+        current: expectedParagraphProperties(FULL_SPACING, NEXT_STYLE_ID),
         previous: expectedParagraphProperties(originalSpacing),
       });
 
@@ -915,7 +893,8 @@ describe("paragraph spacing comparison", () => {
         INSERTED_TEXT,
         TEXT,
       ]);
-      expectDirectSpacing(accepted, pendingSpacing, 1);
+      expectDirectSpacing(accepted, FULL_SPACING, 1);
+      expect(accepted.snapshot().blocks.at(1)?.styleId).toBe(NEXT_STYLE_ID);
 
       const rejecting = await open(session, pending);
       expect(rejecting.rejectAll().resolved).toBeGreaterThan(0);
@@ -923,6 +902,7 @@ describe("paragraph spacing comparison", () => {
       expect(rejected.snapshot().blocks.map(({ text }) => text)).toEqual([
         TEXT,
       ]);
+      expect(rejected.snapshot().blocks.at(0)?.styleId).not.toBe(NEXT_STYLE_ID);
       expectDirectSpacing(rejected, originalSpacing);
     },
   );

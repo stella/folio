@@ -1083,46 +1083,55 @@ const unchanged = (
 
 type FinalDeletionTakenFromOptions = {
   list: readonly BlockContent[];
-  following: BlockContent | undefined;
   followerIndex: number;
   /** The last paragraph the deletion selects. */
   last: Paragraph;
 };
 
 /**
- * The container's last paragraph, right after `last`, when its pending
- * deletion took `last`'s mark, along with the property change that belongs
- * to that mark's deletion.
+ * The container's last paragraph when its pending deletion took `last`'s
+ * mark, along with the property change that belongs to that mark's deletion.
+ * Between the two stand only paragraphs that pending deletions already take
+ * whole (`between`).
  */
 const finalDeletionTakenFrom = ({
   list,
-  following,
   followerIndex,
   last,
 }: FinalDeletionTakenFromOptions) => {
   const mark = last.pPrMark;
-  if (
-    following?.type !== "paragraph" ||
-    mark?.kind !== "del" ||
-    blockFollower(list, followerIndex).block !== undefined ||
-    paragraphHoldsContentOnceAccepted(following)
-  )
-    return undefined;
-  const change = following.propertyChanges?.find(
+  if (mark?.kind !== "del") return undefined;
+  const between: Paragraph[] = [];
+  let index = followerIndex;
+  let final = list[index];
+  for (;;) {
+    if (final?.type !== "paragraph") return undefined;
+    const next = blockFollower(list, index);
+    if (next.block === undefined) break;
+    if (next.index !== index + 1 || !paragraphGoesWhole(final))
+      return undefined;
+    between.push(final);
+    index = next.index;
+    final = next.block;
+  }
+  if (paragraphHoldsContentOnceAccepted(final)) return undefined;
+  const change = final.propertyChanges?.find(
     ({ resolvesWith }) => resolvesWith === mark.info.id,
   );
-  return change === undefined ? undefined : { final: following, change };
+  return change === undefined ? undefined : { between, final, change };
 };
 
 type FinalDeletionTakenBackOptions = BlockDeletionOptions & {
   revision: RevisionStamp;
+  /** The paragraphs already deleted between the selection and `final`. */
+  between: readonly Paragraph[];
   /** The last paragraph whose deletion took the selection's last mark. */
   final: Paragraph;
   change: ParagraphPropertyChange;
 };
 
 /**
- * The tracked deletion of `op`'s paragraphs and `final` together, once the
+ * The tracked deletion of `op`'s paragraphs through `final` together, once the
  * property change `final`'s deletion gave it is rejected. The records the
  * earlier deletion made on the marks and words stay as they are. A
  * suggestion takes back no change of another suggestion or an ordinary one,
@@ -1133,15 +1142,19 @@ const withFinalDeletionTakenBack = ({
   op,
   applyOps,
   revision,
+  between,
   final,
   change,
 }: FinalDeletionTakenBackOptions): Result<DocumentEdit, DocumentOpRefusal> => {
   const refuse = (reason: DocumentOpRefusal["reason"], message: string) =>
     Result.err(new DocumentOpRefusal({ reason, message, opType: op.type }));
-  if (final.paraId === undefined)
+  const through = [...between, final].flatMap(({ paraId }) =>
+    paraId === undefined ? [] : [paraId],
+  );
+  if (through.length !== between.length + 1)
     return refuse(
       DOCUMENT_OP_REFUSAL_REASONS.INVALID_BLOCK_ID,
-      "The last paragraph has no id to delete it by.",
+      "A paragraph up to the last one has no id to delete it by.",
     );
   if (takesOverOtherSuggestion(change, revision))
     return refuse(
@@ -1160,7 +1173,7 @@ const withFinalDeletionTakenBack = ({
     return refuse(takenBack.error.reason, takenBack.error.message);
   const deleted = deleteBlocks({
     document: takenBack.value.document,
-    op: { ...op, blockIds: [...op.blockIds, final.paraId] },
+    op: { ...op, blockIds: [...op.blockIds, ...through] },
     applyOps,
   });
   if (deleted.isErr()) return deleted;
@@ -1376,7 +1389,6 @@ export const deleteBlocks = ({
   // properties the last one keeps, as it does deleted directly.
   const takenFinal = finalDeletionTakenFrom({
     list,
-    following,
     followerIndex,
     last: last.paragraph,
   });
@@ -2000,6 +2012,8 @@ export const deleteBlocks = ({
         (paragraph !== last.paragraph || following?.type === "paragraph") &&
         (paragraph.pPrMark?.kind === "ins" ||
           paragraph.pPrMark?.kind === "moveTo") &&
+        // One a deletion already takes stays with that deletion.
+        paragraph.pPrMark.deletion === undefined &&
         isOwnRecord(paragraph.pPrMark.info, revision),
     ),
   );

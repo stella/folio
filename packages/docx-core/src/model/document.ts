@@ -454,6 +454,7 @@ export type {
   ParagraphMarkChange,
   ParagraphMarkChangeKind,
   ParagraphMarkDeletion,
+  TakenBreakSource,
   HeaderFooterType,
   HeaderReference,
   FooterReference,

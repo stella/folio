@@ -846,8 +846,17 @@ describe("resolving every suggestion headlessly", () => {
       },
       { snapshot: trackedReopened.snapshot(), undefinedReferences: "refuse" },
     );
-    expect(result.applied.map(({ id }) => id)).toEqual(["replace"]);
-    expect(result.skipped.map(({ id }) => id)).toEqual(["delete"]);
+    // Under listed-order execution (batch rule "The rule"), `replace` runs then
+    // `delete` runs on the same heading (matching single calls).
+    expect(result.applied.map(({ id }) => id)).toEqual(["replace", "delete"]);
+    expect(result.skipped).toEqual([]);
+    // Rejecting the delete suggestion leaves the accepted replacement matching
+    // baseline.
+    const deleteSuggestion = trackedReopened
+      .exportPendingSuggestions()
+      .find(({ suggestionId }) => suggestionId === "delete");
+    if (deleteSuggestion !== undefined)
+      trackedReopened.rejectSuggestion(deleteSuggestion.suggestionId);
     trackedReopened.acceptAll();
     const reopened = await FolioDocxReviewer.fromBuffer(
       await trackedReopened.toBuffer(),

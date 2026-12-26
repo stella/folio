@@ -152,7 +152,7 @@ const documentXml = async (buffer: ArrayBuffer): Promise<string> => {
   return await entry.text();
 };
 
-const PARAGRAPH = /<w:p[ >][\s\S]*?<\/w:p>/g;
+const PARAGRAPH = /<w:p(?: [^>]*)?\/>|<w:p[ >][\s\S]*?<\/w:p>/g;
 const READABLE =
   /<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:(noBreakHyphen|softHyphen|tab|sym)\b[^>]*\/>|<w:fldChar w:fldCharType="(\w+)"/g;
 
@@ -549,5 +549,67 @@ describe("range boundaries the revision has where the base has none", () => {
         comments,
       },
     );
+  });
+});
+
+describe("a cell that loses its last paragraphs", () => {
+  test.each([
+    ["the kept one empty", "", `${ACCEPTANCE}.`],
+    ["the last one empty", `${ACCEPTANCE}.`, ""],
+    ["both empty", "", ""],
+  ] as const)(
+    "gives the kept one its own properties, %s",
+    async (_, kept, last) => {
+      const before = listParagraph(1, `${GUARANTEE};`, 120);
+      const keptParagraph = listParagraph(3, kept, 120);
+      const { skipped } = await expectRoundTrip(
+        {
+          body: definitionsTable([
+            before + keptParagraph + listParagraph(1, last),
+          ]),
+        },
+        { body: definitionsTable([before + keptParagraph]) },
+      );
+      expect(skipped).toEqual([]);
+    },
+  );
+
+  test("as its last one moves out while the kept one changes its properties", async () => {
+    const { skipped } = await expectRoundTrip(
+      {
+        body: definitionsTable([
+          listParagraph(2, `${GUARANTEE};`),
+          listParagraph(3, `${ACCEPTANCE};`) +
+            listParagraph(1, `${RECEIVABLES};`),
+        ]),
+      },
+      {
+        body: definitionsTable([
+          listParagraph(1, `${RECEIVABLES};`) +
+            listParagraph(2, `${GUARANTEE};`),
+          listParagraph(3, `${ACCEPTANCE};`, 120),
+        ]),
+      },
+    );
+    expect(skipped).toEqual([]);
+  });
+
+  test("beside a block moved in front of another new one", async () => {
+    const { skipped } = await expectRoundTrip(
+      {
+        body:
+          listParagraph(3, `${ACCEPTANCE};`) +
+          listParagraph(1, `${RECEIVABLES};`) +
+          paragraph(run("End stays.")),
+      },
+      {
+        body:
+          listParagraph(1, `${RECEIVABLES};`) +
+          listParagraph(2, "a paragraph the revision adds here;", 120) +
+          listParagraph(3, `${ACCEPTANCE};`) +
+          paragraph(run("End stays.")),
+      },
+    );
+    expect(skipped).toEqual([]);
   });
 });

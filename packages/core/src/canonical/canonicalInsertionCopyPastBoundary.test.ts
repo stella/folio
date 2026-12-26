@@ -1,13 +1,17 @@
 /**
- * A paragraph put before one whose mark a tracked merge of the same batch
+ * A paragraph put before one whose mark a tracked merge listed before it
  * takes copies the properties of the paragraph that merge runs into, past
  * range boundaries standing between the two, as the join accepting makes
- * crosses them. Accepted, it reads as the direct batch does.
+ * crosses them. Listed before the merge, it copies the paragraph as it stood,
+ * and once accepted reads as the direct batch does.
  */
 import { expect, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import type { BlockContent, Paragraph, Run } from "../types/document";
 
@@ -62,34 +66,20 @@ const SHAPES: Record<string, BlockContent[]> = {
 const accepted = async (
   content: BlockContent[],
   mode: "direct" | "tracked-changes",
+  groups: readonly FolioDocumentOperation[][],
 ): Promise<string[]> => {
   const bytes = await createDocx({ package: { document: { content } } });
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
     author: "Editor",
     session: "canonical",
   });
-  const { skipped } = reviewer.applyDocumentOperations(
-    {
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      mode,
-      operations: [
-        {
-          id: "insert",
-          type: "insertBeforeBlock",
-          blockId: "00000002",
-          text: "Inserted.",
-        },
-        {
-          id: "merge",
-          type: "mergeBlockWithNext",
-          blockId: "00000002",
-          mergedParagraphProperties: { numbering: { kind: "none" } },
-        },
-      ],
-    },
-    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
-  );
-  expect(skipped).toEqual([]);
+  for (const operations of groups) {
+    const { skipped } = reviewer.applyDocumentOperations(
+      { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(skipped).toEqual([]);
+  }
   reviewer.acceptAll();
   return reviewer
     .snapshot()
@@ -99,11 +89,37 @@ const accepted = async (
     );
 };
 
+const INSERT: FolioDocumentOperation = {
+  id: "insert",
+  type: "insertBeforeBlock",
+  blockId: "00000002",
+  text: "Inserted.",
+};
+const MERGE: FolioDocumentOperation = {
+  id: "merge",
+  type: "mergeBlockWithNext",
+  blockId: "00000002",
+  mergedParagraphProperties: { numbering: { kind: "none" } },
+};
+
 test.each(Object.entries(SHAPES))(
-  "a tracked insertion before a merged paragraph with %s copies the merged properties",
+  "a tracked insertion listed after a merge, with %s, copies the merged properties",
   async (_shape, content) => {
-    const direct = await accepted(content, "direct");
-    expect(direct).toContain("Inserted. none");
-    expect(await accepted(content, "tracked-changes")).toEqual(direct);
+    const batch = await accepted(content, "tracked-changes", [[MERGE, INSERT]]);
+    expect(batch).toContain("Inserted. none");
+    expect(batch).toEqual(
+      await accepted(content, "tracked-changes", [[MERGE], [INSERT]]),
+    );
+  },
+);
+
+test.each(Object.entries(SHAPES))(
+  "an insertion listed before a merge, with %s, copies the paragraph as it stood",
+  async (_shape, content) => {
+    const direct = await accepted(content, "direct", [[INSERT, MERGE]]);
+    expect(direct).toContain("Inserted. inherit");
+    expect(
+      await accepted(content, "tracked-changes", [[INSERT, MERGE]]),
+    ).toEqual(direct);
   },
 );

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4619: a table on each side of a paragraph the batch deletes [485dcbcffbe26fcb]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 694343127,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3865349371,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "412DDC7F",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed+reseed+delete of 3ba4fc8e1fcbd418"
+}

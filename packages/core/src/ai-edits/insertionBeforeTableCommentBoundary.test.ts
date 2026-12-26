@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
+import type { FolioDocumentOperation } from "../document-operations";
 import { fromMarkdown } from "../markdown/index";
 import {
   createDocx,
@@ -10,7 +12,7 @@ import {
   table,
 } from "../server";
 
-test("inserting before a table after deleting a comment-starting paragraph keeps the comment range aligned across direct and tracked modes", async () => {
+const commentedSchedule = () => {
   const document = fromMarkdown("Opening.");
   document.package.document.content.push(
     {
@@ -41,7 +43,11 @@ test("inserting before a table after deleting a comment-starting paragraph keeps
       content: [paragraph("Check the whole schedule.")],
     },
   ];
-  const buffer = await createDocx(document);
+  return document;
+};
+
+test("inserting before a table after deleting a comment-starting paragraph keeps the comment range aligned across direct and tracked modes", async () => {
+  const buffer = await createDocx(commentedSchedule());
 
   const runMode = async (mode: "direct" | "tracked-changes") => {
     const reviewer = await FolioDocxReviewer.fromBuffer(buffer);
@@ -104,3 +110,33 @@ test("inserting before a table after deleting a comment-starting paragraph keeps
   expect(direct).toEqual(["commentRangeStart", "Schedule", "commentRangeEnd"]);
   expect(tracked).toEqual(direct);
 });
+
+for (const mode of ["direct", "tracked-changes"] as const)
+  test(`a paragraph put before one the batch deletes stays before the comment it opens (${mode})`, async () => {
+    const bytes = await createDocx(commentedSchedule());
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
+    const opener = reviewer
+      .snapshot()
+      .blocks.find(({ text }) => text === "The schedule below is binding.");
+    if (opener === undefined) throw new Error("Missing the comment's opener");
+    const operations: FolioDocumentOperation[] = [
+      { id: "delete", type: "deleteBlock", blockId: opener.id },
+      {
+        id: "insert",
+        type: "insertBeforeBlock",
+        blockId: opener.id,
+        text: "Schedule",
+      },
+    ];
+    await expectBatchEqualsReplay({ bytes, operations, mode });
+    const { skipped } = reviewer.applyOperations(operations, {
+      snapshot: reviewer.snapshot(),
+      mode,
+      undefinedReferences: "refuse",
+    });
+    expect(skipped).toEqual([]);
+    if (mode === "tracked-changes") reviewer.acceptAll();
+    expect(
+      reviewer.getComments().map(({ anchoredText }) => anchoredText),
+    ).toEqual(["ItemPriceWidget10Gadget20Prices exclude taxes."]);
+  });

@@ -4,11 +4,12 @@
  * and loses its words, whether the table stood there already or the same
  * batch puts it there; a paragraph before a table whose own mark is a pending
  * insertion keeps that mark and loses its words; so does a paragraph between
- * two tables, which keeps them apart, unless the same batch deletes the table
- * after it (both sessions).
+ * two tables, which keeps them apart, unless the batch lists the deletion of
+ * the table after it first (both sessions).
  */
 import { expect, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { buildBodySequenceDocx } from "../compare/__fixtures__/body-sequence";
 import {
@@ -236,7 +237,7 @@ test.each(
     ),
   ),
 )(
-  "a paragraph between two tables goes whole when the batch deletes the table after it (%s, %s, text %p)",
+  "a paragraph between two tables goes whole when the batch deletes the table after it first (%s, %s, text %p)",
   async (session, mode, text) => {
     const source = await buildBodySequenceDocx([
       { kind: "paragraph", text: "Opening words." },
@@ -259,8 +260,8 @@ test.each(
     const kept = ["Opening words.", "[table]", "Closing."];
     const deleted = reviewer.applyDocumentOperations(
       batch(mode, [
-        { id: "delete", type: "deleteBlock", blockId: between.id },
         { id: "table", type: "deleteTable", blockId: table.id },
+        { id: "delete", type: "deleteBlock", blockId: between.id },
       ]),
       { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
@@ -289,6 +290,50 @@ test.each(
     expect(reviewer.toDocument().package.document.content).toEqual(
       originalBody,
     );
+  },
+);
+
+// Listed first, the paragraph goes while both tables stand: it keeps its mark
+// between them, as a call of its own leaves it.
+test.each(
+  (["direct", "tracked-changes"] as const).flatMap((mode) =>
+    (["Between words.", ""] as const).map((text) => [mode, text] as const),
+  ),
+)(
+  "a paragraph between two tables keeps its mark when the batch deletes it before the table after it (%s, text %p)",
+  async (mode, text) => {
+    const bytes = await buildBodySequenceDocx([
+      { kind: "paragraph", text: "Opening words." },
+      { kind: "table", rows: [["Before row"]] },
+      { kind: "paragraph", text },
+      { kind: "table", rows: [["After row"]] },
+      { kind: "paragraph", text: "Closing." },
+    ]);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+      author: "Editor",
+      session: "canonical",
+    });
+    const { blocks } = reviewer.snapshot();
+    const between = blocks.find((block) => !block.table && block.text === text);
+    const table = blocks.find((block) => block.text === "After row");
+    if (between === undefined || table === undefined)
+      throw new Error("the fixture's blocks are missing");
+    const operations: FolioDocumentOperation[] = [
+      { id: "delete", type: "deleteBlock", blockId: between.id },
+      { id: "table", type: "deleteTable", blockId: table.id },
+    ];
+    reviewer.applyDocumentOperations(batch(mode, operations), {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+    });
+    reviewer.acceptAll();
+    expect(shape(reviewer)).toEqual([
+      "Opening words.",
+      "[table]",
+      "",
+      "Closing.",
+    ]);
+    await expectBatchEqualsReplay({ bytes, mode, operations });
   },
 );
 
@@ -361,13 +406,13 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
           blockId: blockId("Alpha."),
           rows: ROWS,
         },
+        ...rowDeletes,
+        ...insertRows,
         {
           id: "delete-divider",
           type: "deleteBlock",
           blockId: blockId("Divider."),
         },
-        ...rowDeletes,
-        ...insertRows,
       ]),
       { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
@@ -433,12 +478,12 @@ test.each(["table", "rows", "locked row"] as const)(
           blockId: blockId("Alpha."),
           rows: ROWS,
         },
+        ...removals,
         {
           id: "remove-divider",
           type: "deleteBlock",
           blockId: blockId("Divider."),
         },
-        ...removals,
       ]),
       { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );

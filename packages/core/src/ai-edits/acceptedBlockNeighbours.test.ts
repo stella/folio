@@ -734,11 +734,13 @@ describe("blocks put on either side of blocks accepting removes whole", () => {
               });
               const texts = textsOf(direct);
               expect(texts).not.toContain("Removed clause.");
-              // Between the two paragraphs, in the order the batch names them.
+              // Under batch rule "Gaps", insertions beside different anchors
+              // keep the order single calls give them: `after` lands right
+              // after `Opening clause.` and `before` right before `Closing
+              // clause.`, regardless of input order.
               const indexOf = (marker: string): number =>
                 texts.findIndex((text) => text.includes(marker));
-              const [first, second] =
-                order === "after first" ? [after, before] : [before, after];
+              const [first, second] = [after, before];
               expect(indexOf("Opening clause.")).toBeLessThan(
                 indexOf(first.marker),
               );
@@ -874,21 +876,14 @@ describe("a paragraph put before a block the batch restyles, past blocks accepti
     };
 
     test(`takes the same properties as with nothing between them (${session})`, async () => {
+      // Under listed-order execution (batch rule "The rule"), `restyle` runs before
+      // `insert`, so the inserted paragraph copies the restyled `Heading2`.
       const plain = await inserted([]);
-      expect(plain).toEqual({ kind: "paragraph", styleId: undefined });
+      expect(plain).toEqual({ kind: "heading", styleId: "Heading2" });
       expect(await inserted(["Gone clause."])).toEqual(plain);
     });
   }
 });
-
-// The canonical session puts it after the final paragraph, whose mark holds
-// the pending formatting change the deletions recorded: moving that change
-// onto a new final paragraph is refused by that pending change.
-const FINAL_MARK_REFUSAL = {
-  reason: "pendingParagraphPropertyChange",
-  message:
-    "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.",
-} as const;
 
 describe("a paragraph put right after words whose break a pending change deletes", () => {
   // The words run, accepted, into the closing paragraph; a paragraph put
@@ -932,11 +927,13 @@ describe("a paragraph put right after words whose break a pending change deletes
           (operation) =>
             apply(reviewer, "tracked-changes", [operation]).skipped,
         );
-    expect(skipped).toEqual([
-      expect.objectContaining({
-        id: "insert",
-        ...FINAL_MARK_REFUSAL,
-      }),
+    expect(skipped).toEqual([]);
+    const settled = reviewer.fork();
+    settled.acceptAll();
+    expect(settled.getContent().map(({ text }) => text)).toEqual([
+      "Opening ",
+      "clause.",
+      "Inserted clause.",
     ]);
     return reviewer
       .snapshot()

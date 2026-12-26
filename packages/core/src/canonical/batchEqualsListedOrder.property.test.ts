@@ -1,28 +1,17 @@
 /**
  * A batch equals its edits one at a time, in the order listed: the same
- * document, live, accepted and rejected, and the same answers. An insertion
- * after a block goes after what earlier edits of the batch inserted after it;
- * an edit that cannot be mapped through the ones before it refuses the whole
- * batch.
- *
- * The pairs that do not hold yet are known families, each with exactly the
- * pairs it covers (listed-order-families.ts).
+ * document, live, accepted and rejected, and the same answers.
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import {
-  LISTED_ORDER_FAMILIES,
-  type ListedOrderDifference,
-} from "../../../../test/consumer-scenarios/support/listed-order-families";
-import {
-  assertKnownProperty,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import {
   createPairDocument,
-  holdsPair,
   type Pair,
   PAIR_BLOCKS,
   PAIR_CONTAINERS,
@@ -48,20 +37,63 @@ const MODES = [
   "direct",
 ] as const satisfies readonly FolioDocumentOperationMode[];
 
+/** One pair of every kind of dependency between two edits. */
+const PINNED_PAIRS = [
+  ["body", "direct", "commentA", "commentA"],
+  ["body", "tracked-changes", "commentA", "commentA"],
+  ["body", "direct", "mergeA", "deleteB"],
+  ["body", "tracked-changes", "mergeA", "deleteB"],
+  ["body", "direct", "mergeSpacedA", "formatRangeA"],
+  ["body", "tracked-changes", "mergeSpacedA", "replaceA"],
+  ["body", "tracked-changes", "replaceA", "mergeSpacedA"],
+  ["body", "direct", "deleteA", "deleteA"],
+  ["body", "direct", "deleteA", "splitA"],
+  ["body", "tracked-changes", "deleteA", "splitA"],
+  ["body", "direct", "splitA", "insertAfterA"],
+  ["body", "direct", "splitA", "tableAfterA"],
+  ["body", "tracked-changes", "splitA", "insertAfterA"],
+  ["body", "tracked-changes", "splitA", "tableAfterA"],
+  ["footnote", "direct", "deleteA", "insertBeforeB"],
+  ["body", "direct", "deleteC", "insertBeforeC"],
+  ["body", "direct", "deleteC", "tableAfterC"],
+  ["cell", "direct", "tableBeforeB", "deleteB"],
+  ["body", "tracked-changes", "deleteA", "insertBeforeB"],
+  ["cell", "tracked-changes", "deleteB", "tableBeforeB"],
+  ["body", "direct", "propertiesA", "insertBeforeA"],
+  ["body", "tracked-changes", "propertiesA", "insertBeforeA"],
+  ["body", "direct", "insertBeforeB", "insertAfterA"],
+  ["body", "direct", "insertBeforeB", "tableAfterA"],
+  ["body", "tracked-changes", "insertBeforeB", "insertAfterA"],
+  ["body", "tracked-changes", "insertBeforeB", "tableAfterA"],
+  ["body", "direct", "mergeAlignedA", "propertiesB"],
+  ["body", "tracked-changes", "mergeA", "mergeB"],
+  ["body", "suggested", "mergeA", "propertiesB"],
+  ["body", "direct", "replaceA", "findA"],
+  ["body", "direct", "tableAfterA", "mergeA"],
+  ["body", "tracked-changes", "deleteA", "deleteA"],
+  ["body", "suggested", "deleteA", "commentA"],
+  ["body", "tracked-changes", "tableAfterA", "mergeA"],
+  ["body", "direct", "mergeA", "splitA"],
+  ["body", "direct", "mergeA", "tableBeforeB"],
+  ["body", "tracked-changes", "deleteA", "mergeSpacedA"],
+  ["body", "tracked-changes", "deleteA", "commentA"],
+  ["body", "tracked-changes", "mergeA", "tableAfterA"],
+  ["body", "direct", "mergeA", "findRepeatedB"],
+  ["body", "tracked-changes", "deleteA", "propertiesA"],
+  ["body", "tracked-changes", "mergeB", "tableAfterC"],
+  ["body", "tracked-changes", "mergeA", "propertiesB"],
+] as const satisfies readonly (readonly [
+  PairContainer,
+  FolioDocumentOperationMode,
+  string,
+  string,
+])[];
+
 const editNamed = (edits: readonly PairEdit[], name: string): PairEdit => {
   const edit = edits.find((candidate) => candidate.name === name);
   if (edit === undefined) throw new TypeError(`No edit is named ${name}`);
   return edit;
 };
-
-/** The failure each difference leaves: its message under this test's name. */
-const FINGERPRINTS = {
-  keepsUnmapped: "507263391a4ec1d2",
-  refuses: "968d9f54d560db8b",
-  applies: "416c1d82429a46e4",
-  reason: "5c453e242627dc4c",
-  document: "d4b34588ae3c4386",
-} as const satisfies Record<ListedOrderDifference, string>;
 
 test("a batch of two edits equals the edits one at a time, in the order listed", async () => {
   const documents = new Map<PairContainer, Promise<ArrayBuffer>>(
@@ -70,7 +102,7 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
       createPairDocument(container),
     ]),
   );
-  await assertKnownProperty(
+  await assertProperty(
     fc.asyncProperty(
       fc.constantFrom(...PAIR_CONTAINERS),
       fc.constantFrom(...MODES),
@@ -94,21 +126,14 @@ test("a batch of two edits equals the edits one at a time, in the order listed",
     {
       id: "a batch of two edits equals the edits one at a time, in the order listed",
       numRuns: 200,
-      examples: LISTED_ORDER_FAMILIES.map(
-        ({ seen: [container, mode, first, second] }): Pair => [
-          container,
-          mode,
-          [
-            editNamed(PAIR_FIRST_EDITS, first),
-            editNamed(PAIR_SECOND_EDITS, second),
-          ],
+      examples: PINNED_PAIRS.map(([container, mode, first, second]): Pair => [
+        container,
+        mode,
+        [
+          editNamed(PAIR_FIRST_EDITS, first),
+          editNamed(PAIR_SECOND_EDITS, second),
         ],
-      ),
-      expectedFailures: LISTED_ORDER_FAMILIES.map((known) => ({
-        family: known.family,
-        fingerprint: FINGERPRINTS[known.difference],
-        matches: (pair: Pair) => holdsPair(known, pair),
-      })),
+      ]),
     },
   );
 });
@@ -158,7 +183,6 @@ test("insertions after a paragraph keep their order around its split", async () 
   ]);
 });
 
-// A batch does not do this yet: the family "insertion after a split paragraph".
 test("an insertion after a paragraph split before it stands between the halves", async () => {
   expect(await textsAfter(["split", "insert 1"], false)).toEqual([
     "Alpha",

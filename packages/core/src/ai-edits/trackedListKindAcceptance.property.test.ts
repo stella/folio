@@ -26,6 +26,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { FolioDocxReviewer } from "./headless";
@@ -303,9 +304,30 @@ const kinds = (reviewer: Reviewer) =>
 type Case = { earlier: readonly (readonly Edit[])[]; batch: readonly Edit[] };
 
 /**
+ * Whether a later operation puts a block beside one an earlier one deletes. A
+ * suggested deletion leaves its block standing, and the insertion copies it;
+ * a direct one takes it away, and the insertion copies a neighbour. Separate
+ * calls part the same way (docs/document-operation-batches.md, "Gaps").
+ */
+const insertsBesideDeleted = (named: readonly Named[]): boolean => {
+  const deleted = new Set<string>();
+  for (const { operation, blockId } of named) {
+    if (operation.type === "deleteBlock") deleted.add(blockId);
+    else if (
+      (operation.type === "insertBeforeBlock" ||
+        operation.type === "insertAfterBlock") &&
+      deleted.has(blockId)
+    )
+      return true;
+  }
+  return false;
+};
+
+/**
  * The kinds the batch leaves accepted after other authors' earlier
  * suggestions, and those it leaves applied directly to their accepted
- * document; null when an edit does not apply in either.
+ * document; null when an edit does not apply in either. `runs` holds both
+ * batches with the documents they were read at.
  */
 const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   let pending = base;
@@ -349,6 +371,7 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   accepted.acceptAll();
   const direct = await open(pending, "Batch reviewer");
   direct.acceptAll();
+  const settled = await direct.toBuffer();
   // The batch names blocks as its reviewer reads them, pending changes and
   // all; directly it runs only on blocks the accepted document holds, and a
   // split only where the block reads the same there.
@@ -372,37 +395,52 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
     undefinedReferences: "refuse",
   });
   if (applied.skipped.length > 0) return null;
-  return { accepted: kinds(accepted), direct: kinds(direct) };
+  return {
+    accepted: kinds(accepted),
+    direct: kinds(direct),
+    insertsBesideDeleted: insertsBesideDeleted(named),
+    runs: [
+      { bytes: pending, operations, mode: "tracked-changes" },
+      { bytes: settled, operations, mode: "direct" },
+    ] as const,
+  };
 };
 
 describe("a suggested list edit beside another author's inserted break", () => {
-  test("a paragraph put before one a merge joins on copies the joined paragraph", async () => {
+  test("a paragraph put before one a merge joins on copies it as it then stands", async () => {
     const base = await numberedDocx();
+    const insertion: Edit = {
+      type: "insertBefore",
+      at: 8,
+      numbering: undefined,
+      styleId: undefined,
+    };
+    const merge: Edit = {
+      type: "merge",
+      at: 8,
+      properties: { styleId: "Heading2", numbering: undefined },
+    };
     // "Closing " keeps an inserted break the first author split it with;
     // the second puts a paragraph before it and merges it on as a heading.
-    const result = await outcomes(base, {
-      earlier: [[{ type: "split", at: 8, offset: 8 }]],
-      batch: [
-        {
-          type: "insertBefore",
-          at: 8,
-          numbering: undefined,
-          styleId: undefined,
-        },
-        {
-          type: "merge",
-          at: 8,
-          properties: { styleId: "Heading2", numbering: undefined },
-        },
-      ],
-    });
-    expect(result).not.toBeNull();
-    expect(result?.accepted).toEqual(result?.direct ?? []);
-    expect(result?.accepted.at(-2)).toMatchObject({
-      text: "New clause batch-0.",
+    const run = async (batch: readonly Edit[]) => {
+      const result = await outcomes(base, {
+        earlier: [[{ type: "split", at: 8, offset: 8 }]],
+        batch,
+      });
+      expect(result).not.toBeNull();
+      expect(result?.accepted).toEqual(result?.direct ?? []);
+      return result?.accepted.at(-2);
+    };
+    expect(await run([merge, insertion])).toMatchObject({
+      text: "New clause batch-1.",
       kind: "heading",
       styleId: "Heading2",
       listLevel: 0,
+    });
+    expect(await run([insertion, merge])).toMatchObject({
+      text: "New clause batch-0.",
+      kind: "paragraph",
+      styleId: undefined,
     });
   });
 
@@ -473,6 +511,10 @@ describe("a suggested list edit beside another author's inserted break", () => {
               JSON.stringify(texts(result.direct))
             )
               return;
+            if (result.insertsBesideDeleted) {
+              for (const run of result.runs) await expectBatchEqualsReplay(run);
+              return;
+            }
             expect(result.accepted).toEqual(result.direct);
           },
         ),

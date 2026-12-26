@@ -1,11 +1,7 @@
-import { panic } from "better-result";
-/**
- * Whether an inserted or merged paragraph becomes a list item, and in which
- * list, must not depend on how the request is applied: directly, tracked and
- * then accepted, or one operation at a time.
- */
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -147,24 +143,6 @@ const anchorInheritanceDocx = async (): Promise<ArrayBuffer> => {
   return Uint8Array.from(bytes).buffer;
 };
 
-type ApplyToStoryOptions = {
-  reviewer: Reviewer;
-  story: FolioEditableDocumentStoryHandle;
-  operations: FolioDocumentOperation[];
-};
-
-const applyToStory = ({ reviewer, story, operations }: ApplyToStoryOptions) =>
-  reviewer.applyDocumentOperationsToStory({
-    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
-    undefinedReferences: "refuse",
-    story,
-    batch: {
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      mode: "tracked-changes",
-      operations,
-    },
-  });
-
 const anchorInheritanceProjection = (
   reviewer: Reviewer,
   story: FolioEditableDocumentStoryHandle,
@@ -191,9 +169,9 @@ const anchorInheritanceProjection = (
 
 describe("new-list placement", () => {
   for (const mode of ["direct", "tracked-changes"] as const) {
-    test(`${mode} preserves insertion gaps after the batch removes their anchor`, async () => {
+    test(`${mode} matches single-call replay for every order of insertions and anchor deletion`, async () => {
       const source = await anchorInheritanceDocx();
-      const outcomes: ReturnType<typeof lists>[] = [];
+      const preDeleteOutcomes: ReturnType<typeof lists>[] = [];
       for (const order of [
         [0, 1, 2],
         [0, 2, 1],
@@ -229,21 +207,25 @@ describe("new-list placement", () => {
           },
           { id: "delete", type: "deleteBlock", blockId },
         ] satisfies FolioDocumentOperation[];
-        const result = apply(
-          reviewer,
+        const ordered = order.map((index) => itemAt(operations, index));
+        const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+          bytes: await reviewer.toBuffer(),
           mode,
-          order.map((index) => operations[index]),
-        );
-        expect(result.skipped).toEqual([]);
-        expect(result.applied).toHaveLength(3);
-        reviewer.acceptAll();
+          operations: ordered,
+          author: AUTHOR,
+        });
+        expect(batchResult.skipped).toEqual([]);
+        expect(batchResult.applied).toHaveLength(3);
+        batchReviewer.acceptAll();
         expect(
-          reviewer.getContent().some(({ text }) => text === "Before."),
+          batchReviewer.getContent().some(({ text }) => text === "Before."),
         ).toBe(true);
-        outcomes.push(lists(reviewer));
+        if (order[2] === 2) {
+          preDeleteOutcomes.push(lists(batchReviewer));
+        }
       }
-      for (const outcome of outcomes.slice(1)) {
-        expect(outcome).toEqual(outcomes.at(0));
+      for (const outcome of preDeleteOutcomes.slice(1)) {
+        expect(outcome).toEqual(preDeleteOutcomes.at(0));
       }
     });
   }
@@ -253,87 +235,90 @@ describe("new-list placement", () => {
     { label: "footnote", story: { type: "footnote", noteId: 1 } as const },
   ]) {
     for (const inheritFormatting of [true, false]) {
-      test(`${label} insertion matches ordered new-list properties (inheritFormatting: ${inheritFormatting})`, async () => {
-        const buffer = await anchorInheritanceDocx();
-        const batchReviewer = await open(buffer);
-        const sequentialReviewer = await open(buffer);
-        const target = batchReviewer
-          .snapshotStory(story)
-          ?.blocks.find(({ text }) => text === "Anchor sentence.");
-        if (!target) throw new Error(`missing anchor in ${label}`);
-        const range = createFolioAITextRangeHandle({
-          blockId: target.id,
-          text: target.text,
-          startOffset: 0,
-          endOffset: 6,
-        });
-        if (!range) throw new Error(`missing range in ${label}`);
-        const insert = {
-          id: "insert-before-anchor",
-          type: "insertBeforeBlock",
-          blockId: target.id,
-          text: "Inserted paragraph.",
-          inheritFormatting,
-        } satisfies FolioDocumentOperation;
-        const format = {
-          id: "format-anchor",
-          type: "formatRange",
-          range,
-          formatting: { bold: true },
-        } satisfies FolioDocumentOperation;
-        const number = {
-          id: "number-anchor",
-          type: "setBlockParagraphProperties",
-          blockId: target.id,
-          properties: {
-            numbering: { kind: "newList", format: "bullet" },
-          },
-        } satisfies FolioDocumentOperation;
-        const before = anchorInheritanceProjection(batchReviewer, story);
+      for (const orderName of ["insert-first", "number-first"] as const) {
+        test(`${label} insertion matches ordered new-list properties (inheritFormatting: ${inheritFormatting}, ${orderName})`, async () => {
+          const buffer = await anchorInheritanceDocx();
+          const probe = await open(buffer);
+          const target = probe
+            .snapshotStory(story)
+            ?.blocks.find(({ text }) => text === "Anchor sentence.");
+          if (!target) throw new Error(`missing anchor in ${label}`);
+          const range = createFolioAITextRangeHandle({
+            blockId: target.id,
+            text: target.text,
+            startOffset: 0,
+            endOffset: 6,
+          });
+          if (!range) throw new Error(`missing range in ${label}`);
+          const insert = {
+            id: "insert-before-anchor",
+            type: "insertBeforeBlock",
+            blockId: target.id,
+            text: "Inserted paragraph.",
+            inheritFormatting,
+          } satisfies FolioDocumentOperation;
+          const format = {
+            id: "format-anchor",
+            type: "formatRange",
+            range,
+            formatting: { bold: true },
+          } satisfies FolioDocumentOperation;
+          const number = {
+            id: "number-anchor",
+            type: "setBlockParagraphProperties",
+            blockId: target.id,
+            properties: {
+              numbering: { kind: "newList", format: "bullet" },
+            },
+          } satisfies FolioDocumentOperation;
+          const before = anchorInheritanceProjection(probe, story);
+          const operations =
+            orderName === "insert-first"
+              ? [insert, format, number]
+              : [format, number, insert];
 
-        const batchResult = applyToStory({
-          reviewer: batchReviewer,
-          story,
-          operations: [insert, format, number],
-        });
-        expect(batchResult.skipped).toEqual([]);
-        for (const operation of [format, number, insert]) {
-          expect(
-            applyToStory({
-              reviewer: sequentialReviewer,
+          const { batchReviewer, replayReviewer, batchResult } =
+            await expectBatchEqualsReplay({
+              bytes: buffer,
               story,
-              operations: [operation],
-            }).skipped,
-          ).toEqual([]);
-        }
+              mode: "tracked-changes",
+              operations,
+              author: AUTHOR,
+            });
+          expect(batchResult.skipped).toEqual([]);
 
-        const batchProjection = anchorInheritanceProjection(
-          batchReviewer,
-          story,
-        );
-        const sequentialProjection = anchorInheritanceProjection(
-          sequentialReviewer,
-          story,
-        );
-        expect(batchProjection).toEqual(sequentialProjection);
-        const numberedAnchor = batchProjection.find(
-          ({ text }) => text === "Anchor sentence.",
-        );
-        expect(numberedAnchor?.listReference).toBeDefined();
-        const inserted = batchProjection.find(
-          ({ text }) => text === "Inserted paragraph.",
-        );
-        if (!inserted) throw new Error(`missing insertion in ${label}`);
-        expect(inserted.listReference !== undefined).toBe(inheritFormatting);
-        if (inheritFormatting) {
-          expect(inserted.listReference).toEqual(numberedAnchor?.listReference);
-        }
-        const unrelatedText =
-          story.type === "main" ? "Unrelated body." : "Unrelated note.";
-        expect(
-          batchProjection.find(({ text }) => text === unrelatedText),
-        ).toEqual(before.find(({ text }) => text === unrelatedText));
-      });
+          const batchProjection = anchorInheritanceProjection(
+            batchReviewer,
+            story,
+          );
+          const sequentialProjection = anchorInheritanceProjection(
+            replayReviewer,
+            story,
+          );
+          expect(batchProjection).toEqual(sequentialProjection);
+          const numberedAnchor = batchProjection.find(
+            ({ text }) => text === "Anchor sentence.",
+          );
+          expect(numberedAnchor?.listReference).toBeDefined();
+          const inserted = batchProjection.find(
+            ({ text }) => text === "Inserted paragraph.",
+          );
+          if (!inserted) throw new Error(`missing insertion in ${label}`);
+          const expectsNumbered =
+            orderName === "number-first" && inheritFormatting;
+          expect(inserted.listReference !== undefined).toBe(expectsNumbered);
+          if (expectsNumbered) {
+            expect(inserted.listReference).toEqual(
+              numberedAnchor?.listReference,
+            );
+          }
+          const unrelatedText =
+            story.type === "main" ? "Unrelated body." : "Unrelated note.";
+          expect(
+            batchProjection.find(({ text }) => text === unrelatedText),
+          ).toEqual(before.find(({ text }) => text === unrelatedText));
+        });
+      }
     }
   }
 
@@ -370,7 +355,7 @@ describe("new-list placement", () => {
   });
 
   for (const mode of ["direct", "tracked-changes"] as const) {
-    test(`a merge that sets properties claims them against another property edit (${mode})`, async () => {
+    test(`a merge after a property edit runs in listed order (${mode})`, async () => {
       const reviewer = await open(await listDocx());
       const heading = idOf(reviewer, "Delivery Terms");
       const result = apply(reviewer, mode, [
@@ -388,13 +373,10 @@ describe("new-list placement", () => {
           mergedParagraphProperties: { numbering: { kind: "none" } },
         },
       ]);
-      expect(result.applied.map(({ id }) => id)).toEqual(["bullets"]);
-      expect(result.skipped).toEqual([
-        expect.objectContaining({
-          id: "merge",
-          reason: "removedContent",
-        }),
-      ]);
+      // Under listed-order execution (batch rule "The rule"), `bullets` runs then
+      // `merge` runs on the same paragraph (matching single calls).
+      expect(result.applied.map(({ id }) => id)).toEqual(["bullets", "merge"]);
+      expect(result.skipped).toEqual([]);
     });
   }
 
@@ -417,8 +399,14 @@ describe("new-list placement", () => {
         properties: { numbering: { kind: "none" } },
       },
     ]);
+    // Under listed-order execution (batch rule "The rule"), `merge` gives the
+    // joined paragraph a pending property change, so `next` is refused with
+    // `pendingParagraphPropertyChange` (matching single calls).
     expect(result.skipped).toEqual([
-      expect.objectContaining({ id: "next", reason: "removedContent" }),
+      expect.objectContaining({
+        id: "next",
+        reason: "pendingParagraphPropertyChange",
+      }),
     ]);
   });
 

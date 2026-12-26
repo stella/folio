@@ -117,9 +117,6 @@
     "TS2345": 1,
     "TS2769": 4
   },
-  "packages/core/src/ai-edits/batchOverlap.test.ts": {
-    "TS5097": 1
-  },
   "packages/core/src/ai-edits/bodySectionRevisions.test.ts": {
     "TS2353": 1
   },
@@ -135,9 +132,6 @@
   },
   "packages/core/src/ai-edits/characterBoundaries.test.ts": {
     "TS2341": 1
-  },
-  "packages/core/src/ai-edits/comment-lifecycle.test.ts": {
-    "TS2769": 1
   },
   "packages/core/src/ai-edits/commentedBlockDeletion.test.ts": {
     "TS2339": 1,
@@ -282,7 +276,6 @@
   },
   "packages/core/src/ai-edits/newListPlacement.test.ts": {
     "TS2339": 2,
-    "TS2345": 1,
     "TS2769": 1
   },
   "packages/core/src/ai-edits/note-reference-text.test.ts": {
@@ -436,9 +429,6 @@
   "packages/core/src/canonical/canonicalInsertionCopiesAsItRuns.test.ts": {
     "TS2339": 11
   },
-  "packages/core/src/canonical/canonicalInsertionReplayIds.test.ts": {
-    "TS2339": 6
-  },
   "packages/core/src/canonical/canonicalRevisionLocks.test.ts": {
     "TS2322": 2,
     "TS2769": 1
@@ -511,8 +501,7 @@
   },
   "packages/core/src/compare/paragraphSpacing.test.ts": {
     "TS2339": 1,
-    "TS2375": 8,
-    "TS2769": 1
+    "TS2375": 8
   },
   "packages/core/src/compare/paragraphSplitMergeFormatting.test.ts": {
     "TS2769": 2
@@ -2708,7 +2697,7 @@
     "TS2375": 8,
     "TS2379": 2,
     "TS2412": 9,
-    "TS5097": 8
+    "TS5097": 7
   },
   "test/consumer-scenarios/support/structure-package.ts": {
     "TS5097": 1

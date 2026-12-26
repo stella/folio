@@ -202,9 +202,8 @@ for (const session of ["canonical"] as const) {
       expect(reviewer.getComments().map(({ id }) => id)).toEqual([3, 12]);
     });
 
-  test(`${session} refuses a jointly exhausted anchor without assigning an operation receipt`, async () => {
+  test(`${session} names a jointly exhausted anchor on the operation that takes its last words`, async () => {
     const reviewer = await open(session);
-    const before = structuredClone(reviewer.toDocument());
     const apply = (operations: readonly FolioDocumentOperation[]) =>
       reviewer.applyDocumentOperations(
         {
@@ -224,18 +223,16 @@ for (const session of ["canonical"] as const) {
         replace: "",
       },
     ]);
-    expect(joint.status).toBe("rejected");
-    expect(joint.applied).toEqual([]);
-    expect(joint.receipts).toEqual([]);
-    expect(joint.skipped).toEqual(
-      ["delete-part", "delete-rest"].map((id) => ({
-        id,
-        reason: "invalidResult",
-        message: "Accept All would lose a comment.",
-      })),
-    );
-    expect(structuredClone(reviewer.toDocument())).toEqual(before);
-    expect(reviewer.getChanges()).toEqual([]);
+    expect(joint.skipped).toEqual([]);
+    expect(
+      joint.receipts.map(({ operationId, retiredCommentIds }) => [
+        operationId,
+        retiredCommentIds,
+      ]),
+    ).toEqual([
+      ["delete-part", undefined],
+      ["delete-rest", [8]],
+    ]);
     const other = apply([edits[3]]);
     expect(other.applied).toHaveLength(1);
     expect(other.receipts.at(0)).not.toHaveProperty("retiredCommentIds");

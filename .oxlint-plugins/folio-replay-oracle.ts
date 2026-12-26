@@ -5,8 +5,8 @@
 // receipts agrees with that engine by construction.
 //
 // Flagged in the oracle:
-//   import { orderBatchOperations } from "@stll/docx-core/ops";
-//   import { sequentialGroups } from "./batch-replay-order";
+//   import { paragraphLength } from "@stll/docx-core/ops";
+//   import { modelFromRows } from "./table-oracle";
 //   import type { Row } from "./oracle";
 //
 // Not flagged:

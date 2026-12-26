@@ -43,7 +43,23 @@ const appliedCounts = (run: Awaited<ReturnType<typeof runFlowFile>>) =>
 
 for (const { file, story, applied, replaced } of cases)
   test(`${file} keeps the replaced words' thread rejectable through the split and the tail deletion`, async () => {
-    const flow = readFlow(file);
+    const saved = readFlow(file);
+    // A comment listed after the replacement of the words it quotes is
+    // refused, as it is in a separate call, so it is listed first here.
+    const flow = {
+      ...saved,
+      steps: saved.steps.map((step) =>
+        step.operations === undefined
+          ? step
+          : Object.assign({}, step, {
+              operations: step.operations.toSorted(
+                (left, right) =>
+                  Number(right["type"] === "commentOnBlock") -
+                  Number(left["type"] === "commentOnBlock"),
+              ),
+            }),
+      ),
+    };
     let commentId: number | undefined;
     const observed = new Set<number>();
     const run = await runFlowFile(flow, {

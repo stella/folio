@@ -10,8 +10,13 @@ import {
   isAnchoredComment,
   positionPastCommentAnchor,
 } from "./commentTransform";
-import type { SequencedBatch } from "./envelope";
-import { isInlineInsertion, mapPoint } from "./points";
+import type { SequencedBatch, SequencedOpEffect } from "./envelope";
+import {
+  addsOnlyUnits,
+  isInlineInsertion,
+  mapInsertion,
+  mapPoint,
+} from "./points";
 import { operationStory, operationTargets } from "./rebase";
 
 /**
@@ -46,6 +51,122 @@ const apartFromEdges = (
 };
 
 /**
+ * Move one position across one applied operation, using the sequencing layer's
+ * point mapping directly. Undefined when the operation removes the paragraph or
+ * changes it in a way an offset cannot follow.
+ */
+export const mapPositionOverOp = (
+  point: TextPosition,
+  op: DocumentOp,
+  effect: SequencedOpEffect | undefined,
+  affinity: "before" | "after" = "after",
+): TextPosition | undefined => {
+  const story = operationStory(op);
+  if (story !== undefined && !sameStory(story, point.story)) return point;
+  if (isAnchoredComment(op))
+    return positionPastCommentAnchor(point, op, affinity);
+  // A control's properties, a drawing's image, table/row/cell properties, and
+  // a tracked block deletion name the paragraphs they touched, and leave every
+  // offset in them where it was.
+  if (
+    op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
+    op.type === DOCUMENT_OP_TYPES.SET_DRAWING ||
+    op.type === DOCUMENT_OP_TYPES.SET_CELL_PROPS ||
+    op.type === DOCUMENT_OP_TYPES.SET_ROW_PROPS ||
+    op.type === DOCUMENT_OP_TYPES.SET_TABLE_PROPS ||
+    (op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS && op.revision !== undefined)
+  )
+    return point;
+  if (effect?.type === "touchedBlocks")
+    return effect.blockIds.includes(point.blockId) ? undefined : point;
+  const addressed = operationTargets(op);
+  if (addressed !== undefined && !addressed.includes(point.blockId))
+    return point;
+  switch (op.type) {
+    case DOCUMENT_OP_TYPES.INSERT_TEXT:
+    case DOCUMENT_OP_TYPES.INSERT_CONTENT:
+    case DOCUMENT_OP_TYPES.DELETE_RANGE:
+    case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
+    case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
+      // Content merged into the records at its point still moves the offsets
+      // after that point by its width, where it only adds units.
+      if (
+        op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+        !isInlineInsertion(op)
+      )
+        return addsOnlyUnits(op)
+          ? mapInsertion(point, op, affinity)
+          : undefined;
+      const apart = apartFromEdges(point, op);
+      if (apart?.covered !== undefined) return apart.covered;
+      const mapped = mapPoint(apart?.plain ?? point, affinity, {
+        over: op,
+        effect,
+        order: affinity,
+        splitTiesToSecond: true,
+      });
+      if (mapped === undefined) return undefined;
+      return apart === undefined
+        ? mapped
+        : { ...mapped, zeroWidthBefore: apart.zeroWidthBefore };
+    }
+    case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
+      return op.revision !== undefined ? point : undefined;
+    // Formatting, inline record splits and joins, paragraph insertion
+    // beside the position, table/row/cell properties and package metadata
+    // leave every offset where it was.
+    case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
+    case DOCUMENT_OP_TYPES.SPLIT_INLINE:
+    case DOCUMENT_OP_TYPES.JOIN_INLINE:
+    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
+    case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
+    case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
+    case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
+    case DOCUMENT_OP_TYPES.SET_COMMENT_RESOLUTION:
+    case DOCUMENT_OP_TYPES.CREATE_NUMBERING_INSTANCE:
+    case DOCUMENT_OP_TYPES.DELETE_NUMBERING_INSTANCE:
+    case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
+    case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
+    case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
+      return point;
+    // A header or footer part changes no body offset.
+    case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:
+    case DOCUMENT_OP_TYPES.REMOVE_HEADER_FOOTER:
+    case DOCUMENT_OP_TYPES.RESTORE_STORY_PARTS:
+      return point.story === OP_STORIES.MAIN ? point : undefined;
+    case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
+    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
+    case DOCUMENT_OP_TYPES.REPLACE_INLINE:
+    case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
+    case DOCUMENT_OP_TYPES.INSERT_TABLE:
+    case DOCUMENT_OP_TYPES.DELETE_TABLE:
+    case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
+    case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
+    case DOCUMENT_OP_TYPES.INSERT_ROW:
+    case DOCUMENT_OP_TYPES.DELETE_ROW:
+    case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
+    case DOCUMENT_OP_TYPES.INSERT_COLUMN:
+    case DOCUMENT_OP_TYPES.DELETE_COLUMN:
+    case DOCUMENT_OP_TYPES.MERGE_CELLS:
+    case DOCUMENT_OP_TYPES.SPLIT_CELL:
+    case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
+    case DOCUMENT_OP_TYPES.SET_TABLE:
+    case DOCUMENT_OP_TYPES.ADD_NOTE:
+    case DOCUMENT_OP_TYPES.REMOVE_NOTE:
+    // A reply, a deletion or a restoration adds or removes comment
+    // references the operation does not name.
+    case DOCUMENT_OP_TYPES.CREATE_COMMENT:
+    case DOCUMENT_OP_TYPES.DELETE_COMMENT:
+    case DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE:
+      return undefined;
+    default: {
+      const exhaustive: never = op;
+      return exhaustive;
+    }
+  }
+};
+
+/**
  * Where a position lands after an ordered journal tail, by paragraph identity
  * and offset, never by an editor's own coordinates. At a foreign insertion's
  * or split's own offset, `before` keeps the position ahead of what was
@@ -62,116 +183,14 @@ export const transformPosition = (
     for (const [index, wire] of sequenced.ops.entries()) {
       const restored = restoreDocumentOp(wire);
       if (restored.isErr()) return undefined;
-      const op = restored.value;
-      const effect = sequenced.effects?.at(index);
-      const story = operationStory(op);
-      if (story !== undefined && !sameStory(story, point.story)) continue;
-      if (isAnchoredComment(op)) {
-        point = positionPastCommentAnchor(point, op, affinity);
-        continue;
-      }
-      // A control's properties and a drawing's image name the paragraphs they
-      // touched, and leave every offset in them where it was.
-      if (
-        op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
-        op.type === DOCUMENT_OP_TYPES.SET_DRAWING
-      )
-        continue;
-      if (effect?.type === "touchedBlocks") {
-        if (effect.blockIds.includes(point.blockId)) return undefined;
-        continue;
-      }
-      const addressed = operationTargets(op);
-      if (addressed !== undefined && !addressed.includes(point.blockId))
-        continue;
-      switch (op.type) {
-        case DOCUMENT_OP_TYPES.INSERT_TEXT:
-        case DOCUMENT_OP_TYPES.INSERT_CONTENT:
-        case DOCUMENT_OP_TYPES.DELETE_RANGE:
-        case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
-        case DOCUMENT_OP_TYPES.JOIN_BLOCKS: {
-          // Content merged into the records at its point leaves no offset
-          // to follow in its paragraph.
-          if (
-            op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
-            !isInlineInsertion(op)
-          )
-            return undefined;
-          const apart = apartFromEdges(point, op);
-          if (apart?.covered !== undefined) {
-            point = apart.covered;
-            continue;
-          }
-          const mapped = mapPoint(apart?.plain ?? point, affinity, {
-            over: op,
-            effect,
-            order: affinity,
-            splitTiesToSecond: true,
-          });
-          if (mapped === undefined) return undefined;
-          point =
-            apart === undefined
-              ? mapped
-              : { ...mapped, zeroWidthBefore: apart.zeroWidthBefore };
-          continue;
-        }
-        // Formatting, inline record splits and joins, paragraph insertion
-        // beside the position and package metadata leave every offset where
-        // it was.
-        case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
-        case DOCUMENT_OP_TYPES.SPLIT_INLINE:
-        case DOCUMENT_OP_TYPES.JOIN_INLINE:
-        case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
-        case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
-        case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
-        case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
-        case DOCUMENT_OP_TYPES.SET_COMMENT_RESOLUTION:
-        case DOCUMENT_OP_TYPES.CREATE_NUMBERING_INSTANCE:
-        case DOCUMENT_OP_TYPES.DELETE_NUMBERING_INSTANCE:
-        case DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT:
-        case DOCUMENT_OP_TYPES.SET_SECTION_PROPS:
-        case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
-          continue;
-        // A header or footer part changes no body offset.
-        case DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER:
-        case DOCUMENT_OP_TYPES.REMOVE_HEADER_FOOTER:
-        case DOCUMENT_OP_TYPES.RESTORE_STORY_PARTS:
-          if (point.story === OP_STORIES.MAIN) continue;
-          return undefined;
-        case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
-        case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
-        case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
-        case DOCUMENT_OP_TYPES.REPLACE_INLINE:
-        case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
-        case DOCUMENT_OP_TYPES.INSERT_TABLE:
-        case DOCUMENT_OP_TYPES.DELETE_TABLE:
-        case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
-        case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
-        case DOCUMENT_OP_TYPES.INSERT_ROW:
-        case DOCUMENT_OP_TYPES.DELETE_ROW:
-        case DOCUMENT_OP_TYPES.SET_TABLE_ROWS:
-        case DOCUMENT_OP_TYPES.INSERT_COLUMN:
-        case DOCUMENT_OP_TYPES.DELETE_COLUMN:
-        case DOCUMENT_OP_TYPES.MERGE_CELLS:
-        case DOCUMENT_OP_TYPES.SPLIT_CELL:
-        case DOCUMENT_OP_TYPES.SET_TABLE_GRID:
-        case DOCUMENT_OP_TYPES.SET_CELL_PROPS:
-        case DOCUMENT_OP_TYPES.SET_ROW_PROPS:
-        case DOCUMENT_OP_TYPES.SET_TABLE_PROPS:
-        case DOCUMENT_OP_TYPES.SET_TABLE:
-        case DOCUMENT_OP_TYPES.ADD_NOTE:
-        case DOCUMENT_OP_TYPES.REMOVE_NOTE:
-        // A reply, a deletion or a restoration adds or removes comment
-        // references the operation does not name.
-        case DOCUMENT_OP_TYPES.CREATE_COMMENT:
-        case DOCUMENT_OP_TYPES.DELETE_COMMENT:
-        case DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE:
-          return undefined;
-        default: {
-          const exhaustive: never = op;
-          return exhaustive;
-        }
-      }
+      const mapped = mapPositionOverOp(
+        point,
+        restored.value,
+        sequenced.effects?.at(index),
+        affinity,
+      );
+      if (mapped === undefined) return undefined;
+      point = mapped;
     }
   }
   return point;

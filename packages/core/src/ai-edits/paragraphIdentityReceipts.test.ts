@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, type Transaction } from "prosemirror-state";
 
 import { applyFolioDocumentOperations } from "../__tests__/reference-editor/document-operations-apply";
+import { ParaIdAllocatorExtension } from "../__tests__/reference-editor/ParaIdAllocatorExtension";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -28,6 +29,10 @@ type Applied = {
   ids: readonly string[];
 };
 
+// As in every editor: a paragraph an operation puts in gets an id, by which
+// the receipt of the one after it can name it.
+const { plugins = [] } = ParaIdAllocatorExtension().onSchemaReady({ schema });
+
 const viaReference = (
   mode: FolioDocumentOperationMode,
   operations: FolioDocumentOperation[],
@@ -35,6 +40,7 @@ const viaReference = (
   const view = {
     state: EditorState.create({
       schema,
+      plugins,
       doc: schema.node(
         "doc",
         null,
@@ -117,38 +123,55 @@ describe("final-paragraph deletion identities in a direct batch", () => {
     blockId: C,
   };
 
+  for (const order of ["insert-first", "delete-first"] as const) {
+    test.each([
+      ["reference", viaReference],
+      ["canonical", viaCanonical],
+    ] as const)(
+      `final-paragraph deletion with insertBefore reports its identity (${order}, %s)`,
+      async (_engine, apply) => {
+        const insertBefore: FolioDocumentOperation = {
+          id: "insert",
+          type: "insertBeforeBlock",
+          blockId: C,
+          text: "X",
+        };
+        const operations =
+          order === "insert-first"
+            ? [insertBefore, deleteFinal]
+            : [deleteFinal, insertBefore];
+        const applied = await apply("direct", operations);
+        // C takes the break of the paragraph before it at its own turn: the
+        // inserted one where that is listed first, otherwise B.
+        const inserted = order === "insert-first";
+        expect(identityOf(applied, "final")).toEqual({
+          type: "deletedFinalHoldsPrevious",
+          blockId: C,
+          retiredBlockId: inserted ? expect.any(String) : B,
+        });
+        expect(applied.ids.includes(B)).toBe(inserted);
+      },
+    );
+  }
+
   test.each([
     ["reference", viaReference],
     ["canonical", viaCanonical],
   ] as const)(
-    "an insertion that leaves the previous paragraph standing settles the deletion as retained (%s)",
+    "a second final deletion reports its own (%s)",
     async (_engine, apply) => {
       const applied = await apply("direct", [
         deleteFinal,
-        { id: "insert", type: "insertBeforeBlock", blockId: C, text: "X" },
+        { id: "next", type: "deleteBlock", blockId: B },
       ]);
-      expect(applied.ids).toContain(B);
-      expect(identityOf(applied, "final")).toEqual({
-        type: "retained",
+      expect(applied.ids).toEqual([C]);
+      expect(identityOf(applied, "next")).toEqual({
+        type: "deletedFinalHoldsPrevious",
         blockId: C,
+        retiredBlockId: A,
       });
     },
   );
-
-  // The canonical engine runs the two deletions in another order today; the
-  // batch contract replay lists that case.
-  test("a second final deletion reports its own (reference)", () => {
-    const applied = viaReference("direct", [
-      deleteFinal,
-      { id: "next", type: "deleteBlock", blockId: B },
-    ]);
-    expect(applied.ids).toEqual([C]);
-    expect(identityOf(applied, "next")).toEqual({
-      type: "deletedFinalHoldsPrevious",
-      blockId: C,
-      retiredBlockId: A,
-    });
-  });
 });
 
 describe("a tracked batch beside a pending inserted paragraph", () => {
@@ -178,7 +201,9 @@ describe("a tracked batch beside a pending inserted paragraph", () => {
     ]);
     expect(applied.result.skipped).toEqual([]);
     expect(applied.ids).not.toContain(inserted);
-    expect(identityOf(applied, "bravo")).toEqual({
+    // Under listed-order execution (`docs/document-operation-batches.md`), `inserted`
+    // (`mergeBlockWithNext`) runs after `bravo` and reports the join receipt.
+    expect(identityOf(applied, "inserted")).toEqual({
       type: "joined",
       blockId: B,
       retiredBlockId: inserted,

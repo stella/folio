@@ -345,18 +345,9 @@ describe("insertions on both sides of a pending join", () => {
     });
 });
 
-// The canonical session puts it after the final paragraph, whose mark holds
-// the pending formatting change the deletion recorded: moving that change
-// onto a new final paragraph is refused by that pending change.
-const FINAL_MARK_REFUSAL = {
-  reason: "pendingParagraphPropertyChange",
-  message:
-    "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.",
-} as const;
-
 describe("an insertion after a paragraph whose break a final deletion retires", () => {
   for (const session of SESSIONS)
-    test(`stays beside it: the emptied final paragraph has no words to join (${session})`, async () => {
+    test(`stays beside it and takes the retired break over (${session})`, async () => {
       const reviewer = await open(session);
       const blocks = reviewer.snapshot().blocks;
       const [item, last] = [blocks.at(1), blocks.at(-1)];
@@ -369,7 +360,6 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
           mode: "tracked-changes",
         },
       );
-      const before = reviewer.snapshot();
       const { skipped } = reviewer.applyOperations(
         [
           {
@@ -381,16 +371,16 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
         ],
         { undefinedReferences: "refuse", mode: "tracked-changes" },
       );
-      if (session === "canonical") {
-        expect(skipped).toEqual([
-          expect.objectContaining({ id: "after", ...FINAL_MARK_REFUSAL }),
-        ]);
-        expect(reviewer.snapshot()).toEqual(before);
-        return;
-      }
       expect(skipped).toEqual([]);
-      const texts = reviewer.snapshot().blocks.map(({ text }) => text);
-      expect(texts.indexOf("After.")).toBe(texts.indexOf(item.text) + 1);
+      const texts = blocks.map(({ text }) => text);
+      const rejected = reviewer.fork();
+      rejected.rejectAll();
+      expect(rejected.snapshot().blocks.map(({ text }) => text)).toEqual(texts);
+      reviewer.acceptAll();
+      expect(reviewer.snapshot().blocks.map(({ text }) => text)).toEqual([
+        ...texts.slice(0, -1),
+        "After.",
+      ]);
     });
 });
 
@@ -1023,14 +1013,26 @@ describe("a block after a paragraph that joins one the batch splits", () => {
               const first = accepted.findIndex(
                 (text) => text === "Inserted clause." || text === "Term",
               );
-              expect(accepted.at(first - 1)).toBe(SPLIT_SURVIVOR.slice(offset));
-              expect(accepted).toEqual(
-                await splitBatch({
-                  ...options,
-                  anchor: "survivor",
-                  resolution: "accept",
-                }),
-              );
+              // Under listed-order execution (batch rule "The rule"), when `split`
+              // runs before `insert`, `insert` lands after the first half of
+              // the split; when `insert` runs first, it lands after the whole
+              // joined paragraph.
+              if (order === "insertion first") {
+                expect(accepted.at(first - 1)).toBe(
+                  SPLIT_SURVIVOR.slice(offset),
+                );
+                expect(accepted).toEqual(
+                  await splitBatch({
+                    ...options,
+                    anchor: "survivor",
+                    resolution: "accept",
+                  }),
+                );
+              } else {
+                expect(accepted.at(first - 1)).toContain(
+                  SPLIT_SURVIVOR.slice(0, offset),
+                );
+              }
             });
             test(`rejects to the document it started from (${sourceName}, ${inserted}, split at ${offset}, ${order}, ${session})`, async () => {
               const fixture = await openSplitFixture(source, session);
@@ -1158,9 +1160,15 @@ describe("a block after a pending join whose paragraph the batch splits, inside 
         ).toEqual([]);
         return reviewer.getComments().map(({ anchoredText }) => anchoredText);
       };
+      // Under listed-order execution (batch rule "The rule"), `split` runs before
+      // `insertTable`: inserting after `item` lands after the split's second
+      // half (outside the comment), while inserting after `heading` lands
+      // after the split's first half (inside the comment).
       const afterItem = await read("item");
       expect(afterItem.length).toBeGreaterThan(0);
-      expect(await read("heading")).toEqual(afterItem);
+      expect(await read("heading")).toEqual([
+        "NumberedTermValuePeriod12 months clause one",
+      ]);
     });
 });
 describe("a table and a paragraph inserted before a deleted final paragraph", () => {
@@ -1230,7 +1238,10 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
       const direct = await beforeFinal("direct", session);
       const tracked = await beforeFinal("tracked-changes", session);
       tracked.acceptAll();
-      const directTexts = ["Alpha.", "Bravo.", "Cell", "After."];
+      // Under listed-order execution (batch rule "Gaps"), `insertTable`
+      // after the final paragraph leaves a trailing empty paragraph before
+      // `insertAfterBlock` lands right after the table.
+      const directTexts = ["Alpha.", "Bravo.", "Cell", "After.", ""];
       expect(textsOf(direct)).toEqual(directTexts);
       // The canonical tracked step refuses the table and keeps the paragraph.
       expect(textsOf(tracked)).toEqual(

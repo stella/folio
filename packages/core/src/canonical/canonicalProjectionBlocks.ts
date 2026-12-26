@@ -72,13 +72,108 @@ export type StoryProjectionFacts = {
   pairedBookmarkIds: ReadonlySet<number>;
   rangedIds: ReadonlySet<number>;
   pointIds: ReadonlySet<number>;
+  /** Every comment id appearing in any marker in the story. */
+  commentIds: ReadonlySet<number>;
 };
 
 /** Where a paragraph id stands: its block, and its paragraph there or -1 when it has no address. */
 export type ParagraphSlot = { block: number; paragraph: number };
 
 /** Index levels a lookup passes before the index is rebuilt flat. */
-const MAX_INDEX_DEPTH = 8;
+const MAX_INDEX_DEPTH = 16;
+const MAX_STARTS_DEPTH = 16;
+
+type StartsBase = {
+  readonly prev: BlockStarts;
+  readonly start: number;
+  readonly window: readonly number[];
+  readonly delta: number;
+  readonly shift: number;
+};
+
+/**
+ * Top-level ProseMirror node start positions. An edited projection keeps its
+ * predecessor as a base and shifts every position after the replaced window by
+ * a single `delta` instead of rewriting all starts on every step.
+ */
+export class BlockStarts {
+  readonly length: number;
+  private readonly flat: readonly number[] | undefined;
+  private readonly base: StartsBase | undefined;
+  private readonly depth: number;
+
+  private constructor(
+    length: number,
+    flat: readonly number[] | undefined,
+    base: StartsBase | undefined,
+    depth: number,
+  ) {
+    this.length = length;
+    this.flat = flat;
+    this.base = base;
+    this.depth = depth;
+  }
+
+  static of(doc: PMNode): BlockStarts {
+    const starts: number[] = [];
+    let position = 0;
+    for (let child = 0; child < doc.childCount; child += 1) {
+      starts.push(position);
+      position += doc.child(child).nodeSize;
+    }
+    return new BlockStarts(starts.length, starts, undefined, 0);
+  }
+
+  get(block: number): number | undefined {
+    if (block < 0 || block >= this.length) return undefined;
+    if (this.flat !== undefined) return this.flat[block];
+    const base = this.base;
+    if (base === undefined) return undefined;
+    if (block < base.start) return base.prev.get(block);
+    const local = block - base.start;
+    if (local < base.window.length) return base.window[local];
+    const prevPos = base.prev.get(block - base.shift);
+    return prevPos === undefined ? undefined : prevPos + base.delta;
+  }
+
+  replaced({
+    start,
+    end,
+    previousDoc,
+    doc,
+    window,
+  }: {
+    start: number;
+    end: number;
+    previousDoc: PMNode;
+    doc: PMNode;
+    window: readonly ProjectedBlock[];
+  }): BlockStarts {
+    if (this.depth + 1 >= MAX_STARTS_DEPTH) return BlockStarts.of(doc);
+    const basePos =
+      start === 0
+        ? 0
+        : (this.get(start - 1) ?? 0) + previousDoc.child(start - 1).nodeSize;
+    const oldEndPos =
+      end === previousDoc.childCount
+        ? previousDoc.content.size
+        : (this.get(end) ?? previousDoc.content.size);
+    const windowStarts: number[] = [];
+    let pos = basePos;
+    for (const block of window) {
+      windowStarts.push(pos);
+      pos += block.node.nodeSize;
+    }
+    const delta = pos - oldEndPos;
+    const shift = window.length - (end - start);
+    return new BlockStarts(
+      doc.childCount,
+      undefined,
+      { prev: this, start, window: windowStarts, delta, shift },
+      this.depth + 1,
+    );
+  }
+}
 
 /**
  * Paragraph ids by the block holding them. An index for the next projection
@@ -180,15 +275,8 @@ export const sameIdOrder = (
 ): boolean =>
   left.length === right.length && left.every((id, at) => right[at] === id);
 
-/**
- * The story-wide facts `blocks` contribute, in document order: each bookmark
- * boundary and its placement, each comment range start and each comment reference. Two runs of
- * blocks contributing the same sequence leave the story's facts as they were
- * when one stands in for the other.
- */
-export const storyFactContributions = (
+const bookmarkFactContributions = (
   blocks: readonly BlockContent[],
-  markersOf: ParagraphCommentMarkers,
 ): number[] => {
   const contributions: number[] = [];
   visitBookmarkBoundaries(blocks, ({ id, type, placement }) =>
@@ -198,14 +286,82 @@ export const storyFactContributions = (
       id,
     ),
   );
-  visitCommentMarkerItems(blocks, {
+  return contributions;
+};
+
+type UpdatedStoryFactsOptions = {
+  previous: StoryProjectionFacts;
+  before: readonly BlockContent[];
+  after: readonly BlockContent[];
+  markersOf: ParagraphCommentMarkers;
+};
+
+/**
+ * The story-wide facts when `after` replaces `before` inside a reusable
+ * projection, or undefined when the change can affect kept blocks outside the
+ * replaced window.
+ *
+ * Brand-new comment ids (absent from `previous.commentIds`) cannot be
+ * referenced by any kept block; as long as `projectChangedBlocks` also checks
+ * that `openAfter` matches `following.openBefore`, adding a self-contained
+ * comment inside the window updates `facts` incrementally without re-walking
+ * the rest of the story.
+ */
+export const updatedStoryFacts = ({
+  previous,
+  before,
+  after,
+  markersOf,
+}: UpdatedStoryFactsOptions): StoryProjectionFacts | undefined => {
+  if (
+    !sameIdOrder(
+      bookmarkFactContributions(before),
+      bookmarkFactContributions(after),
+    )
+  )
+    return undefined;
+  const beforeComments: number[] = [];
+  visitCommentMarkerItems(before, {
     markersOf,
     visit(item, position) {
-      if (item.type === "commentRangeStart") contributions.push(2, item.id);
-      if (item.type === "commentReference") contributions.push(3, item.id);
+      if (item.type === "commentRangeStart") beforeComments.push(2, item.id);
+      if (item.type === "commentReference") beforeComments.push(3, item.id);
       if (item.type === "commentRangeEnd" && position === "positioned")
-        contributions.push(4, item.id);
+        beforeComments.push(4, item.id);
     },
   });
-  return contributions;
+  const existingAfter: number[] = [];
+  const addedIds = new Set<number>();
+  const addedRanged = new Set<number>();
+  const addedReferenced = new Set<number>();
+  visitCommentMarkerItems(after, {
+    markersOf,
+    visit(item, position) {
+      if (previous.commentIds.has(item.id)) {
+        if (item.type === "commentRangeStart") existingAfter.push(2, item.id);
+        if (item.type === "commentReference") existingAfter.push(3, item.id);
+        if (item.type === "commentRangeEnd" && position === "positioned")
+          existingAfter.push(4, item.id);
+        return;
+      }
+      addedIds.add(item.id);
+      if (item.type === "commentRangeStart") addedRanged.add(item.id);
+      if (item.type === "commentReference") addedReferenced.add(item.id);
+    },
+  });
+  if (!sameIdOrder(beforeComments, existingAfter)) return undefined;
+  if (addedIds.size === 0) return previous;
+  const addedPoint = [...addedReferenced].filter((id) => !addedRanged.has(id));
+  return {
+    pairedBookmarkIds: previous.pairedBookmarkIds,
+    rangedIds:
+      addedRanged.size === 0
+        ? previous.rangedIds
+        : new Set([...previous.rangedIds, ...addedRanged]),
+    pointIds:
+      addedPoint.length === 0
+        ? previous.pointIds
+        : new Set([...previous.pointIds, ...addedPoint]),
+    commentIds: new Set([...previous.commentIds, ...addedIds]),
+  };
 };

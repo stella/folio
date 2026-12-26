@@ -17,6 +17,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -174,20 +175,30 @@ const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
 const checkCase = async (drawn: Case) => {
   const { tables, deletions } = operationsOf(drawn);
   const all = [...tables, ...deletions];
-  const batch = await run([
-    drawn.order.map((index) => all[index] ?? panic("Expected an operation")),
-  ]);
+  const inDrawnOrder = drawn.order.map(
+    (index) => all[index] ?? panic("Missing operation in permutation"),
+  );
+  // Every drawn permutation matches single-call replay in listed order.
+  await expectBatchEqualsReplay({
+    bytes: await source(),
+    mode: "direct",
+    operations: inDrawnOrder,
+    author: "Reviewer",
+  });
+  // When tables precede deletions in listed order, they keep the tables apart
+  // with the run's last paragraph emptied as divider.
+  const ordered = [...tables, ...deletions];
+  const batch = await run([ordered]);
   expect(batch.skipped).toEqual([]);
   expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
   const deleted = new Set<string>(
     IDS.slice(drawn.start, drawn.start + drawn.length),
   );
   const survivors = batch.blocks.filter(({ id }) => deleted.has(id));
-  expect(survivors).toEqual([{ id: idOf(drawn.start), text: "" }]);
-  const oneAtATime = await run([
-    ...tables.map((operation) => [operation]),
-    ...deletions.toReversed().map((operation) => [operation]),
+  expect(survivors).toEqual([
+    { id: idOf(drawn.start + drawn.length - 1), text: "" },
   ]);
+  const oneAtATime = await run(ordered.map((operation) => [operation]));
   expect(oneAtATime.skipped).toEqual([]);
   expect(batch.body).toEqual(oneAtATime.body);
 };
@@ -345,26 +356,30 @@ const deletion = (id: string, block: number): FolioDocumentOperation => ({
 });
 
 describe("a direct batch beside a deletion run", () => {
-  test("refuses a table put after a merged paragraph and resolves the rest without it", async () => {
-    const batch = await run([
-      [
-        merge("op-0", 0),
-        deletion("op-1", 1),
-        table("op-2", 0, "after"),
-        table("op-3", 1, "after"),
-      ],
-    ]);
-    expect(batch.skipped).toContain(`op-2: ${OVERLAPPING}`);
-    const without = await run([
-      [merge("op-0", 0), deletion("op-1", 1), table("op-3", 1, "after")],
-    ]);
-    expect(batch.body).toEqual(without.body);
+  test("applies tables put after a merged and deleted paragraph in listed order", async () => {
+    // Under batch rule "Gaps", an insertion after a paragraph a join retired
+    // restates beside the joined paragraph (and through its deletion hole), so
+    // all four operations apply in listed order.
+    const operations = [
+      merge("op-0", 0),
+      deletion("op-1", 1),
+      table("op-2", 0, "after"),
+      table("op-3", 1, "after"),
+    ];
+    const { batchResult } = await expectBatchEqualsReplay({
+      bytes: await source(),
+      mode: "direct",
+      operations,
+      author: "Reviewer",
+    });
+    expect(batchResult.skipped).toEqual([]);
   });
 
-  test("removes the run whole when a table past it goes too", async () => {
+  test("removes the run whole when a table past it goes first", async () => {
     // Tables after the first and the third paragraph, then one batch deleting
-    // the two paragraphs between them and the second table: a paragraph
-    // follows the run once the table goes.
+    // the second table and the two paragraphs between them: a paragraph
+    // follows the run once the table goes. Listed the other way round, the
+    // run's last paragraph goes while both tables stand, and keeps its mark.
     const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
       author: "Reviewer",
       session: "canonical",
@@ -383,15 +398,29 @@ describe("a direct batch beside a deletion run", () => {
     const right =
       reviewer.getContent().find(({ text }) => text === "right")?.id ??
       panic("Expected the second table's cell");
+    const deletions = [deletion("delete-1", 1), deletion("delete-2", 2)];
+    const removal: FolioDocumentOperation = {
+      id: "delete-table",
+      type: "deleteTable",
+      blockId: right,
+    };
+    const bytes = await reviewer.toBuffer();
+    for (const operations of [
+      [removal, ...deletions],
+      [...deletions, removal],
+    ])
+      // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+      await expectBatchEqualsReplay({
+        bytes,
+        mode: "direct",
+        operations,
+        author: "Reviewer",
+      });
     const result = reviewer.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         mode: "direct",
-        operations: [
-          deletion("delete-1", 1),
-          deletion("delete-2", 2),
-          { id: "delete-table", type: "deleteTable", blockId: right },
-        ],
+        operations: [removal, ...deletions],
       },
       {
         snapshot: reviewer.snapshot(),

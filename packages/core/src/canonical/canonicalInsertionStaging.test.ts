@@ -55,13 +55,13 @@ test("insertion staging owns the verified operation and rejects foreign or stale
     canonicalOperationStagingAccess,
     CANONICAL_ADMISSION.edit,
   );
-  expect(staging.apply(source, op).isErr()).toBe(true);
+  expect(staging.applyBatch(source, [op]).isErr()).toBe(true);
   block.paraId = "001ABCDE";
-  const verified = staging.apply(source, op).unwrap();
-  expect(staging.append({ ...verified })).toBe(false);
+  const verified = staging.applyBatch(source, [op]).unwrap();
+  expect(staging.append([{ ...verified }])).toBe(false);
   block.paraId = "001ABCDF";
   text.text = "Mutated.";
-  expect(staging.append(verified)).toBe(true);
+  expect(staging.append([verified])).toBe(true);
   const commit = staging.prepare(state, selection).unwrap();
   expect(commit.batches).toEqual([
     [
@@ -95,4 +95,90 @@ test("insertion staging owns the verified operation and rejects foreign or stale
   const stale = staging.prepare(state, selection);
   if (stale.isOk()) panic("The previous version's staging should be stale.");
   expect(stale.error.message).toContain("stale canonical document");
+});
+
+test("atomic staging append rejects a broken chain without mutating staging and matches un-staged commit", () => {
+  const seed = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph" as const,
+            paraId: "00000001",
+            content: [
+              {
+                type: "run" as const,
+                content: [{ type: "text" as const, text: "Alpha" }],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const stagedSession = createCanonicalSession(seed).unwrap();
+  const unstagedSession = createCanonicalSession(seed).unwrap();
+  const source = readModel(stagedSession.document);
+  const state = EditorState.create({ doc: stagedSession.projection.doc });
+  const selection = stagedSession.projection.selectionAt(state).unwrap();
+
+  const op1: InsertBlocksOp = {
+    type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+    story: OP_STORIES.MAIN,
+    at: { type: "after", blockId: "00000001" },
+    blocks: [
+      {
+        type: "paragraph",
+        paraId: "00000002",
+        content: [{ type: "run", content: [{ type: "text", text: "Bravo" }] }],
+      },
+    ],
+  };
+  const op2: InsertBlocksOp = {
+    type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+    story: OP_STORIES.MAIN,
+    at: { type: "after", blockId: "00000001" },
+    blocks: [
+      {
+        type: "paragraph",
+        paraId: "00000003",
+        content: [
+          { type: "run", content: [{ type: "text", text: "Charlie" }] },
+        ],
+      },
+    ],
+  };
+
+  const staging = stagedSession.beginVerifiedOperationStaging(
+    canonicalOperationStagingAccess,
+    CANONICAL_ADMISSION.edit,
+  );
+  const step1 = staging.applyBatch(source, [op1]).unwrap();
+  // step2 applies against `source` instead of `step1.document`, so it does not follow step1.
+  const brokenStep2 = staging.applyBatch(source, [op2]).unwrap();
+
+  // Appending [step1, brokenStep2] must fail atomically without consuming step1.
+  expect(staging.append([step1, brokenStep2])).toBe(false);
+  // Staging is unchanged, so step1 can still be appended on its own.
+  expect(staging.append([step1])).toBe(true);
+  const stagedCommit = staging.prepare(state, selection).unwrap();
+
+  const unstagedState = EditorState.create({
+    doc: unstagedSession.projection.doc,
+  });
+  const unstagedSelection = unstagedSession.projection
+    .selectionAt(unstagedState)
+    .unwrap();
+  const unstagedCommit = unstagedSession
+    .beginVerifiedOperationStaging(
+      canonicalOperationStagingAccess,
+      CANONICAL_ADMISSION.edit,
+    )
+    .prepareBatches(unstagedState, [{ ops: [op1] }], unstagedSelection)
+    .unwrap();
+
+  expect(stagedCommit.projection.doc.toJSON()).toEqual(
+    unstagedCommit.projection.doc.toJSON(),
+  );
+  expect(stagedCommit.batches).toEqual(unstagedCommit.batches);
 });

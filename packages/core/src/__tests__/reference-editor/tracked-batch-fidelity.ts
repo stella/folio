@@ -12,9 +12,9 @@ import {
 } from "../../ai-edits/note-references";
 import { changedTopLevelWindow } from "../../ai-edits/result-validation";
 import {
+  addedInventory,
   type Inventory,
   missingProtectedContent,
-  newlyDeletedProtectedContent,
   sameOriginalBlocks,
 } from "../../ai-edits/tracked-batch-fidelity";
 import { visitCommentMarkers } from "../../docx/commentAnchorIndex";
@@ -271,7 +271,7 @@ const checkTrackedBatchFidelity = ({
     protectedContent(acceptedBefore.doc),
     protectedContent(acceptedAfter.doc),
     retiredCommentIds,
-    newlyDeletedProtectedContent(
+    addedInventory(
       protectedContent(original.doc, true),
       protectedContent(candidate.doc, true),
     ),

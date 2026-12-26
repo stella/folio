@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "title": "#4619: an insertion after a respaced paragraph, then a list started on the one before it, without `atomic` [247f34cfd0e984a2]",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "tracked-changes",
+  "seed": 1387552353,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2600857623,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "10000003",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "10000003",
+          "text": "Term",
+          "styleId": "Heading2"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "10000002",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice+unpin+delete of 8c340669870305e9; atomic turned off",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "p",
+            "id": 2,
+            "content": []
+          },
+          {
+            "k": "p",
+            "id": 3,
+            "content": []
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "11a712b54568b897"
+}

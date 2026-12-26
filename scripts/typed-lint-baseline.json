@@ -66,9 +66,6 @@
   "packages/cli/src/serve.ts": {
     "typescript(no-unnecessary-type-conversion) 907f6c4bf03b6f27": 1
   },
-  "packages/core/src/ai-edits/batch-claims.ts": {
-    "typescript(consistent-return) 9b212c0001548b89": 1
-  },
   "packages/core/src/ai-edits/clean-text.ts": {
     "typescript(no-unsafe-assignment) 3a25d1de2c16a1b5": 1,
     "typescript(no-unsafe-assignment) b6caade9b4f63d4c": 1
@@ -76,9 +73,6 @@
   "packages/core/src/ai-edits/comment-lifecycle.ts": {
     "typescript(no-unnecessary-condition) cf2bd90456ea0ef5": 2,
     "typescript(no-unsafe-assignment) 50f533b876d60e20": 2
-  },
-  "packages/core/src/ai-edits/existingRevisions.ts": {
-    "typescript(consistent-return) f6c46b44c3d811ff": 1
   },
   "packages/core/src/ai-edits/headless.ts": {
     "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
@@ -146,9 +140,6 @@
     "typescript(no-unsafe-return) e281f9ca004eacde": 1,
     "typescript(strict-boolean-expressions) 9eb5e53790036d60": 1
   },
-  "packages/core/src/ai-edits/snapshotBatchFacts.ts": {
-    "typescript(consistent-return) 4881a79d2091634d": 1
-  },
   "packages/core/src/ai-edits/table-cell-mutations.ts": {
     "typescript(no-unsafe-argument) c5dc3e38253db4fa": 1,
     "typescript(strict-boolean-expressions) f5528f24cc7ef859": 1,
@@ -197,20 +188,15 @@
   },
   "packages/core/src/canonical/canonicalPublicOperations.ts": {
     "typescript(no-unnecessary-condition) 563fbc32dc60a75a": 1,
-    "typescript(no-unnecessary-condition) 5ec4b5fa43adbfeb": 1,
-    "typescript(no-unnecessary-condition) 7c6e34ff1946a02b": 1,
     "typescript(no-unnecessary-condition) 7d14b1e075f3f187": 1,
     "typescript(no-unnecessary-condition) 81d342d655ff537f": 1,
-    "typescript(no-unnecessary-condition) d2b22f101fd5417b": 1,
     "typescript(no-unnecessary-condition) f33c76323344cb55": 1,
     "typescript(no-unnecessary-type-assertion) d4ae54bd61c9d1c1": 1,
     "typescript(no-unnecessary-type-assertion) e7dee60fbd11b835": 2,
     "typescript(prefer-includes) a13a2392b81ad0c6": 1,
     "typescript(prefer-includes) ecda9fc78922ad58": 1,
-    "typescript(restrict-template-expressions) 2bcd67dc6aebbd6f": 1,
     "typescript(restrict-template-expressions) 50c4684b1b51a47d": 1,
-    "typescript(restrict-template-expressions) a1489405bb2c776b": 1,
-    "typescript(unbound-method) 104d22a590ac475d": 1
+    "typescript(restrict-template-expressions) a1489405bb2c776b": 1
   },
   "packages/core/src/canonical/canonicalSeedContent.ts": {
     "typescript(no-unnecessary-condition) a93bebb5aff53d5d": 1
@@ -352,9 +338,6 @@
   },
   "packages/core/src/compare/inline-provenance.ts": {
     "typescript(no-unnecessary-condition) c9c70b7426113ed0": 1
-  },
-  "packages/core/src/compare/plan.ts": {
-    "typescript(strict-boolean-expressions) 237b9988259514e9": 1
   },
   "packages/core/src/compare/section-boundary-properties.ts": {
     "typescript(no-unnecessary-condition) 8412421501c1ce4c": 1

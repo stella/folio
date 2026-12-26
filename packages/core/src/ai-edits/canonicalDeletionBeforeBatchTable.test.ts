@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -22,14 +23,6 @@ const OPERATIONS: readonly FolioDocumentOperation[] = [
   { id: "table", type: "insertTable", blockId: anchor, rows: [["Term"]] },
   { id: "before", type: "insertBeforeBlock", blockId: anchor, text: "Before." },
   { id: "delete", type: "deleteBlock", blockId: anchor },
-];
-const PERMUTATIONS = [
-  [0, 1, 2],
-  [0, 2, 1],
-  [1, 0, 2],
-  [1, 2, 0],
-  [2, 0, 1],
-  [2, 1, 0],
 ];
 
 const tracked = (
@@ -57,23 +50,41 @@ const splitDocument = async () => {
   return reviewer;
 };
 
-// Before a table the batch puts after it, the paragraph's deletion takes its
-// words only, as it does once that table stands: tracked, in any order.
-test("a deletion before a table its batch inserts reads as after that table stands", async () => {
+const PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
+
+test("a deletion and insertions around a split paragraph match single-call replay in every order", async () => {
+  const base = await splitDocument();
+  const baseBytes = await base.toBuffer();
   const sequential = await splitDocument();
   for (const operation of OPERATIONS)
     expect(tracked(sequential, [operation]).skipped).toEqual([]);
   sequential.acceptAll();
   const expected = sequential.getContent().map(({ text }) => text);
+
   for (const order of PERMUTATIONS) {
-    const reviewer = await splitDocument();
-    const result = tracked(
-      reviewer,
-      order.flatMap((index) => OPERATIONS[index] ?? []),
+    const operations = order.map(
+      (index) => OPERATIONS[index] ?? panic("Missing operation"),
     );
-    expect(result.skipped).toEqual([]);
-    reviewer.acceptAll();
-    expect(reviewer.getContent().map(({ text }) => text)).toEqual(expected);
+    const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+      bytes: baseBytes,
+      mode: "tracked-changes",
+      operations,
+      author: "Reviewer",
+    });
+    expect(batchResult.skipped).toEqual([]);
+    if (order[0] === 0 && order[1] === 1 && order[2] === 2) {
+      batchReviewer.acceptAll();
+      expect(batchReviewer.getContent().map(({ text }) => text)).toEqual(
+        expected,
+      );
+    }
   }
 });
 

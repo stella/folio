@@ -16,9 +16,9 @@ import { removeRowsWithoutCells } from "../prosemirror/tableGridMutation";
 import type { TableCell, TableCellFormatting } from "../types/document";
 import {
   type TableRectangle,
+  tableRectangleCutsMergedCell,
   tableRectanglesEqual,
-} from "./table-mutation-plan";
-import { tableRectangleCutsMergedCell } from "./table-targets";
+} from "./table-targets";
 
 type TableCellRectangleMutationOptions = {
   tr: Transaction;

@@ -67,12 +67,6 @@ export const applyDocumentOpEnvelope: (document: Document_2, envelope: {
 // @public
 export const applyDocumentOps: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
-// @public
-export const BATCH_ANNOTATION_KINDS: Readonly<{
-    FORMATTING: "formatting";
-    COMMENT: "comment";
-}>;
-
 // @public (undocumented)
 export const BATCH_REJECTION_REASONS: {
     readonly INVALID_BATCH: "invalidBatch";
@@ -96,40 +90,6 @@ export type BatchAck = {
     type: "ack";
     opId: string;
     rev: number;
-};
-
-// @public (undocumented)
-export type BatchAnnotationKind = (typeof BATCH_ANNOTATION_KINDS)[keyof typeof BATCH_ANNOTATION_KINDS];
-
-// @public
-export type BatchBlockAccess<Block> = {
-    addresses: readonly Block[];
-    removes: readonly Block[];
-};
-
-// @public
-export type BatchOrderAddress = {
-    type: "annotation";
-    kind: BatchAnnotationKind;
-    position: number;
-    inputIndex: number;
-} | {
-    type: "content";
-    position: number;
-    rank: number;
-    inputIndex: number;
-} | {
-    type: "cell";
-    tablePosition: number;
-    bottom: number;
-    right: number;
-    inputIndex: number;
-} | {
-    type: "column";
-    tablePosition: number;
-    columnIndex: number;
-    insertion: boolean;
-    inputIndex: number;
 };
 
 // @public (undocumented)
@@ -319,9 +279,6 @@ export type CommentState = {
 };
 
 // @public
-export const compareBatchOrder: (left: BatchOrderAddress, right: BatchOrderAddress) => number;
-
-// @public
 export const compareGaps: (left: Gap, right: Gap) => number;
 
 // @public
@@ -329,11 +286,6 @@ export const compileEditorIntent: (document: Document_2, input: CompileEditorInt
 
 // @public
 export const compileParagraphFormatIntents: (document: Document_2, input: CompileParagraphFormatIntentsOptions) => Result<readonly DocumentOp[] | null, DocumentOpRefusal>;
-
-// @public
-export const contentRank: (operation: ContentRankOperation, target: {
-    hasDeletedSplit: boolean;
-}) => number;
 
 // @public (undocumented)
 export type CopyOriginAncestorList = NonNullable<BookmarkEnd["copyOriginAncestors"]>;
@@ -482,12 +434,6 @@ export type DeleteTableOp = {
     revision?: RevisionStamp;
     newIds?: NewIds;
 };
-
-// @public
-export const deletionRemovesBlock: (deletion: {
-    endsContainer: boolean;
-    carrier: FinalBreakCarrier<unknown>["type"];
-}) => boolean;
 
 // @public
 export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
@@ -837,26 +783,6 @@ export const EXCLUSIVE_PARTS: Readonly<{
 // @public
 export type ExclusivePart = (typeof EXCLUSIVE_PARTS)[keyof typeof EXCLUSIVE_PARTS];
 
-// @public
-export type FinalBreakCandidate<Paragraph> = {
-    paragraph: Paragraph;
-    deleted: boolean;
-};
-
-// @public
-export type FinalBreakCarrier<Paragraph> = {
-    type: "kept";
-    paragraph: Paragraph;
-} | {
-    type: "runStart";
-    paragraph: Paragraph;
-} | {
-    type: "none";
-};
-
-// @public
-export const finalBreakCarrier: <Paragraph>(before: readonly FinalBreakCandidate<Paragraph>[]) => FinalBreakCarrier<Paragraph>;
-
 // @public (undocumented)
 export const findStoryBody: (document: Document_2, story: OpStory) => DocumentBody | undefined;
 
@@ -897,9 +823,6 @@ export const gapOutsideExhaustedComments: (input: {
     };
     isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
-
-// @public
-export const groupInsertionRuns: <T>(operations: readonly T[], insertionPositionOf: (operation: T) => number | null, keepsGap?: (operation: T) => boolean) => T[][];
 
 // @public
 export type HeaderFooterStory = {
@@ -992,6 +915,9 @@ export type IndependentMarkupParagraph = {
 
 // @public
 export const INHERIT_RUN_PROPS = "inherit";
+
+// @public
+export const inlineInsertionWidth: (op: DocumentOp) => number | undefined;
 
 // @public
 export const inlineLeafSpans: (items: readonly InlineNode[]) => {
@@ -1176,6 +1102,9 @@ export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) =
 export const locateParagraphThroughTextBoxes: (document: Document_2, story: OpStory, blockId: string) => ReturnType<typeof locateParagraphInBlockList>;
 
 // @public
+export const mapPositionOverOp: (point: TextPosition, op: DocumentOp, effect: SequencedOpEffect | undefined, affinity?: "before" | "after") => TextPosition | undefined;
+
+// @public
 export const mapTocBookmarkPosition: (position: TextPosition, ops: readonly DocumentOp[]) => TextPosition;
 
 // @public
@@ -1239,14 +1168,11 @@ export const OP_STORIES: Readonly<{
     readonly MAIN: "main";
 }>;
 
+// @public
+export const operationTargets: (op: DocumentOp) => readonly string[] | undefined;
+
 // @public (undocumented)
 export type OpStory = typeof OP_STORIES.MAIN | HeaderFooterStory | NoteStory;
-
-// @public
-export const orderAddressingBeforeRemoval: <T, Block>(ordered: readonly T[], accessOf: (operation: T) => BatchBlockAccess<Block>) => T[];
-
-// @public
-export const orderBatchOperations: <T>(operations: readonly T[], addressOf: (operation: T) => BatchOrderAddress) => T[];
 
 // @public
 export const orphanRootCommentIds: (document: Document_2) => Set<number>;
@@ -1501,6 +1427,9 @@ export const readerCapturesIn: (document: {
 export const readerCapturesOf: (read: ReadStories) => ReaderCaptures;
 
 // @public
+export const receiverTakesBlock: (final: Paragraph, words: Paragraph) => boolean;
+
+// @public
 export const reconcileDocumentPartRelationships: (document: Document_2) => Document_2;
 
 // @public
@@ -1726,6 +1655,42 @@ export type SectionViewState = {
 export type SequencedBatch = DocumentBatch & {
     revision: number;
     effects?: readonly SequencedOpEffect[];
+};
+
+// @public
+export type SequencedOpEffect = {
+    type: "splitBlock";
+    newHalf: SplitHalf;
+} | {
+    type: "joinBlocks";
+    firstLength: number;
+} | {
+    type: "insertContent";
+    cutIdentified: boolean;
+    paragraphLength?: number;
+} | {
+    type: "deleteRange";
+    keptMark?: Gap;
+} | {
+    type: "setRunProps";
+    cutRecords?: readonly {
+        from: Gap;
+        to: Gap;
+        keptMark?: Gap;
+    }[];
+} | {
+    type: "insertBlocks";
+    borderingRevisionIds: readonly number[];
+} | {
+    type: "touchedBlocks";
+    blockIds: readonly string[];
+    tableBlockIds?: readonly string[];
+    comments?: {
+        ids: readonly number[];
+        relationshipRemoved: boolean;
+    };
+} | {
+    type: typeof NO_SEQUENCED_EFFECT;
 };
 
 // @public (undocumented)

@@ -14,10 +14,12 @@ import {
   docxToMarkdown,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
+  type FolioDocumentOperationBatchInput,
   FolioDocxReviewer,
   type FolioDocxReviewerOptions,
 } from "@stll/folio-core/server";
 
+import { applyChecked } from "../support/batch-outcome.ts";
 import {
   AUTHOR,
   commentDocument,
@@ -45,7 +47,7 @@ import {
   MODES,
   type Operation,
 } from "../support/operations.ts";
-import { applyChecked, rowsOf } from "../support/oracle.ts";
+import { rowsOf } from "../support/oracle.ts";
 import { MARKDOWN_READ_OPTIONS } from "../support/readers.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
@@ -126,7 +128,10 @@ describe("findings not yet filed", () => {
   ) => {
     const reviewer = await FolioDocxReviewer.fromBuffer(
       toArrayBuffer(await plainDocument()),
-      { author: AUTHOR, session },
+      {
+        author: AUTHOR,
+        session,
+      },
     );
     const block = reviewer
       .getContent()
@@ -228,7 +233,10 @@ describe("fixed findings", () => {
   ) => {
     const reviewer = await FolioDocxReviewer.fromBuffer(
       toArrayBuffer(await plainDocument()),
-      { author: AUTHOR, session },
+      {
+        author: AUTHOR,
+        session,
+      },
     );
     const buyer = reviewer
       .getContent()
@@ -312,6 +320,36 @@ describe("fixed findings", () => {
 
   for (const atomic of [false, true]) {
     test(`delete/split overlap and a separate merge respect atomic=${atomic} (seed 118244301)`, async () => {
+      const operations = [
+        { id: "delete", type: "deleteBlock", blockId: "3CEFFC83" },
+        { id: "split", type: "splitBlock", blockId: "3CEFFC83", offset: 9 },
+        {
+          id: "merge",
+          type: "mergeBlockWithNext",
+          blockId: "412DDC7F",
+          separator: " ",
+        },
+      ] satisfies FolioDocumentOperationBatchInput["operations"];
+      // What the operations answer as separate calls: the tracked deletion
+      // leaves the paragraph in place with no word to split at. A batch gives
+      // each operation the same answer.
+      const separately = await openReviewer(await directNumberedDocument());
+      const answers = operations.map((operation) => {
+        const { applied, skipped } = separately.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "tracked-changes",
+            operations: [operation],
+          },
+          {
+            snapshot: separately.snapshot(),
+            undefinedReferences: "refuse",
+          },
+        );
+        return skipped.at(0)?.reason ?? applied.length;
+      });
+      assert.deepEqual(answers, [1, "staleRange", 1]);
+
       const reviewer = await openReviewer(await directNumberedDocument());
       const before = documentSnapshot(reviewer);
       const result = reviewer.applyDocumentOperations(
@@ -319,16 +357,7 @@ describe("fixed findings", () => {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode: "tracked-changes",
           atomic,
-          operations: [
-            { id: "delete", type: "deleteBlock", blockId: "3CEFFC83" },
-            { id: "split", type: "splitBlock", blockId: "3CEFFC83", offset: 9 },
-            {
-              id: "merge",
-              type: "mergeBlockWithNext",
-              blockId: "412DDC7F",
-              separator: " ",
-            },
-          ],
+          operations,
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
@@ -336,7 +365,7 @@ describe("fixed findings", () => {
         assert.deepEqual(result.applied, []);
         assert.ok(
           result.skipped.some(
-            ({ id, reason }) => id === "split" && reason === "removedContent",
+            ({ id, reason }) => id === "split" && reason === "staleRange",
           ),
         );
         assert.deepEqual(documentSnapshot(reviewer), before);
@@ -347,7 +376,7 @@ describe("fixed findings", () => {
         );
         assert.deepEqual(
           result.skipped.map(({ id, reason }) => ({ id, reason })),
-          [{ id: "split", reason: "removedContent" }],
+          [{ id: "split", reason: "staleRange" }],
         );
         reviewer.acceptAll();
         const expectedTexts = [

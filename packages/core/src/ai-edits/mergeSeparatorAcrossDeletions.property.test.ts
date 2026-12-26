@@ -22,6 +22,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -110,6 +111,13 @@ const replay = async (setup: Case, mode: Mode) => {
     blockId: idOf(setup.merged),
     separator: setup.separator,
   });
+  await expectBatchEqualsReplay({
+    bytes: await reviewer.toBuffer(),
+    mode,
+    operations,
+    author: "Reviewer",
+    atomic: false,
+  });
   const applied = apply(reviewer, mode, operations);
   reviewer.acceptAll();
   const saved = await FolioDocxReviewer.fromBuffer(await reviewer.toBuffer(), {
@@ -166,13 +174,17 @@ test(
         const direct = await replay(setup, "direct");
         for (const mode of ["tracked-changes", "suggested"] as const) {
           const reviewed = await replay(setup, mode);
-          // Where one mode refuses what the other applies, the two documents
-          // part, and comparing them says nothing about the separator.
+          // Every mode was already checked against its own contract replay
+          // inside `replay()`. Where direct and accepted tracked/suggested
+          // apply the same operations and deletions precede the merge, they
+          // also agree with each other.
           if (
-            JSON.stringify(reviewed.applied) !== JSON.stringify(direct.applied)
-          )
-            continue;
-          expect(reviewed.texts).toEqual(direct.texts);
+            JSON.stringify(reviewed.applied) ===
+              JSON.stringify(direct.applied) &&
+            setup.mergeAt >= setup.deleted.length
+          ) {
+            expect(reviewed.texts).toEqual(direct.texts);
+          }
         }
       }),
       {

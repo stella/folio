@@ -1,0 +1,12 @@
+{
+  "batch-comments-in-pending-text": [
+    {
+      "seed": 1046850067,
+      "path": "9:1:2:2:2:4:4:4:4",
+      "digest": "13922c67",
+      "counterexample": "[[{\"id\":\"op-1\",\"type\":\"formatRange\",\"range\":{\"type\":\"textRange\",\"story\":\"main\",\"blockId\":\"10000001\",\"startOffset\":0,\"endOffset\":3,\"selectedTextHash\":\"h376rye\"},\"formatting\":{\"italic\":true}},{\"id\":\"op-2\",\"type\":\"commentOnRange\",\"range\":{\"type\":\"textRange\",\"story\":\"main\",\"blockId\":\"10000001\",\"startOffset\":0,\"endOffset\":16,\"selectedTextHash\":\"hgz5sc7\"},\"comment\":{\"text\":\"Check.\"}},{\"id\":\"op-3\",\"type\":\"formatRange\",\"range\":{\"type\":\"textRange\",\"story\":\"main\",\"blockId\":\"10000001\",\"startOffset\":0,\"endOffset\":3,\"selectedTextHash\":\"h376rye\"},\"formatting\":{\"italic\":true}}],\"tracked-changes\"]",
+      "note": "A comment that cuts a pending insertion takes ids for the pieces; the next step starts past them.",
+      "date": "2026-12-24"
+    }
+  ]
+}

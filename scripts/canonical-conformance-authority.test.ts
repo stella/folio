@@ -150,8 +150,6 @@ test("the random lanes run standing browser calls and accept no known failure", 
 // Refusal, eligibility and planner decisions cannot become expectation inputs
 // through another export from a mixed driver module.
 const CONFORMANCE_PRODUCTION_IMPORTS = new Map<string, readonly string[]>([
-  // The planner may supply tie ORDER only; expected results stay independent.
-  ["packages/core/src/ai-edits/batch-claims", ["compareBatchTieOrder"]],
   [
     "packages/core/src/docx/paragraphPropertySource",
     ["cloneDocumentWithParagraphPropertySources"],
@@ -302,13 +300,13 @@ test("the expectation import guard catches predicates in new and mixed modules",
   const owner = "test/canonicalEditorHarness.ts";
   expect(
     expectationImportProblems(
-      'import { compareBatchTieOrder } from "../packages/core/src/ai-edits/batch-claims";',
+      'import { getTrackedChangesFromDoc } from "../packages/core/src/ai-edits/read";',
       owner,
     ),
   ).toEqual([]);
   expect(
     expectationImportProblems(
-      'import { planBatch } from "../packages/core/src/ai-edits/batch-claims";',
+      'import { getOwnedRevisionRanges } from "../packages/core/src/ai-edits/read";',
       owner,
     ),
   ).toHaveLength(1);

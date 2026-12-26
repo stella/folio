@@ -1,7 +1,7 @@
 /**
  * A batch that deletes one table row or column twice, through any two of its
- * cells, deletes it once: the repeat is a no-op, never a deletion of the row
- * or column that moved into its place. Every pair of cells of a row (or a
+ * cells, deletes it once: the repeat is skipped, as a call of its own is, and never
+ * deletes the row or column that moved into its place. Every pair of cells of a row (or a
  * column) of a 3x3 table, on both engines, applied directly and tracked.
  */
 
@@ -89,8 +89,15 @@ describe.each(SESSIONS)("%s session", (session) => {
               twice.result.applied.map(({ id }) => id),
               label,
             ).toEqual(["op-0"]);
-            expect(twice.result.skipped, label).toEqual([
-              { id: "op-1", reason: "noopOperation" },
+            expect(
+              twice.result.skipped.map(({ id, reason }) => ({ id, reason })),
+              label,
+            ).toEqual([
+              {
+                id: "op-1",
+                reason:
+                  mode === "direct" ? "missingBlock" : "pendingTableChange",
+              },
             ]);
             expect(twice.read, label).toEqual(once.read);
             expect(twice.snapshot, label).toEqual(once.snapshot);

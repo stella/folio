@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "title": "#4619: a list started after a note's last paragraph the batch made a heading [24910e19846ffeba]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 840367888,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2040098031,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "7735D914",
+          "text": "Written delivery clause delivery schedule term notice."
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "mistake",
+      "seed": 648544297
+    },
+    {
+      "action": "add_comment",
+      "seed": 1784333243
+    },
+    {
+      "action": "mistake",
+      "seed": 1088556376
+    },
+    {
+      "action": "story batch",
+      "seed": 4119852332,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "alignment": null
+          }
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "mistake",
+      "seed": 3360134268
+    },
+    {
+      "action": "story batch",
+      "seed": 137014721,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 0,
+            "endOffset": 3,
+            "selectedTextHash": "h376r1e"
+          },
+          "formatting": {
+            "italic": true
+          }
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 577026800,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Buyer schedule payment buyer period.",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ],
+      "atomic": false
+    }
+  ],
+  "origin": "shrunk from random flow seed 840367888"
+}

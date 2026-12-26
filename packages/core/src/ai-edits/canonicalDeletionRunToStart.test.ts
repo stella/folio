@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 
+import { expectBatchEqualsReplay } from "../__tests__/batchEqualsReplay";
 import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -76,14 +77,22 @@ test("a batch deleting every paragraph of three settles on the first one's prope
           },
         ]).skipped,
       ).toEqual([]);
-      expect(apply(reviewer, mode, run.map(deletion)).skipped).toEqual([]);
-      expect(reviewer.acceptAll().skipped).toEqual([]);
-      expect(
-        reviewer.getContent().map(({ text, directAlignment }) => ({
-          text,
-          directAlignment,
-        })),
-      ).toEqual([{ text: "", directAlignment: "center" }]);
+      const bytes = await reviewer.toBuffer();
+      const { batchReviewer, batchResult } = await expectBatchEqualsReplay({
+        bytes,
+        mode,
+        operations: run.map(deletion),
+      });
+      if (run[0] === 2) {
+        expect(batchResult.skipped).toEqual([]);
+        expect(batchReviewer.acceptAll().skipped).toEqual([]);
+        expect(
+          batchReviewer.getContent().map(({ text, directAlignment }) => ({
+            text,
+            directAlignment,
+          })),
+        ).toEqual([{ text: "", directAlignment: "center" }]);
+      }
     }
   }
 });

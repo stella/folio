@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "title": "#4619: a table after a pending join, listed after the deletion of its end [29c5ac74436c4fc7]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1856127900,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 201233078,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024",
+          "separator": " "
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "483CD5EB",
+          "text": "Notice",
+          "styleId": "Heading2"
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 1840975300
+    },
+    {
+      "action": "core batch",
+      "seed": 1209139630,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from delete of 79864710ccc1c918"
+}
