@@ -554,10 +554,13 @@ const stepArb = fc.oneof(
   },
   {
     // The controls on its node are typed over, the last ones with what it
-    // shows, and then its suggestions are accepted.
-    weight: 3,
+    // shows, and then its suggestions are judged or left. Before that, all of
+    // it can be suggested over, as it came or once it was typed over.
+    weight: 4,
     arbitrary: fc.record({
       kind: fc.constant("contest"),
+      over: fc.constantFrom("nothing", "opened", "typed"),
+      end: fc.constantFrom("accept", "accept", "reject", "leave"),
       control: fc.nat(),
     }),
   },
@@ -862,6 +865,10 @@ test("an edit of a bound control in the editor is saved to its store and every c
               offset,
             });
             if (step.kind === "contest") {
+              session.setMode({ type: "editing" });
+              if (step.over === "typed") typeOver(String(index), "é");
+              session.setMode({ type: "suggesting", author: "Reviewer" });
+              if (step.over !== "nothing") typeOver(String(index), "🙂");
               const text =
                 controlTexts(session.document, { view: "shown" }).get(
                   String(index),
@@ -875,7 +882,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
                 )
                 .entries())
                 typeOver(tag, turn === 0 ? "n" : text);
-              resolveIn(index, "accept");
+              if (step.end !== "leave") resolveIn(index, step.end);
               continue;
             }
             if (step.kind === "accept" || step.kind === "reject") {
@@ -2121,16 +2128,17 @@ test("an operation on a bound control is saved to its store and every control on
       );
       const isInHeader = (tag: string) =>
         generated.controls[Number(tag)]?.place === "header";
+      const documentOrder = [
+        ...inOrder.filter((tag) => !isInHeader(tag)),
+        ...inOrder.filter(isInHeader),
+      ];
       const order =
         isTracked && step.next === "acceptAll"
-          ? [
-              ...inOrder.filter((tag) => !isInHeader(tag)),
-              ...inOrder.filter(isInHeader),
-            ]
+          ? documentOrder
           : [
               String(index),
               // Rejecting a suggestion changes no text a control states.
-              ...inOrder.filter(
+              ...documentOrder.filter(
                 (tag) => tag !== String(index) && step.next !== "rejectAll",
               ),
             ];
