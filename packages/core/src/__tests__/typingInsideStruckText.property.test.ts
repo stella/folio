@@ -34,14 +34,29 @@ const segment: fc.Arbitrary<Segment> = fc.record({
   revision: fc.constantFrom("plain", "own", "other"),
   pieces: fc.array(piece, { minLength: 1, maxLength: 3 }),
 });
-/** At least one struck segment stands between the generated neighbours. */
-const segments = fc
-  .tuple(
-    fc.array(segment, { maxLength: 2 }),
-    segment.map(({ pieces }): Segment => ({ revision: "other", pieces })),
-    fc.array(segment, { maxLength: 2 }),
-  )
-  .map(([before, struck, after]) => before.concat(struck, after));
+const segments = fc.array(segment, { maxLength: 2 });
+/** Text with a deletion in it, and a caret inside that deletion or anywhere. */
+const caretInText = fc
+  .record({
+    before: segments,
+    struck: segment.map(({ pieces }): Segment => ({
+      revision: "other",
+      pieces: [{ text: "struck", bold: false }, ...pieces],
+    })),
+    after: segments,
+    share: fc.nat({ max: 200 }),
+    place: fc.constantFrom("inDeletion", "anywhere"),
+  })
+  .map(({ before, struck, after, share, place }) => {
+    const source = before.concat(struck, after);
+    const offset =
+      place === "anywhere"
+        ? share % (textOf(source, "all").length + 1)
+        : textOf(before, "all").length +
+          1 +
+          (share % (textOf([struck], "all").length - 1));
+    return { source, offset };
+  });
 
 const documentOf = (source: readonly Segment[]): Document => {
   const content = source.map(({ revision, pieces }, index) => {
@@ -108,15 +123,12 @@ const keptAround = (source: readonly Segment[], offset: number) => {
 test(
   "text typed at any offset of struck and kept text stands at that offset",
   () => {
-    let insideStruck = 0;
     assertProperty(
       fc.property(
-        segments,
-        fc.nat({ max: 200 }),
+        caretInText,
         fc.constantFrom("editing", "suggesting"),
-        (source, share, mode) => {
+        ({ source, offset }, mode) => {
           const whole = textOf(source, "all");
-          const offset = share % (whole.length + 1);
           const typed = whole.slice(0, offset) + TYPED + whole.slice(offset);
           const { before, after } = keptAround(source, offset);
           const harness = createCanonicalEditorHarness(
@@ -126,13 +138,6 @@ test(
           try {
             const { doc } = harness.state;
             const caret = 1 + (findTextblock(doc, whole)?.pos ?? Number.NaN);
-            const caretAt = doc.resolve(caret + offset);
-            if (
-              caretAt.textOffset > 0 &&
-              caretAt.nodeAfter?.marks.some((m) => m.type.name === "deletion")
-            )
-              insideStruck += 1;
-
             harness.history.setSelection(caret + offset, caret + offset);
             harness.typeText(TYPED);
             expect(harness.refusals).toEqual([]);
@@ -155,7 +160,6 @@ test(
       ),
       { id: "typing-inside-struck-text", numRuns: 150 },
     );
-    expect(insideStruck).toBeGreaterThan(10);
   },
   propertyTestTimeout(60_000),
 );
