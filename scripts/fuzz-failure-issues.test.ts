@@ -1389,7 +1389,7 @@ test("the reporter exits by the issues it reads", () => {
       closed_at: state === "open" ? null : "2026-01-02T00:00:00Z",
       state_reason: state === "open" ? null : "completed",
     });
-    const report = (answer: string) => {
+    const report = (answer: string, ...extra: string[]) => {
       // Stands in for `gh`: lists the issues, accepts every write.
       writeFileSync(
         path.join(root, "gh"),
@@ -1409,6 +1409,7 @@ test("the reporter exits by the issues it reads", () => {
             "failure",
             "--trigger",
             "scheduled",
+            ...extra,
           ],
           {
             cwd: path.resolve(import.meta.dir, ".."),
@@ -1433,6 +1434,20 @@ test("the reporter exits by the issues it reads", () => {
     const unanswered = report("echo 'HTTP 404' >&2; exit 1");
     expect(unanswered.exitCode).not.toBe(0);
     expect(unanswered.stderr).toContain("404");
+
+    // Told where to say so, only the filing itself decides the exit.
+    const output = path.join(root, "output");
+    writeFileSync(output, "");
+    const option = ["--untracked-output", output];
+    expect(report(listing("open"), ...option).exitCode).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe("");
+    const untracked = report(listing("closed"), ...option);
+    expect(untracked.exitCode).toBe(0);
+    expect(untracked.stderr).toContain("1 of 1 findings are not tracked");
+    expect(readFileSync(output, "utf8")).toBe("untracked=true\n");
+    expect(report("echo 'HTTP 404' >&2; exit 1", ...option).exitCode).not.toBe(
+      0,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
