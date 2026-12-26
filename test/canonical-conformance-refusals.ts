@@ -4,6 +4,7 @@ import type {
   EditorMode,
   SelectionPlacement,
 } from "../packages/core/src/__tests__/editorHarness";
+import { CANONICAL_RULE } from "../packages/core/src/types/canonicalCapabilities";
 import type { HarnessRefusalRow } from "./canonical-refusal-rows";
 
 type RefusalCase = {
@@ -26,10 +27,29 @@ export const TOC_HEADING_SHAPES = [
   "outline-level-numbered",
 ] as const;
 
+/**
+ * A `w:sectPrChange` stands inside the `w:sectPr` it changes (CT_SectPr,
+ * ECMA-376 Part 1, §17.13.5.32), so nothing records that a section break is
+ * gone, and suggesting its removal is refused.
+ */
+const REMOVED_SECTION_BREAK = {
+  id: "suggested-section-break-removal",
+  rule: CANONICAL_RULE.revisionContentShape,
+  message: "No revision records a removed section break.",
+} as const satisfies HarnessRefusalRow;
+
 /** Every declared case has an explicit expectation, including supported cases with no rows. */
-export const canonicalConformanceRefusalRows = (
-  _key: RefusalCase,
-): readonly HarnessRefusalRow[] => [];
+export const canonicalConformanceRefusalRows = ({
+  shape,
+  operation,
+  mode,
+}: RefusalCase): readonly HarnessRefusalRow[] =>
+  // The one shape whose focused paragraph ends a section.
+  shape === "sections" &&
+  operation === "command:removeSectionBreak" &&
+  mode === "suggesting"
+    ? [REMOVED_SECTION_BREAK]
+    : [];
 
 /** Build the total case table from declarations, never from observed controller errors. */
 export const declareCanonicalRefusalCases = (cases: readonly RefusalCase[]) => {

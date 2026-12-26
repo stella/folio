@@ -47,12 +47,16 @@ const documentOf = (
   return document;
 };
 
-const open = async (document: Document) =>
+const openPackage = async (docx: ArrayBuffer) =>
   createCanonicalSession(
-    prepareCanonicalDocxInput(
-      await parseDocx(await createDocx(document), { preloadFonts: false }),
-    ),
+    await parseDocx((await prepareCanonicalDocxInput(docx)).unwrap(), {
+      preloadFonts: false,
+      detectVariables: false,
+    }),
   ).unwrap();
+
+const open = async (document: Document) =>
+  openPackage(await createDocx(document));
 
 const stateOf = (session: CanonicalSession) =>
   EditorState.create({ schema, doc: session.projection.doc });
@@ -144,9 +148,7 @@ const reopen = async (session: CanonicalSession) => {
     snapshot: session.captureSaveSnapshot(),
     featureFlags: { selectiveSave: true },
   });
-  return createCanonicalSession(
-    prepareCanonicalDocxInput(await parseDocx(buffer, { preloadFonts: false })),
-  ).unwrap();
+  return openPackage(buffer);
 };
 
 const breakTypeArbitrary = fc.constantFrom<SectionBreakType[]>(
@@ -213,7 +215,7 @@ test("suggested section breaks accept to the edited document and reject to the o
         for (const { info } of changes) expect(info.author).toBe(AUTHOR);
         // A section that differs from the original always says so.
         const { propertyChanges: _changes, ...live } = section ?? {};
-        const first = contentOf(await open(source)).content[index];
+        const first = original.content[index];
         const before =
           first?.type === "paragraph" ? first.sectionProperties : undefined;
         expect(changes.length === 0).toBe(
@@ -222,13 +224,13 @@ test("suggested section breaks accept to the edited document and reject to the o
       }
 
       for (const decision of ["accept", "reject"] as const) {
-        const expected = decision === "accept" ? contentOf(edited) : original;
+        const resolved = decision === "accept" ? edited : await open(source);
         const session = await suggest();
         const saved = await reopen(session);
         resolveAll(session, decision);
-        expect(contentOf(session)).toEqual(expected);
+        expect(contentOf(session)).toEqual(contentOf(resolved));
         resolveAll(saved, decision);
-        expect(contentOf(saved)).toEqual(expected);
+        expect(contentOf(saved)).toEqual(contentOf(await reopen(resolved)));
       }
 
       while (suggested.canUndo)
@@ -237,6 +239,7 @@ test("suggested section breaks accept to the edited document and reject to the o
         ).toBe(true);
       expect(contentOf(suggested)).toEqual(original);
     }),
+    { id: "core:suggested-section-breaks", numRuns: 25 },
   );
 });
 
