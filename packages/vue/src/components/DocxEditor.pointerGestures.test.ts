@@ -107,10 +107,19 @@ const HANDLES = {
   row: { selector: ROW_HANDLE, axis: "y", side: "top" },
 } as const;
 
-/** Drag a handle over `pointer` screen pixels in `steps` moves, at `zoom`. */
+type DragOptions = {
+  zoom: number;
+  /** The pointer's screen positions, from where the handle was pressed. */
+  path: readonly number[];
+  /** The scale the page is still painted at when the handle is pressed. */
+  zoomAtPress?: number;
+  bidi?: boolean;
+};
+
+/** Drag a handle of a new editor's table through `path`. */
 const dragAtZoom = async (
   kind: keyof typeof HANDLES,
-  { zoom, pointer, steps }: { zoom: number; pointer: number; steps: number },
+  { zoom, path, zoomAtPress, bidi = false }: DragOptions,
 ) => {
   const { selector, axis, side } = HANDLES[kind];
   const editor = await mount(
@@ -121,7 +130,7 @@ const dragAtZoom = async (
             ["A", "B"],
             ["C", "D"],
           ],
-          { rowHeight: 1500 },
+          { rowHeight: 1500, bidi },
         ),
         columnWidths: [3000, 3000],
       },
@@ -131,10 +140,18 @@ const dragAtZoom = async (
   const { press, move, release } = pointerOf(editor);
   const handle = editor.query(selector);
   const start = Number.parseFloat(handle.style[side]);
+  // The page has no box here unless a test gives it one.
+  const paintAt = (scale: number) => {
+    const page = editor.query(".layout-page");
+    const height = Number.parseFloat(page.style.height) * scale;
+    page.getBoundingClientRect = () => new DOMRect(0, 0, 800, height);
+  };
+  if (zoomAtPress !== undefined) paintAt(zoomAtPress);
   await press(handle, "mousedown", { [axis]: 400 });
-  for (let step = 1; step <= steps; step++)
+  if (zoomAtPress !== undefined) paintAt(zoom);
+  for (const pointer of path)
     // oxlint-disable-next-line no-await-in-loop -- pointer moves are sequential.
-    await move({ [axis]: 400 + (pointer * step) / steps });
+    await move({ [axis]: 400 + pointer });
   const moved = Number.parseFloat(handle.style[side]) - start;
   await release();
   const resized =
@@ -152,7 +169,11 @@ for (const zoom of [0.5, 1, 2]) {
     test(`at ${zoom * 100}% zoom every border ends at the pointer after ${steps} moves`, async () => {
       const pointer = 60;
       const twips = (pointer * 15) / zoom;
-      const drag = { zoom, pointer, steps };
+      const path = Array.from(
+        { length: steps },
+        (_, step) => (pointer * (step + 1)) / steps,
+      );
+      const drag = { zoom, path };
 
       const column = await dragAtZoom("column", drag);
       expect(column.sizes).toEqual([3000 + twips, 3000 - twips]);
@@ -168,3 +189,44 @@ for (const zoom of [0.5, 1, 2]) {
     });
   }
 }
+
+for (const zoom of [0.5, 1, 2]) {
+  test(`at ${zoom * 100}% zoom a border dragged past its minimum waits for the pointer to return`, async () => {
+    for (const kind of ["column", "rightEdge", "row"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one editor at a time.
+      const direct = await dragAtZoom(kind, { zoom, path: [-20] });
+      expect(direct.movedOnScreen).toBeCloseTo(-20, 6);
+      // oxlint-disable-next-line no-await-in-loop -- one editor at a time.
+      const returned = await dragAtZoom(kind, {
+        zoom,
+        path: [-2000, -1500, -20],
+      });
+      expect(returned.sizes).toEqual(direct.sizes);
+      expect(returned.movedOnScreen).toBeCloseTo(-20, 6);
+    }
+    const past = { zoom, path: [-1000, -2000] };
+    expect((await dragAtZoom("column", past)).sizes).toEqual([300, 5700]);
+    expect((await dragAtZoom("rightEdge", past)).sizes).toEqual([3000, 300]);
+    expect((await dragAtZoom("row", past)).sizes).toEqual([200]);
+  });
+}
+
+test("a drag started while a zoom animates follows the scale on screen", async () => {
+  const column = await dragAtZoom("column", {
+    zoom: 2,
+    zoomAtPress: 1.25,
+    path: [60],
+  });
+  expect(column.sizes).toEqual([3450, 2550]);
+  expect(column.movedOnScreen).toBeCloseTo(60, 6);
+});
+
+test("a column border of a right-to-left table resizes the mirrored columns", async () => {
+  const column = await dragAtZoom("column", {
+    zoom: 1,
+    path: [60],
+    bidi: true,
+  });
+  expect(column.sizes).toEqual([2100, 3900]);
+  expect(column.movedOnScreen).toBeCloseTo(60, 6);
+});
