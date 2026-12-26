@@ -4,8 +4,8 @@
  *
  * Ports the mouseDown branch, the mouseMove delta tracking, and the mouseUp
  * commit, which runs the shared resize command through `runCommand` in the
- * view the resize started in. Same constants (1px ≈ 15 twips at 96dpi,
- * 300 twips column min, 200 twips row min).
+ * view the resize started in. Same constants (300 twips column
+ * min, 200 twips row min) and the same pixel conversion at the current zoom.
  *
  * Returns:
  *   - tryStartResize(e, view): returns true if the click started a
@@ -15,6 +15,7 @@
  */
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import type { Ref } from "vue";
 
 import {
   clampRowResizeDelta,
@@ -26,9 +27,11 @@ import {
   readRowHeight,
   rightEdgeResizeCommand,
   rowResizeCommand,
-  TWIPS_PER_PIXEL,
+  screenPixelsToTwips,
+  tableDragStep,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { readPaintedTableStart } from "@stll/folio-core/utils/paintedPositions";
+import { twipsToPixels } from "@stll/folio-core/utils/units";
 
 type ColumnResizeState = {
   active: boolean;
@@ -66,11 +69,14 @@ export type UseTableResizeReturn = {
 };
 
 export type UseTableResizeOptions = {
+  /** The scale the pages are painted at: 1 is 100%. */
+  zoom: Readonly<Ref<number>>;
   /** Run a resize command in the view the resize started in. */
   runCommand: (view: EditorView, command: Command) => void;
 };
 
 export function useTableResize({
+  zoom,
   runCommand,
 }: UseTableResizeOptions): UseTableResizeReturn {
   const col: ColumnResizeState = {
@@ -138,7 +144,7 @@ export function useTableResize({
       target.classList.add("dragging");
       row.rowIndex = parseInt(target.dataset["rowIndex"] ?? "0", 10);
       row.tablePmStart = readPaintedTableStart(target) ?? 0;
-      seedRowHeight(view, row, target);
+      seedRowHeight({ view, row, target, zoom: zoom.value });
       return true;
     }
 
@@ -162,13 +168,16 @@ export function useTableResize({
   function handleMove(e: MouseEvent) {
     if (col.active && col.handle) {
       e.preventDefault();
-      const delta = e.clientX - col.startX;
+      const { twips, offset, nextAnchor } = tableDragStep({
+        anchor: col.startX,
+        pointer: e.clientX,
+        zoom: zoom.value,
+      });
       const origLeft = parseFloat(col.handle.style.left);
-      col.handle.style.left = `${origLeft + delta}px`;
-      col.startX = e.clientX;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
-      const newLeft = col.origWidths.left + deltaTwips;
-      const newRight = col.origWidths.right - deltaTwips;
+      col.handle.style.left = `${origLeft + offset}px`;
+      col.startX = nextAnchor;
+      const newLeft = col.origWidths.left + twips;
+      const newRight = col.origWidths.right - twips;
       if (newLeft >= MIN_CELL_WIDTH_TWIPS && newRight >= MIN_CELL_WIDTH_TWIPS) {
         col.origWidths = { left: newLeft, right: newRight };
       }
@@ -177,28 +186,34 @@ export function useTableResize({
 
     if (row.active && row.handle) {
       e.preventDefault();
-      const delta = e.clientY - row.startY;
+      const { twips, nextAnchor } = tableDragStep({
+        anchor: row.startY,
+        pointer: e.clientY,
+        zoom: zoom.value,
+      });
       const origTop = parseFloat(row.handle.style.top);
-      row.startY = e.clientY;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
+      row.startY = nextAnchor;
       const clampedDelta = clampRowResizeDelta({
         currentHeight: row.origHeight,
-        delta: deltaTwips,
+        delta: twips,
         minimumHeight: row.minimumHeight,
       });
-      row.handle.style.top = `${origTop + clampedDelta / TWIPS_PER_PIXEL}px`;
+      row.handle.style.top = `${origTop + twipsToPixels(clampedDelta)}px`;
       row.origHeight += clampedDelta;
       return;
     }
 
     if (edge.active && edge.handle) {
       e.preventDefault();
-      const delta = e.clientX - edge.startX;
+      const { twips, offset, nextAnchor } = tableDragStep({
+        anchor: edge.startX,
+        pointer: e.clientX,
+        zoom: zoom.value,
+      });
       const origLeft = parseFloat(edge.handle.style.left);
-      edge.handle.style.left = `${origLeft + delta}px`;
-      edge.startX = e.clientX;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
-      const newWidth = edge.origWidth + deltaTwips;
+      edge.handle.style.left = `${origLeft + offset}px`;
+      edge.startX = nextAnchor;
+      const newWidth = edge.origWidth + twips;
       if (newWidth >= MIN_CELL_WIDTH_TWIPS) {
         edge.origWidth = newWidth;
       }
@@ -276,11 +291,14 @@ function seedColumnWidths(view: EditorView, col: ColumnResizeState) {
   if (w) col.origWidths = w;
 }
 
-function seedRowHeight(
-  view: EditorView,
-  row: RowResizeState,
-  target: HTMLElement,
-) {
+type SeedRowHeightOptions = {
+  view: EditorView;
+  row: RowResizeState;
+  target: HTMLElement;
+  zoom: number;
+};
+
+function seedRowHeight({ view, row, target, zoom }: SeedRowHeightOptions) {
   const stored = readRowHeight(view, row.tablePmStart, row.rowIndex);
   if (stored != null) {
     row.origHeight = stored;
@@ -288,8 +306,10 @@ function seedRowHeight(
     // Estimate from rendered height when the row has no explicit height.
     const tableEl = target.closest(".layout-table");
     const rowEl = tableEl?.querySelector(`[data-row-index="${row.rowIndex}"]`);
-    const renderedHeight = rowEl ? rowEl.getBoundingClientRect().height : 30;
-    row.origHeight = Math.round(renderedHeight * TWIPS_PER_PIXEL);
+    const renderedHeight = rowEl
+      ? rowEl.getBoundingClientRect().height
+      : 30 * zoom;
+    row.origHeight = screenPixelsToTwips(renderedHeight, zoom);
   }
   row.minimumHeight = Math.min(MIN_ROW_HEIGHT_TWIPS, row.origHeight);
 }

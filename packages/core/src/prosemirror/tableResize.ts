@@ -15,6 +15,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { TableMap } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
+import { pixelsToTwips, twipsToPixels } from "../utils/units";
 import {
   expectTableAttrs,
   expectTableCellAttrs,
@@ -23,12 +24,49 @@ import {
 } from "./attrs";
 import { withCanonicalTableAttributeCommand } from "./canonicalTableCommands";
 
-/** 1px ≈ 15 twips at 96dpi (20 twips/pt × 72pt/in ÷ 96px/in). */
-export const TWIPS_PER_PIXEL = 15;
 /** Minimum column width (~0.2"). */
 export const MIN_CELL_WIDTH_TWIPS = 300;
 /** Minimum row height (~0.14"). */
 export const MIN_ROW_HEIGHT_TWIPS = 200;
+
+/**
+ * Screen pixels, as a pointer event or `getBoundingClientRect` states them, in
+ * whole twips of the document. Pages are painted at 100% and scaled by a
+ * transform, so a screen pixel is `1 / zoom` page pixels.
+ */
+export const screenPixelsToTwips = (pixels: number, zoom: number): number =>
+  Math.round(pixelsToTwips(pixels / zoom));
+
+type TableDragStepOptions = {
+  /** The screen coordinate the last step reached. */
+  anchor: number;
+  /** The pointer's screen coordinate now. */
+  pointer: number;
+  zoom: number;
+};
+
+type TableDragStep = {
+  /** How far the border moves in the document. */
+  twips: number;
+  /** How far the handle moves on its unscaled page, in CSS pixels. */
+  offset: number;
+  /**
+   * The anchor of the next step: the screen coordinate of the moved border,
+   * not of the pointer, so what rounding left over is part of the next step.
+   */
+  nextAnchor: number;
+};
+
+/** One pointer move of a dragged table border. */
+export const tableDragStep = ({
+  anchor,
+  pointer,
+  zoom,
+}: TableDragStepOptions): TableDragStep => {
+  const twips = screenPixelsToTwips(pointer - anchor, zoom);
+  const offset = twipsToPixels(twips);
+  return { twips, offset, nextAnchor: anchor + offset * zoom };
+};
 
 type RowResizeDeltaOptions = {
   currentHeight: number;

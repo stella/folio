@@ -17,6 +17,7 @@ import { schema } from "./schema";
 import {
   columnResizeCommand,
   rightEdgeResizeCommand,
+  tableDragStep,
   tableGridResizeCommand,
 } from "./tableResize";
 
@@ -291,5 +292,38 @@ test("whole-grid resizing follows vertical merges and rejects invalid vectors at
   ).toBe(true);
   expect(expectTableCellAttrs(resized.child(0).child(1).child(0)).width).toBe(
     1200,
+  );
+});
+
+test("a drag of any number of moves ends within half a twip of the pointer", () => {
+  assertProperty(
+    fc.property(
+      fc.record({
+        zoom: fc.constantFrom(0.25, 0.5, 0.75, 1, 1.1, 1.5, 2, 4),
+        start: fc.integer({ min: 0, max: 4000 }),
+        moves: fc.array(fc.integer({ min: 0, max: 4000 }), {
+          minLength: 1,
+          maxLength: 60,
+        }),
+      }),
+      ({ zoom, start, moves }) => {
+        let anchor = start;
+        let twips = 0;
+        let offset = 0;
+        let pointer = start;
+        for (const move of moves) {
+          pointer = move;
+          const step = tableDragStep({ anchor, pointer, zoom });
+          anchor = step.nextAnchor;
+          twips += step.twips;
+          offset += step.offset;
+        }
+        expect(Number.isInteger(twips)).toBe(true);
+        const wanted = ((pointer - start) * 15) / zoom;
+        expect(Math.abs(twips - wanted)).toBeLessThanOrEqual(0.5 + 1e-6);
+        // The handle is painted where the committed border will be.
+        expect(offset).toBeCloseTo(twips / 15, 6);
+      },
+    ),
   );
 });
