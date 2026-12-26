@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { namedProperty } from "../../../../test/property-symptoms";
 import {
@@ -722,7 +722,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           namedProperty(
             "table.keep-values-agree-reject",
             "Table operations keep every value, agree across modes and readers, and reject cleanly",
-            fc.asyncProperty(documentArbitrary, batchArbitrary, checkCase),
+            fc.property(documentArbitrary, batchArbitrary, checkCase),
           ),
           {
             numRuns: 150,
@@ -741,11 +741,7 @@ describe.each(SESSIONS)("%s session", (session) => {
       "keep vertical merges whole across batched row edits",
       async () => {
         await assertProperty(
-          fc.asyncProperty(
-            mergedDocumentArbitrary,
-            mergedBatchArbitrary,
-            checkCase,
-          ),
+          fc.property(mergedDocumentArbitrary, mergedBatchArbitrary, checkCase),
           {
             numRuns: 100,
             id: "keep vertical merges whole across batched row edits",
@@ -761,7 +757,7 @@ describe.each(SESSIONS)("%s session", (session) => {
       "keep merges whole across mixed batches on nested merged tables",
       async () => {
         await assertProperty(
-          fc.asyncProperty(
+          fc.property(
             nestedMergedDocumentArbitrary,
             mixedBatchArbitrary,
             checkCase,

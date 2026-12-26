@@ -13,7 +13,7 @@
  * facts the copy makes, on a new paragraph when the target is kept.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import type { ArbitraryValue } from "../../../../test/arbitraryValue";
@@ -240,7 +240,7 @@ const run = (
 const REFUSAL = /^A paragraph fact \(.+\) changed after a reader kept it\.$/;
 
 describe("sealed paragraph facts", () => {
-  test("a writer never changes the facts of a sealed paragraph", () => {
+  test("a writer never changes the facts of a sealed paragraph", async () => {
     type Counts = {
       refusals: number;
       unsealedWrites: number;
@@ -310,7 +310,7 @@ describe("sealed paragraph facts", () => {
           }
         },
       );
-    assertProperty(law({ refusals: 0, unsealedWrites: 0, replaced: 0 }), {
+    await assertProperty(law({ refusals: 0, unsealedWrites: 0, replaced: 0 }), {
       id: "sealed paragraph facts never change",
       numRuns: 500,
     });
@@ -319,14 +319,14 @@ describe("sealed paragraph facts", () => {
     // steps, so fewer cases than the property's reach every outcome.
     const RUNS = 200;
     const counts: Counts = { refusals: 0, unsealedWrites: 0, replaced: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.refusals).toBeGreaterThan(0);
     expect(counts.unsealedWrites).toBeGreaterThan(0);
     expect(counts.replaced).toBeGreaterThan(0);
   });
 
-  test("each writer leaves a paragraph sealed just before it as it was", () => {
-    assertProperty(
+  test("each writer leaves a paragraph sealed just before it as it was", async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),

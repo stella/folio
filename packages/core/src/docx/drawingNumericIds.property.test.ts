@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -19,8 +19,8 @@ const drawingModelId = fc.oneof(
 );
 
 // The range oracle must include zero: unsigned DrawingML IDs need no replacement there.
-test("every rebuilt drawing uses bounded numeric ids without changing its lexical model id", () => {
-  assertProperty(
+test("every rebuilt drawing uses bounded numeric ids without changing its lexical model id", async () => {
+  await assertProperty(
     fc.property(drawingModelId, (generatedId) => {
       for (const id of [generatedId, "0", "+000", "-0", "4294967295"]) {
         resetAutoIdCounter();

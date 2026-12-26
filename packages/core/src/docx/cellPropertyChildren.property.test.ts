@@ -11,7 +11,7 @@
  */
 import { Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -186,7 +186,7 @@ const savedCellProperties = async (document: Document) => {
 
 test("a cell's property set is written with each child at most once", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.tuple(
         ...CONTAINER_CHILDREN["cell-properties"].map((name) =>
           fc.option(fc.constantFrom(...CELL_PROPERTY_FORMS[name]), {

@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -35,8 +35,8 @@ const decodeToBytes = (encoded: string): Uint8Array => {
 const byteArrays = fc.uint8Array({ minLength: 0, maxLength: 600 });
 
 describe("bytes to base64", () => {
-  test("every byte array round-trips through atob", () => {
-    fc.assert(
+  test("every byte array round-trips through atob", async () => {
+    await fc.assert(
       fc.property(byteArrays, (bytes) => {
         expect([...decodeToBytes(encodeBase64Portable(bytes))]).toEqual([
           ...bytes,
@@ -46,8 +46,8 @@ describe("bytes to base64", () => {
     );
   });
 
-  test("the portable encoder agrees with the runtime's own", () => {
-    fc.assert(
+  test("the portable encoder agrees with the runtime's own", async () => {
+    await fc.assert(
       fc.property(byteArrays, (bytes) => {
         expect(bytesToBase64(bytes)).toBe(encodeBase64Portable(bytes));
       }),

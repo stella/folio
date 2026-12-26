@@ -27,7 +27,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -287,7 +287,7 @@ describe("paragraph edit locality", () => {
     "a text replacement leaves every other paragraph byte-exact with its expected ids",
     async () => {
       await fc.assert(
-        fc.asyncProperty(documentArb, async ({ texts, coverage }) => {
+        fc.property(documentArb, async ({ texts, coverage }) => {
           const { source, edited } = await saveEdited({
             texts,
             coverage,
@@ -331,7 +331,7 @@ describe("paragraph edit locality", () => {
     "every edit kind saves a valid package that keeps its untouched paragraphs",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           documentArb,
           fc.constantFrom(...Object.values(EDIT_KIND)),
           async ({ texts, coverage }, kind) => {

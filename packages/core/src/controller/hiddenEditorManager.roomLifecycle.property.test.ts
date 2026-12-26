@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -312,7 +312,7 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
     "generated lifecycle orderings keep the mounted room text equal to peer and editable",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(stepArb, { minLength: 2, maxLength: 10 }),
           fc.boolean(),
           async (steps, defer) => {

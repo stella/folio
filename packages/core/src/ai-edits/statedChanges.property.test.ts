@@ -7,7 +7,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -712,7 +712,7 @@ describe("tracked changes in many places at once", () => {
     "are listed as the file states them after any single decisions",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.constantFrom(...HELD_PLACE_NAMES), {
             minLength: 1,
             maxLength: 5,
@@ -732,7 +732,7 @@ describe("tracked changes in many places at once", () => {
     "leave only what is reported",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.constantFrom(...HELD_PLACE_NAMES), {
             minLength: 1,
             maxLength: 6,
@@ -750,7 +750,7 @@ describe("tracked changes in many places at once", () => {
     "are listed in every part as the file states them after any single decisions",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(placed, { minLength: 1, maxLength: 5 }),
           fc.array(fc.record({ at: fc.nat(9), accept: fc.boolean() }), {
             maxLength: 6,
@@ -800,7 +800,7 @@ describe("tracked changes in many places at once", () => {
         ),
       );
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           range,
           fc.array(revision, { minLength: 1, maxLength: 4 }),
           fc.constantFrom(...DECISIONS),

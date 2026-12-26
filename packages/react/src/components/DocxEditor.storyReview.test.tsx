@@ -76,6 +76,9 @@ test("in a header the change tools leave the changes of the body alone", async (
       () => find(name) !== null || find("More formatting") !== null,
     );
     if (find(name) === null) {
+      await actUntil(() => (find(name) ?? find("More formatting")) !== null);
+    }
+    if (find(name) === null) {
       await act(async () => find("More formatting")?.click());
       await actUntil(() => find(name) !== null);
     }

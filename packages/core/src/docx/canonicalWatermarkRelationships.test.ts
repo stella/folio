@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
@@ -84,7 +84,7 @@ const fixture = async ({
 
 test("generated canonical watermark relationships preserve free and matching ids and refuse conflicting or unresolved targets", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 10, max: 100_000 }),
       fc.boolean(),
       async (suffix, prefixed) => {

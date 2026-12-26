@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -188,8 +188,8 @@ describe("schema-derived story attribute oracle", () => {
 
   test(
     "annotation ids preserve validity across numeric XML encodings",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer(),
           fc.constantFrom(TRANSITIONAL, STRICT),

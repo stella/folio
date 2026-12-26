@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -676,8 +676,8 @@ afterEach(() => {
 describe("measured test shard balancing", () => {
   test(
     "longest-first packing stays within 1.25x mean when no file exceeds the mean",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.integer({ min: 1, max: 1_000 }), {
             minLength: 100,

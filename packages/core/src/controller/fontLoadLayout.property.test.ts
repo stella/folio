@@ -26,7 +26,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -393,7 +393,7 @@ describe("font oracle: layout after the subsets settle equals the preloaded layo
 
   test("any load order, event timing and edit interleaving settles on the preloaded layout", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(paragraphSpec, { minLength: 1, maxLength: 4 }),
         fc.constantFrom(...GATE_MODES),
         fc.array(step, { maxLength: 24 }),
@@ -408,7 +408,7 @@ describe("font oracle: layout after the subsets settle equals the preloaded layo
 
   test("an awaited initial wait lays out once, in the settled fonts", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(paragraphSpec, { minLength: 1, maxLength: 4 }),
         fc.array(
           step.filter((candidate) => candidate.kind !== "edit"),

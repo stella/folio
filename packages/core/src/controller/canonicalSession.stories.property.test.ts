@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -166,7 +166,7 @@ const assertSavedStories = async (document: Document) => {
 
 test("generated tracked secondary replacements preserve shared history and saved review outcomes", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           index: fc.nat(50),

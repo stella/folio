@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -279,7 +279,7 @@ const packaged = async (
 };
 
 const generatedEdits = (tally: Map<EditOutcome, number>, refusals?: Refusals) =>
-  fc.asyncProperty(
+  fc.property(
     bodyReviewerDocumentArbitrary,
     stagingDrawArbitrary,
     async (document, draw) => {

@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { describe, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -804,8 +804,8 @@ describe("nested table opening", () => {
 
   test(
     "every nested edge a page shows is painted once and keeps its band, and every line is shown once where it stays",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(outerArbitrary, (spec) => {
           checkNestedLaw(spec);
         }),

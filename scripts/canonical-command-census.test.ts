@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import {
@@ -66,8 +66,8 @@ test("descriptor proof follows factory returns and the canonical wrapper owner",
   }
 });
 
-test("every registration without a descriptor fails the census", () => {
-  assertProperty(
+test("every registration without a descriptor fails the census", async () => {
+  await assertProperty(
     fc.property(
       fc.uniqueArray(fc.integer({ min: 0, max: 1000 }), {
         minLength: 1,

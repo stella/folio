@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 
@@ -129,7 +129,7 @@ test("seed 666618706 keeps note formatting after split, format, split and paste"
 
 test("split paragraphs retain authored run defaults through typed and pasted content", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         runProperties: fc.record({ bold: fc.boolean(), italic: fc.boolean() }),
         paragraphProperties: fc.record({

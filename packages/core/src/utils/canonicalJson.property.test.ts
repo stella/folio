@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -34,8 +34,8 @@ const respelled = (value: unknown): unknown => {
 
 test(
   "comparing values agrees with comparing their canonical JSON",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(arbitraryValue, arbitraryValue, (left, right) => {
         expect(sameCanonicalJson(left, right)).toBe(
           canonicalJson(left) === canonicalJson(right),

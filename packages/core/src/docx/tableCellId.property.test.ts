@@ -2,7 +2,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -62,8 +62,8 @@ const documentHolding = (table: Table): Document => ({
 describe("table-cell identifiers", () => {
   test(
     "every authored identifier survives the editor projection and save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           cellId,
           namespacePrefix,

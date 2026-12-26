@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -196,10 +196,10 @@ const withInsertions = (
 };
 
 describe("metafile records that draw nothing", () => {
-  test("leave the EMF preview unchanged wherever they appear", () => {
+  test("leave the EMF preview unchanged wherever they appear", async () => {
     const plain = renderEmfSvg(emfFile(EMF_TRIANGLE));
     expect(plain).toContain('fill="#112233"');
-    fc.assert(
+    await fc.assert(
       fc.property(
         insertions(Object.values(EMF_STATE_RECORDS), EMF_TRIANGLE.length),
         (inserted) => {
@@ -212,10 +212,10 @@ describe("metafile records that draw nothing", () => {
     );
   });
 
-  test("leave the WMF preview unchanged wherever they appear", () => {
+  test("leave the WMF preview unchanged wherever they appear", async () => {
     const plain = renderWmfSvg(wmfFile(WMF_TRIANGLE));
     expect(plain).toContain('fill="#112233"');
-    fc.assert(
+    await fc.assert(
       fc.property(
         insertions(Object.values(WMF_STATE_RECORDS), WMF_TRIANGLE.length),
         (inserted) => {
@@ -349,8 +349,8 @@ const embeddedBmp = (svg: string): Uint8Array => {
 };
 
 describe.each(RENDERERS)("a bitmap wrapped in a %s", (_name, render) => {
-  test("keeps its colour table, pixels and placement", () => {
-    fc.assert(
+  test("keeps its colour table, pixels and placement", async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           width: fc.integer({ min: 1, max: 40 }),
@@ -684,12 +684,12 @@ describe("EMF paths, clips and outlines", () => {
     },
   );
 
-  test("draw polyline points from the current point", () => {
+  test("draw polyline points from the current point", async () => {
     const point = fc.tuple(
       fc.integer({ min: -30_000, max: 30_000 }),
       fc.integer({ min: -30_000, max: 30_000 }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         point,
         fc.array(point, { minLength: 1, maxLength: 20 }),
@@ -844,14 +844,14 @@ describe("EMF paths, clips and outlines", () => {
     );
   });
 
-  test("stroke with the pen's colour, mapped width, ends, joins and miter limit", () => {
+  test("stroke with the pen's colour, mapped width, ends, joins and miter limit", async () => {
     // The two axes scale by 0.1 and 0.05, so one width scales by 0.075.
     const anisotropic = [
       emfRecord(17, int32Bytes([8])),
       emfRecord(9, int32Bytes([1_000, 1_000])),
       emfRecord(11, int32Bytes([100, 50])),
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...(Object.keys(CAPS) as (keyof typeof CAPS)[])),
         fc.constantFrom(...(Object.keys(JOINS) as (keyof typeof JOINS)[])),
@@ -911,8 +911,8 @@ describe("EMF paths, clips and outlines", () => {
     expect(withEntry).toBe(plain);
   });
 
-  test("read an integer and a float miter limit alike", () => {
-    fc.assert(
+  test("read an integer and a float miter limit alike", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 1_000 }), (limit) => {
         const render = (bytes: Uint8Array) =>
           renderEmfSvg(

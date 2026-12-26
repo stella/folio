@@ -1,11 +1,12 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../../test/property-testing";
 import type { Document, Paragraph } from "../../../model/document";
 import { storyBody, storyParagraphs } from "../../blocks";
@@ -443,8 +444,8 @@ const rejectionCascade = (transform: Transform) => {
 describe("a revision decision over a concurrent direct edit", () => {
   test(
     "passes it, or is refused only for a record the edit cut",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         decidedOver(honestTransform),
         propertyConfig({ numRuns: 300, examples: EXAMPLES }),
       );
@@ -454,8 +455,8 @@ describe("a revision decision over a concurrent direct edit", () => {
 
   test(
     "a decision that does not rebase over a direct edit is caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         decidedOver(refusingDecisions),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -471,8 +472,8 @@ describe("a revision decision over a concurrent direct edit", () => {
 
   test(
     "a decision passing an edit that cut its record is caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         decidedOver(passingCuts),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({

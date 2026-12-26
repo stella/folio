@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -78,8 +78,8 @@ const steps = fc.array(
 );
 
 describe("syncImeCaretAnchor in a scrolling wrapper", () => {
-  test("keeps the native caret on the painted caret whatever the wrapper is scrolled by", () => {
-    fc.assert(
+  test("keeps the native caret on the painted caret whatever the wrapper is scrolled by", async () => {
+    await fc.assert(
       fc.property(
         fc.record({ left: scrollOffset, top: scrollOffset }),
         steps,

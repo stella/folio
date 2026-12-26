@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -316,7 +316,7 @@ test(
   "a row is tied by the first cell its markup holds, wherever merges stand",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(gridRow, { minLength: 2, maxLength: 5 }),
         async (gridRows) => {
           let above = new Set<number>();

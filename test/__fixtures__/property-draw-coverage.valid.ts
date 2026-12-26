@@ -1,7 +1,7 @@
 // Coverage stated without the draw. scripts/lib/property-draw-coverage.ts
 // reports nothing here.
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample, coverageSample } from "../property-coverage";
 import { assertProperty } from "../property-testing";
@@ -24,31 +24,31 @@ const law =
     count(tally, kind);
   };
 
-test("the property searches with a tally nobody reads", () => {
-  assertProperty(fc.property(fc.constantFrom(...KINDS), law(new Map())), {
+test("the property searches with a tally nobody reads", async () => {
+  await assertProperty(fc.property(fc.constantFrom(...KINDS), law(new Map())), {
     id: "law",
   });
 });
 
-test("the same check reaches every kind on a fixed sample", () => {
+test("the same check reaches every kind on a fixed sample", async () => {
   const tally: Tally = new Map();
   const check = law(tally);
-  for (const kind of coverageSample(fc.constantFrom(...KINDS), 30)) check(kind);
+  for (const kind of await coverageSample(fc.constantFrom(...KINDS), 30)) check(kind);
   expectEveryKind(tally);
 });
 
-test("fixed examples per kind, checked where they are written", () => {
+test("fixed examples per kind, checked where they are written", async () => {
   const examples = KINDS.map((kind): [Kind] => [kind]);
   expect(examples.map(([kind]) => kind)).toEqual([...KINDS]);
-  assertProperty(
+  await assertProperty(
     fc.property(fc.constantFrom(...KINDS), (kind) => KINDS.includes(kind)),
     { id: "examples", examples },
   );
 });
 
-test("a run under a seed of its own replays the same cases everywhere", () => {
+test("a run under a seed of its own replays the same cases everywhere", async () => {
   const seen = new Set<Kind>();
-  assertProperty(
+  await assertProperty(
     fc.property(fc.constantFrom(...KINDS), (kind) => {
       seen.add(kind);
     }),
@@ -57,16 +57,16 @@ test("a run under a seed of its own replays the same cases everywhere", () => {
   expect(seen.size).toBe(KINDS.length);
 });
 
-test("a sample that names its seed", () => {
+test("a sample that names its seed", async () => {
   const seen = new Set<number>();
-  for (const value of fc.sample(fc.nat(), { seed: 3, numRuns: 50 }))
+  for (const value of await fc.sample(fc.nat(), { seed: 3, numRuns: 50 }))
     seen.add(value % 3);
   expect(seen.size).toBe(3);
 });
 
-test("nothing refused: a truncated run cannot fail what stays empty", () => {
+test("nothing refused: a truncated run cannot fail what stays empty", async () => {
   const refusals: string[] = [];
-  assertProperty(
+  await assertProperty(
     fc.property(fc.nat(), (value) => {
       if (value < 0) refusals.push(String(value));
     }),
@@ -76,9 +76,9 @@ test("nothing refused: a truncated run cannot fail what stays empty", () => {
   expect(refusals).toHaveLength(0);
 });
 
-test("a name the predicate shadows is a different binding", () => {
+test("a name the predicate shadows is a different binding", async () => {
   const applied = [1, 2, 3];
-  assertProperty(
+  await assertProperty(
     fc.property(fc.nat(), (value) => {
       let applied = 0;
       applied += value;
@@ -94,16 +94,16 @@ const lawOver = (seen: Set<Kind>) =>
     seen.add(kind);
   });
 
-test("the property searches; its own predicate reaches every kind on a fixed sample", () => {
-  assertProperty(lawOver(new Set()), { id: "built" });
+test("the property searches; its own predicate reaches every kind on a fixed sample", async () => {
+  await assertProperty(lawOver(new Set()), { id: "built" });
   const seen = new Set<Kind>();
-  checkCoverageSample(lawOver(seen), 30);
+  await checkCoverageSample(lawOver(seen), 30);
   expect(seen.size).toBe(KINDS.length);
 });
 
-test("a property written inline in the fixed sample", () => {
+test("a property written inline in the fixed sample", async () => {
   let hits = 0;
-  checkCoverageSample(
+  await checkCoverageSample(
     fc.property(fc.nat(), () => {
       hits += 1;
     }),

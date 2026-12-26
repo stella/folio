@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BODY_TEXT_OUTLINE_LEVEL,
@@ -109,8 +109,8 @@ const statedArbitrary = fc.option(fc.constantFrom(...STATED_VALUES), {
 });
 
 describe("a stated outline level survives a save", () => {
-  test("what the document stated comes back, and what it did not stays unstated", () => {
-    fc.assert(
+  test("what the document stated comes back, and what it did not stays unstated", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (stated) => {
         const expected = expectedOutlineLevel(stated);
         expect(parsePPr(pPrXml(stated))).toEqual(expected);
@@ -120,8 +120,8 @@ describe("a stated outline level survives a save", () => {
     );
   });
 
-  test("a save is a fixed point: a second round trip changes nothing", () => {
-    fc.assert(
+  test("a save is a fixed point: a second round trip changes nothing", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (stated) => {
         const once = throughRealSave(stated);
         const twice = throughRealSave(
@@ -137,8 +137,8 @@ describe("a stated outline level survives a save", () => {
 });
 
 describe("the body-text sentinel is never a heading level", () => {
-  test("no parsed outline level names a heading above eight", () => {
-    fc.assert(
+  test("no parsed outline level names a heading above eight", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (stated) => {
         const level = headingLevelOf(parsePPr(pPrXml(stated)));
         expect(level === undefined || level <= 8).toBe(true);

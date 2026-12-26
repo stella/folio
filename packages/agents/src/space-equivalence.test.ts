@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -36,8 +36,8 @@ describe("spaceTolerantReplacement", () => {
     ).toBeUndefined();
   });
 
-  test("spells find as the block does and keeps its spaces around the change", () => {
-    fc.assert(
+  test("spells find as the block does and keeps its spaces around the change", async () => {
+    await fc.assert(
       fc.property(spacedText, word, (text, added) => {
         const find = text.replace(/[\u00a0\u2007\u202f]/gu, " ");
         if (find === text) {

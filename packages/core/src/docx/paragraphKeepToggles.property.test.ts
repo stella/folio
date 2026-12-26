@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -239,7 +239,7 @@ describe("keep toggles a command sets reach w:pPr", () => {
       const template = await parse(await createEmptyDocx());
 
       await fc.assert(
-        fc.asyncProperty(toggleCase, async (testCase) => {
+        fc.property(toggleCase, async (testCase) => {
           const opened = await parse(
             await save(withParagraph(template, testCase)),
           );

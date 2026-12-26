@@ -15,7 +15,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -283,12 +283,12 @@ describe("a paragraph property set keeps every declared child", () => {
     expect(saved).toContain('<w:jc w:val="both"/>');
   });
 
-  test("a property whose value the reader refuses keeps its bytes", () => {
+  test("a property whose value the reader refuses keeps its bytes", async () => {
     // Nothing in the model can hold `w:val="madeUp"`, and the reader's
     // enumeration is not a set a handler map keyed by name can state. The
     // handler answers that it took nothing and the element is kept.
-    fc.assert(
-      fc.asyncProperty(fc.constantFrom("madeUp", "", "LEFT"), async (value) => {
+    await fc.assert(
+      fc.property(fc.constantFrom("madeUp", "", "LEFT"), async (value) => {
         const saved = await savedAfterEdit(`<w:jc w:val="${value}"/>`);
         expect(saved).toContain(`<w:jc w:val="${value}"/>`);
       }),

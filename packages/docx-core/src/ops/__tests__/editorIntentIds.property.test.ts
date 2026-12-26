@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -96,8 +96,8 @@ const replaceHeaderIdentities = (
 });
 
 describe("editor intent identity allocation", () => {
-  test("filtering pools preserves supplied spaces and ordered identities", () => {
-    assertProperty(
+  test("filtering pools preserves supplied spaces and ordered identities", async () => {
+    await assertProperty(
       fc.property(
         fc.option(fc.array(fc.nat(100)), { nil: undefined }),
         fc.option(fc.array(fc.nat(100)), { nil: undefined }),
@@ -226,8 +226,8 @@ describe("editor intent identity allocation", () => {
     }
   });
 
-  test("incremental censuses equal fresh censuses through generated immutable versions", () => {
-    assertProperty(
+  test("incremental censuses equal fresh censuses through generated immutable versions", async () => {
+    await assertProperty(
       fc.property(
         documentArbitrary,
         fc.array(
@@ -302,7 +302,7 @@ describe("editor intent identity allocation", () => {
     );
   });
 
-  test("generated intent allocations avoid every package identity space", () => {
+  test("generated intent allocations avoid every package identity space", async () => {
     const kinds = ["replaceText", "splitParagraph", "joinParagraphs"] as const;
     const law = (exercised: Set<string>) =>
       fc.property(
@@ -412,18 +412,18 @@ describe("editor intent identity allocation", () => {
           }
         },
       );
-    assertProperty(law(new Set()), {
+    await assertProperty(law(new Set()), {
       numRuns: 100,
       id: "generated intent allocations avoid every package identity space",
     });
     // Every run allocates for each kind, so a few runs show every kind.
     const COVERAGE_RUNS = 10;
     const exercised = new Set<string>();
-    checkCoverageSample(law(exercised), COVERAGE_RUNS);
+    await checkCoverageSample(law(exercised), COVERAGE_RUNS);
     expect([...exercised].sort()).toEqual([...kinds].sort());
   });
 
-  test("a suggested row insertion or deletion gets the ids its row records take, whatever its anchor holds", () => {
+  test("a suggested row insertion or deletion gets the ids its row records take, whatever its anchor holds", async () => {
     const paraIdOf = (index: number) =>
       (0x100 + index).toString(16).padStart(8, "0").toUpperCase();
     const cellOf = (index: number, runs: number): TableCell => ({
@@ -440,7 +440,7 @@ describe("editor intent identity allocation", () => {
         },
       ],
     });
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 3 }), {
           minLength: 1,

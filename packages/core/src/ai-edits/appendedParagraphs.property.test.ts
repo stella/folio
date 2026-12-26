@@ -4,7 +4,7 @@
  * change. What is refused loses nothing, and what lands can be taken back.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -94,7 +94,7 @@ test(
   async () => {
     const source = await sourcePackage();
     await assertProperty(
-      fc.asyncProperty(ALIGNMENTS, async (alignments) => {
+      fc.property(ALIGNMENTS, async (alignments) => {
         const [tracked, direct] = await Promise.all(
           ["Reviewer", "Reviewer"].map((author) =>
             FolioDocxReviewer.fromBuffer(source, { author }),

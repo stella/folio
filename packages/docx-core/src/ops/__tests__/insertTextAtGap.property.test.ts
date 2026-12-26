@@ -1,12 +1,13 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../test/property-testing";
 import type {
   Document,
@@ -324,8 +325,8 @@ const lands = (misplaced = false) =>
 describe("typing at a gap", () => {
   test(
     "an interior insertion changes only the original text leaf",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(fc.string({ minLength: 2, maxLength: 12 }), {
             minLength: 1,
@@ -386,16 +387,19 @@ describe("typing at a gap", () => {
 
   test(
     "lands exactly at the gap, in the run beside it, whatever leaves are there",
-    () => {
-      fc.assert(lands(), propertyConfig({ numRuns: 300, examples: EXAMPLES }));
+    async () => {
+      await fc.assert(
+        lands(),
+        propertyConfig({ numRuns: 300, examples: EXAMPLES }),
+      );
     },
     propertyTestTimeout(60_000),
   );
 
   test(
     "typing at another gap than the one named is caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         lands(true),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 /** L8 gates fidelity; L9 measures differences between independent resolvers. */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Document } from "@stll/docx-core/model";
 import {
@@ -113,7 +113,7 @@ const marksASurvivor = (document: Document): boolean =>
 describe("tracked model round trip and resolution oracle", () => {
   test("L8: an insertion after the paragraph ending a block list survives editor save and reopen", async () => {
     await assertProperty(
-      fc.asyncProperty(seedArbitrary, async (seed) => {
+      fc.property(seedArbitrary, async (seed) => {
         const document = await fixture(seed);
         const applied = applyDocumentOp(document, {
           type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
@@ -149,7 +149,7 @@ describe("tracked model round trip and resolution oracle", () => {
   for (const [kind, operation] of Object.entries(operations)) {
     test(`L8: ${kind} survives editor save and reopen`, async () => {
       await assertProperty(
-        fc.asyncProperty(seedArbitrary, async (seed) => {
+        fc.property(seedArbitrary, async (seed) => {
           const document = await fixture(seed);
           const applied = applyDocumentOp(
             document,
@@ -168,7 +168,7 @@ describe("tracked model round trip and resolution oracle", () => {
         tally: { attempted: number },
         record: typeof recordOutcome,
       ) =>
-        fc.asyncProperty(seedArbitrary, async (seed) => {
+        fc.property(seedArbitrary, async (seed) => {
           const document = await fixture(seed);
           const applied = applyDocumentOp(
             document,
@@ -220,7 +220,7 @@ describe("tracked model round trip and resolution oracle", () => {
 
   test("L8: deletion inside another insertion keeps both wrapper ids", async () => {
     await assertProperty(
-      fc.asyncProperty(seedArbitrary, async (seed) => {
+      fc.property(seedArbitrary, async (seed) => {
         const document = await fixture({ ...seed, nesting: "plain" });
         const insertion = applyDocumentOp(document, {
           type: DOCUMENT_OP_TYPES.INSERT_TEXT,

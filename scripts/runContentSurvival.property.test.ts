@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -222,7 +222,7 @@ describe("every CT_R child survives a forced save", () => {
     "the markup, the paragraph text, and the bytes all settle",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...CHILD_NAMES),
           fc.stringMatching(/^[A-Za-z]{1,8}$/u),
           async (name, word) => {

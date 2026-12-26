@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -32,7 +32,7 @@ test(
   "operation sequences retain parsed paragraph captures through composition",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         captureDocumentArbitrary,
         fc.integer({ min: 0, max: 0x7fffffff }),
         fc.constantFrom(" ", "\n", "\r\n", "\t"),
@@ -117,7 +117,7 @@ test(
   "mixed durable and spread-derived paragraphs retain exact public content through editor save",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
         fc.oneof(
           fc.constant(null),

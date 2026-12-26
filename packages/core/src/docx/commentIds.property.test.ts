@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertValidOoxmlNumericIds } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -108,7 +108,7 @@ describe("duplicate comment ids (property)", () => {
     "saving against pre-repair bytes serializes valid comment ids and preserves first definitions",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc
             .tuple(
               fc.integer({ min: 2_147_483_648, max: 2_000_000_000_000 }),
@@ -170,7 +170,7 @@ describe("duplicate comment ids (property)", () => {
     "parse keeps one comment per id and every unambiguous reference",
     async () => {
       await fc.assert(
-        fc.asyncProperty(commentIdsArbitrary, async (ids) => {
+        fc.property(commentIdsArbitrary, async (ids) => {
           const document = await parseDocx(await docxFor(ids), {
             preloadFonts: false,
           });

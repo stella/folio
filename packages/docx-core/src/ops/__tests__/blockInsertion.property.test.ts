@@ -1,6 +1,6 @@
 /** Block insertion laws, including exact restoration of the untouched boundary paragraph. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -129,8 +129,8 @@ const caseArbitrary = fc.record({
   after: fc.boolean(),
 });
 
-test("block insertion satisfies L1–L7 and idempotent review", () => {
-  assertProperty(
+test("block insertion satisfies L1–L7 and idempotent review", async () => {
+  await assertProperty(
     fc.property(caseArbitrary, ({ originals, batches, container, after }) => {
       const paragraphs = originals.map((paragraph, index) =>
         Object.assign({}, paragraph, {

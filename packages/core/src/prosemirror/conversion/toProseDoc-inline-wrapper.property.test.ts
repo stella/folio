@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
@@ -106,8 +106,8 @@ const nest = (
 describe("the inline wrapper mark a projected leaf carries", () => {
   test(
     "is the authored nesting, outermost first",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(wrapperArbitrary, { minLength: 1, maxLength: 3 }),
           (authored) => {

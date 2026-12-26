@@ -3,7 +3,7 @@
  * it exposes unstable repeated resolutions and save/reopen identity drift.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
@@ -114,7 +114,7 @@ describe("partial tracked table-column review", () => {
     "generated rectangular columns keep repeated resolutions and save/reopen results stable",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           partialReviewArbitrary,
           async ({ rows, columns, operation, selectedRows, resolution }) => {
             const reviewer = await reviewerFor({ rows, columns, operation });

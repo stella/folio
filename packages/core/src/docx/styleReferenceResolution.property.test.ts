@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compileLegalSourceToDocument } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -82,7 +82,7 @@ describe("a document folio authors resolves every style it references", () => {
       ),
     );
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(block, { minLength: 1, maxLength: 8 }),
         async (blocks) => {
           expect(await danglingIn(fromMarkdown(blocks.join("\n\n")))).toEqual(

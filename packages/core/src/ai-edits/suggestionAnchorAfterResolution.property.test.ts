@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { itemAt } from "../../../../test/itemAt";
@@ -163,7 +163,7 @@ test(
   async () => {
     const bytes = await source();
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(batch, { minLength: 2, maxLength: 6 }),
         fc.array(resolution, { minLength: 1, maxLength: 8 }),
         async (batches, resolutions) => {

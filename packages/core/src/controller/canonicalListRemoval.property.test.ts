@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -107,7 +107,7 @@ test(
   "taking a paragraph out of its list restores the numbering it stated, unless its style numbers it",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...Object.values(STYLES)),
         fc.array(fc.constantFrom("bullet", "decimal"), {
           minLength: 1,

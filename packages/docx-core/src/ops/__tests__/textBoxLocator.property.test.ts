@@ -5,7 +5,7 @@
  * missing, and boxes sit in tables, wrappers, notes and other boxes.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -386,7 +386,7 @@ describe("finding the text box holding a paragraph", () => {
       numRuns: COVERAGE_RUNS,
     });
     const counts = { found: 0, repeated: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.found).toBeGreaterThan(1000);
     expect(counts.repeated).toBeGreaterThan(200);
   });
@@ -475,7 +475,7 @@ describe("finding the text box holding a paragraph", () => {
       numRuns: COVERAGE_RUNS,
     });
     const counts = { boxed: 0, gone: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.boxed).toBeGreaterThan(300);
     expect(counts.gone).toBeGreaterThan(50);
   });

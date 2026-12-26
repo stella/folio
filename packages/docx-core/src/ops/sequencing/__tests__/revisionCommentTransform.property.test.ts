@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -88,7 +88,7 @@ test(
   "revision decisions commute with independently anchored comments in either order",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 15 }),
         fc.integer({ min: 0, max: 2 }),
         async (offset, span) => {

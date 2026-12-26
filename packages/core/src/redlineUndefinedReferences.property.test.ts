@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   NO_PARAGRAPH_NUMBERING,
@@ -143,7 +143,7 @@ const undefinedReferenceFixture = ({
 
 test("undefined inserted references stay dangling or are cleared before binding base resources", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.stringMatching(/^[a-z]{1,20}$/u), async (suffix) => {
+    fc.property(fc.stringMatching(/^[a-z]{1,20}$/u), async (suffix) => {
       for (const resource of ["style", "numbering"] as const) {
         for (const definition of [
           "globallyUndefined",

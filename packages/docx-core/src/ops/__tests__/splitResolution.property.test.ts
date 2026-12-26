@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -22,8 +22,8 @@ const control = (
 
 test(
   "rejecting inserted break chains restores cut controls without removing authored empty controls",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.record({
           depth: fc.integer({ min: 1, max: 3 }),

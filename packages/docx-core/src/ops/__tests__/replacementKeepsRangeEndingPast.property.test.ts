@@ -10,7 +10,7 @@
  * its author sees: the one their own earlier deletions leave once accepted.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -1065,9 +1065,9 @@ test(
 
 test(
   "the rule's branches and its guard are reached on a fixed sample of the generator",
-  () => {
+  async () => {
     const reached = { among: 0, before: 0, guard: 0 };
-    checkCoverageSample(
+    await checkCoverageSample(
       fc.property(drawnCase, (drawn) => {
         checkKeepsRange(drawn, reached);
       }),
@@ -1645,9 +1645,9 @@ test(
 
 test(
   "the law cases reach stretches across paragraphs, past an opening and with a blocked end",
-  () => {
+  async () => {
     const shapes = { across: 0, pastOpening: 0, blocked: 0 };
-    checkCoverageSample(
+    await checkCoverageSample(
       fc.property(lawCaseArbitrary, (lawCase) => checkLaws(lawCase, shapes)),
       COVERAGE_RUNS,
     );

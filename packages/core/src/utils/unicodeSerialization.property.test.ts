@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import * as Y from "yjs";
 
@@ -289,7 +289,7 @@ for (const [name, serializer] of Object.entries(serializers)) {
   for (const caseStart of caseStarts) {
     test(`${name} retains Unicode across byte and buffer boundaries (cases ${caseStart})`, async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           astralText,
           fc.array(astralText, { maxLength: 4 }),
           async (astral, suffixPoints) => {

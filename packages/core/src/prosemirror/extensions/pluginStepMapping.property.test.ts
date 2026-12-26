@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state";
 import {
@@ -430,8 +430,8 @@ describe("multi-step transactions map as the per-step walk did", () => {
       editorPlugins,
     ],
   ] as const) {
-    test(`${name}: identical tracker state and dirty-set order`, () => {
-      fc.assert(
+    test(`${name}: identical tracker state and dirty-set order`, async () => {
+      await fc.assert(
         fc.property(randomDocument, randomBatches, (doc, batches) => {
           let state = EditorState.create({ doc, plugins: [...plugins] });
           for (const operations of batches) {
@@ -473,8 +473,8 @@ describe("multi-step transactions map as the per-step walk did", () => {
     });
   }
 
-  test("the paragraph-id allocator keeps the same owners", () => {
-    fc.assert(
+  test("the paragraph-id allocator keeps the same owners", async () => {
+    await fc.assert(
       fc.property(
         randomDocument,
         randomBatches,
@@ -496,8 +496,8 @@ describe("multi-step transactions map as the per-step walk did", () => {
     );
   });
 
-  test("bidi detection scans the same dirty range", () => {
-    fc.assert(
+  test("bidi detection scans the same dirty range", async () => {
+    await fc.assert(
       fc.property(randomDocument, randomOperations(30), (doc, operations) => {
         const tr = buildRandomTransaction(
           EditorState.create({ doc }),
@@ -509,8 +509,8 @@ describe("multi-step transactions map as the per-step walk did", () => {
     );
   });
 
-  test("run identity strips the same inserted ranges", () => {
-    fc.assert(
+  test("run identity strips the same inserted ranges", async () => {
+    await fc.assert(
       fc.property(randomDocument, randomBatches, (doc, batches) => {
         const transactions = buildRandomBatch(doc, batches);
         expect(insertedRanges(transactions)).toEqual(

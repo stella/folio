@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -154,8 +154,8 @@ describe("planTextChanges", () => {
     ]);
   });
 
-  test("reconstructs the replacement, in order, trimmed, never splitting a pair", () => {
-    fc.assert(
+  test("reconstructs the replacement, in order, trimmed, never splitting a pair", async () => {
+    await fc.assert(
       fc.property(text, text, (source, replacement) => {
         const changes = planTextChanges(source, replacement);
         assertWellFormed(source, replacement, changes);
@@ -194,8 +194,8 @@ describe("planTextChanges", () => {
     );
   });
 
-  test("identical strings need no change", () => {
-    fc.assert(
+  test("identical strings need no change", async () => {
+    await fc.assert(
       fc.property(text, (source) => {
         expect(planTextChanges(source, source)).toEqual([]);
       }),
@@ -205,10 +205,10 @@ describe("planTextChanges", () => {
 });
 
 describe("shortestTokenDiff", () => {
-  test("keeps exactly a longest common subsequence", () => {
+  test("keeps exactly a longest common subsequence", async () => {
     // One-letter tokens, so the kept text's length is the kept token count.
     const tokens = fc.array(fc.constantFrom("a", "b", "c"), { maxLength: 24 });
-    fc.assert(
+    await fc.assert(
       fc.property(tokens, tokens, (before, after) => {
         const segments = shortestTokenDiff(before, after) ?? [];
         const joined = (skip: "ins" | "del") =>
@@ -227,8 +227,8 @@ describe("shortestTokenDiff", () => {
     );
   });
 
-  test("reconstructs both strings over word tokens", () => {
-    fc.assert(
+  test("reconstructs both strings over word tokens", async () => {
+    await fc.assert(
       fc.property(text, text, (source, replacement) => {
         const segments =
           shortestTokenDiff(
@@ -284,8 +284,8 @@ describe("widenChangesToAtomicSpans", () => {
         return spans;
       });
 
-  test("never cuts into a span and still reconstructs the replacement", () => {
-    fc.assert(
+  test("never cuts into a span and still reconstructs the replacement", async () => {
+    await fc.assert(
       fc.property(
         text.chain((source) =>
           fc.tuple(fc.constant(source), text, spansIn(source)),

@@ -30,7 +30,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { EditorState } from "prosemirror-state";
@@ -175,7 +175,7 @@ describe("headless reviewer invariants (full corpus)", () => {
     "tracked-changes edit then acceptAll equals the same edit applied directly",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...FIXTURE_FILES),
           fc.nat(),
           replaceArb,
@@ -224,7 +224,7 @@ describe("headless reviewer invariants (full corpus)", () => {
     "tracked-changes edit then rejectAll restores the original visible text",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...FIXTURE_FILES),
           fc.nat(),
           replaceArb,
@@ -343,7 +343,7 @@ describe("headless reviewer invariants (full corpus)", () => {
       // instead; this checks that invariant across the full fixture corpus
       // and random line shapes rather than pinning one example.
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...FIXTURE_FILES),
           fc.nat(),
           fc.array(fc.stringMatching(/^[A-Za-z0-9 ]{0,20}$/u), {
@@ -404,7 +404,7 @@ describe("headless reviewer invariants (full corpus)", () => {
       // call must start past every one, or two different marks would carry
       // the same revision id.
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...FIXTURE_FILES),
           fc.nat(),
           fc.nat(),

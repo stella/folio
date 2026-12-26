@@ -4,7 +4,7 @@
  * whichever parts are in which encoding. A part no edit reaches stays as it was.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -129,7 +129,7 @@ test(
     const expected = await editedAndReopened(source);
     expect(expected.content).toStrictEqual([TEXT, "Druhý paragraph."]);
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...PART_ENCODING_NAMES), {
           minLength: 1,
           maxLength: 16,

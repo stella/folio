@@ -9,7 +9,7 @@
  */
 import { Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -188,7 +188,7 @@ describe("captured markup stays proportional to its input", () => {
 
   test("any declaration width over many captured children keeps captures within a multiple of the source, or refuses", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           container: containerArbitrary,
           width: fc.integer({ min: 1, max: 16 * 1024 }),
@@ -226,7 +226,7 @@ describe("captured markup stays proportional to its input", () => {
 
   test("an ordinary declaration over many captured children is read, not refused", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           container: containerArbitrary,
           // Real namespace names run to a few dozen characters.

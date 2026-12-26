@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   failureMarker,
@@ -1684,7 +1684,7 @@ describe("close reasons decide what a recurring family does", () => {
     "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(findingArbitrary, {
             minLength: 1,
             maxLength: 8,

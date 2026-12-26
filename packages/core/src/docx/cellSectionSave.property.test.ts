@@ -5,7 +5,7 @@
 
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -254,7 +254,7 @@ const savedSections = async (
 type Outcome = "refusedInCell" | "appliedOutside" | "refusedOutside" | "none";
 
 const sectionSaves = (tally: Map<Outcome, number>) =>
-  fc.asyncProperty(
+  fc.property(
     fc.array(shapeArbitrary, { minLength: 1, maxLength: 4 }),
     fc.nat(),
     fc.constantFrom(...WAYS),

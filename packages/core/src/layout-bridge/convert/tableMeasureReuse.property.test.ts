@@ -8,7 +8,7 @@
  * and some must have been reused.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
@@ -127,9 +127,9 @@ test("a reused table measure equals measuring the table again", async () => {
     },
   } satisfies LayoutInstrumentation;
   try {
-    withFakeTextMeasure(
-      () => {
-        fc.assert(
+    await withFakeTextMeasure(
+      async () => {
+        await fc.assert(
           fc.property(
             fc.integer({ min: 0, max: documents.length - 1 }),
             fc.array(editArbitrary, { minLength: 1, maxLength: 8 }),

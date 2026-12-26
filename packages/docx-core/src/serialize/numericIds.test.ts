@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -47,8 +47,8 @@ describe("numeric OOXML identifier writer guard", () => {
     }
   });
 
-  test("range preflight sees identity attributes inside identity-value tags", () => {
-    assertProperty(
+  test("range preflight sees identity attributes inside identity-value tags", async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 2_147_483_648, max: 5_000_000_000 }),
         fc.constantFrom("id", "numId", "abstractNumId", "numPicBulletId"),
@@ -97,8 +97,8 @@ describe("numeric OOXML identifier writer guard", () => {
     );
   });
 
-  test("preflight and the writer agree over both numeric domains, aliases and encoded values", () => {
-    assertProperty(
+  test("preflight and the writer agree over both numeric domains, aliases and encoded values", async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: -3_000_000_000, max: 5_000_000_000 }),
         fc.constantFrom("signed32", "unsigned32"),
@@ -172,8 +172,8 @@ describe("numeric OOXML identifier writer guard", () => {
     ).not.toThrow();
   });
 
-  test("rejects the complete decimal-id family beyond the signed 32-bit domain", () => {
-    fc.assert(
+  test("rejects the complete decimal-id family beyond the signed 32-bit domain", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2_147_483_648, max: Number.MAX_SAFE_INTEGER }),
         (id) => {

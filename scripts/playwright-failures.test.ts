@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -156,7 +156,7 @@ test("host paths outside a checkout keep only their file name, and URLs stay", (
 
 test(
   "any checkout's absolute path to a repository file names that file",
-  () => {
+  async () => {
     const files = [
       "tests/parity/find-replace.spec.ts",
       "scripts/playwright-failures.ts",
@@ -166,7 +166,7 @@ test(
     const directory = fc
       .stringMatching(/^[a-z][a-z0-9_-]{0,11}$/u)
       .map((name) => `host-${name}`);
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(directory, { minLength: 1, maxLength: 6 }),
         fc.constantFrom(...files),

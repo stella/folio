@@ -1,5 +1,5 @@
 import { expect, mock, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
@@ -8,6 +8,7 @@ import {
   checkExamples,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   LOCAL_KINDS,
@@ -392,7 +393,7 @@ const simulate = async ({
 };
 
 const law = (journalFault: JournalFault | undefined, coverage: TabCoverage) =>
-  fc.asyncProperty(
+  fc.property(
     fc.integer({ min: 3, max: MAX_PEERS }),
     fc.boolean(),
     fc.array(commandArbitrary, { minLength: 10, maxLength: 40 }),
@@ -534,7 +535,7 @@ test("tabs sharing a room converge on the authority's document across leader han
 });
 
 test("the property catches a new leader that starts before replaying the journal", async () => {
-  const result = await fc.check(
+  const result = await runDetails(
     law(leaderSkipsReplay, emptyCoverage()),
     propertyConfig({ numRuns: 30, endOnFailure: true, examples: EXAMPLES }),
   );

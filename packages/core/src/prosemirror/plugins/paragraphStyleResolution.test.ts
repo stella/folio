@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { history, undo } from "prosemirror-history";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
@@ -274,8 +274,8 @@ describe("paragraphs an edit creates resolve their style cascade", () => {
 
 test(
   "replacement joins preserve authored formatting across style cascades and undo",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 0, max: 5 }),
         fc.boolean(),

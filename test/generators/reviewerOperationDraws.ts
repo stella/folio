@@ -1,5 +1,5 @@
 /** One public operation drawn over the blocks a reviewer's reader sees. */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { FolioAIBlock } from "../../packages/core/src/ai-edits/types";
 import type { FolioDocumentOperation } from "../../packages/core/src/document-operations";

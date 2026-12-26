@@ -5,7 +5,7 @@
  * gives one document for every way of naming the same gap.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

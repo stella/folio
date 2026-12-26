@@ -7,7 +7,7 @@
  */
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -165,8 +165,8 @@ const heldIds = (generated: GeneratedCase): number[] => [
   generated.comment,
 ];
 
-test("a bookmark folio adds takes an id no revision or annotation holds", () => {
-  assertProperty(
+test("a bookmark folio adds takes an id no revision or annotation holds", async () => {
+  await assertProperty(
     fc.property(generatedCase, (generated) => {
       const document = openedDocumentFor(generated);
       const compiled = compileEditorIntent(document, {
@@ -193,8 +193,8 @@ test("a bookmark folio adds takes an id no revision or annotation holds", () => 
   );
 });
 
-test("the shared space lists exactly the ids it answers as held", () => {
-  assertProperty(
+test("the shared space lists exactly the ids it answers as held", async () => {
+  await assertProperty(
     fc.property(generatedCase, (generated) => {
       const document = openedDocumentFor(generated);
       const taken = sharedSpaceTaken(document);
@@ -209,8 +209,8 @@ test("the shared space lists exactly the ids it answers as held", () => {
   );
 });
 
-test("a tracked plan takes no candidate id the shared space holds", () => {
-  assertProperty(
+test("a tracked plan takes no candidate id the shared space holds", async () => {
+  await assertProperty(
     fc.property(generatedCase, (generated) => {
       const document = openedDocumentFor(generated);
       const revision = {

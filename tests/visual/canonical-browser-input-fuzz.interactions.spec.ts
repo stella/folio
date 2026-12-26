@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { appendFileSync } from "node:fs";
 
 import { createDocx } from "../../packages/core/src/docx/rezip";
@@ -94,13 +94,15 @@ for (const seed of config.seeds) {
         });
       },
     });
+    // A seed stopped at its time limit has not completed its traces.
+    const failed = verdict.failed || verdict.interrupted;
     await info.attach("canonical-missing-ops", {
       body: JSON.stringify({
         seed,
         applied,
         completed,
         missing: missing.rows(),
-        verdict: verdict.failed ? "failure" : "completed",
+        verdict: failed ? "failure" : "completed",
       }),
       contentType: "application/json",
     });
@@ -113,7 +115,7 @@ for (const seed of config.seeds) {
     console.log(
       `Canonical seed ${seed}: ${completed} completed traces, ${applied} applied edits\n${missing.markdown()}`,
     );
-    if (verdict.failed) {
+    if (failed) {
       const flow = verdict.counterexample?.at(0);
       const failure = verdict.errorInstance;
       const detail =

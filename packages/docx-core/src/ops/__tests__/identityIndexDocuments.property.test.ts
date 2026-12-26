@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -176,7 +176,7 @@ describe("identity counts across documents", () => {
       packageIdentityKeyIndex,
     );
     const law = (counts: { checked: number }) =>
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.oneof(documentArbitrary, reviewDocumentArbitrary), {
           minLength: 2,
           maxLength: 4,

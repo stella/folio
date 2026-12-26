@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
 import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../../test/property-testing";
 import {
   type Document,
@@ -378,7 +379,7 @@ const convergence = (
   minting: Minting,
   counts = { concurrent: 0, mintsSequenced: 0 },
 ) =>
-  fc.asyncProperty(scenarioArbitrary, async ([peers, steps]) => {
+  fc.property(scenarioArbitrary, async ([peers, steps]) => {
     const outcome = simulate(peers, steps, minting);
     counts.concurrent += outcome.concurrentMints;
     counts.mintsSequenced += outcome.mintsSequenced;
@@ -418,7 +419,7 @@ describe("id leases", () => {
   test(
     "peers ignoring their leases lose edits, and the property says so",
     async () => {
-      const result = await fc.check(
+      const result = await runDetails(
         convergence("sequential"),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({ numRuns: NUM_RUNS, reporter: () => undefined }),

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -63,7 +63,7 @@ const stylesXmlOf = async (buffer: ArrayBuffer) => {
 
 test("generated canonical histories save the model and preserve every block outside cumulative touched ids", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           id: fc.constantFrom(IDS[0], IDS[1]),
@@ -319,7 +319,7 @@ const STRUCTURAL_SAVE_MODES = ["editing", "suggesting"] as const;
 
 test("generated browser-shaped paragraph splits save strict XML through history replay", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.integer({ min: 0, max: 100 }), async (percentage) => {
+    fc.property(fc.integer({ min: 0, max: 100 }), async (percentage) => {
       const exercisedShapes = new Set<string>();
       const exercisedModes = new Set<string>();
       for (const shape of STRUCTURAL_SAVE_SHAPES) {

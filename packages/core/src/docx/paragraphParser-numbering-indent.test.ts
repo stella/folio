@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
@@ -510,8 +510,8 @@ describe("w:numId and w:ilvl inherit independently", () => {
 
 test(
   "numbering defaults omit neutral zeros and preserve indentation overrides",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.record({
           left: fc.constantFrom(0, 360, 720),

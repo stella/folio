@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
 import { DecorationSet } from "prosemirror-view";
 
@@ -48,26 +48,55 @@ const block = fc.nat({ max: 200 });
 const step: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 6,
-    arbitrary: block.map((at) => ({ type: "caret", block: at }) as const),
+    arbitrary: block.map(
+      (at) =>
+        ({
+          type: "caret",
+          block: at,
+        }) as const,
+    ),
   },
   {
     weight: 2,
-    arbitrary: fc
-      .tuple(block, block)
-      .map(([from, to]) => ({ type: "range", from, to }) as const),
+    arbitrary: fc.tuple(block, block).map(
+      ([from, to]) =>
+        ({
+          type: "range",
+          from,
+          to,
+        }) as const,
+    ),
   },
   { weight: 1, arbitrary: fc.constant({ type: "all" } as const) },
   {
     weight: 2,
-    arbitrary: block.map((at) => ({ type: "type", block: at }) as const),
+    arbitrary: block.map(
+      (at) =>
+        ({
+          type: "type",
+          block: at,
+        }) as const,
+    ),
   },
   {
     weight: 2,
-    arbitrary: block.map((at) => ({ type: "split", block: at }) as const),
+    arbitrary: block.map(
+      (at) =>
+        ({
+          type: "split",
+          block: at,
+        }) as const,
+    ),
   },
   {
     weight: 2,
-    arbitrary: block.map((at) => ({ type: "remove", block: at }) as const),
+    arbitrary: block.map(
+      (at) =>
+        ({
+          type: "remove",
+          block: at,
+        }) as const,
+    ),
   },
 );
 
@@ -114,8 +143,8 @@ const apply = (state: EditorState, next: Step): EditorState => {
 
 test(
   "the laid-out blocks always hold the selection's blocks and their neighbours, and only a bounded slack more",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 60 }),
         fc.array(step, { minLength: 1, maxLength: 40 }),

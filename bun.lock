@@ -34,7 +34,7 @@
         "binaryen": "132.0.0",
         "bun-types": "1.5.0",
         "dependency-cruiser": "18.9.1",
-        "fast-check": "4.11.1",
+        "fast-check": "5.0.1",
         "happy-dom": "^21.0.4",
         "lefthook": "2.2.2",
         "lightningcss": "1.33.0",
@@ -332,7 +332,7 @@
         "bun-types": "1.5.0",
       },
       "peerDependencies": {
-        "fast-check": "^4.11.1",
+        "fast-check": "^5.0.1",
       },
       "optionalPeers": [
         "fast-check",
@@ -1072,7 +1072,7 @@
 
     "exsolve": ["exsolve@1.2.0", "", {}, "sha512-h1pQPR9XoeSMdntRNCjyTznaume4UpfXrULBnlkZ2CUM/G5eSa+pBByGldO5uR8dxbPC+OuJXsPPNf+JZ81ADg=="],
 
-    "fast-check": ["fast-check@4.11.1", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-Kj5b8mS4aSm19XLX0jMewF+uixh57G8Uw2kE5vhjXETUuJzAQ6r3j3c3intUplKjbw4q8nq9UkBHeSHw4gw5tA=="],
+    "fast-check": ["fast-check@5.0.1", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA=="],
 
     "fast-deep-equal": ["fast-deep-equal@3.1.3", "", {}, "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="],
 

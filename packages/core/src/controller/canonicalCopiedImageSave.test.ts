@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -417,7 +417,7 @@ test.each(CASES)(
   "copied $resource image saves with exact $kind ownership in $mode",
   async ({ story, mode, resource }) => {
     await assertProperty(
-      fc.asyncProperty(fc.nat({ max: 12 }), async (offset) => {
+      fc.property(fc.nat({ max: 12 }), async (offset) => {
         const source = await destination({ story });
         const driver = await copyImage({
           source: source.document,

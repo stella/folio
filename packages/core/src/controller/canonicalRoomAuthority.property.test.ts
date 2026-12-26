@@ -1,5 +1,5 @@
 import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -12,6 +12,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import type { Document } from "../types/document";
 import {
@@ -97,15 +98,15 @@ const shapeOnly: Decoder = (value) => {
   return parsed.success ? parsed.output : undefined;
 };
 
-test("a leased record the decoder accepts restores alone over a fresh document", () => {
-  assertProperty(decodedRestoresAlone(decodeRoomRecord), {
+test("a leased record the decoder accepts restores alone over a fresh document", async () => {
+  await assertProperty(decodedRestoresAlone(decodeRoomRecord), {
     numRuns: 500,
     id: "canonical room records restore alone",
   });
 });
 
-test("the property catches a decoder that checks only a record's shape", () => {
-  const result = fc.check(
+test("the property catches a decoder that checks only a record's shape", async () => {
+  const result = await runDetails(
     decodedRestoresAlone(shapeOnly),
     propertyConfig({ numRuns: 500, endOnFailure: true }),
   );
@@ -122,8 +123,8 @@ const inRange = fc.constantFrom(...KINDS).chain((kind) =>
   ),
 );
 
-test("the decoder takes every block in range", () => {
-  assertProperty(
+test("the decoder takes every block in range", async () => {
+  await assertProperty(
     fc.property(inRange, (block) => {
       const record = decodeRoomRecord({
         type: "leased",

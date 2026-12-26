@@ -9,7 +9,7 @@
  * spellings, and for ids it does not hold.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -148,14 +148,17 @@ describe("finding a story paragraph through the kept locator", () => {
       numRuns: 300,
     });
     const counts = { asked: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.asked).toBeGreaterThan(1000);
   });
 
-  test("equals a walk of the story along a chain longer than one index keeps", () => {
+  test("equals a walk of the story along a chain longer than one index keeps", async () => {
     // Eighty versions in a row, each deriving its index from the one before:
     // the chain settles into a root on the way.
-    const [generated] = fc.sample(documentArbitrary, { seed: 7, numRuns: 1 });
+    const [generated] = await fc.sample(documentArbitrary, {
+      seed: 7,
+      numRuns: 1,
+    });
     if (generated === undefined) throw new Error("No document was drawn.");
     const seen = new Set<string>();
     let document = generated;

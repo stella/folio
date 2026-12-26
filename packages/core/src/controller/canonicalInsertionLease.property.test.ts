@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -83,7 +83,7 @@ test(
   "insertion-gap replay stays within admitted leases and undoes atomically",
   async () => {
     await assertProperty(
-      fc.asyncProperty(leaseBounds, async (scarce) => {
+      fc.property(leaseBounds, async (scarce) => {
         // Exercise every declared producer and both source topologies for each
         // lease; ample controls ensure exhausted leases cannot hide replay.
         for (const mode of ["direct", "tracked-changes"] as const)

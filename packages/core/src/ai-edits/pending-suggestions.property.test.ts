@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -113,7 +113,7 @@ describe("host-persisted pending suggestions", () => {
     "export, JSON save, reopen, and load restore the live projection",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.stringMatching(/^[A-Za-z]{3,12}$/u),
           fc.stringMatching(/^[A-Za-z]{3,12}$/u),
           async (original, replacement) => {
@@ -165,7 +165,7 @@ describe("host-persisted pending suggestions", () => {
         }),
       };
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...Object.keys(operations)),
           fc.boolean(),
           fc.stringMatching(/^[A-Za-z]{3,12}$/u),

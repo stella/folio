@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -24,8 +24,8 @@ const source = (content: ParagraphContent[]): Document => ({
 
 test(
   "generated omitted run leaves refuse activation without throwing or mutating their source",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("", "prefix", "😀"),
         fc.constantFrom("", "suffix", "東京"),
@@ -84,8 +84,8 @@ test(
 
 test(
   "generated hyphen leaves retain their strict projection and address roundtrip",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("softHyphen", "noBreakHyphen"), {
           minLength: 1,

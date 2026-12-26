@@ -7,7 +7,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -425,7 +425,7 @@ describe("resolving inserted paragraphs after an inserted table", () => {
 
   test("generated table rows and following paragraphs preserve resolution laws", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           paragraphCount: fc.integer({ min: 0, max: 3 }),
           tableRows: fc.integer({ min: 1, max: 3 }),

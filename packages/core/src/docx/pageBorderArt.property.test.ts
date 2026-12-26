@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -224,7 +224,7 @@ describe("page-border art relationship ids survive a rebuild", () => {
     "every side keeps every art id it carries, through the save and the editor",
     async () => {
       await fc.assert(
-        fc.asyncProperty(artCase, async (art) => {
+        fc.property(artCase, async (art) => {
           const opened = await parse(await docxFor(art));
           expect(readArt(opened)).toEqual(art);
 

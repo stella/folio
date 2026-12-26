@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { runBrowserImeLifecycle } from "../tests/visual/browserImeDriver";
@@ -21,7 +21,7 @@ type ImeDriverEvent =
 
 test("generated IME lifecycles deliver every update and terminate native composition", async () => {
   await assertProperty(
-    fc.asyncProperty(browserImeActionArbitrary, async (action) => {
+    fc.property(browserImeActionArbitrary, async (action) => {
       const events: ImeDriverEvent[] = [];
       await runBrowserImeLifecycle(
         {

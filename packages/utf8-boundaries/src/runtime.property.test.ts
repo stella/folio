@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -15,7 +15,7 @@ test(
   "streamed decoding preserves text at every boundary",
   async () => {
     await assertProperty(
-      fc.asyncProperty(textAtBoundary, async (text) => {
+      fc.property(textAtBoundary, async (text) => {
         const bytes = encodeUtf8(text);
         for (const chunkSize of [7, 4096, 16 * 1024, 64 * 1024]) {
           const reader = createTextReader({ fatal: true, ignoreBOM: true });

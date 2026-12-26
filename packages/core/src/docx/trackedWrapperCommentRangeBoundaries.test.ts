@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -292,8 +292,8 @@ describe("comment-range boundaries inside tracked changes", () => {
 
   test(
     "random marker offsets keep live and reopened anchor text equal across nested revisions",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc
             .tuple(

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 
@@ -35,7 +35,7 @@ test(
   "pasted vertical spans resolve like direct replacement across table sizes",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 5 }),
         fc.integer({ min: 1, max: 3 }),
         async (rowspan, column) => {

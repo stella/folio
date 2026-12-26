@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { resolvePainterTarget } from "../tests/visual/painterTargetCommit";
@@ -8,7 +8,7 @@ test(
   "paint commits re-resolve changing targets and return one consistent snapshot",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 1, max: 100 }), {
           minLength: 1,
           maxLength: 20,
@@ -86,7 +86,7 @@ test(
   "current paint owns targets even when stale coordinates successfully roundtrip",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 100_000 }),
         fc.integer({ min: 1, max: 100 }),
         fc.integer({ min: 0, max: 10 }),
@@ -233,7 +233,7 @@ test(
   "a painted target is read only from paint no font load can move",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
         async (loadingBefore, readsStartLoads) => {

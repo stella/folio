@@ -4,7 +4,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -73,7 +73,7 @@ const firstWordOf = (
 describe("an editor's suggestions mint ids no annotation it holds carries", () => {
   test("over generated bookmarks, comments and move ranges of the body", async () => {
     await assertProperty(
-      fc.asyncProperty(suggestionCase, async ({ kinds, ids, blocks }) => {
+      fc.property(suggestionCase, async ({ kinds, ids, blocks }) => {
         const annotations = ids.map((id, index) => ({
           id,
           kind: kinds[index] ?? "bookmark",

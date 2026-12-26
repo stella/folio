@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
@@ -778,13 +778,13 @@ const NUM_RUNS = 2000;
 describe("an insertion beside a paragraph join that merges records", () => {
   test(
     "is accepted as without its seam, and leaves the same runs in either order",
-    () => {
-      assertProperty(law(), {
+    async () => {
+      await assertProperty(law(), {
         id: "insertion beside a record join and its tail",
         numRuns: NUM_RUNS,
       });
       const reached = nothing();
-      checkCoverageSample(law(reached), NUM_RUNS);
+      await checkCoverageSample(law(reached), NUM_RUNS);
       expect(reached.accepted).toBeGreaterThan(100);
       expect(reached.seams).toBeGreaterThan(30);
       expect(reached.leavesCompared).toBeGreaterThan(30);

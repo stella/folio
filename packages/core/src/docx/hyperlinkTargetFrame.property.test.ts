@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -74,8 +74,8 @@ const frameArbitrary = fc.oneof(
 describe("authored hyperlink target frames", () => {
   test(
     "survive parse and re-serialization verbatim",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(frameArbitrary, (frame) => {
           expect(parsedFrame(frame)).toBe(frame);
 
@@ -104,8 +104,8 @@ describe("authored hyperlink target frames", () => {
 
   test(
     "never reach a DOM anchor outside the allow-list",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(frameArbitrary, (frame) => {
           const { target, rel } = anchorTargetAttrs(parsedFrame(frame));
           expect(ALLOWED_TARGETS).toContain(target);

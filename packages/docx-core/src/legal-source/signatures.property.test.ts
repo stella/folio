@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -367,7 +367,7 @@ describe("@signatures parties", () => {
 
   test("parse, compile and read back keep one column per party", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(entryArb, { minLength: 1, maxLength: 8 }),
         async (entries) => {
           const source = sourceOf(entries);

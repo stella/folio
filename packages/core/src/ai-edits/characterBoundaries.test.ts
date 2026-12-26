@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -278,7 +278,7 @@ describe("an offset-taking operation at any offset", () => {
     "changes no text beyond what it names, and cuts no character",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           textArbitrary,
           fc.constantFrom<OffsetOperation>(
             "splitBlock",

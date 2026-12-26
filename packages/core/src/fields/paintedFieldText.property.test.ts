@@ -12,7 +12,7 @@
  * its own page's value on every page.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -490,7 +490,7 @@ describe("a field paints the text its layout measured", () => {
     async () => {
       installHeadlessMeasureProvider({ load: () => [] });
       await assertProperty(
-        fc.asyncProperty(fieldCaseArbitrary, async (field) => {
+        fc.property(fieldCaseArbitrary, async (field) => {
           const laidOut = await layoutDocxHeadless(
             await packageWithField(field),
             { pageGap: 0, clock: DEFAULT_FIELD_CLOCK },
