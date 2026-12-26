@@ -2510,7 +2510,7 @@ const isPendingInsertion = (paragraph: Paragraph): boolean =>
   (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
   paragraph.pPrMark.survivor !== "first" &&
   !paragraphHoldsContent({
-    ...paragraph,
+    type: "paragraph",
     content: paragraph.content.filter(
       ({ type }) => type !== "insertion" && type !== "moveTo",
     ),
