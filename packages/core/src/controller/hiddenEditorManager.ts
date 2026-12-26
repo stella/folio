@@ -1893,10 +1893,16 @@ export const createHiddenEditorManager = (
     endComposition: () => {
       if (editorSession.type !== "canonical") return;
       editorSession.session.endComposition();
-      // A view on its way out has nothing left to lay out, and takes no
-      // peer's edit: refusing one would stop the session following its room.
+      // A view on its way out has nothing left to lay out.
       if (viewPhase.isHeld()) return;
       deps.onCanonicalCompositionLayout();
+    },
+    // Peers' edits waited for the composition. They follow its text, which is
+    // addressed in the document it was composed in.
+    settleComposition: () => {
+      // A view on its way out takes no peer's edit: refusing one would stop
+      // the session following its room.
+      if (editorSession.type !== "canonical" || viewPhase.isHeld()) return;
       room?.flush();
     },
   };
@@ -3496,6 +3502,9 @@ export const createHiddenEditorManager = (
             return canonicalInputLifecycle.beginComposition();
           case "endComposition":
             canonicalInputLifecycle.endComposition();
+            return true;
+          case "settleComposition":
+            canonicalInputLifecycle.settleComposition();
             return true;
           case "breakUndoGroup":
             canonicalInputLifecycle.breakUndoGroup();
