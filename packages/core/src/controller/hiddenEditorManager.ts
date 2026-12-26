@@ -2834,6 +2834,23 @@ export const createHiddenEditorManager = (
     ]);
   };
 
+  /** Give the open view, if any, the host's current template plugins. */
+  const refreshTemplatePlugins = (): void => {
+    if (view === null) return;
+    const { state } = view;
+    const external = deps.getExternalPlugins();
+    if (
+      templateDirectivesKey.get(state) ===
+        external.find(templateDirectivesKey.owns) &&
+      templateSlashMenuKey.get(state) ===
+        external.find(templateSlashMenuKey.owns)
+    )
+      return;
+    const plugins = state.plugins.filter((plugin) => !isTemplatePlugin(plugin));
+    plugins.push(...external.filter(isTemplatePlugin));
+    view.updateState(state.reconfigure({ plugins }));
+  };
+
   // Update state when document changes externally (e.g., loading a new file).
   // This should NOT run when the document prop changes due to internal edits
   // being passed back through the parent component's state.
@@ -2901,22 +2918,8 @@ export const createHiddenEditorManager = (
           canonicalRoom: currentCanonicalRoom,
           state: view.state.reconfigure({ plugins: [...view.state.plugins] }),
         });
-        if (view === null) return;
       }
-      const { state } = view;
-      const external = deps.getExternalPlugins();
-      if (
-        templateDirectivesKey.get(state) !==
-          external.find(templateDirectivesKey.owns) ||
-        templateSlashMenuKey.get(state) !==
-          external.find(templateSlashMenuKey.owns)
-      ) {
-        const plugins = state.plugins.filter(
-          (plugin) => !isTemplatePlugin(plugin),
-        );
-        plugins.push(...external.filter(isTemplatePlugin));
-        view.updateState(state.reconfigure({ plugins }));
-      }
+      refreshTemplatePlugins();
       return;
     }
 
