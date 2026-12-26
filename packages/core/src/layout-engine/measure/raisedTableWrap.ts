@@ -19,6 +19,7 @@ import {
   tableAnchorsAgree,
   type TablePlacements,
 } from "./pageAnchoredTable";
+import { settleTablePageEnds } from "./tablePageEnds";
 import { settleTextBoxClearance } from "./textBoxClearancePages";
 
 export type RaisedTableWrapInputs = ReadonlyMap<
@@ -277,6 +278,7 @@ export type FloatingWrapInputs = Pick<
   | "textBoxClearancePageStarts"
   | "facingTableOffsets"
   | "tablePlacements"
+  | "tablePageEnds"
 >;
 
 type SettleBodyFloatingWrapOptions = Omit<SettleTableWrapOptions, "measure"> & {
@@ -292,15 +294,25 @@ export function settleBodyFloatingWrap({
   return settleTextBoxClearance({
     blocks,
     settle: (pageStarts) => {
-      const inputs =
-        pageStarts === undefined
-          ? {}
-          : { textBoxClearancePageStarts: pageStarts };
-      return settleTableWrap({
+      return settleTablePageEnds({
         blocks,
-        measures: pageStarts === undefined ? measures : measure(inputs),
-        layout,
-        measure: (wrap) => measure({ ...inputs, ...wrap }),
+        settle: (tablePageEnds) => {
+          const inputs = {
+            ...(pageStarts === undefined
+              ? {}
+              : { textBoxClearancePageStarts: pageStarts }),
+            ...(tablePageEnds === undefined ? {} : { tablePageEnds }),
+          };
+          return settleTableWrap({
+            blocks,
+            measures:
+              pageStarts === undefined && tablePageEnds === undefined
+                ? measures
+                : measure(inputs),
+            layout,
+            measure: (wrap) => measure({ ...inputs, ...wrap }),
+          });
+        },
       });
     },
   });

@@ -102,10 +102,15 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import {
+  recordTableReaches,
+  TABLE_PAGE_END_TOLERANCE_PX,
+  type TablePageEnds,
+} from "./tablePageEnds";
 import { exactTableRowHeight, tableRowBaseHeight } from "./tableRowHeight";
 import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
-  markTextBoxClearancePageStart,
+  markPageStart,
   recordTextBoxClearance,
   type TextBoxClearancePageStarts,
 } from "./textBoxClearancePages";
@@ -119,6 +124,8 @@ export type MeasureBlocksOptions = {
   /** Where a provisional layout placed the floating tables. */
   tablePlacements?: TablePlacements;
   textBoxClearancePageStarts?: TextBoxClearancePageStarts;
+  /** Where a provisional layout moved the text past each floating table. */
+  tablePageEnds?: TablePageEnds;
 };
 
 /**
@@ -1780,6 +1787,19 @@ export function measureBlocks(
       pageRelativeY = 0;
     }
 
+    const passedTables: FlowBlock["id"][] = [];
+    if (activeTablePageRects.length > 0 && options?.tablePageEnds) {
+      for (const { template } of activeTablePageRects) {
+        const end = options.tablePageEnds.get(template.blockId);
+        if (end?.blockId === block.id && end.besidePx === 0) {
+          passedTables.push(template.blockId);
+        }
+      }
+      activeTablePageRects = activeTablePageRects.filter(
+        ({ template }) => !passedTables.includes(template.blockId),
+      );
+    }
+
     // Check if this block is an anchor for floating images
     // If so, replace active zones (old zones from previous anchors are invalid
     // after a Y reset since their topY/bottomY are in the old coordinate system).
@@ -1873,7 +1893,7 @@ export function measureBlocks(
         anchorSpaceBefore !== 0 && block.kind === "paragraph"
           ? getParagraphLineGeometry(block, blockWidth).baseFirstLineWidth
           : blockWidth;
-      const projectedTableZones = activeTablePageRects.map((rect) => {
+      const projectedTables = activeTablePageRects.map((rect) => {
         const zone = projectFloatingTablePageRect({
           rect,
           contentLeft: blockContentLeft,
@@ -1887,11 +1907,18 @@ export function measureBlocks(
           getFloatingAvailableWidth(zone, firstLineWidth) <
             MIN_WRAP_SEGMENT_WIDTH
         ) {
-          return zone;
+          return { tableId: rect.template.blockId, zone };
         }
         zone.topY -= anchorSpaceBefore;
         zone.bottomY -= anchorSpaceBefore;
-        return zone;
+        return { tableId: rect.template.blockId, zone };
+      });
+      const blockTop = cumulativeY;
+      const projectedTableZones = projectedTables.map(({ tableId, zone }) => {
+        const end = options?.tablePageEnds?.get(tableId);
+        if (end?.blockId !== block.id) return zone;
+        const endY = blockTop + end.besidePx - TABLE_PAGE_END_TOLERANCE_PX;
+        return { ...zone, bottomY: Math.min(zone.bottomY, endY) };
       });
       const earlierTableZones = options?.raisedTableWrap?.get(block.id);
       if (earlierTableZones) {
@@ -1931,19 +1958,42 @@ export function measureBlocks(
         cumulativeY,
         options,
       ));
-      if (measure.kind === "paragraph") {
-        if (previousPageBoxes !== undefined) {
-          measure = markTextBoxClearancePageStart(measure, previousPageBoxes);
-        } else if ((measure.lines.at(0)?.floatSkipBefore ?? 0) > 0) {
-          // A zone that ends above the paragraph did not move it; every zone
-          // that reaches it must be a box whose page the settle step can check.
-          const boxIds = blockZones
-            ?.filter((zone) => zone.bottomY > cumulativeY)
-            .map((zone) => paragraphTextBoxes.get(zone));
-          if (boxIds?.length && boxIds.every((id) => id !== undefined)) {
-            recordTextBoxClearance(measure, boxIds);
-          }
+      const passed = [...(previousPageBoxes ?? []), ...passedTables];
+      if (passed.length > 0) measure = markPageStart(measure, passed);
+      if (
+        measure.kind === "paragraph" &&
+        previousPageBoxes === undefined &&
+        (measure.lines.at(0)?.floatSkipBefore ?? 0) > 0
+      ) {
+        // A zone that ends above the paragraph did not move it; every zone
+        // that reaches it must be a box whose page the settle step can check.
+        const boxIds = blockZones
+          ?.filter((zone) => zone.bottomY > cumulativeY)
+          .map((zone) => paragraphTextBoxes.get(zone));
+        if (boxIds?.length && boxIds.every((id) => id !== undefined)) {
+          recordTextBoxClearance(measure, boxIds);
         }
+      }
+      if (
+        projectedTables.length > 0 &&
+        measure.kind === "paragraph" &&
+        !isUndecoratedParagraphMark(block)
+      ) {
+        const blockBottom = blockTop + measure.totalHeight;
+        recordTableReaches(
+          measure,
+          projectedTables.flatMap(({ tableId, zone }) =>
+            zone.leftMargin + zone.rightMargin > 0 &&
+            zone.topY < blockBottom &&
+            zone.bottomY > blockTop
+              ? [{ tableId, bottomPx: zone.bottomY - blockTop }]
+              : [],
+          ),
+        );
+        activeTablePageRects = activeTablePageRects.filter(
+          ({ template }) =>
+            options?.tablePageEnds?.get(template.blockId)?.blockId !== block.id,
+        );
       }
 
       // Paragraphs clear floating exclusions internally (findClearLineY inside

@@ -8,6 +8,7 @@
 import { panic } from "better-result";
 
 import { columnPictureClipViewportForColumn } from "../utils/paragraphInlineLayout";
+import { recordFragmentColumn } from "./measure/tablePageEnds";
 import {
   isAtFollowingColumnStart,
   resolveParagraphGap,
@@ -949,6 +950,7 @@ export function createPaginator(options: PaginatorOptions): {
     }
     const fragments = state.page.fragments;
     fragments.push(fragment);
+    recordFragmentColumn(fragment, state.columnIndex);
   }
 
   function addUnflowedFragment(fragment: Fragment): PageState {
