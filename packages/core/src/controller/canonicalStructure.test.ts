@@ -328,6 +328,16 @@ test("section break commands apply to every selected paragraph in both editor mo
         ({ sectionProperties }) => sectionProperties?.sectionStart,
       ),
     ).toEqual(["nextPage", "nextPage"]);
+    // A suggestion is recorded on each break; a direct edit records none.
+    expect(
+      paragraphs(session).map(({ sectionProperties }) =>
+        sectionProperties?.propertyChanges?.map(({ info }) => info.author),
+      ),
+    ).toEqual(
+      mode.type === "suggesting"
+        ? [[mode.author], [mode.author]]
+        : [undefined, undefined],
+    );
     state = accept(session, state, session.prepareUndo(state).unwrap());
     expect(session.document).toStrictEqual(original);
   }
