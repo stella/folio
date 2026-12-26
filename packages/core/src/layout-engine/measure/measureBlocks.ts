@@ -1636,6 +1636,7 @@ export function measureBlocks(
   // frame is kept per zone.
   const zonesByAnchor = new Map<number, FloatingImageZone[]>();
   const pagePinnedBandZones = new Set<FloatingImageZone>();
+  const marginRelativeZones = new Set<FloatingImageZone>();
   const paragraphTextBoxes = new Map<FloatingImageZone, FlowBlock["id"]>();
   for (const z of adjustedZones) {
     const existing = zonesByAnchor.get(z.anchorBlockIndex) ?? [];
@@ -1644,10 +1645,13 @@ export function measureBlocks(
     // dropped here.
     const {
       anchorBlockIndex: _anchorBlockIndex,
-      isMarginRelative: _isMarginRelative,
+      isMarginRelative,
       paragraphTextBoxId,
       ...zone
     } = z;
+    if (isMarginRelative) {
+      marginRelativeZones.add(zone);
+    }
     if (paragraphTextBoxId !== undefined) {
       paragraphTextBoxes.set(zone, paragraphTextBoxId);
     }
@@ -1770,16 +1774,26 @@ export function measureBlocks(
     if (anchorIndices.has(blockIndex)) {
       const anchorPageY = options?.tableAnchorPageYs?.get(block.id);
       if (anchorPageY !== undefined) {
+        const measuredPageRelativeY = pageRelativeY;
         pageRelativeY = anchorPageY - blockContentTop;
+        // The cursor moves back when the text has run onto a new page, which
+        // the earlier tables are not on.
+        if (pageRelativeY < measuredPageRelativeY) {
+          activeTablePageRects = [];
+        }
       }
       const anchorZones = zonesByAnchor.get(blockIndex) ?? [];
-      activeTablePageRects = (tableRectsByAnchor.get(blockIndex) ?? []).map(
-        (template) =>
-          activateFloatingTablePageRect(
-            template,
-            blockContentTop + pageRelativeY,
-          ),
-      );
+      const anchorY = blockContentTop + pageRelativeY;
+      // Tables are held in page coordinates, so one that still reaches below
+      // this anchor keeps narrowing the text beside it.
+      activeTablePageRects = [
+        ...activeTablePageRects.filter(
+          ({ pageBottom }) => pageBottom > anchorY,
+        ),
+        ...(tableRectsByAnchor.get(blockIndex) ?? []).map((template) =>
+          activateFloatingTablePageRect(template, anchorY),
+        ),
+      ];
       // Floating-image anchors open a fresh local frame (cumulativeY → 0), as
       // do bands positioned from their paragraph or line. A page/margin-pinned
       // band instead reserves against the page, so it
@@ -1794,21 +1808,30 @@ export function measureBlocks(
         anchorZones.every((zone) => pagePinnedBandZones.has(zone));
       cumulativeY =
         bandOnlyAnchor || activeTablePageRects.length > 0 ? pageRelativeY : 0;
-      // A page-pinned band sharing a local frame moves into that frame.
-      const pageFrameShift = cumulativeY - pageRelativeY;
-      activeZones = anchorZones;
-      if (pageFrameShift !== 0) {
-        activeZones = [];
-        for (const zone of anchorZones) {
-          activeZones.push(
-            pagePinnedBandZones.has(zone)
-              ? Object.assign({}, zone, {
-                  topY: zone.topY + pageFrameShift,
-                  bottomY: zone.bottomY + pageFrameShift,
-                })
-              : zone,
-          );
+      // Each zone moves into the frame the anchor's blocks are measured in: a
+      // page-pinned band from the page, one placed from its anchor from there.
+      activeZones = [];
+      for (const zone of anchorZones) {
+        let shift = 0;
+        if (pagePinnedBandZones.has(zone)) {
+          shift = cumulativeY - pageRelativeY;
+        } else if (!marginRelativeZones.has(zone)) {
+          shift = cumulativeY;
         }
+        if (shift === 0) {
+          activeZones.push(zone);
+          continue;
+        }
+        const shifted = {
+          ...zone,
+          topY: zone.topY + shift,
+          bottomY: zone.bottomY + shift,
+        };
+        const textBoxId = paragraphTextBoxes.get(zone);
+        if (textBoxId !== undefined) {
+          paragraphTextBoxes.set(shifted, textBoxId);
+        }
+        activeZones.push(shifted);
       }
     }
 
