@@ -223,6 +223,7 @@ export type ClientBatchOps = {
 // @public
 export type ClientChangeBatch = SequencedBatch & {
     readonly kind: ClientBatchKind;
+    readonly moved?: string;
 };
 
 // @public
@@ -2083,7 +2084,7 @@ export const transferParagraphPropertySnapshot: (input: TransferParagraphPropert
 export const transformBatch: (batch: DocumentBatch, over: readonly SequencedBatch[], options?: TransformOptions) => Result<DocumentBatch, BatchRejection>;
 
 // @public
-export const transformPosition: (position: TextPosition, over: readonly SequencedBatch[], affinity?: "before" | "after") => TextPosition | undefined;
+export const transformPosition: (position: TextPosition, over: readonly MovingBatch[], affinity?: "before" | "after") => TextPosition | undefined;
 
 // @public
 export const trimIdLease: (lease: IdLease, ids: readonly LeasedId[]) => IdLease;
