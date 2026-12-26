@@ -289,7 +289,7 @@
       "name": "@stll/folio-react",
       "version": "0.53.0",
       "dependencies": {
-        "@base-ui/react": "1.10.0",
+        "@base-ui/react": "^1.10.0",
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",
         "@types/react": "^19.3.4",
