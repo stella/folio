@@ -1247,7 +1247,14 @@ export type FolioAIEditSkipReason =
 * also by deleting the paragraph or text that holds it. Nothing was
 * applied; `message` names the lock.
 */
-"contentControlLock" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation"
+"contentControlLock"
+/**
+* The place is inside the instruction of a field that opens in one
+* paragraph and reaches its result in a later one, where text shows
+* nothing. Nothing was applied; `message` names the field's first and last
+* paragraph. Insert before the first or after the last.
+*/
+| "insideFieldInstruction" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation"
 /** The paragraph already owns the one `w:pPrChange` OOXML permits. */
 | "pendingParagraphPropertyChange"
 /** The affected run already owns the one `w:rPrChange` OOXML permits. */

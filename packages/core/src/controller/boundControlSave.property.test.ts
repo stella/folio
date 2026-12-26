@@ -12,6 +12,7 @@ import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 import {
   type ClientChangeBatch,
   DOCUMENT_OP_SCHEMA_VERSION,
+  DOCUMENT_OP_TYPES,
   type DocumentOp,
   type EditorIntent,
 } from "@stll/docx-core/ops";
@@ -95,9 +96,19 @@ const controlArb = fc.record({
   place: fc.constantFrom("inline", "block", "header"),
   /**
    * The control's text may be older than its store, a prompt, or hold a
-   * reviewer's insertion no one has judged.
+   * reviewer's suggestion no one has judged: an insertion its store already
+   * holds, or, of a control around paragraphs, a break it does not hold yet
+   * ("broken") or one it no longer holds ("joined").
    */
-  shown: fc.constantFrom("store", "stale", "prompt", "pending"),
+  shown: fc.constantFrom(
+    "store",
+    "stale",
+    "prompt",
+    "pending",
+    "pending",
+    "broken",
+    "joined",
+  ),
   id: fc.constantFrom("stated", "missing"),
   runs: fc.constantFrom("one", "two"),
 });
@@ -125,6 +136,9 @@ const bindingXml = (store: number, node: number) =>
 const twinXml = (node: number, id: number | undefined) =>
   `<w:sdt><w:sdtPr><w:tag w:val="twin"/>${id === undefined ? "" : `<w:id w:val="${String(id)}"/>`}${bindingXml(0, node)}</w:sdtPr><w:sdtContent><w:r><w:t>${TWIN_VALUE}</w:t></w:r></w:sdtContent></w:sdt>`;
 
+const isSplit = (shown: GeneratedControl["shown"]) =>
+  shown === "broken" || shown === "joined";
+
 const controlXml = (
   { store, node, shown, runs, place, id }: GeneratedControl,
   index: number,
@@ -135,6 +149,8 @@ const controlXml = (
     stale: `old ${value}`,
     prompt: PROMPT,
     pending: value,
+    broken: value,
+    joined: value,
   } as const satisfies Record<GeneratedControl["shown"], string>;
   const text = texts[shown];
   const run = (piece: string, properties = "") =>
@@ -146,10 +162,16 @@ const controlXml = (
       ? run(text)
       : `${run(first, "<w:rPr><w:b/></w:rPr>")}${run(rest.join(""))}`;
   const content = shown === "pending" && rest.length > 0 ? pending : plain;
-  const paragraph = (inner: string) =>
-    `<w:p w14:paraId="1000000${String(index + 1)}">${inner}</w:p>`;
+  const paragraph = (inner: string, series = 1) =>
+    `<w:p w14:paraId="${String(series)}000000${String(index + 1)}">${inner}</w:p>`;
   const control = (inner: string) =>
     `<w:sdt><w:sdtPr><w:tag w:val="${String(index)}"/>${id === "stated" ? `<w:id w:val="${String(index + 40)}"/>` : ""}${shown === "prompt" ? "<w:showingPlcHdr/>" : ""}${bindingXml(store, node)}</w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+  if (place === "block" && isSplit(shown) && rest.length > 0) {
+    const mark = `<w:pPr><w:rPr><w:${shown === "broken" ? "ins" : "del"} w:id="${String(index + 60)}" w:author="Reviewer"/></w:rPr></w:pPr>`;
+    return control(
+      `${paragraph(`${mark}${run(first)}`)}${paragraph(run(rest.join("")), 4)}`,
+    );
+  }
   return place === "block"
     ? control(paragraph(content))
     : paragraph(`${run("L")}${control(content)}${run("R")}`);
@@ -230,19 +252,56 @@ const packageOf = async ({ values, body, header }: PackageParts) => {
   return (await zip.generate({ compression: "store" })).buffer;
 };
 
+const paragraphsIn = (value: unknown): Paragraph[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (item): item is Paragraph =>
+          typeof item === "object" &&
+          item !== null &&
+          "type" in item &&
+          item.type === "paragraph",
+      )
+    : [];
+
+/** The changes no one has judged of the breaks inside a control. */
+const breakMarks = (content: unknown) =>
+  paragraphsIn(content)
+    .slice(0, -1)
+    .map(({ pPrMark }) => pPrMark);
+
 /**
- * Each control's text by tag, with tracked changes shown as made and a prompt
- * as no text. A saved control is marked as showing a prompt only beside one.
+ * Each control's text by tag, a prompt as no text: as `shown`, with tracked
+ * changes made, or as `stated`, with every one rejected. A saved control is
+ * marked as showing a prompt only beside one.
  */
 const controlTexts = (
   document: ReadonlyDocument,
-  of: "session" | "file" = "session",
+  {
+    of = "session",
+    view,
+  }: { of?: "session" | "file"; view: "shown" | "stated" },
 ): Map<string, string> => {
+  const left = view === "shown" ? "deletion" : "insertion";
   const texts = new Map<string, string>();
   const textOf = (value: unknown): string => {
     if (typeof value !== "object" || value === null) return "";
-    if (Array.isArray(value)) return value.map(textOf).join("");
-    if ("type" in value && value.type === "deletion") return "";
+    if (Array.isArray(value)) {
+      const breaks = breakMarks(value);
+      const gone = view === "shown" ? ["del", "moveFrom"] : ["ins", "moveTo"];
+      return value
+        .map((item, index) => {
+          if (index >= breaks.length) return textOf(item);
+          const mark = breaks[index];
+          const isGone =
+            mark !== undefined &&
+            (gone.includes(mark.kind) ||
+              (view === "shown" && mark.deletion !== undefined));
+          return `${textOf(item)}${isGone ? "" : "\n"}`;
+        })
+        .join("");
+    }
+    if ("type" in value && value.type === left) return "";
+    if ("type" in value && value.type === "break") return "\n";
     if ("type" in value && value.type === "text" && "text" in value)
       return String(value.text);
     return Object.values(value).map(textOf).join("");
@@ -253,8 +312,9 @@ const controlTexts = (
       for (const item of value.values()) visit(item);
       return;
     }
-    // Shown as made, a deletion takes the controls in it away.
-    if ("type" in value && value.type === "deletion") return;
+    // Shown as made, a deletion takes the controls in it away; rejected, an
+    // insertion does.
+    if ("type" in value && value.type === left) return;
     if (
       "type" in value &&
       (value.type === "inlineSdt" || value.type === "blockSdt") &&
@@ -315,7 +375,11 @@ const pendingControls = (document: ReadonlyDocument): Set<string> => {
       ) {
         const tag = String(value.properties.tag);
         within = [...inside, tag];
-        if (isInserted) pending.add(tag);
+        if (
+          isInserted ||
+          ("content" in value && breakMarks(value.content).some(Boolean))
+        )
+          pending.add(tag);
       }
     }
     for (const field of Object.values(value)) visit(field, within, isWithin);
@@ -326,18 +390,39 @@ const pendingControls = (document: ReadonlyDocument): Set<string> => {
   return pending;
 };
 
+/** The controls around several paragraphs, which take no value of another. */
+const severalParagraphs = (document: ReadonlyDocument): Set<string> =>
+  new Set(
+    readModel(document).package.document.content.flatMap((block) =>
+      block.type === "blockSdt" && breakMarks(block.content).length > 0
+        ? (block.properties.tag ?? [])
+        : [],
+    ),
+  );
+
 const nodeKey = ({ store, node }: GeneratedControl) => `${store}:${node}`;
 
 type ExpectedSaveOptions = {
   generated: GeneratedPackage;
   opened: ReadonlyMap<string, string>;
-  /** The text of every control, one no longer there with the text it had last. */
+  /** The text each control states, one no longer there as it was last. */
   now: ReadonlyMap<string, string>;
+  /** The text each control shows, suggestions included. */
+  shown: ReadonlyMap<string, string>;
   /** The controls that are there. */
   present: ReadonlySet<string>;
   /** The controls holding a tracked change. */
   pending: ReadonlySet<string>;
+  /** The controls around several paragraphs. */
+  several: ReadonlySet<string>;
   order: readonly string[];
+  /** The controls whose text accepting a suggestion last changed. */
+  accepted?: ReadonlySet<string>;
+  /**
+   * The controls that came with a suggestion and held none once since, in
+   * document order, one no longer there last.
+   */
+  judged?: ReadonlySet<string>;
 };
 
 /**
@@ -345,22 +430,39 @@ type ExpectedSaveOptions = {
  * control whose text is again the opened one is not edited: with A edited and
  * then its twin B set back to the opened text by hand, A's edit stands. An
  * edited control an edit then removed still has its say, and a control with a
- * pending change keeps its own text beside another's value.
+ * pending change states what stands without it and keeps its own content. An
+ * accepted suggestion says so when it replaces another's edit. The store can
+ * already hold a rejected one, so what judging leaves counts as well, as an
+ * edit made before every other one where it changed no text.
  */
 const expectedSave = ({
   generated,
   opened,
   now,
+  shown,
   present,
   pending,
+  several,
   order,
+  accepted = new Set(),
+  judged = new Set(),
 }: ExpectedSaveOptions) => {
   const winners = new Map<string, string>();
-  for (const tag of order) {
+  let isReplaced = false;
+  for (const tag of [
+    ...[...judged].filter((each) => !order.includes(each)),
+    ...order,
+  ]) {
     const control = generated.controls[Number(tag)];
     const text = now.get(tag);
-    if (control !== undefined && text !== undefined && text !== opened.get(tag))
-      winners.set(nodeKey(control), text);
+    if (control === undefined || text === undefined) continue;
+    const isRestored =
+      judged.has(tag) &&
+      text !== generated.values[control.store]?.[control.node];
+    if (text === opened.get(tag) && !isRestored) continue;
+    const winner = winners.get(nodeKey(control));
+    isReplaced ||= accepted.has(tag) && winner !== undefined && winner !== text;
+    winners.set(nodeKey(control), text);
   }
   const raw = sourceStores(generated).map((store, storeIndex) =>
     store.map((spelled, node) => {
@@ -373,16 +475,19 @@ const expectedSave = ({
     const tag = String(index);
     if (!present.has(tag)) return [];
     const winner = winners.get(nodeKey(control));
-    if (winner !== undefined && pending.has(tag) && now.get(tag) !== winner) {
-      isUnmatched = true;
-      return [[tag, now.get(tag)]];
+    if (pending.has(tag) || several.has(tag)) {
+      isUnmatched ||= winner !== undefined && now.get(tag) !== winner;
+      return [[tag, shown.get(tag)]];
     }
     return [[tag, winner ?? generated.values[control.store]?.[control.node]]];
   });
   return {
     stores: raw.map(storeXml),
     controls,
-    diagnostics: isUnmatched ? ["boundControlUnmatched"] : [],
+    diagnostics: [
+      ...(isReplaced ? ["boundControlReplaced"] : []),
+      ...(isUnmatched ? ["boundControlUnmatched"] : []),
+    ],
   };
 };
 
@@ -390,7 +495,7 @@ const savedState = async (buffer: ArrayBuffer) => {
   const zip = await ZipArchive.read(buffer);
   const reopened = controlTexts(
     await parseDocx(buffer, { preloadFonts: false }),
-    "file",
+    { of: "file", view: "shown" },
   );
   return {
     stores: await Promise.all(
@@ -413,14 +518,21 @@ const boundDiagnostics = ({
     .map(({ type }) => type)
     .filter((type) => type.startsWith("boundControl"));
 
+/** A place in a control, its two ends more often than any other. */
+const fractionArb = fc.oneof(
+  { weight: 1, arbitrary: fc.constant(0) },
+  { weight: 1, arbitrary: fc.constant(1) },
+  { weight: 3, arbitrary: fc.double({ min: 0, max: 1, noNaN: true }) },
+);
+
 const stepArb = fc.oneof(
   {
     weight: 4,
     arbitrary: fc.record({
       kind: fc.constantFrom("type", "suggest", "delete"),
       control: fc.nat(),
-      from: fc.double({ min: 0, max: 1, noNaN: true }),
-      to: fc.double({ min: 0, max: 1, noNaN: true }),
+      from: fractionArb,
+      to: fractionArb,
       text: fc.constantFrom("n", "<&>'\"", " é ", "🙂"),
       /** Whether an edit at the control's edge belongs to the control. */
       edge: fc.constantFrom("inside", "outside"),
@@ -429,8 +541,48 @@ const stepArb = fc.oneof(
   {
     weight: 1,
     arbitrary: fc.record({
-      kind: fc.constant("move"),
+      kind: fc.constantFrom("move", "remove"),
       control: fc.nat(),
+    }),
+  },
+  {
+    // Judges every suggestion in a control.
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constantFrom("accept", "reject"),
+      control: fc.nat(),
+    }),
+  },
+  {
+    // The controls on its node are typed over, the last ones with what it
+    // shows, and then its suggestions are judged or left. Before that, all of
+    // it can be suggested over, as it came or once it was typed over.
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant("contest"),
+      over: fc.constantFrom("nothing", "opened", "typed"),
+      end: fc.constantFrom("accept", "accept", "reject", "leave"),
+      control: fc.nat(),
+    }),
+  },
+  {
+    // Judges the suggestions a control came with, then removes it or suggests
+    // over all of it.
+    weight: 8,
+    arbitrary: fc.record({
+      kind: fc.constant("retire"),
+      after: fc.constantFrom("remove", "suggestOver"),
+      resolution: fc.constantFrom("accept", "reject"),
+      control: fc.nat(),
+    }),
+  },
+  {
+    // A break in a control around paragraphs.
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constantFrom("split", "suggestSplit"),
+      control: fc.nat(),
+      from: fractionArb,
     }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
@@ -442,6 +594,15 @@ const stepArb = fc.oneof(
     }),
   },
 );
+
+type Step = ReturnType<typeof stepArb.generate>["value"];
+/** A step as it is taken: a "retire" is two. */
+type TakenStep =
+  | Exclude<Step, { kind: "retire" }>
+  | {
+      kind: "accept" | "reject" | "remove" | "suggestOver";
+      control: number;
+    };
 
 const HEADER = { kind: "header", rId: "rId3" } as const;
 type Story = "main" | typeof HEADER;
@@ -457,6 +618,7 @@ const lengthOf = (content: readonly ParagraphContent[]): number => {
     if (item.type === "run") {
       for (const child of item.content)
         if (child.type === "text") length += child.text.length;
+        else if (child.type === "break") length += 1;
     } else if (
       item.type === "insertion" ||
       item.type === "deletion" ||
@@ -511,6 +673,38 @@ const placeOf = (
   return undefined;
 };
 
+/** The tracked changes in the control with `tag`, its breaks' included. */
+const revisionsIn = (blocks: readonly BlockContent[], tag: string) => {
+  const found: number[] = [];
+  const visit = (content: readonly ParagraphContent[], isInside: boolean) => {
+    for (const item of content) {
+      if (item.type === "inlineSdt")
+        visit(item.content, isInside || item.properties.tag === tag);
+      if (item.type !== "insertion" && item.type !== "deletion") continue;
+      const isAround = item.content.some(
+        (held) => held.type === "inlineSdt" && held.properties.tag === tag,
+      );
+      if (isInside || isAround) found.push(item.info.id);
+      visit(item.content, isInside);
+    }
+  };
+  for (const block of blocks) {
+    const isWhole = block.type === "blockSdt" && block.properties.tag === tag;
+    if (isWhole)
+      for (const mark of breakMarks(block.content))
+        if (mark !== undefined)
+          found.push(
+            mark.info.id,
+            ...(mark.deletion === undefined ? [] : [mark.deletion.info.id]),
+          );
+    for (const { content } of paragraphsIn(
+      block.type === "blockSdt" ? block.content : [block],
+    ))
+      visit(content, isWhole);
+  }
+  return [...new Set(found)];
+};
+
 const blocksOf = (session: CanonicalSession, story: Story) => {
   const { document, headers } = readModel(session.document).package;
   return story === "main"
@@ -528,11 +722,35 @@ test("an edit of a bound control in the editor is saved to its store and every c
         const session = createCanonicalSession(
           await parseDocx(source, { preloadFonts: false }),
         ).unwrap();
-        const opened = controlTexts(session.document);
+        const opened = controlTexts(session.document, { view: "stated" });
         /** The text of every control, one no longer there as it was last. */
         const now = new Map(opened);
         let order: string[] = [];
-        const undo: { order: string[]; story: Story }[] = [];
+        let accepted = new Set<string>();
+        const arrived = pendingControls(session.document);
+        /** Those that arrived pending and held nothing pending once since. */
+        let judged = new Set<string>();
+        type Past = {
+          order: string[];
+          accepted: Set<string>;
+          judged: Set<string>;
+          story: Story;
+        };
+        const undo: Past[] = [];
+        let splits = 0;
+        const judge = () => {
+          const pending = pendingControls(session.document);
+          const present = [
+            ...controlTexts(session.document, { view: "shown" }).keys(),
+          ];
+          judged = new Set([
+            ...present.filter(
+              (tag) =>
+                arrived.has(tag) && (!pending.has(tag) || judged.has(tag)),
+            ),
+            ...[...judged].filter((tag) => !present.includes(tag)),
+          ]);
+        };
         const stateOf = (story: Story) =>
           EditorState.create({
             schema,
@@ -553,21 +771,109 @@ test("an edit of a bound control in the editor is saved to its store and every c
             commit: prepared.value,
           }).isOk();
         };
-        const edit = (story: Story, intent: EditorIntent): boolean => {
-          const previous = [...order];
-          if (!publish(story, (state) => session.prepareIntent(state, intent)))
-            return false;
+        const change = (
+          story: Story,
+          prepare: Parameters<typeof publish>[1],
+          isAccepting = false,
+        ): boolean => {
+          const previous = { order, accepted, judged, story };
+          const shownBefore = controlTexts(session.document, { view: "shown" });
+          if (!publish(story, prepare)) return false;
           session.breakUndoGroup();
-          undo.push({ order: previous, story });
-          for (const [tag, text] of controlTexts(session.document)) {
-            if (text !== now.get(tag))
+          undo.push(previous);
+          accepted = new Set(accepted);
+          const shown = controlTexts(session.document, { view: "shown" });
+          for (const [tag, text] of controlTexts(session.document, {
+            view: "stated",
+          })) {
+            if (text !== now.get(tag)) {
               order = [...order.filter((other) => other !== tag), tag];
+              // Typing what a suggestion shows takes it as accepting it does.
+              if (isAccepting || shown.get(tag) === shownBefore.get(tag))
+                accepted.add(tag);
+              else accepted.delete(tag);
+            }
             now.set(tag, text);
           }
+          judge();
           return true;
         };
+        const edit = (story: Story, intent: EditorIntent): boolean =>
+          change(story, (state) => session.prepareIntent(state, intent));
+        /**
+         * One of the controls that arrived pending, where there is any. Only
+         * one in a line can be removed.
+         */
+        const arrivedAt = (choice: number, after: "remove" | "suggestOver") => {
+          const inLine = [...arrived].filter(
+            (tag) => generated.controls[Number(tag)]?.place !== "block",
+          );
+          const tags =
+            after === "remove" && inLine.length > 0 ? inLine : [...arrived];
+          return Number(tags[choice % Math.max(1, tags.length)] ?? choice);
+        };
+        /** One of the controls on the node that has the most. */
+        const contestedAt = (choice: number) => {
+          const onNode = Map.groupBy(generated.controls.keys(), (index) =>
+            nodeKey(generated.controls[index] ?? panic("Expected a control.")),
+          );
+          const [most = []] = [...onNode.values()].toSorted(
+            (left, right) => right.length - left.length,
+          );
+          return most[choice % Math.max(1, most.length)] ?? choice;
+        };
+        const storyOf = (index: number): Story =>
+          generated.controls[index]?.place === "header" ? HEADER : "main";
+        const typeOver = (tag: string, text: string) => {
+          const story = storyOf(Number(tag));
+          const place = placeOf(blocksOf(session, story), tag);
+          if (place === undefined) return;
+          const { blockId, start, length } = place;
+          edit(story, {
+            type: "replaceText",
+            from: { story, blockId, offset: start },
+            to: { story, blockId, offset: start + length },
+            text,
+            inside: { start: true, end: true },
+          });
+        };
+        const resolveIn = (index: number, resolution: "accept" | "reject") => {
+          const story = storyOf(index);
+          const revisionIds = revisionsIn(
+            blocksOf(session, story),
+            String(index),
+          );
+          session.setMode({ type: "editing" });
+          if (revisionIds.length === 0) return;
+          const isResolved = change(
+            "main",
+            (state) =>
+              story === "main"
+                ? session.prepareResolve(state, { revisionIds, resolution })
+                : session.prepareOperations(state, [
+                    {
+                      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+                      story,
+                      revisionIds,
+                      decision: resolution,
+                    },
+                  ]),
+            resolution === "accept",
+          );
+          expect(isResolved).toBe(true);
+        };
+        const taken = (step: Step): TakenStep[] => {
+          if (step.kind === "contest")
+            return [{ ...step, control: contestedAt(step.control) }];
+          if (step.kind !== "retire") return [step];
+          const control = arrivedAt(step.control, step.after);
+          return [
+            { kind: step.resolution, control },
+            { kind: step.after, control },
+          ];
+        };
         for (const step of [
-          ...steps,
+          ...steps.flatMap(taken),
           { kind: "save", mode: "selective" } as const,
         ]) {
           if (step.kind === "undo") {
@@ -580,9 +886,12 @@ test("an edit of a bound control in the editor is saved to its store and every c
             )
               continue;
             undo.pop();
-            ({ order } = last);
-            for (const [tag, text] of controlTexts(session.document))
+            ({ order, accepted, judged } = last);
+            for (const [tag, text] of controlTexts(session.document, {
+              view: "stated",
+            }))
               now.set(tag, text);
+            judge();
             continue;
           }
           if (step.kind !== "save") {
@@ -590,7 +899,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
             const index = step.control % generated.controls.length;
             const control =
               generated.controls[index] ?? panic("Expected a control.");
-            const story: Story = control.place === "header" ? HEADER : "main";
+            const story = storyOf(index);
             const place = placeOf(blocksOf(session, story), String(index));
             if (place === undefined) continue;
             const at = (offset: number, blockId = place.blockId) => ({
@@ -598,7 +907,58 @@ test("an edit of a bound control in the editor is saved to its store and every c
               blockId,
               offset,
             });
-            if (step.kind === "move") {
+            if (step.kind === "suggestOver") {
+              session.setMode({ type: "suggesting", author: "Reviewer" });
+              typeOver(String(index), "🙂");
+              continue;
+            }
+            if (step.kind === "contest") {
+              session.setMode({ type: "editing" });
+              if (step.over === "typed") typeOver(String(index), "é");
+              session.setMode({ type: "suggesting", author: "Reviewer" });
+              if (step.over !== "nothing") typeOver(String(index), "🙂");
+              const text =
+                controlTexts(session.document, { view: "shown" }).get(
+                  String(index),
+                ) ?? "";
+              session.setMode({ type: "editing" });
+              for (const [turn, tag] of generated.controls
+                .flatMap((other, otherIndex) =>
+                  otherIndex !== index && nodeKey(other) === nodeKey(control)
+                    ? String(otherIndex)
+                    : [],
+                )
+                .entries())
+                typeOver(tag, turn === 0 ? "n" : text);
+              if (step.end !== "leave") resolveIn(index, step.end);
+              continue;
+            }
+            if (step.kind === "accept" || step.kind === "reject") {
+              resolveIn(index, step.kind);
+              continue;
+            }
+            if (step.kind === "split" || step.kind === "suggestSplit") {
+              // A control whose text opening replaced is not split here.
+              if (
+                control.place !== "block" ||
+                control.shown === "stale" ||
+                control.shown === "prompt"
+              )
+                continue;
+              session.setMode(
+                step.kind === "split"
+                  ? { type: "editing" }
+                  : { type: "suggesting", author: "Reviewer" },
+              );
+              splits += 1;
+              edit(story, {
+                type: "splitParagraph",
+                at: at(Math.floor(step.from * place.length)),
+                newBlockId: `5000${String(splits).padStart(4, "0")}`,
+              });
+              continue;
+            }
+            if (step.kind === "move" || step.kind === "remove") {
               const { inline, start, length } = place;
               if (inline === undefined || length === 0) continue;
               session.setMode({ type: "editing" });
@@ -610,6 +970,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
               });
               if (
                 !isCut ||
+                step.kind === "remove" ||
                 placeOf(blocksOf(session, story), String(index)) !== undefined
               )
                 continue;
@@ -632,6 +993,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
               ).toBe(true);
               continue;
             }
+            if (!("edge" in step)) continue;
             const ends = [step.from, step.to]
               .map(
                 (fraction) => place.start + Math.floor(fraction * place.length),
@@ -671,15 +1033,21 @@ test("an edit of a bound control in the editor is saved to its store and every c
           });
           expect({
             ...(await savedState(saved.buffer)),
-            diagnostics: boundDiagnostics(saved),
+            diagnostics: boundDiagnostics(saved).toSorted(),
           }).toEqual(
             expectedSave({
               generated,
               opened,
               now,
-              present: new Set(controlTexts(session.document).keys()),
+              shown: controlTexts(session.document, { view: "shown" }),
+              present: new Set(
+                controlTexts(session.document, { view: "shown" }).keys(),
+              ),
               pending: pendingControls(session.document),
+              several: severalParagraphs(session.document),
               order,
+              accepted,
+              judged,
             }),
           );
           if (session.beginSaveBaseline(snapshot.version))
@@ -692,7 +1060,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
     ),
     {
       id: "an edit of a bound control in the editor is saved to its store and every control on the node",
-      numRuns: 40,
+      numRuns: 150,
     },
   );
 });
@@ -829,15 +1197,20 @@ const make = {
   redo: { kind: "redo" },
 } as const;
 
-/** The text of inline content with tracked changes shown as made. */
-const textIn = (content: readonly ParagraphContent[]): string =>
+/** The text of inline content with tracked changes made, or rejected. */
+const textIn = (
+  content: readonly ParagraphContent[],
+  view: "shown" | "stated",
+): string =>
   content
     .map((item) => {
       if (item.type === "run")
         return item.content
           .map((child) => (child.type === "text" ? child.text : ""))
           .join("");
-      return item.type === "insertion" ? textIn(item.content) : "";
+      return item.type === (view === "shown" ? "insertion" : "deletion")
+        ? textIn(item.content, view)
+        : "";
     })
     .join("");
 
@@ -845,12 +1218,17 @@ const textIn = (content: readonly ParagraphContent[]): string =>
 type Twin = {
   name: number;
   node: number;
+  /** The text it states: a suggestion adds nothing until it is accepted. */
   text: string;
+  /** The text it shows, suggestions included. */
+  shown: string;
   /** The text it came with. */
   base: string;
   /** When its text last changed. */
   at: number;
   isPending: boolean;
+  /** Whether accepting a suggestion last changed its text. */
+  isAccepted: boolean;
   /** How a paste put it there, unless it moved. */
   pasted?: "copy" | "piece";
 };
@@ -861,8 +1239,8 @@ type TwinModel = {
   /** Each text a piece holds or held since it was cut, by {@link pieceKey}. */
   pieces: Set<string>;
 };
-const pieceKey = ({ node, text }: Pick<Twin, "node" | "text">) =>
-  `${String(node)} ${text}`;
+const pieceKey = ({ node, shown }: Pick<Twin, "node" | "shown">) =>
+  `${String(node)} ${shown}`;
 
 const isBoundTwin = (item: ParagraphContent): item is InlineSdt =>
   item.type === "inlineSdt";
@@ -870,26 +1248,31 @@ const isBoundTwin = (item: ParagraphContent): item is InlineSdt =>
 /** What a save must write for the model, and what the file must show. */
 const expectedTwins = (twins: readonly Twin[], deleted: readonly Twin[]) => {
   const saved = new Map<number, string>();
-  for (const { node, text, base, pasted } of [...twins, ...deleted].toSorted(
+  const diagnostics = new Set<string>();
+  const save = ({ node, text, isAccepted }: Twin) => {
+    if (isAccepted && (saved.get(node) ?? text) !== text)
+      diagnostics.add("boundControlReplaced");
+    saved.set(node, text);
+  };
+  const isLastOne = (twin: Twin) =>
+    twin.pasted !== undefined &&
+    twins.includes(twin) &&
+    twins.every((other) => other === twin || other.node !== twin.node);
+  for (const twin of [...twins, ...deleted].toSorted(
     (left, right) => left.at - right.at,
   ))
-    if (pasted !== "piece" && text !== base) saved.set(node, text);
-  for (const [index, { node, text, pasted }] of twins.entries())
-    if (
-      pasted !== undefined &&
-      twins.every((other, at) => at === index || other.node !== node)
-    )
-      saved.set(node, text);
-  const diagnostics = new Set<string>();
-  const controls = twins.map(({ node, text, pasted, isPending }) => {
+    if (twin.pasted !== "piece" && twin.text !== twin.base && !isLastOne(twin))
+      save(twin);
+  for (const twin of twins) if (isLastOne(twin)) save(twin);
+  const controls = twins.map(({ node, text, shown, pasted, isPending }) => {
     const value = saved.get(node) ?? (pasted === undefined ? text : TWIN_VALUE);
-    if (text === value) return { text, isBound: true };
+    if (text === value) return { text: shown, isBound: true };
     if (pasted === "piece") {
       diagnostics.add("boundControlUnbound");
-      return { text, isBound: false };
+      return { text: shown, isBound: false };
     }
     if (isPending) diagnostics.add("boundControlUnmatched");
-    return { text: isPending ? text : value, isBound: true };
+    return { text: isPending ? shown : value, isBound: true };
   });
   return {
     store: storeXml(NODES.map((_, node) => saved.get(node) ?? TWIN_VALUE)),
@@ -964,7 +1347,16 @@ const checkTwins = async (
   let names = 0;
   const newTwin = (node: number, text = TWIN_VALUE): Twin => {
     names += 1;
-    return { name: names, node, text, base: text, at: 0, isPending: false };
+    return {
+      name: names,
+      node,
+      text,
+      shown: text,
+      base: text,
+      at: 0,
+      isPending: false,
+      isAccepted: false,
+    };
   };
 
   let model: TwinModel = {
@@ -1012,9 +1404,14 @@ const checkTwins = async (
       expect(shown).toHaveLength(known.length);
       for (const [index, twin] of known.entries()) {
         const held = shown[index]?.content ?? [];
-        const text = textIn(held);
-        if (text !== twin.text) twin.at = edits;
+        const text = textIn(held, "stated");
+        const shownText = textIn(held, "shown");
+        if (text !== twin.text) {
+          twin.at = edits;
+          twin.isAccepted = shownText === twin.shown;
+        }
         twin.text = text;
+        twin.shown = shownText;
         if (twin.pasted === "piece") model.pieces.add(pieceKey(twin));
         twin.isPending = held.some(
           ({ type }) => type === "insertion" || type === "deletion",
@@ -1049,12 +1446,13 @@ const checkTwins = async (
   const landingTwin = (next: TwinModel, twin: Twin): Twin => {
     // One that shows what a deleted one showed is that one, moved.
     const index = next.deleted.findLastIndex(
-      ({ node, text }) => node === twin.node && text === twin.text,
+      ({ node, shown }) => node === twin.node && shown === twin.shown,
     );
     const [moved] = index === -1 ? [] : next.deleted.splice(index, 1);
     return (
       moved ??
       Object.assign(newTwin(twin.node, twin.text), {
+        shown: twin.shown,
         isPending: twin.isPending,
         pasted: next.pieces.has(pieceKey(twin)) ? "piece" : "copy",
       } as const)
@@ -1122,6 +1520,7 @@ const checkTwins = async (
       (next) => {
         const visitor = landingTwin(next, twin);
         visitor.text = `${twin.text.slice(0, 1)}V${twin.text.slice(1)}`;
+        visitor.shown = `${twin.shown.slice(0, 1)}V${twin.shown.slice(1)}`;
         visitor.at = edits;
         if (visitor.pasted === "piece") next.pieces.add(pieceKey(visitor));
         next.deleted.push(visitor);
@@ -1217,18 +1616,23 @@ const checkTwins = async (
         }
       return;
     }
-    const [text] = paragraphs().flatMap(({ paraId: host, content }) => {
+    const [now] = paragraphs().flatMap(({ paraId: host, content }) => {
       const index = model.places.get(host)?.indexOf(twin) ?? -1;
       const held = content.filter(isBoundTwin)[index];
-      return held === undefined ? [] : textIn(held.content);
+      return held === undefined
+        ? []
+        : {
+            text: textIn(held.content, "stated"),
+            shown: textIn(held.content, "shown"),
+          };
     });
     for (const held of [model, ...past, ...undone]) {
       if (where === "beside")
         held.places.get(paraId)?.unshift({ ...added, pasted: "copy" });
-      if (where !== "control" || text === undefined) continue;
+      if (where !== "control" || now === undefined) continue;
       for (const each of [...held.places.values(), held.deleted].flat()) {
         if (each.name !== twin.name) continue;
-        Object.assign(each, { text, at: edits });
+        Object.assign(each, { ...now, at: edits, isAccepted: false });
         if (each.pasted === "piece") held.pieces.add(pieceKey(each));
       }
     }
@@ -1252,7 +1656,7 @@ const checkTwins = async (
           ? block.content
               .filter(isBoundTwin)
               .map(({ content, properties }) => ({
-                text: textIn(content),
+                text: textIn(content, "shown"),
                 isBound: JSON.stringify(properties).includes("dataBinding"),
               }))
           : [],
@@ -1411,7 +1815,7 @@ const checkTwins = async (
         intend({ type: "formatRun", ...range, patch: { bold: true } });
       else if (step.kind === "half" || step.kind === "foreign") {
         if (length < 4) continue;
-        const text = step.kind === "half" ? twin.text.slice(2) : FOREIGN_VALUE;
+        const text = step.kind === "half" ? twin.shown.slice(2) : FOREIGN_VALUE;
         clipboard = {
           content: [
             {
@@ -1419,14 +1823,14 @@ const checkTwins = async (
               content: [{ type: "run", content: [{ type: "text", text }] }],
             },
           ],
-          twins: [{ ...twin, text }],
+          twins: [{ ...twin, text, shown: text, isPending: false }],
         };
         if (step.kind === "foreign") {
           paste(paraId);
           continue;
         }
         intend({ type: "replaceText", ...range, text: "" }, ({ pieces }) =>
-          pieces.add(pieceKey({ node: twin.node, text })),
+          pieces.add(pieceKey({ node: twin.node, shown: text })),
         );
       } else {
         const position = at(paraId, start + 1);
@@ -1711,10 +2115,11 @@ test("an operation on a bound control is saved to its store and every control on
       const source = await buildPackage(generated);
       const reviewer = await FolioDocxReviewer.fromBuffer(source);
       const openedDocument = await parseDocx(source, { preloadFonts: false });
-      const opened = controlTexts(openedDocument);
+      const opened = controlTexts(openedDocument, { view: "stated" });
+      const openedAsShown = controlTexts(openedDocument, { view: "shown" });
       const pending = pendingControls(openedDocument);
       const body = generated.controls.flatMap((control, index) => {
-        const value = opened.get(String(index)) ?? "";
+        const value = openedAsShown.get(String(index)) ?? "";
         const find =
           control.shown === "prompt" && value === "" ? PROMPT : value;
         return control.place === "header" ||
@@ -1748,24 +2153,75 @@ test("an operation on a bound control is saved to its store and every control on
         );
       if (step.next === "acceptAll") reviewer.acceptAll();
       if (step.next === "rejectAll") reviewer.rejectAll();
-      const reverted =
-        step.next === "undo" ||
-        (step.next === "rejectAll" && step.mode === "tracked-changes");
-      const now = new Map(opened);
-      if (!reverted) now.set(String(index), step.text);
-      // Rejecting an insertion, the later change, leaves plain text the store
-      // never agreed with.
-      if (step.next === "rejectAll")
-        for (const tag of pending) now.set(tag, opened.get(tag)?.at(0) ?? "");
+      const isTracked = step.mode === "tracked-changes";
       const isJudged = step.next === "acceptAll" || step.next === "rejectAll";
+      const now = new Map(opened);
+      const shown = new Map(openedAsShown);
+      // A suggestion states its text once it is accepted.
+      if (step.next !== "undo" && !(isTracked && step.next !== "acceptAll"))
+        now.set(String(index), step.text);
+      if (isTracked && step.next === "save") {
+        shown.set(String(index), step.text);
+        pending.add(String(index));
+      }
+      if (step.next === "rejectAll")
+        for (const tag of pending) shown.set(tag, opened.get(tag) ?? "");
+      if (step.next === "acceptAll")
+        for (const tag of pending) now.set(tag, openedAsShown.get(tag) ?? "");
       expect(control.place).not.toBe("header");
+      // All accepted in one step, the last in the document counts as the latest,
+      // a header after the body.
+      const inOrder = [...new Set([String(index), ...pending])].toSorted(
+        (left, right) => Number(left) - Number(right),
+      );
+      const isInHeader = (tag: string) =>
+        generated.controls[Number(tag)]?.place === "header";
+      const documentOrder = [
+        ...inOrder.filter((tag) => !isInHeader(tag)),
+        ...inOrder.filter(isInHeader),
+      ];
+      const order =
+        isTracked && step.next === "acceptAll"
+          ? documentOrder
+          : [
+              String(index),
+              // Rejecting a suggestion changes no text a control states.
+              ...documentOrder.filter(
+                (tag) => tag !== String(index) && step.next !== "rejectAll",
+              ),
+            ];
       const expected = expectedSave({
         generated,
         opened,
         now,
+        shown,
         present: new Set(opened.keys()),
         pending: isJudged ? new Set() : pending,
-        order: [String(index), ...pending],
+        several: new Set(
+          generated.controls.flatMap((held, at) => {
+            const tag = String(at);
+            if (held.place !== "block" || !isSplit(held.shown)) return [];
+            if (!pending.has(tag)) return [];
+            const isJoined =
+              step.next === "acceptAll"
+                ? held.shown === "joined"
+                : step.next === "rejectAll" && held.shown === "broken";
+            return isJoined ? [] : tag;
+          }),
+        ),
+        order,
+        ...(step.next === "acceptAll" && {
+          accepted: isTracked ? new Set(order) : pending,
+        }),
+        ...(step.next === "rejectAll" && {
+          judged: new Set(
+            [...pending].toSorted(
+              (left, right) =>
+                Number(isInHeader(left)) - Number(isInHeader(right)) ||
+                Number(left) - Number(right),
+            ),
+          ),
+        }),
       });
       // The reviewer returns no diagnostics, so they are read off its save.
       const { serializeCanonicalSave } = canonicalSave;
@@ -1780,7 +2236,9 @@ test("an operation on a bound control is saved to its store and every control on
       });
       try {
         const buffer = await reviewer.toBuffer();
-        expect(diagnostics).toEqual([expected.diagnostics]);
+        expect(diagnostics.map((types) => types.toSorted())).toEqual([
+          expected.diagnostics,
+        ]);
         expect(await savedState(buffer)).toEqual({
           stores: expected.stores,
           controls: expected.controls,

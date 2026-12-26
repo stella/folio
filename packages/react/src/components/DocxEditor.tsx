@@ -121,14 +121,10 @@ import {
   clearTextColor,
   continueNumbering,
   createStyleResolver,
-  decreaseIndent,
-  decreaseListLevel,
   extractSelectionState,
   getDocumentBuiltInStyles,
   getSelectedText,
   getTableContext,
-  increaseIndent,
-  increaseListLevel,
   restartNumbering,
   setAlignment,
   setFontFamily,
@@ -168,6 +164,7 @@ import {
   findBlockSdtMatch,
   findBlockSdtMatches,
 } from "@stll/folio-core/prosemirror/commands/contentControls";
+import { applyIndentStep } from "@stll/folio-core/prosemirror/commands/indentStep";
 import { replaceSelectionWithSymbol } from "@stll/folio-core/prosemirror/commands/insertSymbol";
 import { insertPageBreak } from "@stll/folio-core/prosemirror/commands/pageBreak";
 import {
@@ -188,10 +185,7 @@ import {
   type DocumentEditOutcome,
   refuseWithoutEditor,
 } from "@stll/folio-core/prosemirror/documentEdit";
-import {
-  executeEditorCommand,
-  executeFirstEditorCommand,
-} from "@stll/folio-core/prosemirror/executeEditorCommand";
+import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
 // Extension system
 import { createStarterKit } from "@stll/folio-core/prosemirror/extensions/StarterKit";
@@ -2739,19 +2733,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           return;
         }
         if (action === "indent") {
-          // Try list indent first, then paragraph indent
-          executeFirstEditorCommand(view, [
-            increaseListLevel,
-            increaseIndent(),
-          ]);
+          applyIndentStep(view, "increase");
           return;
         }
         if (action === "outdent") {
-          // Try list outdent first, then paragraph outdent
-          executeFirstEditorCommand(view, [
-            decreaseListLevel,
-            decreaseIndent(),
-          ]);
+          applyIndentStep(view, "decrease");
           return;
         }
         if (action === "clearFormatting") {

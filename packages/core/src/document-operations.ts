@@ -2568,6 +2568,7 @@ const recoveryByReason = {
   pendingTableChange: "resolveTrackedChange",
   existingRevisionConflict: "resolveTrackedChange",
   contentControlLock: "changeTarget",
+  insideFieldInstruction: "changeTarget",
 } as const satisfies Record<
   FolioAIEditSkippedOperation["reason"],
   FolioDocumentOperationRecovery
@@ -2601,6 +2602,8 @@ export const getFolioDocumentOperationIssues = (
         reason !== "existingRevisionConflict" &&
         // A lock refuses the same change to the same control every time.
         reason !== "contentControlLock" &&
+        // Nor does the same place leave the field it is in.
+        reason !== "insideFieldInstruction" &&
         // The same values never fit the same target; only a changed operation
         // can succeed.
         reason !== "payloadDoesNotFit" &&

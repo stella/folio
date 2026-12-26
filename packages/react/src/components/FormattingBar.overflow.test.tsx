@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register();
 
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
@@ -12,6 +13,7 @@ import { IntlProvider } from "use-intl";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
 import { itemAt } from "../../../../test/itemAt";
+import { type FolioUIComponents, FolioUIProvider } from "../ui/folio-ui";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { EditorBar, type ExtraToolbarTools } from "./EditorBar";
 import type { FormattingBarProps } from "./FormattingBar";
@@ -43,6 +45,22 @@ const CHANGE_TOOLS = {
     },
   },
 } satisfies ExtraToolbarTools;
+
+/** A host's popover: always open, and drawn outside the editor's root. */
+const HOST_COMPONENTS = {
+  Popover: {
+    Root: ({ children }) => children,
+    Trigger: ({ render, children }) => render ?? <button>{children}</button>,
+    Popup: ({ className, children }) =>
+      createPortal(
+        <div className={className} data-host-popup="">
+          {children}
+        </div>,
+        document.body,
+      ),
+    Close: ({ render, children }) => render ?? <button>{children}</button>,
+  },
+} satisfies Partial<FolioUIComponents>;
 
 /** The layout a browser would give: a bar's width, and one width per tool. */
 const layout = { bar: 0, tool: 80, text: 1 };
@@ -126,7 +144,7 @@ afterEach(async () => {
 type MountBarOptions = Pick<
   FormattingBarProps,
   "children" | "onRefocusEditor" | "onToggleRuler" | "trackingMode"
->;
+> & { components?: Partial<FolioUIComponents> };
 
 const mountBar = async (
   width: number,
@@ -152,22 +170,24 @@ const mountBar = async (
         messages={getFolioMessages("en")}
         timeZone="UTC"
       >
-        <EditorBar
-          canRedo={!canUndo}
-          canUndo={canUndo}
-          enableShortcuts={false}
-          extraTools={CHANGE_TOOLS}
-          hasTrackedChanges={hasTrackedChanges}
-          onAddComment={noop}
-          onInsertLink={noop}
-          onRefocusEditor={options.onRefocusEditor}
-          onToggleRuler={options.onToggleRuler ?? noop}
-          trackingMode={
-            hasMode ? (options.trackingMode ?? TRACKING_MODE) : undefined
-          }
-        >
-          {options.children}
-        </EditorBar>
+        <FolioUIProvider components={options.components}>
+          <EditorBar
+            canRedo={!canUndo}
+            canUndo={canUndo}
+            enableShortcuts={false}
+            extraTools={CHANGE_TOOLS}
+            hasTrackedChanges={hasTrackedChanges}
+            onAddComment={noop}
+            onInsertLink={noop}
+            onRefocusEditor={options.onRefocusEditor}
+            onToggleRuler={options.onToggleRuler ?? noop}
+            trackingMode={
+              hasMode ? (options.trackingMode ?? TRACKING_MODE) : undefined
+            }
+          >
+            {options.children}
+          </EditorBar>
+        </FolioUIProvider>
       </IntlProvider>,
     );
   await act(async () => render(isTracked));
@@ -445,4 +465,21 @@ test("the tools that settle changes stand last while there are changes, and move
   await setHasChanges(false);
   expect(tools()).toEqual(without);
   expect(document.activeElement).toBe(last);
+});
+
+test("a host's popups give the editor's colours a value", async () => {
+  await mountBar(420, true, { components: HOST_COMPONENTS });
+  const popups = [...document.querySelectorAll("[data-host-popup]")];
+  // The "…" menu and, opened from it, the alignment choices.
+  expect(popups).toHaveLength(2);
+  for (const popup of popups) {
+    const coloured = [popup, ...popup.querySelectorAll("*")].filter((element) =>
+      element.getAttribute("class")?.includes("var(--doc-"),
+    );
+    expect(coloured.length).toBeGreaterThan(0);
+    expect(
+      coloured.filter((element) => element.closest(".folio-root") === null)
+        .length,
+    ).toBe(0);
+  }
 });

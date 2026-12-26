@@ -387,6 +387,7 @@ export const serializeCanonicalSave = async ({
       ["boundControlUnmatched", bound.unmatched],
       ["boundControlUnbound", bound.unbound],
       ["boundControlUnwritten", bound.unwritten],
+      ["boundControlReplaced", bound.replaced],
     ] as const)
       if (count > 0) onDiagnostic({ type, part: "word/document.xml" });
   }

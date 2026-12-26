@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -38,6 +38,11 @@ import { base64ToBytes } from "@stll/utf8-boundaries";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { loadExpectedRefusals } from "./corpus-gate";
 import { auditCorpusEntry } from "./corpus-pdf-export";
+import {
+  type ExpectedPdfDrop,
+  loadExpectedPdfDrops,
+  partitionPdfDrops,
+} from "./lib/corpus-expected-pdf-drops";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
@@ -53,6 +58,7 @@ import {
   PDF_ITEM_KINDS,
   pdfDrops,
 } from "./lib/corpus-invariants/pdf-export";
+import { loadCorpusLock } from "./lib/corpus-manifest";
 import { isExpectedRefusal } from "./lib/corpus-refusals";
 
 const DOCUMENT_PART = "word/document.xml";
@@ -120,6 +126,18 @@ const FLOATING_PICTURE_AND_TEXT = PICTURE.replace(
   .replace("</wp:inline>", "</wp:anchor>")
   .replace("<w:p>", "<w:p><w:r><w:t>Before</w:t></w:r>")
   .replace("</w:p>", "<w:r><w:t>and the words after it</w:t></w:r></w:p>");
+
+/** Underlined text and a line drawn beside it, four points thick. */
+const STRAIGHT_LINE =
+  `<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Underlined</w:t></w:r><w:r><w:drawing><wp:anchor behindDoc="0">` +
+  `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+  `<wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV>` +
+  `<wp:extent cx="2000000" cy="0"/><wp:wrapNone/><wp:docPr id="6" name="Line 6"/>` +
+  `<a:graphic><a:graphicData uri="${WORD_SHAPE}"><wps:wsp><wps:cNvCnPr/><wps:spPr>` +
+  `<a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="0"/></a:xfrm>` +
+  `<a:prstGeom prst="line"><a:avLst/></a:prstGeom>` +
+  `<a:ln w="50800"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></wps:spPr>` +
+  `<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`;
 
 const TEXT_BOX =
   `<w:p><w:r><w:drawing><wp:anchor behindDoc="0">` +
@@ -394,7 +412,8 @@ const MERGE_FIELD =
 /** The code points the audit expects of each field it placed. */
 const fieldCodePointsOf = (audit: AuditableExport): string[][] =>
   itemsOf(audit).flatMap((placed) =>
-    placed.kind === PDF_ITEM_KINDS.text && placed.item.startsWith("field ")
+    placed.kind === PDF_ITEM_KINDS.text &&
+    /^(?:header:\w+: )?field /u.test(placed.item)
       ? [[...placed.codePoints]]
       : [],
   );
@@ -446,6 +465,61 @@ describe("a clean export", () => {
       }
     },
   );
+
+  test("a page field after a header's anchored picture is expected with its page's number", async () => {
+    const pageField = `<w:fldSimple w:instr=" PAGE "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p>`;
+    const audit = await exported(BODY, {
+      header: FLOATING_PICTURE_AND_TEXT.replace("</w:p>", pageField),
+    });
+    expect(fieldCodePointsOf(audit)).toEqual([["1"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test.each([
+    { place: "floating in the body", body: STRAIGHT_LINE, stories: {} },
+    { place: "in a header", body: BODY, stories: { header: STRAIGHT_LINE } },
+    {
+      place: "in line with the text",
+      body: STRAIGHT_LINE.replace(
+        /<wp:anchor.*?<wp:extent/u,
+        "<wp:inline><wp:extent",
+      )
+        .replace("<wp:wrapNone/>", "")
+        .replace("</wp:anchor>", "</wp:inline>"),
+      stories: {},
+    },
+  ])(
+    "a straight line $place is expected as a stroke of its own",
+    async ({ body, stories }) => {
+      const audit = await exported(body, stories);
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+      const lines = itemsOf(audit).filter(({ item }) =>
+        item.includes("line preview"),
+      );
+      expect(lines).toHaveLength(1);
+      // The underlined text beside it leaves a stroke too, which is not the line.
+      expect(
+        displayListDrops(itemsOf(audit), {
+          ...audit,
+          list: withFirstEmptied(
+            audit.list,
+            (primitive) =>
+              primitive.kind === "line" && primitive.stroke.thicknessPx > 3,
+          ),
+        }).map(({ item }) => item),
+      ).toEqual(lines.map(({ item }) => item));
+    },
+  );
+
+  test("a straight line without a stroke paints nothing to expect", async () => {
+    const audit = await exported(
+      STRAIGHT_LINE.replace(/<a:ln .*<\/a:ln>/u, ""),
+    );
+    expect(
+      itemsOf(audit).filter(({ item }) => item.includes("line preview")),
+    ).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
 
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
     const audit = await exported(
@@ -1674,5 +1748,73 @@ describe("an export that fails", () => {
       false,
     );
     expect(isExpectedRefusal(refusals, undefined)).toBe(false);
+  });
+});
+
+describe("the expected drops", () => {
+  const entry = {
+    document: "source/a.docx",
+    sha256: "a".repeat(64),
+    page: 1,
+    kind: "text",
+    item: 'text run "cut"',
+    reason: "The row is too low.",
+  } as const satisfies ExpectedPdfDrop;
+  const dropAt = (position: string) => ({
+    ...entry,
+    item: `${entry.item} in block ${position}`,
+  });
+  const drop = dropAt("block-4, model 7-10");
+  const checked = new Set([entry.sha256]);
+
+  test("name files and drops as the corpus and the audit do", async () => {
+    const drops = await loadExpectedPdfDrops();
+    const { sources } = await loadCorpusLock();
+    const locked = new Set(
+      sources.flatMap(({ files }) =>
+        files.map((file) => `${basename(file.path)} ${file.sha256}`),
+      ),
+    );
+    for (const { document, sha256, item } of drops) {
+      expect(locked).toContain(`${document} ${sha256}`);
+      expect(item).not.toContain(" in block ");
+    }
+  });
+
+  test("answer for their item wherever it stands, once", () => {
+    const moved = dropAt("block-9, model 70-73");
+    expect(
+      partitionPdfDrops({ drops: [moved], expected: [entry], checked }),
+    ).toEqual({ unexpected: [], expected: [moved], gone: [] });
+    expect(
+      partitionPdfDrops({ drops: [drop, moved], expected: [entry], checked }),
+    ).toEqual({ unexpected: [moved], expected: [drop], gone: [] });
+  });
+
+  test("answer for no other file, page, kind or text", () => {
+    for (const other of [
+      { sha256: "b".repeat(64) },
+      { page: 2 },
+      { kind: "picture" as const },
+      { item: 'text run "other" in block block-4, model 7-10' },
+    ])
+      expect(
+        partitionPdfDrops({
+          drops: [{ ...drop, ...other }],
+          expected: [entry],
+          checked,
+        }),
+      ).toEqual({
+        unexpected: [{ ...drop, ...other }],
+        expected: [],
+        gone: [entry],
+      });
+  });
+
+  test("are gone only once their file was checked", () => {
+    const run = (files: ReadonlySet<string>) =>
+      partitionPdfDrops({ drops: [], expected: [entry], checked: files }).gone;
+    expect(run(checked)).toEqual([entry]);
+    expect(run(new Set())).toEqual([]);
   });
 });

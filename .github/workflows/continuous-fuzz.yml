@@ -49,6 +49,9 @@ jobs:
     timeout-minutes: 50
     permissions:
       contents: read
+    outputs:
+      # A setup that broke leaves the step skipped: a failure too.
+      consumer_fuzz_outcome: ${{ steps.fuzz.outcome == 'success' && 'success' || 'failure' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +94,9 @@ jobs:
       # rerun of a run replays it.
       - name: Fuzz for the budget
         id: fuzz
+        # A scheduled run is judged by its reporter: red unless an open issue
+        # tracks every finding.
+        continue-on-error: ${{ github.event_name == 'schedule' }}
         timeout-minutes: 40
         run: |
           set -o pipefail
@@ -232,6 +238,9 @@ jobs:
       # `--timings` records each file's measured time for the timing refresh.
       - name: Property suite
         id: fuzz
+        # A scheduled run is judged by its reporter: red unless an open issue
+        # tracks every finding.
+        continue-on-error: ${{ github.event_name == 'schedule' }}
         timeout-minutes: ${{ fromJSON(steps.fuzz-limit.outputs.minutes) }}
         run: |
           set -o pipefail
@@ -265,14 +274,15 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # The reporter learns from this log that the shard failed.
       - name: Keep the log
-        if: failure()
+        if: always() && steps.fuzz.outcome != 'success' && steps.fuzz.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: continuous-fuzz-property-${{ matrix.shard }}
           path: test-results/property-fuzz.log
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   long-flows:
     if: ${{ inputs.long_flows }}
@@ -314,22 +324,24 @@ jobs:
           bun-version-file: "package.json"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
         with:
           pattern: continuous-fuzz-*
           path: fuzz-results
 
       - name: Open or update one issue per root cause
-        run: >-
-          bun scripts/fuzz-failure-issues.ts
-          --log fuzz-results/continuous-fuzz-consumer/continuous-fuzz.log
-          --records fuzz-results/continuous-fuzz-consumer/fuzz-failures
-          --artifact-root fuzz-results
-          --log-pattern 'continuous-fuzz-property-*/property-fuzz.log'
-          --lane continuous-fuzz --result "${RESULT}" --trigger "${TRIGGER}"
+        run: |
+          if compgen -G 'fuzz-results/continuous-fuzz-property-*/property-fuzz.log' > /dev/null; then
+            RESULT=failure
+          fi
+          bun scripts/fuzz-failure-issues.ts \
+          --log fuzz-results/continuous-fuzz-consumer/continuous-fuzz.log \
+          --records fuzz-results/continuous-fuzz-consumer/fuzz-failures \
+          --artifact-root fuzz-results \
+          --log-pattern 'continuous-fuzz-property-*/property-fuzz.log' \
+          --lane continuous-fuzz --result "${RESULT}" --trigger "${TRIGGER}" \
           --source "continuous fuzz" --run-url "${RUN_URL}" --sha "${GITHUB_SHA}"
         env:
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
+          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.consumer-fuzz.outputs.consumer_fuzz_outcome == 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
           TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

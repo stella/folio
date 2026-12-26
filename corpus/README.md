@@ -103,6 +103,14 @@ publishes a summary and JSON artifact. Replay a case with
 For a local sample, add `--sample 12`; `--skip-sdk` is available when .NET 8 is
 not installed.
 
+## PDF export audit
+
+The nightly `nightly-corpus-pdf.yml` exports every tier-1 file and fails when an
+item of the document is missing from the PDF without a report.
+`expected-pdf-drops.json` names the drops that follow from the document itself,
+each with its reason, by file hash, page, kind and item. A listed drop the audit
+no longer finds fails the run until its entry is removed.
+
 ## The invariants
 
 | Invariant           | What must hold                                                                                                                                                          |
