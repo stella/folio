@@ -1,7 +1,7 @@
 /**
  * Sequencing of inline insertions and of inline record splits and joins.
  *
- * An inline insertion (a closed slice of units, {@link isInlineInsertion})
+ * An inline insertion (a slice of units, {@link isInlineInsertion})
  * moves the offsets after its point by its width. At its own offset the
  * zero-width gaps decide; at the same gap the later-sequenced side goes after
  * the earlier one. A range that starts at the insertion point moves past the
@@ -39,6 +39,13 @@ import {
   type SetRunPropsOp,
   type TextPosition,
 } from "../types";
+import {
+  continuedHalf,
+  continuesRecords,
+  ownContent,
+  placeAtSharedGap,
+  sliceInHalf,
+} from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -78,7 +85,7 @@ const isInlineCut = (
   op.type === DOCUMENT_OP_TYPES.JOIN_INLINE;
 
 /** A join that merges only alike records at an edit's seam. */
-const isSeamJoin = (op: DocumentOp): boolean =>
+export const isSeamJoin = (op: DocumentOp): boolean =>
   op.type === DOCUMENT_OP_TYPES.JOIN_INLINE && op.ifAlike === true;
 
 /**
@@ -223,11 +230,7 @@ const rangeOverInsertion = (
     return Result.ok([
       { ...op, from: past(op.from, over), to: past(op.to, over) },
     ]);
-  if (
-    !splittable(op) ||
-    at.zeroWidthBefore === undefined ||
-    (op.type === DOCUMENT_OP_TYPES.DELETE_RANGE && over.revision)
-  )
+  if (!splittable(op) || at.zeroWidthBefore === undefined)
     return refusal(
       op,
       over,
@@ -271,16 +274,65 @@ const sameOffset = (left: TextPosition, right: TextPosition): boolean =>
   sameParagraph(left, right) && left.offset === right.offset;
 
 /**
- * A paragraph split at a tracked insertion's point: a cut at a tracked
- * change's edge, which the authority's order decides. The one sequenced
- * later goes after the other, as two insertions at one gap do.
+ * Whether a paragraph split passes an insertion at its own point. A tracked
+ * insertion is cut at its edge there, which the authority's order decides:
+ * the one sequenced later goes after the other, as two insertions at one gap
+ * do. Any other goes to the half {@link halfAtSplit} names.
  */
-const splitAtTrackedInsertion = (
+const splitsBesideInsertion = (
   split: DocumentOp,
   insertion: InsertContentOp,
 ): boolean =>
   split.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
-  insertion.revision !== undefined;
+  (insertion.revision !== undefined || halfAtSplit(insertion) !== undefined);
+
+/**
+ * The half a paragraph split at an untracked insertion's gap leaves the
+ * insertion in, in either order: the first, against the text it was typed
+ * after, or the second where nothing stands before it. Undefined when the
+ * insertion supplies ids for a record it cuts there: the record's halves
+ * would take other ids in the two orders.
+ */
+const halfAtSplit = (
+  insertion: InsertContentOp,
+): "first" | "second" | undefined => {
+  const continued = continuedHalf(insertion);
+  if (continued !== undefined) return continued;
+  if (
+    insertion.revision !== undefined ||
+    (insertion.newIds?.revision?.length ?? 0) > 0 ||
+    (insertion.newIds?.control?.length ?? 0) > 0 ||
+    namesZeroWidthLeaf(insertion.at)
+  )
+    return undefined;
+  return insertion.at.offset === 0 ? "second" : "first";
+};
+
+/** Two insertions at one gap, either of them typed into standing records. */
+const continuedAtSharedGap = (
+  op: InsertContentOp,
+  { over, effect, order }: Omit<Pair, "op"> & { over: InsertContentOp },
+): Transformed => {
+  const place = placeAtSharedGap(op, over, order);
+  if (place === undefined)
+    return refusal(
+      op,
+      over,
+      "Insertions continuing different records at one gap need explicit affinity.",
+    );
+  const at = mapPoint(op.at, "after", {
+    over,
+    effect,
+    order: place.order,
+    splitTiesToSecond: true,
+  });
+  return at === undefined
+    ? refusal(op, over, "The insertion's zero-width gap is ambiguous.")
+    : Result.ok([{ ...op, at, slice: place.slice }]);
+};
+
+/** Where a split at the gap of text continuing records goes beside it. */
+const ORDER_BESIDE_HALF = { first: "after", second: "before" } as const;
 
 /** A point operation (insertion, split) moved across an inline insertion. */
 const pointOverInsertion = (
@@ -306,14 +358,20 @@ const pointOverInsertion = (
   // of one removal) leave the record twice, or once under a fresh id taken
   // by whichever applies second.
   if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT) {
-    const inserted = new Set(identityKeysIn(over.slice.content));
-    if (identityKeysIn(op.slice.content).some((key) => inserted.has(key)))
+    const inserted = new Set(identityKeysIn(ownContent(over.slice)));
+    if (identityKeysIn(ownContent(op.slice)).some((key) => inserted.has(key)))
       return refusal(
         op,
         over,
         "Concurrent insertions of one identified record conflict.",
       );
   }
+  if (
+    tie &&
+    op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+    (continuesRecords(op) || continuesRecords(over))
+  )
+    return continuedAtSharedGap(op, { over, effect, order });
   // Text inheriting the run beside it, at the offset of content inserted
   // concurrently, takes other formatting and another place in the two orders.
   if (op.type === DOCUMENT_OP_TYPES.INSERT_TEXT && sameOffset(op.at, over.at))
@@ -331,7 +389,7 @@ const pointOverInsertion = (
     op.type !== DOCUMENT_OP_TYPES.INSERT_TEXT &&
     op.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT &&
     !seam &&
-    !splitAtTrackedInsertion(op, over)
+    !splitsBesideInsertion(op, over)
   )
     return refusal(
       op,
@@ -359,10 +417,14 @@ const pointOverInsertion = (
       over,
       "Insertions at one gap that cut an identified record need explicit affinity.",
     );
+  const half =
+    tie && op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
+      ? halfAtSplit(over)
+      : undefined;
   const mapping: PointMapping = {
     over,
     effect,
-    order,
+    order: half === undefined ? order : ORDER_BESIDE_HALF[half],
     splitTiesToSecond: true,
   };
   const at = mapPoint(op.at, "after", mapping);
@@ -371,7 +433,11 @@ const pointOverInsertion = (
     : Result.ok([{ ...op, at }]);
 };
 
-/** Refusals that keep the pair symmetric: what refuses one way refuses the other. */
+/**
+ * Why an insertion cannot pass a range. What refuses here refuses the other
+ * way too, but not the reverse: a range split around the insertion may need
+ * an id for its second piece, which the insertion, sequenced later, does not.
+ */
 const insertionOverRange = (
   op: InsertContentOp,
   over: DeleteRangeOp | SetRunPropsOp,
@@ -401,28 +467,50 @@ const insertionOverRange = (
   if (deletesBeforeIdentifiedCut(over, op, place))
     return refuse(IDENTIFIED_CUT_DELETION);
   if (over.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS)
-    return inside && (!splittable(over) || op.at.zeroWidthBefore === undefined)
-      ? refuse(
-          "Splitting this range around an insertion requires new identities.",
-        )
+    return inside && op.at.zeroWidthBefore === undefined
+      ? refuse("The insertion's zero-width gap is ambiguous.")
       : undefined;
   if (namesZeroWidth(over))
     return refuse(
       "Tracked deletion and zero-width boundaries require an unchanged range.",
     );
-  if (over.revision)
-    return inside
-      ? refuse(
-          "Insertion inside tracked-deleted content requires wrapper affinity.",
-        )
-      : undefined;
-  if (inside && (op.revision || op.at.zeroWidthBefore === undefined))
-    return refuse("Splitting this deletion requires new revision identities.");
+  if (over.revision) return undefined;
+  if (inside && op.at.zeroWidthBefore === undefined)
+    return refuse("The insertion's zero-width gap is ambiguous.");
   if (touches && namesZeroWidthLeaf(op.at))
     return refuse(
       "Tracked deletion and zero-width boundaries require an unchanged range.",
     );
   return undefined;
+};
+
+/**
+ * The end of the content a tracked deletion struck around a closed
+ * insertion's point, where the insertion goes: inside, it would cut the
+ * deletion's record in two, which needs an id nobody supplied. Undefined
+ * where the insertion keeps its place, as text typed into a standing record
+ * does: the record holds it apart from the struck text on either side.
+ */
+const besideTrackedDeletion = (
+  op: InsertContentOp,
+  over: DeleteRangeOp | SetRunPropsOp,
+): TextPosition | undefined => {
+  if (
+    over.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
+    over.revision === undefined ||
+    continuesRecords(op) ||
+    !sameParagraph(op.at, over.from) ||
+    !sameParagraph(over.from, over.to)
+  )
+    return undefined;
+  const place = within(op.at, over);
+  return place !== undefined && place.fromSide > 0 && place.toSide < 0
+    ? {
+        ...op.at,
+        offset: over.to.offset,
+        zeroWidthBefore: gapBeforeAll(over.to).zeroWidthBefore,
+      }
+    : undefined;
 };
 
 /** Whether a range reaches the offset where inline records are cut or merged. */
@@ -628,10 +716,12 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
       case DOCUMENT_OP_TYPES.SET_RUN_PROPS: {
         const refused = insertionOverRange(op, over);
         if (refused !== undefined) return Result.err(refused);
+        const beside = besideTrackedDeletion(op, over);
+        if (beside !== undefined) return Result.ok([{ ...op, at: beside }]);
         break;
       }
       case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
-        if (sameOffset(op.at, over.at) && !splitAtTrackedInsertion(over, op))
+        if (sameOffset(op.at, over.at) && !splitsBesideInsertion(over, op))
           return refusal(
             op,
             over,
@@ -682,14 +772,19 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
       default:
         return undefined;
     }
-    // Only a tracked insertion reaches here at a split's own point: the one
-    // sequenced later goes after the other, into the second half.
+    const split =
+      over.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && sameOffset(op.at, over.at);
+    const half = split ? halfAtSplit(op) : undefined;
+    // Only a tracked insertion has no half of its own at a split's point: the
+    // one sequenced later goes after the other, into the second half.
     const at = mapPoint(op.at, "after", {
       over,
       effect,
       order,
       splitTiesToSecond:
-        over.type !== DOCUMENT_OP_TYPES.SPLIT_BLOCK || order === "after",
+        half === undefined
+          ? over.type !== DOCUMENT_OP_TYPES.SPLIT_BLOCK || order === "after"
+          : half === "second",
     });
     return at === undefined
       ? refusal(
@@ -697,7 +792,11 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
           over,
           "Position cannot be mapped without structural context.",
         )
-      : Result.ok([{ ...op, at }, ...seamAcrossRecordJoin(op, at, pair)]);
+      : Result.ok(
+          half === undefined
+            ? [{ ...op, at }, ...seamAcrossRecordJoin(op, at, pair)]
+            : [{ ...op, at, slice: sliceInHalf(op.slice, half) }],
+        );
   }
   if (isInlineCut(op)) {
     const seam = isSeamJoin(op);
@@ -721,11 +820,10 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
         break;
       // A deletion reaching a join's point may remove whole records beside
       // it, so other records meet there in one order than in the other. A
-      // tracked deletion removes nothing, and a seam join beside or inside
-      // it applies in either order: the pair records other cuts in the two
-      // orders, and the authority's decides.
+      // seam join merges only alike ones, whichever meet, and applies in
+      // either order: the authority's decides which runs are one.
       case DOCUMENT_OP_TYPES.DELETE_RANGE:
-        if (seam && over.revision !== undefined && !namesZeroWidth(over)) break;
+        if (seam && !namesZeroWidth(over)) break;
         if (namesZeroWidth(over) || rangeReaches(over, op.at))
           return refusal(
             op,
@@ -784,7 +882,9 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
         return Result.ok([op]);
       case DOCUMENT_OP_TYPES.INSERT_TEXT:
       case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
-        return sameOffset(op.at, over.at)
+        // A split cuts what a seam join merged at its point apart again.
+        return sameOffset(op.at, over.at) &&
+          !(seam && op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
           ? refusal(
               op,
               over,
@@ -793,11 +893,10 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
           : Result.ok([op]);
       case DOCUMENT_OP_TYPES.DELETE_RANGE:
       case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
-        // A tracked deletion wraps whatever a seam join left there.
+        // A deletion takes or wraps whatever a seam join left there.
         if (
           seam &&
           op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
-          op.revision !== undefined &&
           !namesZeroWidth(op)
         )
           return Result.ok([op]);

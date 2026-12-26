@@ -164,7 +164,7 @@ import { canonicalJson } from "../utils/canonicalJson";
 import { itemBefore } from "../utils/listItems";
 import { runEveryStep } from "../utils/runEveryStep";
 import { rehomedIntent, rehomedOp } from "./canonicalContentPlacement";
-import { CanonicalIdLease } from "./canonicalIdLease";
+import { CanonicalIdLease, namedRevisionIds } from "./canonicalIdLease";
 import {
   type CanonicalInlineCommentContext,
   type CanonicalInlineProjectionArgs,
@@ -5148,7 +5148,10 @@ class CanonicalSession {
         packageParagraphIdIndex(this.currentDocument.package);
         this.currentProjection = heldBody;
         if (leaseJudgement?.type === "allowed")
-          this.leased?.commit(leaseJudgement.census, leaseJudgement.ids);
+          this.leased?.commit(leaseJudgement.census, [
+            ...leaseJudgement.ids,
+            ...(origin === "remote" ? [] : namedRevisionIds(batches)),
+          ]);
         // Save changes are cumulative against the save baseline, including
         // undo/redo, and against a pending one from its version on. They are
         // published with the model, never with a staged projection.

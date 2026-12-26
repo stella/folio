@@ -2,6 +2,7 @@ import type { Document } from "../../model/document";
 import { validateOpsDocument } from "../contract";
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
+import { applyRebasedBatch } from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -105,16 +106,21 @@ export const sequencerOver = (
     if (transformed.isErr()) {
       return reject(transformed.error);
     }
-    const applied = options.kernel.applyBatch(current, transformed.value.ops);
-    if (applied.isErr()) {
+    const settled = applyRebasedBatch(
+      current,
+      transformed.value.ops,
+      options.kernel.applyBatch,
+    );
+    if (settled.isErr()) {
       return reject(
         new BatchRejection({
           reason: BATCH_REJECTION_REASONS.INVALID_OPERATION,
-          message: applied.error.message,
+          message: settled.error.message,
         }),
       );
     }
-    const leased = leases.check(batch.actor, applied.value.document);
+    const { ops: settledOps, applied } = settled.value;
+    const leased = leases.check(batch.actor, applied.document);
     if (leased.isErr()) {
       return reject(
         new BatchRejection({
@@ -126,7 +132,7 @@ export const sequencerOver = (
     }
     const revision = journal.length + 1;
     const normalizedOps: DocumentOp[] = [];
-    for (const [index, op] of transformed.value.ops.entries()) {
+    for (const [index, op] of settledOps.entries()) {
       const restored = restoreDocumentOp(op);
       if (restored.isErr()) {
         return reject(
@@ -137,7 +143,7 @@ export const sequencerOver = (
         );
       }
       const admitted = restored.value;
-      const effect = applied.value.effects.at(index);
+      const effect = applied.effects.at(index);
       normalizedOps.push(
         captureDocumentOp(
           admitted.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
@@ -152,12 +158,12 @@ export const sequencerOver = (
       ops: normalizedOps,
       baseRev: journal.length,
       revision,
-      effects: applied.value.effects,
+      effects: applied.effects,
     };
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
     journal.push(wire.value);
-    current = applied.value.document;
+    current = applied.document;
     leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {
       type: SUBMISSION_TYPES.ACK,

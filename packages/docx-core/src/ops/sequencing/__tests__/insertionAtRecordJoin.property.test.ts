@@ -655,8 +655,8 @@ describe("an insertion beside a paragraph join that merges records", () => {
       // Past the text beside the seam, a deletion leaves it.
       const beyond = [{ kind: "delete" as const, at: 2, width: 1 }];
       expect(seamsOf(example({ ...over, second: "bd", tail: beyond }))).toBe(1);
-      // A seam the author asked for refuses the deletion as before.
-      expect(seamsOf(example({ ...over, typed: true }))).toBeUndefined();
+      // The seam typing brings along goes too, and the typed text stands.
+      expect(seamsOf(example({ ...over, typed: true }))).toBe(0);
     },
   );
 });

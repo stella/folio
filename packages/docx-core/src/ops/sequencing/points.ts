@@ -15,6 +15,7 @@ import {
   type TextPosition,
 } from "../types";
 import { sameStory } from "./address";
+import { continuedRecords } from "./continuedInsertion";
 import type { SequencedOpEffect } from "./envelope";
 
 type ParagraphAddress = Pick<TextPosition, "story" | "blockId">;
@@ -25,15 +26,15 @@ export const sameParagraph = (
   sameStory(left.story, right.story) && left.blockId === right.blockId;
 
 /**
- * Content inserted at one point that only adds units: a closed slice (it
- * merges with nothing at the point) of runs, text and atoms, without
- * zero-width leaves, comment references or paragraphs of its own. It moves
- * the offsets after its point by its width, as text does.
+ * Content inserted at one point that only adds units: runs, text and atoms,
+ * without zero-width leaves, comment references or paragraphs of its own, in
+ * a slice that merges with nothing at the point or only goes into the records
+ * standing there (`continuedRecords`). It moves the offsets after its point
+ * by its width, as text does.
  */
 export const isInlineInsertion = (op: DocumentOp): op is InsertContentOp =>
   op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
-  op.slice.openStart === 0 &&
-  op.slice.openEnd === 0 &&
+  continuedRecords(op.slice) !== undefined &&
   contentWidth(op.slice.content) > 0 &&
   paragraphIdsIn(op.slice.content).length === 0 &&
   leafSpans(op.slice.content).every(

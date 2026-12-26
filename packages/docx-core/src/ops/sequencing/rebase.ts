@@ -18,6 +18,7 @@ import {
   isAnchoredComment,
   passCommentAnchor,
 } from "./commentTransform";
+import { continuedInsertion } from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -26,6 +27,7 @@ import {
   type SequencedOpEffect,
 } from "./envelope";
 import {
+  isSeamJoin,
   isYieldingSeam,
   seamOverDeletion,
   yieldingSeamOver,
@@ -342,7 +344,10 @@ const decisionOverEdit = ({
   }
   // A tracked edit records revisions of its own, which may continue a
   // decided one: decided in one order and not in the other.
-  if (editRevision(over) !== undefined)
+  if (
+    editRevision(over) !== undefined ||
+    continuedInsertion(over) !== undefined
+  )
     return refusal(
       op,
       over,
@@ -1066,9 +1071,10 @@ export const rebaseBatch = (
       const next: typeof ops = [];
       let remote: readonly DocumentOp[] = [other];
       let remoteEffect = sequenced.effects?.at(index);
-      const lastEdit = ops.findLastIndex(({ op }) => !isYieldingSeam(op));
-      // Set when the foreign operation cannot be carried to the yielding
-      // seams that end the batch, which then go: nothing else follows them.
+      // The seam joins ending the batch only merge runs its edits put side by
+      // side: they go where the foreign operation cannot be carried to them,
+      // or leaves them no place, and the edits stand.
+      const lastEdit = ops.findLastIndex((entry) => !isSeamJoin(entry.op));
       let seamsLost = false;
       // Whether a direct join's effect still counts the zero-width leaves at
       // its boundary: without them no insertion takes a seam over it.
@@ -1088,7 +1094,8 @@ export const rebaseBatch = (
               next.push({ op: seam, decisionScope: undefined });
             continue;
           }
-        }
+        } else if (seamsLost) continue;
+        const endingSeam = lastEdit >= 0 && opIndex > lastEdit;
         let local = [entry];
         for (const remoteOp of remote) {
           const mapped: typeof ops = [];
@@ -1133,7 +1140,10 @@ export const rebaseBatch = (
               order,
               rules,
             });
-            if (transformed.isErr()) return transformed;
+            if (transformed.isErr()) {
+              if (endingSeam) continue;
+              return transformed;
+            }
             const retained = retainedDecisionScope({
               decision: candidate.op,
               edit: remoteOp,
@@ -1159,16 +1169,17 @@ export const rebaseBatch = (
               : undefined;
         // The foreign operation passes a yielding seam as it is.
         if (opIndex === ops.length - 1 || isYieldingSeam(op)) continue;
+        // A seam join moves no offset, so every piece passes it as it is.
+        if (remote.length > 1 && isSeamJoin(op)) continue;
         if (remote.length > 1) {
-          if (opIndex === lastEdit) {
-            seamsLost = true;
-            continue;
-          }
-          return refusal(
-            op,
-            other,
-            "An expanded foreign deletion requires a sequence partition.",
-          );
+          if (opIndex !== lastEdit)
+            return refusal(
+              op,
+              other,
+              "An expanded foreign deletion requires a sequence partition.",
+            );
+          seamsLost = true;
+          continue;
         }
         // The next local operation is addressed after this original local
         // operation. Move the foreign operation into that coordinate space.
@@ -1208,7 +1219,7 @@ export const rebaseBatch = (
                   rules,
                 });
           if (mapped.isErr()) {
-            if (opIndex !== lastEdit) return mapped;
+            if (opIndex < lastEdit || lastEdit < 0) return mapped;
             seamsLost = true;
             break;
           }

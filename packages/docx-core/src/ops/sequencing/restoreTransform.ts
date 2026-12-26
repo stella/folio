@@ -42,6 +42,7 @@ import {
   type DocumentOp,
   OP_STORIES,
   type OpStory,
+  type ReplaceInlineOp,
   type TextPosition,
 } from "../types";
 import { sameStory } from "./address";
@@ -135,16 +136,22 @@ const START: Gap = { offset: 0, zeroWidthBefore: 0 };
 const gapAt = (list: readonly Unit[], index: number): Gap =>
   list[index]?.before ?? list.at(-1)?.after ?? START;
 
+/** Whether two units are the same leaf, whatever records hold them. */
+const sameLeaf = (left: Unit, right: Unit): boolean =>
+  structurallyEqual(left.leaf, right.leaf);
+
 /**
  * The span a restoration of `expected` to `content` changes: the stretch
  * between their longest common prefix and longest common suffix of units,
  * the suffix taking only what the prefix leaves. A change in a record's own
  * fields alone spans that record's leaves; a change of record boundaries
- * alone is an empty span at the boundary.
+ * alone is an empty span at the boundary. With `sameLeaf` the records count
+ * for nothing: the span is what the restoration does to the text.
  */
 export const restoredSpan = (
   expected: readonly ParagraphContent[],
   content: readonly ParagraphContent[],
+  same: typeof sameUnit = sameUnit,
 ): RestoredSpan => {
   const before = units(expected);
   const after = units(content);
@@ -152,7 +159,7 @@ export const restoredSpan = (
   while (
     prefix < before.length &&
     prefix < after.length &&
-    sameUnit(
+    same(
       before[prefix] as Unit,
       after[prefix] as Unit,
       before[prefix - 1],
@@ -164,7 +171,7 @@ export const restoredSpan = (
   let suffix = 0;
   while (
     suffix < room &&
-    sameUnit(
+    same(
       before[before.length - 1 - suffix] as Unit,
       after[after.length - 1 - suffix] as Unit,
       before[before.length - suffix],
@@ -177,6 +184,34 @@ export const restoredSpan = (
     to: gapAt(before, before.length - suffix),
     restoredTo: gapAt(after, after.length - suffix),
   };
+};
+
+/** What a restoration does to the text of its paragraph. */
+export const restoredText = ({
+  expected,
+  content,
+}: ReplaceInlineOp): RestoredSpan => restoredSpan(expected, content, sameLeaf);
+
+const sameLeaves = (left: readonly Unit[], right: readonly Unit[]): boolean =>
+  left.length === right.length &&
+  left.every((unit, index) => {
+    const other = right[index];
+    return other !== undefined && sameLeaf(unit, other);
+  });
+
+/**
+ * Where a caret in a restored paragraph lands: unmoved before the text the
+ * restoration changes, past it after. Undefined inside.
+ */
+export const caretPastRestoration = (
+  point: TextPosition,
+  op: ReplaceInlineOp,
+): TextPosition | undefined => {
+  const { from, to, restoredTo } = restoredText(op);
+  if (point.offset <= from.offset) return point;
+  return point.offset < to.offset
+    ? undefined
+    : { ...point, offset: point.offset + restoredTo.offset - to.offset };
 };
 
 type RestoreMapping = {
@@ -501,6 +536,23 @@ const withRewrite = (
   };
 };
 
+/**
+ * An insertion inside the span of a restoration that changes only the
+ * records around its leaves, as taking a suggested deletion back does: the
+ * same text stands on both sides of the point in both contents, so it keeps
+ * its place where each takes it.
+ */
+const insideSameLeaves = (
+  edit: ParagraphEdit,
+  { blockId, expected, content }: Rewrite,
+): ParagraphEdit | undefined =>
+  edit.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+  sameLeaves(units(expected), units(content)) &&
+  editedContent(edit, blockId, expected).ok &&
+  editedContent(edit, blockId, content).ok
+    ? edit
+    : undefined;
+
 const spanConflict = (op: DocumentOp, over: DocumentOp) =>
   Result.err(
     new BatchRejection({
@@ -513,7 +565,8 @@ const spanConflict = (op: DocumentOp, over: DocumentOp) =>
 
 /**
  * A restoration and a positional edit of one of its paragraphs: refused
- * when the edit reaches into the span, or does not apply to the paragraph
+ * when the edit reaches into the span (an insertion passes where only records
+ * change there), or does not apply to the paragraph
  * alone (the refusal names why). Undefined for every other pair, which the
  * block footprint decides.
  */
@@ -540,7 +593,9 @@ export const transformRestorePair = (
           }),
         )
       : undefined;
-  const moved = editPast(edit, restorationMapping(rewrite));
+  const moved =
+    editPast(edit, restorationMapping(rewrite)) ??
+    insideSameLeaves(edit, rewrite);
   if (moved === undefined) return spanConflict(op, over);
   // An edit rebased over a restoration moves past its span.
   if (opEdit !== undefined && overEdit === undefined) return Result.ok([moved]);

@@ -1,3 +1,4 @@
+import { idKey } from "../ids";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -10,9 +11,16 @@ import {
   isAnchoredComment,
   positionPastCommentAnchor,
 } from "./commentTransform";
-import type { SequencedBatch } from "./envelope";
+import {
+  asPositions,
+  insidePutAgain,
+  insideTakenBack,
+  type MovingBatch,
+  staysWithMovedText,
+} from "./movedText";
 import { isInlineInsertion, mapPoint } from "./points";
 import { operationStory, operationTargets } from "./rebase";
+import { caretPastRestoration } from "./restoreTransform";
 
 /**
  * A position among zero-width children (a note's own mark, a bookmark) at an
@@ -50,20 +58,50 @@ const apartFromEdges = (
  * and offset, never by an editor's own coordinates. At a foreign insertion's
  * or split's own offset, `before` keeps the position ahead of what was
  * inserted and `after` moves it past. Undefined when the tail removes the
- * position's paragraph or changes it in a way an offset cannot follow.
+ * position's paragraph or changes it in a way an offset cannot follow. A
+ * position in or right after text a client's change moves goes with it.
  */
 export const transformPosition = (
   position: TextPosition,
-  over: readonly SequencedBatch[],
+  over: readonly MovingBatch[],
   affinity: "before" | "after" = "after",
 ): TextPosition | undefined => {
   let point = position;
-  for (const sequenced of over) {
-    for (const [index, wire] of sequenced.ops.entries()) {
+  let held: { moved: string; inside: number } | undefined;
+  for (const [index, batch] of over.entries()) {
+    const sequenced = asPositions(batch);
+    if (sequenced.moved !== undefined) {
+      const put =
+        held?.moved === sequenced.moved
+          ? insidePutAgain(sequenced, held.inside)
+          : undefined;
+      if (put !== undefined) {
+        point = put;
+        held = undefined;
+        continue;
+      }
+      const inside = insideTakenBack(point, sequenced);
+      if (
+        held === undefined &&
+        inside !== undefined &&
+        staysWithMovedText(inside, sequenced) &&
+        over
+          .slice(index + 1)
+          .some(
+            (later) =>
+              later.moved === sequenced.moved &&
+              insidePutAgain(later, inside) !== undefined,
+          )
+      )
+        held = { moved: sequenced.moved, inside };
+    }
+    // Held in text the change puts again later, the position waits for it.
+    if (held !== undefined) continue;
+    for (const [opIndex, wire] of sequenced.ops.entries()) {
       const restored = restoreDocumentOp(wire);
       if (restored.isErr()) return undefined;
       const op = restored.value;
-      const effect = sequenced.effects?.at(index);
+      const effect = sequenced.effects?.at(opIndex);
       const story = operationStory(op);
       if (story !== undefined && !sameStory(story, point.story)) continue;
       if (isAnchoredComment(op)) {
@@ -77,6 +115,13 @@ export const transformPosition = (
         op.type === DOCUMENT_OP_TYPES.SET_DRAWING
       )
         continue;
+      if (op.type === DOCUMENT_OP_TYPES.REPLACE_INLINE) {
+        if (idKey(op.blockId) !== idKey(point.blockId)) continue;
+        const restoredTo = caretPastRestoration(point, op);
+        if (restoredTo === undefined) return undefined;
+        point = restoredTo;
+        continue;
+      }
       if (effect?.type === "touchedBlocks") {
         if (effect.blockIds.includes(point.blockId)) return undefined;
         continue;
@@ -141,7 +186,6 @@ export const transformPosition = (
         case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
         case DOCUMENT_OP_TYPES.REPLACE_BLOCKS:
         case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
-        case DOCUMENT_OP_TYPES.REPLACE_INLINE:
         case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
         case DOCUMENT_OP_TYPES.INSERT_TABLE:
         case DOCUMENT_OP_TYPES.DELETE_TABLE:
