@@ -373,8 +373,8 @@ test(
 
 test(
   "text typed in an open composition is its final only over the composed text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("契", "a", "hello", "مرحبا"),
         fc.constantFrom("whole", "first", "last", "other"),
@@ -433,8 +433,8 @@ test(
 
 test(
   "text typed in an open composition without a target drops nothing",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("にほん", "hello", "مرحبا"),
         fc.constantFrom("same", "日本", "o"),
