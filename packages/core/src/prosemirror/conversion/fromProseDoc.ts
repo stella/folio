@@ -5950,6 +5950,9 @@ function createImageRun(node: PMNode): Run {
     },
     wrap,
   };
+  if (attrs.preview != null) {
+    image.preview = structuredClone(attrs.preview);
+  }
   if (attrs.pictureNames != null) {
     image.pictureNames = { ...attrs.pictureNames };
   }

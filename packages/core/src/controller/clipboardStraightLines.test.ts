@@ -4,7 +4,12 @@
  * the clipboard's HTML alone. One that cannot cross is left out by itself.
  */
 import { describe, expect, test } from "bun:test";
-import { DOMParser, DOMSerializer, type Slice } from "prosemirror-model";
+import {
+  DOMParser,
+  DOMSerializer,
+  type Node as ProseNode,
+  type Slice,
+} from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -17,6 +22,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { parseDocx } from "../docx/parser";
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type { Document } from "../types/document";
 import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
 import { withStatedDrawingPaint } from "./clipboardDrawings";
@@ -97,6 +103,18 @@ const throughHtml = (state: EditorState, slice: Slice): Slice => {
 
 type Source = "ownCopy" | "html";
 
+/** The color of every line a page of `doc` paints. */
+const paintedColors = (doc: ProseNode, { theme }: Document["package"]) =>
+  toFlowBlocks(doc, { theme: theme ?? null }).flatMap((block) =>
+    block.kind === "paragraph"
+      ? block.runs.flatMap((run) =>
+          run.kind === "image" && run.preview?.kind === "line"
+            ? [run.preview.stroke?.color]
+            : [],
+        )
+      : [],
+  );
+
 const pasteAcross = async (drawing: string, from: Source) => {
   const source = await openBox("body", around(drawing));
   const target = await openBox("body", TARGET, "", ACCENTS_SWAPPED);
@@ -117,13 +135,14 @@ const pasteAcross = async (drawing: string, from: Source) => {
   });
   if (prepared.isErr()) throw prepared.error;
   const { warnings } = prepared.value;
-  publishCanonicalProjection({
+  const published = publishCanonicalProjection({
     session,
     state,
     commit: prepared.value,
   }).unwrap();
   return {
     warnings,
+    painted: paintedColors(published.state.doc, target.package),
     ...(await savedAndReopened(session.captureSaveSnapshot().document)),
   };
 };
@@ -151,13 +170,17 @@ const withoutNamespaces = (xml: string): string =>
 describe("a straight line pasted into another document", () => {
   test.each(LINES)(
     "$name crosses with its markup and the text around it",
-    async ({ xml: drawing }) => {
-      const { xml, text, warnings } = await pasteAcross(drawing, "ownCopy");
+    async ({ xml: drawing, color }) => {
+      const { xml, text, warnings, painted } = await pasteAcross(
+        drawing,
+        "ownCopy",
+      );
       expect(warnings).toEqual([]);
       expect(text).toContain("TargetBeforeAfter");
       const authored = shapesIn(drawing);
       const pasted = shapesIn(withoutNamespaces(xml));
       expect(pasted).toHaveLength(authored.length);
+      expect(painted).toEqual(authored.map(() => `#${color}`));
       if (drawing !== choice(LINE)) {
         // Colors are stated as the source's theme gives them.
         expect(pasted).toEqual(
@@ -179,7 +202,11 @@ describe("a straight line pasted into another document", () => {
   test.each(LINES)(
     "$name crosses as a shape where only HTML does",
     async ({ xml: drawing, color }) => {
-      const { xml, text, warnings } = await pasteAcross(drawing, "html");
+      const { xml, text, warnings, painted } = await pasteAcross(
+        drawing,
+        "html",
+      );
+      expect(painted).toEqual(shapesIn(drawing).map(() => `#${color}`));
       expect(warnings).toEqual([]);
       expect(text).toContain("TargetBeforeAfter");
       const pasted = shapesIn(xml);
