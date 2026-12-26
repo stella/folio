@@ -28,7 +28,7 @@ const at = (offset: number) => ({
   zeroWidthBefore: 0,
 });
 
-const INFO = { id: 7, author: "Writer", date: "2026-01-01T00:00:00Z" };
+const INFO = { id: 7, author: "Reviewer", date: "2026-01-01T00:00:00Z" };
 
 const run = (text: string): Run => ({
   type: "run",
