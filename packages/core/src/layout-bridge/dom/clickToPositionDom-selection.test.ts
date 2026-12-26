@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
 import {
   findPositionInSpan,
   getCaretPositionFromDom,
@@ -113,6 +114,7 @@ const fakeDocument = {
 };
 
 type NestedRunOptions = {
+  classes?: string[];
   parts?: readonly [string, string, string];
   pmEnd?: number;
 };
@@ -120,6 +122,7 @@ type NestedRunOptions = {
 const buildNestedRun = ({
   parts = ["Alpha beta ", "gamma ", "delta"],
   pmEnd = 32,
+  classes = ["layout-run-text"],
 }: NestedRunOptions = {}): {
   container: HTMLElement;
   first: FakeText;
@@ -131,7 +134,7 @@ const buildNestedRun = ({
   const page = new FakeHTMLElement(["layout-page"]);
   page.dataset["pageNumber"] = "2";
   const content = new FakeHTMLElement(["layout-page-content"]);
-  const run = new FakeHTMLElement(["layout-run-text"]);
+  const run = new FakeHTMLElement(classes);
   run.dataset["pmStart"] = "10";
   run.dataset["pmEnd"] = String(pmEnd);
   const first = new FakeText(parts[0]);
@@ -308,12 +311,21 @@ describe("getSelectionRectsFromDom", () => {
     expect(rangeEnd).toEqual({ node: last, offset: 2 });
   });
 
-  test.each(["ltr", "rtl"] as const)(
-    "hits the nearest atomic endpoint for a %s field result",
-    (direction) => {
+  test.each([
+    ["ltr", "a field result", 11],
+    ["rtl", "a field result", 11],
+    ["ltr", "a template value", 22],
+    ["rtl", "a template value", 22],
+  ] as const)(
+    "a %s hit on %s goes to its nearest end",
+    (direction, kind, pmEnd) => {
       const { run, first, middle, last } = buildNestedRun({
         parts: ["Clause ", "4", ".2"],
-        pmEnd: 11,
+        pmEnd,
+        classes:
+          kind === "a template value"
+            ? ["layout-run-text", TEMPLATE_PREVIEW_RUN_CLASS]
+            : ["layout-run-text"],
       });
       const nodes = [first, middle, last];
       boundaryGeometry = ({ node, offset }) => {
@@ -332,10 +344,10 @@ describe("getSelectionRectsFromDom", () => {
       nativeCaret = { offsetNode: middle, offset: 0 };
 
       expect(findPositionInSpan(run, 20, 35)).toBe(
-        direction === "ltr" ? 10 : 11,
+        direction === "ltr" ? 10 : pmEnd,
       );
       expect(findPositionInSpan(run, 80, 35)).toBe(
-        direction === "ltr" ? 11 : 10,
+        direction === "ltr" ? pmEnd : 10,
       );
     },
   );

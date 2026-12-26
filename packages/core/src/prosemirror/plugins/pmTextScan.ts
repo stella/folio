@@ -23,26 +23,10 @@ export type TextChunk = {
 };
 
 /**
- * Collect every block-level node's text content as an array of
- * chunks (one per PM text node), grouped per uninterrupted scan segment.
- * An explicit page-break run ends a segment: it is zero-width in the joined
- * text, but a text-shaped overlay must not select across that structural atom.
- */
-export const collectBlockChunks = (doc: PMNode): TextChunk[][] => {
-  const blocks: TextChunk[][] = [];
-  doc.descendants((node, pos) => {
-    if (node.isTextblock) {
-      blocks.push(...collectTextblockChunks(node, pos));
-      return false;
-    }
-    return true;
-  });
-  return blocks;
-};
-
-/**
- * One textblock's chunks, grouped per uninterrupted scan segment, for a
- * textblock that sits at `pos`.
+ * One textblock's text content as chunks (one per PM text node), for a
+ * textblock that sits at `pos`, grouped per uninterrupted scan segment. An
+ * explicit page-break run ends a segment: it is zero-width in the joined text,
+ * but a text-shaped overlay must not select across that structural atom.
  */
 export const collectTextblockChunks = (
   node: PMNode,

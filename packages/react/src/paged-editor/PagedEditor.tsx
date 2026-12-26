@@ -85,7 +85,12 @@ import {
   createLayoutScheduler,
   TRANSACTION_LAYOUT_TIMING,
 } from "@stll/folio-core/controller/layoutScheduler";
-import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
+import {
+  createLayoutSession,
+  needsTemplatePreviewLayout,
+  NO_TEMPLATE_PREVIEW,
+  templatePreviewOf,
+} from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import {
   createOpeningLayout,
@@ -119,7 +124,6 @@ import type {
   ConvertHeaderFooterOptions,
   HeaderFooterMetrics,
 } from "@stll/folio-core/layout-bridge/convert/headerFooterLayout";
-import { templatePreviewDirtyRange } from "@stll/folio-core/layout-bridge/convert/templatePreviewFlow";
 import {
   clickToPositionDom,
   domCaretPlace,
@@ -244,12 +248,7 @@ import {
 import { aiSuggestionDecorationsKey } from "@stll/folio-core/prosemirror/plugins/aiSuggestionDecorations";
 import { templateDirectivesKey } from "@stll/folio-core/prosemirror/plugins/templateDirectives";
 import type { DirectiveRange } from "@stll/folio-core/prosemirror/plugins/templateDirectives";
-import { templatePreviewValuesKey } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
-import type {
-  TemplatePreviewEntry,
-  TemplatePreviewHiddenRange,
-  TemplatePreviewValues,
-} from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
+import { shownTemplateMarkerAt } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import { singletonManager } from "@stll/folio-core/prosemirror/schema";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
 import {
@@ -737,8 +736,6 @@ const EMPTY_PLUGINS: Plugin[] = [];
 // Stable empty fallbacks for plugin-state reads, so transactions on
 // editors without the corresponding plugin don't churn the overlay refs
 // (a fresh `[]` per transaction would fail every identity comparison).
-const EMPTY_TEMPLATE_PREVIEW_ENTRIES: readonly TemplatePreviewEntry[] = [];
-const EMPTY_TEMPLATE_PREVIEW_HIDDEN: readonly TemplatePreviewHiddenRange[] = [];
 const EMPTY_AI_SUGGESTIONS: readonly AISuggestion[] = [];
 const EMPTY_SELECTION_RECTS: SelectionRect[] = [];
 
@@ -1895,15 +1892,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // `templatePreviewRef` mirrors the latest plugin state (change detection);
     // the layout session's `lastTemplatePreview` records what the last pipeline
     // run actually substituted.
-    const templatePreviewRef = useRef<{
-      entries: readonly TemplatePreviewEntry[];
-      hidden: readonly TemplatePreviewHiddenRange[];
-      mode: TemplatePreviewValues["mode"];
-    }>({
-      entries: EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-      hidden: EMPTY_TEMPLATE_PREVIEW_HIDDEN,
-      mode: "plain",
-    });
+    const templatePreviewRef = useRef(NO_TEMPLATE_PREVIEW);
     // AI suggestion review — same pattern for the suggestion list and the
     // focused suggestion's in-text diff preview.
     const [aiSuggestionRectGroups, setAiSuggestionRectGroups] = useEqualState<
@@ -2403,8 +2392,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               readFontSetSignature,
               buildFootnoteRenderItems,
               describeInvalidHighlightMarks,
-              emptyTemplatePreviewEntries: EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-              emptyTemplatePreviewHidden: EMPTY_TEMPLATE_PREVIEW_HIDDEN,
+              emptyTemplatePreviewEntries: NO_TEMPLATE_PREVIEW.entries,
+              emptyTemplatePreviewHidden: NO_TEMPLATE_PREVIEW.hidden,
               hyphenationReadiness,
               markupView,
               showCommentHighlights,
@@ -3571,30 +3560,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // spans invalidate just the affected PM ranges so the incremental
         // measure path can skip untouched blocks; a mode toggle restyles every
         // substituted run, so it takes the full pass.
-        const nextPreviewState = templatePreviewValuesKey.getState(newState);
-        const nextPreviewEntries =
-          nextPreviewState?.entries ?? EMPTY_TEMPLATE_PREVIEW_ENTRIES;
-        const nextPreviewHidden =
-          nextPreviewState?.hidden ?? EMPTY_TEMPLATE_PREVIEW_HIDDEN;
-        const nextPreviewMode = nextPreviewState?.preview?.mode ?? "plain";
-        if (
-          nextPreviewEntries !== templatePreviewRef.current.entries ||
-          nextPreviewHidden !== templatePreviewRef.current.hidden ||
-          nextPreviewMode !== templatePreviewRef.current.mode
-        ) {
-          const previousPreview = templatePreviewRef.current;
-          templatePreviewRef.current = {
-            entries: nextPreviewEntries,
-            hidden: nextPreviewHidden,
-            mode: nextPreviewMode,
-          };
+        const nextPreview = templatePreviewOf(
+          newState,
+          templatePreviewRef.current,
+        );
+        if (nextPreview !== templatePreviewRef.current) {
+          templatePreviewRef.current = nextPreview;
           if (
             !docChanged &&
-            (nextPreviewMode !== previousPreview.mode ||
-              templatePreviewDirtyRange(
-                previousPreview,
-                templatePreviewRef.current,
-              ) !== null)
+            needsTemplatePreviewLayout(
+              layoutSessionRef.current.lastTemplatePreview,
+              nextPreview,
+            )
           ) {
             scheduleLayout();
           }
@@ -5088,8 +5065,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               const $pos = doc.resolve(pmPos);
               const parent = $pos.parent;
 
-              // Find word boundaries.
-              if (parent.isTextblock) {
+              const marker = shownTemplateMarkerAt(view.state, e);
+              if (marker !== undefined) {
+                hiddenPMRef.current.setSelection(marker.from, marker.to);
+              } else if (parent.isTextblock) {
+                // Find word boundaries.
                 // Build a string aligned 1-to-1 with PM
                 // offsets inside the parent. Atom inline
                 // nodes (tab, hard_break, image) take 1 PM
@@ -5761,12 +5741,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         updateAutocompleteOverlay();
         directivesRef.current =
           templateDirectivesKey.getState(view.state)?.ranges ?? [];
-        const previewState = templatePreviewValuesKey.getState(view.state);
-        templatePreviewRef.current = {
-          entries: previewState?.entries ?? EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-          hidden: previewState?.hidden ?? EMPTY_TEMPLATE_PREVIEW_HIDDEN,
-          mode: previewState?.preview?.mode ?? "plain",
-        };
+        templatePreviewRef.current = templatePreviewOf(
+          view.state,
+          templatePreviewRef.current,
+        );
         const aiState = aiSuggestionDecorationsKey.getState(view.state);
         aiSuggestionsRef.current = {
           suggestions: aiState?.suggestions ?? EMPTY_AI_SUGGESTIONS,
@@ -5808,13 +5786,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // fill preview the fresh view's plugin no longer holds (or vice
           // versa) — the substituted values live in the flow blocks, so a
           // mismatch needs a pipeline re-run, not just overlay repaints.
-          const lastPreview = layoutSessionRef.current.lastTemplatePreview;
           if (
-            templatePreviewRef.current.mode !== lastPreview.mode ||
-            templatePreviewDirtyRange(
-              lastPreview,
+            needsTemplatePreviewLayout(
+              layoutSessionRef.current.lastTemplatePreview,
               templatePreviewRef.current,
-            ) !== null
+            )
           ) {
             runLayoutPipeline(view.state, { reason: "manual" });
           }

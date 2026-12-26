@@ -1,0 +1,5 @@
+{
+  "reason": "The caret, citations, suggestions and template values keep their place from the first typed letter and during a composition; loaded later, the first input would act without them.",
+  "react": { "minified": 9441, "gzip": 3894 },
+  "vue": { "minified": 8625, "gzip": 3439 }
+}

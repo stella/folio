@@ -36,6 +36,7 @@
  * fingerprinting and the incremental measure path see them unchanged.
  */
 
+import type { PreviewTextRun } from "../../internal/textRunSlice";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -344,6 +345,21 @@ function pushValueSpan(
   return text.endsWith("\r");
 }
 
+/** Say which run of a value shows which end of its marker. */
+const withPreviewEnds = (runs: Run[]): Run[] => {
+  const first = runs.findIndex((run) => run.kind === "text");
+  const last = runs.findLastIndex((run) => run.kind === "text");
+  if (first === last) return runs;
+  return runs.map((run, index) => {
+    if (run.kind !== "text") return run;
+    let templatePreviewEnd: PreviewTextRun["templatePreviewEnd"] = "none";
+    if (index === first) templatePreviewEnd = "start";
+    if (index === last) templatePreviewEnd = "end";
+    const shown: PreviewTextRun = { ...run, templatePreviewEnd };
+    return shown;
+  });
+};
+
 /**
  * The value run(s) replacing a marker. A plain value is one run carrying the
  * host run's formatting; a rich value emits one run per span, each layering
@@ -366,7 +382,7 @@ function buildValueRuns(
   };
   if (typeof entry.value === "string") {
     pushValueSpan(runs, { ...base, text: entry.value }, false);
-    return runs;
+    return withPreviewEnds(runs);
   }
   let pendingCr = false;
   for (const span of entry.value.runs) {
@@ -379,7 +395,7 @@ function buildValueRuns(
     }
     pendingCr = pushValueSpan(runs, valueRun, pendingCr);
   }
-  return runs;
+  return withPreviewEnds(runs);
 }
 
 const entryKey = (entry: TemplatePreviewFlowEntry): string =>

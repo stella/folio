@@ -29,6 +29,7 @@ import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
+import { isViewStatePlugin } from "../internal/viewStatePlugins";
 import {
   editingFontContextOf,
   editingFontFamily,
@@ -39,11 +40,28 @@ import { expectCommentRangeBoundaryAttrs } from "../prosemirror/commentRangeBoun
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { insertTableOfContentsInView } from "../prosemirror/insertOperations";
 import {
+  aiCitationDecorationsKey,
+  createAICitationDecorationsPlugin,
+  setAICitationsMeta,
+} from "../prosemirror/plugins/aiCitationDecorations";
+import {
+  aiSuggestionDecorationsKey,
+  createAISuggestionDecorationsPlugin,
+  setAISuggestionsMeta,
+} from "../prosemirror/plugins/aiSuggestionDecorations";
+import {
   createTemplateDirectivesPlugin,
   getTemplateDirectives,
+  templateDirectivesKey,
 } from "../prosemirror/plugins/templateDirectives";
 import {
+  createTemplatePreviewValuesPlugin,
+  setTemplatePreviewValues,
+  templatePreviewValuesKey,
+} from "../prosemirror/plugins/templatePreviewValues";
+import {
   getTemplateSlashMenu,
+  templateSlashMenuKey,
   templateSlashMenuPlugin,
   type TemplateSlashMenuState,
 } from "../prosemirror/plugins/templateSlashMenu";
@@ -61,6 +79,7 @@ import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
 import {
   createHiddenEditorClipboardHandlers,
   createHiddenEditorManager,
+  createHiddenEditorState,
   type HiddenEditorManagerDeps,
   type HiddenProseMirrorRemoteSelection,
 } from "./hiddenEditorManager";
@@ -504,6 +523,176 @@ for (const session of ["canonical"] as const) {
     });
   }
 }
+
+test.each(["at mount", "added later"] as const)(
+  "the live editor keeps what a host shows through folio's plugins, installed %s",
+  (installed) => {
+    const releaseDom = acquireHarnessDom();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const source = createEmptyDocument({ initialText: "Dear {{ client }}" });
+    const plugins = [
+      createAISuggestionDecorationsPlugin(),
+      createAICitationDecorationsPlugin(),
+      createTemplatePreviewValuesPlugin(),
+    ];
+    let enabled = installed === "at mount";
+    const { deps } = makeDeps({
+      getHost: () => host,
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getExternalPlugins: () => (enabled ? plugins : []),
+    });
+    const manager = createHiddenEditorManager(deps);
+    try {
+      manager.ensureView();
+      enabled = true;
+      manager.syncExternalDocument();
+      const view = manager.getView() ?? panic("Expected a body view");
+      const range = { from: 1, to: 5 };
+      const suggestions = setAISuggestionsMeta([
+        {
+          id: "suggestion",
+          topic: "Greeting",
+          status: "pending",
+          severity: "style",
+          range,
+          originalText: "Dear",
+          suggestedText: "Hello",
+          contextBefore: "",
+          contextAfter: "",
+          rationale: "",
+        },
+      ]);
+      const citations = setAICitationsMeta([{ id: "citation", ...range }]);
+      view.dispatch(
+        view.state.tr
+          .setMeta(suggestions.key, suggestions.payload)
+          .setMeta(citations.key, citations.payload),
+      );
+      setTemplatePreviewValues(view, {
+        mode: "highlighted",
+        values: { client: "ACME" },
+      });
+      const shown = () => ({
+        suggestions: aiSuggestionDecorationsKey
+          .getState(view.state)
+          ?.suggestions.map(({ id }) => id),
+        citations: aiCitationDecorationsKey
+          .getState(view.state)
+          ?.citations.map(({ id }) => id),
+        values: templatePreviewValuesKey
+          .getState(view.state)
+          ?.entries.map(({ value }) => value),
+      });
+      const expected = {
+        suggestions: ["suggestion"],
+        citations: ["citation"],
+        values: ["ACME"],
+      };
+      expect(shown()).toEqual(expected);
+      manager.syncExternalDocument();
+      expect(shown()).toEqual(expected);
+    } finally {
+      manager.destroyView();
+      host.remove();
+      releaseDom();
+    }
+  },
+);
+
+const VIEW_STATE_PLUGIN_FACTORIES = [
+  {
+    name: "AI citations",
+    family: aiCitationDecorationsKey,
+    create: createAICitationDecorationsPlugin,
+  },
+  {
+    name: "AI suggestions",
+    family: aiSuggestionDecorationsKey,
+    create: createAISuggestionDecorationsPlugin,
+  },
+  {
+    name: "template markers",
+    family: templateDirectivesKey,
+    create: createTemplateDirectivesPlugin,
+  },
+  {
+    name: "the template preview",
+    family: templatePreviewValuesKey,
+    create: createTemplatePreviewValuesPlugin,
+  },
+  {
+    name: "the template slash menu",
+    family: templateSlashMenuKey,
+    create: () =>
+      templateSlashMenuPlugin({ onChange: () => {}, onKeyAction: () => false }),
+  },
+] as const;
+
+test.each(VIEW_STATE_PLUGIN_FACTORIES)(
+  "$name names itself as kept, under its family's key",
+  ({ family, create }) => {
+    const plugin: Plugin = create();
+    expect(isViewStatePlugin(plugin)).toBe(true);
+    expect(plugin.spec["viewState"]).toMatchObject({ key: family.key });
+  },
+);
+
+test.each(VIEW_STATE_PLUGIN_FACTORIES)(
+  "one plugin for $name stands, the host's before the editor's own, and a change reaches the pages",
+  ({ family, create }) => {
+    const releaseDom = acquireHarnessDom();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const source = createEmptyDocument({ initialText: "Dear {{ client }}" });
+    const [first, second, own]: Plugin[] = [create(), create(), create()];
+    if (!first || !second || !own) panic("Expected three plugins");
+    let plugins = [first, own];
+    const told: (Plugin | undefined)[] = [];
+    const { deps } = makeDeps({
+      getHost: () => host,
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getExternalPlugins: () => plugins,
+      onTransaction: ({ newState, docChanged }) => {
+        expect(docChanged).toBe(false);
+        told.push(newState.plugins.find(family.owns));
+      },
+    });
+    const prepared = createHiddenEditorState({
+      document: source,
+      externalPlugins: plugins,
+    });
+    expect(prepared.plugins.filter(family.owns)).toEqual([first]);
+    const manager = createHiddenEditorManager(deps);
+    try {
+      manager.ensureView();
+      const view = manager.getView() ?? panic("Expected a body view");
+      const held = () => view.state.plugins.filter(family.owns);
+      expect(held()).toEqual([first]);
+      expect(() => family.get(view.state)).not.toThrow();
+
+      manager.syncExternalDocument();
+      expect(told).toEqual([]);
+      for (const { next, standing } of [
+        { next: [second, own], standing: second },
+        { next: [own], standing: own },
+        { next: [], standing: undefined },
+      ]) {
+        plugins = next;
+        told.length = 0;
+        manager.syncExternalDocument();
+        expect(held()).toEqual(standing === undefined ? [] : [standing]);
+        expect(told).toEqual([standing]);
+      }
+    } finally {
+      manager.destroyView();
+      host.remove();
+      releaseDom();
+    }
+  },
+);
 
 test.each(["", "Dear "] as const)(
   "a canonical template command after %j replaces only the typed range",

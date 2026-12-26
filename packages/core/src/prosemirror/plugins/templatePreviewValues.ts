@@ -23,12 +23,31 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { type EditorState, Plugin, type PluginKey } from "prosemirror-state";
+import {
+  type EditorState,
+  Plugin,
+  type PluginKey,
+  type Transaction,
+} from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
 import { isFieldPath } from "@stll/template-conditions";
 
+import {
+  type AtomicRange,
+  HOLD_SELECTION_META,
+  selectionAcrossAtomicRange,
+  selectionOutsideAtomicRanges,
+} from "../../internal/atomicRanges";
+import { committedPositions } from "../../internal/committedPositions";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
+import { closestHtmlElement, findHtmlElement } from "../../utils/domGuards";
+import { readPaintedStart } from "../../utils/paintedPositions";
+import { expectParagraphAttrs } from "../attrs";
+import { isNavigationKey } from "../nativeSelection";
+import { directionIsRtl } from "../paragraphDirection";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import type { DirectiveRange } from "./templateDirectives";
 import { scanDirectives } from "./templateDirectives";
@@ -472,7 +491,14 @@ function pushHiddenDecorations(
     if (
       templatePreviewHidesWholeBlock(range, { pmStart: pos, pmEnd: nodeEnd })
     ) {
-      out.push(Decoration.node(pos, nodeEnd, { class: HIDDEN_CLASS }));
+      out.push(
+        Decoration.node(
+          pos,
+          nodeEnd,
+          { class: HIDDEN_CLASS },
+          { noOverlay: true },
+        ),
+      );
       return false;
     }
     const contentFrom = pos + 1;
@@ -488,7 +514,7 @@ function pushHiddenDecorations(
           spanFrom,
           spanTo,
           { class: HIDDEN_CLASS },
-          { inclusiveStart: false, inclusiveEnd: false },
+          { inclusiveStart: false, inclusiveEnd: false, noOverlay: true },
         ),
       );
     }
@@ -496,6 +522,10 @@ function pushHiddenDecorations(
   });
 }
 
+/**
+ * The editing view's own copy of the preview. The pages paint theirs from the
+ * flow, so an overlay drawing host decorations over them skips these.
+ */
 function buildDecorationSet(
   doc: PMNode,
   { entries, hidden }: TemplatePreviewProjection,
@@ -515,12 +545,13 @@ function buildDecorationSet(
         entry.from,
         entry.to,
         { class: ORIGINAL_CLASS },
-        { inclusiveStart: false, inclusiveEnd: false },
+        { inclusiveStart: false, inclusiveEnd: false, noOverlay: true },
       ),
       Decoration.widget(entry.from, buildValueWidget(entry.value, mode), {
         side: 1,
         marks: [],
         ignoreSelection: true,
+        noOverlay: true,
         key: `folio-template-preview-${entry.expr}-${entry.from}-${mode}-${templatePreviewValueFingerprint(entry.value)}`,
       }),
     );
@@ -528,9 +559,53 @@ function buildDecorationSet(
   return DecorationSet.create(doc, decorations);
 }
 
+/**
+ * The decorations from before an edit, where it only moved what they stand on,
+ * or null. Kept ones are not drawn again, however many there are.
+ */
+function movedDecorationSet(
+  tr: Transaction,
+  prev: TemplatePreviewState,
+  { entries, hidden }: TemplatePreviewProjection,
+): DecorationSet | null {
+  const positions = committedPositions(tr);
+  const [map, ...others] = positions.maps;
+  if (map === undefined || others.length > 0) return null;
+  const isMoved = (
+    before: readonly TemplatePreviewHiddenRange[],
+    after: readonly TemplatePreviewHiddenRange[],
+  ): boolean =>
+    before.length === after.length &&
+    before.every(({ from, to, expr }, index) => {
+      const next = after[index];
+      return (
+        expr === next?.expr &&
+        positions.map(from, 1) === next.from &&
+        positions.map(to, -1) === next.to
+      );
+    });
+  if (!isMoved(prev.entries, entries) || !isMoved(prev.hidden, hidden))
+    return null;
+  // A marker written anew takes its value along, whatever it reads.
+  if (prev.entries.some(({ from }) => positions.mapResult(from, 1).deleted))
+    return null;
+  // What hides a span follows the blocks inside it.
+  const edited: AtomicRange[] = [];
+  map.forEach((from, to) => {
+    edited.push({ from, to });
+  });
+  const isHiddenEdited = edited.some(({ from, to }) =>
+    prev.hidden.some((range) => from <= range.to && to >= range.from),
+  );
+  if (isHiddenEdited) return null;
+  // oxlint-disable-next-line unicorn/no-array-method-this-argument -- DecorationSet.map is not Array#map
+  return prev.decorationSet.map(positions, tr.doc);
+}
+
 export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState> {
   return new Plugin<TemplatePreviewState>({
     key: templatePreviewValuesKey.createKey(),
+    viewState: { key: templatePreviewValuesKey.key } satisfies ViewStatePlugin,
     state: {
       init(): TemplatePreviewState {
         return {
@@ -562,23 +637,73 @@ export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState
             preview: prev.preview,
             entries: projection.entries,
             hidden: projection.hidden,
-            decorationSet: buildDecorationSet(
-              newState.doc,
-              projection,
-              prev.preview.mode,
-            ),
+            decorationSet:
+              movedDecorationSet(tr, prev, projection) ??
+              buildDecorationSet(newState.doc, projection, prev.preview.mode),
           };
         }
         return prev;
       },
     },
+    // Runs for a display change too: values can arrive around the caret.
+    appendTransaction(transactions, oldState, newState) {
+      if (transactions.some((tr) => tr.getMeta(HOLD_SELECTION_META) === true))
+        return null;
+      const outside = selectionOutsideAtomicRanges(
+        oldState.selection,
+        newState.selection,
+        templatePreviewValuesKey.getState(newState)?.entries ?? [],
+      );
+      return outside === null ? null : newState.tr.setSelection(outside);
+    },
     props: {
+      handleKeyDown(view, event) {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+          return false;
+        // Cmd with an arrow goes to the line's end, wherever markers stand.
+        if (event.metaKey || !isNavigationKey(event)) return false;
+        const { state } = view;
+        const { parent } = state.selection.$head;
+        const rtl =
+          parent.type.name === "paragraph" &&
+          directionIsRtl(expectParagraphAttrs(parent).direction);
+        const next = selectionAcrossAtomicRange(
+          state.selection,
+          {
+            direction: (event.key === "ArrowRight") === rtl ? -1 : 1,
+            extend: event.shiftKey,
+          },
+          templatePreviewValuesKey.getState(state)?.entries ?? [],
+        );
+        if (next === null) return false;
+        view.dispatch(state.tr.setSelection(next).scrollIntoView());
+        return true;
+      },
       decorations(state) {
         return templatePreviewValuesKey.getState(state)?.decorationSet;
       },
     },
   });
 }
+
+/** The marker whose value is painted at a point of the body's pages. */
+export const shownTemplateMarkerAt = (
+  state: EditorState,
+  { clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">,
+): AtomicRange | undefined => {
+  const run = findHtmlElement(
+    document.elementsFromPoint(clientX, clientY),
+    (element) => element.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS),
+  );
+  const start =
+    run && closestHtmlElement(run, ".layout-page-content")
+      ? readPaintedStart(run)
+      : undefined;
+  if (start === undefined) return undefined;
+  return templatePreviewValuesKey
+    .getState(state)
+    ?.entries.find(({ from, to }) => start >= from && start < to);
+};
 
 /** Push (or clear, with `null`) the live fill preview into the editor. */
 export const setTemplatePreviewValues = (

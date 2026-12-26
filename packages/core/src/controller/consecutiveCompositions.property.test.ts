@@ -438,11 +438,6 @@ test(
                   jest.advanceTimersByTime(gesture.pause);
                   break;
                 case "peer": {
-                  // Waits until the room holds the writer's suggestions.
-                  if (mode === "suggesting") {
-                    jest.advanceTimersByTime(100);
-                    await deliver();
-                  }
                   const own = peer.view();
                   own.dispatch(
                     own.state.tr.setSelection(

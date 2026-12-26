@@ -108,6 +108,7 @@ import { calculateRowSpans } from "../docx/verticalMergeProjection";
 import { BoundControlJournal } from "../internal/boundControlJournal";
 import { DATA_BINDING } from "../internal/boundControls";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
+import { CANONICAL_PROJECTION_META } from "../internal/canonicalProjectionMeta";
 import {
   type CanonicalTyping,
   recordCanonicalTyping,
@@ -539,7 +540,6 @@ export type CanonicalCommittedBatch = {
 };
 export type CanonicalSessionMode =
   { type: "editing" } | { type: "suggesting"; author: string };
-export const CANONICAL_PROJECTION_META = "folioCanonicalProjection";
 
 /**
  * Which source gap an editor position names where invisible markers (comment

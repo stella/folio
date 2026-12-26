@@ -71,7 +71,12 @@ import { takeOwnedDocument } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
 import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import type { LaidOutFlow } from "../fields/flowPlaces";
+import { HOLD_SELECTION_META } from "../internal/atomicRanges";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
+import {
+  isViewStatePlugin,
+  withOnePluginPerFamily,
+} from "../internal/viewStatePlugins";
 import {
   type EditingFontContext,
   editingFontContextOf,
@@ -140,7 +145,6 @@ import {
   createDocumentStylesPlugin,
 } from "../prosemirror/plugins/documentStyles";
 import { createHiddenEditorLayoutWindowPlugin } from "../prosemirror/plugins/hiddenEditorLayoutWindow";
-import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
 import {
   getTemplateSlashMenu,
   markTemplateSlashInput,
@@ -365,7 +369,7 @@ export function createHiddenEditorState(
   const plugins: Plugin[] = [
     numberingPlugin,
     createCommentRecordsPlugin(document?.package.document.comments ?? []),
-    ...externalPlugins,
+    ...withOnePluginPerFamily(externalPlugins),
     styleResolverPlugin,
     createHiddenEditorLayoutWindowPlugin(),
   ];
@@ -619,9 +623,6 @@ const samePreparedSessionInputs = (
   left.extensionManager === right.extensionManager &&
   samePluginList(left.externalPlugins, right.externalPlugins);
 
-const isTemplatePlugin = (plugin: Plugin) =>
-  templateDirectivesKey.owns(plugin) || templateSlashMenuKey.owns(plugin);
-
 /** What mounts a deferred view when no input or call needs it first. */
 type DeferredMountTrigger =
   | { type: "unset" }
@@ -724,6 +725,8 @@ export const createHiddenEditorManager = (
   // publish regardless (`publishRemote`).
   const deps: HiddenEditorManagerDeps = {
     ...hostDeps,
+    getExternalPlugins: () =>
+      withOnePluginPerFamily(hostDeps.getExternalPlugins()),
     getReadOnly: () =>
       hostDeps.getReadOnly() ||
       (hostDeps.getCanonicalRoom?.() !== undefined &&
@@ -906,10 +909,9 @@ export const createHiddenEditorManager = (
           ...(deps.getExtensionManager()?.getPlugins() ?? []),
           ...deps.getExternalPlugins(),
         ].flatMap(({ props }) => clipboardTransformPlugin(props)),
-        // Template scans and the slash trigger need state in the projection.
         // Other host plugins remain observers and cannot append edits.
         ...deps.getExternalPlugins().flatMap((plugin) => {
-          if (isTemplatePlugin(plugin)) return [plugin];
+          if (isViewStatePlugin(plugin)) return [plugin];
           const { view: observe } = plugin.spec;
           return observe === undefined ? [] : [new PMPlugin({ view: observe })];
         }),
@@ -2295,7 +2297,10 @@ export const createHiddenEditorManager = (
           lastInputRule = undefined;
           editorSession.session.breakUndoGroup();
         }
-        const applied = view.state.applyTransaction(transaction);
+        const { state: before } = view;
+        if (input.isComposing && !transaction.selectionSet)
+          transaction.setMeta(HOLD_SELECTION_META, true);
+        const applied = before.applyTransaction(transaction);
         const noteIssue = noteReferenceTransactionIssue(transaction);
         if (noteIssue)
           deps.onSessionRefusal?.(
@@ -2330,6 +2335,14 @@ export const createHiddenEditorManager = (
             !isCommentRecordsSync(appliedTransaction),
         );
         retainMarkupViewSource(view.state, applied.state);
+        // Before the view tells anyone, who may answer with a message of their
+        // own. A message a plugin turned down was never told.
+        if (applied.transactions.includes(transaction))
+          input.hostChanged({
+            before,
+            after: applied.state,
+            change: { type: "message", transaction },
+          });
         view.updateState(applied.state);
 
         const docChanged = documentEdits.length > 0;
@@ -2840,21 +2853,32 @@ export const createHiddenEditorManager = (
     ]);
   };
 
-  /** Give the open view, if any, the host's current template plugins. */
-  const refreshTemplatePlugins = (): void => {
+  /** Give the open view, if any, the host's current view-state plugins. */
+  const refreshViewStatePlugins = (): void => {
     if (view === null) return;
     const { state } = view;
-    const external = deps.getExternalPlugins();
+    const wanted = deps.getExternalPlugins().filter(isViewStatePlugin);
+    const held = state.plugins.filter(isViewStatePlugin);
     if (
-      templateDirectivesKey.get(state) ===
-        external.find(templateDirectivesKey.owns) &&
-      templateSlashMenuKey.get(state) ===
-        external.find(templateSlashMenuKey.owns)
+      wanted.length === held.length &&
+      wanted.every((plugin) => held.includes(plugin))
     )
       return;
-    const plugins = state.plugins.filter((plugin) => !isTemplatePlugin(plugin));
-    plugins.push(...external.filter(isTemplatePlugin));
+    const plugins = state.plugins
+      .filter((plugin) => !isViewStatePlugin(plugin))
+      .concat(wanted);
     view.updateState(state.reconfigure({ plugins }));
+    input.hostChanged({
+      before: state,
+      after: view.state,
+      change: { type: "plugins", plugins },
+    });
+    // The pages follow what these plugins hold through the state's updates.
+    deps.onTransaction({
+      transactions: [],
+      newState: view.state,
+      docChanged: false,
+    });
   };
 
   // Update state when document changes externally (e.g., loading a new file).
@@ -2925,7 +2949,7 @@ export const createHiddenEditorManager = (
           state: view.state.reconfigure({ plugins: [...view.state.plugins] }),
         });
       }
-      refreshTemplatePlugins();
+      refreshViewStatePlugins();
       return;
     }
 

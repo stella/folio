@@ -9,6 +9,11 @@
  */
 
 import {
+  onlyEndShown,
+  type PreviewTextRun,
+  sliceTextRun,
+} from "../../internal/textRunSlice";
+import {
   measuredLineAdvance,
   measuredLineContentOffset,
 } from "../../layout-engine/lineFlow";
@@ -110,31 +115,45 @@ function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[] {
     }
 
     // Handle text runs - may need to slice
-    if (run.kind === "text") {
-      const text = run.text;
-      const isFirstRun = runIndex === line.fromRun;
-      const isLastRun = runIndex === line.toRun;
-
-      if (isFirstRun || isLastRun) {
-        const start = isFirstRun ? line.fromChar : 0;
-        const end = isLastRun ? line.toChar : text.length;
-        const slice = text.slice(start, end);
-
-        if (slice.length > 0) {
-          result.push({
-            ...run,
-            text: slice,
-          });
-        }
-      } else {
-        // Middle runs are included entirely
-        result.push(run);
-      }
-    }
+    const slice = sliceTextRun(
+      run,
+      runIndex === line.fromRun ? line.fromChar : 0,
+      runIndex === line.toRun ? line.toChar : run.text.length,
+    );
+    if (slice.text.length > 0) result.push(slice);
   }
 
   return result;
 }
+
+const measureRunBefore = (run: TextRun, next: Run | undefined) =>
+  measurePositionedRun({
+    text: run.text,
+    style: runToFontStyle(run),
+    trailingAutomaticSpacingPx: automaticRunGap(run, next),
+  });
+
+/** The end of its marker a place in a value stands for, however many runs of the line paint it. */
+const valueEndAt = (
+  runs: readonly Run[],
+  index: number,
+  localX: number,
+): "start" | "end" => {
+  const marker = runs[index]?.pmStart;
+  const shown: PreviewTextRun["templatePreviewEnd"][] = [];
+  let x = localX;
+  let width = 0;
+  for (const [at, run] of runs.entries()) {
+    if (run.kind !== "text" || run.templatePreview === undefined) continue;
+    if (run.pmStart !== marker) continue;
+    const { templatePreviewEnd }: PreviewTextRun = run;
+    shown.push(templatePreviewEnd);
+    const measured = measureRunBefore(run, runs[at + 1]);
+    width += measured.width;
+    if (at < index) x += measured.width;
+  }
+  return onlyEndShown(shown) ?? (x * 2 < width ? "start" : "end");
+};
 
 /**
  * Find which line contains a Y coordinate within a fragment.
@@ -222,21 +241,25 @@ function findCharacterInLine({
   // Adjust X for alignment
   const adjustedX = Math.max(0, x - alignmentOffset);
 
-  // If X is before content, return start position
-  if (adjustedX <= 0) {
-    return { charOffset: 0, pmPosition: pmStart };
-  }
-
   // Get runs for this line
   const runs = sliceRunsForLine(block, line);
+  const showsValueAt = (index: number): boolean => {
+    const run = runs.at(index);
+    return run?.kind === "text" && run.templatePreview !== undefined;
+  };
 
-  if (runs.length === 0) {
+  // Before the content is its start; a value says itself which end it shows.
+  if (runs.length === 0 || (adjustedX <= 0 && !showsValueAt(0))) {
     return { charOffset: 0, pmPosition: pmStart };
   }
 
   // Walk through runs measuring each one
   let currentX = 0;
   let currentCharOffset = 0;
+  // A run says itself where it stands: a value before it has another length
+  // than the marker it is painted in place of.
+  const positionIn = (run: Run, offset: number): number =>
+    (run.pmStart ?? pmStart + currentCharOffset) + offset;
 
   for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
     const run = runs[runIndex];
@@ -252,12 +275,12 @@ function findCharacterInLine({
         if (adjustedX < midpoint) {
           return {
             charOffset: currentCharOffset,
-            pmPosition: pmStart + currentCharOffset,
+            pmPosition: positionIn(run, 0),
           };
         }
         return {
           charOffset: currentCharOffset + 1,
-          pmPosition: pmStart + currentCharOffset + 1,
+          pmPosition: positionIn(run, 1),
         };
       }
 
@@ -278,12 +301,12 @@ function findCharacterInLine({
         if (adjustedX < midpoint) {
           return {
             charOffset: currentCharOffset,
-            pmPosition: pmStart + currentCharOffset,
+            pmPosition: positionIn(run, 0),
           };
         }
         return {
           charOffset: currentCharOffset + 1,
-          pmPosition: pmStart + currentCharOffset + 1,
+          pmPosition: positionIn(run, 1),
         };
       }
 
@@ -298,7 +321,7 @@ function findCharacterInLine({
       if (adjustedX >= currentX) {
         return {
           charOffset: currentCharOffset,
-          pmPosition: pmStart + currentCharOffset,
+          pmPosition: runs[runIndex - 1]?.pmEnd ?? positionIn(run, 0),
         };
       }
       currentCharOffset += 1;
@@ -312,15 +335,13 @@ function findCharacterInLine({
         continue;
       }
 
-      const style = runToFontStyle(run);
-      const measurement = measurePositionedRun({
-        text,
-        style,
-        trailingAutomaticSpacingPx: automaticRunGap(run, runs[runIndex + 1]),
-      });
+      const measurement = measureRunBefore(run, runs[runIndex + 1]);
       const runEndX = currentX + measurement.width;
 
-      if (adjustedX <= runEndX) {
+      if (
+        adjustedX <= runEndX ||
+        (runIndex === runs.length - 1 && showsValueAt(-1))
+      ) {
         // Click is within this run - find exact character
         const localX = adjustedX - currentX;
         const charInRun = snapPastTrailingSurrogate(
@@ -328,7 +349,14 @@ function findCharacterInLine({
           findCharAtX(localX, measurement.charWidths),
         );
         const charOffset = currentCharOffset + charInRun;
-        return { charOffset, pmPosition: pmStart + charOffset };
+        if (run.templatePreview !== undefined && run.pmEnd !== undefined) {
+          const end = valueEndAt(runs, runIndex, localX);
+          return {
+            charOffset,
+            pmPosition: end === "start" ? positionIn(run, 0) : run.pmEnd,
+          };
+        }
+        return { charOffset, pmPosition: positionIn(run, charInRun) };
       }
 
       currentX = runEndX;

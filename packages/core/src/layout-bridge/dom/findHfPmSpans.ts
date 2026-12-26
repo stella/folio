@@ -9,6 +9,7 @@
  * share a header by rId share both the painted spans and the EditorView).
  */
 
+import { positionBesideSpan } from "../../internal/paintedSpan";
 import {
   hasPaintedRange,
   PAINTED_RANGE_SELECTOR,
@@ -337,11 +338,7 @@ function findNearestSpanInHfSlots(
   if (bestInside) {
     return findPositionInSpan(bestSpan, clientX, clientY);
   }
-  const rect = bestSpan.getBoundingClientRect();
-  if (clientX < rect.left) {
-    return readPaintedStart(bestSpan) ?? null;
-  }
-  return readPaintedEnd(bestSpan) ?? null;
+  return positionBesideSpan(bestSpan, clientX);
 }
 
 export function findHfSlotForTarget(target: Node | null): {

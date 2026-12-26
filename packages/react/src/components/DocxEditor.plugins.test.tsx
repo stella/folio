@@ -7,14 +7,21 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
+import type { Plugin } from "prosemirror-state";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import {
+  createTemplatePreviewValuesPlugin,
+  setTemplatePreviewValues,
+} from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import { PagedEditor } from "../paged-editor/PagedEditor";
 import type { PagedEditorRef } from "../paged-editor/PagedEditor";
+import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
+import { stubCanvas } from "./stubCanvas.test-support";
 
 const previousActEnvironment = Reflect.get(
   globalThis,
@@ -117,3 +124,64 @@ for (const existingMarker of [undefined, "host-owned"]) {
     }
   });
 }
+
+test("the pages follow a host that replaces or removes the preview plugin", async () => {
+  const restoreCanvas = stubCanvas();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<PagedEditorRef>();
+  const model = createEmptyDocument({ initialText: "Dear {{ client }}" });
+  const render = async (externalPlugins: Plugin[]) => {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <PagedEditor
+            accessibleName="Document editor"
+            ref={editor}
+            document={model}
+            documentIdentity="preview-plugin"
+            documentIO={documentIO}
+            markupView="all-markup"
+            externalPlugins={externalPlugins}
+          />
+        </IntlProvider>,
+      );
+    });
+  };
+  const painted = () =>
+    container.querySelector(".paged-editor__pages")?.textContent;
+  const show = async (client: string) => {
+    const view = editor.current?.getView() ?? panic("Expected a body view");
+    await act(async () => {
+      setTemplatePreviewValues(view, {
+        mode: "highlighted",
+        values: { client },
+      });
+    });
+  };
+  try {
+    const first = createTemplatePreviewValuesPlugin();
+    await render([first]);
+    await show("Alpha");
+    await actUntil(() => painted() === "Dear Alpha");
+    expect(painted()).toBe("Dear Alpha");
+    await render([createTemplatePreviewValuesPlugin()]);
+    await actUntil(() => painted() === "Dear {{ client }}");
+    expect(painted()).toBe("Dear {{ client }}");
+    await show("Beta");
+    await actUntil(() => painted() === "Dear Beta");
+    expect(painted()).toBe("Dear Beta");
+    await render([]);
+    await actUntil(() => painted() === "Dear {{ client }}");
+    expect(painted()).toBe("Dear {{ client }}");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    restoreCanvas();
+  }
+});

@@ -15,11 +15,7 @@ import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 
 import { findBodyPmSpans } from "../layout-bridge/dom/findBodyPmSpans";
 import { findHfPmSpans } from "../layout-bridge/dom/findHfPmSpans";
-import {
-  createTextStreamRange,
-  descendantTextNodes,
-  totalTextLength,
-} from "../layout-bridge/dom/textStreamDom";
+import { measurePaintedSpanRange } from "../layout-bridge/dom/textStreamDom";
 import type { SelectionRect } from "../layout-bridge/engine/selectionRects";
 import type { FlowBlock, Layout, Measure } from "../layout-engine/types";
 import {
@@ -107,29 +103,11 @@ const domRectsForRange = ({
     });
   };
   for (const spanEl of pmSpans) {
-    const pmStart = readPaintedStart(spanEl) ?? Number.NaN;
-    const pmEnd = readPaintedEnd(spanEl) ?? Number.NaN;
-    if (!(pmEnd > from && pmStart < to)) {
-      continue;
-    }
-    if (spanEl.classList.contains("layout-run-tab")) {
-      addShown(spanEl, spanEl.getBoundingClientRect());
-      continue;
-    }
-    const textNodes = descendantTextNodes(spanEl);
-    if (textNodes.length === 0) {
-      continue;
-    }
-    const startChar = Math.max(0, from - pmStart);
-    const endChar = Math.min(totalTextLength(textNodes), to - pmStart);
-    if (startChar >= endChar) {
-      continue;
-    }
-    const range = createTextStreamRange(spanEl, startChar, endChar);
-    if (!range) continue;
-    for (const rect of Array.from(range.getClientRects())) {
-      addShown(spanEl, rect);
-    }
+    const measured = measurePaintedSpanRange(spanEl, from, to);
+    if (measured.type === "outside") continue;
+    const parts =
+      measured.type === "element" ? [measured.rect] : measured.rects;
+    for (const rect of parts) addShown(spanEl, rect);
   }
   return rects;
 };
