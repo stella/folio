@@ -101,9 +101,10 @@ export type EmptyRangePlan = {
   /** An index whose marker an anchor at an earlier index already holds. */
   closedAt: ReadonlySet<number>;
   /**
-   * The markers of an empty range that another marker stands inside. One atom
-   * would move that marker past the range's end, so each of these is written
-   * as a boundary of its own, in the order of the source.
+   * The markers of an empty range that a move's marker or another empty
+   * range's stands inside. One atom would move that marker past the range's
+   * end, so each of these is written as a boundary of its own, in the order
+   * of the source.
    */
   boundaryAt: ReadonlySet<number>;
 };
@@ -122,9 +123,9 @@ const NO_EMPTY_RANGES: EmptyRangePlan = {
  * nothing else, which is what "spans no content" means once the transparent
  * wrappers are lifted. Overlapping comment pairs share an atom in source
  * order; an independent adjacent pair stays at its own start's index. A pair
- * another marker stands inside, a move's inside a comment or another move's,
- * is no atom (`boundaryAt`). A start whose end is outside the run keeps the
- * mark path, as does an unpaired end.
+ * a move's marker or another pair's stands inside is no atom (`boundaryAt`).
+ * A start whose end is outside the run keeps the mark path, as does an
+ * unpaired end.
  */
 export const planEmptyRanges = (
   content: readonly ParagraphContent[],
@@ -165,8 +166,21 @@ export const planEmptyRanges = (
   }
   const anchorAt = new Map<number, RangeAnchorAttrs>();
   const boundaryAt = new Set<number>();
+  // The opening or end of a comment that covers content is a mark on that
+  // content, not a node: no atom moves it.
+  const paired = new Set(closedAt);
+  const isNodeOfItsOwn = (position: number): boolean => {
+    const type = content[position]?.type;
+    return (
+      paired.has(position) ||
+      (type !== "commentRangeStart" && type !== "commentRangeEnd")
+    );
+  };
   const placePair = (start: number, { anchor, end }: PairedRange): void => {
-    if (end === start + 1) {
+    let crossed = false;
+    for (let position = start + 1; position < end; position += 1)
+      crossed ||= isNodeOfItsOwn(position);
+    if (!crossed) {
       anchorAt.set(start, { markers: [anchor.start, anchor.end] });
       return;
     }
