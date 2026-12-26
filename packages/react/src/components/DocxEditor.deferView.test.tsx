@@ -820,7 +820,10 @@ const createSharedRoom = () => {
   let room: CanonicalMemoryRoom | undefined;
   let held: (() => void)[] | null = null;
   return {
-    join: (actor: string): CanonicalRoomCollaboration => ({
+    join: (
+      actor: string,
+      closing: "at once" | "delivers" = "at once",
+    ): CanonicalRoomCollaboration => ({
       snapshot: "shared",
       actor,
       connect: (base) => {
@@ -832,7 +835,12 @@ const createSharedRoom = () => {
           },
         });
         const connection = room.connect();
-        return Object.assign(connection, { close: connection.disconnect });
+        return Object.assign(connection, {
+          close: () => {
+            if (closing === "at once") connection.disconnect();
+            else queueMicrotask(connection.disconnect);
+          },
+        });
       },
     }),
     hold: () => {
@@ -902,6 +910,39 @@ test("React room: an editor hidden and shown again holds each peer's edits once"
     }
   }
 }, 60_000);
+
+// A connection may lose what it was handed in the moment it closes; the editor
+// cannot wait for it. One that delivers that first loses nothing.
+test("React room: a peer receives what was typed or composed as the editor closed, over a connection that delivers before it closes", async () => {
+  const { document: first } = await createProofDocument("Shared text");
+  for (const edit of ["typed", "composed"] as const) {
+    const room = createSharedRoom();
+    const host = await mountRecordingHost(first, {
+      firstProps: { collaboration: room.join("one", "delivers") },
+    });
+    const peer = await mountRecordingHost(first, {
+      firstProps: { collaboration: room.join("two") },
+    });
+    try {
+      const text = edit === "typed" ? "X" : "\u3042";
+      await act(async () => {
+        host.view.focus();
+        if (edit === "typed") typeInto(host.view, text);
+        else composeInto(host.view, text);
+      });
+      await host.close();
+      await peer.settle();
+      expect(room.text(), edit).toBe(`${text}Shared text`);
+      expect(
+        peer.ref().getEditor()?.getView()?.state.doc.textContent,
+        edit,
+      ).toBe(`${text}Shared text`);
+    } finally {
+      await host.cleanup();
+      await peer.cleanup();
+    }
+  }
+}, 30_000);
 
 test("React: no document loaded mounts nothing and reports no error", async () => {
   const errors: Error[] = [];
