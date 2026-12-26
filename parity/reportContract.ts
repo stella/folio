@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { REVIEW_VIEWS, type CorpusReport } from "./types";
+import { type CorpusReport, REVIEW_VIEWS } from "./types";
 
 const count = z.number().int().nonnegative();
 const score = z.number().min(0).max(1);
@@ -78,13 +78,19 @@ const failure = z.object({
   errorName: z.string(),
   errorMessage: z.string(),
 });
-const failures = z.array(failure).optional();
+const legacyFailure = failure.extend({ reviewView: view.default("default") });
+
+// Attribution is indexed by divergence in the analysis output.
+const alignedResult = result.refine(
+  (doc) => doc.attributed.length === doc.divergences.length,
+  { path: ["attributed"], message: "Expected one attribution per divergence" },
+);
 
 const VERSION = 1;
 const current = z.object({
   schemaVersion: z.literal(VERSION),
-  results: z.array(result),
-  failures,
+  results: z.array(alignedResult),
+  failures: z.array(failure).optional(),
 });
 
 const legacyResult = result.extend({
@@ -93,9 +99,8 @@ const legacyResult = result.extend({
   reviewView: view.default("default"),
 });
 const legacy = z.object({
-  schemaVersion: z.undefined(),
   results: z.array(legacyResult),
-  failures,
+  failures: z.array(legacyFailure).optional(),
 });
 
 export type AnalysisReport = z.output<typeof current>;

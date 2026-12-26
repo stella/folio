@@ -160,7 +160,11 @@ describe("parity analysis report", () => {
     { kind: "width-drift", ...line, deltaPt: 4 },
     { kind: "text-mismatch", page: 1, referenceText: "A", folioText: "B" },
   ];
-  const result = { ...makeResult({ status: "empty", pages: [] }), divergences };
+  const result = {
+    ...makeResult({ status: "empty", pages: [] }),
+    divergences,
+    attributed: divergences.map((divergence) => ({ divergence, features: [] })),
+  };
   const report = versionedReport(makeReport(result));
 
   test("round trips every divergence without inventing a raster score", () => {
@@ -193,6 +197,22 @@ describe("parity analysis report", () => {
     const future = { ...report, schemaVersion: 2 };
     expect(() => parseAnalysisReport(incomplete)).toThrow();
     expect(() => parseAnalysisReport(future)).toThrow();
+  });
+
+  test("defaults unversioned failure views and checks current attribution", () => {
+    const failure = {
+      file: "failed.docx",
+      errorName: "Error",
+      errorMessage: "No output",
+    };
+    const legacy = { results: [result], failures: [failure] };
+    expect(parseAnalysisReport(legacy).failures).toEqual([
+      { ...failure, reviewView: "default" },
+    ]);
+    const current = { ...legacy, schemaVersion: 1 };
+    expect(() => parseAnalysisReport(current)).toThrow();
+    const misaligned = { ...report, results: [{ ...result, attributed: [] }] };
+    expect(() => parseAnalysisReport(misaligned)).toThrow();
   });
 
   test("rejects incomplete or unfamiliar variants", () => {
