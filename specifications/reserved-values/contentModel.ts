@@ -1375,6 +1375,7 @@ export const PARAGRAPH_MARK_DELETION_RESERVED = {
   info: NO_RESERVED_VALUE,
   kind: NO_RESERVED_VALUE,
   alsoRecorded: NO_RESERVED_VALUE,
+  takenFrom: NO_RESERVED_VALUE,
 } satisfies Record<
   RecordField<ParagraphMarkDeletion>,
   ReservedValueDisposition

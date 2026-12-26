@@ -87,6 +87,7 @@ import { ListNormalizationCache } from "../docx/listModelNormalization";
 import { copyNormalizedSourceParts } from "../docx/normalizedSourceParts";
 import {
   cloneDocumentWithParagraphPropertySources,
+  cloneWithParagraphPropertySources,
   copyDocumentParagraphPropertySourceContract,
   getProseParagraphPropertySourceToken,
   markParagraphPropertySourceTransfers,
@@ -3929,7 +3930,7 @@ class CanonicalSession {
     ): Result<VerifiedOperation, DocumentOpRefusal> => {
       // Own the operations that are both applied and journalled. Neither
       // caller changes nor a speculative attempt can rewrite that pairing.
-      const ops = structuredClone([...input]);
+      const ops = cloneWithParagraphPropertySources([...input]);
       return this.requireMutationOps()
         .applyDocumentOps(before, ops)
         .map((applied) => {

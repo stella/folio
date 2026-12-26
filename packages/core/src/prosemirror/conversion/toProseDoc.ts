@@ -1672,7 +1672,9 @@ export function patchProseDocWindow({
   for (let i = end; i < previousDoc.childCount; i += 1)
     patchedChildren.push(previousDoc.child(i));
 
-  const pmDoc = previousDoc.copy(Fragment.fromArray(patchedChildren));
+  const pmDoc = recreateProseNodeWithParagraphPropertySource(previousDoc, {
+    content: Fragment.fromArray(patchedChildren),
+  });
   if (options.validate !== false) {
     const invalid =
       "Document conversion produced an invalid ProseMirror document";
