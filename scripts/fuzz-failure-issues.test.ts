@@ -1332,6 +1332,22 @@ test("failed runs without markers fail; malformed marker lines carry a clear loc
   }
 });
 
+test("a test title that names the marker is no marker, and hides none", () => {
+  const [recorded] = fixtureMarkers;
+  if (recorded === undefined) throw new Error("Expected a marker");
+  const title =
+    "a spec that logged a FOLIO_FAILURE marker leaves its failure to the marker";
+  const log = [
+    `(pass) ${title} [0.64ms]`,
+    `test\tRun tests\t2026-12-26T17:00:00.0000000Z (fail) ${title} [0.64ms]`,
+    `FOLIO_FAILURE ${JSON.stringify(recorded)}`,
+  ].join("\n");
+  expect(extractFailureMarkers(log)).toEqual([recorded]);
+  expect(() => extractFailureMarkers(`(pass) a FOLIO_FAILURE {bad`)).toThrow(
+    "Malformed FOLIO_FAILURE line 1",
+  );
+});
+
 test("a failed run passes only when an open issue tracks everything it found", () => {
   const known = {
     fingerprint: "0123456789abcdef",
