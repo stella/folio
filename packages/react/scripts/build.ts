@@ -2,7 +2,10 @@ import { resolve } from "node:path";
 
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
-import { pruneDeclarations } from "../../../scripts/lib/prune-declarations";
+import {
+  emittedDeclaration,
+  pruneDeclarations,
+} from "../../../scripts/lib/prune-declarations";
 
 /**
  * The public toolbar gets an output file of its own, and the index refers to
@@ -63,4 +66,4 @@ await Bun.build({
   ],
 });
 
-pruneDeclarations(entrypoints);
+pruneDeclarations(entrypoints.map(emittedDeclaration));

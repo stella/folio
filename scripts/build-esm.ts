@@ -3,7 +3,11 @@ import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { parseSourceModule } from "./lib/oxc-ast";
-import { pruneDeclarations } from "./lib/prune-declarations";
+import { publicFiles } from "./lib/packed-exports";
+import {
+  emittedDeclaration,
+  pruneDeclarations,
+} from "./lib/prune-declarations";
 import { canonicalizeModuleImports } from "./lib/stable-relative-import-order";
 
 const target = process.argv[2];
@@ -94,7 +98,12 @@ await Bun.build({
   dts: !mirrored,
 });
 
-pruneDeclarations(entries);
+// A mirrored package builds every module, but its exports keep some private.
+pruneDeclarations(
+  publicFiles({ exports: manifest.exports, files: entries })
+    .filter((file) => /\.tsx?$/u.test(file))
+    .map(emittedDeclaration),
+);
 
 if (mirrored) {
   for (const file of new Bun.Glob("dist/**/*.{js,d.ts}").scanSync()) {
