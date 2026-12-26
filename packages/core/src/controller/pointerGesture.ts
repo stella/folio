@@ -38,9 +38,9 @@ export type GestureSurface =
   | { type: "body" }
   | { type: "headerFooter"; kind: "header" | "footer"; rId: string };
 
-export const BODY_SURFACE = {
+export const BODY_SURFACE: Extract<GestureSurface, { type: "body" }> = {
   type: "body",
-} as const satisfies GestureSurface;
+};
 
 type TableResize = {
   surface: GestureSurface;
