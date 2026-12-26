@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { isFullyClean, parseArgs } from "../cli";
-import type { CorpusReport, FeatureAttributedResult } from "../types";
+import { parseAnalysisReport, versionedReport } from "../reportContract";
+import type { CorpusReport, Divergence, FeatureAttributedResult } from "../types";
 
 describe("parity CLI args", () => {
   test("parses --help and -h without treating them as input documents", () => {
@@ -134,5 +135,52 @@ describe("parity clean status", () => {
         [],
       ),
     ).toBe(false);
+  });
+});
+
+describe("parity analysis report", () => {
+  const line = { page: 1, text: "Title" };
+  const divergences: Divergence[] = [
+    { kind: "page-count", reference: 1, folio: 2 },
+    { kind: "pagination", referencePage: 1, folioPage: 2, text: "Title" },
+    { kind: "line-break", page: 1, referenceTexts: ["A B"], folioTexts: ["A", "B"] },
+    { kind: "missing-line", ...line },
+    { kind: "extra-line", ...line },
+    { kind: "x-drift", ...line, deltaPt: -2 },
+    { kind: "y-drift", ...line, residualPt: 0.5 },
+    { kind: "width-drift", ...line, deltaPt: 4 },
+    { kind: "text-mismatch", page: 1, referenceText: "A", folioText: "B" },
+  ];
+  const result = { ...makeResult({ status: "empty", pages: [] }), divergences };
+  const report = versionedReport(makeReport(result));
+
+  test("round trips every divergence without inventing a raster score", () => {
+    const parsed = parseAnalysisReport(JSON.parse(JSON.stringify(report)));
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.results[0]?.divergences).toEqual(divergences);
+    expect(parsed.results[0]?.rasterComparison).toEqual({ status: "empty", pages: [] });
+  });
+
+  test("defaults missing metadata only for unversioned input", () => {
+    const legacy = { results: [{ ...result, reviewView: undefined, attributed: undefined, docFeatures: undefined }] };
+    expect(parseAnalysisReport(legacy).results[0]).toMatchObject({
+      reviewView: "default", attributed: [], docFeatures: [],
+    });
+    expect(() => parseAnalysisReport({ ...legacy, schemaVersion: 1 })).toThrow();
+    expect(() => parseAnalysisReport({ ...report, schemaVersion: 2 })).toThrow();
+  });
+
+  test("rejects incomplete or unfamiliar variants", () => {
+    for (const invalid of [
+      { kind: "pagination", referencePage: 1, text: "Title" },
+      { kind: "x-drift", ...line },
+      { kind: "y-drift", ...line },
+      { kind: "future", ...line },
+    ]) {
+      expect(() => parseAnalysisReport({ ...report, results: [{ ...result, divergences: [invalid] }] })).toThrow();
+    }
+    for (const rasterComparison of [{ status: "compared" }, { status: "empty", pages: [], score: 0 }]) {
+      expect(() => parseAnalysisReport({ ...report, results: [{ ...result, rasterComparison }] })).toThrow();
+    }
   });
 });

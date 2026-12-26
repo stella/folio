@@ -22,6 +22,7 @@ import { TaggedError } from "better-result";
  */
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { versionedReport } from "./reportContract";
 
 import { compareGeoms } from "./compare";
 import { CACHE_DIR, DEFAULT_CORPUS_DIRS } from "./config";
@@ -593,7 +594,7 @@ const writeJsonReport = async (
 ): Promise<string> => {
   const resolved = path.resolve(outputPath);
   await mkdir(path.dirname(resolved), { recursive: true });
-  await Bun.write(resolved, `${JSON.stringify(report, null, 2)}\n`);
+  await Bun.write(resolved, `${JSON.stringify(versionedReport(report), null, 2)}\n`);
   return resolved;
 };
 
@@ -655,7 +656,7 @@ const main = async (argv: string[]): Promise<number> => {
   }
 
   if (flags.json && !flags.outputPath) {
-    console.log(JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(versionedReport(report), null, 2));
   } else if (!flags.json) {
     printHumanSummary(report, failures);
   }
