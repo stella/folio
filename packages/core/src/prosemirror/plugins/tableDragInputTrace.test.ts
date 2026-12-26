@@ -13,8 +13,9 @@ import {
 } from "../../__tests__/editorHarness";
 import { FolioDocxReviewer } from "../../ai-edits/headless";
 import {
-  createCellDragTracker,
-  findCellPosFromPmPos,
+  applyCellSelection,
+  beginCellDrag,
+  continueCellDrag,
 } from "../cellDragSelection";
 
 const project = (reviewer: FolioDocxReviewer) =>
@@ -196,15 +197,28 @@ describe("table drag input traces", () => {
         const second = cells.at(1);
         if (first === undefined || second === undefined)
           throw new Error("Missing table drag cells");
-        const tracker = createCellDragTracker();
-        tracker.begin(findCellPosFromPmPos(view as never, first + 2));
-        expect(tracker.update(view as never, second + 2, 0)).toBe(true);
+        const { doc } = view.state;
+        const pressed =
+          beginCellDrag({ doc, pmPos: first + 2, start: "pastText" }) ??
+          panic("Expected a press in a cell");
+        const { drag, headCellPos } = continueCellDrag(pressed, {
+          doc,
+          pmPos: second + 2,
+          clientX: 0,
+          selecting: "text",
+        });
+        expect(
+          applyCellSelection(
+            view as never,
+            drag.anchorCellPos,
+            headCellPos ?? panic("Expected a cell drag"),
+          ),
+        ).toBe(true);
         expect(view.state.selection).toBeInstanceOf(CellSelection);
         if (!(view.state.selection instanceof CellSelection))
           throw new Error("Missing dragged cell selection");
         expect(view.state.selection.$anchorCell.pos).toBe(first);
         expect(view.state.selection.$headCell.pos).toBe(second);
-        tracker.end();
         switch (operation) {
           case "delete":
             expect(view.pressKey("Delete")).toBe(true);

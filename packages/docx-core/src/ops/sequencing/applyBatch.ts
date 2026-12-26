@@ -14,7 +14,13 @@ import {
 import { type ParagraphLocation, storyBody, storyParagraphs } from "../blocks";
 import { gapBeforeAll } from "../gaps";
 import { IDENTITY_SPACES, identityKeysIn, idKey, slotKey } from "../ids";
-import { compareGaps, type Gap, leafSpans, spanningRecords } from "../leaves";
+import {
+  compareGaps,
+  type Gap,
+  leafSpans,
+  spanningRecords,
+  zeroWidthLeavesAt,
+} from "../leaves";
 import { itemBefore } from "../listItems";
 import { paragraphLength } from "../offsets";
 import type { DocumentOpRefusal } from "../refusal";
@@ -24,6 +30,7 @@ import {
   type DocumentOp,
   type InsertBlocksOp,
   type InsertContentOp,
+  type RevisionAbsorption,
   type SetRunPropsOp,
   SPLIT_HALVES,
 } from "../types";
@@ -34,11 +41,18 @@ import {
   sequencedEffectType,
 } from "./envelope";
 import { blockScopedEffect, TOUCHED_BLOCKS_EFFECT } from "./scope";
+import type { BatchAbsorptions } from "./transform";
 
 type AppliedBatch = {
   document: Document;
   inverse: readonly DocumentOp[];
   effects: NonNullable<SequencedBatch["effects"]>;
+  /**
+   * The revisions each operation joined into another one, by operation. A
+   * sequencer and its clients measure them where they apply a batch and hand
+   * them to `transformBatch`; no batch carries them.
+   */
+  absorbedRevisions: BatchAbsorptions;
 };
 
 // The ids held in the paragraph an insertion addresses.
@@ -197,7 +211,11 @@ export const applyClientBatch = (
         document,
         ops,
       )
-  ).map(({ document: left, effects }) => ({ document: left, effects }));
+  ).map(({ document: left, effects, absorbedRevisions }) => ({
+    document: left,
+    effects,
+    absorbedRevisions,
+  }));
 
 /** The revisions a paragraph's mark records: the mark, its deletion, the one it took over. */
 const markRevisionIds = (paragraph: Paragraph | undefined): number[] => {
@@ -277,6 +295,7 @@ const batchWith = (
   let current = document;
   const inverses: (readonly DocumentOp[])[] = [];
   const effects: NonNullable<SequencedBatch["effects"]>[number][] = [];
+  const absorbedRevisions: (readonly RevisionAbsorption[])[] = [];
   for (const op of ops) {
     let effect: NonNullable<SequencedBatch["effects"]>[number] = {
       type: NO_SEQUENCED_EFFECT,
@@ -301,9 +320,14 @@ const batchWith = (
         ({ paragraph: candidate }) => candidate.paraId === op.blockId,
       )?.paragraph;
       if (paragraph !== undefined) {
+        const firstLength = paragraphLength(paragraph);
+        const leaves = op.revision
+          ? 0
+          : zeroWidthLeavesAt(paragraph.content, firstLength).length;
         effect = {
           type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
-          firstLength: paragraphLength(paragraph),
+          firstLength,
+          ...(leaves === 0 ? {} : { firstZeroWidth: leaves }),
         };
       }
     }
@@ -365,10 +389,12 @@ const batchWith = (
     current = applied.value.document;
     inverses.push(applied.value.inverse);
     effects.push(effect);
+    absorbedRevisions.push(applied.value.touched.absorbedRevisions ?? []);
   }
   return Result.ok({
     document: current,
     inverse: inverses.reverse().flat(),
     effects,
+    absorbedRevisions,
   });
 };

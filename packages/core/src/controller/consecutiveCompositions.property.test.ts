@@ -162,6 +162,8 @@ const gestureArb = fc.oneof(
       end: fc.constantFrom("commit", "cancel", "blur"),
       engine: fc.constantFrom(...ENGINES),
       length: fc.integer({ min: 1, max: 3 }),
+      /** The browser takes the paragraph apart, so its DOM states no edit. */
+      isRewritten: fc.boolean(),
       /** Before the first update, between updates, before the end, after it. */
       pauses: fc.tuple(pauseArb, pauseArb, pauseArb, pauseArb),
     }),
@@ -269,7 +271,13 @@ const leaveAndReturn = (view: EditorView) => {
 /** One composition's events and edits, in the order its engine sends them. */
 const compose = async (
   view: () => EditorView,
-  { updates, end, engine, pauses }: Extract<Gesture, { type: "compose" }>,
+  {
+    updates,
+    end,
+    engine,
+    isRewritten,
+    pauses,
+  }: Extract<Gesture, { type: "compose" }>,
   text: string,
 ) => {
   const [first, between, before, after] = pauses;
@@ -284,7 +292,7 @@ const compose = async (
   send("compositionstart", "");
   jest.advanceTimersByTime(first);
   const { from } = view().state.selection;
-  let shown = 0;
+  const { size } = view().state.doc.content;
   const propose = (
     data: string,
     inputType: "insertCompositionText" | "insertFromComposition",
@@ -297,11 +305,11 @@ const compose = async (
         bubbles: true,
       }),
     );
-    const { tr } = view().state;
-    view().dispatch(
-      tr.insertText(data, from, from + shown).setMeta("composition", 1),
-    );
-    shown = data.length;
+    const { tr, doc, schema } = view().state;
+    tr.insertText(data, from, from + doc.content.size - size);
+    if (isRewritten)
+      tr.addMark(from, from + Math.max(1, data.length), schema.mark("bold"));
+    view().dispatch(tr.setMeta("composition", 1));
   };
   for (const length of updates) {
     pressInputMethodKey(view(), true);

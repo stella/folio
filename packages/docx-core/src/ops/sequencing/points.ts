@@ -193,8 +193,18 @@ export const mapPoint = (
     if (length === undefined) return undefined;
     const survivor =
       over.survivor === SPLIT_HALVES.FIRST ? over.blockId : over.nextBlockId;
+    // The second paragraph starts after the zero-width leaves ending the first.
+    const leaves =
+      effect?.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+      point.blockId === over.nextBlockId &&
+      point.offset === 0
+        ? (effect.firstZeroWidth ?? 0)
+        : 0;
     return {
       ...point,
+      ...(point.zeroWidthBefore === undefined || leaves === 0
+        ? {}
+        : { zeroWidthBefore: point.zeroWidthBefore + leaves }),
       blockId: survivor,
       offset: point.offset + (point.blockId === over.nextBlockId ? length : 0),
     };

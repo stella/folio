@@ -137,7 +137,6 @@ import {
   getPageNumbering,
   twipsToPixels,
 } from "../paged-layout/sectionGeometry";
-import { markupViewNotes } from "../prosemirror/markupViewNotes";
 import { projectMarkupView } from "../prosemirror/markupViewProjection";
 import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
 import type {
@@ -577,22 +576,13 @@ function runLayoutPipelineMeasured<THfPMs>(
     // Step 2.5: Collect footnote references from blocks
     phaseStartedAt = performance.now();
     const footnoteRefs = collectFootnoteRefs(newBlocks);
-    // The notes read as the view reads the body.
-    const documentFootnotes = markupViewNotes(
-      document?.package.footnotes,
-      markupView,
-      state,
-      document,
-    );
+    // Authored notes: their conversion resolves the view, and keeps painted
+    // positions in the authored story as the body's are.
+    const documentFootnotes = document?.package.footnotes;
     const hasFootnotes =
       footnoteRefs.length > 0 && documentFootnotes !== undefined;
 
-    const documentEndnotes = markupViewNotes(
-      document?.package.endnotes,
-      markupView,
-      state,
-      document,
-    );
+    const documentEndnotes = document?.package.endnotes;
     const sectionPropertiesForMargins =
       document?.package.document.sections?.map(
         (section) => section.properties,
@@ -890,9 +880,9 @@ function runLayoutPipelineMeasured<THfPMs>(
             sections: sectionPropertiesForMargins,
             gutterSettings: documentSettings,
             separatorStories: {
-              separator: document?.package.endnoteSeparator,
+              separator: document.package.endnoteSeparator,
               continuationSeparator:
-                document?.package.endnoteContinuationSeparator,
+                document.package.endnoteContinuationSeparator,
             },
             options: buildNoteOptions(),
           })

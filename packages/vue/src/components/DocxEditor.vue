@@ -314,6 +314,7 @@
                     ? null
                     : activeHeaderFooterSelection
                 "
+                :markup-view="displayMode"
                 :zoom="zoom"
               />
 
@@ -663,7 +664,6 @@ import { usePagesPointer } from "../composables/usePagesPointer";
 import { provideDocxPortalClass } from "../composables/usePortalClass";
 import { useRemoteSelectionSync } from "../composables/useRemoteSelectionSync";
 import { useSelectionSync } from "../composables/useSelectionSync";
-import { useTableResize } from "../composables/useTableResize";
 import { useTransientNotice } from "../composables/useTransientNotice";
 import { useViewportPages } from "../composables/useViewportPages";
 import { useZoom } from "../composables/useZoom";
@@ -1226,15 +1226,6 @@ const {
   onLinkRemoved: () => showEditorNotice(t("editor.linkRemoved")),
 });
 
-// The body runs a resize through the editor, which applies it in the
-// session that owns the document; a header or footer view runs it directly.
-const tableResize = useTableResize({
-  runCommand: (view, command) => {
-    if (view === editorView.value) editor.executeCommand(command);
-    else executeEditorCommand(view, command);
-  },
-});
-
 /** Lay an opened document out now instead of waiting for its fonts. */
 const finishOpening = (): void => {
   if (layout.value === null) editor.relayout();
@@ -1275,10 +1266,8 @@ const {
     editor.applyCanonicalOperations(operations),
   layout,
   finishOpening,
-  tableResize: {
-    tryStartResize: tableResize.tryStartResize,
-    isResizing: computed(() => tableResize.isResizing()),
-  },
+  zoom,
+  runBodyCommand: (command) => editor.executeCommand(command),
   getCommands,
   getDocument,
   getHfPmView: getHeaderFooterView,
@@ -2057,8 +2046,6 @@ onMounted(() => {
     stateTick.value++;
     requestAnimationFrame(updateActiveHeading);
   });
-  // Global mousemove/mouseup listeners for table column/row/edge resize.
-  const cleanupTableResize = tableResize.install();
   // Ping the host whenever a (bundled / embedded / system) font finishes loading
   // so it can re-render. Core's fontLoader is a module-level pub/sub shared with
   // React; the font-name array is ignored, matching React's DocxEditor.
@@ -2075,7 +2062,6 @@ onMounted(() => {
     offSelection();
     offDoc();
     offLayout();
-    cleanupTableResize();
     offFontsLoaded();
   });
 });

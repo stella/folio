@@ -105,7 +105,16 @@ export const NO_SEQUENCED_EFFECT = "none";
 /** Document-dependent facts captured when an operation is sequenced. */
 export type SequencedOpEffect =
   | { type: "splitBlock"; newHalf: SplitHalf }
-  | { type: "joinBlocks"; firstLength: number }
+  | {
+      type: "joinBlocks";
+      firstLength: number;
+      /**
+       * The zero-width leaves at the end of the first paragraph, which the
+       * second's content goes after. Left out when there are none, so the
+       * effect of any other join reads as it did before this was recorded.
+       */
+      firstZeroWidth?: number;
+    }
   | {
       type: "insertContent";
       /**
@@ -687,6 +696,7 @@ const operationFields = {
     at: position,
     depth: natural,
     ifAlike: optional(literal(true)),
+    yields: optional(literal(true)),
   } satisfies OperationFields<"joinInline">,
   replaceBlocks: {
     type: literal("replaceBlocks"),
@@ -1038,6 +1048,7 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("joinBlocks"),
               firstLength: natural,
+              firstZeroWidth: optional(natural),
             })(effect);
           case "insertBlocks":
             return object({

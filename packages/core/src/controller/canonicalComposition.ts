@@ -27,19 +27,31 @@ import {
 
 /**
  * A composition the browser's own input did not reduce to one text
- * replacement, restored. The commit reads what native input changed from the
- * view; where it changed an atom (an image, a field, a note reference) or
- * more than one textblock, or a plugin rewrote more than text, the DOM states
- * no edit the session can tell from noise. The user types the text again, as
- * input outside a composition reaches the session as intents.
+ * replacement, and whose text no event named. The commit reads what native
+ * input changed from the view; where it changed an atom (an image, a field, a
+ * note reference) or more than one textblock, or a plugin rewrote more than
+ * text, the DOM states no edit the session can tell from noise. The document
+ * is restored and the user types the text again.
  */
 const UNSUPPORTED_COMPOSITION: CanonicalRefusalGround = {
   condition: CANONICAL_CONDITION.invalidRequest,
 };
 
+const UNSUPPORTED_REFUSAL = {
+  message:
+    "Composition changed unsupported content; the canonical document was restored.",
+  ground: UNSUPPORTED_COMPOSITION,
+};
+
 type CompositionOptions = {
   begin: () => boolean;
+  /** The composition is over; the session takes edits again. */
   end: () => void;
+  /**
+   * The composed text is committed, or dropped. Edits held back meanwhile may
+   * move positions only from here on.
+   */
+  settled?: () => void;
   replace: (input: {
     from: number;
     to: number;
@@ -77,12 +89,13 @@ type CompositionState =
       baseline: EditorState;
       view: EditorView;
       phase: CompositionPhase;
-      text: string | null;
+      /** Reported only if the composed text turns out to be lost. */
+      refusal: { message: string; ground: CanonicalRefusalGround };
     };
 
 type CompositionFinish =
-  | { type: "idle" | "cancelled" }
-  | { type: "committed" | "refused"; text: string | null };
+  | { type: "idle" | "cancelled" | "refused" }
+  | { type: "committed"; text: string | null };
 
 type CompletedReceipt = {
   view: EditorView;
@@ -297,6 +310,9 @@ export const createCanonicalComposition = (
     completion: CompositionCompletionEvidence,
     finalText?: string | null,
   ) => void;
+  updated: (text: string) => void;
+  /** Whether an event has said what the composition's text is. */
+  readonly named: boolean;
   flushed: (view: EditorView) => void;
   settle: (view: EditorView) => void;
   recover: (view: EditorView) => CompositionFinish;
@@ -310,6 +326,8 @@ export const createCanonicalComposition = (
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The browser began again mid-composition; its proposals no longer say where. */
   let restarted = false;
+  /** The whole composed text the browser last announced. */
+  let lastUpdate: string | null = null;
   let acceptedUpdate = false;
   let explicitFinal: string | null = null;
   const clearTimer = () => {
@@ -502,7 +520,9 @@ export const createCanonicalComposition = (
         text: explicitFinal,
         semantic: "composition" as const,
       };
-    const final = phase.type === "ended" ? phase.data : null;
+    const final =
+      (phase.type === "ended" ? phase.data : null) ??
+      (restarted ? lastUpdate : null);
     if (!final || native.text === final) return native;
     const atCaret =
       empty &&
@@ -511,6 +531,23 @@ export const createCanonicalComposition = (
       native.text.includes(final);
     if (!restarted && !atCaret) return native;
     return { from, to, text: final, semantic: "composition" as const };
+  };
+  /**
+   * What was composed, from the events alone. When the browser took apart the
+   * paragraph it was composing in, its DOM no longer states the edit, but the
+   * events still name the text and the captured selection its place.
+   */
+  const namedInput = ({
+    phase,
+    baseline,
+  }: Extract<CompositionState, { type: "provisional" | "refused" }>) => {
+    const text =
+      explicitFinal ??
+      (phase.type === "ended" ? phase.data : null) ??
+      lastUpdate;
+    if (text === null) return null;
+    const { from, to } = baseline.selection;
+    return { from, to, text, semantic: "composition" as const };
   };
   const applyNative = (view: EditorView, transaction: Transaction) =>
     Result.try({
@@ -522,11 +559,11 @@ export const createCanonicalComposition = (
           message: `Composition projection failed: ${String(cause)}`,
         }),
     });
-  const finish = (view: EditorView, commit: boolean): CompositionFinish => {
-    clearTimer();
-    authorizedNativeState = null;
-    const pending = state;
-    if (pending.type === "committed") return { type: "idle" };
+  const conclude = (
+    view: EditorView,
+    commit: boolean,
+    pending: Extract<CompositionState, { type: "provisional" | "refused" }>,
+  ): CompositionFinish => {
     const native =
       commit && pending.type === "provisional"
         ? replacement(pending.baseline, view.state)
@@ -534,7 +571,7 @@ export const createCanonicalComposition = (
     const input =
       native && pending.type === "provisional"
         ? finalInput(pending, native)
-        : native;
+        : namedInput(pending);
     // A final beforeinput carries the whole selected replacement, even when
     // the native observer produced a smaller diff with a shared prefix/suffix.
     // Acceptance is validated by replacement(); payload identity depends on text,
@@ -564,16 +601,21 @@ export const createCanonicalComposition = (
         pending.phase.completion === "provisional")
     )
       return { type: "cancelled" };
-    if (pending.type === "refused")
-      return { type: "refused", text: pending.text };
     if (!input) {
-      options.refuse(
-        "Composition changed unsupported content; the canonical document was restored.",
-        UNSUPPORTED_COMPOSITION,
-      );
-      return { type: "refused", text: committedText };
+      const { message, ground } =
+        pending.type === "refused" ? pending.refusal : UNSUPPORTED_REFUSAL;
+      options.refuse(message, ground);
+      return { type: "refused" };
     }
-    if (input.from !== input.to || input.text !== "") options.replace(input);
+    // Nothing was left in the composition whose DOM was taken apart.
+    if (!native && input.text === "") return { type: "cancelled" };
+    // Composing the selected text again is no edit. The size tells text from a
+    // selection that also holds an object or a paragraph boundary.
+    const unchanged =
+      input.to - input.from === input.text.length &&
+      pending.baseline.doc.textBetween(input.from, input.to, "", "") ===
+        input.text;
+    if (!unchanged) options.replace(input);
     if (
       committedText !== null &&
       !view.isDestroyed &&
@@ -600,6 +642,14 @@ export const createCanonicalComposition = (
     }
     return { type: "committed", text: committedText };
   };
+  const finish = (view: EditorView, commit: boolean): CompositionFinish => {
+    clearTimer();
+    authorizedNativeState = null;
+    if (state.type === "committed") return { type: "idle" };
+    const result = conclude(view, commit, state);
+    options.settled?.();
+    return result;
+  };
   /**
    * Finish a composition the browser has ended: it waits only for its last
    * input, and that came before whatever the person does next.
@@ -622,7 +672,8 @@ export const createCanonicalComposition = (
     range: { from: number; to: number },
   ) => {
     if (state.type === "committed" || state.view !== view) return false;
-    if (state.type === "refused") return true;
+    // Its text is no longer on show, so a range over any text stands for it.
+    if (state.type === "refused") return range.from !== range.to;
     const text = selectedText(state.baseline, view.state);
     const { from } = state.baseline.selection;
     return (
@@ -671,11 +722,13 @@ export const createCanonicalComposition = (
         acceptedUpdate
       )
         restarted = true;
-      // This composition stands on a document that holds the one before it.
+      // The next composition can start before the last one's flush is due, as
+      // when each syllable is a composition of its own.
       settle(view);
       if (state.type !== "committed") return;
       if (!options.begin()) return;
       restarted = false;
+      lastUpdate = null;
       acceptedUpdate = false;
       explicitFinal = null;
       // A browser removes a selection as soon as a composition starts over it,
@@ -705,7 +758,7 @@ export const createCanonicalComposition = (
             baseline: state.baseline,
             view: state.view,
             phase: { type: "ended", data, completion: state.phase.completion },
-            text: state.text,
+            refusal: state.refusal,
           };
           break;
         default:
@@ -748,6 +801,13 @@ export const createCanonicalComposition = (
             ? { type: "active", completion }
             : { type: "ended", data: state.phase.data, completion };
       }
+    },
+    /** The whole text the browser is about to show for the composition. */
+    updated: (text: string) => {
+      if (state.type !== "committed") lastUpdate = text;
+    },
+    get named() {
+      return lastUpdate !== null;
     },
     flushed: (view: EditorView) => {
       const authorized = authorizedNativeState;
@@ -871,9 +931,11 @@ export const createCanonicalComposition = (
           baseline: state.baseline,
           view: state.view,
           phase: state.phase,
-          text: selectedText(state.baseline, transaction),
+          refusal: {
+            message: applied.error.message,
+            ground: applied.error.ground,
+          },
         };
-        options.refuse(applied.error.message, applied.error.ground);
         return true;
       }
       // Validate the entire proposal against one plain replacement, including plugin output.
@@ -884,12 +946,8 @@ export const createCanonicalComposition = (
           baseline: state.baseline,
           view: state.view,
           phase: state.phase,
-          text: selectedText(state.baseline, applied.value.state),
+          refusal: UNSUPPORTED_REFUSAL,
         };
-        options.refuse(
-          "Composition changed unsupported content; the canonical document was restored.",
-          UNSUPPORTED_COMPOSITION,
-        );
         return true;
       }
       acceptedUpdate = true;

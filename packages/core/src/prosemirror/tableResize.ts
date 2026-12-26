@@ -1,9 +1,7 @@
 /**
- * Table-resize commands and width-read helpers shared by the React and Vue
- * adapters. A resize is a command the adapter runs through the editor, so the
- * canonical session applies it as table edits; the gesture state machines
- * (which DOM handle is grabbed, pixel deltas, listener wiring) stay in each
- * adapter.
+ * Table-resize commands and width-read helpers. A resize is a command the
+ * adapter runs through the editor, so the canonical session applies it as
+ * table edits; `controller/pointerGesture` holds the drag that leads to it.
  *
  * Widths and heights are stored in twips (1/20 of a point) on the PM doc,
  * matching OOXML's `w:tblGrid` and `w:tcW` units.
@@ -13,7 +11,6 @@ import { panic } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { TableMap } from "prosemirror-tables";
-import type { EditorView } from "prosemirror-view";
 
 import { clamp, pixelsToTwips, twipsToPixels } from "../utils/units";
 import {
@@ -119,14 +116,14 @@ export const extentDragStep = ({
   return { extent: extent + twips, offset, nextAnchor };
 };
 
-type FoundTable = {
+export type FoundTable = {
   node: PMNode;
   /** PM doc position of the table node (its `before(d)`) */
   tablePos: number;
 };
 
 /** Walk up from `pmStart + 1` to find the enclosing table node. */
-function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
+export function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
   try {
     const $pos = doc.resolve(pmStart + 1);
     for (let d = $pos.depth; d >= 0; d--) {
@@ -141,13 +138,55 @@ function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
   return null;
 }
 
+const tablesWhere = (
+  doc: PMNode,
+  matches: (table: PMNode) => boolean,
+): number[] => {
+  const places: number[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "table" && matches(node)) places.push(pos);
+    return !node.isTextblock;
+  });
+  return places;
+};
+
+type FollowTableOptions = {
+  table: FoundTable;
+  /** The document the table was found in. */
+  from: PMNode;
+  /** A later document of the same story. */
+  to: PMNode;
+};
+
+/**
+ * Where a table found in one document is in a later one. An edit elsewhere
+ * keeps its node, which tells it from every other table. A rebuilt document
+ * keeps no node: there the table is the one with the same content, if neither
+ * document has a second. Null when the table changed, is gone or is not
+ * certain.
+ */
+export const followTable = ({
+  table: { node, tablePos },
+  from,
+  to,
+}: FollowTableOptions): number | null => {
+  if (tablePos <= to.content.size && to.nodeAt(tablePos) === node)
+    return tablePos;
+  const isEqual = (table: PMNode) => table.eq(node);
+  let places = tablesWhere(to, (table) => table === node);
+  if (places.length === 0 && tablesWhere(from, isEqual).length === 1)
+    places = tablesWhere(to, isEqual);
+  const [place = null] = places;
+  return places.length === 1 ? place : null;
+};
+
 /** Read the [left, right] column widths at `colIndex` in the table starting at `pmStart`. */
 export function readColumnWidths(
-  view: EditorView,
+  doc: PMNode,
   pmStart: number,
   colIndex: number,
 ): { left: number; right: number } | null {
-  const found = findTableAt(view.state.doc, pmStart);
+  const found = findTableAt(doc, pmStart);
   if (!found) return null;
   const widths = found.node.attrs["columnWidths"] as number[] | null;
   if (!widths) return null;
@@ -163,11 +202,11 @@ export function readColumnWidths(
  * can fall back to measuring the rendered DOM cell.
  */
 export function readRowHeight(
-  view: EditorView,
+  doc: PMNode,
   pmStart: number,
   rowIndex: number,
 ): number | null {
-  const found = findTableAt(view.state.doc, pmStart);
+  const found = findTableAt(doc, pmStart);
   if (!found) return null;
   let rowHeight: number | null = null;
   let idx = 0;
@@ -183,11 +222,11 @@ export function readRowHeight(
 
 /** Read the last-column width (the one being resized from the table's right edge). */
 export function readColumnWidthAt(
-  view: EditorView,
+  doc: PMNode,
   pmStart: number,
   colIndex: number,
 ): number | null {
-  const found = findTableAt(view.state.doc, pmStart);
+  const found = findTableAt(doc, pmStart);
   if (!found) return null;
   const widths = found.node.attrs["columnWidths"] as number[] | null;
   if (!widths) return null;
