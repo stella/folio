@@ -324,7 +324,7 @@ const landing = (
   half: SplitHalf,
 ) => {
   const applied = applyBatch(document, other).unwrap();
-  const batch = (actor: string, ops: Edit) => ({
+  const batch = (actor: string, ops: Edit): DocumentBatch => ({
     schema: DOCUMENT_OP_SCHEMA_VERSION,
     opId: actor,
     actor,
