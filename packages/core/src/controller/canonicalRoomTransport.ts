@@ -14,6 +14,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import type { Document } from "../types/document";
+import { runEveryStep } from "../utils/runEveryStep";
 import type { CanonicalPresenceChannel } from "./canonicalPresence";
 
 /**
@@ -133,7 +134,9 @@ export const createCanonicalMemoryRoom = ({
         for (const answer of unanswered) answer();
         unanswered.clear();
       }
-      for (const listener of connectionListeners) listener(next);
+      runEveryStep(
+        [...connectionListeners].map((listener) => () => listener(next)),
+      );
     };
     return {
       snapshot,

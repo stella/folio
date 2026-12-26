@@ -11,6 +11,7 @@ import type {
 } from "../canonical/canonicalSession";
 import { readModel } from "../types/documentModel";
 import type { RemoteSelection } from "../types/remote-selection";
+import { runEveryStep } from "../utils/runEveryStep";
 import {
   type CanonicalCollaboration,
   type CanonicalCollaborationEvent,
@@ -18,7 +19,6 @@ import {
 } from "./canonicalCollaboration";
 import type { CanonicalPresenceUser } from "./canonicalPresence";
 import type { CanonicalRoomTransport } from "./canonicalRoomTransport";
-import { runEveryStep } from "./runEveryStep";
 
 /*
  * An editor's place in a canonical room: the hidden editor's canonical

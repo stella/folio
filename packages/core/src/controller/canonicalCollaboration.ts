@@ -25,6 +25,7 @@ import type {
   CanonicalSessionError,
 } from "../canonical/canonicalSession";
 import { readModel } from "../types/documentModel";
+import { runEveryStep } from "../utils/runEveryStep";
 import {
   type CanonicalPresenceUser,
   type CanonicalRemotePresence,
@@ -521,7 +522,7 @@ const followPresence = ({
   let published: string | undefined;
   let left = false;
   const changed = (): void => {
-    for (const listener of listeners) listener();
+    runEveryStep([...listeners]);
   };
 
   const publish = (): void => {
