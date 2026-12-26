@@ -1,7 +1,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { Selection, Transaction } from "prosemirror-state";
 
-import { positionText } from "./positionText";
+import { changeWithin, positionText } from "./positionText";
 
 type Range = { from: number; to: number };
 
@@ -78,17 +78,7 @@ const composedIn = ({
     )
       from += 1;
   } else {
-    const shorter = Math.min(old.length, next.length);
-    from = 0;
-    while (from < shorter && old[from] === next[from]) from += 1;
-    let tail = 0;
-    while (
-      tail < shorter - from &&
-      old[old.length - 1 - tail] === next[next.length - 1 - tail]
-    )
-      tail += 1;
-    oldEnd = old.length - tail;
-    nextEnd = next.length - tail;
+    ({ from, oldEnd, nextEnd } = changeWithin(old, next));
   }
   return {
     replaced: { from: start + from, to: start + oldEnd },

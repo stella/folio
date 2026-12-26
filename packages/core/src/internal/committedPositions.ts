@@ -9,7 +9,7 @@ import type { Transaction } from "prosemirror-state";
 import { Mapping, StepMap } from "prosemirror-transform";
 
 import { CANONICAL_PROJECTION_META } from "./canonicalProjectionMeta";
-import { positionText } from "./positionText";
+import { changeWithin, positionText } from "./positionText";
 
 type Changed = {
   before: readonly PMNode[];
@@ -32,32 +32,22 @@ const collectText = (
 ): void => {
   const old = positionText(before);
   const next = positionText(after);
-  const shorter = Math.min(old.length, next.length);
-  let from = 0;
-  while (from < shorter && old[from] === next[from]) from += 1;
-  let tail = 0;
-  while (
-    tail < shorter - from &&
-    old[old.length - 1 - tail] === next[next.length - 1 - tail]
-  )
-    tail += 1;
-  let nextEnd = next.length - tail;
-  const longer = old.length < next.length ? next : old;
-  let end = longer.length - tail;
+  const change = changeWithin(old, next);
+  const { oldEnd, nextEnd } = change;
+  let { from } = change;
+  const oldSize = oldEnd - from;
+  const newSize = nextEnd - from;
   // One side is empty: the span may stand anywhere among equal characters.
-  while (
-    shorter - from - tail === 0 &&
-    from > 0 &&
-    startAfter + nextEnd > head &&
-    longer[from - 1] === longer[end - 1]
-  ) {
-    from -= 1;
-    tail += 1;
-    nextEnd -= 1;
-    end -= 1;
+  if (oldSize === 0 || newSize === 0) {
+    const longer = oldSize === 0 ? next : old;
+    const size = oldSize + newSize;
+    while (
+      from > 0 &&
+      startAfter + from + newSize > head &&
+      longer[from - 1] === longer[from + size - 1]
+    )
+      from -= 1;
   }
-  const oldSize = old.length - tail - from;
-  const newSize = next.length - tail - from;
   if (oldSize > 0 || newSize > 0) ranges.push(start + from, oldSize, newSize);
 };
 

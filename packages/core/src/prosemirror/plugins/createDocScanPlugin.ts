@@ -20,6 +20,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import type { EditorState, PluginSpec } from "prosemirror-state";
 
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import type { PluginKeyOwner } from "../pluginKeyOwner";
 
 const SET_META = "set";
@@ -34,6 +35,8 @@ export type DocScanPluginOptions<TConfig, TRange> = {
   initialConfig: TConfig;
   /** Recompute the ranges from the current doc + config. */
   scan: (doc: PMNode, config: TConfig) => TRange[];
+  /** Whether the live editor keeps the plugin whole (viewStatePlugins.ts). */
+  isViewState?: boolean;
   /**
    * Push-side bridge for hosts that mirror the current range list
    * outside the PM state tree (counters, inspector facets). Called
@@ -47,12 +50,16 @@ export const createDocScanPlugin = <TConfig, TRange>({
   key,
   initialConfig,
   scan,
+  isViewState = false,
   onRangesChange,
 }: DocScanPluginOptions<TConfig, TRange>): Plugin<
   DocScanState<TConfig, TRange>
 > => {
   const spec: PluginSpec<DocScanState<TConfig, TRange>> = {
     key: key.createKey(),
+    ...(isViewState && {
+      viewState: { key: key.key } satisfies ViewStatePlugin,
+    }),
     state: {
       init(_config, instance): DocScanState<TConfig, TRange> {
         return {

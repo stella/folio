@@ -29,7 +29,7 @@ import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
-import { VIEW_STATE_PLUGIN_FAMILIES } from "../internal/viewStatePlugins";
+import { isViewStatePlugin } from "../internal/viewStatePlugins";
 import {
   editingFontContextOf,
   editingFontFamily,
@@ -630,11 +630,14 @@ const VIEW_STATE_PLUGIN_FACTORIES = [
   },
 ] as const;
 
-test("every kept plugin family has a factory under test", () => {
-  expect(
-    VIEW_STATE_PLUGIN_FACTORIES.map(({ family }) => family.key).toSorted(),
-  ).toEqual(VIEW_STATE_PLUGIN_FAMILIES.map(({ key }) => key).toSorted());
-});
+test.each(VIEW_STATE_PLUGIN_FACTORIES)(
+  "$name names itself as kept, under its family's key",
+  ({ family, create }) => {
+    const plugin: Plugin = create();
+    expect(isViewStatePlugin(plugin)).toBe(true);
+    expect(plugin.spec["viewState"]).toMatchObject({ key: family.key });
+  },
+);
 
 test.each(VIEW_STATE_PLUGIN_FACTORIES)(
   "one plugin for $name stands, the host's before the editor's own, and a change reaches the pages",

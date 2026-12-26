@@ -75,7 +75,6 @@ import { HOLD_SELECTION_META } from "../internal/atomicRanges";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
   isViewStatePlugin,
-  VIEW_STATE_PLUGIN_FAMILIES,
   withOnePluginPerFamily,
 } from "../internal/viewStatePlugins";
 import {
@@ -2855,17 +2854,16 @@ export const createHiddenEditorManager = (
   const refreshViewStatePlugins = (): void => {
     if (view === null) return;
     const { state } = view;
-    const external = deps.getExternalPlugins();
+    const wanted = deps.getExternalPlugins().filter(isViewStatePlugin);
+    const held = state.plugins.filter(isViewStatePlugin);
     if (
-      VIEW_STATE_PLUGIN_FAMILIES.every(
-        (family) => family.get(state) === external.find(family.owns),
-      )
+      wanted.length === held.length &&
+      wanted.every((plugin) => held.includes(plugin))
     )
       return;
-    const plugins = state.plugins.filter(
-      (plugin) => !isViewStatePlugin(plugin),
-    );
-    plugins.push(...external.filter(isViewStatePlugin));
+    const plugins = state.plugins
+      .filter((plugin) => !isViewStatePlugin(plugin))
+      .concat(wanted);
     view.updateState(state.reconfigure({ plugins }));
     input.hostChanged({
       before: state,

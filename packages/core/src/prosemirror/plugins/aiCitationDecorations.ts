@@ -22,6 +22,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 
 import { committedPositions } from "../../internal/committedPositions";
 import type { RepeatMessage } from "../../internal/placeRange";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import { createPluginKeyOwner, type PluginKeyOwner } from "../pluginKeyOwner";
 
 export const aiCitationDecorationsKey: Readonly<{
@@ -101,6 +102,10 @@ function buildDecorationSet(
 export function createAICitationDecorationsPlugin(): Plugin<AICitationDecorationState> {
   return new Plugin<AICitationDecorationState>({
     key: aiCitationDecorationsKey.createKey(),
+    viewState: {
+      key: aiCitationDecorationsKey.key,
+      repeat: repeatAICitations,
+    } satisfies ViewStatePlugin,
     state: {
       init(_, state): AICitationDecorationState {
         return {
@@ -165,7 +170,7 @@ export function createAICitationDecorationsPlugin(): Plugin<AICitationDecoration
   });
 }
 
-export const repeatAICitations: RepeatMessage = ({ told, tr, place }) => {
+const repeatAICitations: RepeatMessage = ({ told, tr, place }) => {
   const meta = messageOf(told);
   tr.setMeta(
     aiCitationDecorationsKey,

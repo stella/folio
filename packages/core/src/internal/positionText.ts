@@ -14,3 +14,29 @@ export const positionText = (nodes: readonly PMNode[]): string => {
   }
   return text;
 };
+
+type Change = { from: number; oldEnd: number; nextEnd: number };
+
+/** What differs between two texts, inside a span known to hold the change. */
+export const changeWithin = (
+  old: string,
+  next: string,
+  { from, oldEnd, nextEnd }: Change = {
+    from: 0,
+    oldEnd: old.length,
+    nextEnd: next.length,
+  },
+): Change => {
+  let start = from;
+  let end = oldEnd;
+  const grown = nextEnd - oldEnd;
+  while (start < end && start < end + grown && old[start] === next[start])
+    start += 1;
+  while (
+    end > start &&
+    end + grown > start &&
+    old[end - 1] === next[end + grown - 1]
+  )
+    end -= 1;
+  return { from: start, oldEnd: end, nextEnd: end + grown };
+};

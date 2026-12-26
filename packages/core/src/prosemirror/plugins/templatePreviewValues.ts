@@ -42,6 +42,7 @@ import {
 } from "../../internal/atomicRanges";
 import { committedPositions } from "../../internal/committedPositions";
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import { closestHtmlElement, findHtmlElement } from "../../utils/domGuards";
 import { readPaintedStart } from "../../utils/paintedPositions";
 import { expectParagraphAttrs } from "../attrs";
@@ -604,6 +605,7 @@ function movedDecorationSet(
 export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState> {
   return new Plugin<TemplatePreviewState>({
     key: templatePreviewValuesKey.createKey(),
+    viewState: { key: templatePreviewValuesKey.key } satisfies ViewStatePlugin,
     state: {
       init(): TemplatePreviewState {
         return {

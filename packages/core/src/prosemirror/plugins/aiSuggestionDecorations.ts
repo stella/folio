@@ -28,6 +28,7 @@ import type {
 } from "../../ai-suggestions/types";
 import { committedPositions } from "../../internal/committedPositions";
 import type { RepeatMessage } from "../../internal/placeRange";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import { createPluginKeyOwner, type PluginKeyOwner } from "../pluginKeyOwner";
 
 export const aiSuggestionDecorationsKey: Readonly<{
@@ -157,6 +158,10 @@ function buildDecorationSet(
 export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecorationState> {
   return new Plugin<AISuggestionDecorationState>({
     key: aiSuggestionDecorationsKey.createKey(),
+    viewState: {
+      key: aiSuggestionDecorationsKey.key,
+      repeat: repeatAISuggestions,
+    } satisfies ViewStatePlugin,
     state: {
       init(_, state): AISuggestionDecorationState {
         return {
@@ -232,7 +237,7 @@ export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecora
   });
 }
 
-export const repeatAISuggestions: RepeatMessage = ({ told, tr, place }) => {
+const repeatAISuggestions: RepeatMessage = ({ told, tr, place }) => {
   const meta = messageOf(told);
   tr.setMeta(
     aiSuggestionDecorationsKey,

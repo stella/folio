@@ -269,6 +269,7 @@ export const createTemplateDirectivesPlugin = ({
   createDocScanPlugin<undefined, DirectiveRange>({
     key: templateDirectivesKey,
     initialConfig: undefined,
+    isViewState: true,
     scan: (doc) => scanDirectives(doc),
     ...(onRangesChange ? { onRangesChange } : {}),
   });

@@ -27,6 +27,7 @@ import { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import type { RepeatMessage } from "../../internal/placeRange";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import { hasEditorCommandOwner } from "../executeEditorCommand";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import { getTemplateDirectives } from "./templateDirectives";
@@ -86,7 +87,7 @@ export const templateSlashMenuKey: Readonly<{
   getState: (state: EditorState) => TemplateSlashMenuState | undefined;
 }> = createPluginKeyOwner<TemplateSlashMenuState>("templateSlashMenu");
 
-export const repeatTemplateSlashMenu: RepeatMessage = ({ told, tr, place }) => {
+const repeatTemplateSlashMenu: RepeatMessage = ({ told, tr, place }) => {
   const meta = told.getMeta(templateSlashMenuKey) as Meta | undefined;
   tr.setMeta(
     templateSlashMenuKey,
@@ -246,6 +247,10 @@ export const templateSlashMenuPlugin = (
 ): Plugin<TemplateSlashMenuState> => {
   const spec: PluginSpec<TemplateSlashMenuState> = {
     key: templateSlashMenuKey.createKey(),
+    viewState: {
+      key: templateSlashMenuKey.key,
+      repeat: repeatTemplateSlashMenu,
+    } satisfies ViewStatePlugin,
     state: {
       init: () => IDLE,
       apply: (tr, value, _oldState, newState) => {

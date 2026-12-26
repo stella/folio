@@ -19,7 +19,7 @@ import type { EditorView } from "prosemirror-view";
 import { splitsSurrogatePair } from "../ai-edits/character-boundaries";
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import { placeAcross } from "../internal/placeRange";
-import { positionText } from "../internal/positionText";
+import { changeWithin, positionText } from "../internal/positionText";
 import {
   hostMessagesOf,
   repeatHostMessages,
@@ -499,16 +499,11 @@ export const createCanonicalComposition = (
     // Node diffs also report mark-only changes (a native rewrite can drop run
     // identity). Narrow to the text change; reconstruction still checks every
     // semantic mark instead of committing a same-text replacement.
-    while (from < oldEnd && from < newEnd && before[from] === after[from])
-      from++;
-    while (
-      oldEnd > from &&
-      newEnd > from &&
-      before[oldEnd - 1] === after[newEnd - 1]
-    ) {
-      oldEnd--;
-      newEnd--;
-    }
+    ({
+      from,
+      oldEnd,
+      nextEnd: newEnd,
+    } = changeWithin(before, after, { from, oldEnd, nextEnd: newEnd }));
     while (
       splitsSurrogatePair(before, from) ||
       splitsSurrogatePair(after, from)
