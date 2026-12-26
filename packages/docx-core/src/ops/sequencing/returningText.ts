@@ -126,6 +126,24 @@ const typedBy = (op: DocumentOp): Typed | undefined => {
 };
 
 /**
+ * Operations that put neither content nor a paragraph break in: beside them, a
+ * typed edit is only text.
+ */
+const PUTS_NOTHING_IN: ReadonlySet<DocumentOp["type"]> = new Set([
+  DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+  DOCUMENT_OP_TYPES.DELETE_RANGE,
+  DOCUMENT_OP_TYPES.DELETE_TABLE,
+  DOCUMENT_OP_TYPES.DELETE_ROW,
+  DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+  DOCUMENT_OP_TYPES.JOIN_INLINE,
+  DOCUMENT_OP_TYPES.SPLIT_INLINE,
+  DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+  DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW,
+  DOCUMENT_OP_TYPES.SET_REVISION_INFO,
+  DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+]);
+
+/**
  * What a span covers once `batch`, one operation, is applied: narrower where
  * it deletes in it, in pieces where it puts something in or splits it.
  * Undefined when the operation leaves an end no offset to follow.
@@ -186,12 +204,15 @@ export const joinedRuns = (runs: readonly ReturningRun[]): ReturningRun[] => {
   return joined;
 };
 
-/** The runs of a paragraph's text between two offsets, none of what is struck. */
+/**
+ * The runs of a paragraph's text between two offsets, none of what is struck,
+ * and what else stands there.
+ */
 const runsIn = (
   paragraph: Paragraph,
   from: number,
   to: number,
-): ReturningRun[] | undefined => {
+): { runs: ReturningRun[]; others: ParagraphContent["type"][] } => {
   const runs: ReturningRun[] = [];
   const others: ParagraphContent["type"][] = [];
   let offset = 0;
@@ -224,7 +245,7 @@ const runsIn = (
     }
   };
   read(paragraph.content, false);
-  return others.length === 0 ? joinedRuns(runs) : undefined;
+  return { runs: joinedRuns(runs), others };
 };
 
 const paragraphAt = (
@@ -265,15 +286,17 @@ const standsAgain = (
   const paragraph = paragraphAt(document, from);
   if (paragraph === undefined) return "";
   let text = "";
-  for (let offset = from.offset; offset < to.offset; offset += 1) {
-    const isGone = gone.some(
-      (span) =>
-        sameParagraph(span.from, from) &&
-        span.from.offset <= offset &&
-        offset < span.to.offset,
-    );
-    if (!isGone) text += textOf(runsIn(paragraph, offset, offset + 1) ?? []);
+  let offset = from.offset;
+  const read = (end: number): void => {
+    if (offset < end) text += textOf(runsIn(paragraph, offset, end).runs);
+  };
+  for (const span of gone
+    .filter((piece) => sameParagraph(piece.from, from))
+    .toSorted((left, right) => left.from.offset - right.from.offset)) {
+    read(Math.min(span.from.offset, to.offset));
+    offset = Math.max(offset, span.to.offset);
   }
+  read(to.offset);
   return text;
 };
 
@@ -338,19 +361,22 @@ export const goneEdits = ({
       }
       pieces = crossed;
       if (edit.gone && edit.typed)
-        for (const typed of operation.ops.flatMap((op) => typedBy(op) ?? []))
-          pieces.push({ ...typed, opId });
+        for (const op of operation.ops) {
+          const typed = typedBy(op);
+          if (typed !== undefined) pieces.push({ ...typed, opId });
+          else if (!PUTS_NOTHING_IN.has(op.type)) unread.add(opId);
+        }
     }
     document = after(document, ops);
   }
   const texts = new Map<string, ReturningText[]>();
   for (const { opId, from, to, author } of pieces) {
     const paragraph = paragraphAt(document, from);
-    const runs =
+    const { runs, others } =
       paragraph === undefined
-        ? undefined
+        ? { runs: [], others: [undefined] }
         : runsIn(paragraph, from.offset, to.offset);
-    if (runs === undefined) unread.add(opId);
+    if (others.length > 0) unread.add(opId);
     else if (runs.length > 0)
       texts.set(opId, [
         ...(texts.get(opId) ?? []),

@@ -68,6 +68,11 @@ export type CanonicalCollaborationEditor = {
    * it produced, as for a local commit.
    */
   publish: (commit: CanonicalCommit) => Result<void, CanonicalSessionError>;
+  /**
+   * Whether the editor takes local edits now, asked before text a refused edit
+   * took with it is typed again; it always does when absent.
+   */
+  takesLocalEdits?: () => boolean;
 };
 
 /**
@@ -298,6 +303,7 @@ export const connectCanonicalRoom = async (
   /** Whether the session typed again text a refused edit took with it. */
   const typeAgain = (text: ReturningText): boolean => {
     if (stopped || session.isComposing) return false;
+    if (editor.takesLocalEdits?.() === false) return false;
     const prepared = session.prepareReturnedText(editor.state(), text);
     return prepared.isOk() && editor.publish(prepared.value).isOk();
   };
@@ -439,8 +445,7 @@ export const connectCanonicalRoom = async (
           baseRev: client.headRev,
           ops,
         },
-        // What an undo puts back was not typed.
-        { typed: committed.origin !== "undo" },
+        { typed: committed.typed === true },
       );
       if (enqueued.isErr()) {
         diverge(enqueued.error.message, enqueued.error);

@@ -33,8 +33,9 @@ export type ClientNotice = {
 
 export type EnqueueOptions = {
   /**
-   * Its author typed or pasted what the batch inserts: should the batch be
-   * refused, that text is kept for `returnText`.
+   * A person typed or pasted what the batch inserts: should the batch be
+   * refused, that text is kept for `returnText`. A host's own edit is not
+   * typed: the host hears of the refusal and may make the edit again.
    */
   typed?: boolean;
 };

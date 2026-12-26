@@ -534,6 +534,8 @@ export type CanonicalCommittedBatch = {
   inverse: readonly DocumentOp[];
   version: number;
   origin: CanonicalOrigin;
+  /** A person typed, composed or pasted what the batches put in. */
+  typed?: true;
 };
 export type CanonicalSessionMode =
   { type: "editing" } | { type: "suggesting"; author: string };
@@ -2032,6 +2034,16 @@ export type CanonicalInputSemantic =
   | "replacement"
   | "structure";
 
+/**
+ * Input whose text a person put in with it. Every other edit is a command's or
+ * a host's, who is told of a refusal and decides whether to repeat the edit.
+ */
+const TYPED_SEMANTICS: ReadonlySet<CanonicalInputSemantic> = new Set([
+  "typing",
+  "composition",
+  "paste",
+]);
+
 const UNDO_GROUP_WINDOW_MS = 500;
 
 const samePosition = (left: TextPosition, right: TextPosition): boolean =>
@@ -2293,6 +2305,8 @@ export type CanonicalSessionAdmission =
 
 type StageOptions = {
   typing?: CanonicalTyping;
+  /** Whether a person typed, composed or pasted what the batches put in. */
+  typed?: boolean;
   /** Defaults to an edit. */
   admission?: CanonicalAdmission;
   state: EditorState;
@@ -3475,6 +3489,7 @@ class CanonicalSession {
       selection: postSelection,
       origin: "input",
       history: joins ? "joined" : "opened",
+      typed: TYPED_SEMANTICS.has(semantic),
       ...(semantic === "typing" && inputFrom === inputTo && text.length > 0
         ? { typing: { at: start.value, after: caret, text } }
         : {}),
@@ -3940,6 +3955,7 @@ class CanonicalSession {
       selection: postSelection,
       origin: "input",
       history: "opened",
+      typed: TYPED_SEMANTICS.has(semantic),
       ...(stagedApplied === undefined ? {} : { stagedApplied }),
       ...(admission === undefined ? {} : { admission }),
       onPublish: (inverse, version, shown) => {
@@ -4734,6 +4750,7 @@ class CanonicalSession {
       selection,
       origin: "input",
       history: "opened",
+      typed: true,
       stagedApplied: {
         ...this.requireMutationOps().combineEditEffects(document, edits),
         ...combineRecordedRevisions(edits),
@@ -4751,7 +4768,7 @@ class CanonicalSession {
           postDocument: this.currentDocument,
           version,
           origin: "input",
-          semantic: "structure",
+          semantic: "paste",
           grouping: "isolated",
           time: Date.now(),
           boundary: this.groupingBoundary,
@@ -4902,6 +4919,9 @@ class CanonicalSession {
       selection: undone.group.postSelection,
       origin: "redo",
       history: "redo",
+      typed: undone.group.entries.every(({ semantic }) =>
+        TYPED_SEMANTICS.has(semantic),
+      ),
       // Redo applies again an edit the locks admitted on this document.
       admission: CANONICAL_ADMISSION.restage,
       ...(propertySourceDocument === undefined
@@ -4958,6 +4978,7 @@ class CanonicalSession {
     previousProjection,
     remote,
     typing,
+    typed = false,
     admission = this.lockAdmission,
   }: StageOptions): Result<CanonicalCommit, CanonicalSessionError> {
     if (remote !== undefined && remote.length !== batches.length)
@@ -5307,6 +5328,7 @@ class CanonicalSession {
           inverse: applied.value.inverse,
           version: this.currentVersion,
           origin,
+          ...(typed ? { typed } : {}),
         };
         if (typing !== undefined) {
           recordCanonicalTyping(committed, transaction, {

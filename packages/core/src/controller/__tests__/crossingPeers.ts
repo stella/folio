@@ -63,6 +63,10 @@ export type PeerInput =
   /** Join the paragraph above into the shared one. */
   | { type: "joinAbove" }
   | { type: "text"; text: string }
+  /** Text the host puts in by itself, as its commands do. */
+  | { type: "hostText"; text: string }
+  /** Paragraphs pasted at the caret, the first and last joined to its own. */
+  | { type: "paste"; paragraphs: readonly string[] }
   | { type: "backspace" }
   | { type: "enter" }
   | { type: "bold" }
@@ -79,6 +83,8 @@ export type CrossingPeer = {
   /** The body's editor. */
   state: EditorState;
   events: CanonicalCollaborationEvent[];
+  /** Whether the host shows the document without letting anyone edit it. */
+  viewing: boolean;
 };
 
 const isMain = (story: OpStory): story is typeof OP_STORIES.MAIN =>
@@ -167,6 +173,7 @@ export const openCrossingRoom = async ({
             session,
             editor: {
               state: () => self.peer?.state ?? self.state ?? panic("No state."),
+              takesLocalEdits: () => self.peer?.viewing !== true,
               publish: (commit: CanonicalCommit) => {
                 const published = publishCanonicalProjection({
                   state: self.peer?.state ?? self.state ?? panic("No state."),
@@ -191,6 +198,7 @@ export const openCrossingRoom = async ({
       connection,
       state: self.state ?? panic("The peer opened its session."),
       events,
+      viewing: false,
     };
     self.peer = peer;
     peers.push(peer);
@@ -291,6 +299,40 @@ export const openCrossingRoom = async ({
             semantic: "typing",
           }),
         );
+      case "hostText": {
+        const { anchor, head } = selectionOf(peer);
+        return publish(
+          peer,
+          peer.session.prepareIntent(state, {
+            type: "replaceText",
+            from: anchor,
+            to: head,
+            text: edit.text,
+          }),
+        );
+      }
+      case "paste": {
+        const { anchor, head } = selectionOf(peer);
+        return publish(
+          peer,
+          peer.session.prepareIntents(state, {
+            intents: [
+              {
+                type: "replaceFragment",
+                from: anchor,
+                to: head,
+                paragraphs: edit.paragraphs.map((text) => ({
+                  type: "paragraph",
+                  content: [{ type: "run", content: [{ type: "text", text }] }],
+                })),
+                openStart: 1,
+                openEnd: 1,
+              },
+            ],
+            semantic: "paste",
+          }),
+        );
+      }
       case "backspace":
         return publish(
           peer,

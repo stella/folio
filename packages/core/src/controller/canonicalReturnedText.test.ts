@@ -369,6 +369,16 @@ describe("undo", () => {
 });
 
 describe("the text comes back as it was typed", () => {
+  test("pasted into its paragraph", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, settleAll } = opened;
+    room.input(writer, { type: "select", from: 2 });
+    room.input(writer, { type: "paste", paragraphs: ["b"] });
+    await settleAll();
+    expectText(opened, "..b..");
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
+  });
+
   test("a suggestion as a suggestion of its author, edited directly since", async () => {
     const opened = await openRefused({ letters: "b", mode: "suggesting" });
     const { room, writer, type, settleAll } = opened;
@@ -490,6 +500,49 @@ describe("the text is not typed again", () => {
     type(writer, "b", 2);
     await settleAll();
     expect(refusing.sent).toHaveLength(1);
+    expectText(opened, TEXT);
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: false }]);
+  });
+
+  test("while its writer may only view the document", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, other, type, settleAll, refusing } = opened;
+    type(writer, "b", 1);
+    type(writer, "c", 3);
+    writer.viewing = true;
+    type(other, "X", 0);
+    await settleAll();
+    // The other pending edit was made before, and still goes to the room.
+    expectText(opened, "X..c..");
+    expect(refusing.sent).toHaveLength(2);
+    expect(writer.collaboration.pending).toEqual([]);
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: false }]);
+    writer.viewing = false;
+    type(other, "Y", 0);
+    await settleAll();
+    expectText(opened, "YX..c..");
+    expect(room.refusals()).toHaveLength(1);
+  });
+
+  test("when the host put it in, who may make the edit again", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, settleAll } = opened;
+    room.input(writer, { type: "select", from: 2 });
+    room.input(writer, { type: "hostText", text: "b" });
+    await settleAll();
+    expectText(opened, TEXT);
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: false }]);
+    room.input(writer, { type: "hostText", text: "b" });
+    await settleAll();
+    expectText(opened, "..b..");
+  });
+
+  test("when it was pasted with whole paragraphs", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, settleAll } = opened;
+    room.input(writer, { type: "select", from: 2 });
+    room.input(writer, { type: "paste", paragraphs: ["a", "b", "c"] });
+    await settleAll();
     expectText(opened, TEXT);
     expect(reports(opened)).toEqual([{ actor: "writer", textReturned: false }]);
   });
