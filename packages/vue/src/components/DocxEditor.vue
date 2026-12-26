@@ -27,7 +27,7 @@
   <div
     ref="rootRef"
     :class="[
-      'docx-editor-vue ep-root paged-editor',
+      'docx-editor-vue folio-root ep-root paged-editor',
       className,
       displayModeClass,
       { dark: isDark, 'paged-editor--readonly': readOnly },
@@ -2467,6 +2467,7 @@ defineExpose(exposed);
   to the header, footer and note stories, painted from their authored text.
 -->
 <style>
+@import "prosemirror-view/style/prosemirror.css";
 @import "@stll/folio-core/hidden-editor.css";
 
 .docx-editor-vue .layout-paragraph[data-tracked-changes="true"] {

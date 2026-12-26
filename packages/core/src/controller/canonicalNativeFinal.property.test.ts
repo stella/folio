@@ -370,3 +370,129 @@ test(
   },
   propertyTestTimeout(5_000),
 );
+
+test(
+  "text typed in an open composition is its final only over the composed text",
+  () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("契", "a", "hello", "مرحبا"),
+        fc.constantFrom("whole", "first", "last", "other"),
+        fc.constantFrom("composition", "caret"),
+        (text, repeat, target) => {
+          const typed = {
+            whole: text,
+            first: text.slice(0, 1),
+            last: text.slice(-1),
+            other: "z",
+          }[repeat];
+          const rig = createRig();
+          try {
+            const { view } = rig;
+            view.dom.dispatchEvent(
+              new Event("compositionstart", { bubbles: true }),
+            );
+            view.dispatch(
+              view.state.tr.insertText(text, 1, 6).setMeta("composition", 1),
+            );
+            const end = view.domAtPos(1 + text.length);
+            const start =
+              target === "caret" ? end : view.domAtPos(1, text.length);
+            const event = new InputEvent("beforeinput", {
+              bubbles: true,
+              cancelable: true,
+              inputType: "insertText",
+              data: typed,
+            });
+            Object.defineProperty(event, "getTargetRanges", {
+              value: () => [
+                {
+                  startContainer: start.node,
+                  startOffset: start.offset,
+                  endContainer: end.node,
+                  endOffset: end.offset,
+                },
+              ],
+            });
+            view.dom.dispatchEvent(event);
+            expect(rig.refusals).toEqual([]);
+            expect(event.defaultPrevented).toBe(true);
+            expect(view.state.doc.textContent).toBe(
+              target === "caret" ? text + typed : typed,
+            );
+          } finally {
+            rig.destroy();
+          }
+        },
+      ),
+      { numRuns: 40, id: "typed-text-in-an-open-composition" },
+    );
+  },
+  propertyTestTimeout(5_000),
+);
+
+test(
+  "text typed in an open composition without a target drops nothing",
+  () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("にほん", "hello", "مرحبا"),
+        fc.constantFrom("same", "日本", "o"),
+        fc.boolean(),
+        (text, input, isRewritten) => {
+          const typed = input === "same" ? text : input;
+          const rig = createRig();
+          try {
+            const { view, session } = rig;
+            const undo = () => {
+              const commit = session.prepareUndo(view.state).unwrap();
+              view.updateState(
+                publishCanonicalProjection({
+                  session,
+                  state: view.state,
+                  commit,
+                }).unwrap().state,
+              );
+              return view.state.doc.textContent;
+            };
+            view.dom.dispatchEvent(
+              new Event("compositionstart", { bubbles: true }),
+            );
+            view.dom.dispatchEvent(
+              new InputEvent("beforeinput", {
+                bubbles: true,
+                cancelable: true,
+                inputType: "insertCompositionText",
+                data: text,
+                isComposing: true,
+              }),
+            );
+            const update = view.state.tr.insertText(text, 1, 6);
+            if (isRewritten)
+              update.addMark(1, 1 + text.length, schema.mark("bold"));
+            view.dispatch(update.setMeta("composition", 1));
+            view.dom.dispatchEvent(
+              new InputEvent("beforeinput", {
+                bubbles: true,
+                cancelable: true,
+                inputType: "insertText",
+                data: typed,
+              }),
+            );
+            expect(rig.refusals).toEqual([]);
+            expect(view.state.doc.textContent).toBe(
+              typed === text ? text : text + typed,
+            );
+            // The part that may be one too many goes in one undo, alone.
+            if (typed !== text) expect(undo()).toBe(text);
+            expect(undo()).toBe("alpha");
+          } finally {
+            rig.destroy();
+          }
+        },
+      ),
+      { numRuns: 40, id: "typed-text-without-a-target" },
+    );
+  },
+  propertyTestTimeout(5_000),
+);

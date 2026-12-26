@@ -9,6 +9,7 @@ import {
   runtimePackages,
   specifierPackage,
 } from "../../scripts/lib/runtime-packages";
+import { scopedEditorCssPlugin } from "../../scripts/lib/scoped-editor-css-plugin";
 import manifest from "./package.json";
 
 // Library build for @stll/folio-vue. Vite because the package
@@ -41,6 +42,7 @@ export default defineConfig({
       },
     },
     vue(),
+    scopedEditorCssPlugin(),
     dts({
       processor: "vue",
       include: ["src/**/*"],

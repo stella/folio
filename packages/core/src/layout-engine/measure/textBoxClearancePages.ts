@@ -7,7 +7,7 @@ export type TextBoxClearancePageStarts = ReadonlyMap<
 >;
 
 const clearanceSources = new WeakMap<ParagraphMeasure, readonly BlockId[]>();
-const pageStartSources = new WeakMap<ParagraphMeasure, readonly BlockId[]>();
+const pageStartSources = new WeakMap<Measure, readonly BlockId[]>();
 
 export function recordTextBoxClearance(
   measure: ParagraphMeasure,
@@ -16,17 +16,18 @@ export function recordTextBoxClearance(
   clearanceSources.set(measure, textBoxIds);
 }
 
-export function markTextBoxClearancePageStart(
-  measure: ParagraphMeasure,
+/** Keep a block off the page of these boxes, or the column of these tables. */
+export function markPageStart<M extends Measure>(
+  measure: M,
   sources: readonly BlockId[],
-): ParagraphMeasure {
+): M {
   const pageStart = { ...measure };
   pageStartSources.set(pageStart, sources);
   return pageStart;
 }
 
-export const textBoxClearancePageSources = (measure: Measure) =>
-  measure.kind === "paragraph" ? pageStartSources.get(measure) : undefined;
+export const pageStartSourcesOf = (measure: Measure) =>
+  pageStartSources.get(measure);
 
 type FloatingWrapResult = { measures: Measure[]; layout: Layout };
 

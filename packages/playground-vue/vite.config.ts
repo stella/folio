@@ -2,6 +2,7 @@ import vue from "@vitejs/plugin-vue";
 import path from "node:path";
 import { defineConfig, type Plugin, searchForWorkspaceRoot } from "vite";
 
+import { scopedEditorCssPlugin } from "../../scripts/lib/scoped-editor-css-plugin";
 import { fixtureMiddleware } from "../../scripts/playground-fixtures";
 
 const playgroundRoot = import.meta.dirname;
@@ -29,7 +30,7 @@ function serveFixtures(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [vue(), serveFixtures()],
+  plugins: [vue(), scopedEditorCssPlugin(), serveFixtures()],
   root: playgroundRoot,
   resolve: {
     // Serve workspace source, including the font entry, without a stale dist build.
