@@ -638,6 +638,43 @@ const destroyEditorView = (view: EditorView): void => {
   ]);
 };
 
+/** Mount a view in `host`. One whose plugin throws as it opens leaves nothing there. */
+const mountEditorView = (
+  host: HTMLElement,
+  props: DirectEditorProps,
+): EditorView => {
+  let dom: HTMLElement | undefined;
+  let opened: EditorView | undefined;
+  // The view's own plugins open first: this one hands over the view that a
+  // throwing constructor never returns.
+  const capture = new PMPlugin({
+    view: (opening) => {
+      opened = opening;
+      return {};
+    },
+  });
+  try {
+    return new EditorView(
+      (element) => {
+        dom = element;
+        host.append(element);
+      },
+      { ...props, plugins: [capture] },
+    );
+  } catch (error) {
+    runEveryStep([
+      () => {
+        throw error;
+      },
+      () => {
+        if (opened !== undefined) destroyEditorView(opened);
+      },
+      () => dom?.remove(),
+    ]);
+    throw error;
+  }
+};
+
 export const createHiddenEditorManager = (
   hostDeps: HiddenEditorManagerDeps,
 ): HiddenEditorManager => {
@@ -2480,7 +2517,7 @@ export const createHiddenEditorManager = (
     };
 
     const viewStartedAt = performance.now();
-    view = new EditorView(host, editorProps);
+    view = mountEditorView(host, editorProps);
     const mounted = view;
     releaseViewOwners = registerViewOwners(mounted, {
       command: executeCanonicalCommand,
