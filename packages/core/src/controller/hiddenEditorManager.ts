@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   DOMParser as PMDOMParser,
   DOMSerializer,
@@ -228,7 +228,9 @@ import {
   type HiddenEditorApi,
   type HiddenEditorAutocomplete,
 } from "./hiddenEditorApi";
+import { createHiddenEditorViewPhase } from "./hiddenEditorViewPhase";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
+import { runEveryStep } from "./runEveryStep";
 
 /** A view an edit is made in, and the story it shows. */
 type EditTarget = { view: EditorView; story: OpStory };
@@ -617,6 +619,25 @@ const samePreparedSessionInputs = (
 const isTemplatePlugin = (plugin: Plugin) =>
   templateDirectivesKey.owns(plugin) || templateSlashMenuKey.owns(plugin);
 
+/** What mounts a deferred view when no input or call needs it first. */
+type DeferredMountTrigger =
+  | { type: "none" }
+  /** No page is painted yet; bounds the wait for one. */
+  | { type: "prePaintFallback"; timer: ReturnType<typeof setTimeout> }
+  /** Layout painted, or failed: the mount is scheduled. */
+  | { type: "scheduled"; cancel: () => void };
+
+/** Destroy `view` whole, whichever of its plugins throw as they go. */
+const destroyEditorView = (view: EditorView): void => {
+  // A plugin that throws stops `destroy` with that plugin's view taken off the
+  // list; the next call goes on with the rest, and one after the end is a no-op.
+  const attempts = view.state.plugins.length + 1;
+  runEveryStep([
+    ...Array.from({ length: attempts }, () => () => view.destroy()),
+    () => view.dom.remove(),
+  ]);
+};
+
 export const createHiddenEditorManager = (
   hostDeps: HiddenEditorManagerDeps,
 ): HiddenEditorManager => {
@@ -641,6 +662,7 @@ export const createHiddenEditorManager = (
     },
   };
   let view: EditorView | null = null;
+  const viewPhase = createHiddenEditorViewPhase();
   /** The font context the view's font runs resolve with; see `refreshFonts`. */
   let editingFonts: EditingFontContext = {};
   // Adjacent runs often share font slots across paragraph boundaries. Keep
@@ -702,9 +724,16 @@ export const createHiddenEditorManager = (
   // The inline suggestion follows every committed edit of the session.
   const autocomplete = createAutocompleteSuggestion();
   let offAutocompleteEdits = (): void => {};
+  const dropAutocomplete = (): void => {
+    offAutocompleteEdits();
+    offAutocompleteEdits = () => {};
+    // Tells the host's subscribers.
+    autocomplete.clear();
+  };
   const leaveRoom = (): void => {
-    room?.leave();
+    const leaving = room;
     room = undefined;
+    leaving?.leave();
   };
   const openRoomForView = (
     mountedView: EditorView,
@@ -727,9 +756,7 @@ export const createHiddenEditorManager = (
     document: ReadonlyDocument | null,
     options?: { preserveModeOverride?: boolean },
   ): boolean => {
-    autocomplete.clear();
-    offAutocompleteEdits();
-    offAutocompleteEdits = () => {};
+    dropAutocomplete();
     leaveRoom();
     const documentIdentity = deps.getDocumentIdentity();
     if (
@@ -880,7 +907,7 @@ export const createHiddenEditorManager = (
   const insertField: HiddenEditorApi["insertField"] = (field, target) => {
     if (
       !view ||
-      isDestroying ||
+      viewPhase.isHeld() ||
       deps.getReadOnly() ||
       editorSession.type !== "canonical"
     )
@@ -936,7 +963,7 @@ export const createHiddenEditorManager = (
   };
   /** Load the field evaluator only for an explicit update. */
   const updateFields = async (): Promise<boolean> => {
-    if (!view || isDestroying || editorSession.type !== "canonical") {
+    if (!view || viewPhase.isHeld() || editorSession.type !== "canonical") {
       return false;
     }
     if (deps.getReadOnly()) {
@@ -1023,7 +1050,7 @@ export const createHiddenEditorManager = (
   ): Result<void, CanonicalSessionError> => {
     if (
       !view ||
-      isDestroying ||
+      viewPhase.isHeld() ||
       editorSession.type !== "canonical" ||
       editorSession.session !== session
     )
@@ -1053,7 +1080,7 @@ export const createHiddenEditorManager = (
   };
 
   const autocompletePositionAt = (position: TextPosition): number | null => {
-    if (!view || isDestroying || editorSession.type !== "canonical")
+    if (!view || viewPhase.isHeld() || editorSession.type !== "canonical")
       return null;
     return editorSession.session.projection.positionAt(position).unwrapOr(null);
   };
@@ -1081,7 +1108,7 @@ export const createHiddenEditorManager = (
     if (
       !view ||
       deps.getReadOnly() ||
-      isDestroying ||
+      viewPhase.isHeld() ||
       editorSession.type !== "canonical"
     )
       return false;
@@ -1782,7 +1809,7 @@ export const createHiddenEditorManager = (
       editorSession.session.endComposition();
       // A view on its way out has nothing left to lay out, and takes no
       // peer's edit: refusing one would stop the session following its room.
-      if (isDestroying) return;
+      if (viewPhase.isHeld()) return;
       deps.onCanonicalCompositionLayout();
       room?.flush();
     },
@@ -1853,28 +1880,28 @@ export const createHiddenEditorManager = (
     redo: () => editorOwnsHistoryShortcuts() && history("redo"),
     refuse,
   });
-  let isDestroying = false;
-  /** Whether the document of the session still held was replaced. */
-  let isRetiring = false;
-  const readCanonicalDocument = (): ReadonlyDocument | null =>
-    editorSession.type === "canonical" && !isRetiring
-      ? editorSession.session.document
-      : null;
+  const readCanonicalDocument = (): ReadonlyDocument | null => {
+    if (editorSession.type !== "canonical") return null;
+    const phase = viewPhase.read();
+    return phase.type === "destroying" && phase.cause === "replaced"
+      ? null
+      : editorSession.session.document;
+  };
   // The React adapter requests the view explicitly (first interaction) or
   // eagerly (collaboration); creation only proceeds once requested.
   let requested = false;
-  // Track if we've initialized - first render needs to set up state.
-  let isInitialized = false;
-  // Track the document identity to detect truly external changes vs changes
-  // that originated from editing (which get passed back through props).
-  let lastDocumentId: string | null = null;
-  let lastCanonicalRoom: CanonicalRoomCollaboration | null = null;
+  // What a view last showed, null until the first one. Its identity tells
+  // truly external changes from changes that originated from editing (which
+  // get passed back through props).
+  let lastShown: {
+    documentIdentity: string;
+    canonicalRoom: CanonicalRoomCollaboration | null;
+  } | null = null;
   let pendingInitialState: {
     state: EditorState;
     inputs: PreparedSessionInputs;
   } | null = null;
-  let cancelAfterPaintMount: (() => void) | null = null;
-  let prePaintFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let mountTrigger: DeferredMountTrigger = { type: "none" };
   let captureAttachment: {
     target: EventTarget;
     listener: (event: Event) => void;
@@ -1892,21 +1919,22 @@ export const createHiddenEditorManager = (
     externalPlugins: [...deps.getExternalPlugins()],
   });
 
-  const resetSession = (options?: { preserveModeOverride?: boolean }): void => {
-    autocomplete.clear();
-    offAutocompleteEdits();
-    offAutocompleteEdits = () => {};
-    offHistoryDrop();
-    offHistoryDrop = () => {};
-    leaveRoom();
-    pendingInitialState = null;
-    canonicalSaved = undefined;
-    editorSession = { type: "unopened" };
-    if (!options?.preserveModeOverride) {
-      modeOverride = null;
-    }
-    input.reset();
-  };
+  const resetSession = (options?: { preserveModeOverride?: boolean }): void =>
+    runEveryStep([
+      dropAutocomplete,
+      () => {
+        offHistoryDrop();
+        offHistoryDrop = () => {};
+      },
+      leaveRoom,
+      () => {
+        pendingInitialState = null;
+        canonicalSaved = undefined;
+        editorSession = { type: "unopened" };
+        if (!options?.preserveModeOverride) modeOverride = null;
+      },
+      input.reset,
+    ]);
 
   const detachCaptureListeners = (): void => {
     if (captureAttachment === null) return;
@@ -1917,17 +1945,29 @@ export const createHiddenEditorManager = (
     }
   };
 
-  const clearPrePaintFallback = (): void => {
-    if (prePaintFallbackTimer === null) return;
-    const clearTimer = deps.afterFirstPaintOptions?.clearTimer ?? clearTimeout;
-    clearTimer(prePaintFallbackTimer);
-    prePaintFallbackTimer = null;
+  const cancelMountTrigger = (): void => {
+    const trigger = mountTrigger;
+    mountTrigger = { type: "none" };
+    switch (trigger.type) {
+      case "none":
+        return;
+      case "prePaintFallback": {
+        const clearTimer =
+          deps.afterFirstPaintOptions?.clearTimer ?? clearTimeout;
+        clearTimer(trigger.timer);
+        return;
+      }
+      case "scheduled":
+        trigger.cancel();
+        return;
+      default:
+        trigger satisfies never;
+        panic("Unknown deferred mount trigger");
+    }
   };
 
   const disarmDeferredMount = (): void => {
-    clearPrePaintFallback();
-    cancelAfterPaintMount?.();
-    cancelAfterPaintMount = null;
+    cancelMountTrigger();
     detachCaptureListeners();
   };
 
@@ -1954,59 +1994,57 @@ export const createHiddenEditorManager = (
     captureAttachment = { target, listener };
   };
 
+  const mountTriggered = (): void => {
+    mountTrigger = { type: "none" };
+    if (view === null && !viewPhase.isHeld()) ensureViewIfLoaded();
+  };
+
   const armDeferredMount = (): void => {
     attachCaptureListeners();
-    if (prePaintFallbackTimer === null && cancelAfterPaintMount === null) {
-      const setTimer =
-        deps.afterFirstPaintOptions?.setTimer ?? setCanonicalInputTimer;
-      const fallbackMs =
-        deps.afterFirstPaintOptions?.fallbackMs ??
-        DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS;
-      prePaintFallbackTimer = setTimer(() => {
-        prePaintFallbackTimer = null;
-        if (view === null && !isDestroying) {
-          ensureViewIfLoaded();
-        }
-      }, fallbackMs);
-    }
+    if (mountTrigger.type !== "none") return;
+    const setTimer =
+      deps.afterFirstPaintOptions?.setTimer ?? setCanonicalInputTimer;
+    const fallbackMs =
+      deps.afterFirstPaintOptions?.fallbackMs ??
+      DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS;
+    mountTrigger = {
+      type: "prePaintFallback",
+      timer: setTimer(mountTriggered, fallbackMs),
+    };
   };
 
   const notifyFirstPaint = (stage: FirstPaintStage): void => {
-    if (view !== null || isDestroying || pendingInitialState === null) return;
-    clearPrePaintFallback();
-    if (cancelAfterPaintMount !== null) return;
+    if (view !== null || viewPhase.isHeld() || pendingInitialState === null)
+      return;
+    if (mountTrigger.type === "scheduled") return;
+    cancelMountTrigger();
     attachCaptureListeners();
-    cancelAfterPaintMount = scheduleAfterFirstPaint(
-      () => {
-        cancelAfterPaintMount = null;
-        if (view === null && !isDestroying) {
-          ensureViewIfLoaded();
-        }
-      },
-      stage,
-      deps.afterFirstPaintOptions,
-    );
+    mountTrigger = {
+      type: "scheduled",
+      cancel: scheduleAfterFirstPaint(
+        mountTriggered,
+        stage,
+        deps.afterFirstPaintOptions,
+      ),
+    };
   };
 
   const notifyLayoutFailed = (): void => {
-    if (view !== null || isDestroying || pendingInitialState === null) return;
-    clearPrePaintFallback();
-    cancelAfterPaintMount?.();
-    cancelAfterPaintMount = scheduleAfterFirstPaint(
-      () => {
-        cancelAfterPaintMount = null;
-        if (view === null && !isDestroying) {
-          ensureViewIfLoaded();
-        }
-      },
-      "firstPaint",
-      { ...deps.afterFirstPaintOptions, requestFrame: null },
-    );
+    if (view !== null || viewPhase.isHeld() || pendingInitialState === null)
+      return;
+    cancelMountTrigger();
+    mountTrigger = {
+      type: "scheduled",
+      cancel: scheduleAfterFirstPaint(mountTriggered, "firstPaint", {
+        ...deps.afterFirstPaintOptions,
+        requestFrame: null,
+      }),
+    };
   };
 
   const prepareSession = (): EditorState | null => {
     if (view !== null) return view.state;
-    if (isDestroying) return null;
+    if (viewPhase.isHeld()) return null;
     const currentInputs = readPreparedSessionInputs();
     if (!currentInputs.document) {
       disarmDeferredMount();
@@ -2058,7 +2096,7 @@ export const createHiddenEditorManager = (
   };
 
   const tryCreate = (): void => {
-    if (!requested || view !== null || isDestroying) {
+    if (!requested || view !== null || viewPhase.isHeld()) {
       return;
     }
     const host = deps.getHost();
@@ -2121,7 +2159,7 @@ export const createHiddenEditorManager = (
           return;
         }
         const edit = transaction.docChanged ? request?.edit : undefined;
-        if (!view || isDestroying) {
+        if (!view || viewPhase.isHeld()) {
           if (edit !== undefined)
             refuseEdit(transaction, edit, {
               condition: CANONICAL_CONDITION.notReady,
@@ -2455,9 +2493,10 @@ export const createHiddenEditorManager = (
       performance.now() - viewStartedAt,
     );
     syncHiddenEditorAccessibility(view, deps.getReadOnly());
-    isInitialized = true;
-    lastDocumentId = deps.getDocumentIdentity();
-    lastCanonicalRoom = deps.getCanonicalRoom?.() ?? null;
+    lastShown = {
+      documentIdentity: deps.getDocumentIdentity(),
+      canonicalRoom: deps.getCanonicalRoom?.() ?? null,
+    };
     openRoomForView(
       mounted,
       editorSession.session,
@@ -2496,60 +2535,63 @@ export const createHiddenEditorManager = (
   const readCurrentState = (): EditorState | null =>
     view?.state ?? pendingInitialState?.state ?? null;
 
-  const destroyView = (): void => {
+  /** Leave neither a prepared state nor a trigger that would mount a view. */
+  const cancelMount = (): void => {
     disarmDeferredMount();
     pendingInitialState = null;
-    if (deps.deferView?.()) {
-      requested = false;
-    }
-    if (view && !isDestroying) {
-      isDestroying = true;
-      autocomplete.clear();
-      offAutocompleteEdits();
-      offAutocompleteEdits = () => {};
+    if (deps.deferView?.()) requested = false;
+  };
 
-      deps.onEditorViewDestroy();
-      leaveRoom();
+  /**
+   * Release the view and all it owns. What the host or a plugin throws on the
+   * way reaches the caller once nothing of the view is left.
+   */
+  const releaseView = (): void =>
+    runEveryStep([
+      dropAutocomplete,
+      () => deps.onEditorViewDestroy(),
+      leaveRoom,
+      () => {
+        releaseViewOwners?.();
+        releaseViewOwners = undefined;
+      },
+      () => {
+        if (view !== null) destroyEditorView(view);
+      },
+      () => {
+        view = null;
+        lastFont = undefined;
+      },
+      input.reset,
+    ]);
 
-      releaseViewOwners?.();
-      releaseViewOwners = undefined;
-      view.destroy();
-      view = null;
-      lastFont = undefined;
-      input.reset();
-      isDestroying = false;
+  const destroyView = (): void => {
+    cancelMount();
+    if (viewPhase.isHeld()) return;
+    if (view === null) {
+      resetSession();
       return;
     }
-    if (!isDestroying) {
-      resetSession();
-    }
+    viewPhase.during({ type: "destroying", cause: "closed" }, releaseView);
   };
 
   /**
    * End an open composition without its text: nothing later commits it, and
    * the session's document can be read again.
    */
-  const abandonComposition = (): void => {
-    try {
-      if (view !== null && !isDestroying) {
-        isDestroying = true;
-        // Restores the view's state, which a host's plugin sees and may
-        // throw on.
-        try {
-          input.reset();
-        } finally {
-          isDestroying = false;
-        }
-      }
-    } finally {
+  const abandonComposition = (): void =>
+    runEveryStep([
+      // Restores the view's state, which a host's plugin sees and may throw on.
+      () => viewPhase.during({ type: "droppingComposition" }, input.reset),
       // A header, footer or note composes in its own view.
-      if (
-        editorSession.type === "canonical" &&
-        editorSession.session.isComposing
-      )
-        editorSession.session.endComposition();
-    }
-  };
+      () => {
+        if (
+          editorSession.type === "canonical" &&
+          editorSession.session.isComposing
+        )
+          editorSession.session.endComposition();
+      },
+    ]);
 
   /**
    * Drops the view of a document another one replaced, so the new document
@@ -2564,9 +2606,9 @@ export const createHiddenEditorManager = (
   const retireReplacedView = (): void => {
     if (
       view === null ||
-      isDestroying ||
+      viewPhase.isHeld() ||
       deps.getDocument() === null ||
-      deps.getDocumentIdentity() === lastDocumentId
+      deps.getDocumentIdentity() === lastShown?.documentIdentity
     ) {
       return;
     }
@@ -2584,30 +2626,29 @@ export const createHiddenEditorManager = (
     const host = deps.getHost();
     if (host !== null && view.hasFocus()) {
       host.tabIndex = -1;
-      isDestroying = true;
-      try {
-        host.focus({ preventScroll: true });
-      } finally {
-        isDestroying = false;
-      }
+      viewPhase.during({ type: "movingFocus" }, () =>
+        host.focus({ preventScroll: true }),
+      );
     }
-    // The host hears that the view is gone before the session is.
-    isRetiring = true;
-    try {
-      destroyView();
-      resetSession();
-    } finally {
-      isRetiring = false;
-    }
-    replacesView = true;
-    armDeferredMount();
+    cancelMount();
+    runEveryStep([
+      // The host hears that the view is gone before the session is.
+      () =>
+        viewPhase.during({ type: "destroying", cause: "replaced" }, () =>
+          runEveryStep([releaseView, resetSession]),
+        ),
+      () => {
+        replacesView = true;
+        armDeferredMount();
+      },
+    ]);
   };
 
   // Update state when document changes externally (e.g., loading a new file).
   // This should NOT run when the document prop changes due to internal edits
   // being passed back through the parent component's state.
   const syncExternalDocument = (): void => {
-    if (isDestroying) {
+    if (viewPhase.isHeld()) {
       return;
     }
     retireReplacedView();
@@ -2639,20 +2680,20 @@ export const createHiddenEditorManager = (
 
     const document = deps.getDocument();
     if (document === null) {
-      destroyView();
-      resetSession();
+      runEveryStep([destroyView, resetSession]);
       return;
     }
     const currentDocId = deps.getDocumentIdentity();
     const currentCanonicalRoom = deps.getCanonicalRoom?.() ?? null;
-    const roomChanged = currentCanonicalRoom !== lastCanonicalRoom;
 
     // Skip if this is the same document (likely passed back after internal edit)
     // Only reset state if:
-    // 1. Not yet initialized (first mount)
-    // 2. Document identity changed (truly external change like loading a new file)
-    // 3. The editor joins, leaves or switches rooms
-    if (isInitialized && currentDocId === lastDocumentId && !roomChanged) {
+    // 1. Document identity changed (truly external change like loading a new file)
+    // 2. The editor joins, leaves or switches rooms
+    if (
+      currentDocId === lastShown?.documentIdentity &&
+      currentCanonicalRoom === lastShown.canonicalRoom
+    ) {
       const { state } = view;
       const external = deps.getExternalPlugins();
       if (
@@ -2678,9 +2719,10 @@ export const createHiddenEditorManager = (
     }
 
     // Update tracking state
-    isInitialized = true;
-    lastDocumentId = currentDocId;
-    lastCanonicalRoom = currentCanonicalRoom;
+    lastShown = {
+      documentIdentity: currentDocId,
+      canonicalRoom: currentCanonicalRoom,
+    };
 
     const newState = canonicalState(editorSession.session);
     const updateStartedAt = performance.now();
@@ -2828,7 +2870,7 @@ export const createHiddenEditorManager = (
       undoLimit: Number.POSITIVE_INFINITY,
       snapshotState: (state) => createFolioAIEditSnapshot(state.doc),
       getState: (story) => {
-        if (!view || deps.getReadOnly() || isDestroying) return null;
+        if (!view || deps.getReadOnly() || viewPhase.isHeld()) return null;
         if (story === OP_STORIES.MAIN) return view.state;
         // The editor open on the story, so its selection maps through the
         // batch; with none, the story's projection.
@@ -2929,7 +2971,7 @@ export const createHiddenEditorManager = (
     observeCanonicalSaves: (mirror, onAcknowledged) => {
       if (
         !view ||
-        isDestroying ||
+        viewPhase.isHeld() ||
         editorSession.type !== "canonical" ||
         editorSession.session.isComposing
       )
@@ -2941,7 +2983,7 @@ export const createHiddenEditorManager = (
         onCommit: mirror.onCommit,
         onError: mirror.onError,
         isActive: () =>
-          !isDestroying &&
+          !viewPhase.isHeld() &&
           view === owner &&
           editorSession.type === "canonical" &&
           editorSession.session === session,
@@ -3042,7 +3084,7 @@ export const createHiddenEditorManager = (
               : "The document is not ready for section changes.",
             { condition: CANONICAL_CONDITION.notReady },
           );
-        if (!view || deps.getReadOnly() || isDestroying)
+        if (!view || deps.getReadOnly() || viewPhase.isHeld())
           return fail("The document is not editable.", {
             condition: CANONICAL_CONDITION.notEditable,
           });
@@ -3398,7 +3440,7 @@ export const createHiddenEditorManager = (
         return publishStoryCommit(storyView, prepared.value);
       },
     },
-    isDestroying: () => isDestroying,
+    isDestroying: viewPhase.isHeld,
     ensureView,
     ensureViewIfLoaded,
     isViewRequested,
@@ -3421,7 +3463,7 @@ export const createHiddenEditorManager = (
     syncExternalDocument,
     syncEditable,
     getView: () => view,
-    isInitialized: () => isInitialized,
+    isInitialized: () => lastShown !== null,
     api,
     readCanonicalDocument,
     isCanonicalComposing: () =>
