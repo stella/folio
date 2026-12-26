@@ -42,8 +42,11 @@ import {
   joinedRuns,
   type ReturningText,
   sameCharacters,
+  strikesOver,
   takesTextAt,
   textOf,
+  type TextSpan,
+  unstruckIn,
 } from "./returningText";
 import type { BatchAck, BatchReject } from "./sequencer";
 import type {
@@ -73,7 +76,10 @@ type PendingEntry = {
 const RETURN_LIMIT = 3;
 
 /** Text of a batch the document no longer shows. */
-type HeldText = ReturningText & { opId: string; returns: number };
+type HeldText = Omit<ReturningText, "struck"> & {
+  opId: string;
+  returns: number;
+};
 
 // Whether two documents hold the same paragraphs, story by story, at the same
 // lengths: a position by paragraph id and offset means the same place in both.
@@ -126,6 +132,8 @@ export const clientOver = (
   const notices: ClientNotice[] = [];
   /** In document order, each placed in `current`. */
   let held: HeldText[] = [];
+  /** What a batch whose text is held struck in its place, in `current`. */
+  const struck = new Map<string, readonly TextSpan[]>();
   /** Batches some of whose text has no place in the document any more. */
   const placeless = new Set<string>();
   /**
@@ -641,6 +649,17 @@ export const clientOver = (
       return [];
     });
 
+  const strikesHeldOver = (
+    over: readonly MovingBatch[],
+    documents: { before: Document; after: Document },
+  ): void => {
+    const holding = new Set(held.map(({ opId }) => opId));
+    for (const [opId, spans] of struck)
+      if (holding.has(opId))
+        struck.set(opId, strikesOver(spans, over, documents));
+      else struck.delete(opId);
+  };
+
   /**
    * Carry the held text over a change of the document, and hold what stood of
    * the typed batches the change took away.
@@ -664,8 +683,14 @@ export const clientOver = (
         { kind: CLIENT_BATCH_KINDS.INVERSE, ops: inverse },
         kernel.applyBatch,
       ).unwrap("Recorded inverse must apply after its batch.").document;
+    const over =
+      change.type === "replaced"
+        ? (change.moves ?? change.batches)
+        : change.batches;
+    const documents = { before: previous, after: current };
+    strikesHeldOver(over, documents);
     const taken: HeldText[] = [];
-    for (const { opId, typed, deleted } of goneEdits({
+    for (const { opId, typed, deleted, struck: strikes } of goneEdits({
       before,
       run: run.map((entry) => ({
         batch: entry.batch,
@@ -684,14 +709,18 @@ export const clientOver = (
         });
       const returns = run[index]?.returns ?? 0;
       for (const text of typed) taken.push({ ...text, opId, returns });
+      // Its own strike goes with it: not struck any more is no decision.
+      if (typed.length > 0)
+        struck.set(
+          opId,
+          strikesOver(strikes, over, { ...documents, struck: "taken back" }),
+        );
     }
     if (taken.length > 0) held = inDocumentOrder(previous, [...held, ...taken]);
     const own = held.findLastIndex(({ opId }) => opId === sequenced);
     held = heldOver(
       held,
-      change.type === "replaced"
-        ? (change.moves ?? change.batches)
-        : change.batches,
+      over,
       // Text the room took after all keeps its place among what is held.
       (index) => (own >= 0 && index > own ? "after" : "before"),
     );
@@ -730,16 +759,26 @@ export const clientOver = (
       );
       const texts = held.slice(0, others < 0 ? held.length : others);
       const { at, author } = first;
-      typing = {
-        texts: texts.length,
-        returns: maxOf(texts.map(({ returns }) => returns)) + 1,
-      };
+      const returns = maxOf(texts.map((text) => text.returns)) + 1;
+      typing = { texts: texts.length, returns };
+      // The last time, the text goes back alone.
+      const strikes =
+        returns < RETURN_LIMIT && author !== undefined
+          ? unstruckIn(
+              current,
+              [...new Set(texts.map(({ opId }) => opId))].flatMap(
+                (opId) => struck.get(opId) ?? [],
+              ),
+            )
+          : [];
+      for (const { opId } of texts) struck.delete(opId);
       const typed =
         takesTextAt(current, at) &&
         type({
           at,
           runs: joinedRuns(texts.flatMap(({ runs }) => runs)),
           ...(author === undefined ? {} : { author }),
+          ...(strikes.length === 0 ? {} : { struck: strikes }),
         });
       typing = undefined;
       held = held.slice(texts.length);
@@ -814,18 +853,14 @@ export const clientOver = (
       status: PENDING_STATUSES.QUEUED,
       ...(typed ? { returns: typing?.returns ?? 0 } : {}),
     });
+    const made = [
+      { ...normalized, revision: headRev + 1, effects: applied.value.effects },
+    ];
+    strikesHeldOver(made, { before: current, after: applied.value.document });
     // Held text stays before what is typed at its place now, unless that is
     // held text standing before it.
-    held = heldOver(
-      held,
-      [
-        {
-          ...normalized,
-          revision: headRev + 1,
-          effects: applied.value.effects,
-        },
-      ],
-      () => (typing === undefined ? "before" : "after"),
+    held = heldOver(held, made, () =>
+      typing === undefined ? "before" : "after",
     );
     localIds.add(batch.opId);
     current = applied.value.document;

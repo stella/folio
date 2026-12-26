@@ -31,6 +31,7 @@ import {
 } from "../types";
 import type { DocumentBatch, SequencedBatch } from "./envelope";
 import type { SequencingKernel } from "./kernel";
+import type { MovingBatch } from "./movedText";
 import { insertionWidth, isInlineInsertion, sameParagraph } from "./points";
 import { transformPosition } from "./position";
 import { restoredText } from "./restoreTransform";
@@ -49,6 +50,17 @@ export type ReturningText = {
   readonly runs: readonly ReturningRun[];
   /** Whose suggestion it was; absent for direct text. */
   readonly author?: string;
+  /**
+   * What the suggestion struck as it replaced it, where that stands now and
+   * nobody struck it since: struck again with the text, or not at all.
+   */
+  readonly struck?: readonly TextSpan[];
+};
+
+/** A stretch of one paragraph. */
+export type TextSpan = {
+  readonly from: TextPosition;
+  readonly to: TextPosition;
 };
 
 type Span = { from: TextPosition; to: TextPosition };
@@ -148,7 +160,7 @@ const PUTS_NOTHING_IN: ReadonlySet<DocumentOp["type"]> = new Set([
  * it deletes in it, in pieces where it puts something in or splits it.
  * Undefined when the operation leaves an end no offset to follow.
  */
-const spanOver = (span: Span, batch: SequencedBatch): Span[] | undefined => {
+const spanOver = (span: Span, batch: MovingBatch): Span[] | undefined => {
   const width = span.to.offset - span.from.offset;
   const from = transformPosition(span.from, [batch], "after");
   const to = transformPosition(span.to, [batch], "before");
@@ -248,6 +260,62 @@ const runsIn = (
   return { runs: joinedRuns(runs), others };
 };
 
+/** What stands in place of anything but text in the text of a stretch. */
+const NO_TEXT = "\uFFFC";
+
+type Stretch = Span & { struck: boolean; text: string };
+
+/** What stands between two offsets of a paragraph, by whether it is struck. */
+const stretchesIn = (paragraph: Paragraph, { from, to }: Span): Stretch[] => {
+  const stretches: {
+    start: number;
+    end: number;
+    struck: boolean;
+    text: string;
+  }[] = [];
+  let offset = 0;
+  const read = (items: readonly ParagraphContent[], struck: boolean): void => {
+    for (const item of items) {
+      if (isInlineContainer(item)) {
+        read(childrenOf(item), struck || isRemovedRevision(item));
+        continue;
+      }
+      const width = inlineWidth(item);
+      const held =
+        item.type === "run"
+          ? item.content
+              .map(
+                (content) =>
+                  runText(content) ?? NO_TEXT.repeat(runContentWidth(content)),
+              )
+              .join("")
+          : NO_TEXT.repeat(width);
+      const start = Math.max(offset, from.offset);
+      const end = Math.min(offset + width, to.offset);
+      const text = held.slice(start - offset, Math.max(end - offset, 0));
+      offset += width;
+      if (start >= end) continue;
+      const last = stretches.at(-1);
+      if (last !== undefined && last.struck === struck && last.end === start) {
+        last.end = end;
+        last.text += text;
+      } else stretches.push({ start, end, struck, text });
+    }
+  };
+  read(paragraph.content, false);
+  const at = (place: number): TextPosition => ({
+    story: from.story,
+    blockId: from.blockId,
+    offset: place,
+  });
+  return stretches.map(({ start, end, struck, text }) => ({
+    from: at(start),
+    to: at(end),
+    struck,
+    text,
+  }));
+};
+
 const paragraphAt = (
   document: Document,
   { story, blockId }: TextPosition,
@@ -300,6 +368,101 @@ const standsAgain = (
   return text;
 };
 
+const stretchesAt = (document: Document, span: Span) => {
+  const paragraph = paragraphAt(document, span.from);
+  return paragraph === undefined ? [] : stretchesIn(paragraph, span);
+};
+
+/** What of the spans nobody has struck. */
+export const unstruckIn = (
+  document: Document,
+  spans: readonly TextSpan[],
+): TextSpan[] =>
+  spans.flatMap((span) =>
+    stretchesAt(document, span).flatMap(({ from, to, struck }) =>
+      struck ? [] : [{ from, to }],
+    ),
+  );
+
+/** One operation each, as positions meet them in turn. */
+const singly = (batch: MovingBatch): MovingBatch[] =>
+  batch.ops.map((op, index) => {
+    const effect = batch.effects?.at(index);
+    return {
+      ...batch,
+      ops: [op],
+      effects: effect === undefined ? [] : [effect],
+    };
+  });
+
+/** Whether a text is another with characters left out. */
+const isLeftOf = (text: string, whole: string): boolean => {
+  let read = 0;
+  for (let index = 0; index < whole.length && read < text.length; index += 1)
+    if (whole.charAt(index) === text.charAt(read)) read += 1;
+  return read === text.length;
+};
+
+/**
+ * Spans to strike again, over a change: narrower where it deletes in them, in
+ * pieces where it puts something in, and without what it stops being struck,
+ * which somebody decided. A stretch the change leaves other text in is not
+ * followed.
+ */
+export const strikesOver = (
+  spans: readonly TextSpan[],
+  over: readonly MovingBatch[],
+  {
+    before,
+    after,
+    struck: marks = "decided",
+  }: {
+    before: Document;
+    after: Document;
+    /** Why a span may stop being struck: the strike itself is taken back. */
+    struck?: "decided" | "taken back";
+  },
+): TextSpan[] => {
+  const operations = over.flatMap(singly);
+  return spans.flatMap((span) =>
+    stretchesAt(before, span).flatMap(({ from, to, struck, text }) => {
+      let moved: Span[] = [{ from, to }];
+      for (const operation of operations)
+        moved = moved.flatMap((piece) => spanOver(piece, operation) ?? []);
+      const standing = moved.flatMap((piece) => stretchesAt(after, piece));
+      if (!isLeftOf(standing.map((piece) => piece.text).join(""), text))
+        return [];
+      return standing.flatMap((piece) =>
+        struck && !piece.struck && marks === "decided"
+          ? []
+          : [{ from: piece.from, to: piece.to }],
+      );
+    }),
+  );
+};
+
+/**
+ * Whether an edit replaces text of one paragraph by a suggestion: only then is
+ * what it struck struck again.
+ */
+const isSuggestedReplacement = ({ ops }: DocumentBatch): boolean => {
+  const places = ops.flatMap((op) => {
+    if (op.type === DOCUMENT_OP_TYPES.DELETE_RANGE) return [op.from, op.to];
+    const typed = typedBy(op);
+    if (typed !== undefined)
+      return typed.author === undefined ? [undefined] : [typed.from];
+    return op.type === DOCUMENT_OP_TYPES.SPLIT_INLINE ||
+      op.type === DOCUMENT_OP_TYPES.JOIN_INLINE
+      ? [op.at]
+      : [undefined];
+  });
+  const [first] = places;
+  return (
+    first !== undefined &&
+    places.every((place) => place !== undefined && sameParagraph(place, first))
+  );
+};
+
 /** What an edit that no longer stands leaves behind. */
 export type GoneEdit = {
   opId: string;
@@ -310,6 +473,8 @@ export type GoneEdit = {
    * text.
    */
   typed: readonly ReturningText[];
+  /** What it struck as it put the text in place of it, in that document. */
+  struck: readonly TextSpan[];
   /** The text it deleted, which stands again. */
   deleted: string;
 };
@@ -341,8 +506,12 @@ export const goneEdits = ({
   // Edits whose text an operation leaves no place to follow.
   const unread = new Set<string>();
   const deleted = new Map<string, string>();
+  const struck = new Map<string, readonly TextSpan[]>();
   for (const edit of run) {
     const { opId, ops } = edit.batch;
+    const strikesAgain =
+      edit.gone && edit.typed && isSuggestedReplacement(edit.batch);
+    let strikes: Span[] = [];
     for (const [index, operation] of operationsOf(edit).entries()) {
       const removed = edit.gone
         ? operation.ops.flatMap((op) => removedBy(op) ?? []).at(0)
@@ -353,6 +522,15 @@ export const goneEdits = ({
           (deleted.get(opId) ?? "") +
             standsAgain(after(document, ops.slice(0, index)), removed, pieces),
         );
+      strikes = strikes.flatMap((span) => spanOver(span, operation) ?? []);
+      for (const op of strikesAgain ? operation.ops : [])
+        if (
+          op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+          op.revision !== undefined
+        )
+          strikes.push(
+            ...unstruckIn(after(document, ops.slice(0, index)), [op]),
+          );
       const crossed: Piece[] = [];
       for (const { from, to, ...piece } of pieces) {
         const spans = spanOver({ from, to }, operation);
@@ -367,7 +545,17 @@ export const goneEdits = ({
           else if (!PUTS_NOTHING_IN.has(op.type)) unread.add(opId);
         }
     }
-    document = after(document, ops);
+    const next = after(document, ops);
+    for (const [other, spans] of struck)
+      struck.set(
+        other,
+        strikesOver(spans, operationsOf(edit), {
+          before: document,
+          after: next,
+        }),
+      );
+    if (strikes.length > 0) struck.set(opId, strikes);
+    document = next;
   }
   const texts = new Map<string, ReturningText[]>();
   for (const { opId, from, to, author } of pieces) {
@@ -389,6 +577,7 @@ export const goneEdits = ({
           {
             opId,
             typed: unread.has(opId) ? [] : (texts.get(opId) ?? []),
+            struck: struck.get(opId) ?? [],
             deleted: deleted.get(opId) ?? "",
           },
         ]

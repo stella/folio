@@ -304,7 +304,11 @@ export const connectCanonicalRoom = async (
   const typeAgain = (text: ReturningText): boolean => {
     if (stopped || session.isComposing) return false;
     if (editor.takesLocalEdits?.() === false) return false;
-    const prepared = session.prepareReturnedText(editor.state(), text);
+    const { struck, ...alone } = text;
+    let prepared = session.prepareReturnedText(editor.state(), text);
+    // Where what it struck cannot be struck again, the text goes back alone.
+    if (prepared.isErr() && struck !== undefined)
+      prepared = session.prepareReturnedText(editor.state(), alone);
     return prepared.isOk() && editor.publish(prepared.value).isOk();
   };
 

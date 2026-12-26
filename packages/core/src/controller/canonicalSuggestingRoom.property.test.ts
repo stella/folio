@@ -6,6 +6,8 @@
  * At the end every editor and the room hold the same document. A typed
  * character stands in it once, unless somebody took it away or its author was
  * told, and no refusal that says the text was typed again leaves it missing.
+ * Nothing stands struck in the name of somebody who did not strike it, and
+ * undoing what a refusal put back leaves the document as it was before.
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
@@ -18,6 +20,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { readModel } from "../types/documentModel";
 import {
   type CrossingPeer,
   openCrossingRoom,
@@ -25,10 +28,12 @@ import {
   type PeerInput,
   type PeerMode,
 } from "./__tests__/crossingPeers";
+import { refusingTransport } from "./__tests__/refusingTransport";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 
-const SEED = "............";
+/** Characters of the document, each there once. */
+const SEED = "0123456789-+";
 /** Typed characters, each used once. */
 const LETTERS = Array.from({ length: 52 }, (_, index) =>
   String.fromCodePoint((index < 26 ? 65 : 97 - 26) + index),
@@ -46,7 +51,14 @@ type Step =
       index: number;
     }
   | {
-      type: "backspace" | "enter" | "undo" | "redo" | "disconnect";
+      type:
+        | "backspace"
+        | "enter"
+        | "undo"
+        | "redo"
+        | "disconnect"
+        /** The room refuses the next edit the person sends. */
+        | "refuse";
       peer: number;
     }
   | { type: "deliver"; hop: number }
@@ -72,7 +84,7 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 4,
     arbitrary: fc.record({
-      type: fc.constantFrom("replace" as const, "delete", "bold"),
+      type: fc.constantFrom("replace" as const, "replace", "delete", "bold"),
       peer,
       at,
       length,
@@ -96,6 +108,8 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
         "undo",
         "redo",
         "disconnect",
+        "refuse",
+        "refuse",
       ),
       peer,
     }),
@@ -121,6 +135,27 @@ const textsOf = (value: unknown): string => {
     .join("");
 };
 
+/** Every character a value holds struck, after whose suggestion it is. */
+const strikesIn = (value: unknown): Set<string> => {
+  const strikes = new Set<string>();
+  const read = (held: unknown): void => {
+    if (typeof held !== "object" || held === null) return;
+    if (
+      "type" in held &&
+      held.type === "deletion" &&
+      "info" in held &&
+      typeof held.info === "object" &&
+      held.info !== null &&
+      "author" in held.info
+    )
+      for (const char of textsOf(held))
+        strikes.add(`${String(held.info.author)}: ${char}`);
+    for (const inner of Object.values(held)) read(inner);
+  };
+  read(value);
+  return strikes;
+};
+
 /** The text operations put in. */
 const textPutIn = (ops: readonly DocumentOp[]): string =>
   ops
@@ -144,16 +179,47 @@ const editsTogether = async (
 ): Promise<void> => {
   const room = await openCrossingRoom({ document: paragraphDocument(SEED) });
   const people: CrossingPeer[] = [];
+  const refusals = modes.map(() => {
+    const refused = new Set<string>();
+    const next = { refused: false };
+    // An edit once refused is refused each time it is sent.
+    const transport = refusingTransport(({ opId }) => {
+      if (next.refused) refused.add(opId);
+      next.refused = false;
+      return refused.has(opId);
+    });
+    return { next, transport };
+  });
   for (const [index, mode] of modes.entries())
-    people.push(await room.join(`person-${index}`, mode));
+    people.push(
+      await room.join(`person-${index}`, mode, {
+        through: itemAt(refusals, index).transport.through,
+      }),
+    );
+  /** Deliver and answer until nothing is left to send. */
+  const deliverAll = async (): Promise<void> => {
+    await room.deliver();
+    while (refusals.some(({ transport }) => transport.waiting > 0)) {
+      for (const { transport } of refusals) transport.answer();
+      await room.deliver();
+    }
+  };
   const typed: string[] = [];
   const taken = new Set<string>();
+  const struck = new Set<string>();
+  const strikesShownTo = (person: CrossingPeer) =>
+    strikesIn(room.contentOf(readModel(person.session.document)));
   const shownTo = (person: CrossingPeer): string =>
     itemAt(room.texts(), people.indexOf(person) + 1);
   /** An edit that may take letters away from the person making it. */
   const change = (person: CrossingPeer, edits: readonly PeerInput[]) => {
     const before = shownTo(person);
-    for (const edit of edits) room.input(person, edit);
+    for (const edit of edits) {
+      const standing = strikesShownTo(person);
+      room.input(person, edit);
+      for (const strike of strikesShownTo(person))
+        if (!standing.has(strike)) struck.add(strike);
+    }
     const after = shownTo(person);
     for (const letter of typed)
       if (before.includes(letter) && !after.includes(letter)) taken.add(letter);
@@ -165,11 +231,13 @@ const editsTogether = async (
   };
   for (const step of steps) {
     if (step.type === "deliver") {
+      if (step.hop === 0)
+        for (const { transport } of refusals) transport.answer();
       if (room.queued > 0) await room.deliverAt(step.hop);
       continue;
     }
     if (step.type === "deliverAll") {
-      await room.deliver();
+      await deliverAll();
       continue;
     }
     const person = itemAt(people, step.peer % people.length);
@@ -218,6 +286,9 @@ const editsTogether = async (
       case "redo":
         change(person, [{ type: step.type }]);
         break;
+      case "refuse":
+        itemAt(refusals, people.indexOf(person)).next.refused = true;
+        break;
       case "disconnect":
         if (person.connection.connected) person.connection.disconnect();
         else person.connection.reconnect();
@@ -229,7 +300,7 @@ const editsTogether = async (
     }
   }
   for (const { connection } of people) connection.reconnect();
-  await room.deliver();
+  await deliverAll();
   await room.join("late", "direct");
   await room.deliver();
 
@@ -245,7 +316,13 @@ const editsTogether = async (
   );
   const text = itemAt(room.texts(), 0);
   const count = (letter: string) => text.split(letter).length - 1;
-  expect(typed.filter((letter) => count(letter) > 1)).toEqual([]);
+  expect([...SEED, ...typed].filter((char) => count(char) > 1)).toEqual([]);
+  expect([...strikesIn(held)].filter((strike) => !struck.has(strike))).toEqual(
+    [],
+  );
+  for (const { returns } of room.peers)
+    for (const { before, undone } of returns)
+      expect(room.contentOf(undone)).toEqual(room.contentOf(before));
   const reported = room
     .refusals()
     .filter(({ textReturned }) => !textReturned)

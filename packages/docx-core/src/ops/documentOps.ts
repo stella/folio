@@ -230,7 +230,11 @@ export {
   createClient,
   type EnqueueOptions,
 } from "./sequencing/client";
-export type { ReturningRun, ReturningText } from "./sequencing/returningText";
+export type {
+  ReturningRun,
+  ReturningText,
+  TextSpan,
+} from "./sequencing/returningText";
 export {
   DEFAULT_ID_BLOCK_SIZES,
   ID_LEASE_REFUSAL_REASONS,
