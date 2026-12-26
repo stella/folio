@@ -1,5 +1,13 @@
 # @stll/folio-react
 
+## 0.54.1
+
+### Patch Changes
+
+- [#5087](https://github.com/stella/folio/pull/5087) [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the document and its edits when a React editor is hidden and shown again, and report an edit made just before to `onChange` once the editor is shown. In a room, or after a failed load, the editor opens the host's source again. An opened document has one wait for its first layout, also when its view mounts during that wait. A malformed model given to `loadDocument` leaves a running load alone.
+- Updated dependencies [[`204cb5a`](https://github.com/stella/folio/commit/204cb5ad92fad3114ee81c7ef6a414a1b955ae32), [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671), [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c), [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6), [`04d364b`](https://github.com/stella/folio/commit/04d364bfb448072c16842f19968997c3cee0594e)]:
+  - @stll/folio-core@0.109.0
+
 ## 0.54.0
 
 ### Minor Changes

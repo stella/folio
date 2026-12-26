@@ -1,5 +1,18 @@
 # @stll/docx-core
 
+## 0.66.0
+
+### Minor Changes
+
+- [#5084](https://github.com/stella/folio/pull/5084) [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When the text of a suggested replacement goes back into a room's document, the text it replaced is struck again with it, in one step to undo.
+
+- [#5066](https://github.com/stella/folio/pull/5066) [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text a person typed or pasted in an edit the room cannot merge goes back into the document where its place is now, as its author typed it. `localEditRefused` then carries `textReturned`.
+
+### Patch Changes
+
+- Updated dependencies [[`c516636`](https://github.com/stella/folio/commit/c516636fc9a557319d25702536be329fae1db8ab)]:
+  - @stll/utf8-boundaries@0.3.0
+
 ## 0.65.0
 
 ### Minor Changes
