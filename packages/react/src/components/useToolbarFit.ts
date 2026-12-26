@@ -35,22 +35,32 @@ const widthOf = (element: HTMLElement | null): number =>
 const toolElement = (bar: HTMLElement, id: string): Element | null =>
   bar.querySelector(`:scope > [${TOOLBAR_TOOL_ATTRIBUTE}="${CSS.escape(id)}"]`);
 
+const CONTROLS = "button, input, select, textarea, [role=combobox], [tabindex]";
+
 const controlsIn = (scope: Element | null): HTMLElement[] => [
-  ...(scope?.querySelectorAll<HTMLElement>(
-    "button, input, select, textarea, [role=combobox], [tabindex]",
-  ) ?? []),
+  ...(scope?.querySelectorAll<HTMLElement>(CONTROLS) ?? []),
 ];
+
+/** The controls of a tool in the popup, where each button of a tool carries
+ *  its id itself. */
+const popupControls = (popup: HTMLElement | null, id: string): HTMLElement[] =>
+  [
+    ...(popup?.querySelectorAll<HTMLElement>(
+      `[${TOOLBAR_TOOL_ATTRIBUTE}="${CSS.escape(id)}"]`,
+    ) ?? []),
+  ].flatMap((element) =>
+    element.matches(CONTROLS) ? [element] : controlsIn(element),
+  );
 
 const nameOf = (control: Element | undefined): string | null =>
   control?.getAttribute("aria-label") ?? null;
 
-/** The control of `tool` that takes over from `lost`: the one in its place,
- *  or the one of its name where that place has another name now. */
-const controlIn = (
-  tool: Element | null,
+/** The one of a tool's `controls` that takes over from `lost`: the one in its
+ *  place, or the one of its name where that place has another name now. */
+const heirAmong = (
+  controls: readonly HTMLElement[],
   { name, place }: FocusedControl,
 ): HTMLElement | undefined => {
-  const controls = controlsIn(tool);
   const inPlace = controls.at(Math.max(place, 0));
   if (name === null || nameOf(inPlace) === name) return inPlace ?? controls[0];
   return (
@@ -93,6 +103,8 @@ type ToolbarFitRefs = {
   probeButton: RefObject<HTMLSpanElement | null>;
   /** The button that holds the tools without room. */
   more: RefObject<HTMLButtonElement | null>;
+  /** The tools it holds, while its popup is open. */
+  popup: RefObject<HTMLElement | null>;
 };
 
 type UseToolbarFitOptions = {
@@ -232,9 +244,11 @@ export const useToolbarFit = ({
   }, [refs, entries, hidden, isMorePinned]);
 
   // A tool that moves between the bar and the popup takes the focus along: to
-  // its control in the bar, or to the button that now holds it, so the keyboard
-  // does not start from the page's top. React reports no blur for an element it
-  // removes, so the ref still names it.
+  // its control in the bar or in the open popup, or to the button that now holds
+  // it, so the keyboard does not start from the page's top. A tool in the popup
+  // stands in the bar for a moment while its width is read, and comes back as a
+  // new element. React reports no blur for an element it removes, so the ref
+  // still names it.
   useLayoutEffect(() => {
     const lost = focused.current;
     if (lost === null) return;
@@ -247,12 +261,13 @@ export const useToolbarFit = ({
     }
     focused.current = null;
     const bar = refs.bar.current;
-    const tool =
-      bar === null || lost.toolId === null
-        ? null
-        : toolElement(bar, lost.toolId);
-    const heir = controlIn(tool, lost) ?? refs.more.current;
-    heir?.focus({ preventScroll: true });
+    const { toolId } = lost;
+    const heir =
+      bar === null || toolId === null
+        ? undefined
+        : (heirAmong(controlsIn(toolElement(bar, toolId)), lost) ??
+          heirAmong(popupControls(refs.popup.current, toolId), lost));
+    (heir ?? refs.more.current)?.focus({ preventScroll: true });
   });
 
   return {

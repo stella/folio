@@ -333,8 +333,12 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   const gated = readOnlyGate !== null;
   const barRef = useRef<HTMLDivElement>(null);
   const [popupFocus] = useState(createPopupFocus);
+  const popupRef = useRef<HTMLElement>(null);
   const attachPopup = useCallback(
-    (element: HTMLElement | null) => popupFocus.attach(element),
+    (element: HTMLElement | null) => {
+      popupRef.current = element;
+      popupFocus.attach(element);
+    },
     [popupFocus],
   );
   // Every formatting path, shortcuts included, ends here: while read-only it
@@ -1108,6 +1112,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     probe: probeRef,
     probeButton: probeButtonRef,
     more: moreRef,
+    popup: popupRef,
   }));
   const { direction, hidden, onFocusCapture, onBlurCapture } = useToolbarFit({
     refs: fitRefs,
