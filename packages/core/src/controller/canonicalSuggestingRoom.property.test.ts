@@ -180,13 +180,16 @@ const editsTogether = async (
   const room = await openCrossingRoom({ document: paragraphDocument(SEED) });
   const people: CrossingPeer[] = [];
   const refusals = modes.map(() => {
-    const refused = new Set<string>();
+    const refusedByOpId = new Map<string, boolean>();
     const next = { refused: false };
-    // An edit once refused is refused each time it is sent.
+    // An edit sent again meets what was decided when it was first sent.
     const transport = refusingTransport(({ opId }) => {
-      if (next.refused) refused.add(opId);
+      const decided = refusedByOpId.get(opId);
+      if (decided !== undefined) return decided;
+      const { refused } = next;
       next.refused = false;
-      return refused.has(opId);
+      refusedByOpId.set(opId, refused);
+      return refused;
     });
     return { next, transport };
   });
@@ -214,11 +217,13 @@ const editsTogether = async (
   /** An edit that may take letters away from the person making it. */
   const change = (person: CrossingPeer, edits: readonly PeerInput[]) => {
     const before = shownTo(person);
+    // What a person strikes is theirs; a strike of another only comes back.
+    const own = `person-${people.indexOf(person)}: `;
     for (const edit of edits) {
       const standing = strikesShownTo(person);
       room.input(person, edit);
       for (const strike of strikesShownTo(person))
-        if (!standing.has(strike)) struck.add(strike);
+        if (!standing.has(strike) && strike.startsWith(own)) struck.add(strike);
     }
     const after = shownTo(person);
     for (const letter of typed)
