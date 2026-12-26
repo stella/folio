@@ -276,7 +276,8 @@ const withOwnEarlierMerge = (
   if (
     !isMergeRecord(own) ||
     !isMergeRecord(record) ||
-    record.verticalMergeOriginal === "continue" ||
+    recordedMerge(record.verticalMergeOriginal) ===
+      TABLE_CELL_VERTICAL_MERGES.CONTINUE ||
     record.verticalMergeOriginal === own.verticalMergeOriginal
   )
     return owner;
