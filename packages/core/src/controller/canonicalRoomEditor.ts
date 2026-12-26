@@ -18,6 +18,7 @@ import {
 } from "./canonicalCollaboration";
 import type { CanonicalPresenceUser } from "./canonicalPresence";
 import type { CanonicalRoomTransport } from "./canonicalRoomTransport";
+import { runEveryStep } from "./runEveryStep";
 
 /*
  * An editor's place in a canonical room: the hidden editor's canonical
@@ -215,10 +216,12 @@ export const openCanonicalRoomEditor = ({
     leave: () => {
       if (left) return;
       left = true;
-      offPresence();
-      joined?.leave();
-      connection.close();
-      onRemoteSelections([]);
+      runEveryStep([
+        () => offPresence(),
+        () => joined?.leave(),
+        () => connection.close(),
+        () => onRemoteSelections([]),
+      ]);
     },
   };
 };
