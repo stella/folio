@@ -127,6 +127,18 @@ const FLOATING_PICTURE_AND_TEXT = PICTURE.replace(
   .replace("<w:p>", "<w:p><w:r><w:t>Before</w:t></w:r>")
   .replace("</w:p>", "<w:r><w:t>and the words after it</w:t></w:r></w:p>");
 
+/** Underlined text and a line drawn beside it, four points thick. */
+const STRAIGHT_LINE =
+  `<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Underlined</w:t></w:r><w:r><w:drawing><wp:anchor behindDoc="0">` +
+  `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+  `<wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV>` +
+  `<wp:extent cx="2000000" cy="0"/><wp:wrapNone/><wp:docPr id="6" name="Line 6"/>` +
+  `<a:graphic><a:graphicData uri="${WORD_SHAPE}"><wps:wsp><wps:cNvCnPr/><wps:spPr>` +
+  `<a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="0"/></a:xfrm>` +
+  `<a:prstGeom prst="line"><a:avLst/></a:prstGeom>` +
+  `<a:ln w="50800"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></wps:spPr>` +
+  `<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`;
+
 const TEXT_BOX =
   `<w:p><w:r><w:drawing><wp:anchor behindDoc="0">` +
   `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
@@ -460,6 +472,52 @@ describe("a clean export", () => {
       header: FLOATING_PICTURE_AND_TEXT.replace("</w:p>", pageField),
     });
     expect(fieldCodePointsOf(audit)).toEqual([["1"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test.each([
+    { place: "floating in the body", body: STRAIGHT_LINE, stories: {} },
+    { place: "in a header", body: BODY, stories: { header: STRAIGHT_LINE } },
+    {
+      place: "in line with the text",
+      body: STRAIGHT_LINE.replace(
+        /<wp:anchor.*?<wp:extent/u,
+        "<wp:inline><wp:extent",
+      )
+        .replace("<wp:wrapNone/>", "")
+        .replace("</wp:anchor>", "</wp:inline>"),
+      stories: {},
+    },
+  ])(
+    "a straight line $place is expected as a stroke of its own",
+    async ({ body, stories }) => {
+      const audit = await exported(body, stories);
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+      const lines = itemsOf(audit).filter(({ item }) =>
+        item.includes("line preview"),
+      );
+      expect(lines).toHaveLength(1);
+      // The underlined text beside it leaves a stroke too, which is not the line.
+      expect(
+        displayListDrops(itemsOf(audit), {
+          ...audit,
+          list: withFirstEmptied(
+            audit.list,
+            (primitive) =>
+              primitive.kind === "line" && primitive.stroke.thicknessPx > 3,
+          ),
+        }).map(({ item }) => item),
+      ).toEqual(lines.map(({ item }) => item));
+    },
+  );
+
+  test("a straight line without a stroke paints nothing to expect", async () => {
+    const audit = await exported(
+      STRAIGHT_LINE.replace(/<a:ln .*<\/a:ln>/u, ""),
+    );
+    expect(
+      itemsOf(audit).filter(({ item }) => item.includes("line preview")),
+    ).toEqual([]);
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 

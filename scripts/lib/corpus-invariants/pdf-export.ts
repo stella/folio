@@ -14,8 +14,8 @@
  *   glyphs inside its block's hit region (or an enclosing block's, for content
  *   a rotation or clip flattened), each picture's bytes are painted by an image
  *   primitive in its own or an enclosing block's region on one of its pages,
- *   each chart or diagram preview paints its backdrop in its own block's
- *   region on one of its pages, and a text box's fill and its outline each
+ *   each chart or diagram preview paints its backdrop and each straight line
+ *   its stroke in its own block's region on one of its pages, and a text box's fill and its outline each
  *   paint a primitive of their own in its region;
  * - display list to PDF: each page's content stream shows at least as many
  *   images, text runs and filled or stroked paths as the page's primitives
@@ -50,6 +50,7 @@ import { inflateSync } from "node:zlib";
 import { selectForPage } from "@stll/folio-core/display-list/build/furniture";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import { asMeasured } from "@stll/folio-core/display-list/build/storyPrimitives";
+import { resolveOutlineStroke } from "@stll/folio-core/display-list/build/strokes";
 import type {
   DisplayColor,
   DisplayHitRegion,
@@ -106,6 +107,7 @@ import {
   type FootnoteContent,
   type FootnoteWindow,
   type HeaderFooterContent,
+  type ImageRun,
   isFloatingImageRun,
   type Measure,
   type MeasuredFieldText,
@@ -259,6 +261,7 @@ type ConstructOf<Class extends ReportClass> = {
  */
 const SHAPE_ITEMS = {
   preview: "preview",
+  straightLine: "straightLine",
   ...UNSUPPORTED_ITEM_PARTS,
 } as const;
 
@@ -275,6 +278,7 @@ const ITEM_CONSTRUCTS = {
   ],
   [PDF_ITEM_KINDS.text]: [],
   [SHAPE_ITEMS.preview]: [],
+  [SHAPE_ITEMS.straightLine]: [],
   [SHAPE_ITEMS.textBoxFill]: [
     UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
     UNSUPPORTED_CONSTRUCT.unresolvedColor,
@@ -336,6 +340,14 @@ type ItemPlace = {
   readonly item: string;
 };
 
+type PlacedShape =
+  | { readonly shape: Exclude<ShapeItem, typeof SHAPE_ITEMS.straightLine> }
+  | {
+      readonly shape: typeof SHAPE_ITEMS.straightLine;
+      /** What its stroke measures, by {@link lineMeasure}. */
+      readonly measure: string;
+    };
+
 /** One item the layout placed, with the pages and blocks it belongs to. */
 type PlacedItem = ItemPlace &
   (
@@ -344,7 +356,7 @@ type PlacedItem = ItemPlace &
         readonly codePoints: readonly string[];
       }
     | { readonly kind: typeof PDF_ITEM_KINDS.picture; readonly src: string }
-    | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
+    | ({ readonly kind: typeof PDF_ITEM_KINDS.shape } & PlacedShape)
   );
 
 /**
@@ -517,6 +529,42 @@ const rowShownOn = (
   }
 };
 
+type DrawnPreview = NonNullable<ImageRun["preview"]>;
+
+type LineMeasure = {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly thicknessPx: number;
+};
+
+/** Tells a drawn line from an underline or a border beside it. */
+const lineMeasure = ({ widthPx, heightPx, thicknessPx }: LineMeasure): string =>
+  [widthPx, heightPx, thicknessPx].map((px) => px.toFixed(1)).join("x");
+
+/** What a drawing without a picture paints; a line with no stroke, nothing. */
+const previewShape = ({
+  preview,
+  width,
+  height,
+}: {
+  readonly preview: DrawnPreview;
+  readonly width: number;
+  readonly height: number;
+}): PlacedShape | undefined => {
+  if (preview.kind !== "line") return { shape: SHAPE_ITEMS.preview };
+  const stroke = preview.stroke && resolveOutlineStroke(preview.stroke).stroke;
+  return stroke === undefined
+    ? undefined
+    : {
+        shape: SHAPE_ITEMS.straightLine,
+        measure: lineMeasure({
+          widthPx: width,
+          heightPx: height,
+          thicknessPx: stroke.thicknessPx,
+        }),
+      };
+};
+
 const paintsBoxFill = (block: TextBoxBlock): boolean =>
   block.fillColor !== undefined || block.fillGradient !== undefined;
 
@@ -583,44 +631,50 @@ const visitBlock = (
           continue;
         }
         const placement = isFloatingImageRun(run) ? "floating" : "inline";
-        into.push(
-          run.preview === undefined
-            ? {
-                ...place,
-                kind: PDF_ITEM_KINDS.picture,
-                run: pictureRunOf(run, runIndex),
-                src: run.src,
-                item: `${label}${placement} picture in block ${blockId}${pmRangeOf(run)}`,
-              }
-            : {
-                ...place,
-                kind: PDF_ITEM_KINDS.shape,
-                run: pictureRunOf(run, runIndex),
-                shape: SHAPE_ITEMS.preview,
-                item: `${label}${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
-              },
-        );
+        if (run.preview === undefined) {
+          into.push({
+            ...place,
+            kind: PDF_ITEM_KINDS.picture,
+            run: pictureRunOf(run, runIndex),
+            src: run.src,
+            item: `${label}${placement} picture in block ${blockId}${pmRangeOf(run)}`,
+          });
+          continue;
+        }
+        const shape = previewShape({ ...run, preview: run.preview });
+        if (shape !== undefined) {
+          into.push({
+            ...place,
+            kind: PDF_ITEM_KINDS.shape,
+            run: pictureRunOf(run, runIndex),
+            ...shape,
+            item: `${label}${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
+          });
+        }
       }
       return;
     }
     case "image": {
-      into.push(
-        block.preview === undefined
-          ? {
-              ...place,
-              kind: PDF_ITEM_KINDS.picture,
-              run: undefined,
-              src: block.src,
-              item: `${label}picture block ${blockId}${pmRangeOf(block)}`,
-            }
-          : {
-              ...place,
-              kind: PDF_ITEM_KINDS.shape,
-              run: undefined,
-              shape: SHAPE_ITEMS.preview,
-              item: `${label}${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
-            },
-      );
+      if (block.preview === undefined) {
+        into.push({
+          ...place,
+          kind: PDF_ITEM_KINDS.picture,
+          run: undefined,
+          src: block.src,
+          item: `${label}picture block ${blockId}${pmRangeOf(block)}`,
+        });
+        return;
+      }
+      const shape = previewShape({ ...block, preview: block.preview });
+      if (shape !== undefined) {
+        into.push({
+          ...place,
+          kind: PDF_ITEM_KINDS.shape,
+          run: undefined,
+          ...shape,
+          item: `${label}${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
+        });
+      }
       return;
     }
     case "table": {
@@ -1240,6 +1294,8 @@ type DrawnContent = {
   readonly pictures: Bag;
   /** Chart or diagram backdrops, by owner and page. */
   readonly previews: Bag;
+  /** Straight strokes, by owner, page and measure. */
+  readonly straightLines: Bag;
   /** Filled primitives: a text box's own are its fill. */
   readonly fills: Bag;
   /** Stroked primitives: a text box's own are its outline. */
@@ -1304,6 +1360,7 @@ const drawnContent = (list: DisplayList): DrawnContent => {
     glyphs: new Map(),
     pictures: new Bag(),
     previews: new Bag(),
+    straightLines: new Bag(),
     fills: new Bag(),
     strokes: new Bag(),
   };
@@ -1340,6 +1397,16 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         drawn.fills.add(key);
         return;
       case "line":
+        drawn.straightLines.add(
+          pageKey(key, pageIndex) +
+            lineMeasure({
+              widthPx: primitive.x2Px - primitive.x1Px,
+              heightPx: primitive.y2Px - primitive.y1Px,
+              thicknessPx: primitive.stroke.thicknessPx,
+            }),
+        );
+        drawn.strokes.add(key);
+        return;
       case "polyline":
         drawn.strokes.add(key);
         return;
@@ -1418,7 +1485,9 @@ const isItemConstruct = (
 
 /** Which of its block's own paints an item is, where the block has several. */
 const partOf = (placed: PlacedItem): DisplayUnsupportedItemPart | undefined =>
-  placed.kind === PDF_ITEM_KINDS.shape && placed.shape !== SHAPE_ITEMS.preview
+  placed.kind === PDF_ITEM_KINDS.shape &&
+  placed.shape !== SHAPE_ITEMS.preview &&
+  placed.shape !== SHAPE_ITEMS.straightLine
     ? placed.shape
     : undefined;
 
@@ -1527,13 +1596,19 @@ const claimDrawn = (
           return pagesOf(placed).some((pageIndex) =>
             drawn.previews.take(pageKey(ownKey(placed), pageIndex)),
           );
+        case SHAPE_ITEMS.straightLine:
+          return pagesOf(placed).some((pageIndex) =>
+            drawn.straightLines.take(
+              pageKey(ownKey(placed), pageIndex) + placed.measure,
+            ),
+          );
         case SHAPE_ITEMS.textBoxFill:
           return drawn.fills.take(ownKey(placed));
         case SHAPE_ITEMS.textBoxOutline:
           return drawn.strokes.take(ownKey(placed));
         default: {
-          const unreachable: never = placed.shape;
-          return panic(`unhandled shape item: ${String(unreachable)}`);
+          const unreachable: never = placed;
+          return panic(`unhandled shape item: ${JSON.stringify(unreachable)}`);
         }
       }
     default: {
