@@ -47,7 +47,8 @@ export const namedRevisionIds = (
   batches.flat().flatMap((op) => {
     const ids: number[] = [];
     if ("revision" in op && op.revision !== undefined) ids.push(op.revision.id);
-    if ("newIds" in op) ids.push(...(op.newIds.revision ?? []));
+    const newIds = "newIds" in op ? op.newIds : undefined;
+    ids.push(...(newIds?.revision ?? []));
     return ids.map((id) => ({ kind: ID_LEASE_KINDS.REVISION, id }));
   });
 
