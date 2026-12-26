@@ -20,19 +20,27 @@ import {
   canReplayEditableImageRawXml,
   classifyDrawingSafety,
 } from "./imageRawXml";
-import { standalonePreviewLedger } from "./previewBudget";
+import {
+  createPackagePreviewBudget,
+  standalonePreviewLedger,
+} from "./previewBudget";
 import { parseXmlDocument } from "./xmlParser";
 
 describe("parseGroupDrawing", () => {
-  test("a canvas keeps its shapes and pictures whatever the pictures weigh", () => {
-    const sizes = [900_000, 4_000_000, 4_000_000];
-    const pictures = sizes.map(
-      (_size, index) => `<pic:pic>
+  test.each([
+    { fill: "A", sizes: [900_000, 4_000_000, 4_000_000], shown: 2 },
+    // A slash takes three characters in the preview's own URL.
+    { fill: "/", sizes: [900_000, 900_000, 4_000_000], shown: 2 },
+  ])(
+    "a canvas keeps its shapes whatever its pictures of $fill weigh",
+    ({ fill, sizes, shown }) => {
+      const pictures = sizes.map(
+        (_size, index) => `<pic:pic>
         <pic:blipFill><a:blip r:embed="rId${index}"/></pic:blipFill>
         <pic:spPr><a:xfrm><a:off x="${index * 1_000_000}" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm></pic:spPr>
       </pic:pic>`,
-    );
-    const drawing = parseXmlDocument(`
+      );
+      const drawing = parseXmlDocument(`
       <w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
         xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -54,43 +62,40 @@ describe("parseGroupDrawing", () => {
         </wp:inline>
       </w:drawing>
     `);
-    if (!drawing) {
-      throw new Error("Expected drawing fixture");
-    }
-    const rels: RelationshipMap = new Map();
-    const media = new Map<string, MediaFile>();
-    for (const [index, size] of sizes.entries()) {
-      const target = `media/image${index}.png`;
-      rels.set(`rId${index}`, {
-        id: `rId${index}`,
-        type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
-        target,
-      });
-      const path = `word/${target}`;
-      media.set(path, {
-        path,
-        mimeType: "image/png",
-        data: new ArrayBuffer(0),
-        dataUrl: `data:image/png;base64,${"A".repeat(size)}`,
-      });
-    }
-    const image = parseGroupDrawing(
-      drawing,
-      standalonePreviewLedger(),
-      rels,
-      media,
-    );
-    const svg = decodeURIComponent(image?.src?.split(",").at(1) ?? "");
-    const hrefs = [...svg.matchAll(/href="(?<source>[^"]*)"/gu)].map(
-      (match) => match.groups?.["source"]?.length ?? 0,
-    );
-    expect(hrefs).toHaveLength(3);
-    // The last picture does not fit beside the others: it shows a placeholder.
-    expect(hrefs[0]).toBeGreaterThan(900_000);
-    expect(hrefs[1]).toBeGreaterThan(4_000_000);
-    expect(hrefs[2]).toBeLessThan(10_000);
-    expect(svg).toContain("#DBEDF3");
-  });
+      if (!drawing) {
+        throw new Error("Expected drawing fixture");
+      }
+      const rels: RelationshipMap = new Map();
+      const media = new Map<string, MediaFile>();
+      for (const [index, size] of sizes.entries()) {
+        const target = `media/image${index}.png`;
+        rels.set(`rId${index}`, {
+          id: `rId${index}`,
+          type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target,
+        });
+        const path = `word/${target}`;
+        media.set(path, {
+          path,
+          mimeType: "image/png",
+          data: new ArrayBuffer(0),
+          dataUrl: `data:image/png;base64,${fill.repeat(size)}`,
+        });
+      }
+      const budget = createPackagePreviewBudget();
+      const image = parseGroupDrawing(drawing, budget.ledger, rels, media);
+      budget.enforce();
+      const svg = decodeURIComponent(image?.src?.split(",").at(1) ?? "");
+      const hrefs = [...svg.matchAll(/href="(?<source>[^"]*)"/gu)].map(
+        (match) => match.groups?.["source"]?.length ?? 0,
+      );
+      // The last picture does not fit beside the others: it shows a placeholder.
+      expect(hrefs.map((length) => length > 10_000)).toEqual(
+        sizes.map((_size, index) => index < shown),
+      );
+      expect(svg).toContain("#DBEDF3");
+    },
+  );
 
   test("renders grouped geometry and text as an anchored SVG image", () => {
     const drawing = parseXmlDocument(`

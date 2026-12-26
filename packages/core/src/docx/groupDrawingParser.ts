@@ -42,8 +42,9 @@ const MAX_TEXT_CHARACTERS = 20_000;
 /** What one drawing's shapes and text may draw, apart from its pictures. */
 const MAX_SVG_CHARACTERS = 1_000_000;
 /**
- * What the pictures of one drawing may embed. It leaves the drawing inside the
- * package's own preview allowance; a picture past it shows its placeholder, so
+ * What the pictures of one drawing may take in the preview's own URL, which
+ * spells some characters of image data with three. It leaves the drawing inside
+ * the package's preview allowance; a picture past it shows its placeholder, so
  * the rest of the drawing stays.
  */
 const MAX_PICTURE_CHARACTERS = 6_000_000;
@@ -305,15 +306,17 @@ type RenderedPicture = {
   markup: string;
   /** The characters of image data `markup` embeds. */
   embedded: number;
+  /** The characters that data takes in the preview's URL. */
+  encoded: number;
 };
-const NO_PICTURE: RenderedPicture = { markup: "", embedded: 0 };
+const NO_PICTURE: RenderedPicture = { markup: "", embedded: 0, encoded: 0 };
 
 type RenderPictureOptions = {
   picture: XmlElement;
   index: number;
   rels: RelationshipMap | undefined;
   media: Map<string, MediaFile> | undefined;
-  /** The characters of image data the drawing may still embed. */
+  /** The characters the drawing's pictures may still take in its URL. */
   allowance: number;
 };
 
@@ -359,17 +362,26 @@ const renderPicture = ({
   // compare, clipboard and save know the group's picture by, so it names the
   // picture it stands in for: groups that differ only there stay apart.
   const drawable = paintedImageSrc(src);
-  const painted =
-    drawable.length > allowance ? PLACEHOLDER_IMAGE_SRC : drawable;
+  // Encoding never shortens, so data already too long is not encoded.
+  const encodedLength =
+    drawable.length > allowance
+      ? Number.POSITIVE_INFINITY
+      : encodeURIComponent(drawable).length;
+  const fits = encodedLength <= allowance;
+  const painted = fits ? drawable : PLACEHOLDER_IMAGE_SRC;
+  const size = {
+    embedded: painted.length,
+    encoded: fits ? encodedLength : encodeURIComponent(painted).length,
+  };
   const standsFor =
     painted === src ? "" : ` data-folio-source="${contentHash128(src)}"`;
   const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(painted)}"${standsFor} preserveAspectRatio="none"/>`;
   if (left === 0 && top === 0 && right === 0 && bottom === 0) {
-    return { markup: image, embedded: painted.length };
+    return { markup: image, ...size };
   }
   const clipId = `group-picture-${index}`;
   const markup = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs><g clip-path="url(#${clipId})">${image}</g>`;
-  return { markup, embedded: painted.length };
+  return { markup, ...size };
 };
 
 const effectiveRootTransform = (
@@ -460,14 +472,14 @@ const createSvg = (
       let piece: string;
       if (localName === "pic") {
         shapes += 1;
-        const { markup, embedded } = renderPicture({
+        const { markup, embedded, encoded } = renderPicture({
           picture: child,
           index,
           rels,
           media,
           allowance: MAX_PICTURE_CHARACTERS - pictures,
         });
-        pictures += embedded;
+        pictures += encoded;
         total -= embedded;
         piece = withChildTransform(child, markup);
       } else if (localName === "wsp") {
