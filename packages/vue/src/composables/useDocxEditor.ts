@@ -1453,12 +1453,14 @@ export function useDocxEditor(
 
   function loadDocument(doc: Document): void {
     if (destroyed) return;
-    const generation = (loadGeneration += 1);
-    parseError.value = null;
     // A host's document may hold reactive proxies; the model is its raw
     // data, which the copies the host is handed can clone.
     const raw = rawDocument(doc);
-    if (holdsUniqueParagraphIds(raw)) {
+    // Throws on a malformed model, before it could supersede a running load.
+    const hasIds = holdsUniqueParagraphIds(raw);
+    const generation = (loadGeneration += 1);
+    parseError.value = null;
+    if (hasIds) {
       commitLoadedDocument(raw);
       return;
     }

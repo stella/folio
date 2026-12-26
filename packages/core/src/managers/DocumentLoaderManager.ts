@@ -91,8 +91,10 @@ export class DocumentLoaderManager {
    * lands at once.
    */
   loadParsedDocument(doc: Document): void {
+    // Throws on a malformed model, before it could supersede a running load.
+    const isReady = holdsUniqueSeedIds(doc);
     const generation = ++this.loadGeneration;
-    if (holdsUniqueSeedIds(doc)) {
+    if (isReady) {
       this.commitParsedDocument(doc, generation);
       return;
     }

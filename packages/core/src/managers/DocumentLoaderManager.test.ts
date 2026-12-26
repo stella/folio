@@ -255,6 +255,18 @@ describe("DocumentLoaderManager", () => {
     ]);
   });
 
+  test("a model that cannot be read leaves the running load alone", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const running = manager.loadBuffer(new Uint8Array([1, 2, 3, 4]).buffer);
+    const malformed = createEmptyDocument();
+    Reflect.deleteProperty(malformed, "package");
+    expect(() => manager.loadParsedDocument(malformed)).toThrow();
+    await running;
+    // Its own outcome still counts.
+    expect(recorded.errors).toHaveLength(1);
+  });
+
   test("a parsed-document load supersedes a buffer parse still in flight", async () => {
     const { callbacks, recorded } = makeCallbacks();
     const manager = new DocumentLoaderManager(callbacks);
