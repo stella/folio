@@ -13,9 +13,10 @@
  * - layout to display list: each placed text run's characters are painted as
  *   glyphs inside its block's hit region (or an enclosing block's, for content
  *   a rotation or clip flattened), each picture's bytes are painted by an image
- *   primitive and each chart or diagram preview paints its backdrop, in its
- *   own block's region on one of its pages, and a text box's fill and its
- *   outline each paint a primitive of their own in its region;
+ *   primitive in its own or an enclosing block's region on one of its pages,
+ *   each chart or diagram preview paints its backdrop in its own block's
+ *   region on one of its pages, and a text box's fill and its outline each
+ *   paint a primitive of their own in its region;
  * - display list to PDF: each page's content stream shows at least as many
  *   images, text runs and filled or stroked paths as the page's primitives
  *   ask for.
@@ -110,6 +111,7 @@ import {
   type MeasuredLine,
   type ParagraphBlock,
   type Run,
+  type TextBoxBlock,
 } from "@stll/folio-core/layout-engine/types";
 import { sliceRunsForLine } from "@stll/folio-core/layout-painter/renderParagraph";
 import { presetDashForOutlineAttr } from "@stll/folio-core/types/documentEnumValues";
@@ -514,6 +516,15 @@ const rowShownOn = (
   }
 };
 
+const paintsBoxFill = (block: TextBoxBlock): boolean =>
+  block.fillColor !== undefined || block.fillGradient !== undefined;
+
+/** As the builder reads the outline: an unnamed dash is solid. */
+const paintsBoxOutline = (block: TextBoxBlock): boolean =>
+  block.outlineWidth !== undefined &&
+  block.outlineWidth > 0 &&
+  presetDashForOutlineAttr(block.outlineStyle) !== "none";
+
 const visitBlock = (
   block: FlowBlock,
   { pages, story, fields, owner, label, enclosing, into }: BlockVisit,
@@ -637,7 +648,7 @@ const visitBlock = (
       return;
     }
     case "textBox": {
-      if (block.fillColor !== undefined || block.fillGradient !== undefined) {
+      if (paintsBoxFill(block)) {
         into.push({
           ...place,
           kind: PDF_ITEM_KINDS.shape,
@@ -646,12 +657,7 @@ const visitBlock = (
           item: `${label}text box ${blockId} fill${pmRangeOf(block)}`,
         });
       }
-      // As the builder reads the outline: an unnamed dash is solid.
-      if (
-        block.outlineWidth !== undefined &&
-        block.outlineWidth > 0 &&
-        presetDashForOutlineAttr(block.outlineStyle) !== "none"
-      ) {
+      if (paintsBoxOutline(block)) {
         into.push({
           ...place,
           kind: PDF_ITEM_KINDS.shape,
@@ -736,7 +742,11 @@ const holdsContent = (
           ),
       );
     case "textBox":
-      return true;
+      return (
+        paintsBoxFill(block) ||
+        paintsBoxOutline(block) ||
+        block.content.some((child) => holdsContent(child, on))
+      );
     case "sectionBreak":
     case "pageBreak":
     case "columnBreak":
@@ -1467,8 +1477,9 @@ const pagesOf = ({ pages }: ItemPlace): number[] =>
   [...pages].toSorted((left, right) => left - right);
 
 /**
- * The keys a text item's glyphs are counted under, its own block first: the
- * builder names the block a glyph run paints, not the run.
+ * The keys a text item's glyphs or a picture's image are counted under, its
+ * own block first: the builder names the block it paints, not the run, and
+ * paints a picture floating in a nested table with the outermost one.
  */
 const ownedScopes = ({ owner, scopes }: ItemPlace): string[] =>
   scopes.map((scope) => owner + scope);
@@ -1495,8 +1506,8 @@ const claimDrawn = (
       return (
         image !== undefined &&
         pagesOf(placed).some((pageIndex) =>
-          drawn.pictures.take(
-            pageKey(ownKey(placed), pageIndex) + String(image),
+          ownedScopes(placed).some((key) =>
+            drawn.pictures.take(pageKey(key, pageIndex) + String(image)),
           ),
         )
       );
@@ -1986,6 +1997,8 @@ export const pdfDrops = (
 
 class PdfExportFailedError extends TaggedError("PdfExportFailedError")<{
   message: string;
+  /** What the layout wrapped: the parser's own error for a refused package. */
+  cause?: unknown;
 }> {}
 
 /**
@@ -2030,7 +2043,10 @@ export const exportForAudit = async (
     );
     if (built.isErr()) {
       return Result.err(
-        new PdfExportFailedError({ message: describeError(built.error) }),
+        new PdfExportFailedError({
+          message: describeError(built.error),
+          cause: built.error.cause,
+        }),
       );
     }
     const { laidOut, list, imageOf } = built.value;
@@ -2072,7 +2088,11 @@ export const auditFindings = ({
 };
 
 export type PdfExportAudit =
-  | { readonly status: "export-failed"; readonly reason: string }
+  | {
+      readonly status: "export-failed";
+      readonly reason: string;
+      readonly cause?: unknown;
+    }
   | ({
       readonly status: "audited";
       readonly pageCount: number;
@@ -2084,7 +2104,11 @@ export const auditPdfExport = async (
 ): Promise<PdfExportAudit> => {
   const exported = await exportForAudit(input, timings);
   if (exported.isErr()) {
-    return { status: "export-failed", reason: exported.error.message };
+    return {
+      status: "export-failed",
+      reason: exported.error.message,
+      cause: exported.error.cause,
+    };
   }
   const findings = await timeStage(timings, "audit", () =>
     auditFindings(exported.value),

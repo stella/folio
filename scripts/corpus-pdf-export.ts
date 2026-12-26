@@ -10,7 +10,9 @@
  * document, page, kind and item, which the census cannot: its signatures erase
  * per-file values so that files group. The run fails when any document drops
  * something silently, has a layout the audit cannot enumerate, fails to
- * export, or cannot be read, and when it audits no document at all.
+ * export, or cannot be read, and when it audits no document at all. A package
+ * `corpus/expected-refusals.json` says folio declines is listed, not failed:
+ * the corpus gate ratchets those.
  */
 
 import { panic, Result, TaggedError } from "better-result";
@@ -18,7 +20,7 @@ import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-import { buildFileList } from "./corpus-gate";
+import { buildFileList, loadExpectedRefusals } from "./corpus-gate";
 import { classifyCorpusFile } from "./lib/corpus-classify";
 import {
   type AuditGap,
@@ -29,6 +31,7 @@ import {
   type PdfItemKind,
 } from "./lib/corpus-invariants/pdf-export";
 import { CORPUS_TIERS } from "./lib/corpus-manifest";
+import { isExpectedRefusal } from "./lib/corpus-refusals";
 import {
   corpusFileId,
   parseOnlySelection,
@@ -205,9 +208,11 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     });
   }
 
+  const expectedRefusals = await loadExpectedRefusals();
   const drops: DropRow[] = [];
   const gaps: (DocumentRef & { kind: AuditGap["kind"]; reason: string })[] = [];
   const exportFailures: (DocumentRef & { reason: string })[] = [];
+  const refusals: (DocumentRef & { reason: string })[] = [];
   const unreadable: (DocumentRef & { reason: string })[] = [];
   const notADocx: (DocumentRef & { reason: string })[] = [];
   let duplicates = 0;
@@ -248,7 +253,15 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     }
     const { audit } = value;
     if (audit.status === "export-failed") {
-      exportFailures.push({ ...ref, reason: audit.reason });
+      const { cause } = audit;
+      const reason =
+        cause === undefined
+          ? audit.reason
+          : `${audit.reason} ${describeError(cause)}`;
+      (isExpectedRefusal(expectedRefusals, cause)
+        ? refusals
+        : exportFailures
+      ).push({ ...ref, reason });
       continue;
     }
     pages += audit.pageCount;
@@ -280,6 +293,7 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     drops,
     gaps,
     exportFailures,
+    refusals,
     unreadable,
     notADocx,
   };
@@ -294,7 +308,7 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   const lines = [
     `PDF export audit, ${scope}, in ${seconds}s -> ${outPath}`,
     `  ${String(audited)} documents, ${String(pages)} pages audited; ${String(duplicates)} duplicates, ${String(notADocx.length)} not a DOCX`,
-    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(gaps.length)} unenumerable layouts; ${String(exportFailures.length)} export failures; ${String(unreadable.length)} unreadable`,
+    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(gaps.length)} unenumerable layouts; ${String(exportFailures.length)} export failures; ${String(refusals.length)} expected refusals; ${String(unreadable.length)} unreadable`,
     ...drops
       .slice(0, REPORTED_DROPS)
       .map(

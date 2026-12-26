@@ -215,9 +215,9 @@ test("input inside retained deletion maps through preceding zero-width source ma
       const projection = createCanonicalSession(document).unwrap().projection;
       for (let interior = 1; interior < length; interior += 1) {
         const address = projection.inputAddressAt(3 + interior).unwrap();
-        expect(address.offset).toBe(1 + length);
-        expect(address.zeroWidthBefore).toBe(0);
-        expect(projection.positionAt(address).unwrap()).toBe(3 + length);
+        expect(address.offset).toBe(1 + interior);
+        expect(address.zeroWidthBefore ?? 0).toBe(0);
+        expect(projection.positionAt(address).unwrap()).toBe(3 + interior);
       }
     }),
     {

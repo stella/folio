@@ -115,11 +115,11 @@ const numberingOver = (base: Numbering, stated: Numbering): Numbering => {
   switch (stated.kind) {
     case "none":
       return stated;
-    case "reference":
-      return {
-        ...stated,
-        ilvl: stated.ilvl ?? (base?.kind === "none" ? undefined : base?.ilvl),
-      };
+    case "reference": {
+      const ilvl =
+        stated.ilvl ?? (base?.kind === "none" ? undefined : base?.ilvl);
+      return ilvl === undefined ? stated : { ...stated, ilvl };
+    }
     case "levelOnly":
       if (base?.kind === "reference") return { ...base, ilvl: stated.ilvl };
       return base?.kind === "none" ? base : stated;
@@ -478,9 +478,11 @@ const KEPT_FIELDS = ["kind", "styleId", "headingLevel", "listLevel"] as const;
 
 /** A field the request leaves to the document (a style's own outline or numbering). */
 const ANY = Symbol("any");
+// An omitted key leaves the field unchecked. A present undefined value
+// asserts that the field is absent, including after clearing a list or style.
 type Fields = {
   [Key in (typeof KEPT_FIELDS)[number] | "directAlignment"]?:
-    Row[Key] | typeof ANY;
+    Row[Key] | typeof ANY | undefined;
 };
 
 type ListLineage =
@@ -612,9 +614,11 @@ export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
           row.previewRuns = block.previewRuns.map((run) => {
             const preview = {
               text: run.text,
-              bold: run.bold,
-              italic: run.italic,
-              underline: run.underline,
+              ...(run.bold === undefined ? {} : { bold: run.bold }),
+              ...(run.italic === undefined ? {} : { italic: run.italic }),
+              ...(run.underline === undefined
+                ? {}
+                : { underline: run.underline }),
             };
             if (run.directFormatting === undefined) return preview;
             return {
@@ -3203,7 +3207,7 @@ const paragraphRequestForLiveRow = ({
     request,
     pre: insertion ? undefined : live,
     source: row,
-    inherited,
+    ...(inherited === undefined ? {} : { inherited }),
     numbering: preserveDirect ? "preserveDirect" : "deriveStyle",
   });
   if (preserveDirect && live) {
@@ -3400,7 +3404,7 @@ const insertBlock =
       model,
       request: operation,
       row: copied,
-      inherited,
+      ...(inherited === undefined ? {} : { inherited }),
       insertion: true,
     });
     const fields = {
@@ -4502,11 +4506,12 @@ const tablesBesideRunIns = (model: Model): TableModel => {
       if (beside !== undefined && runIns.has(beside))
         return {
           ...table,
-          cells: table.cells.map((cell) =>
-            cell.row === 0 && cell.column === 0
-              ? { ...cell, paragraphs: undefined }
-              : cell,
-          ),
+          cells: table.cells.map((cell) => {
+            if (cell.row !== 0 || cell.column !== 0) return cell;
+            const copy = { ...cell };
+            delete copy.paragraphs;
+            return copy;
+          }),
         };
       const prefix =
         table.insertedBy === undefined

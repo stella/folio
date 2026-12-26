@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { publicEntries } from "./lib/packed-exports";
+import {
+  publicEntries,
+  publicFiles,
+  unreachedDeclarations,
+} from "./lib/packed-exports";
 
 test("every packed wildcard target is exercised, including CJS and declarations", () => {
   const exports = {
@@ -137,4 +141,40 @@ test("font, licence and directory exports are files to read, not modules", () =>
   expect(entries.map(({ specifier }) => specifier)).toContain(
     "@example/fonts/fonts/arimo/files/arimo-latin-400-normal.woff2",
   );
+});
+
+test("public files leave out private modules and keep a target that is missing", () => {
+  const files = publicFiles({
+    exports: {
+      ".": "./src/index.ts",
+      "./feature": "./src/feature/index.ts",
+      "./messages/*": "./src/i18n/*.gen.ts",
+      "./internal/*": null,
+      "./secret": null,
+      "./*": "./src/*.ts",
+    },
+    files: [
+      "src/index.ts",
+      "src/i18n/en.gen.ts",
+      "src/internal/hidden.ts",
+      "src/internal/deep/hidden.ts",
+      "src/secret.ts",
+      "src/open.ts",
+    ],
+  });
+  expect(files.toSorted()).toEqual([
+    "src/feature/index.ts",
+    "src/i18n/en.gen.ts",
+    "src/index.ts",
+    "src/open.ts",
+  ]);
+});
+
+test("a shipped declaration that no public entry reaches is named", () => {
+  expect(
+    unreachedDeclarations({
+      shipped: ["/p/dist/a.d.ts", "/p/dist/b.d.mts", "/p/dist/a.js"],
+      program: ["/p/dist/a.d.ts", ""],
+    }),
+  ).toEqual(["/p/dist/b.d.mts"]);
 });

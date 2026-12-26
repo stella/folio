@@ -9,13 +9,13 @@ import { unzipDocx } from "@stll/folio-core/docx/unzip";
 import {
   openReviewer,
   toArrayBuffer,
-} from "./consumer-scenarios/support/documents.ts";
+} from "./consumer-scenarios/support/documents";
 import {
   type AppliedOperation,
   coreBatch,
   type Operation,
   randomOperation,
-} from "./consumer-scenarios/support/operations.ts";
+} from "./consumer-scenarios/support/operations";
 import {
   assertRequestedOutcome,
   capture,
@@ -23,19 +23,22 @@ import {
   resolvedState,
   type Row,
   rowsOf,
-} from "./consumer-scenarios/support/oracle.ts";
-import { createRandom } from "./consumer-scenarios/support/random.ts";
-import { signatureOfPackage } from "./consumer-scenarios/support/structure-package.ts";
+} from "./consumer-scenarios/support/oracle";
+import { createRandom } from "./consumer-scenarios/support/random";
+import { signatureOfPackage } from "./consumer-scenarios/support/structure-package";
 import {
   describeMismatches,
   diffStructure,
-} from "./consumer-scenarios/support/structure-signature.ts";
-import { blocksOfStory } from "./consumer-scenarios/support/targets.ts";
-import type {
-  EditFailure,
-  EditStep,
-  EditWorkerResult,
-} from "./corpus-edit-fuzz-contract.ts";
+} from "./consumer-scenarios/support/structure-signature";
+import { blocksOfStory } from "./consumer-scenarios/support/targets";
+import {
+  type EditFailure,
+  editModes,
+  type EditStep,
+  editSteps,
+  type EditWorkerResult,
+} from "./corpus-edit-fuzz-contract";
+import { unrelatedPartChanges } from "./corpus-edit-fuzz-locality";
 
 const TYPES = [
   "replaceInBlock",
@@ -100,51 +103,16 @@ const partsOf = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
   );
 };
 
-const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
-  left.length === right.length &&
-  left.every((byte, index) => byte === right[index]);
-
-const allowedParts = (operation: Operation): ReadonlySet<string> => {
-  const common = ["word/document.xml", "docProps/core.xml"];
-  switch (operation.type) {
-    case "commentOnRange":
-      return new Set([
-        ...common,
-        "word/comments.xml",
-        "word/_rels/document.xml.rels",
-        "[Content_Types].xml",
-      ]);
-    default:
-      return new Set([
-        ...common,
-        ...(operation["numbering"]
-          ? [
-              "word/numbering.xml",
-              "word/_rels/document.xml.rels",
-              "[Content_Types].xml",
-            ]
-          : []),
-      ]);
-  }
-};
-
 const localityProblems = async (
   control: Uint8Array,
   edited: Uint8Array,
   operation: Operation,
-): Promise<string[]> => {
-  const before = await partsOf(control);
-  const after = await partsOf(edited);
-  const allowed = allowedParts(operation);
-  const changed: string[] = [];
-  for (const name of new Set([...before.keys(), ...after.keys()])) {
-    if (allowed.has(name)) continue;
-    const left = before.get(name);
-    const right = after.get(name);
-    if (!left || !right || !sameBytes(left, right)) changed.push(name);
-  }
-  return changed.sort();
-};
+): Promise<string[]> =>
+  unrelatedPartChanges(
+    await partsOf(control),
+    await partsOf(edited),
+    operation,
+  );
 
 /**
  * An edit moves what follows it, so an error the source already had reads with
@@ -505,7 +473,7 @@ export const runEditWorker = async (
   }
   let attempts = 0;
   const seen = new Set<string>();
-  for (const mode of ["direct", "tracked-changes"] as const) {
+  for (const mode of editModes) {
     const random = createRandom(
       seed ^ (mode === "direct" ? 0x1234abcd : 0x5678ef01),
     );
@@ -594,7 +562,7 @@ if (import.meta.main) {
       throw new Error("edit worker replay requires operations JSON");
     const result = await replayEditCase(
       document,
-      JSON.parse(operations) as EditStep[],
+      editSteps.parse(JSON.parse(operations)),
       process.argv.includes("--skip-sdk"),
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);

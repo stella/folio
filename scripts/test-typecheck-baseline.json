@@ -2329,9 +2329,6 @@
   "scripts/container-survival-canonical.test.ts": {
     "TS2339": 1
   },
-  "scripts/corpus-edit-fuzz.ts": {
-    "TS5097": 3
-  },
   "scripts/corpus-tracked-structure.test.ts": {
     "TS5097": 1
   },
@@ -2376,9 +2373,6 @@
   },
   "scripts/lib/bun-lock-workspace-versions.ts": {
     "TS2366": 1
-  },
-  "scripts/lib/corpus-edit-fuzz-ratchet.test.ts": {
-    "TS5097": 1
   },
   "scripts/lib/corpus-invariants/tracked-structure.ts": {
     "TS5097": 2
@@ -2700,21 +2694,13 @@
     "TS5097": 1
   },
   "test/consumer-scenarios/support/operations.ts": {
-    "TS5097": 3,
-    "TS6133": 1
+    "TS5097": 3
   },
   "test/consumer-scenarios/support/oracle.ts": {
-    "TS2322": 3,
-    "TS2375": 8,
-    "TS2379": 2,
-    "TS2412": 9,
     "TS5097": 8
   },
   "test/consumer-scenarios/support/structure-package.ts": {
     "TS5097": 1
-  },
-  "test/consumer-scenarios/support/table-oracle.ts": {
-    "TS2412": 1
   },
   "test/consumer-scenarios/support/targets.ts": {
     "TS5097": 1
@@ -2722,9 +2708,6 @@
   "test/corpus-edit-fuzz-worker.test.ts": {
     "TS2322": 5,
     "TS5097": 5
-  },
-  "test/corpus-edit-fuzz-worker.ts": {
-    "TS5097": 7
   },
   "test/generators/coherentReviewerComments.ts": {
     "TS2322": 1,
