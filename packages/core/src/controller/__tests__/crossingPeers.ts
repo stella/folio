@@ -12,6 +12,7 @@ import { panic, Result } from "better-result";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
+  applyDocumentOps,
   type DocumentOp,
   leasedIdCensus,
   OP_STORIES,
@@ -83,6 +84,11 @@ export type CrossingPeer = {
   /** The body's editor. */
   state: EditorState;
   events: CanonicalCollaborationEvent[];
+  /**
+   * Each time the session put text of a refused edit back: the document
+   * before, and the one undoing that leaves.
+   */
+  returns: { before: Document; undone: Document }[];
   /** Whether the host shows the document without letting anyone edit it. */
   viewing: boolean;
 };
@@ -175,12 +181,26 @@ export const openCrossingRoom = async ({
               state: () => self.peer?.state ?? self.state ?? panic("No state."),
               takesLocalEdits: () => self.peer?.viewing !== true,
               publish: (commit: CanonicalCommit) => {
+                const before = readModel(session.document);
+                let inverse: readonly DocumentOp[] = [];
+                const off = session.onCommitted((committed) => {
+                  inverse = committed.inverse;
+                });
                 const published = publishCanonicalProjection({
                   state: self.peer?.state ?? self.state ?? panic("No state."),
                   commit,
                   session,
                 });
+                off();
                 if (published.isErr()) return Result.err(published.error);
+                if (commit.origin !== "remote")
+                  self.peer?.returns.push({
+                    before,
+                    undone: applyDocumentOps(
+                      readModel(session.document),
+                      inverse,
+                    ).unwrap().document,
+                  });
                 const { state } = published.value;
                 if (self.peer === undefined) self.state = state;
                 else self.peer.state = state;
@@ -198,6 +218,7 @@ export const openCrossingRoom = async ({
       connection,
       state: self.state ?? panic("The peer opened its session."),
       events,
+      returns: [],
       viewing: false,
     };
     self.peer = peer;
@@ -455,6 +476,11 @@ export const openCrossingRoom = async ({
         storyParagraphs(storyBody(model, story)).map(
           ({ paragraph: { paraId, content } }) => ({ paraId, content }),
         ),
+      ),
+    /** A document's paragraphs of the story, with their records. */
+    contentOf: (model: Document) =>
+      storyParagraphs(storyBody(model, story)).map(
+        ({ paragraph: { paraId, content } }) => ({ paraId, content }),
       ),
     /** The text a peer shows for the shared paragraph. */
     homeTextOf: ({ session }: CrossingPeer): string =>

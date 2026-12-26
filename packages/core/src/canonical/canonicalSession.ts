@@ -4682,11 +4682,13 @@ class CanonicalSession {
    * Type again text a refused edit took with it, where the client followed
    * its place to: as its author typed it, directly or as their suggestion,
    * in the formatting it had, as a local edit and an undo step of its own.
-   * Every selection moves over it as over text put in before it.
+   * Every selection moves over it as over text put in before it. What it
+   * struck is struck again in the same batch, with ids of its own, so the room
+   * takes both or neither.
    */
   prepareReturnedText(
     state: EditorState,
-    { at, runs, author }: ReturningText,
+    { at, runs, author, struck = [] }: ReturningText,
   ): Result<CanonicalCommit, CanonicalSessionError> {
     const projected = this.projectStory(OP_STORIES.MAIN);
     if (projected.isErr()) return projected;
@@ -4700,17 +4702,29 @@ class CanonicalSession {
         : { type: "suggesting", author };
     let document = this.currentDocument;
     let point = at;
-    const batches: (readonly DocumentOp[])[] = [];
-    const over: SequencedBatch[] = [];
-    const edits: (OperationEffect & RecordedRevisionIds)[] = [];
-    for (const { text, formatting = {} } of runs) {
-      const intent = {
-        type: "replaceText",
-        from: point,
-        to: point,
-        text,
-        runProps: formatting,
-      } as const satisfies EditorIntent;
+    let batches: (readonly DocumentOp[])[] = [];
+    let over: SequencedBatch[] = [];
+    let edits: (OperationEffect & RecordedRevisionIds)[] = [];
+    const record = (
+      ops: readonly DocumentOp[],
+      applied: AppliedDocumentOp,
+    ): void => {
+      const { inverse, touched, revisions, folded } = applied;
+      document = applied.document;
+      batches.push(ops);
+      over.push({
+        schema: DOCUMENT_OP_SCHEMA_VERSION,
+        opId: "returned-text",
+        actor: "returned-text",
+        baseRev: over.length,
+        revision: over.length + 1,
+        ops,
+      });
+      edits.push({ inverse, touched, revisions, folded });
+    };
+    const edit = (
+      intent: EditorIntent,
+    ): Result<TextPosition, CanonicalSessionError> => {
       const typedAs = this.intentMode(document, intent, mode);
       if (typedAs.isErr()) return intentRefusal(typedAs.error);
       const compiled = this.requireMutationOps().compileEditorIntent(document, {
@@ -4724,19 +4738,48 @@ class CanonicalSession {
           ? this.requireMutationOps().applyDocumentOps(document, ops)
           : Result.ok(compiled.value.applied);
       if (applied.isErr()) return intentRefusal(applied.error);
-      const { inverse, touched, revisions, folded } = applied.value;
-      document = applied.value.document;
-      point = caret;
-      batches.push(ops);
-      over.push({
-        schema: DOCUMENT_OP_SCHEMA_VERSION,
-        opId: "returned-text",
-        actor: "returned-text",
-        baseRev: over.length,
-        revision: over.length + 1,
-        ops,
+      record(ops, applied.value);
+      return Result.ok(caret);
+    };
+    for (const { from, to } of struck) {
+      const strike = edit({ type: "replaceText", from, to, text: "" });
+      if (strike.isErr()) return strike;
+    }
+    if (
+      batches
+        .flat()
+        .some(
+          (op) =>
+            op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+            op.revision === undefined,
+        )
+    )
+      return refuse(
+        "Text is struck again only as a suggestion.",
+        INVALID_REQUEST,
+      );
+    for (const { text, formatting = {} } of runs) {
+      const typed = edit({
+        type: "replaceText",
+        from: point,
+        to: point,
+        text,
+        runProps: formatting,
       });
-      edits.push({ inverse, touched, revisions, folded });
+      if (typed.isErr()) return typed;
+      point = typed.value;
+    }
+    if (struck.length > 0) {
+      const ops = batches.flat();
+      const applied = this.requireMutationOps().applyDocumentOps(
+        this.currentDocument,
+        ops,
+      );
+      if (applied.isErr()) return intentRefusal(applied.error);
+      batches = [];
+      over = [];
+      edits = [];
+      record(ops, applied.value);
     }
     const moved = (selection: CanonicalSelection): CanonicalSelection =>
       this.requireMutationOps().remoteSelection({
