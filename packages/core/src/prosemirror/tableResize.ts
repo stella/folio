@@ -116,14 +116,14 @@ export const extentDragStep = ({
   return { extent: extent + twips, offset, nextAnchor };
 };
 
-type FoundTable = {
+export type FoundTable = {
   node: PMNode;
   /** PM doc position of the table node (its `before(d)`) */
   tablePos: number;
 };
 
 /** Walk up from `pmStart + 1` to find the enclosing table node. */
-function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
+export function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
   try {
     const $pos = doc.resolve(pmStart + 1);
     for (let d = $pos.depth; d >= 0; d--) {
@@ -137,6 +137,27 @@ function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
   }
   return null;
 }
+
+/**
+ * Where a table found earlier is in `doc`, a later document of the same story.
+ * An edit elsewhere moves the table and keeps its node, so the node tells it
+ * from every other table. Null when the table is gone, when it is no longer
+ * the one that was found, or when the document holds that node twice.
+ */
+export const followTable = (
+  doc: PMNode,
+  { node: table, tablePos }: FoundTable,
+): number | null => {
+  if (tablePos <= doc.content.size && doc.nodeAt(tablePos) === table)
+    return tablePos;
+  const places: number[] = [];
+  doc.descendants((node, pos) => {
+    if (node === table) places.push(pos);
+    return !node.isTextblock;
+  });
+  const [place = null] = places;
+  return places.length === 1 ? place : null;
+};
 
 /** Read the [left, right] column widths at `colIndex` in the table starting at `pmStart`. */
 export function readColumnWidths(

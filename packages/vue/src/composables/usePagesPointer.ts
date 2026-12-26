@@ -823,7 +823,7 @@ export function usePagesPointer(
   }
 
   function handleMouseUp() {
-    const resize = pointerGesture.end();
+    const resize = pointerGesture.end((surface) => viewOf(surface)?.state.doc);
     dragAutoScroll.stopAutoScroll();
     if (resize === null) return;
     if (resize.surface.type === "body") {

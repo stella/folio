@@ -191,11 +191,11 @@ describe("the pointer gesture", () => {
                 break;
               case "end": {
                 const { current, textAnchor } = gesture;
-                const committed = gesture.end();
+                const committed = gesture.end(() => DOC);
                 expect(gesture.current).toEqual({ type: "idle" });
                 expect(gesture.textAnchor).toBe(textAnchor);
                 if (!("handle" in current)) expect(committed).toBeNull();
-                expect(gesture.end()).toBeNull();
+                expect(gesture.end(() => DOC)).toBeNull();
                 break;
               }
               default:
@@ -234,7 +234,8 @@ describe("the pointer gesture", () => {
             });
             for (const move of moves) gesture.resizeTo(move);
             const { current } = gesture;
-            const { command } = gesture.end() ?? panic("Expected a resize");
+            const { command } =
+              gesture.end(() => DOC) ?? panic("Expected a resize");
             let state = EditorState.create({ doc: DOC });
             command(state, (transaction) => {
               state = state.apply(transaction);
@@ -305,6 +306,94 @@ test("a table without a grid takes no width resize", () => {
       doc: DOC,
     });
     expect(gesture.resizeTo({ clientX: 40, clientY: 0 })).toBe(true);
-    expect(gesture.end()).toBeNull();
+    expect(gesture.end(() => DOC)).toBeNull();
   }
+});
+
+describe("a document that changes under a resize", () => {
+  const widthsOf = (doc: PMNode) =>
+    tablePositions(doc).map((pos) => doc.nodeAt(pos)?.attrs["columnWidths"]);
+  const three = documentOf(
+    paragraph("before"),
+    tableOf([["one", "two"]], [2000, 2000]),
+    paragraph("between"),
+    tableOf([["one", "two"]], [2000, 2000]),
+    paragraph("between"),
+    tableOf([["one", "two"]], [2000, 2000]),
+    paragraph("after"),
+  );
+  /** Drag a border of the middle table, and commit in `after`. */
+  const resizeMiddle = (after: PMNode | null) => {
+    const [, tablePos = panic("Expected a middle table")] =
+      tablePositions(three);
+    const gesture = createPointerGesture();
+    const handle = handleOf({
+      className: TABLE_CLASS_NAMES.resizeHandle,
+      tablePos,
+    });
+    gesture.beginResize({
+      handle,
+      point: ORIGIN,
+      zoom: 1,
+      surface: BODY_SURFACE,
+      doc: three,
+    });
+    gesture.resizeTo({ clientX: 20, clientY: 0 });
+    const commit = gesture.end(() => after);
+    expect(gesture.current.type).toBe("idle");
+    expect(handle.classList.contains("dragging")).toBe(false);
+    if (commit === null || after === null) return null;
+    let state = EditorState.create({ doc: after });
+    commit.command(state, (transaction) => {
+      state = state.apply(transaction);
+    });
+    return widthsOf(state.doc);
+  };
+
+  test(
+    "commits in the table it started on, wherever edits around it move it",
+    () => {
+      const [first = 0, middle = 0] = tablePositions(three);
+      const last = tablePositions(three).at(2) ?? 0;
+      const outside = fc.constantFrom(
+        1,
+        first + 4,
+        middle - 1,
+        last + 4,
+        three.content.size - 1,
+      );
+      assertProperty(
+        fc.property(outside, fc.integer({ min: 1, max: 80 }), (at, length) => {
+          const { doc } = EditorState.create({ doc: three }).tr.insertText(
+            "x".repeat(length),
+            at,
+          );
+          expect(resizeMiddle(doc)).toEqual([
+            [2000, 2000],
+            [2300, 1700],
+            [2000, 2000],
+          ]);
+        }),
+        { id: "resize-follows-its-table", numRuns: 100 },
+      );
+    },
+    propertyTestTimeout(5000),
+  );
+
+  test("commits nothing when its table changed, moved out or was replaced", () => {
+    const [, middle = 0] = tablePositions(three);
+    const { tr } = EditorState.create({ doc: three });
+    const table = three.nodeAt(middle) ?? panic("Expected a table");
+    expect(resizeMiddle(tr.insertText("x", middle + 4).doc)).toBeNull();
+    const without = EditorState.create({ doc: three }).tr.delete(
+      middle,
+      middle + table.nodeSize,
+    );
+    expect(resizeMiddle(without.doc)).toBeNull();
+    expect(resizeMiddle(schema.nodeFromJSON(three.toJSON()))).toBeNull();
+    expect(
+      resizeMiddle(documentOf(paragraph("x"), table, table, paragraph("y"))),
+    ).toBeNull();
+    expect(resizeMiddle(null)).toBeNull();
+  });
 });

@@ -6,6 +6,7 @@
 import { panic } from "better-result";
 import { expect } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
+import { TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
@@ -46,17 +47,24 @@ export const table = (
   })),
 });
 
-export type GestureSource = { body?: Table; header?: Table };
+export type GestureSource = {
+  body?: Table;
+  /** A second body table, a paragraph under the first. */
+  below?: Table;
+  header?: Table;
+};
 
 export const gestureDocx = async ({
   body = table([
     ["alpha", "beta"],
     ["gamma", "delta"],
   ]),
+  below,
   header,
 }: GestureSource) => {
   const source = createEmptyDocument({ initialText: "Before" });
   source.package.document.content.push(body, paragraph("After"));
+  if (below) source.package.document.content.push(below, paragraph("End"));
   if (header) {
     source.package.headers = new Map([
       [
@@ -432,6 +440,45 @@ export const POINTER_GESTURE_CHECKS: Record<string, GestureCheck> = {
       const [alpha = -1] = cellPositions(view().state.doc);
       expect(cellSelectionOf(view().state.selection)).toEqual([alpha, alpha]);
       await release();
+    },
+  },
+  "a border drag commits in its own table after an edit above it": {
+    source: { below: table([["epsilon", "zeta"]]) },
+    run: async (editor) => {
+      const { query, view, step } = editor;
+      const { press, move, release } = pointerOf(editor);
+      const secondTable = [
+        ...query(BODY).querySelectorAll<HTMLElement>(".layout-table"),
+      ].at(1);
+      const handle =
+        secondTable?.querySelector<HTMLElement>(
+          ".layout-table-resize-handle",
+        ) ?? panic("Expected a second table");
+      await press(handle, "mousedown", { x: 100 });
+      await move({ x: 120 });
+      const lastCell = cellPositions(view().state.doc).at(3) ?? 0;
+      const typed = "long enough to reach past the second table";
+      await step(() => {
+        const body = view();
+        const { dom, state } = body;
+        body.dispatch(
+          state.tr.setSelection(TextSelection.create(state.doc, lastCell + 2)),
+        );
+        dom.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertText",
+            data: typed,
+          }),
+        );
+      });
+      expect(view().state.doc.textContent).toContain(typed);
+      await release();
+      expect(widthsIn(view().state.doc)).toEqual([
+        [2000, 2000],
+        [2300, 1700],
+      ]);
     },
   },
   "the insert button does not appear while a gesture runs": {

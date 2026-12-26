@@ -18,6 +18,9 @@ import {
 import {
   columnResizeCommand,
   extentDragStep,
+  findTableAt,
+  followTable,
+  type FoundTable,
   MIN_CELL_WIDTH_TWIPS,
   MIN_ROW_HEIGHT_TWIPS,
   readColumnWidthAt,
@@ -42,7 +45,8 @@ export const BODY_SURFACE = {
 type TableResize = {
   surface: GestureSurface;
   handle: HTMLElement;
-  pmStart: number;
+  /** The table as the press found it, or null when the handle has none. */
+  table: FoundTable | null;
   /** The scale the handle's page was last seen painted at. */
   zoom: number;
 };
@@ -73,6 +77,8 @@ export type PointerGesture =
       colIdx: number;
       width: number | null;
     });
+
+type TableResizeGesture = Extract<PointerGesture, TableResize>;
 
 const IDLE = { type: "idle" } as const satisfies PointerGesture;
 
@@ -189,8 +195,14 @@ export type PointerGestureController = {
   beginResize: (options: BeginResizeOptions) => boolean;
   /** Move the resize that runs; false when none does. */
   resizeTo: (point: PointerPoint) => boolean;
-  /** End the gesture, with the resize it commits. */
-  end: () => TableResizeCommit | null;
+  /**
+   * End the gesture, with the resize it commits. The document can change under
+   * a resize: it follows its table to where `readDoc` now has it, and commits
+   * nothing once that table changed or is gone.
+   */
+  end: (
+    readDoc: (surface: GestureSurface) => PMNode | null | undefined,
+  ) => TableResizeCommit | null;
 };
 
 export const createPointerGesture = (): PointerGestureController => {
@@ -212,10 +224,11 @@ export const createPointerGesture = (): PointerGestureController => {
   }: BeginResizeOptions): PointerGesture | null => {
     const resize = resizeOfHandle(handle);
     if (resize === null) return null;
+    const pmStart = readPaintedTableStart(handle) ?? 0;
     const table = {
       surface,
       handle,
-      pmStart: readPaintedTableStart(handle) ?? 0,
+      table: findTableAt(doc, pmStart),
       zoom: paintedZoom({ handle, zoom }),
     };
     switch (resize) {
@@ -227,13 +240,13 @@ export const createPointerGesture = (): PointerGestureController => {
           startX: point.clientX,
           colIdx,
           bidi: handle.dataset["bidi"] === "true",
-          widths: readColumnWidths(doc, table.pmStart, colIdx),
+          widths: readColumnWidths(doc, pmStart, colIdx),
         };
       }
       case "rowResize": {
         const rowIdx = indexOf(handle, "rowIndex");
         const height =
-          readRowHeight(doc, table.pmStart, rowIdx) ??
+          readRowHeight(doc, pmStart, rowIdx) ??
           paintedRowHeight(handle, rowIdx, table.zoom);
         return {
           ...table,
@@ -251,7 +264,7 @@ export const createPointerGesture = (): PointerGestureController => {
           type: resize,
           startX: point.clientX,
           colIdx,
-          width: readColumnWidthAt(doc, table.pmStart, colIdx),
+          width: readColumnWidthAt(doc, pmStart, colIdx),
         };
       }
       default:
@@ -259,14 +272,10 @@ export const createPointerGesture = (): PointerGestureController => {
     }
   };
 
-  const commandOf = (ended: PointerGesture): Command | null => {
+  const commandOf = (ended: TableResizeGesture, pmStart: number) => {
     switch (ended.type) {
-      case "idle":
-      case "textDrag":
-      case "cellDrag":
-        return null;
       case "columnResize": {
-        const { pmStart, colIdx, widths } = ended;
+        const { colIdx, widths } = ended;
         if (widths === null) return null;
         return columnResizeCommand({
           pmStart,
@@ -276,11 +285,11 @@ export const createPointerGesture = (): PointerGestureController => {
         });
       }
       case "rowResize": {
-        const { pmStart, rowIdx, height } = ended;
+        const { rowIdx, height } = ended;
         return rowResizeCommand({ pmStart, rowIdx, newHeight: height });
       }
       case "rightEdgeResize": {
-        const { pmStart, colIdx, width } = ended;
+        const { colIdx, width } = ended;
         if (width === null) return null;
         return rightEdgeResizeCommand({ pmStart, colIdx, newWidth: width });
       }
@@ -397,13 +406,15 @@ export const createPointerGesture = (): PointerGestureController => {
           return gesture satisfies never;
       }
     },
-    end: () => {
+    end: (readDoc) => {
       const ended = gesture;
       replace(IDLE);
-      const command = commandOf(ended);
-      return command === null || !("surface" in ended)
-        ? null
-        : { surface: ended.surface, command };
+      if (!("table" in ended) || ended.table === null) return null;
+      const doc = readDoc(ended.surface);
+      const pmStart = doc ? followTable(doc, ended.table) : null;
+      if (pmStart === null) return null;
+      const command = commandOf(ended, pmStart);
+      return command === null ? null : { surface: ended.surface, command };
     },
   };
 };

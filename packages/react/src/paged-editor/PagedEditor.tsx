@@ -4577,7 +4577,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleMouseUp = useCallback(() => {
-      const resize = pointerGesture.end();
+      const viewOf = (surface: GestureSurface) =>
+        surface.type === "body"
+          ? hiddenPMRef.current?.getView()
+          : hfPMsRef.current?.getView(surface.rId);
+      const resize = pointerGesture.end(
+        (surface) => viewOf(surface)?.state.doc,
+      );
       stopDragAutoScroll();
       if (resize === null) return;
       // A resize runs as a command in the view it started in: a header or
@@ -4588,7 +4594,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         hiddenPMRef.current?.executeCommand(command);
         return;
       }
-      const view = hfPMsRef.current?.getView(surface.rId);
+      const view = viewOf(surface);
       if (view) executeEditorCommand(view, command);
     }, [pointerGesture, stopDragAutoScroll]);
 
