@@ -135,6 +135,7 @@
         "displayTextHint": "Vaikimisi kasutatakse valitud teksti",
         "displayTextLabel": "Kuvatav tekst",
         "displayTextPlaceholder": "Kuvatav tekst",
+        "documentChanged": "Dokument muutus, kui see aken oli avatud, seega linki ei salvestatud. Sulgege aken ja proovige uuesti.",
         "invalidUrl": "Sisestage kehtiv URL",
         "linkTo": "Lingi sihtkoht",
         "removeLink": "Eemalda link",
@@ -568,7 +569,8 @@
       "normalText": "Tavaline",
       "selectAriaLabel": "Valige lõigu laad",
       "subtitle": "Alapealkiri",
-      "title": "Tiitel"
+      "title": "Tiitel",
+      "unnamed": "Nimeta laad"
     },
     "synced": "Sünkroonitud",
     "syncing": "Sünkroonimine",

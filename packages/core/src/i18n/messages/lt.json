@@ -135,6 +135,7 @@
         "displayTextHint": "Numatytasis yra pažymėtas tekstas",
         "displayTextLabel": "Rodomas tekstas",
         "displayTextPlaceholder": "Rodytinas tekstas",
+        "documentChanged": "Dokumentas pasikeitė, kol šis langas buvo atidarytas, todėl nuoroda neišsaugota. Uždarykite langą ir bandykite dar kartą.",
         "invalidUrl": "Įveskite tinkamą URL",
         "linkTo": "Sieti su",
         "removeLink": "Pašalinti saitą",
@@ -568,7 +569,8 @@
       "normalText": "Įprastas",
       "selectAriaLabel": "Pasirinkite pastraipos stilių",
       "subtitle": "Paantraštė",
-      "title": "Pavadinimas"
+      "title": "Pavadinimas",
+      "unnamed": "Stilius be pavadinimo"
     },
     "synced": "Sinchronizuota",
     "syncing": "Sinchronizuojama",

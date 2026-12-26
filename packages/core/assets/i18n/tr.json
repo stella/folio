@@ -135,6 +135,7 @@
         "displayTextHint": "Varsayılan olarak seçili metin kullanılır",
         "displayTextLabel": "Görüntülenecek metin",
         "displayTextPlaceholder": "Görüntülenecek metin",
+        "documentChanged": "Bu pencere açıkken belge değişti, bu nedenle bağlantı kaydedilmedi. Pencereyi kapatıp yeniden deneyin.",
         "invalidUrl": "Geçerli bir URL girin",
         "linkTo": "Bağlantı hedefi",
         "removeLink": "Bağlantıyı kaldır",
@@ -568,7 +569,8 @@
       "normalText": "Normal",
       "selectAriaLabel": "Paragraf stili seçin",
       "subtitle": "Alt Başlık",
-      "title": "Başlık"
+      "title": "Başlık",
+      "unnamed": "Adsız stil"
     },
     "synced": "Eşitlendi",
     "syncing": "Eşitleniyor",

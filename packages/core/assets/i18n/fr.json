@@ -135,6 +135,7 @@
         "displayTextHint": "Utilise par défaut le texte sélectionné",
         "displayTextLabel": "Texte à afficher",
         "displayTextPlaceholder": "Texte à afficher",
+        "documentChanged": "Le document a changé pendant que cette fenêtre était ouverte ; le lien n’a donc pas été enregistré. Fermez la fenêtre et réessayez.",
         "invalidUrl": "Saisissez une URL valide",
         "linkTo": "Lier à",
         "removeLink": "Supprimer le lien",
@@ -568,7 +569,8 @@
       "normalText": "Normal",
       "selectAriaLabel": "Sélectionner le style de paragraphe",
       "subtitle": "Sous-titre",
-      "title": "Titre"
+      "title": "Titre",
+      "unnamed": "Style sans nom"
     },
     "synced": "Synchronisé",
     "syncing": "Synchronisation",

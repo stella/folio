@@ -135,6 +135,7 @@
         "displayTextHint": "Pēc noklusējuma tiek izmantots atlasītais teksts",
         "displayTextLabel": "Parādāmais teksts",
         "displayTextPlaceholder": "Parādāmais teksts",
+        "documentChanged": "Dokuments mainījās, kamēr šis logs bija atvērts, tāpēc saite netika saglabāta. Aizveriet logu un mēģiniet vēlreiz.",
         "invalidUrl": "Ievadiet derīgu URL",
         "linkTo": "Saite uz",
         "removeLink": "Noņemt saiti",
@@ -568,7 +569,8 @@
       "normalText": "Parasts",
       "selectAriaLabel": "Atlasīt rindkopas stilu",
       "subtitle": "Apakšvirsraksts",
-      "title": "Virsraksts"
+      "title": "Virsraksts",
+      "unnamed": "Stils bez nosaukuma"
     },
     "synced": "Sinhronizēts",
     "syncing": "Sinhronizē",

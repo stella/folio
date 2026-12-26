@@ -140,6 +140,7 @@ export const CATALOG_SHAPE: CatalogShape = {
         "displayTextHint": 0,
         "displayTextLabel": 0,
         "displayTextPlaceholder": 0,
+        "documentChanged": 0,
         "invalidUrl": 0,
         "linkTo": 0,
         "removeLink": 0,
@@ -573,7 +574,8 @@ export const CATALOG_SHAPE: CatalogShape = {
       "normalText": 0,
       "selectAriaLabel": 0,
       "subtitle": 0,
-      "title": 0
+      "title": 0,
+      "unnamed": 0
     },
     "synced": 0,
     "syncing": 0,

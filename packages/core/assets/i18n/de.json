@@ -135,6 +135,7 @@
         "displayTextHint": "Standardmäßig der ausgewählte Text",
         "displayTextLabel": "Anzuzeigender Text",
         "displayTextPlaceholder": "Anzuzeigender Text",
+        "documentChanged": "Das Dokument wurde geändert, während dieses Fenster geöffnet war; der Link wurde daher nicht gespeichert. Schließen Sie das Fenster und versuchen Sie es erneut.",
         "invalidUrl": "Geben Sie eine gültige URL ein",
         "linkTo": "Link zu",
         "removeLink": "Link entfernen",
@@ -568,7 +569,8 @@
       "normalText": "Standard",
       "selectAriaLabel": "Absatzformatvorlage auswählen",
       "subtitle": "Untertitel",
-      "title": "Titel"
+      "title": "Titel",
+      "unnamed": "Unbenannte Formatvorlage"
     },
     "synced": "Synchronisiert",
     "syncing": "Wird synchronisiert",

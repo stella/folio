@@ -135,6 +135,7 @@
         "displayTextHint": "Výchozí je vybraný text",
         "displayTextLabel": "Zobrazený text",
         "displayTextPlaceholder": "Text, který se má zobrazit",
+        "documentChanged": "Dokument se změnil, když bylo toto okno otevřené, odkaz se proto neuložil. Zavřete okno a zkuste to znovu.",
         "invalidUrl": "Zadejte platnou adresu URL",
         "linkTo": "Odkaz na",
         "removeLink": "Odebrat odkaz",
@@ -568,7 +569,8 @@
       "normalText": "Normální",
       "selectAriaLabel": "Vybrat styl odstavce",
       "subtitle": "Podnadpis",
-      "title": "Název"
+      "title": "Název",
+      "unnamed": "Styl bez názvu"
     },
     "synced": "Synchronizováno",
     "syncing": "Synchronizuji",

@@ -135,6 +135,7 @@
         "displayTextHint": "Domyślnie używany jest zaznaczony tekst",
         "displayTextLabel": "Tekst do wyświetlenia",
         "displayTextPlaceholder": "Tekst do wyświetlenia",
+        "documentChanged": "Dokument zmienił się, gdy to okno było otwarte, dlatego link nie został zapisany. Zamknij okno i spróbuj ponownie.",
         "invalidUrl": "Wprowadź prawidłowy adres URL",
         "linkTo": "Połącz z",
         "removeLink": "Usuń link",
@@ -568,7 +569,8 @@
       "normalText": "Normalny",
       "selectAriaLabel": "Wybierz styl akapitu",
       "subtitle": "Podtytuł",
-      "title": "Tytuł"
+      "title": "Tytuł",
+      "unnamed": "Styl bez nazwy"
     },
     "synced": "Zsynchronizowano",
     "syncing": "Synchronizowanie",

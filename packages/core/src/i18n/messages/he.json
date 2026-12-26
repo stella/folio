@@ -135,6 +135,7 @@
         "displayTextHint": "ברירת המחדל היא הטקסט שנבחר",
         "displayTextLabel": "טקסט לתצוגה",
         "displayTextPlaceholder": "טקסט לתצוגה",
+        "documentChanged": "המסמך השתנה בזמן שהחלון הזה היה פתוח, ולכן הקישור לא נשמר. סגרו את החלון ונסו שוב.",
         "invalidUrl": "הזן URL חוקי",
         "linkTo": "קשר אל",
         "removeLink": "הסר קישור",
@@ -568,7 +569,8 @@
       "normalText": "רגיל",
       "selectAriaLabel": "בחר סגנון פיסקה",
       "subtitle": "כותרת משנה",
-      "title": "כותרת"
+      "title": "כותרת",
+      "unnamed": "סגנון ללא שם"
     },
     "synced": "מסונכרן",
     "syncing": "מסנכרן",

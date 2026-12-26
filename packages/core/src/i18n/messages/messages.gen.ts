@@ -138,6 +138,7 @@ type Messages = {
         "displayTextHint": "Defaults to the selected text";
         "displayTextLabel": "Display text";
         "displayTextPlaceholder": "Text to display";
+        "documentChanged": "The document changed while this window was open, so the link was not saved. Close the window and try again.";
         "invalidUrl": "Enter a valid URL";
         "linkTo": "Link to";
         "removeLink": "Remove link";
@@ -572,6 +573,7 @@ type Messages = {
       "selectAriaLabel": "Select paragraph style";
       "subtitle": "Subtitle";
       "title": "Title";
+      "unnamed": "Unnamed style";
     };
     "synced": "Synced";
     "syncing": "Syncing";

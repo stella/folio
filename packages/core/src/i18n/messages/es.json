@@ -135,6 +135,7 @@
         "displayTextHint": "De forma predeterminada, el texto seleccionado",
         "displayTextLabel": "Texto para mostrar",
         "displayTextPlaceholder": "Texto para mostrar",
+        "documentChanged": "El documento cambió mientras esta ventana estaba abierta, por lo que el enlace no se guardó. Cierra la ventana e inténtalo de nuevo.",
         "invalidUrl": "Escriba una URL válida",
         "linkTo": "Vincular a",
         "removeLink": "Quitar vínculo",
@@ -568,7 +569,8 @@
       "normalText": "Normal",
       "selectAriaLabel": "Seleccionar estilo de párrafo",
       "subtitle": "Subtítulo",
-      "title": "Título"
+      "title": "Título",
+      "unnamed": "Estilo sin nombre"
     },
     "synced": "Sincronizado",
     "syncing": "Sincronizando",

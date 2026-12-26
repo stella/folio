@@ -135,6 +135,7 @@
         "displayTextHint": "Alapértelmezés szerint a kijelölt szöveg",
         "displayTextLabel": "Megjelenő szöveg",
         "displayTextPlaceholder": "Megjelenítendő szöveg",
+        "documentChanged": "A dokumentum megváltozott, amíg ez az ablak nyitva volt, ezért a hivatkozás nem lett mentve. Zárja be az ablakot, és próbálja újra.",
         "invalidUrl": "Adjon meg érvényes URL-címet",
         "linkTo": "Hivatkozás erre",
         "removeLink": "Hivatkozás eltávolítása",
@@ -568,7 +569,8 @@
       "normalText": "Normál",
       "selectAriaLabel": "Bekezdésstílus kiválasztása",
       "subtitle": "Alcím",
-      "title": "Cím"
+      "title": "Cím",
+      "unnamed": "Névtelen stílus"
     },
     "synced": "Szinkronizálva",
     "syncing": "Szinkronizálás",

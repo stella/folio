@@ -135,6 +135,7 @@
         "displayTextHint": "默认使用所选文本",
         "displayTextLabel": "要显示的文本",
         "displayTextPlaceholder": "要显示的文本",
+        "documentChanged": "此窗口打开期间文档已更改，因此链接未保存。请关闭窗口后重试。",
         "invalidUrl": "请输入有效的 URL",
         "linkTo": "链接到",
         "removeLink": "移除链接",
@@ -568,7 +569,8 @@
       "normalText": "正文",
       "selectAriaLabel": "选择段落样式",
       "subtitle": "副标题",
-      "title": "标题"
+      "title": "标题",
+      "unnamed": "未命名样式"
     },
     "synced": "已同步",
     "syncing": "正在同步",

@@ -2,6 +2,8 @@ import { type JSX, useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { normalizeUserUrl } from "@stll/folio-core/utils/urlSecurity";
+
 import { useFolioUI } from "../../ui/folio-ui";
 import {
   DIALOG_BACKDROP_CLASS,
@@ -27,11 +29,14 @@ export type HyperlinkDialogData = {
   tooltip?: string;
 };
 
+/** Why the document did not take the link; the dialog shows it and stays. */
+export type HyperlinkDialogRefusal = { refused: string };
+
 export type HyperlinkDialogProps = {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: HyperlinkDialogData) => void;
-  onRemove?: () => void;
+  onSubmit: (data: HyperlinkDialogData) => HyperlinkDialogRefusal | void;
+  onRemove?: () => HyperlinkDialogRefusal | void;
   currentData?: Partial<HyperlinkDialogData>;
   selectedText?: string;
   bookmarks?: readonly HyperlinkBookmarkOption[];
@@ -87,8 +92,12 @@ function HyperlinkDialogForm({
   );
   const [tooltip, setTooltip] = useState(currentData?.tooltip ?? "");
   const [touched, setTouched] = useState(false);
+  const [refusal, setRefusal] = useState("");
 
-  const urlProblem = targetType === "url" ? getUrlProblem(url) : null;
+  // An address the document already holds stays as it is, whatever its form.
+  const isOwnAddress = url.length > 0 && url === currentData?.href;
+  const urlProblem =
+    targetType === "url" && !isOwnAddress ? getUrlProblem(url) : null;
   const urlError =
     urlProblem === null ? "" : t(`dialogs.hyperlink.${urlProblem}`);
   const canSubmit =
@@ -96,6 +105,8 @@ function HyperlinkDialogForm({
       ? bookmark.trim().length > 0
       : url.trim().length > 0 && urlError.length === 0;
   const isEditing = Boolean(currentData?.href);
+  // A link around a picture has no text to change.
+  const isTextless = isEditing && currentData?.displayText === "";
   const fieldIds = {
     targetType: `${id}-hyperlink-target-type`,
     url: `${id}-hyperlink-url`,
@@ -109,20 +120,27 @@ function HyperlinkDialogForm({
     if (!canSubmit) {
       return;
     }
+    const addressHref = isOwnAddress ? url : normalizeUserUrl(url);
     const href =
-      targetType === "bookmark" ? `#${bookmark.trim()}` : normalizeUrl(url);
-    onSubmit({
-      href,
-      displayText: displayText.trim() || href,
-      ...(tooltip.trim() ? { tooltip: tooltip.trim() } : {}),
-    });
-    onClose();
+      targetType === "bookmark" ? `#${bookmark.trim()}` : addressHref;
+    closeUnlessRefused(
+      onSubmit({
+        href,
+        displayText: isTextless ? "" : displayText.trim() || href,
+        ...(tooltip.trim() ? { tooltip: tooltip.trim() } : {}),
+      }),
+    );
   };
 
-  const handleRemove = () => {
-    onRemove?.();
-    onClose();
+  const closeUnlessRefused = (answer: HyperlinkDialogRefusal | void) => {
+    if (answer === undefined) {
+      onClose();
+      return;
+    }
+    setRefusal(answer.refused);
   };
+
+  const handleRemove = () => closeUnlessRefused(onRemove?.());
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
@@ -206,20 +224,22 @@ function HyperlinkDialogForm({
               </label>
             )}
 
-            <label
-              className="flex flex-col gap-1"
-              htmlFor={fieldIds.displayText}
-            >
-              <span className={DIALOG_LABEL_CLASS}>
-                {t("dialogs.hyperlink.displayTextPlaceholder")}
-              </span>
-              <input
-                className={DIALOG_INPUT_CLASS}
-                id={fieldIds.displayText}
-                onChange={(e) => setDisplayText(e.target.value)}
-                value={displayText}
-              />
-            </label>
+            {!isTextless && (
+              <label
+                className="flex flex-col gap-1"
+                htmlFor={fieldIds.displayText}
+              >
+                <span className={DIALOG_LABEL_CLASS}>
+                  {t("dialogs.hyperlink.displayTextPlaceholder")}
+                </span>
+                <input
+                  className={DIALOG_INPUT_CLASS}
+                  id={fieldIds.displayText}
+                  onChange={(e) => setDisplayText(e.target.value)}
+                  value={displayText}
+                />
+              </label>
+            )}
 
             <label className="flex flex-col gap-1" htmlFor={fieldIds.tooltip}>
               <span className={DIALOG_LABEL_CLASS}>
@@ -232,6 +252,11 @@ function HyperlinkDialogForm({
                 value={tooltip}
               />
             </label>
+            {refusal.length > 0 && (
+              <p className="text-destructive text-xs" role="alert">
+                {refusal}
+              </p>
+            )}
           </div>
 
           <div className={DIALOG_FOOTER_CLASS}>
@@ -273,30 +298,5 @@ function getUrlProblem(value: string): UrlProblem | null {
   if (!trimmed) {
     return "urlRequired";
   }
-  if (/^(mailto:|tel:)/iu.test(trimmed)) {
-    return trimmed.replace(/^(mailto:|tel:)/iu, "").length > 0
-      ? null
-      : "urlRequired";
-  }
-  if (/^ftp:\/\//iu.test(trimmed)) {
-    return trimmed.length > "ftp://".length ? null : "urlRequired";
-  }
-  try {
-    const parsed = new URL(
-      /^https?:\/\//iu.test(trimmed) ? trimmed : `https://${trimmed}`,
-    );
-    return parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? null
-      : "invalidUrl";
-  } catch {
-    return "invalidUrl";
-  }
-}
-
-function normalizeUrl(value: string): string {
-  const trimmed = value.trim();
-  if (/^(https?:\/\/|mailto:|tel:|ftp:\/\/)/iu.test(trimmed)) {
-    return trimmed;
-  }
-  return `https://${trimmed}`;
+  return normalizeUserUrl(value) === "" ? "invalidUrl" : null;
 }

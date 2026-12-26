@@ -135,6 +135,7 @@
         "displayTextHint": "يكون النص المحدد هو الافتراضي",
         "displayTextLabel": "النص المعروض",
         "displayTextPlaceholder": "النص المطلوب عرضه",
+        "documentChanged": "تغيّر المستند أثناء فتح هذه النافذة، لذلك لم يُحفظ الرابط. أغلق النافذة وحاول مرة أخرى.",
         "invalidUrl": "أدخل عنوان URL صالحًا",
         "linkTo": "ارتباط بـ",
         "removeLink": "إزالة الارتباط",
@@ -568,7 +569,8 @@
       "normalText": "عادي",
       "selectAriaLabel": "تحديد نمط الفقرة",
       "subtitle": "العنوان الفرعي",
-      "title": "العنوان"
+      "title": "العنوان",
+      "unnamed": "نمط بلا اسم"
     },
     "synced": "تمت المزامنة",
     "syncing": "جارٍ المزامنة",
