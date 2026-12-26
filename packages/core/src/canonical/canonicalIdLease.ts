@@ -1,5 +1,7 @@
 import type { Document } from "@stll/docx-core/model";
 import {
+  type DocumentOp,
+  ID_LEASE_KINDS,
   type IdBlock,
   type IdLease,
   idLeaseHolds,
@@ -33,6 +35,22 @@ const mergeBlocks = (blocks: readonly IdBlock[]): IdBlock[] => {
   }
   return merged;
 };
+
+/**
+ * The revision ids operations name. An edit that extends a tracked change
+ * already standing leaves its own id unused in the document, but another
+ * person's edit between the two may yet part them, and the id is then taken.
+ */
+export const namedRevisionIds = (
+  batches: readonly (readonly DocumentOp[])[],
+): LeasedId[] =>
+  batches.flat().flatMap((op) => {
+    const ids: number[] = [];
+    if ("revision" in op && op.revision !== undefined) ids.push(op.revision.id);
+    const newIds = "newIds" in op ? op.newIds : undefined;
+    ids.push(...(newIds?.revision ?? []));
+    return ids.map((id) => ({ kind: ID_LEASE_KINDS.REVISION, id }));
+  });
 
 /**
  * What a session holding an id lease may mint: the lease above every id it

@@ -646,16 +646,18 @@ describe("concurrent edits meeting an identified record", () => {
     ]);
   };
 
-  test("a deletion reaching back from the cut refuses in either order", () => {
+  test("a deletion reaching back from the cut refuses after it, and the cut follows the deletion", () => {
     // Deleting "P" first leaves "a" deletion 5; cutting first leaves it 12.
     for (const removed of [deletion(0, 1), deletion(0, 2)]) {
-      const message =
-        "Deleting up to an insertion that cuts an identified record needs explicit affinity.";
-      const refused = [inOrder(typed, removed), inOrder(removed, typed)];
-      for (const result of refused) {
-        expect(result.isErr()).toBe(true);
-        if (result.isErr()) expect(result.error.message).toBe(message);
-      }
+      const refused = inOrder(typed, removed);
+      expect(refused.isErr()).toBe(true);
+      if (refused.isErr())
+        expect(refused.error.message).toBe(
+          "Deleting up to an insertion that cuts an identified record needs explicit affinity.",
+        );
+      expect(inOrder(removed, typed).unwrap().ops).toMatchObject([
+        { ...typed, at: at(0) },
+      ]);
     }
   });
 

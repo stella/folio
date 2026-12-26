@@ -21,6 +21,7 @@ import type {
   createClient,
 } from "./client";
 import { CLIENT_BATCH_KINDS, type ClientBatchOps } from "./clientBatchKinds";
+import { applyRebasedBatch } from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -31,8 +32,13 @@ import {
 } from "./envelope";
 import { foldBatches, foldClientBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
+import { rebaseWithMovedText } from "./movedText";
 import type { BatchAck, BatchReject } from "./sequencer";
-import type { BatchAbsorptions, TransformOptions } from "./transform";
+import type {
+  BatchAbsorptions,
+  BatchSplitLengths,
+  TransformOptions,
+} from "./transform";
 
 type BatchSource = Pick<SequencedBatch, "opId" | "actor" | "revision">;
 
@@ -68,11 +74,13 @@ const sameOffsets = (left: Document, right: Document): boolean => {
 const decides = ({ ops }: DocumentBatch): boolean =>
   ops.some(({ type }) => type === DOCUMENT_OP_TYPES.RESOLVE_REVISION);
 
-const withAbsorbed = (
-  options: TransformOptions,
-  absorbedRevisions: TransformOptions["absorbedRevisions"],
-): TransformOptions =>
-  absorbedRevisions === undefined ? options : { ...options, absorbedRevisions };
+const inserts = ({ ops }: DocumentBatch): boolean =>
+  ops.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT);
+
+const splits = ({ ops }: DocumentBatch): boolean =>
+  ops.some(({ type }) => type === DOCUMENT_OP_TYPES.SPLIT_BLOCK);
+
+type Measured = Pick<TransformOptions, "absorbedRevisions" | "splitLengths">;
 
 /** `createClient` over the given kernel. */
 export const clientOver = (
@@ -101,6 +109,52 @@ export const clientOver = (
     notices.push({ opId: entry.batch.opId, reason, ops: entry.batch.ops });
   };
 
+  // The replacement itself as positions move over it: each pending batch
+  // taken back and each survivor put again on its own, so a position in a
+  // survivor's text goes with it.
+  const replayMoves = (
+    previous: Document,
+    previousEntries: readonly PendingEntry[],
+    sequenced: readonly DocumentOp[],
+    source: BatchSource,
+  ): readonly ClientChangeBatch[] | undefined => {
+    const steps: (ClientBatchOps & { moved?: string })[] = [
+      ...previousEntries.toReversed().map(({ batch, inverse }) => ({
+        kind: CLIENT_BATCH_KINDS.INVERSE,
+        ops: inverse,
+        moved: batch.opId,
+      })),
+      ...(sequenced.length === 0
+        ? []
+        : [{ kind: CLIENT_BATCH_KINDS.EDIT, ops: sequenced }]),
+      ...entries.map(({ batch }) => ({
+        kind: CLIENT_BATCH_KINDS.EDIT,
+        ops: batch.ops,
+        moved: batch.opId,
+      })),
+    ];
+    const folded = foldClientBatches(previous, steps, kernel.applyBatch);
+    if (folded.isErr()) return undefined;
+    const { effects } = folded.value;
+    const envelope: Omit<SequencedBatch, "ops"> = {
+      schema: DOCUMENT_OP_SCHEMA_VERSION,
+      opId: source.opId,
+      actor: source.actor,
+      revision: source.revision,
+      baseRev: source.revision - 1,
+    };
+    return steps.map((step, index) =>
+      Object.assign(
+        {
+          effects:
+            effects[index] ?? panic("A folded batch reports its effects."),
+        },
+        envelope,
+        step,
+      ),
+    );
+  };
+
   // Every pending batch undone, the sequenced ops applied, the survivors
   // replayed. A rejection sequences nothing: no batch stands for it.
   const replacement = (
@@ -108,8 +162,10 @@ export const clientOver = (
     previousEntries: readonly PendingEntry[],
     sequenced: readonly DocumentOp[],
     source: BatchSource,
-    moves?: readonly ClientChangeBatch[],
+    rebased?: readonly ClientChangeBatch[],
   ): ClientDocumentChange => {
+    const moves =
+      rebased ?? replayMoves(previous, previousEntries, sequenced, source);
     // Inverses of consecutive batches, reversed, are one batch (L4's run
     // law); every other boundary stays.
     const undone = [...previousEntries]
@@ -166,23 +222,30 @@ export const clientOver = (
       : "elsewhere";
   };
 
-  // What each batch of `over` joined, applied in turn from `start`: only a
-  // decision rebased over a decision asks.
-  const absorbedIn = (
+  // What each batch of `over` joined and the lengths its splits found,
+  // applied in turn from `start`: only a decision rebased over a decision and
+  // an insertion rebased over a split ask.
+  const measuredIn = (
     batch: DocumentBatch,
     over: readonly ClientChangeBatch[],
     start: Document,
-  ): TransformOptions["absorbedRevisions"] => {
-    if (!decides(batch) || !over.some(decides)) return undefined;
-    const absorbed: BatchAbsorptions[] = [];
+  ): Measured => {
+    if (
+      !(decides(batch) && over.some(decides)) &&
+      !(inserts(batch) && over.some(splits))
+    )
+      return {};
+    const absorbedRevisions: BatchAbsorptions[] = [];
+    const splitLengths: BatchSplitLengths[] = [];
     let reached = start;
     for (const lead of over) {
       const applied = applyClientBatch(reached, lead, kernel.applyBatch);
-      if (applied.isErr()) return absorbed;
-      absorbed.push(applied.value.absorbedRevisions);
+      if (applied.isErr()) break;
+      absorbedRevisions.push(applied.value.absorbedRevisions);
+      splitLengths.push(applied.value.splitLengths);
       reached = applied.value.document;
     }
-    return absorbed;
+    return { absorbedRevisions, splitLengths };
   };
 
   // Batches applied in turn, or undefined when one does not apply.
@@ -214,49 +277,54 @@ export const clientOver = (
       revision: headRev + 1,
       effects: entry.effects,
     };
-    const moved = kernel.transformBatch(
-      entry.batch,
-      leading,
-      withAbsorbed(
-        { localEffects: entry.effects },
-        absorbedIn(entry.batch, leading, at),
-      ),
+    const options: TransformOptions = {
+      localEffects: entry.effects,
+      ...measuredIn(entry.batch, leading, at),
+    };
+    const rebased = rebaseWithMovedText(entry.batch, leading, (batch, over) =>
+      kernel.transformBatch(batch, over, options),
     );
-    if (moved.isErr()) return Result.err(moved.error);
+    if (rebased.isErr()) return Result.err(rebased.error);
     // A rebased batch that does not apply where it rebased is dropped like
     // one that does not rebase.
-    const redone = kernel.applyBatch(fresh, moved.value.ops);
-    if (redone.isErr())
+    const settled = applyRebasedBatch(
+      fresh,
+      rebased.value.batch.ops,
+      kernel.applyBatch,
+    );
+    if (settled.isErr())
       return Result.err(
         new BatchRejection({
           reason: BATCH_REJECTION_REASONS.INVALID_OPERATION,
-          message: redone.error.message,
+          message: settled.error.message,
         }),
       );
+    const moved: DocumentBatch = {
+      ...rebased.value.batch,
+      ops: settled.value.ops,
+    };
+    const redone = settled.value.applied;
     const carried: ClientChangeBatch[] = [];
     let cursor = at;
     let carriedMine: SequencedBatch = mine;
-    for (const lead of leading) {
-      const past = kernel.transformBatch(
-        lead,
-        [carriedMine],
-        withAbsorbed(
-          { order: "before", localEffects: lead.effects },
-          absorbedIn(
-            lead,
-            [{ ...carriedMine, kind: CLIENT_BATCH_KINDS.EDIT }],
-            cursor,
-          ),
+    // Text that went with moved text, or was put elsewhere than its edit
+    // says, moves as a whole: later edits of it follow it there.
+    const passable =
+      rebased.value.followed || settled.value.displaced ? [] : leading;
+    for (const lead of passable) {
+      const past = kernel.transformBatch(lead, [carriedMine], {
+        order: "before",
+        localEffects: lead.effects,
+        ...measuredIn(
+          lead,
+          [{ ...carriedMine, kind: CLIENT_BATCH_KINDS.EDIT }],
+          cursor,
         ),
-      );
-      const next = kernel.transformBatch(
-        carriedMine,
-        [lead],
-        withAbsorbed(
-          { localEffects: carriedMine.effects },
-          absorbedIn(carriedMine, [lead], cursor),
-        ),
-      );
+      });
+      const next = kernel.transformBatch(carriedMine, [lead], {
+        localEffects: carriedMine.effects,
+        ...measuredIn(carriedMine, [lead], cursor),
+      });
       const afterMine = applyClientBatch(
         cursor,
         {
@@ -273,41 +341,38 @@ export const clientOver = (
         afterLead.isErr()
       )
         break;
-      const pastApplied = applyClientBatch(
+      const pastApplied = applyRebasedBatch(
         afterMine.value.document,
-        {
-          kind: lead.kind,
-          ops: past.value.ops,
-        },
-        kernel.applyBatch,
+        past.value.ops,
+        (shown, ops) =>
+          applyClientBatch(shown, { kind: lead.kind, ops }, kernel.applyBatch),
       );
-      const nextApplied = applyClientBatch(
+      const nextApplied = applyRebasedBatch(
         afterLead.value.document,
-        {
-          kind: CLIENT_BATCH_KINDS.EDIT,
-          ops: next.value.ops,
-        },
+        next.value.ops,
         kernel.applyBatch,
       );
       if (pastApplied.isErr() || nextApplied.isErr()) break;
       carried.push({
         ...past.value,
+        ops: pastApplied.value.ops,
         kind: lead.kind,
         revision: lead.revision,
-        effects: pastApplied.value.effects,
+        effects: pastApplied.value.applied.effects,
       });
       carriedMine = {
         ...next.value,
+        ops: nextApplied.value.ops,
         revision: headRev + 1,
-        effects: nextApplied.value.effects,
+        effects: nextApplied.value.applied.effects,
       };
       cursor = afterLead.value.document;
     }
     if (carried.length === leading.length)
       return Result.ok({
-        batch: moved.value,
+        batch: moved,
         leading: carried,
-        fresh: redone.value.document,
+        fresh: redone.document,
       });
     // Later batches lose this one, cross `leading`, and take it back as
     // rebased: one that depends on it cannot lose it and is dropped.
@@ -327,22 +392,24 @@ export const clientOver = (
     if (undone.isErr())
       return panic("Recorded inverse must apply after its batch.");
     return Result.ok({
-      batch: moved.value,
-      fresh: redone.value.document,
+      batch: moved,
+      fresh: redone.document,
       leading: [
         {
           ...entry.batch,
           kind: CLIENT_BATCH_KINDS.INVERSE,
+          moved: entry.batch.opId,
           ops: entry.inverse,
           revision: headRev + 1,
           effects: undone.value.effects,
         },
         ...leading,
         {
-          ...moved.value,
+          ...moved,
           kind: CLIENT_BATCH_KINDS.EDIT,
+          moved: entry.batch.opId,
           revision: headRev + 1,
-          effects: redone.value.effects,
+          effects: redone.effects,
         },
       ],
     });
@@ -444,6 +511,43 @@ export const clientOver = (
       cursor = made.value.document;
     }
     return { kept, leading: carried };
+  };
+
+  /**
+   * What the authority's version of an own batch changes for the document
+   * showing the client's, as the batches leading from one to the other:
+   * undefined where the two versions agree. The authority fits a batch to the
+   * document it is sequenced in, the client to each one on the way there.
+   */
+  const settledElsewhere = (
+    local: PendingEntry,
+    next: SequencedBatch,
+    sequenced: Document,
+  ): { shown: Document; leading: ClientChangeBatch[] } | undefined => {
+    if (equalForStaleness(local.batch.ops, next.ops)) return undefined;
+    const shown = kernel.applyBatch(confirmed, local.batch.ops);
+    if (shown.isErr() || equalForStaleness(shown.value.document, sequenced))
+      return undefined;
+    const undone = applyClientBatch(
+      shown.value.document,
+      { kind: CLIENT_BATCH_KINDS.INVERSE, ops: shown.value.inverse },
+      kernel.applyBatch,
+    );
+    if (undone.isErr())
+      return panic("Recorded inverse must apply after its batch.");
+    return {
+      shown: shown.value.document,
+      leading: [
+        {
+          ...next,
+          kind: CLIENT_BATCH_KINDS.INVERSE,
+          moved: next.opId,
+          ops: shown.value.inverse,
+          effects: undone.value.effects,
+        },
+        { ...next, kind: CLIENT_BATCH_KINDS.EDIT, moved: next.opId },
+      ],
+    };
   };
 
   // The batches a rebase leaves, each under the identity of `source`.
@@ -728,12 +832,24 @@ export const clientOver = (
       if (withheld?.batch.opId === next.opId) {
         withheld = undefined;
       }
-      // An own batch still pending is already shown; a withheld one comes
-      // back as a foreign batch does.
+      // An own batch still pending is already shown, unless the authority
+      // settled it elsewhere; a withheld one comes back as a foreign batch
+      // does.
       if (local !== undefined) {
-        entries = entries.filter(
+        const later = entries.filter(
           ({ batch: pendingBatch }) => pendingBatch.opId !== next.opId,
         );
+        const elsewhere = settledElsewhere(local, next, applied.value.document);
+        if (elsewhere === undefined) entries = later;
+        else {
+          const rebased = rebaseRun({
+            run: later,
+            original: elsewhere.shown,
+            leading: elsewhere.leading,
+          });
+          entries = rebased.kept;
+          rebasedRemote = underSource(rebased.leading, next);
+        }
       } else {
         const rebased = rebaseRun({
           run: entries,
@@ -756,7 +872,18 @@ export const clientOver = (
       };
       // An own batch coming back moves nothing the client had not shown.
       if (notices.length > noticesBefore)
-        changes.push(replacement(previous, previousEntries, next.ops, source));
+        changes.push(
+          replacement(
+            previous,
+            previousEntries,
+            next.ops,
+            source,
+            rebasedRemote !== undefined &&
+              landing(previous, rebasedRemote) !== "elsewhere"
+              ? rebasedRemote
+              : undefined,
+          ),
+        );
       else if (rebasedRemote !== undefined) {
         const landed =
           previousEntries.length > 0
