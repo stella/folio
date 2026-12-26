@@ -4670,12 +4670,12 @@ export class CanonicalPublicOperations {
             // An anchor inside a pending insertion cuts its record in two and
             // names the pieces with ids of its own.
             if (batchLease === undefined)
-              for (const op of commented.value.ops)
-                for (const offered of ("newIds" in op
-                  ? op.newIds.revision
-                  : undefined) ?? [])
+              for (const op of commented.value.ops) {
+                const newIds = "newIds" in op ? op.newIds : undefined;
+                for (const offered of newIds?.revision ?? [])
                   if (packageHoldsRevisionId(nextDocument.package, offered))
                     pastCommentIds = Math.max(pastCommentIds, offered + 1);
+              }
           }
 
           if (
