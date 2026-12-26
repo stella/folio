@@ -751,6 +751,14 @@ const twinStepArb = fc.oneof(
     }),
   },
   {
+    // A copy a fork pasted, typed in and deleted again, taken over as one step.
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("visit"),
+      control: fc.nat({ max: 9 }),
+    }),
+  },
+  {
     weight: 8,
     arbitrary: fc.record({
       kind: fc.constantFrom(
@@ -814,6 +822,7 @@ const make = {
   half: (control: number) => ({ kind: "half", control }) as const,
   foreign: (control: number) => ({ kind: "foreign", control }) as const,
   bold: (control: number) => ({ kind: "bold", control }) as const,
+  visit: (control: number) => ({ kind: "visit", control }) as const,
   at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
     ({ kind, from, to }) as const,
   undo: { kind: "undo" },
@@ -1036,6 +1045,21 @@ const checkTwins = async (
   };
   let clipboard:
     { content: readonly ParagraphContent[]; twins: Twin[] } | undefined;
+  /** The twin that a copy of `twin` becomes. */
+  const landingTwin = (next: TwinModel, twin: Twin): Twin => {
+    // One that shows what a deleted one showed is that one, moved.
+    const index = next.deleted.findLastIndex(
+      ({ node, text }) => node === twin.node && text === twin.text,
+    );
+    const [moved] = index === -1 ? [] : next.deleted.splice(index, 1);
+    return (
+      moved ??
+      Object.assign(newTwin(twin.node, twin.text), {
+        isPending: twin.isPending,
+        pasted: next.pieces.has(pieceKey(twin)) ? "piece" : "copy",
+      } as const)
+    );
+  };
   const paste = (blockId: string) => {
     if (clipboard === undefined) return;
     const { content, twins: pasted } = clipboard;
@@ -1047,21 +1071,60 @@ const checkTwins = async (
         ...fragment(content),
       },
       (next) => {
-        const landed = pasted.map((twin): Twin => {
-          // One that shows what a deleted one showed is that one, moved.
-          const index = next.deleted.findLastIndex(
-            ({ node, text }) => node === twin.node && text === twin.text,
-          );
-          const [moved] = index === -1 ? [] : next.deleted.splice(index, 1);
-          return (
-            moved ??
-            Object.assign(newTwin(twin.node, twin.text), {
-              isPending: twin.isPending,
-              pasted: next.pieces.has(pieceKey(twin)) ? "piece" : "copy",
-            } as const)
-          );
-        });
+        const landed = pasted.map((twin) => landingTwin(next, twin));
         next.places.get(blockId)?.unshift(...landed);
+      },
+    );
+  };
+  /** Every batch the intents make on a fork, in turn. */
+  const forkedBatches = (intents: readonly EditorIntent[]) => {
+    const other = session.fork().unwrap();
+    const batches: (readonly DocumentOp[])[] = [];
+    other.onCommitted((committed) => {
+      for (const { ops } of committed.batches) batches.push(ops);
+    });
+    for (const intent of intents) {
+      const state = EditorState.create({ schema, doc: other.projection.doc });
+      publishCanonicalProjection({
+        session: other,
+        state,
+        commit: other.prepareIntent(state, intent).unwrap(),
+      }).unwrap();
+    }
+    return batches;
+  };
+  /** Takes over a fork that pasted a copy of `twin`, typed in it and deleted it. */
+  const visit = (item: InlineSdt, twin: Twin) => {
+    const length = lengthOf(item.content);
+    const landing = landingOf("main");
+    const batches = forkedBatches([
+      {
+        type: "replaceFragment",
+        from: at(landing, 0),
+        to: at(landing, 0),
+        ...fragment([item]),
+      },
+      {
+        type: "replaceText",
+        from: at(landing, 1),
+        to: at(landing, 1),
+        text: "V",
+      },
+      {
+        type: "replaceText",
+        from: at(landing, 0),
+        to: at(landing, length + 1),
+        text: "",
+      },
+    ]);
+    edit(
+      (state) => session.prepareBatches(state, batches),
+      (next) => {
+        const visitor = landingTwin(next, twin);
+        visitor.text = `${twin.text.slice(0, 1)}V${twin.text.slice(1)}`;
+        visitor.at = edits;
+        if (visitor.pasted === "piece") next.pieces.add(pieceKey(visitor));
+        next.deleted.push(visitor);
       },
     );
   };
@@ -1280,39 +1343,27 @@ const checkTwins = async (
         const last = step.last % places.length;
         const wasLast = twinsInOrder()[last] ?? panic("Expected one.");
         if (twin.isPending || wasLast.isPending) continue;
-        const other = session.fork().unwrap();
-        const batches: (readonly DocumentOp[])[] = [];
-        other.onCommitted((committed) => {
-          for (const { ops } of committed.batches) batches.push(ops);
-        });
-        for (const [typedIn, text] of [
-          [index, "N"],
-          [last, "M"],
-        ] as const) {
-          const spot = places[typedIn] ?? panic("Expected one.");
-          const isShifted =
-            text === "M" && spot.paraId === paraId && spot.start > start;
-          const position = at(spot.paraId, spot.start + (isShifted ? 2 : 1));
-          const state = EditorState.create({
-            schema,
-            doc: other.projection.doc,
-          });
-          publishCanonicalProjection({
-            session: other,
-            state,
-            commit: other
-              .prepareIntent(state, {
-                type: "replaceText",
-                from: position,
-                to: position,
-                text,
-              })
-              .unwrap(),
-          }).unwrap();
-        }
+        const batches = forkedBatches(
+          (
+            [
+              [index, "N"],
+              [last, "M"],
+            ] as const
+          ).map(([typedIn, text]) => {
+            const spot = places[typedIn] ?? panic("Expected one.");
+            const isShifted =
+              text === "M" && spot.paraId === paraId && spot.start > start;
+            const position = at(spot.paraId, spot.start + (isShifted ? 2 : 1));
+            return { type: "replaceText", from: position, to: position, text };
+          }),
+        );
         edit((state) => session.prepareBatches(state, batches));
         const edited = twinsInOrder()[last] ?? panic("Expected one.");
         edited.at += 0.5;
+        continue;
+      }
+      if (step.kind === "visit") {
+        if (!twin.isPending && length > 0) visit(item, twin);
         continue;
       }
       if (step.kind === "remote" || step.kind === "replace") {
@@ -1484,6 +1535,10 @@ test.each([
     [make.half(0), make.at("paste", 0, 2), make.at("delete", 0)],
   ],
   ["a formatted copy states nothing", [make.foreign(0), make.bold(0)]],
+  [
+    "a copy a fork typed in and deleted leaves its value to the others",
+    [make.visit(0), make.type(1, "N"), make.undo],
+  ],
   [
     "the last control left, a copy, keeps what it shows",
     [

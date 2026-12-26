@@ -106,6 +106,7 @@ import {
 } from "../docx/unreferencedHeaderFooters";
 import { calculateRowSpans } from "../docx/verticalMergeProjection";
 import { BoundControlJournal } from "../internal/boundControlJournal";
+import { DATA_BINDING } from "../internal/boundControls";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
   type CanonicalTyping,
@@ -4779,11 +4780,17 @@ class CanonicalSession {
     });
   }
 
-  /** The document after each of a commit's batches but the last. */
+  /**
+   * The document after each of a commit's batches but the last, or none for a
+   * commit that reaches no bound control and brings none in.
+   */
   private documentsBetween(
     batches: CanonicalBatches,
     remote: StageOptions["remote"],
+    isReached: boolean,
   ): Document[] {
+    if (!isReached && !JSON.stringify(batches).includes(DATA_BINDING))
+      return [];
     const documents: Document[] = [];
     let document = this.currentDocument;
     for (const [index, ops] of batches.slice(0, -1).entries()) {
@@ -5100,7 +5107,7 @@ class CanonicalSession {
           applied.value.document,
           history,
           batches.length > 1
-            ? () => this.documentsBetween(batches, remote)
+            ? (isReached) => this.documentsBetween(batches, remote, isReached)
             : undefined,
         );
         this.currentDocument = applied.value.document;

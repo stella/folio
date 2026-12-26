@@ -27,7 +27,6 @@ import type {
   Document,
   HeaderFooter,
   Paragraph,
-  ParagraphContent,
   Run,
   RunContent,
 } from "../types/document";
@@ -39,6 +38,7 @@ import {
   boundControlText,
   characterOf,
   DATA_BINDING,
+  holdsSuggestedText,
   isShown,
   linesOf,
   recordOfUntouched,
@@ -68,23 +68,11 @@ const isFilledOnOpen = ({ content, suggestion }: BoundControl): boolean => {
   );
 };
 
-/** Whether an item is a run of no text, which no one sees. */
-const isEmptyRun = (item: ParagraphContent): boolean =>
-  item.type === "run" &&
-  item.content.every((child) => child.type === "text" && child.text === "");
-
 /** Whether a control holds, or is, a tracked change no one has judged. */
 const hasPendingChange = (control: BoundControl): boolean => {
-  let isPending = control.suggestion !== undefined;
+  let isPending =
+    control.suggestion !== undefined || holdsSuggestedText(control);
   visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
-    if (
-      (item.type === "insertion" ||
-        item.type === "deletion" ||
-        item.type === "moveFrom" ||
-        item.type === "moveTo") &&
-      !item.content.every(isEmptyRun)
-    )
-      isPending = true;
     visitDirectParagraphRuns(item, ({ propertyChanges }) => {
       if (propertyChanges !== undefined && propertyChanges.length > 0)
         isPending = true;
@@ -230,24 +218,32 @@ export const saveBoundControls = async ({
   const edits = [
     ...controls.flatMap((control) => {
       const { binding, access } = control;
-      const { added, at, base, isTouched, prompt } = recordOf(control);
+      const { added, at, base, isSuggested, isUntyped, prompt } =
+        recordOf(control);
       const text = textOf(control);
       const node = nodeOf(binding);
-      // The last control on a node states what it shows, a prompt nothing.
+      // The last control on a node states what it shows, a prompt nothing. One
+      // no one typed in leaves the node the value it came with.
       if (added !== undefined && node && onNode.get(node.key) === 1)
         return showsPrompt(control, prompt)
           ? []
-          : { binding, access, text, at: Number.POSITIVE_INFINITY };
+          : {
+              binding,
+              access,
+              text: isUntyped && text === base ? node.value : text,
+              at: Number.POSITIVE_INFINITY,
+            };
       if (added === "piece") return [];
-      // Resolving a change or removing a marker can leave plain text the next
-      // open would fill from a store that never agreed with it.
-      const isRefilled =
-        isTouched &&
+      // Judging the tracked text in a control states what is left, which the
+      // next open would fill from a store that never held it. Formatting it, or
+      // taking a comment off it, states nothing.
+      const isJudged =
+        isSuggested &&
         added === undefined &&
         node !== undefined &&
         text !== node.value &&
         isFilledOnOpen(control);
-      return text !== base || isRefilled ? { binding, access, text, at } : [];
+      return text !== base || isJudged ? { binding, access, text, at } : [];
     }),
     ...changes.removed.flatMap(
       ({ binding, access, shown, isCounted, record }) => {

@@ -2,6 +2,8 @@ import {
   visitDocxContentSlots,
   visitInlineContentSlots,
   visitInlineContentSlotsInContent,
+  visitSlotTextBoxes,
+  withInlineContentRewritten,
 } from "../docx/paragraphTraversal";
 import { preservedSdtChild } from "../docx/sdtProperties";
 /**
@@ -60,22 +62,40 @@ export type BoundControl = {
    */
   access: "written" | "unsupported";
   /**
-   * The pending tracked change around the whole control, if any. With changes
-   * shown as made, one in a deletion is gone.
+   * The pending tracked change around the whole control, if any: of the text it
+   * is in, or of a table row or cell. With changes shown as made, one in a
+   * deletion is gone.
    */
   suggestion?: ControlSuggestion;
 };
 
 type ControlSuggestion = "insertion" | "deletion";
 
+type StructuralChange = NonNullable<(TableRow | TableCell)["structuralChange"]>;
+
+/**
+ * What each tracked change makes of what it holds. A merge of cells
+ * (`w:cellMerge`) neither adds nor removes their content.
+ */
 const SUGGESTIONS: Partial<
-  Record<ParagraphContent["type"], ControlSuggestion>
+  Record<ParagraphContent["type"] | StructuralChange["type"], ControlSuggestion>
 > = {
   insertion: "insertion",
   moveTo: "insertion",
+  tableRowInsertion: "insertion",
+  tableCellInsertion: "insertion",
   deletion: "deletion",
   moveFrom: "deletion",
+  tableRowDeletion: "deletion",
+  tableCellDeletion: "deletion",
 };
+
+/** The change around something, given those around it: a deletion wins. */
+const suggestionOf = (
+  around: ControlSuggestion | undefined,
+  type: keyof typeof SUGGESTIONS | undefined,
+): ControlSuggestion | undefined =>
+  around === "deletion" ? around : ((type && SUGGESTIONS[type]) ?? around);
 
 type FoundControl = Pick<
   BoundControl,
@@ -147,6 +167,11 @@ const tableControls = ({ rows }: Table): TableControl[] => [
 export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
   const controls: BoundControl[] = [];
   const places = new Map<string, number>();
+  /** The change around each list of blocks that stands in one. */
+  const suggested = new Map<object, ControlSuggestion>();
+  const suggest = (held: object, suggestion: ControlSuggestion | undefined) => {
+    if (suggestion !== undefined) suggested.set(held, suggestion);
+  };
   const add = (
     { type, ...found }: FoundControl,
     paragraphs: readonly Paragraph[],
@@ -184,41 +209,69 @@ export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
   visitDocxContentSlots({ documentBody: { content: blocks } }, (slot) => {
     if (slot.type !== "block") return;
     const { item } = slot;
+    const around = suggested.get(slot.content);
     if (item.type === "paragraph") {
-      const suggested = new Map<ParagraphContent, ControlSuggestion>();
-      visitInlineContentSlots(item, ({ item: inline }) => {
-        const around = SUGGESTIONS[inline.type];
-        if (around !== undefined && "content" in inline)
-          visitInlineContentSlotsInContent([inline], (held) => {
-            if (suggested.get(held.item) !== "deletion")
-              suggested.set(held.item, around);
-          });
-        if (inline.type !== "inlineSdt") return;
-        const suggestion = suggested.get(inline);
+      visitInlineContentSlots(item, (inline) => {
+        const { item: held } = inline;
+        const suggestion = suggestionOf(
+          suggested.get(inline.content) ?? around,
+          held.type,
+        );
+        withInlineContentRewritten(held, (content) => {
+          suggest(content, suggestion);
+          return content;
+        });
+        visitSlotTextBoxes(inline, (boxed) => {
+          suggest(boxed, suggestion);
+        });
+        if (held.type !== "inlineSdt") return;
         add(
           {
             type: "inline",
-            properties: [inline.properties],
-            records: [inline],
-            content: { type: "inline", items: inline.content },
-            ...(suggestion === undefined ? {} : { suggestion }),
+            properties: [held.properties],
+            records: [held],
+            content: { type: "inline", items: held.content },
+            ...(suggestion && { suggestion }),
           },
           [item],
         );
       });
-    } else if (item.type === "blockSdt")
-      add(
-        {
-          type: "block",
-          properties: [item.properties],
-          records: [item],
-          content: { type: "block", blocks: item.content },
-        },
-        paragraphsOf(item.content),
-      );
-    else if (item.type === "table")
-      for (const control of tableControls(item))
-        add(control, paragraphsOf(control.content.blocks));
+    } else if (item.type === "blockSdt" || item.type === "blockCustomXml") {
+      suggest(item.content, around);
+      if (item.type === "blockSdt")
+        add(
+          {
+            type: "block",
+            properties: [item.properties],
+            records: [item],
+            content: { type: "block", blocks: item.content },
+            ...(around && { suggestion: around }),
+          },
+          paragraphsOf(item.content),
+        );
+    } else if (item.type === "table") {
+      for (const row of item.rows) {
+        const ofRow = suggestionOf(around, row.structuralChange?.type);
+        suggest(row, ofRow);
+        for (const cell of row.cells) {
+          const ofCell = suggestionOf(ofRow, cell.structuralChange?.type);
+          suggest(cell, ofCell);
+          suggest(cell.content, ofCell);
+        }
+      }
+      for (const control of tableControls(item)) {
+        const [suggestion, ...others] = new Set(
+          control.records.map((record) => suggested.get(record)),
+        );
+        add(
+          {
+            ...control,
+            ...(suggestion && others.length === 0 && { suggestion }),
+          },
+          paragraphsOf(control.content.blocks),
+        );
+      }
+    }
   });
   return controls;
 };
@@ -343,5 +396,29 @@ export const recordOfUntouched = (
     at: 0,
     prompt,
     isTouched: false,
+    ...(holdsSuggestedText(control) && { isSuggested: true }),
   };
 };
+
+/** Whether a control holds tracked text no one has judged. */
+export const holdsSuggestedText = (
+  control: Pick<BoundControl, "content">,
+): boolean => {
+  let isFound = false;
+  visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
+    if (
+      (item.type === "insertion" ||
+        item.type === "deletion" ||
+        item.type === "moveFrom" ||
+        item.type === "moveTo") &&
+      !item.content.every(isEmptyRun)
+    )
+      isFound = true;
+  });
+  return isFound;
+};
+
+/** Whether an item is a run of no text, which no one sees. */
+const isEmptyRun = (item: ParagraphContent): boolean =>
+  item.type === "run" &&
+  item.content.every((child) => child.type === "text" && child.text === "");

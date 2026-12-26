@@ -12,12 +12,16 @@ export type BoundControlRecord = {
   prompt?: string | undefined;
   /** Whether an edit changed it since it came, its text or not. */
   isTouched: boolean;
+  /** Whether it came holding tracked text, which opening leaves as it is. */
+  isSuggested?: boolean;
   /**
    * Set for a control an edit added: a `copy`, which shows the value of the
    * others on its node until it is edited, or a `piece` cut from another,
    * whose text is its own. The only one on its node states its text.
    */
   added?: "copy" | "piece";
+  /** Whether no one typed the text it was added with: it states no value. */
+  isUntyped?: boolean;
 };
 
 /** A control an edit removed. */

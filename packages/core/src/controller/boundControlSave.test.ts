@@ -1,13 +1,14 @@
 /** What a save and a reopen make of the less common edits of a bound control. */
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
-import type { EditorIntent, OpStory } from "@stll/docx-core/ops";
+import type { DocumentOp, EditorIntent, OpStory } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { hashFolioAIBlockText } from "../ai-edits/snapshot";
+import { DEFAULT_CANONICAL_MUTATION_OPS } from "../canonical/canonicalMutationOps";
 import {
   createCanonicalSession,
   publishCanonicalProjection,
@@ -16,6 +17,8 @@ import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operation
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
+import { BoundControlJournal } from "../internal/boundControlJournal";
+import { saveBoundControls } from "../internal/boundControlSave";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -663,5 +666,236 @@ describe("a bound control", () => {
     expect(saved.value).toBe("alpha beta");
     expect(saved.text[0]).toBe("alNpha beta");
     expect(boundDiagnostics(saved)).toEqual(["boundControlUnwritten"]);
+  });
+
+  const stale = (id: string, properties = "") =>
+    `<w:tc><w:tcPr>${properties}</w:tcPr>${paragraph(id, control(40, run("stale")))}</w:tc>`;
+  const change = (name: string) => `<w:${name} w:id="9" w:author="A"/>`;
+  const tracked = [
+    ["row insertion", `<w:trPr>${change("ins")}</w:trPr>${stale(BLOCK)}`],
+    ["row deletion", `<w:trPr>${change("del")}</w:trPr>${stale(BLOCK)}`],
+    ["cell insertion", stale(BLOCK, change("cellIns"))],
+    ["cell deletion", stale(BLOCK, change("cellDel"))],
+    [
+      "cell insertion it is around",
+      control(
+        40,
+        `<w:tc><w:tcPr>${change("cellIns")}</w:tcPr>${paragraph(BLOCK, run("stale"))}</w:tc>`,
+      ),
+    ],
+    [
+      "cell deletion it is around",
+      control(
+        40,
+        `<w:tc><w:tcPr>${change("cellDel")}</w:tcPr>${paragraph(BLOCK, run("stale"))}</w:tc>`,
+      ),
+    ],
+  ] as const;
+
+  test.each(tracked)(
+    "in a tracked %s keeps its text beside another's new value",
+    async (name, cells) => {
+      const source = await packageOf({
+        body: table(`<w:tr>${cells}${cell("10000003", "x")}</w:tr>`),
+      });
+      expect((await readBack(source)).text).toContain("stale");
+      const saved = await editAndSave(source, [
+        typing({ from: 2, text: "N", blockId: "10000002" }),
+      ]);
+      expect(saved.value).toBe("alNpha beta");
+      expect(saved.text).toEqual(["stale", "x", "alNpha beta"]);
+      // One in a deletion is gone once the deletion is made.
+      expect(boundDiagnostics(saved)).toEqual(
+        name.includes("deletion") ? [] : ["boundControlUnmatched"],
+      );
+    },
+  );
+
+  const wrapped = (name: string) =>
+    `<w:${name} w:id="9" w:author="A">${control(40, run("stale"))}</w:${name}>`;
+
+  test.each([
+    ["insertion", "ins", "acceptAll"],
+    ["move here", "moveTo", "acceptAll"],
+    ["deletion", "del", "rejectAll"],
+    ["move away", "moveFrom", "rejectAll"],
+  ] as const)(
+    "that a judged %s leaves standing takes the value of its store",
+    async (_, name, judge) => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await packageOf({
+          body: `${paragraph(BLOCK, wrapped(name))}${paragraph("10000003", run("Z"))}`,
+        }),
+      );
+      reviewer[judge]();
+      const saved = await readBack(await reviewer.toBuffer());
+      expect([saved.value, saved.text]).toEqual([
+        "alpha beta",
+        ["alpha beta", "Z"],
+      ]);
+    },
+  );
+
+  const pasted = (opened: Document, id: string): EditorIntent => {
+    const intent = pasteControl;
+    if (typeof intent !== "function") return panic("Expected a paste.");
+    const made = intent(opened);
+    return made.type === "replaceFragment"
+      ? { ...made, from: at(0, id), to: at(0, id) }
+      : made;
+  };
+
+  /** Makes the edits on a fork and takes them over as one commit. */
+  const takeOver = async (source: ArrayBuffer, edits: readonly Edit[]) => {
+    const session = createCanonicalSession(
+      await parseDocx(source, { preloadFonts: false }),
+    ).unwrap();
+    const fork = session.fork().unwrap();
+    const batches: (readonly DocumentOp[])[] = [];
+    fork.onCommitted((committed) => {
+      for (const { ops } of committed.batches) batches.push(ops);
+    });
+    const opened = readModel(session.document);
+    for (const edit of edits) {
+      const state = EditorState.create({ schema, doc: fork.projection.doc });
+      publishCanonicalProjection({
+        session: fork,
+        state,
+        commit: (edit === "undo"
+          ? fork.prepareUndo(state, "main")
+          : fork.prepareIntent(
+              state,
+              typeof edit === "function" ? edit(opened) : edit,
+            )
+        ).unwrap(),
+      }).unwrap();
+    }
+    const state = EditorState.create({ schema, doc: session.projection.doc });
+    const replay = spyOn(DEFAULT_CANONICAL_MUTATION_OPS, "applyClientBatches");
+    try {
+      publishCanonicalProjection({
+        session,
+        state,
+        commit: session.prepareBatches(state, batches).unwrap(),
+      }).unwrap();
+      return { fork, session, replayed: replay.mock.calls.length };
+    } finally {
+      replay.mockRestore();
+    }
+  };
+
+  const beside = paragraph("10000003", run("Z"));
+
+  test("a fork pasted, edited and removed is saved alike by the session that takes it over", async () => {
+    const { fork, session } = await takeOver(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${beside}`,
+      }),
+      [
+        (opened) => pasted(opened, "10000003"),
+        typing({ from: 2, text: "N", blockId: "10000003" }),
+        typing({ from: 0, to: 11, text: "", blockId: "10000003" }),
+      ],
+    );
+    const values = await Promise.all(
+      [fork, session].map(async (each) => {
+        const { buffer } = await serializeCanonicalSave({
+          snapshot: each.captureSaveSnapshot(),
+        });
+        return (await readBack(buffer)).value;
+      }),
+    );
+    expect(values).toEqual(["alNpha beta", "alNpha beta"]);
+  });
+
+  test.each([
+    ["it reaches are applied again but the last", BLOCK, 1],
+    ["elsewhere are applied once", "10000003", 0],
+  ])("a fork's edits %s", async (_, blockId, expected) => {
+    const { replayed } = await takeOver(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(40, run("alpha beta")))}${beside}`,
+      }),
+      [
+        typing({ from: 1, text: "N", blockId }),
+        typing({ from: 1, text: "M", blockId }),
+      ],
+    );
+    expect(replayed).toBe(expected);
+  });
+
+  /** A control opening leaves as it is: the ones before it spend its work. */
+  const unfilledPackage = async () => {
+    const id = (index: number) => String(20_000_000 + index);
+    const path = (name: string) => ({ xpath: `/p:deal/p:${name}` });
+    const spent = Array.from({ length: 34 }, (_, index) =>
+      paragraph(id(index), control(100 + index, run("o"), "", path("other"))),
+    ).join("");
+    // Opening goes through a story from its end.
+    return packageOf({
+      body: `${paragraph(BLOCK, control(40, run("stale")))}${paragraph("10000003", run("Z"))}${spent}`,
+      store: `<deal xmlns="urn:contract"><party>alpha beta</party><other>o</other><pad>${"p".repeat(1024 * 1024)}</pad></deal>`,
+    });
+  };
+
+  test.each([
+    [
+      "formatted",
+      [
+        {
+          type: "formatRun",
+          from: at(0),
+          to: at(5),
+          patch: { bold: true },
+        },
+      ],
+    ],
+    [
+      "copied and deleted",
+      [
+        (opened) => pasted(opened, "10000003"),
+        typing({ from: 0, to: 5, text: "" }),
+      ],
+    ],
+    [
+      "deleted and pasted",
+      [
+        typing({ from: 0, to: 5, text: "" }),
+        (opened) => pasted(opened, "10000003"),
+      ],
+    ],
+  ] satisfies [string, Edit[]][])(
+    "opening left unfilled and only %s writes nothing",
+    async (_, edits) => {
+      const source = await unfilledPackage();
+      expect((await readBack(source)).text[0]).toBe("stale");
+      expect((await editAndSave(source, edits)).value).toBe("alpha beta");
+    },
+  );
+
+  test("that only loses a bookmark writes nothing", async () => {
+    const source = await packageWith(
+      `${run("stale")}<w:bookmarkStart w:id="3" w:name="b"/><w:bookmarkEnd w:id="3"/>`,
+    );
+    const opened = await parseDocx(source, { preloadFonts: false });
+    const without = structuredClone(opened);
+    const [first] = without.package.document.content;
+    const held =
+      first?.type === "paragraph"
+        ? first.content.find((item) => item.type === "inlineSdt")
+        : undefined;
+    if (held?.type !== "inlineSdt") return panic("Expected a control.");
+    expect(held.content).toHaveLength(3);
+    held.content = held.content.filter(({ type }) => type === "run");
+    const journal = new BoundControlJournal();
+    journal.record(opened, without, "opened");
+    const { stores } = await saveBoundControls({
+      document: without,
+      changes: journal.capture() ?? panic("Expected changes."),
+      source,
+    });
+    expect([...stores.values()]).toEqual([
+      `<deal xmlns="urn:contract"><party>alpha beta</party></deal>`,
+    ]);
   });
 });

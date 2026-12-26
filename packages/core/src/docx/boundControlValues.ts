@@ -352,6 +352,24 @@ const isWord = (node: XmlElement, name: string) =>
   getLocalName(node.name) === name &&
   WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "");
 
+const TRACKED_CHANGES = ["ins", "moveTo", "del", "moveFrom"];
+
+/** Whether an element is a pending tracked change, a table row's or cell's too. */
+const isTrackedChange = (element: XmlElement): boolean => {
+  if (TRACKED_CHANGES.some((name) => isWord(element, name))) return true;
+  if (isWord(element, "tr")) {
+    const properties = findWordprocessingChild(element, "trPr");
+    return ["ins", "del"].some((name) =>
+      findWordprocessingChild(properties, name),
+    );
+  }
+  if (!isWord(element, "tc")) return false;
+  const properties = findWordprocessingChild(element, "tcPr");
+  return ["cellIns", "cellDel"].some((name) =>
+    findWordprocessingChild(properties, name),
+  );
+};
+
 /**
  * The text elements of a control a store may fill: plain runs of text, in the
  * line, in one paragraph or in the one paragraph of a table cell. Anything
@@ -361,6 +379,7 @@ const isWord = (node: XmlElement, name: string) =>
 const fillableTexts = (control: XmlElement): XmlElement[] | undefined => {
   const inside = findWordprocessingChild(control, "sdtContent");
   const [cell, ...others] = getChildElements(inside);
+  if (cell !== undefined && isTrackedChange(cell)) return undefined;
   const content =
     cell !== undefined && others.length === 0 && isWord(cell, "tc")
       ? cell
@@ -381,8 +400,6 @@ const fillableTexts = (control: XmlElement): XmlElement[] | undefined => {
     ? texts
     : undefined;
 };
-
-const TRACKED_CHANGES = ["ins", "moveTo", "del", "moveFrom"];
 
 /**
  * Take the mark of a prompt off a control its store fills. A control of whole
@@ -413,8 +430,7 @@ export const createBoundControlRefresh = (
     const pending = [story];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       // What a pending tracked change holds is a reviewer's to keep.
-      const element = node;
-      if (TRACKED_CHANGES.some((name) => isWord(element, name))) continue;
+      if (isTrackedChange(node)) continue;
       for (const child of getChildElements(node)) pending.push(child);
       if (!isWord(node, "sdt")) continue;
       const properties = findWordprocessingChild(node, "sdtPr");

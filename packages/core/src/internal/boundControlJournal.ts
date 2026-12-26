@@ -37,8 +37,11 @@ const controlsOfBlock = (block: BlockContent): readonly BoundControl[] => {
 const controlsOf = (blocks: readonly BlockContent[]): BoundControl[] =>
   blocks.flatMap(controlsOfBlock).filter(isShown);
 
+/** Every control of a document, those in a pending deletion included. */
 const controlsInStories = (document: Document): BoundControl[] =>
-  boundControlStories(document).flatMap(controlsOf);
+  boundControlStories(document).flatMap((blocks) =>
+    blocks.flatMap(controlsOfBlock),
+  );
 
 type ChangedBlocks = { before: BlockContent[]; after: BlockContent[] };
 
@@ -264,6 +267,12 @@ export class BoundControlJournal {
     return value;
   }
 
+  /** The record of a control, without keeping one for it. */
+  private knownOf(control: BoundControl): BoundControlRecord {
+    const entry = this.entries.get(`#${control.key}`);
+    return entry?.type === "record" ? entry.value : recordOfUntouched(control);
+  }
+
   private newRecord(control: BoundControl): BoundControlRecord {
     this.controls += 1;
     return { ...recordOfUntouched(control), control: this.controls };
@@ -282,13 +291,14 @@ export class BoundControlJournal {
   /**
    * Record one published commit, and what it did to the session's history. One
    * of several batches gives the documents between them, so that the text its
-   * later batch changed is the later one.
+   * later batch changed is the later one. It is told whether the commit reaches
+   * a bound control; one that does not can still have held one in between.
    */
   record(
     before: Document,
     after: Document,
     history: "opened" | "joined" | "undo" | "redo" | "remote",
-    documentsBetween?: () => readonly Document[],
+    documentsBetween?: (isReached: boolean) => readonly Document[],
   ): void {
     if (history === "undo" || history === "redo") {
       const isUndo = history === "undo";
@@ -300,12 +310,8 @@ export class BoundControlJournal {
       return;
     }
     const step: Step = { entries: new Map(), remoteEdits: this.remoteEdits };
-    // Worked out only for a commit that reaches a bound control.
     const between =
-      documentsBetween !== undefined &&
-      holdsControls(changesBetween(before, after))
-        ? documentsBetween()
-        : [];
+      documentsBetween?.(holdsControls(changesBetween(before, after))) ?? [];
     let from = before;
     for (const to of [...between, after]) {
       join(step, this.write(this.changesOf(from, to)));
@@ -479,13 +485,20 @@ export class BoundControlJournal {
       }
       const own = this.newRecord(control);
       const alike = (document: Document, text: string) =>
-        controlsInStories(document).find(
+        controlsInStories(document).filter(
           (other) => other.binding === binding && shownTextOf(other) === text,
         );
+      const sources = alike(before, shown).map((other) => this.knownOf(other));
       // A copy of a control filled in over its prompt is still marked.
-      const source =
-        own.prompt === undefined ? undefined : alike(before, shown);
-      const { prompt } = source === undefined ? own : this.recordOf(source);
+      const prompt = own.prompt && (sources[0] ?? own).prompt;
+      const isUntyped =
+        sources.length > 0 &&
+        sources.every(
+          (source) =>
+            source.isUntyped === true ||
+            (source.added === undefined &&
+              source.base === (shown === source.prompt ? "" : shown)),
+        );
       const pieceText = pieceTextKey(binding, shown);
       const isPiece =
         this.entries.has(pieceText) ||
@@ -494,7 +507,7 @@ export class BoundControlJournal {
             cut.binding === binding &&
             isTakenBy(cut, shown, cut.isSplit) &&
             // A text taken whole is a piece only while its control stays empty.
-            (cut.after !== "" || alike(after, "") !== undefined),
+            (cut.after !== "" || alike(after, "").some(isShown)),
         );
       if (isPiece) entries.set(pieceText, { type: "pieceText" });
       kept.set(
@@ -504,6 +517,7 @@ export class BoundControlJournal {
           prompt,
           base: boundControlText(control, prompt),
           added: isPiece ? "piece" : "copy",
+          isUntyped: isUntyped && !isPiece,
         }),
       );
     }
