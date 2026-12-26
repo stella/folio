@@ -49,6 +49,7 @@ import { inflateSync } from "node:zlib";
 
 import { selectForPage } from "@stll/folio-core/display-list/build/furniture";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
+import { asMeasured } from "@stll/folio-core/display-list/build/storyPrimitives";
 import type {
   DisplayColor,
   DisplayHitRegion,
@@ -1015,7 +1016,15 @@ const measuredFieldTexts = (
     );
     for (const content of [headerContent, footerContent]) {
       if (content !== undefined) {
-        collectContentFieldTexts(content, texts);
+        collectContentFieldTexts(
+          {
+            blocks: content.blocks.map((block) =>
+              block.kind === "paragraph" ? asMeasured(block) : block,
+            ),
+            measures: content.measures,
+          },
+          texts,
+        );
       }
     }
   }

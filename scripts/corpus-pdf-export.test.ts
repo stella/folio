@@ -400,7 +400,8 @@ const MERGE_FIELD =
 /** The code points the audit expects of each field it placed. */
 const fieldCodePointsOf = (audit: AuditableExport): string[][] =>
   itemsOf(audit).flatMap((placed) =>
-    placed.kind === PDF_ITEM_KINDS.text && placed.item.startsWith("field ")
+    placed.kind === PDF_ITEM_KINDS.text &&
+    /^(?:header:\w+: )?field /u.test(placed.item)
       ? [[...placed.codePoints]]
       : [],
   );
@@ -452,6 +453,15 @@ describe("a clean export", () => {
       }
     },
   );
+
+  test("a page field after a header's anchored picture is expected with its page's number", async () => {
+    const pageField = `<w:fldSimple w:instr=" PAGE "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p>`;
+    const audit = await exported(BODY, {
+      header: FLOATING_PICTURE_AND_TEXT.replace("</w:p>", pageField),
+    });
+    expect(fieldCodePointsOf(audit)).toEqual([["1"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
 
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
     const audit = await exported(
