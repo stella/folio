@@ -137,7 +137,16 @@ import { ownedRowBottomBorderOffsets } from "./tableRowPaintGeometry";
 /**
  * CSS class names for table elements
  */
-export const TABLE_CLASS_NAMES = {
+export const TABLE_CLASS_NAMES: {
+  readonly table: "layout-table";
+  readonly row: "layout-table-row";
+  readonly cell: "layout-table-cell";
+  readonly cellContent: "layout-table-cell-content";
+  readonly resizeHandle: "layout-table-resize-handle";
+  readonly rowResizeHandle: "layout-table-row-resize-handle";
+  readonly tableEdgeHandleBottom: "layout-table-edge-handle-bottom";
+  readonly tableEdgeHandleRight: "layout-table-edge-handle-right";
+} = {
   table: "layout-table",
   row: "layout-table-row",
   cell: "layout-table-cell",

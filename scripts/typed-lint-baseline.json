@@ -2351,10 +2351,8 @@
     "typescript(no-unnecessary-condition) a34ef95f0fe50653": 1,
     "typescript(no-unnecessary-type-assertion) 4ca6c12324fa5924": 1,
     "typescript(no-unnecessary-type-assertion) 9dcf32258230d123": 1,
-    "typescript(no-unnecessary-type-assertion) d6f38a28c87bd3db": 1,
     "typescript(prefer-nullish-coalescing) 0f92ada581d954e3": 1,
     "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
-    "typescript(strict-boolean-expressions) 236a4c8b96fc9989": 1,
     "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1,
     "typescript(strict-boolean-expressions) e68ca9ceeb9f05e8": 1
   },

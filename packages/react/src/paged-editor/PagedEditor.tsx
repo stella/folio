@@ -31,8 +31,8 @@ import { panic } from "better-result";
  */
 import type { Node as PMNode } from "prosemirror-model";
 import { NodeSelection, TextSelection } from "prosemirror-state";
-import type { Command, EditorState, Plugin } from "prosemirror-state";
-import { CellSelection } from "prosemirror-tables";
+import type { EditorState, Plugin } from "prosemirror-state";
+import type { CellSelection } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
 import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits/snapshot";
@@ -91,6 +91,12 @@ import {
   createOpeningLayout,
   finishBeforePageInput,
 } from "@stll/folio-core/controller/openingLayout";
+import {
+  BODY_SURFACE,
+  createPointerGesture,
+  type GestureSurface,
+  isTableResizeHandle,
+} from "@stll/folio-core/controller/pointerGesture";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import {
   bindRefWithViewPolicy,
@@ -214,9 +220,9 @@ import {
   twipsToPixels,
 } from "@stll/folio-core/paged-layout/sectionGeometry";
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
-import { columnDragStep } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
+import { applyCellSelection } from "@stll/folio-core/prosemirror/cellDragSelection";
 import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import { refuseWithoutEditor } from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
@@ -245,15 +251,6 @@ import type {
   TemplatePreviewValues,
 } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import { singletonManager } from "@stll/folio-core/prosemirror/schema";
-import {
-  columnResizeCommand,
-  extentDragStep,
-  MIN_CELL_WIDTH_TWIPS,
-  MIN_ROW_HEIGHT_TWIPS,
-  rightEdgeResizeCommand,
-  rowResizeCommand,
-  screenPixelsToTwips,
-} from "@stll/folio-core/prosemirror/tableResize";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
 import {
   headerFooterSelectionForPaint,
@@ -282,10 +279,7 @@ import {
   queryHtmlElement,
 } from "@stll/folio-core/utils/domGuards";
 import { resolveEffectiveSectionProperties } from "@stll/folio-core/utils/headerFooter";
-import {
-  readPaintedStart,
-  readPaintedTableStart,
-} from "@stll/folio-core/utils/paintedPositions";
+import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import { HiddenHeaderFooterPMs } from "../components/HiddenHeaderFooterPMs";
@@ -865,6 +859,9 @@ type PagesFrameInput = {
   zoom: number;
   pageEndGutter: number;
 };
+
+const clampToDoc = (doc: PMNode, pmPos: number): number =>
+  Math.max(0, Math.min(pmPos, doc.content.size));
 
 /** The sizes of the two boxes around the pages, for the pages they hold. */
 const pagesFrame = ({
@@ -2022,24 +2019,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [],
     );
 
-    // Drag selection state
-    const isDraggingRef = useRef(false);
-    const dragAnchorRef = useRef<number | null>(null);
-    // When the drag originated inside a painted HF slot, the anchor lives in
-    // that slot's PM (`hfPMsRef.current.getView(rId)`), not the body PM. The
-    // pointer pipeline reads this on every mousemove + on shift-click extend
-    // so drag-select / shift-extend dispatch on the right surface.
-    const activeHfDragSurfaceRef = useRef<{
-      rId: string;
-      kind: "header" | "footer";
-    } | null>(null);
-    // Same idea for table resize: when the resize handle lives inside an HF
-    // table the commit must dispatch setNodeMarkup on that slot's PM, not on
-    // the body PM. Captured at mousedown, cleared on mouseup.
-    const resizingHfSurfaceRef = useRef<{
-      rId: string;
-      kind: "header" | "footer";
-    } | null>(null);
+    const [pointerGesture] = useState(createPointerGesture);
 
     const ensureHiddenEditorView = useCallback(
       ({ focus = true }: EnsureHiddenEditorViewOptions = {}) => {
@@ -2155,48 +2135,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       },
       [applyPendingHiddenEditorInput, handlePMKeyDown],
     );
-
-    // Column resize state
-    const isResizingColumnRef = useRef(false);
-    const resizeStartXRef = useRef(0);
-    const resizeColumnIndexRef = useRef(0);
-    const resizeTablePmStartRef = useRef(0);
-    const resizeOrigWidthsRef = useRef({
-      left: 0,
-      right: 0,
-    });
-    const resizeHandleRef = useRef<HTMLElement | null>(null);
-    const resizeBidiRef = useRef(false);
-
-    // Row resize state
-    const isResizingRowRef = useRef(false);
-    const resizeStartYRef = useRef(0);
-    const resizeRowIndexRef = useRef(0);
-    const resizeRowTablePmStartRef = useRef(0);
-    const resizeRowOrigHeightRef = useRef(0); // twips
-    const resizeRowMinimumHeightRef = useRef(MIN_ROW_HEIGHT_TWIPS);
-    const resizeRowHandleRef = useRef<HTMLElement | null>(null);
-    const resizeRowIsEdgeRef = useRef(false);
-
-    // Right edge resize state (grows last column only)
-    const isResizingRightEdgeRef = useRef(false);
-    const resizeRightEdgeStartXRef = useRef(0);
-    const resizeRightEdgeColIndexRef = useRef(0);
-    const resizeRightEdgePmStartRef = useRef(0);
-    const resizeRightEdgeOrigWidthRef = useRef(0); // twips
-    const resizeRightEdgeHandleRef = useRef<HTMLElement | null>(null);
-
-    // Cell selection drag state
-    const isCellDraggingRef = useRef(false);
-    const cellDragAnchorPosRef = useRef<number | null>(null);
-    const cellDragLastPmPosRef = useRef<number | null>(null);
-    const cellDragOverflowXRef = useRef<number | null>(null);
-    // Last text position inside the cell the drag started in. Overflow→whole-cell
-    // escalation is only allowed once the drag actually reaches this position, so
-    // a tiny initial nudge (pmPos hasn't crossed a glyph yet) can't be mistaken
-    // for "dragged past the cell's text".
-    const cellDragContentEndRef = useRef<number | null>(null);
-    const CELL_SELECT_OVERFLOW_PX = 5; // px of continued drag after text selection maxes out
 
     // Table quick action insert button state
     type TableInsertButtonState = {
@@ -3882,18 +3820,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [documentChangeNotifier, noteChangeNotifier],
     );
 
-    // Clear HF caret state + cross-surface drag state on any hfEditMode
-    // transition. Without this, dragAnchorRef leftover from the previous
-    // surface lets a Shift-click resolve an anchor in the wrong PM
+    // Forget the text anchor on any hfEditMode transition. One left from the
+    // previous surface lets a Shift-click resolve an anchor in the wrong PM
     // (e.g. body anchor used as the HF range start, or vice versa) and
     // produces a nonsense selection.
     const dragSurfaceModeRef = useRef(hfEditMode);
     useEffect(() => {
       if (dragSurfaceModeRef.current === hfEditMode) return;
       dragSurfaceModeRef.current = hfEditMode;
-      dragAnchorRef.current = null;
-      activeHfDragSurfaceRef.current = null;
-    }, [hfEditMode]);
+      pointerGesture.clearTextAnchor();
+    }, [hfEditMode, pointerGesture]);
 
     useLayoutEffect(() => {
       activeHfPageNumberRef.current = hfEditMode
@@ -4078,42 +4014,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [finishOpening, readCurrentPages, zoom],
     );
 
-    /**
-     * Find the table cell position in ProseMirror doc for a given PM position.
-     * Returns the position just inside the cell node, suitable for CellSelection.create().
-     */
-    const findCellPosInDoc = useCallback(
-      (doc: PMNode, pmPos: number): number | null => {
-        try {
-          const $pos = doc.resolve(pmPos);
-          for (let d = $pos.depth; d > 0; d--) {
-            const node = $pos.node(d);
-            if (
-              node.type.name === "tableCell" ||
-              node.type.name === "tableHeader"
-            ) {
-              return $pos.before(d);
-            }
-          }
-        } catch {
-          // Position resolution failed
-        }
-        return null;
-      },
-      [],
-    );
-
-    const findCellPosFromPmPos = useCallback(
-      (pmPos: number): number | null => {
-        const state = readLayoutState();
-        if (!state) {
-          return null;
-        }
-        return findCellPosInDoc(state.doc, pmPos);
-      },
-      [findCellPosInDoc, readLayoutState],
-    );
-
     /** Scroll visible pages to a ProseMirror position. */
     const scrollToPositionImpl = useCallback(
       (pmPos: number) => {
@@ -4204,39 +4104,27 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     }, [ensureHiddenEditorView, readOnly, updateSelectionOverlay]);
 
     const startPointerTextSelection = useCallback(
-      (clientX: number, clientY: number) => {
+      ({ clientX, clientY, buttons }: React.MouseEvent) => {
         const pmPos = getPositionFromMouse(clientX, clientY);
+        const beginDrag = (anchor: number): void => {
+          const doc = readLayoutState()?.doc;
+          pointerGesture.beginDrag({
+            surface: BODY_SURFACE,
+            anchor,
+            press: pmPos === null || !doc ? null : { doc, pmPos },
+            cells: "pastText",
+            buttons,
+          });
+        };
 
         if (pmPos !== null) {
-          const cellPos = findCellPosFromPmPos(pmPos);
-          cellDragAnchorPosRef.current = cellPos;
-          cellDragContentEndRef.current = null;
-          if (cellPos !== null) {
-            const cellNode = hiddenPMRef.current
-              ?.getView()
-              ?.state.doc.nodeAt(cellPos);
-            if (cellNode) {
-              // `cellPos` is the cell's `before` position; the last cursor
-              // position inside it is `cellPos + nodeSize - 2` (just before the
-              // cell's closing token and its last child's closing token).
-              cellDragContentEndRef.current = cellPos + cellNode.nodeSize - 2;
-            }
-          }
-          isCellDraggingRef.current = false;
-          cellDragLastPmPosRef.current = null;
-          cellDragOverflowXRef.current = null;
-
-          isDraggingRef.current = true;
-          dragAnchorRef.current = pmPos;
+          beginDrag(pmPos);
           if (hiddenPMRef.current?.getView()) {
             hiddenPMRef.current.setSelection(pmPos);
           } else {
             queueHiddenEditorSelection({ type: "text", anchor: pmPos });
           }
         } else {
-          cellDragAnchorPosRef.current = null;
-          cellDragContentEndRef.current = null;
-          isCellDraggingRef.current = false;
           const view = hiddenPMRef.current?.getView();
           let endPos: number;
           if (view) {
@@ -4250,17 +4138,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             );
             queueHiddenEditorSelection({ type: "text", anchor: endPos });
           }
-          dragAnchorRef.current = endPos;
-          isDraggingRef.current = true;
+          beginDrag(endPos);
         }
 
         focusHiddenEditor();
       },
       [
-        findCellPosFromPmPos,
         focusHiddenEditor,
         getPositionFromMouse,
+        pointerGesture,
         queueHiddenEditorSelection,
+        readLayoutState,
       ],
     );
 
@@ -4360,12 +4248,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // never start a resize. The resize blocks below resolve the
         // active surface (body or HF) and read the source columnWidths /
         // row height from the matching PM.
-        const isResizeHandleTarget =
-          !readOnly &&
-          (target.classList.contains("layout-table-resize-handle") ||
-            target.classList.contains("layout-table-row-resize-handle") ||
-            target.classList.contains("layout-table-edge-handle-bottom") ||
-            target.classList.contains("layout-table-edge-handle-right"));
+        const isResizeHandleTarget = !readOnly && isTableResizeHandle(target);
         const resizeHfSlot = isResizeHandleTarget
           ? findHfSlotForTarget(target)
           : null;
@@ -4374,11 +4257,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // hidden HF EditorView. The painter (not PM) is the visible HF renderer,
         // so we translate the click via clickToPositionDom (which inspects the
         // painted span's data-pm-start/end markers) and dispatch the resulting
-        // PM position on the matching hidden view. The drag-extend / shift-click
-        // refs are populated here too so subsequent mousemove + handlePagesClick
-        // dispatch on the same surface. Cell drag inside an HF table seeds
-        // cellDragAnchorPosRef with the HF cell position; the mousemove path
-        // dispatches CellSelection on the HF view.
+        // PM position on the matching hidden view. The gesture starts on that
+        // surface, so the mousemove that follows selects in the HF view.
         //
         // Image targets are skipped here so the later findImageElement branch
         // can dispatch NodeSelection.create on the matching HF view —
@@ -4416,8 +4296,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 e.clientY,
               );
               if (pos !== null) {
-                const docEnd = hfView.state.doc.content.size;
-                const clamped = Math.max(0, Math.min(pos, docEnd));
+                const clamped = clampToDoc(hfView.state.doc, pos);
                 // Set the page-scope ref BEFORE the dispatch — view.dispatch
                 // synchronously invokes our dispatchTransaction →
                 // handleHfPmTransaction, which reads
@@ -4433,30 +4312,31 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 activeHfPageNumberRef.current = pageNumStr
                   ? Number.parseInt(pageNumStr, 10)
                   : null;
-                if (e.shiftKey && dragAnchorRef.current !== null) {
-                  const $anchor = hfView.state.doc.resolve(
-                    Math.max(0, Math.min(dragAnchorRef.current, docEnd)),
-                  );
-                  const $head = hfView.state.doc.resolve(clamped);
-                  hfView.dispatch(
-                    hfView.state.tr.setSelection(
-                      TextSelection.between($anchor, $head),
-                    ),
-                  );
-                } else {
-                  const $pos = hfView.state.doc.resolve(clamped);
-                  hfView.dispatch(
-                    hfView.state.tr.setSelection(TextSelection.near($pos)),
-                  );
-                  dragAnchorRef.current = clamped;
-                }
-                const cellPos = findCellPosInDoc(hfView.state.doc, clamped);
-                cellDragAnchorPosRef.current = cellPos;
-                isDraggingRef.current = true;
-                activeHfDragSurfaceRef.current = {
-                  rId: slot.rId,
-                  kind: slot.kind,
-                };
+                const keptAnchor = e.shiftKey
+                  ? pointerGesture.textAnchor
+                  : null;
+                const { doc } = hfView.state;
+                hfView.dispatch(
+                  hfView.state.tr.setSelection(
+                    keptAnchor === null
+                      ? TextSelection.near(doc.resolve(clamped))
+                      : TextSelection.between(
+                          doc.resolve(clampToDoc(doc, keptAnchor)),
+                          doc.resolve(clamped),
+                        ),
+                  ),
+                );
+                pointerGesture.beginDrag({
+                  surface: {
+                    type: "headerFooter",
+                    kind: slot.kind,
+                    rId: slot.rId,
+                  },
+                  anchor: keptAnchor ?? clamped,
+                  press: { doc: hfView.state.doc, pmPos: clamped },
+                  cells: "firstMove",
+                  buttons: e.buttons,
+                });
               }
               hfView.focus();
               return;
@@ -4482,168 +4362,29 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // which still takes focus: keys pressed next go to the document.
         // Focusing the body creates its view, so the view is read after.
         if (isResizeHandleTarget) {
+          e.preventDefault();
+          e.stopPropagation();
           if (resizeHfSlot)
             hfPMsRef.current?.getView(resizeHfSlot.rId)?.focus();
           else focusHiddenEditor();
-        }
-        const resizeViewForRead: EditorView | null = resizeHfSlot
-          ? (hfPMsRef.current?.getView(resizeHfSlot.rId) ?? null)
-          : hiddenPMRef.current.getView();
-
-        // Column resize: intercept clicks on resize handles
-        if (
-          !readOnly &&
-          target.classList.contains("layout-table-resize-handle")
-        ) {
-          e.preventDefault();
-          e.stopPropagation();
-          isResizingColumnRef.current = true;
-          resizingHfSurfaceRef.current = resizeHfSlot
-            ? { rId: resizeHfSlot.rId, kind: resizeHfSlot.kind }
-            : null;
-          resizeStartXRef.current = e.clientX;
-          resizeHandleRef.current = target;
-          resizeBidiRef.current = target.dataset["bidi"] === "true";
-          target.classList.add("dragging");
-
-          const colIndex = Number.parseInt(
-            target.dataset["columnIndex"] ?? "0",
-            10,
-          );
-          resizeColumnIndexRef.current = colIndex;
-          resizeTablePmStartRef.current = readPaintedTableStart(target) ?? 0;
-
-          const view = resizeViewForRead;
-          if (view) {
-            const $pos = view.state.doc.resolve(
-              resizeTablePmStartRef.current + 1,
-            );
-            for (let d = $pos.depth; d >= 0; d--) {
-              const node = $pos.node(d);
-              if (node.type.name === "table") {
-                const widths = node.attrs["columnWidths"] as number[] | null;
-                if (
-                  widths &&
-                  widths[colIndex] !== undefined &&
-                  widths[colIndex + 1] !== undefined
-                ) {
-                  resizeOrigWidthsRef.current = {
-                    left: widths[colIndex]!, // SAFETY: guarded by widths[colIndex] !== undefined check above
-                    right: widths[colIndex + 1]!, // SAFETY: guarded by widths[colIndex + 1] !== undefined check above
-                  };
-                }
-                break;
-              }
-            }
-          }
-          return;
-        }
-
-        // Row resize: intercept clicks on row resize handles or bottom edge handle
-        if (
-          !readOnly &&
-          (target.classList.contains("layout-table-row-resize-handle") ||
-            target.classList.contains("layout-table-edge-handle-bottom"))
-        ) {
-          e.preventDefault();
-          e.stopPropagation();
-          isResizingRowRef.current = true;
-          resizingHfSurfaceRef.current = resizeHfSlot
-            ? { rId: resizeHfSlot.rId, kind: resizeHfSlot.kind }
-            : null;
-          resizeStartYRef.current = e.clientY;
-          resizeRowHandleRef.current = target;
-          resizeRowIsEdgeRef.current = target.dataset["isEdge"] === "bottom";
-          target.classList.add("dragging");
-
-          const rowIndex = Number.parseInt(
-            target.dataset["rowIndex"] ?? "0",
-            10,
-          );
-          resizeRowIndexRef.current = rowIndex;
-          resizeRowTablePmStartRef.current = readPaintedTableStart(target) ?? 0;
-
-          const view = resizeViewForRead;
-          if (view) {
-            const $pos = view.state.doc.resolve(
-              resizeRowTablePmStartRef.current + 1,
-            );
-            for (let d = $pos.depth; d >= 0; d--) {
-              const node = $pos.node(d);
-              if (node.type.name === "table") {
-                if (rowIndex < node.childCount) {
-                  const rowNode = node.child(rowIndex);
-                  const height = rowNode.attrs["height"] as number | null;
-                  if (height) {
-                    resizeRowOrigHeightRef.current = height;
-                  } else {
-                    // Estimate from rendered height: find the row element
-                    const tableEl = target.closest(".layout-table");
-                    const rowEl = tableEl?.querySelector(
-                      `[data-row-index="${rowIndex}"]`,
-                    );
-                    const paintedZoom = frameScaleRef.current.zoom;
-                    const renderedHeight =
-                      rowEl instanceof HTMLElement
-                        ? rowEl.getBoundingClientRect().height
-                        : 30 * paintedZoom;
-                    resizeRowOrigHeightRef.current = screenPixelsToTwips(
-                      renderedHeight,
-                      paintedZoom,
-                    );
+          const view = resizeHfSlot
+            ? hfPMsRef.current?.getView(resizeHfSlot.rId)
+            : hiddenPMRef.current.getView();
+          if (view)
+            pointerGesture.beginResize({
+              handle: target,
+              point: e,
+              zoom: frameScaleRef.current.zoom,
+              buttons: e.buttons,
+              surface: resizeHfSlot
+                ? {
+                    type: "headerFooter",
+                    kind: resizeHfSlot.kind,
+                    rId: resizeHfSlot.rId,
                   }
-                }
-                break;
-              }
-            }
-          }
-          resizeRowMinimumHeightRef.current = Math.min(
-            MIN_ROW_HEIGHT_TWIPS,
-            resizeRowOrigHeightRef.current,
-          );
-          return;
-        }
-
-        // Right edge resize: intercept clicks on right edge handle
-        if (
-          !readOnly &&
-          target.classList.contains("layout-table-edge-handle-right")
-        ) {
-          e.preventDefault();
-          e.stopPropagation();
-          isResizingRightEdgeRef.current = true;
-          resizingHfSurfaceRef.current = resizeHfSlot
-            ? { rId: resizeHfSlot.rId, kind: resizeHfSlot.kind }
-            : null;
-          resizeRightEdgeStartXRef.current = e.clientX;
-          resizeRightEdgeHandleRef.current = target;
-          target.classList.add("dragging");
-
-          const colIndex = Number.parseInt(
-            target.dataset["columnIndex"] ?? "0",
-            10,
-          );
-          resizeRightEdgeColIndexRef.current = colIndex;
-          resizeRightEdgePmStartRef.current =
-            readPaintedTableStart(target) ?? 0;
-
-          // Get current last column width from ProseMirror doc
-          const view = resizeViewForRead;
-          if (view) {
-            const $pos = view.state.doc.resolve(
-              resizeRightEdgePmStartRef.current + 1,
-            );
-            for (let d = $pos.depth; d >= 0; d--) {
-              const node = $pos.node(d);
-              if (node.type.name === "table") {
-                const widths = node.attrs["columnWidths"] as number[] | null;
-                if (widths && widths[colIndex] !== undefined) {
-                  resizeRightEdgeOrigWidthRef.current = widths[colIndex];
-                }
-                break;
-              }
-            }
-          }
+                : BODY_SURFACE,
+              doc: view.state.doc,
+            });
           return;
         }
 
@@ -4705,7 +4446,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         e.preventDefault(); // Prevent native text selection
 
-        startPointerTextSelection(e.clientX, e.clientY);
+        startPointerTextSelection(e);
       },
       [
         readOnly,
@@ -4716,7 +4457,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         startPointerTextSelection,
         queueHiddenEditorSelection,
         buildImageSelectionInfo,
-        findCellPosInDoc,
+        pointerGesture,
         setSelectionRects,
         setCaretPosition,
         setSelectedImageInfo,
@@ -4736,341 +4477,139 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onScrollExtendSelection: dragAutoScrollCallbackRef,
     });
 
+    /** Where a drag on `surface` has the pointer, in that surface's document. */
+    const readDragPoint = useCallback(
+      (surface: GestureSurface, clientX: number, clientY: number) => {
+        switch (surface.type) {
+          case "body": {
+            const pmPos = getPositionFromMouse(clientX, clientY);
+            const doc = readLayoutState()?.doc;
+            return pmPos === null || !doc ? null : { doc, pmPos };
+          }
+          case "headerFooter": {
+            const doc = hfPMsRef.current?.getView(surface.rId)?.state.doc;
+            if (!doc || !pagesContainerRef.current) return null;
+            const pmPos = clickToPositionInHfSlot(
+              pagesContainerRef.current,
+              surface.kind,
+              surface.rId,
+              clientX,
+              clientY,
+            );
+            return pmPos === null
+              ? null
+              : { doc, pmPos: clampToDoc(doc, pmPos) };
+          }
+          default:
+            return surface satisfies never;
+        }
+      },
+      [getPositionFromMouse, readLayoutState],
+    );
+
+    const selectDragText = useCallback(
+      (surface: GestureSurface, anchor: number, head: number): void => {
+        if (surface.type === "body") {
+          hiddenPMRef.current?.setSelection(anchor, head);
+          return;
+        }
+        const view = hfPMsRef.current?.getView(surface.rId);
+        if (!view) return;
+        const { doc } = view.state;
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.between(
+              doc.resolve(clampToDoc(doc, anchor)),
+              doc.resolve(head),
+            ),
+          ),
+        );
+      },
+      [],
+    );
+
     // Wire up the drag-extend callback after getPositionFromMouse is available
     useLayoutEffect(() => {
       dragExtendRef.current = (cx: number, cy: number) => {
-        if (!isDraggingRef.current || dragAnchorRef.current === null) {
-          return;
-        }
-        const hfSurface = activeHfDragSurfaceRef.current;
-        if (hfSurface) {
-          const hfView = hfPMsRef.current?.getView(hfSurface.rId);
-          if (!hfView || !pagesContainerRef.current) {
-            return;
-          }
-          const pmPos = clickToPositionInHfSlot(
-            pagesContainerRef.current,
-            hfSurface.kind,
-            hfSurface.rId,
-            cx,
-            cy,
-          );
-          if (pmPos === null) {
-            return;
-          }
-          const docEnd = hfView.state.doc.content.size;
-          const anchor = Math.max(0, Math.min(dragAnchorRef.current, docEnd));
-          const head = Math.max(0, Math.min(pmPos, docEnd));
-          const $anchor = hfView.state.doc.resolve(anchor);
-          const $head = hfView.state.doc.resolve(head);
-          hfView.dispatch(
-            hfView.state.tr.setSelection(TextSelection.between($anchor, $head)),
-          );
-          return;
-        }
-        if (!hiddenPMRef.current) {
-          return;
-        }
-        const pmPos = getPositionFromMouse(cx, cy);
-        if (pmPos === null) {
-          return;
-        }
-        hiddenPMRef.current.setSelection(dragAnchorRef.current, pmPos);
+        const surface = pointerGesture.dragSurface();
+        const anchor = pointerGesture.textAnchor;
+        if (surface === null || anchor === null) return;
+        const point = readDragPoint(surface, cx, cy);
+        if (point) selectDragText(surface, anchor, point.pmPos);
       };
-    }, [getPositionFromMouse]);
+    }, [pointerGesture, readDragPoint, selectDragText]);
+
+    const handleMouseUp = useCallback(() => {
+      const viewOf = (surface: GestureSurface) =>
+        surface.type === "body"
+          ? hiddenPMRef.current?.getView()
+          : hfPMsRef.current?.getView(surface.rId);
+      const resize = pointerGesture.end(
+        (surface) => viewOf(surface)?.state.doc,
+      );
+      stopDragAutoScroll();
+      if (resize === null) return;
+      // A resize runs as a command in the view it started in: a header or
+      // footer view directly, the body through the editor, which applies it
+      // in the session that owns the document.
+      const { surface, command } = resize;
+      if (surface.type === "body") {
+        hiddenPMRef.current?.executeCommand(command);
+        return;
+      }
+      const view = viewOf(surface);
+      if (view) executeEditorCommand(view, command);
+    }, [pointerGesture, stopDragAutoScroll]);
 
     /**
-     * Handle mousemove - extend selection during drag.
+     * Handle mousemove - move the resize or extend the selection that runs.
      */
     const handleMouseMove = useCallback(
       (e: MouseEvent) => {
-        // Column resize drag
-        if (isResizingColumnRef.current) {
+        if (pointerGesture.missedRelease(e)) {
+          handleMouseUp();
+          return;
+        }
+        if (pointerGesture.resizeTo(e)) {
           e.preventDefault();
-          const { widths, offset, nextAnchor } = columnDragStep({
-            anchor: resizeStartXRef.current,
-            pointer: e.clientX,
-            zoom: frameScaleRef.current.zoom,
-            widths: resizeOrigWidthsRef.current,
-            bidi: resizeBidiRef.current,
-          });
-          // Move the handle visually
-          if (resizeHandleRef.current) {
-            const origLeft = Number.parseFloat(
-              resizeHandleRef.current.style.left,
-            );
-            resizeHandleRef.current.style.left = `${origLeft + offset}px`;
-            resizeStartXRef.current = nextAnchor;
-
-            // Update stored widths
-            resizeOrigWidthsRef.current = widths;
-          }
           return;
         }
-
-        // Row resize drag
-        if (isResizingRowRef.current) {
-          e.preventDefault();
-          const { extent, offset, nextAnchor } = extentDragStep({
-            anchor: resizeStartYRef.current,
-            pointer: e.clientY,
-            zoom: frameScaleRef.current.zoom,
-            extent: resizeRowOrigHeightRef.current,
-            minimum: resizeRowMinimumHeightRef.current,
-          });
-          if (resizeRowHandleRef.current) {
-            const origTop = Number.parseFloat(
-              resizeRowHandleRef.current.style.top,
-            );
-            resizeRowHandleRef.current.style.top = `${origTop + offset}px`;
-            resizeStartYRef.current = nextAnchor;
-
-            // Update stored height
-            resizeRowOrigHeightRef.current = extent;
-          }
-          return;
-        }
-
-        // Right edge resize drag
-        if (isResizingRightEdgeRef.current) {
-          e.preventDefault();
-          const { extent, offset, nextAnchor } = extentDragStep({
-            anchor: resizeRightEdgeStartXRef.current,
-            pointer: e.clientX,
-            zoom: frameScaleRef.current.zoom,
-            extent: resizeRightEdgeOrigWidthRef.current,
-            minimum: MIN_CELL_WIDTH_TWIPS,
-          });
-          if (resizeRightEdgeHandleRef.current) {
-            const origLeft = Number.parseFloat(
-              resizeRightEdgeHandleRef.current.style.left,
-            );
-            resizeRightEdgeHandleRef.current.style.left = `${origLeft + offset}px`;
-            resizeRightEdgeStartXRef.current = nextAnchor;
-
-            // Update stored width
-            resizeRightEdgeOrigWidthRef.current = extent;
-          }
-          return;
-        }
-
-        if (!isDraggingRef.current || dragAnchorRef.current === null) {
-          return;
-        }
-        if (!hiddenPMRef.current || !pagesContainerRef.current) {
-          return;
-        }
+        const surface = pointerGesture.dragSurface();
+        const anchor = pointerGesture.textAnchor;
+        if (surface === null || anchor === null) return;
+        if (!hiddenPMRef.current || !pagesContainerRef.current) return;
 
         // Auto-scroll when dragging near viewport edges
         updateDragScroll(e.clientX, e.clientY);
 
-        // HF drag: route the rest of the mousemove through the active HF PM.
-        // If the drag started inside an HF table cell, dispatch CellSelection
-        // on the HF view; otherwise dragExtendRef handles text selection.
-        // The painter repaints via the HF caret overlay either way.
-        if (activeHfDragSurfaceRef.current) {
-          const hfSurface = activeHfDragSurfaceRef.current;
-          const hfView = hfPMsRef.current?.getView(hfSurface.rId);
-          if (hfView && cellDragAnchorPosRef.current !== null) {
-            const hfPos = clickToPositionInHfSlot(
-              pagesContainerRef.current,
-              hfSurface.kind,
-              hfSurface.rId,
-              e.clientX,
-              e.clientY,
-            );
-            if (hfPos !== null) {
-              const currentCellPos = findCellPosInDoc(hfView.state.doc, hfPos);
-              if (currentCellPos !== null) {
-                try {
-                  hfView.dispatch(
-                    hfView.state.tr.setSelection(
-                      CellSelection.create(
-                        hfView.state.doc,
-                        cellDragAnchorPosRef.current,
-                        currentCellPos,
-                      ),
-                    ),
-                  );
-                  isCellDraggingRef.current = true;
-                  return;
-                } catch {
-                  // Cell positions weren't valid for CellSelection; fall
-                  // through to text drag.
-                }
-              }
-            }
-          }
-          dragExtendRef.current(e.clientX, e.clientY);
+        const point = readDragPoint(surface, e.clientX, e.clientY);
+        if (!point) return;
+        const selection = pointerGesture.dragTo({
+          ...point,
+          clientX: e.clientX,
+        });
+        if (selection?.type !== "cells") {
+          selectDragText(surface, anchor, point.pmPos);
           return;
         }
-
-        const pmPos = getPositionFromMouse(e.clientX, e.clientY);
-        if (pmPos === null) {
+        const { anchorCellPos, headCellPos } = selection;
+        if (surface.type === "body") {
+          hiddenPMRef.current.setCellSelection(anchorCellPos, headCellPos);
           return;
         }
-
-        // Dragging in table cells: text selection first, cell selection when crossing boundary
-        if (cellDragAnchorPosRef.current !== null) {
-          // If already in cell-drag mode, continue updating cell selection
-          if (isCellDraggingRef.current) {
-            const currentCellPos = findCellPosFromPmPos(pmPos);
-            if (currentCellPos !== null) {
-              hiddenPMRef.current.setCellSelection(
-                cellDragAnchorPosRef.current,
-                currentCellPos,
-              );
-              return;
-            }
-          }
-
-          // Switch to cell selection when drag crosses into a different cell
-          const currentCellPos = findCellPosFromPmPos(pmPos);
-          if (
-            currentCellPos !== null &&
-            currentCellPos !== cellDragAnchorPosRef.current
-          ) {
-            isCellDraggingRef.current = true;
-            hiddenPMRef.current.setCellSelection(
-              cellDragAnchorPosRef.current,
-              currentCellPos,
-            );
-            cellDragOverflowXRef.current = null;
-            return;
-          }
-
-          // Escalate to a whole-cell selection only once the drag has reached the
-          // cell's last text position and the user keeps dragging past it. Gating
-          // on the content end is what separates "dragged past the text"
-          // (intended) from the sub-glyph stickiness at the very start of any drag
-          // (pmPos hasn't advanced to the next character yet) — without it, a <5px
-          // nudge inside a cell grabbed the entire cell.
-          const contentEnd = cellDragContentEndRef.current;
-          const atContentEnd = contentEnd !== null && pmPos >= contentEnd;
-          if (
-            atContentEnd &&
-            cellDragLastPmPosRef.current !== null &&
-            pmPos === cellDragLastPmPosRef.current
-          ) {
-            if (cellDragOverflowXRef.current === null) {
-              cellDragOverflowXRef.current = e.clientX;
-            } else if (
-              Math.abs(e.clientX - cellDragOverflowXRef.current) >=
-              CELL_SELECT_OVERFLOW_PX
-            ) {
-              // Overflow threshold reached — select the entire cell
-              isCellDraggingRef.current = true;
-              hiddenPMRef.current.setCellSelection(
-                cellDragAnchorPosRef.current,
-                cellDragAnchorPosRef.current,
-              );
-              cellDragOverflowXRef.current = null;
-              return;
-            }
-          } else {
-            // Still selecting text within the cell — reset overflow tracking.
-            cellDragOverflowXRef.current = null;
-            cellDragLastPmPosRef.current = pmPos;
-          }
-        }
-
-        // Regular text selection drag (within cell or outside tables)
-        const anchor = dragAnchorRef.current;
-        hiddenPMRef.current.setSelection(anchor, pmPos);
+        const view = hfPMsRef.current?.getView(surface.rId);
+        // Cells of two tables make no cell selection; the drag selects text.
+        if (view && !applyCellSelection(view, anchorCellPos, headCellPos))
+          selectDragText(surface, anchor, point.pmPos);
       },
       [
-        getPositionFromMouse,
-        findCellPosFromPmPos,
-        findCellPosInDoc,
+        handleMouseUp,
+        pointerGesture,
+        readDragPoint,
+        selectDragText,
         updateDragScroll,
       ],
     );
-
-    const stopSelectionDrag = useCallback(() => {
-      isDraggingRef.current = false;
-      isCellDraggingRef.current = false;
-      cellDragLastPmPosRef.current = null;
-      cellDragOverflowXRef.current = null;
-      cellDragContentEndRef.current = null;
-      activeHfDragSurfaceRef.current = null;
-      stopDragAutoScroll();
-    }, [stopDragAutoScroll]);
-
-    const handleMouseUp = useCallback(() => {
-      // A resize runs as a command in the view it started in: a header or
-      // footer view directly, the body through the editor, which applies it
-      // in the session that owns the document.
-      const runTableResize = (command: Command): void => {
-        const surface = resizingHfSurfaceRef.current;
-        resizingHfSurfaceRef.current = null;
-        if (surface) {
-          const view = hfPMsRef.current?.getView(surface.rId);
-          if (view) executeEditorCommand(view, command);
-          return;
-        }
-        hiddenPMRef.current?.executeCommand(command);
-      };
-      // Commit column resize
-      if (isResizingColumnRef.current) {
-        isResizingColumnRef.current = false;
-        if (resizeHandleRef.current) {
-          resizeHandleRef.current.classList.remove("dragging");
-          resizeHandleRef.current = null;
-        }
-
-        // Update the document with the new column widths, in the HF view
-        // if the resize started inside an HF slot, else in the body.
-        const { left: newLeft, right: newRight } = resizeOrigWidthsRef.current;
-        runTableResize(
-          columnResizeCommand({
-            pmStart: resizeTablePmStartRef.current,
-            colIdx: resizeColumnIndexRef.current,
-            newLeft,
-            newRight,
-          }),
-        );
-        return;
-      }
-
-      // Commit row resize
-      if (isResizingRowRef.current) {
-        isResizingRowRef.current = false;
-        if (resizeRowHandleRef.current) {
-          resizeRowHandleRef.current.classList.remove("dragging");
-          resizeRowHandleRef.current = null;
-        }
-
-        runTableResize(
-          rowResizeCommand({
-            pmStart: resizeRowTablePmStartRef.current,
-            rowIdx: resizeRowIndexRef.current,
-            newHeight: resizeRowOrigHeightRef.current,
-          }),
-        );
-        return;
-      }
-
-      // Commit right edge resize
-      if (isResizingRightEdgeRef.current) {
-        isResizingRightEdgeRef.current = false;
-        if (resizeRightEdgeHandleRef.current) {
-          resizeRightEdgeHandleRef.current.classList.remove("dragging");
-          resizeRightEdgeHandleRef.current = null;
-        }
-
-        runTableResize(
-          rightEdgeResizeCommand({
-            pmStart: resizeRightEdgePmStartRef.current,
-            colIdx: resizeRightEdgeColIndexRef.current,
-            newWidth: resizeRightEdgeOrigWidthRef.current,
-          }),
-        );
-        return;
-      }
-
-      // Preserve the anchor for shift-click extension after an ordinary drag.
-      stopSelectionDrag();
-    }, [stopSelectionDrag]);
 
     // Add global mouse event listeners for drag selection
     useEffect(() => {
@@ -5129,14 +4668,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const handlePagesMouseMove = useCallback(
       (e: React.MouseEvent) => {
         // Skip during drags / resizes
-        if (
-          readOnly ||
-          isDraggingRef.current ||
-          isResizingColumnRef.current ||
-          isResizingRowRef.current ||
-          isResizingRightEdgeRef.current ||
-          isCellDraggingRef.current
-        ) {
+        if (readOnly || pointerGesture.current.type !== "idle") {
           return;
         }
 
@@ -5290,6 +4822,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         readOnly,
         clearTableInsertTimer,
         zoom,
+        pointerGesture,
         setTableInsertButton,
         readCurrentPages,
       ],
@@ -5367,9 +4900,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             if (editor && view) {
               const caret = bookmarkCaret(view.state.doc, href.slice(1));
               if (caret !== null) {
-                stopSelectionDrag();
-                dragAnchorRef.current = null;
-                cellDragAnchorPosRef.current = null;
+                handleMouseUp();
+                pointerGesture.clearTextAnchor();
                 editor.setSelection(caret);
                 scrollToPositionImpl(caret);
               }
@@ -5637,7 +5169,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         getPositionFromMouse,
         onHeaderFooterDoubleClick,
         onHyperlinkClick,
-        stopSelectionDrag,
+        handleMouseUp,
+        pointerGesture,
         readOnly,
         hfEditMode,
         scrollToPositionImpl,

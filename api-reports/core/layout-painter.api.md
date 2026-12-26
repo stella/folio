@@ -198,14 +198,14 @@ export function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run
 
 // @public
 export const TABLE_CLASS_NAMES: {
-    table: string;
-    row: string;
-    cell: string;
-    cellContent: string;
-    resizeHandle: string;
-    rowResizeHandle: string;
-    tableEdgeHandleBottom: string;
-    tableEdgeHandleRight: string;
+    readonly table: "layout-table";
+    readonly row: "layout-table-row";
+    readonly cell: "layout-table-cell";
+    readonly cellContent: "layout-table-cell-content";
+    readonly resizeHandle: "layout-table-resize-handle";
+    readonly rowResizeHandle: "layout-table-row-resize-handle";
+    readonly tableEdgeHandleBottom: "layout-table-edge-handle-bottom";
+    readonly tableEdgeHandleRight: "layout-table-edge-handle-right";
 };
 
 // @public
