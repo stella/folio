@@ -184,6 +184,28 @@ type RebaseHistoryStepsOptions = {
 };
 
 /**
+ * The paragraph lengths a remote batch's splits found, read only where a step
+ * puts content in and the batch splits a paragraph at its start.
+ */
+const splitLengthsOver = (
+  step: readonly DocumentOp[],
+  { kind, ops }: ClientChangeBatch,
+  base: () => Document | undefined,
+) => {
+  if (
+    !step.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT) ||
+    !ops.some(
+      (op) => op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && op.at.offset === 0,
+    )
+  )
+    return undefined;
+  const document = base();
+  if (document === undefined) return undefined;
+  const applied = applyClientBatch(document, { kind, ops });
+  return applied.isErr() ? undefined : applied.value.splitLengths;
+};
+
+/**
  * {@link rebaseHistorySteps} over one batch. Each step's ops are transformed
  * over the batch, then the batch over the step, so the next step down sees
  * it in its own coordinates.
@@ -226,7 +248,10 @@ const rebaseOverBatch = ({
       baseRev: remote.baseRev,
       ops: step.ops,
     };
-    const adjusted = transformBatch(batch, [remote]);
+    const splitLengths = splitLengthsOver(step.ops, remote, settled);
+    const adjusted = transformBatch(batch, [remote], {
+      splitLengths: [splitLengths],
+    });
     if (adjusted.isErr()) break;
     const before = remapped(step.before);
     let effects: SequencedBatch["effects"];

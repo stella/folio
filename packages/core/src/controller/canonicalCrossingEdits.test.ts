@@ -5,7 +5,12 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { OP_STORIES } from "@stll/docx-core/ops";
+import {
+  OP_STORIES,
+  paragraphLogicalText,
+  storyBody,
+  storyParagraphs,
+} from "@stll/docx-core/ops";
 
 import type { Document, Paragraph } from "../types/document";
 import {
@@ -39,8 +44,8 @@ type Crossing = {
   peer: readonly PeerInput[];
 };
 
-/** What the room, both people and a third who joins afterwards show. */
-const cross = async ({
+/** The room once both edits and a third person who joins are in. */
+const crossedRoom = async ({
   room = { document: paragraphDocument(TEXT) },
   modes,
   first,
@@ -73,6 +78,12 @@ const cross = async ({
   await opened.deliver();
   const [held, ...shownBy] = opened.contents();
   for (const content of shownBy) expect(content).toEqual(held ?? []);
+  return { opened, writer, peer };
+};
+
+/** What the room, both people and a third who joins afterwards show. */
+const cross = async (crossing: Crossing) => {
+  const { opened, writer, peer } = await crossedRoom(crossing);
   return {
     texts: opened.texts(),
     refused: opened.refusals().map(({ actor }) => actor),
@@ -285,16 +296,29 @@ describe("a letter typed into an empty paragraph the peer splits", () => {
     for (const peer of MODES)
       for (const first of ["writer", "peer"] as const)
         test(`${writer} against ${peer}, the ${first} first`, async () => {
-          const { texts, refused } = await cross({
+          const { opened } = await crossedRoom({
             room: { document: paragraphDocument("") },
             modes: { writer, peer },
             first,
             writer: [type("1")],
             peer: [ENTER],
           });
-          expect(refused).toEqual([]);
-          expect(new Set(texts).size).toBe(1);
-          expect(texts[0]?.replace("\n", "")).toBe("1");
+          expect(opened.refusals()).toEqual([]);
+          const paragraphs = storyParagraphs(
+            storyBody(opened.room.document, OP_STORIES.MAIN),
+          ).map(({ paragraph }) => ({
+            original: paragraph.paraId === opened.home,
+            text: paragraphLogicalText(paragraph),
+          }));
+          expect(paragraphs).toHaveLength(2);
+          // Enter names the first half anew. A suggested letter that arrives
+          // before it stands in that half, as the later of the two goes after
+          // the other; any other letter keeps the paragraph it was typed in.
+          const beforeEnter = writer === "suggesting" && first === "writer";
+          expect(paragraphs).toEqual([
+            { original: false, text: beforeEnter ? "1" : "" },
+            { original: true, text: beforeEnter ? "" : "1" },
+          ]);
         });
 });
 

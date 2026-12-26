@@ -34,7 +34,11 @@ import { foldBatches, foldClientBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
 import { rebaseWithMovedText } from "./movedText";
 import type { BatchAck, BatchReject } from "./sequencer";
-import type { BatchAbsorptions, TransformOptions } from "./transform";
+import type {
+  BatchAbsorptions,
+  BatchSplitLengths,
+  TransformOptions,
+} from "./transform";
 
 type BatchSource = Pick<SequencedBatch, "opId" | "actor" | "revision">;
 
@@ -70,11 +74,16 @@ const sameOffsets = (left: Document, right: Document): boolean => {
 const decides = ({ ops }: DocumentBatch): boolean =>
   ops.some(({ type }) => type === DOCUMENT_OP_TYPES.RESOLVE_REVISION);
 
-const withAbsorbed = (
-  options: TransformOptions,
-  absorbedRevisions: TransformOptions["absorbedRevisions"],
-): TransformOptions =>
-  absorbedRevisions === undefined ? options : { ...options, absorbedRevisions };
+const inserts = ({ ops }: DocumentBatch): boolean =>
+  ops.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT);
+
+/** Whether a batch splits a paragraph at its start: that one may be empty. */
+const splitsAtStart = ({ ops }: DocumentBatch): boolean =>
+  ops.some(
+    (op) => op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && op.at.offset === 0,
+  );
+
+type Measured = Pick<TransformOptions, "absorbedRevisions" | "splitLengths">;
 
 /** `createClient` over the given kernel. */
 export const clientOver = (
@@ -216,23 +225,30 @@ export const clientOver = (
       : "elsewhere";
   };
 
-  // What each batch of `over` joined, applied in turn from `start`: only a
-  // decision rebased over a decision asks.
-  const absorbedIn = (
+  // What each batch of `over` joined and the lengths its splits found,
+  // applied in turn from `start`: only a decision rebased over a decision and
+  // an insertion rebased over a split at a paragraph's start ask.
+  const measuredIn = (
     batch: DocumentBatch,
     over: readonly ClientChangeBatch[],
     start: Document,
-  ): TransformOptions["absorbedRevisions"] => {
-    if (!decides(batch) || !over.some(decides)) return undefined;
-    const absorbed: BatchAbsorptions[] = [];
+  ): Measured => {
+    if (
+      !(decides(batch) && over.some(decides)) &&
+      !(inserts(batch) && over.some(splitsAtStart))
+    )
+      return {};
+    const absorbedRevisions: BatchAbsorptions[] = [];
+    const splitLengths: BatchSplitLengths[] = [];
     let reached = start;
     for (const lead of over) {
       const applied = applyClientBatch(reached, lead, kernel.applyBatch);
-      if (applied.isErr()) return absorbed;
-      absorbed.push(applied.value.absorbedRevisions);
+      if (applied.isErr()) break;
+      absorbedRevisions.push(applied.value.absorbedRevisions);
+      splitLengths.push(applied.value.splitLengths);
       reached = applied.value.document;
     }
-    return absorbed;
+    return { absorbedRevisions, splitLengths };
   };
 
   // Batches applied in turn, or undefined when one does not apply.
@@ -264,10 +280,10 @@ export const clientOver = (
       revision: headRev + 1,
       effects: entry.effects,
     };
-    const options = withAbsorbed(
-      { localEffects: entry.effects },
-      absorbedIn(entry.batch, leading, at),
-    );
+    const options: TransformOptions = {
+      localEffects: entry.effects,
+      ...measuredIn(entry.batch, leading, at),
+    };
     const rebased = rebaseWithMovedText(entry.batch, leading, (batch, over) =>
       kernel.transformBatch(batch, over, options),
     );
@@ -299,26 +315,19 @@ export const clientOver = (
     const passable =
       rebased.value.followed || settled.value.displaced ? [] : leading;
     for (const lead of passable) {
-      const past = kernel.transformBatch(
-        lead,
-        [carriedMine],
-        withAbsorbed(
-          { order: "before", localEffects: lead.effects },
-          absorbedIn(
-            lead,
-            [{ ...carriedMine, kind: CLIENT_BATCH_KINDS.EDIT }],
-            cursor,
-          ),
+      const past = kernel.transformBatch(lead, [carriedMine], {
+        order: "before",
+        localEffects: lead.effects,
+        ...measuredIn(
+          lead,
+          [{ ...carriedMine, kind: CLIENT_BATCH_KINDS.EDIT }],
+          cursor,
         ),
-      );
-      const next = kernel.transformBatch(
-        carriedMine,
-        [lead],
-        withAbsorbed(
-          { localEffects: carriedMine.effects },
-          absorbedIn(carriedMine, [lead], cursor),
-        ),
-      );
+      });
+      const next = kernel.transformBatch(carriedMine, [lead], {
+        localEffects: carriedMine.effects,
+        ...measuredIn(carriedMine, [lead], cursor),
+      });
       const afterMine = applyClientBatch(
         cursor,
         {

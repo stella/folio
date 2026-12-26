@@ -29,6 +29,7 @@ import {
 import { isYieldingSeam } from "../inlineTransform";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { rebaseBatch } from "../rebase";
+import type { BatchSplitLengths } from "../transform";
 
 /*
  * Content inserted beside a paragraph join that merges records, with
@@ -354,16 +355,22 @@ const WITHOUT_SEAM: PairRules = {
     ),
 };
 
+/** A batch with the paragraph lengths its splits found, as its receivers measure them. */
+type MeasuredBatch = SequencedBatch & { splitLengths: BatchSplitLengths };
+
 /** The insertion after everything the authority sequenced, or undefined when refused. */
 const rebasedOver = (
   insertion: DocumentBatch,
-  sequenced: readonly SequencedBatch[],
+  sequenced: readonly MeasuredBatch[],
   document: Document,
   rules: PairRules,
 ): { ops: readonly DocumentOp[]; document: Document } | undefined => {
   let pending = insertion;
   for (const remote of sequenced) {
-    const moved = rebaseBatch(pending, [remote], { rules });
+    const moved = rebaseBatch(pending, [remote], {
+      rules,
+      splitLengths: [remote.splitLengths],
+    });
     if (moved.isErr()) return undefined;
     // A pending batch crosses the wire between any two broadcasts.
     pending = parseDocumentBatch(JSON.stringify(moved.value)).unwrap();
@@ -378,7 +385,7 @@ const rebasedOver = (
 const insertionFirst = (
   base: Document,
   insertion: DocumentBatch,
-  sequenced: readonly SequencedBatch[],
+  sequenced: readonly MeasuredBatch[],
   history: readonly Document[],
 ): Document | undefined => {
   const first = applyBatch(base, insertion.ops).unwrap();
@@ -397,7 +404,10 @@ const insertionFirst = (
     const applied = applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     ({ document } = applied.value);
-    const next = rebaseBatch(mine, [remote], { rules: PAIR_RULES });
+    const next = rebaseBatch(mine, [remote], {
+      rules: PAIR_RULES,
+      splitLengths: [remote.splitLengths],
+    });
     const at = history.at(index + 1);
     if (next.isErr() || at === undefined) return undefined;
     const placed = applyBatch(at, next.value.ops);
@@ -652,7 +662,7 @@ const replayOf = (picked: Scenario) => {
   }
   const batches = picked.together ? [steps.flat()] : steps;
   const history = [base];
-  const sequenced: SequencedBatch[] = [];
+  const sequenced: MeasuredBatch[] = [];
   for (const [index, ops] of batches.entries()) {
     const applied = applyBatch(history.at(-1) ?? base, ops).unwrap();
     history.push(applied.document);
@@ -660,6 +670,7 @@ const replayOf = (picked: Scenario) => {
       ...batchOf(`remote-${index}`, index, ops),
       revision: index + 1,
       effects: applied.effects,
+      splitLengths: applied.splitLengths,
     });
   }
   const insertion = batchOf("insertion", 0, insertionOf(base, picked));
@@ -682,7 +693,7 @@ const replayOf = (picked: Scenario) => {
           effects: applied.effects,
         },
       ],
-      { rules: PAIR_RULES },
+      { rules: PAIR_RULES, splitLengths: [applied.splitLengths] },
     );
     if (moved.isErr()) break;
     pending = moved.value;

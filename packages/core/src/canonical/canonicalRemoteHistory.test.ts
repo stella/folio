@@ -23,7 +23,7 @@ import {
 
 import { itemAt } from "../../../../test/itemAt";
 import type { Document, Paragraph } from "../types/document";
-import { rebaseHistorySteps } from "./canonicalRemoteHistory";
+import { type HistoryStep, rebaseHistorySteps } from "./canonicalRemoteHistory";
 import type { CanonicalSelection } from "./canonicalSession";
 
 const story = OP_STORIES.MAIN;
@@ -350,3 +350,54 @@ test("a history stack crosses a rejected edit's inverse that reads effects", () 
     }),
   ).toEqual(steps);
 });
+
+test.each([
+  ["", FIRST],
+  ["ab", THIRD],
+])(
+  "an undo step putting text back before %p crosses a split there",
+  (text, kept) => {
+    const at = { story, blockId: FIRST, offset: 0, zeroWidthBefore: 0 };
+    const start: Document = {
+      package: {
+        readerCaptures: NO_READER_CAPTURES,
+        document: {
+          content: [
+            text === ""
+              ? { type: "paragraph", paraId: FIRST, content: [] }
+              : paragraph(FIRST, text),
+          ],
+        },
+      },
+    };
+    const step = {
+      ops: [
+        {
+          type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+          at,
+          slice: {
+            content: [{ type: "run", content: [{ type: "text", text: "X" }] }],
+            openStart: 0,
+            openEnd: 0,
+          },
+        },
+      ],
+      before: caret(FIRST, 0),
+      after: caret(FIRST, 1),
+    } satisfies HistoryStep;
+    const [rebased] = rebaseHistorySteps({
+      document: start,
+      over: [
+        remote(1, {
+          type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+          at,
+          newBlockId: THIRD,
+          newHalf: "second",
+        }),
+      ],
+      steps: [step],
+      fallback: caret(FIRST, 0),
+    });
+    expect(rebased?.ops).toMatchObject([{ at: { blockId: kept, offset: 0 } }]);
+  },
+);

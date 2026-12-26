@@ -335,6 +335,8 @@ export const openCrossingRoom = async ({
   return {
     room,
     peers,
+    /** The id the shared paragraph has before any edit. */
+    home,
     join,
     input,
     deliver,

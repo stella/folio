@@ -20,7 +20,7 @@ import type {
   createSequencer,
   SequencerOptions,
 } from "./sequencer";
-import type { BatchAbsorptions } from "./transform";
+import type { BatchAbsorptions, BatchSplitLengths } from "./transform";
 
 const SUBMISSION_TYPES = { ACK: "ack", REJECT: "reject" } as const;
 
@@ -44,6 +44,8 @@ export const sequencerOver = (
   const journal: SequencedBatch[] = [];
   // What each journaled batch joined, which its broadcast does not say.
   const absorbed: BatchAbsorptions[] = [];
+  // The paragraph lengths its splits found, which it does not say either.
+  const splitLengths: BatchSplitLengths[] = [];
   // A replayed outcome answers only the actor whose batch first claimed the id.
   const results = new Map<
     string,
@@ -105,7 +107,10 @@ export const sequencerOver = (
     const transformed = options.kernel.transformBatch(
       validated.value,
       journal.slice(batch.baseRev),
-      { absorbedRevisions: absorbed.slice(batch.baseRev) },
+      {
+        absorbedRevisions: absorbed.slice(batch.baseRev),
+        splitLengths: splitLengths.slice(batch.baseRev),
+      },
     );
     if (transformed.isErr()) {
       return reject(transformed.error);
@@ -168,6 +173,7 @@ export const sequencerOver = (
     if (wire.isErr()) return reject(wire.error);
     journal.push(wire.value);
     absorbed.push(applied.absorbedRevisions);
+    splitLengths.push(applied.splitLengths);
     current = applied.document;
     leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {

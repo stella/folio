@@ -72,7 +72,10 @@ sides, and one id then stands for them all; a concurrent decision naming some
 of those pieces and not the others is refused, since it would decide all of
 them or none. `applyBatch` reports what each operation joined
 (`absorbedRevisions`), and the sequencer and each client measure it where they
-apply a batch and hand it to `transformBatch`: no batch carries it. A revision
+apply a batch and hand it to `transformBatch`: no batch carries it. The same
+goes for the paragraph length each split found (`splitLengths`): text typed
+into an empty paragraph someone splits stays with the paragraph's id, and text
+typed at the start of one holding content goes with that content. A revision
 decision names its revisions, not positions: it
 passes a concurrent direct positional edit (typing, an inline insertion, a
 deletion, a format, an inline record split or join, a paragraph split,
@@ -154,9 +157,9 @@ a paragraph a concurrent join appends refuses, as for text.
 
 A paragraph split at an insertion's point leaves the content in the first
 half, against the text it was typed after, or in the second when nothing
-stands before it, whichever applies first. In an empty
-paragraph it stays in the first, which keeps the paragraph's id either way. An insertion that supplies ids
-for a record it cuts there refuses. A tracked insertion is a cut at a
+stands before it, whichever applies first. In an empty paragraph it stays in
+the half that keeps the paragraph's id. An insertion that supplies ids for a
+record it cuts there refuses. A tracked insertion is a cut at a
 tracked change's edge (see below): the one sequenced later goes after the
 other, as two insertions at one gap do.
 
