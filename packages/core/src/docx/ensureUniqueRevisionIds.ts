@@ -12,8 +12,9 @@
  * pair their start and end by id and are left alone.
  *
  * Alternate content (`mc:Fallback`) restates the records of its `mc:Choice`
- * under the same ids for older readers, and the parser reads one of the two,
- * so a fallback's ids are reserved but never counted as a repeat.
+ * for older readers, under the same ids or under ids of its own, and the
+ * parser reads one of the two, so a fallback's ids are reserved but never
+ * counted as a repeat.
  */
 
 import type { SourceIdCensus } from "@stll/docx-core/ops";

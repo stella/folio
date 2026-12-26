@@ -1,5 +1,16 @@
 # @stll/folio-nuxt
 
+## 0.6.0
+
+### Minor Changes
+
+- [#5033](https://github.com/stella/folio/pull/5033) [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Run every text drag, cell drag and table resize on the pages through one shared pointer gesture. In the Vue editor, dragging past the end of a cell's text now selects the whole cell, and the insert button stays away while a border is dragged. `useTableResize` is gone: the Vue editor resizes tables itself.
+
+### Patch Changes
+
+- Updated dependencies [[`8e0586c`](https://github.com/stella/folio/commit/8e0586c77d69ccddbe293626c62464749db32c1e), [`fe2229a`](https://github.com/stella/folio/commit/fe2229aedd555fe9d413f041f4e48cf2d0fe5ce0), [`59f30c0`](https://github.com/stella/folio/commit/59f30c019303f8ba42dcd6b66c8ab8c261de5f6e), [`7bda4a3`](https://github.com/stella/folio/commit/7bda4a324c98b22e107a8234eb29124ac0e26cf3), [`00c4e15`](https://github.com/stella/folio/commit/00c4e15a112034cb4de837eff873543e66f19e7b), [`41fc7f4`](https://github.com/stella/folio/commit/41fc7f485a10ff2b322b5f5f290de47f3b96dd86), [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0), [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0), [`90b3a45`](https://github.com/stella/folio/commit/90b3a45cb2336ca00fc292db3f1ea1b8b2a77fb0), [`34e6896`](https://github.com/stella/folio/commit/34e6896fe7b5f2b16c5a1be92a7b218ee43865c7), [`87369bc`](https://github.com/stella/folio/commit/87369bc6f05b4e0601991e94454d39b239d9831b), [`58111c9`](https://github.com/stella/folio/commit/58111c9992e824a398bcd13383a728a3b2702ba0), [`52cd352`](https://github.com/stella/folio/commit/52cd3521633ce1215a20972e18699ca27e1cc03c), [`3805a20`](https://github.com/stella/folio/commit/3805a20097b0e976afba5b3c609e00b28eabb622), [`5564343`](https://github.com/stella/folio/commit/5564343ad7b5d7aea23dd61d605dadea5a6177cd)]:
+  - @stll/folio-vue@0.49.0
+
 ## 0.5.20
 
 ### Patch Changes

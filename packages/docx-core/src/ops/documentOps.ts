@@ -228,7 +228,9 @@ export {
   type ClientDocumentChange,
   type ClientNotice,
   createClient,
+  type EnqueueOptions,
 } from "./sequencing/client";
+export type { ReturningRun, ReturningText } from "./sequencing/returningText";
 export {
   DEFAULT_ID_BLOCK_SIZES,
   ID_LEASE_REFUSAL_REASONS,

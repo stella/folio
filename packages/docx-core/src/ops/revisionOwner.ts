@@ -27,7 +27,7 @@ export const isOwnRecord = (info: RecordInfo, owner: RevisionOwner): boolean =>
  */
 export const isSameAuthorRecord = (
   info: RecordInfo,
-  owner: RevisionOwner,
+  owner: RecordInfo,
 ): boolean => info.author === owner.author;
 
 /** Every tracked record in `value`, at any depth, is `owner`'s. */

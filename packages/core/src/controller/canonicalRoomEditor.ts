@@ -97,6 +97,12 @@ export type CanonicalRoomEditorOptions = {
    * `session`.
    */
   publish: (commit: CanonicalCommit) => Result<void, CanonicalSessionError>;
+  /**
+   * Whether the host lets the person edit now. Without it, text of an edit the
+   * room refused is only reported: the editor may be showing a document
+   * nobody may edit in it.
+   */
+  takesLocalEdits?: () => boolean;
   /** Called when `editable` may have changed. */
   onEditableChange: () => void;
   /** The other peers' selections, in the editor's positions. */
@@ -122,6 +128,7 @@ export const openCanonicalRoomEditor = ({
   session,
   getState,
   publish,
+  takesLocalEdits = () => false,
   onEditableChange,
   onRemoteSelections,
 }: CanonicalRoomEditorOptions): CanonicalRoomEditor => {
@@ -181,6 +188,7 @@ export const openCanonicalRoomEditor = ({
             state: () =>
               getState() ?? EditorState.create({ doc: session.projection.doc }),
             publish,
+            takesLocalEdits,
           },
         })),
     });

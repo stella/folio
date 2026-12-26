@@ -59,6 +59,11 @@ export type Inline =
     }
   | { t: "link"; url?: string; anchor?: string; text: string }
   | { t: "image"; media: number }
+  /**
+   * A text box of one paragraph, `id` as `ParagraphSpec.id`, in both
+   * representations an editor writes. A stored spec only: none is drawn.
+   */
+  | { t: "textBox"; id: number; text: string }
   | { t: "bookmarkStart"; name: string }
   | { t: "bookmarkEnd"; name: string }
   | { t: "comment"; comment: number; content: Inline[] }
@@ -214,6 +219,9 @@ export const fixtureSpecFeatures = (spec: FixtureSpec): string[] => {
       case "proofing":
       case "image":
         if (item.t === "image") found.add("image");
+        return;
+      case "textBox":
+        found.add("text-box");
         return;
       case "ins":
         found.add("tracked-insertion");

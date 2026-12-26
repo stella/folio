@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "title": "Issue #5026: a suggested replacement in a text box is listed once when the saved package is opened again [ec65be4a7db6f6b8]",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "p",
+            "id": 1,
+            "content": [
+              {
+                "t": "textBox",
+                "id": 2,
+                "text": "Textbox1a"
+              },
+              {
+                "t": "text",
+                "text": "After."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "693d1309e6dfcea9",
+  "mode": "tracked-changes",
+  "seed": 158618731,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1606537362,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "10000002",
+          "find": "Textbox1a",
+          "replace": "revised"
+        }
+      ]
+    }
+  ]
+}

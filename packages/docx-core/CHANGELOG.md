@@ -1,5 +1,23 @@
 # @stll/docx-core
 
+## 0.65.0
+
+### Minor Changes
+
+- [#5018](https://github.com/stella/folio/pull/5018) [`54abfac`](https://github.com/stella/folio/commit/54abfac9c57b590e0357f2bdb9129ef77cbbd740) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint straight lines and connectors without text on the page and in the display list, with their place, direction, color, width and dash, taken from the shape or from the theme line its style names. Arrow heads are kept in the document but not painted. A mirrored or turned picture is placed alike by both. A drawing kept as markup pastes into another document with that markup, and one that cannot cross is left out without the text around it.
+
+### Patch Changes
+
+- [#5047](https://github.com/stella/folio/pull/5047) [`a1208d9`](https://github.com/stella/folio/commit/a1208d948ea354b42f50a7d8aa50a02f54bab6d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Decide only the tracked changes a decision names when a concurrent decision joins them with others; such a decision is returned to its author instead.
+
+- [#5028](https://github.com/stella/folio/pull/5028) [`ddb8a00`](https://github.com/stella/folio/commit/ddb8a00dccf5bc5d3b09782e043f58728a8a7636) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Join text inserted at the seam of a concurrently rejoined paragraph split to the runs around it, whichever edit is sequenced first. Text keeps its place beside page breaks, bookmarks and comment markers at that seam, and later edits there are accepted as before.
+
+- [#5051](https://github.com/stella/folio/pull/5051) [`00c4e15`](https://github.com/stella/folio/commit/00c4e15a112034cb4de837eff873543e66f19e7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the link dialog on the link it was opened on, open with its text when the document does not take the link, and accept the addresses a document can hold. An address that an edit leaves alone stays exactly as the document stores it, an empty tooltip takes the tooltip off, no tooltip keeps the link's own, and an address the document cannot take leaves the link as it was. `HyperlinkDialog` hosts may return `{ refused }` from `onSubmit` and `onRemove` to say why; any other answer closes the dialog.
+
+- [#5029](https://github.com/stella/folio/pull/5029) [`630bfe7`](https://github.com/stella/folio/commit/630bfe7bb20341b18ea85f48f2dc4f7e87d21152) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the section breaks among deleted paragraphs with their own operations, so a section setting made at the same time applies to the section it was made for or is refused.
+
+- [#5052](https://github.com/stella/folio/pull/5052) [`27412e3`](https://github.com/stella/folio/commit/27412e32a569b1d6440aad6471a4f7ddb0562d07) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Merge text that continues a suggestion, or goes into a content control or link, with what others type, delete, format or split in the same paragraph.
+
 ## 0.64.0
 
 ### Minor Changes

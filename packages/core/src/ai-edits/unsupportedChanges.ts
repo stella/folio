@@ -1,7 +1,7 @@
 /**
  * The tracked changes a document states that folio keeps without modelling:
  * a record inside markup held verbatim (an equation, a field's numbering, a
- * fallback drawing), or in the styles. No decision reaches them, so a reader
+ * grouped drawing), or in the styles. No decision reaches them, so a reader
  * of the change list has to be told they are there.
  *
  * They are found by what a save writes rather than by naming the places they
@@ -40,6 +40,8 @@ import {
   getAttributeByNamespaceUri,
   getChildElements,
   getLocalName,
+  getTextContent,
+  NAMESPACES,
   OOXML_NAMESPACE_SCOPE,
   parseXml,
   WORDPROCESSINGML_NAMESPACE_URIS,
@@ -94,6 +96,12 @@ const STORY_CONTAINERS: ReadonlySet<string> = new Set([
 type FoundRecord = {
   change: Omit<FolioUnsupportedReviewChange, "part">;
   anchor: string | null;
+  /** The text the change is about, which tells it from another one. */
+  wording: string;
+  /** The ids other representations of the same content state it under. */
+  restatedIds: readonly number[];
+  /** Whether another representation states a different change under its id. */
+  idTaken: boolean;
 };
 
 const isWordElement = (element: XmlElement): boolean =>
@@ -114,12 +122,57 @@ const firstParagraphIdIn = (element: XmlElement): string | null => {
   return null;
 };
 
-type RecordsUnderOptions = {
-  /**
-   * A fallback restates the records of the choice beside it for readers that
-   * cannot show the choice, so a part's own census leaves it out.
-   */
-  fallbacks: "read" | "skip";
+const isAlternateBranch = (element: XmlElement): boolean => {
+  if (element.namespaceUri !== NAMESPACES.mc) return false;
+  const name = getLocalName(element.name);
+  return name === "Choice" || name === "Fallback";
+};
+
+const statesSameChange = (left: FoundRecord, right: FoundRecord): boolean =>
+  left.wording === right.wording &&
+  left.change.element === right.change.element &&
+  left.change.author === right.change.author &&
+  left.change.date === right.change.date;
+
+/**
+ * The records of the representations of one content, such as a text box drawn
+ * twice. A change several of them state is one change under several ids: a
+ * save gives each its own. One only a later representation states is another
+ * change, whatever its id: a save that leaves the content alone writes it
+ * back, and a reader that shows that representation shows it.
+ */
+const acrossRepresentations = ([
+  first = [],
+  ...others
+]: readonly (readonly FoundRecord[])[]): FoundRecord[] => {
+  const merged = [...first];
+  for (const records of others) {
+    const open = new Set(merged.keys());
+    for (const record of records) {
+      const at = [...open].find((index) => {
+        const stated = merged.at(index);
+        return stated !== undefined && statesSameChange(stated, record);
+      });
+      const stated = at === undefined ? undefined : merged.at(at);
+      if (at === undefined || stated === undefined) {
+        merged.push({
+          ...record,
+          idTaken: merged.some(({ change }) => change.id === record.change.id),
+        });
+        continue;
+      }
+      open.delete(at);
+      merged[at] = {
+        ...stated,
+        restatedIds: [
+          ...stated.restatedIds,
+          record.change.id,
+          ...record.restatedIds,
+        ],
+      };
+    }
+  }
+  return merged;
 };
 
 const holdsBlocks = (element: XmlElement): boolean =>
@@ -132,9 +185,7 @@ const holdsBlocks = (element: XmlElement): boolean =>
 const recordsAmong = (
   elements: readonly XmlElement[],
   inStory: boolean,
-  { fallbacks }: RecordsUnderOptions,
 ): FoundRecord[] => {
-  const out: FoundRecord[] = [];
   // A change written around a lifted link is several elements, the later ones
   // with ids of their own; a reader rebuilds the one change of the first.
   const firstPieceIds = new Map<string, number>();
@@ -143,10 +194,11 @@ const recordsAmong = (
     blocks: boolean,
     parentBlockId: string | null,
     topLevel: XmlElement | null,
-  ): void => {
+  ): FoundRecord[] => {
+    const out: FoundRecord[] = [];
+    const branches: FoundRecord[][] = [];
     for (const element of children) {
       const name = getLocalName(element.name);
-      if (fallbacks === "skip" && name === "Fallback") continue;
       const blockId = paragraphIdOf(element) ?? parentBlockId;
       const block = blocks ? element : topLevel;
       if (isWordElement(element) && RECORD_NAMES.has(name)) {
@@ -168,25 +220,35 @@ const recordsAmong = (
           },
           anchor:
             blockId ?? (block === null ? null : firstParagraphIdIn(block)),
+          wording: getTextContent(element),
+          restatedIds: [],
+          idTaken: false,
         });
       }
-      visit(getChildElements(element), holdsBlocks(element), blockId, block);
+      const held = visit(
+        getChildElements(element),
+        holdsBlocks(element),
+        blockId,
+        block,
+      );
+      if (isAlternateBranch(element)) branches.push(held);
+      else for (const record of held) out.push(record);
     }
+    // The branches of an alternate content are its only children.
+    return branches.length === 0
+      ? out
+      : [...out, ...acrossRepresentations(branches)];
   };
-  visit(elements, inStory, null, null);
-  return out;
+  return visit(elements, inStory, null, null);
 };
 
 /** The tracked changes `root` holds, in document order. */
-const recordsUnder = (
-  root: XmlElement,
-  options: RecordsUnderOptions,
-): FoundRecord[] =>
-  recordsAmong(getChildElements(root), holdsBlocks(root), options);
+const recordsUnder = (root: XmlElement): FoundRecord[] =>
+  recordsAmong(getChildElements(root), holdsBlocks(root));
 
-const recordsIn = (xml: string, options: RecordsUnderOptions): FoundRecord[] =>
+const recordsIn = (xml: string): FoundRecord[] =>
   RECORD_TAG.test(xml)
-    ? recordsUnder(parseXml(xml, OOXML_NAMESPACE_SCOPE), options)
+    ? recordsUnder(parseXml(xml, OOXML_NAMESPACE_SCOPE))
     : [];
 
 const placed = (
@@ -223,13 +285,19 @@ const unnamedBy = (
   records: readonly FoundRecord[],
 ): FoundRecord[] => {
   const seen = new Set<string>();
-  return records.filter(({ change }) => {
-    // A drawing's fallback states the choice's record a second time.
-    const key = recordKey(change);
+  return records.filter(({ change, restatedIds, idTaken }) => {
+    const stated = recordKey(change);
+    if (listed.has(stated)) return false;
+    // A change written in several pieces is one change.
+    const key = idTaken ? `${stated}:restated` : stated;
     const named = CHANGE_RANGE_START_ELEMENTS.has(change.element)
       ? modelled.changeRangeIds
       : modelled.revisionIds;
-    if (seen.has(key) || listed.has(key) || named.has(change.id)) return false;
+    if (
+      seen.has(key) ||
+      (!idTaken && [change.id, ...restatedIds].some((id) => named.has(id)))
+    )
+      return false;
     seen.add(key);
     return true;
   });
@@ -260,9 +328,7 @@ const unsupportedInPiece = (
     const written = Result.try(() => serializeDocumentBody(piece));
     found = unnamedBy(
       { modelled: changeIdsBySpaceIn(key) },
-      (written.isOk() ? [written.value] : markup).flatMap((xml) =>
-        recordsIn(xml, { fallbacks: "read" }),
-      ),
+      (written.isOk() ? [written.value] : markup).flatMap(recordsIn),
     ).map(({ change }) => change);
   }
   unsupportedByPiece.set(key, found);
@@ -410,7 +476,6 @@ const holdsParagraph = (value: unknown, paraId: string): boolean => {
 };
 
 const MAIN_DOCUMENT_PATH = "word/document.xml";
-const SKIP_FALLBACKS: RecordsUnderOptions = { fallbacks: "skip" };
 
 /** The relationship the main document names each kind of part by. */
 const RELATIONSHIP_OF_KIND = {
@@ -514,14 +579,14 @@ const recordsByChild = (
       {
         part: { type: "package", path },
         path,
-        records: recordsUnder(root, SKIP_FALLBACKS),
+        records: recordsUnder(root),
       },
     ];
   // A child is itself a record when the list holds one between its entries.
   return getChildElements(list).map((child) => ({
     part: partOf(child) ?? { type: "package", path },
     path,
-    records: recordsAmong([child], false, SKIP_FALLBACKS),
+    records: recordsAmong([child], false),
   }));
 };
 
@@ -532,7 +597,7 @@ const recordsByPart = (
   partOfPath: PartOfPath,
 ): PartRecords[] => {
   const whole = (part: FolioReviewPart): PartRecords[] => [
-    { part, path, records: recordsUnder(root, SKIP_FALLBACKS) },
+    { part, path, records: recordsUnder(root) },
   ];
   switch (partOfPath.kind) {
     case "main":
@@ -669,7 +734,7 @@ export const sourceOnlyChanges = async (
       groups.push({
         part: { type: "package", path },
         path,
-        records: recordsUnder(root, SKIP_FALLBACKS),
+        records: recordsUnder(root),
       });
     else
       for (const partOfPath of kinds)
