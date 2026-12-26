@@ -44,11 +44,14 @@ const tableDocument = (rowHeight: number) => {
           height: { value: rowHeight, type: "dxa" },
           heightRule: "atLeast",
         },
+        // With ids the document opens as it is; without them it is prepared
+        // and painted a second time, which can replace a pressed handle.
         cells: ["A", "B"].map((text) => ({
           type: "tableCell",
           content: [
             {
               type: "paragraph",
+              paraId: `0000000${text}`,
               content: [{ type: "run", content: [{ type: "text", text }] }],
             },
           ],
