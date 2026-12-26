@@ -280,6 +280,12 @@ export type TextRun = RunFormatting & {
    * of assuming one PM position per character.
    */
   templatePreview?: "highlighted" | "plain";
+  /**
+   * Which end of the marker this run shows, when the value is painted in more
+   * than one: every one of them carries the whole marker's range, and only the
+   * first holds the caret at its start, only the last the one at its end.
+   */
+  templatePreviewEnd?: "start" | "end" | "none";
 };
 
 /**

@@ -5,11 +5,8 @@
 // run's own pmEnd, because a value run keeps the source marker's PM range
 // while carrying text of a different length.
 
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
 
-import { assertProperty } from "../../../../test/property-testing";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -140,55 +137,6 @@ describe("renderParagraph template fill preview", () => {
     expect(valueEl.className).toContain("folio-template-preview-run");
     expect(valueEl.className).not.toContain(
       "folio-template-preview-run--highlighted",
-    );
-  });
-
-  test("a value wrapped over lines shares out its marker, whose end is the last line's alone", () => {
-    assertProperty(
-      fc.property(
-        fc.integer({ min: 5, max: 40 }),
-        fc.array(fc.integer({ min: 1, max: 12 }), {
-          minLength: 1,
-          maxLength: 5,
-        }),
-        fc.constantFrom("plain", "highlighted"),
-        (markerLength, lineLengths, templatePreview) => {
-          const pmStart = 5;
-          const pmEnd = pmStart + markerLength;
-          const text = "v".repeat(
-            lineLengths.flatMap((length) => Array.from({ length })).length,
-          );
-          const block: ParagraphBlock = {
-            kind: "paragraph",
-            id: "p",
-            runs: [{ kind: "text", text, pmStart, pmEnd, templatePreview }],
-          };
-          let fromChar = 0;
-          let covered = pmStart;
-          for (const [index, length] of lineLengths.entries()) {
-            const line: MeasuredLine = {
-              fromRun: 0,
-              fromChar,
-              toRun: 0,
-              toChar: fromChar + length,
-              width: length * 7,
-              ascent: 12,
-              descent: 3,
-              lineHeight: 15,
-            };
-            const [slice] = sliceRunsForLine(block, line);
-            if (slice?.kind !== "text") panic("Expected the value's text");
-            expect(slice.text).toHaveLength(length);
-            expect(slice.pmStart).toBe(covered);
-            const isLast = index === lineLengths.length - 1;
-            if (isLast) expect(slice.pmEnd).toBe(pmEnd);
-            else expect(slice.pmEnd).toBeLessThan(pmEnd);
-            covered = slice.pmEnd ?? panic("Expected the slice's end");
-            fromChar += length;
-          }
-        },
-      ),
-      { id: "template-value-line-slices", numRuns: 100 },
     );
   });
 

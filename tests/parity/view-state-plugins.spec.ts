@@ -102,3 +102,84 @@ forEachAdapter(
     await expect(page.locator(".folio-ai-citation")).toHaveCount(0);
   },
 );
+
+forEachAdapter(
+  "a click on a value wrapped over lines stays out of its marker",
+  async (adapter, { page }) => {
+    await openCanonicalEditor(page, adapter);
+    await ensureLiveView(page);
+    await page.locator(".layout-page-content .layout-line").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("For {{ client }} only");
+    const words = Array.from({ length: 60 }, () => "company").join(" ");
+    await push(page, "templatePreviewValues", {
+      preview: { mode: "plain", values: { client: words } },
+    });
+    const pieces = page.locator(
+      ".paged-editor__pages .folio-template-preview-run",
+    );
+    await expect.poll(async () => await pieces.count()).toBeGreaterThan(2);
+    const read = async () =>
+      await page.evaluate(() => {
+        const state = globalThis.__folioPlayground
+          ?.getEditorRef()
+          ?.getEditor()
+          ?.getView()?.state;
+        if (!state) throw new Error("no editing view");
+        const { $from, $to } = state.selection;
+        return {
+          text: $from.parent.textContent,
+          from: $from.parentOffset,
+          to: $to.parentOffset,
+        };
+      });
+    const { text } = await read();
+    const start = text.indexOf("{{");
+    const end = text.indexOf("}}") + 2;
+
+    const count = await pieces.count();
+    for (let index = 0; index < count; index += 1)
+      for (const part of [0.1, 0.5, 0.9]) {
+        const box = await pieces.nth(index).boundingBox();
+        if (!box) throw new Error("the value is not painted");
+        await page.mouse.click(
+          box.x + box.width * part,
+          box.y + box.height / 2,
+        );
+        await expect
+          .poll(async () => {
+            const { from, to } = await read();
+            return from === to && (from === start || from === end);
+          })
+          .toBe(true);
+        // A second click soon after would count as a double click.
+        await page.keyboard.press("Home");
+      }
+
+    // Typed on the middle line, a letter goes beside the value.
+    const middle = await pieces.nth(1).boundingBox();
+    if (!middle) throw new Error("the value is not painted");
+    await page.mouse.click(
+      middle.x + middle.width / 2,
+      middle.y + middle.height / 2,
+    );
+    await page.keyboard.type("x");
+    await expect
+      .poll(async () => (await read()).text)
+      .toMatch(/^For (?:x\{\{ client \}\}|\{\{ client \}\}x) only$/u);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => (await read()).text).toBe(text);
+
+    await page.mouse.dblclick(
+      middle.x + middle.width / 2,
+      middle.y + middle.height / 2,
+    );
+    await expect
+      .poll(async () => {
+        const { from, to } = await read();
+        return [from, to];
+      })
+      .toEqual([start, end]);
+  },
+);

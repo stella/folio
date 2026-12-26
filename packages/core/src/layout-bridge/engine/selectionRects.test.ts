@@ -997,7 +997,7 @@ describe("template fill preview pm↔char mapping", () => {
     expect(caret.x).toBe(70);
   });
 
-  test("caret inside the marker clamps to the value text", () => {
+  test("a caret inside the marker stands after the value, never in it", () => {
     const { layout, block, measures } = previewFixture();
 
     const atStart = shownCaret(getCaretPosition(layout, [block], measures, 7));
@@ -1007,8 +1007,7 @@ describe("template fill preview pm↔char mapping", () => {
     );
 
     expect(atStart.x).toBe(42);
-    expect(inside.x).toBe(56);
-    // Past the value's length: clamps to the end of the substituted text.
+    expect(inside.x).toBe(70);
     expect(deepInside.x).toBe(70);
   });
 

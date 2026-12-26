@@ -29,6 +29,16 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 
 import { isFieldPath } from "@stll/template-conditions";
 
+import {
+  type AtomicRange,
+  selectionAcrossAtomicRange,
+  selectionOutsideAtomicRanges,
+} from "../../internal/atomicRanges";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
+import { closestHtmlElement, findHtmlElement } from "../../utils/domGuards";
+import { readPaintedStart } from "../../utils/paintedPositions";
+import { isNavigationKey } from "../nativeSelection";
+import { directionIsRtl } from "../paragraphDirection";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import type { DirectiveRange } from "./templateDirectives";
 import { scanDirectives } from "./templateDirectives";
@@ -584,13 +594,62 @@ export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState
         return prev;
       },
     },
+    // Runs for a display change too: values can arrive around the caret.
+    appendTransaction(_transactions, oldState, newState) {
+      const outside = selectionOutsideAtomicRanges(
+        oldState.selection,
+        newState.selection,
+        templatePreviewValuesKey.getState(newState)?.entries ?? [],
+      );
+      return outside === null ? null : newState.tr.setSelection(outside);
+    },
     props: {
+      handleKeyDown(view, event) {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+          return false;
+        // Cmd with an arrow goes to the line's end, wherever markers stand.
+        if (event.metaKey || !isNavigationKey(event)) return false;
+        const { state } = view;
+        const rtl = directionIsRtl(
+          state.selection.$head.parent.attrs["direction"],
+        );
+        const next = selectionAcrossAtomicRange(
+          state.selection,
+          {
+            direction: (event.key === "ArrowRight") === rtl ? -1 : 1,
+            extend: event.shiftKey,
+          },
+          templatePreviewValuesKey.getState(state)?.entries ?? [],
+        );
+        if (next === null) return false;
+        view.dispatch(state.tr.setSelection(next).scrollIntoView());
+        return true;
+      },
       decorations(state) {
         return templatePreviewValuesKey.getState(state)?.decorationSet;
       },
     },
   });
 }
+
+/** The marker whose value is painted at a point of the body's pages. */
+export const shownTemplateMarkerAt = (
+  state: EditorState,
+  { clientX, clientY }: { clientX: number; clientY: number },
+): AtomicRange | undefined => {
+  const run = findHtmlElement(
+    document.elementsFromPoint(clientX, clientY),
+    (element) => element.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS),
+  );
+  const start =
+    run && closestHtmlElement(run, ".layout-page-content")
+      ? readPaintedStart(run)
+      : undefined;
+  if (start === undefined) return undefined;
+  return templatePreviewValuesKey
+    .getState(state)
+    ?.entries.find(({ from, to }) => start >= from && start < to);
+};
 
 /** Push (or clear, with `null`) the live fill preview into the editor. */
 export const setTemplatePreviewValues = (

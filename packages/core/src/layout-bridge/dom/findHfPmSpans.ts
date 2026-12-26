@@ -17,7 +17,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
-import { findPositionInSpan } from "./clickToPositionDom";
+import { findPositionInSpan, positionBesideSpan } from "./clickToPositionDom";
 
 export type HfSlotKind = "header" | "footer";
 
@@ -328,11 +328,7 @@ function findNearestSpanInHfSlots(
   if (bestInside) {
     return findPositionInSpan(bestSpan, clientX, clientY);
   }
-  const rect = bestSpan.getBoundingClientRect();
-  if (clientX < rect.left) {
-    return readPaintedStart(bestSpan) ?? null;
-  }
-  return readPaintedEnd(bestSpan) ?? null;
+  return positionBesideSpan(bestSpan, clientX);
 }
 
 export function findHfSlotForTarget(target: Node | null): {

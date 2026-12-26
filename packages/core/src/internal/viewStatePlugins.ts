@@ -3,21 +3,28 @@
  * these whole, so what a host pushes into them is shown.
  */
 
-import type { Plugin } from "prosemirror-state";
+import type { EditorState, Plugin } from "prosemirror-state";
 
-import { aiCitationDecorationsKey } from "./aiCitationDecorations";
-import { aiSuggestionDecorationsKey } from "./aiSuggestionDecorations";
-import { templateDirectivesKey } from "./templateDirectives";
-import { templatePreviewValuesKey } from "./templatePreviewValues";
-import { templateSlashMenuKey } from "./templateSlashMenu";
+import { aiCitationDecorationsKey } from "../prosemirror/plugins/aiCitationDecorations";
+import { aiSuggestionDecorationsKey } from "../prosemirror/plugins/aiSuggestionDecorations";
+import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
+import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
+import { templateSlashMenuKey } from "../prosemirror/plugins/templateSlashMenu";
 
-export const VIEW_STATE_PLUGIN_FAMILIES = [
+/** A plugin key owner, whatever state its plugins hold. */
+type PluginFamily = {
+  key: string;
+  owns: (plugin: Plugin) => boolean;
+  get: (state: EditorState) => Plugin | undefined;
+};
+
+export const VIEW_STATE_PLUGIN_FAMILIES: readonly PluginFamily[] = [
   aiCitationDecorationsKey,
   aiSuggestionDecorationsKey,
   templateDirectivesKey,
   templatePreviewValuesKey,
   templateSlashMenuKey,
-] as const;
+];
 
 export const isViewStatePlugin = (plugin: Plugin): boolean =>
   VIEW_STATE_PLUGIN_FAMILIES.some((family) => family.owns(plugin));

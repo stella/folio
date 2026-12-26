@@ -46,6 +46,7 @@ import {
 } from "@stll/folio-core/prosemirror/cellDragSelection";
 import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
+import { shownTemplateMarkerAt } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import type { Document } from "@stll/folio-core/types/document";
 import {
   pickActiveHeaderFooterRId,
@@ -755,7 +756,9 @@ export function usePagesPointer(
     lastClickPos = pos;
 
     if (clickCount === 2) {
-      selectWord(pos);
+      const marker = shownTemplateMarkerAt(view.state, event);
+      if (marker === undefined) selectWord(pos);
+      else setPmSelection(marker.from, marker.to);
     } else if (clickCount >= 3) {
       selectParagraph(pos);
       clickCount = 0;

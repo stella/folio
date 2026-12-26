@@ -73,6 +73,11 @@ import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import type { LaidOutFlow } from "../fields/flowPlaces";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
+  isViewStatePlugin,
+  VIEW_STATE_PLUGIN_FAMILIES,
+  withOnePluginPerFamily,
+} from "../internal/viewStatePlugins";
+import {
   type EditingFontContext,
   editingFontContextOf,
   editingFontFamily,
@@ -145,11 +150,6 @@ import {
   markTemplateSlashInput,
   templateSlashMenuKey,
 } from "../prosemirror/plugins/templateSlashMenu";
-import {
-  isViewStatePlugin,
-  VIEW_STATE_PLUGIN_FAMILIES,
-  withOnePluginPerFamily,
-} from "../prosemirror/plugins/viewStatePlugins";
 import { schema } from "../prosemirror/schema";
 import { registerViewOwners } from "../prosemirror/viewOwners";
 import {

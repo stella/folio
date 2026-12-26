@@ -18,6 +18,7 @@
  */
 
 import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
+import { sliceTextRun } from "../../internal/textRunSlice";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -549,18 +550,7 @@ type DirectionPiece = LevelPiece & {
 
 /** A stretch of a text run, with the model range its characters hold. */
 const textRunPiece = (run: TextRun, { start, end }: LevelPiece): TextRun =>
-  start === 0 && end === run.text.length
-    ? run
-    : {
-        ...run,
-        text: run.text.slice(start, end),
-        ...(run.pmStart === undefined || run.pmEnd === undefined
-          ? {}
-          : {
-              pmStart: run.pmStart + start,
-              pmEnd: end === run.text.length ? run.pmEnd : run.pmStart + end,
-            }),
-      };
+  sliceTextRun(run, start, end);
 
 type EmitGlyphRunOptions = {
   readonly sink: LineSink;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../utils/templatePreviewRunClass";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
 import {
   findPositionInSpan,
   getCaretPositionFromDom,

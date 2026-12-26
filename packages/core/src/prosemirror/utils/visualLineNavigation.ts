@@ -15,7 +15,11 @@ import type { Node as PmNode } from "prosemirror-model";
 import { type Plugin, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
-import { findCollapsedLineEdgeCaretTarget } from "../../layout-bridge/dom/clickToPositionDom";
+import {
+  findCollapsedLineEdgeCaretTarget,
+  findPositionInSpan,
+  positionBesideSpan,
+} from "../../layout-bridge/dom/clickToPositionDom";
 import {
   findBodyEmptyRuns,
   findBodyPmSpans,
@@ -23,6 +27,9 @@ import {
 import {
   createTextStreamRange,
   descendantTextNodes,
+  isPaintedAsOnePiece,
+  spanHoldsCaret,
+  spanTextOffset,
   totalTextLength,
 } from "../../layout-bridge/dom/textStreamDom";
 import { scrollEditorElementIntoView } from "../../paged-layout/editorScrollRoot";
@@ -104,9 +111,13 @@ export function getCaretClientX(
         return spanEl.getBoundingClientRect().left;
       continue;
     }
-    if (pmPos >= pmStart && pmPos <= pmEnd) {
+    if (spanHoldsCaret(spanEl, pmPos)) {
       const textNodes = descendantTextNodes(spanEl);
-      const charIndex = Math.min(pmPos - pmStart, totalTextLength(textNodes));
+      const charIndex = spanTextOffset(
+        spanEl,
+        pmPos,
+        totalTextLength(textNodes),
+      );
       const range = createTextStreamRange(spanEl, charIndex, charIndex);
       if (range) return range.getBoundingClientRect().left;
     }
@@ -147,7 +158,9 @@ export function findLineElementAtPosition(
     CONTENT_LINE_SELECTOR,
   );
   for (const lineEl of Array.from(allLines)) {
-    if (lineCarriesPosition(lineEl, pmPos)) return lineEl;
+    const spans = lineEl.querySelectorAll<HTMLElement>(PM_SPAN_SELECTOR);
+    if (Array.from(spans).some((span) => spanHoldsCaret(span, pmPos)))
+      return lineEl;
   }
   for (const lineEl of Array.from(allLines)) {
     const paragraph = lineEl.closest(".layout-paragraph") as HTMLElement;
@@ -200,6 +213,12 @@ export function findPositionOnLineAtClientX(
       const textNodes = descendantTextNodes(spanEl);
       const textLength = totalTextLength(textNodes);
       if (textLength === 0) return pmStart;
+      if (isPaintedAsOnePiece(spanEl, textLength))
+        return findPositionInSpan(
+          spanEl,
+          clientX,
+          (rect.top + rect.bottom) / 2,
+        );
       let lo = 0;
       let hi = textLength;
       while (lo < hi) {
@@ -239,10 +258,7 @@ export function findPositionOnLineAtClientX(
     }
   }
   if (!closestSpan) return null;
-  const rect = closestSpan.getBoundingClientRect();
-  return clientX < rect.left
-    ? (readPaintedStart(closestSpan) ?? Number.NaN)
-    : (readPaintedEnd(closestSpan) ?? Number.NaN);
+  return positionBesideSpan(closestSpan, clientX);
 }
 
 type ResolveStepOptions = {

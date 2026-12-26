@@ -8,6 +8,7 @@
  * coordinates and returns the PM position at the click point.
  */
 
+import { sliceTextRun } from "../../internal/textRunSlice";
 import {
   measuredLineAdvance,
   measuredLineContentOffset,
@@ -110,27 +111,12 @@ function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[] {
     }
 
     // Handle text runs - may need to slice
-    if (run.kind === "text") {
-      const text = run.text;
-      const isFirstRun = runIndex === line.fromRun;
-      const isLastRun = runIndex === line.toRun;
-
-      if (isFirstRun || isLastRun) {
-        const start = isFirstRun ? line.fromChar : 0;
-        const end = isLastRun ? line.toChar : text.length;
-        const slice = text.slice(start, end);
-
-        if (slice.length > 0) {
-          result.push({
-            ...run,
-            text: slice,
-          });
-        }
-      } else {
-        // Middle runs are included entirely
-        result.push(run);
-      }
-    }
+    const slice = sliceTextRun(
+      run,
+      runIndex === line.fromRun ? line.fromChar : 0,
+      runIndex === line.toRun ? line.toChar : run.text.length,
+    );
+    if (slice.text.length > 0) result.push(slice);
   }
 
   return result;
@@ -237,6 +223,10 @@ function findCharacterInLine({
   // Walk through runs measuring each one
   let currentX = 0;
   let currentCharOffset = 0;
+  // A run says itself where it stands: a value before it has another length
+  // than the marker it is painted in place of.
+  const positionIn = (run: Run, offset: number): number =>
+    (run.pmStart ?? pmStart + currentCharOffset) + offset;
 
   for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
     const run = runs[runIndex];
@@ -252,12 +242,12 @@ function findCharacterInLine({
         if (adjustedX < midpoint) {
           return {
             charOffset: currentCharOffset,
-            pmPosition: pmStart + currentCharOffset,
+            pmPosition: positionIn(run, 0),
           };
         }
         return {
           charOffset: currentCharOffset + 1,
-          pmPosition: pmStart + currentCharOffset + 1,
+          pmPosition: positionIn(run, 1),
         };
       }
 
@@ -278,12 +268,12 @@ function findCharacterInLine({
         if (adjustedX < midpoint) {
           return {
             charOffset: currentCharOffset,
-            pmPosition: pmStart + currentCharOffset,
+            pmPosition: positionIn(run, 0),
           };
         }
         return {
           charOffset: currentCharOffset + 1,
-          pmPosition: pmStart + currentCharOffset + 1,
+          pmPosition: positionIn(run, 1),
         };
       }
 
@@ -298,7 +288,7 @@ function findCharacterInLine({
       if (adjustedX >= currentX) {
         return {
           charOffset: currentCharOffset,
-          pmPosition: pmStart + currentCharOffset,
+          pmPosition: runs[runIndex - 1]?.pmEnd ?? positionIn(run, 0),
         };
       }
       currentCharOffset += 1;
@@ -328,7 +318,13 @@ function findCharacterInLine({
           findCharAtX(localX, measurement.charWidths),
         );
         const charOffset = currentCharOffset + charInRun;
-        return { charOffset, pmPosition: pmStart + charOffset };
+        if (run.templatePreview !== undefined && run.pmEnd !== undefined)
+          return {
+            charOffset,
+            pmPosition:
+              charInRun * 2 < text.length ? positionIn(run, 0) : run.pmEnd,
+          };
+        return { charOffset, pmPosition: positionIn(run, charInRun) };
       }
 
       currentX = runEndX;

@@ -29,6 +29,7 @@ import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
+import { VIEW_STATE_PLUGIN_FAMILIES } from "../internal/viewStatePlugins";
 import {
   editingFontContextOf,
   editingFontFamily,
@@ -64,7 +65,6 @@ import {
   templateSlashMenuPlugin,
   type TemplateSlashMenuState,
 } from "../prosemirror/plugins/templateSlashMenu";
-import { VIEW_STATE_PLUGIN_FAMILIES } from "../prosemirror/plugins/viewStatePlugins";
 import { singletonManager } from "../prosemirror/schema";
 import {
   CANONICAL_CONDITION,

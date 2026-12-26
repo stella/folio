@@ -32,14 +32,16 @@ import {
   readPaintedStart,
 } from "../../utils/paintedPositions";
 import { paintedPageScale } from "../../utils/paintedScale";
-import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../utils/templatePreviewRunClass";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
   descendantTextNodes,
+  isPaintedAsOnePiece,
   logicalTextOffset,
   measurePaintedSpanRange,
-  paintedTextOffset,
+  shownPreviewEndPosition,
+  spanHoldsCaret,
+  spanTextOffset,
   textBoundaryAt,
   totalTextLength,
 } from "./textStreamDom";
@@ -128,6 +130,20 @@ export function clickToPositionDom(
   return findNearestSpan(container, pageEl, clientX, clientY, zoom);
 }
 
+/** The end of a span on the side of it the pointer is. */
+export const positionBesideSpan = (
+  span: HTMLElement,
+  clientX: number,
+): number => {
+  const shownEnd = shownPreviewEndPosition(span);
+  if (shownEnd !== undefined) return shownEnd;
+  const end =
+    clientX < span.getBoundingClientRect().left
+      ? readPaintedStart(span)
+      : readPaintedEnd(span);
+  return end ?? Number.NaN;
+};
+
 /** Keeps a queried height clear of the pixel a run's box shares with its edge. */
 const GLYPH_BOX_INSET_PX = 1;
 
@@ -170,12 +186,9 @@ export function findPositionInSpan(
     return pmStart;
   }
 
-  // One piece to the reader: a field result, or a value painted in place of its
-  // marker, whose characters are none of the marker's.
-  if (
-    (pmEnd - pmStart === 1 && textLength > 1) ||
-    spanEl.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS)
-  ) {
+  const shownEnd = shownPreviewEndPosition(spanEl);
+  if (shownEnd !== undefined) return shownEnd;
+  if (isPaintedAsOnePiece(spanEl, textLength)) {
     const ownerDoc = spanEl.ownerDocument;
     const range = ownerDoc.createRange();
     const distanceToBoundary = (offset: number): number => {
@@ -370,11 +383,7 @@ function findNearestSpanInElement(
     return null;
   }
 
-  const rect = closestSpan.getBoundingClientRect();
-  if (clientX < rect.left) {
-    return readPaintedStart(closestSpan) ?? Number.NaN;
-  }
-  return readPaintedEnd(closestSpan) ?? Number.NaN;
+  return positionBesideSpan(closestSpan, clientX);
 }
 
 /**
@@ -452,13 +461,7 @@ function findNearestSpan(
     return null;
   }
 
-  const rect = closestSpan.getBoundingClientRect();
-
-  // If click is to the left, return start; if right, return end
-  if (clientX < rect.left) {
-    return readPaintedStart(closestSpan) ?? Number.NaN;
-  }
-  return readPaintedEnd(closestSpan) ?? Number.NaN;
+  return positionBesideSpan(closestSpan, clientX);
 }
 
 /**
@@ -724,13 +727,7 @@ const getPaintedSpanCaretGeometry = (
     return { left: spanRect.left, top: spanRect.top, height: lineHeight };
   }
 
-  const pmStart = readPaintedStart(span) ?? Number.NaN;
-  const charIndex = paintedTextOffset({
-    pmStart,
-    pmEnd: readPaintedEnd(span) ?? Number.NaN,
-    pmPosition: pmPos,
-    textLength: totalTextLength(textNodes),
-  });
+  const charIndex = spanTextOffset(span, pmPos, totalTextLength(textNodes));
   const boundary = textBoundaryAt(textNodes, charIndex, "start");
   if (!boundary) {
     return { left: spanRect.left, top: spanRect.top, height: lineHeight };
@@ -849,7 +846,11 @@ const textCarets = function* (
     // A tab holds only the position at its start: the one at its end belongs
     // to the next run.
     const isTab = element.classList.contains("layout-run-tab");
-    if (!(pmPos >= pmStart && (isTab ? pmPos < pmEnd : pmPos <= pmEnd))) {
+    if (
+      isTab
+        ? !(pmPos >= pmStart && pmPos < pmEnd)
+        : !spanHoldsCaret(element, pmPos)
+    ) {
       continue;
     }
     const textNodes = isTab ? [] : descendantTextNodes(element);
@@ -858,12 +859,11 @@ const textCarets = function* (
       yield { element, left, top, height: lineHeightAt(element) };
       continue;
     }
-    const charIndex = paintedTextOffset({
-      pmStart,
-      pmEnd,
-      pmPosition: pmPos,
-      textLength: totalTextLength(textNodes),
-    });
+    const charIndex = spanTextOffset(
+      element,
+      pmPos,
+      totalTextLength(textNodes),
+    );
     const boundary = textBoundaryAt(textNodes, charIndex, "start");
     if (!boundary) {
       continue;

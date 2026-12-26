@@ -84,7 +84,12 @@ import {
   createLayoutScheduler,
   TRANSACTION_LAYOUT_TIMING,
 } from "@stll/folio-core/controller/layoutScheduler";
-import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
+import {
+  createLayoutSession,
+  needsTemplatePreviewLayout,
+  NO_TEMPLATE_PREVIEW,
+  templatePreviewOf,
+} from "@stll/folio-core/controller/layoutSession";
 import {
   createNoteEditorManager,
   type NoteEditorManager,
@@ -117,7 +122,6 @@ import {
   convertHeaderFooterPmDocToContent,
   convertHeaderFooterToContent,
 } from "@stll/folio-core/layout-bridge/convert/headerFooterLayout";
-import { templatePreviewDirtyRange } from "@stll/folio-core/layout-bridge/convert/templatePreviewFlow";
 import {
   type ColumnLayout,
   resolveSectionHeaderFooterRefs,
@@ -146,14 +150,7 @@ import { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/Extens
 import { createStarterKit } from "@stll/folio-core/prosemirror/extensions/StarterKit";
 import type { CommandMap } from "@stll/folio-core/prosemirror/extensions/types";
 import { createTemplateDirectivesPlugin } from "@stll/folio-core/prosemirror/plugins/templateDirectives";
-import {
-  createTemplatePreviewValuesPlugin,
-  templatePreviewValuesKey,
-} from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
-import type {
-  TemplatePreviewEntry,
-  TemplatePreviewHiddenRange,
-} from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
+import { createTemplatePreviewValuesPlugin } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import type {
   TemplateSlashMenuKeyAction,
   TemplateSlashMenuState,
@@ -187,11 +184,6 @@ import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 const DEFAULT_PAGE_GAP = 24;
 const DEFAULT_SUGGESTION_AUTHOR = "User";
-
-// Stable empty fallback for the template-preview entries dep. A fresh `[]` per
-// run would defeat the pipeline's identity checks.
-const EMPTY_TEMPLATE_PREVIEW_ENTRIES: readonly TemplatePreviewEntry[] = [];
-const EMPTY_TEMPLATE_PREVIEW_HIDDEN: readonly TemplatePreviewHiddenRange[] = [];
 
 type HfPmsHandle = Pick<HeaderFooterEditorManager, "getView"> | null;
 
@@ -985,8 +977,8 @@ export function useDocxEditor(
           readFontSetSignature,
           buildFootnoteRenderItems,
           describeInvalidHighlightMarks,
-          emptyTemplatePreviewEntries: EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-          emptyTemplatePreviewHidden: EMPTY_TEMPLATE_PREVIEW_HIDDEN,
+          emptyTemplatePreviewEntries: NO_TEMPLATE_PREVIEW.entries,
+          emptyTemplatePreviewHidden: NO_TEMPLATE_PREVIEW.hidden,
           hyphenationReadiness,
           markupView: toValue(markupView),
           showCommentHighlights: toValue(showCommentHighlights),
@@ -1155,25 +1147,20 @@ export function useDocxEditor(
     { immediate: true },
   );
 
-  /**
-   * Whether the state's template preview differs from the one on the pages: its
-   * values and hidden blocks are laid out as text, so a new one is a new layout.
-   */
-  function showsOtherPreview(state: EditorState): boolean {
-    const next = templatePreviewValuesKey.getState(state);
-    const painted = session.lastTemplatePreview;
-    return (
-      (next?.preview?.mode ?? "plain") !== painted.mode ||
-      templatePreviewDirtyRange(painted, {
-        entries: next?.entries ?? EMPTY_TEMPLATE_PREVIEW_ENTRIES,
-        hidden: next?.hidden ?? EMPTY_TEMPLATE_PREVIEW_HIDDEN,
-      }) !== null
-    );
+  let shownPreview = NO_TEMPLATE_PREVIEW;
+
+  /** Follow the state's template preview; whether it needs other pages. */
+  function followTemplatePreview(state: EditorState): boolean {
+    const next = templatePreviewOf(state, shownPreview);
+    if (next === shownPreview) return false;
+    shownPreview = next;
+    return needsTemplatePreviewLayout(session.lastTemplatePreview, next);
   }
 
   function handleTransaction(update: HiddenEditorTransactionUpdate): void {
     const { newState, docChanged } = update;
     editorState.value = newState;
+    const previewNeedsLayout = followTemplatePreview(newState);
     if (docChanged) {
       // The model only reads the session's document, so it takes it without
       // a copy; hosts get theirs when the change is notified.
@@ -1191,7 +1178,7 @@ export function useDocxEditor(
           : undefined,
       );
       documentChangeNotifier.schedule(notifyDocumentChange);
-    } else if (showsOtherPreview(newState)) {
+    } else if (previewNeedsLayout) {
       scheduler.schedule();
     }
     syncCoordinator.requestRender();

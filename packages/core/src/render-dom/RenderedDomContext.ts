@@ -18,6 +18,8 @@ import {
   createTextStreamRange,
   descendantTextNodes,
   measurePaintedSpanRange,
+  spanHoldsCaret,
+  spanTextOffset,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
 import type { CaretLookup } from "../layout-bridge/engine/selectionRects";
@@ -82,12 +84,17 @@ const textCarets = function* (
     const pmStart = readPaintedStart(element) ?? Number.NaN;
     const pmEnd = readPaintedEnd(element) ?? Number.NaN;
     const isTab = element.classList.contains("layout-run-tab");
-    if (!(pmPos >= pmStart && (isTab ? pmPos < pmEnd : pmPos <= pmEnd))) {
+    if (
+      isTab
+        ? !(pmPos >= pmStart && pmPos < pmEnd)
+        : !spanHoldsCaret(element, pmPos)
+    ) {
       continue;
     }
     const textNodes = isTab ? [] : descendantTextNodes(element);
-    const charIndex = Math.min(
-      Math.max(0, pmPos - pmStart),
+    const charIndex = spanTextOffset(
+      element,
+      pmPos,
       totalTextLength(textNodes),
     );
     const anchor =

@@ -11,6 +11,8 @@ import { previewBleedPx } from "../display-list/build/previewPrimitives";
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
 import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../internal/templatePreviewRunClass";
+import { sliceTextRun } from "../internal/textRunSlice";
 import { measuredLineBaseline } from "../layout-engine/measure";
 import {
   automaticRunGap,
@@ -127,7 +129,6 @@ import {
   type ScriptClass,
   segmentByScript,
 } from "../utils/scriptSegments";
-import { TEMPLATE_PREVIEW_RUN_CLASS } from "../utils/templatePreviewRunClass";
 import { applyTextAdvanceGaps } from "../utils/textAdvanceGapsDom";
 import { trailingSpaceStart } from "../utils/trailingText";
 import { anchorTargetAttrs, sanitizeExternalUrl } from "../utils/urlSecurity";
@@ -925,6 +926,8 @@ function renderTextRun(
     if (run.templatePreview === "highlighted") {
       span.classList.add(`${TEMPLATE_PREVIEW_RUN_CLASS}--highlighted`);
     }
+    if (run.templatePreviewEnd !== undefined)
+      span.dataset["templatePreviewEnd"] = run.templatePreviewEnd;
   }
 
   applyRunStyles(span, run);
@@ -2025,37 +2028,7 @@ export function sliceRunsForLine(
       const startChar = runIndex === line.fromRun ? line.fromChar : 0;
       const endChar = runIndex === line.toRun ? line.toChar : run.text.length;
 
-      // Slice the text if needed
-      if (startChar > 0 || endChar < run.text.length) {
-        const slicedText = run.text.slice(startChar, endChar);
-        // Clamp to the run's own pmEnd: template-preview value runs keep the
-        // source marker's PM range while carrying longer text, so a naive
-        // char-offset projection would claim PM positions past the marker
-        // and overlap the following runs' data-pm spans. A no-op for normal
-        // runs, where pmStart + text.length === pmEnd. The marker's end belongs
-        // to the value's last line alone, so the caret after it stands there.
-        const isValue = run.templatePreview !== undefined;
-        const isLastSlice = endChar === run.text.length;
-        const clampPm = (position: number): number =>
-          run.pmEnd === undefined
-            ? position
-            : Math.min(position, isValue ? run.pmEnd - 1 : run.pmEnd);
-        result.push({
-          ...run,
-          text: slicedText,
-          ...(run.pmStart !== undefined
-            ? {
-                pmStart: clampPm(run.pmStart + startChar),
-                pmEnd:
-                  isValue && isLastSlice && run.pmEnd !== undefined
-                    ? run.pmEnd
-                    : clampPm(run.pmStart + endChar),
-              }
-            : {}),
-        });
-      } else {
-        result.push(run);
-      }
+      result.push(sliceTextRun(run, startChar, endChar));
     } else {
       // Non-text runs are included as-is
       result.push(run);
@@ -2153,16 +2126,7 @@ export function splitTextRunsByEastAsia(runs: Run[]): Run[] {
     })) {
       result.push(
         formatTextRunForScript(
-          {
-            ...run,
-            text: segment.text,
-            ...(run.pmStart !== undefined
-              ? {
-                  pmStart: run.pmStart + offset,
-                  pmEnd: run.pmStart + offset + segment.text.length,
-                }
-              : {}),
-          },
+          sliceTextRun(run, offset, offset + segment.text.length),
           segment.script,
         ),
       );
@@ -2210,21 +2174,10 @@ const stripCollapsedLineEdgeFormatting = (run: TextRun): TextRun => {
   return rest;
 };
 
-const splitTextRunAt = (run: TextRun, index: number): [TextRun, TextRun] => {
-  const leading = { ...run, text: run.text.slice(0, index) };
-  const trailing = { ...run, text: run.text.slice(index) };
-  if (run.pmStart === undefined) {
-    return [leading, trailing];
-  }
-
-  const splitPosition = Math.min(
-    run.pmStart + index,
-    run.pmEnd ?? Number.POSITIVE_INFINITY,
-  );
-  leading.pmEnd = splitPosition;
-  trailing.pmStart = splitPosition;
-  return [leading, trailing];
-};
+const splitTextRunAt = (run: TextRun, index: number): [TextRun, TextRun] => [
+  sliceTextRun(run, 0, index),
+  sliceTextRun(run, index, run.text.length),
+];
 
 /**
  * Word keeps ordinary line-edge spaces addressable in the document model but
