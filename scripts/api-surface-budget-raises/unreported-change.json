@@ -1,0 +1,5 @@
+{
+  "core": { "declarationBytes": 1500 },
+  "react": { "declarationBytes": 2200, "declarationLines": 60 },
+  "vue": { "declarationBytes": 2800, "declarationLines": 70 }
+}

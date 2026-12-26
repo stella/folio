@@ -344,6 +344,10 @@ export type DocxEditorProps = {
     onSave?: (buffer: ArrayBuffer) => void;
     author?: string;
     onChange?: (document: Document_2) => void;
+    onUnreportedChange?: (change: {
+        document: Document_2;
+        source: DocxInput | Document_2;
+    }) => void;
     onSelectionChange?: (state: SelectionState | null) => void;
     onSelectionTextChange?: (selection: {
         from: number;

@@ -654,7 +654,7 @@ import { useDocxEditorRefApi } from "../composables/useDocxEditorRefApi";
 import { useFindReplace } from "../composables/useFindReplace";
 import { useFontLifecycle } from "../composables/useFontLifecycle";
 import { useFormattingActions } from "../composables/useFormattingActions";
-import { useHostReport } from "../composables/useHostReport";
+import { useHostListens, useHostReport } from "../composables/useHostReport";
 import { useHyperlinkManagement } from "../composables/useHyperlinkManagement";
 import { useImageActions } from "../composables/useImageActions";
 import { useKeyboardShortcuts } from "../composables/useKeyboardShortcuts";
@@ -745,8 +745,13 @@ const props = withDefaults(defineProps<DocxEditorProps>(), {
 // Keep the mount-time host plugins stable across document replacements.
 const externalPlugins = props.plugins ?? [];
 
+type UnreportedChange = Parameters<
+  NonNullable<DocxEditorProps["onUnreportedChange"]>
+>[0];
+
 const emit = defineEmits<{
   (e: "change", doc: Document): void;
+  (e: "unreported-change", change: UnreportedChange): void;
   (e: "update:document", doc: Document | null): void;
   (e: "error", error: Error): void;
   (e: "ready"): void;
@@ -769,6 +774,7 @@ const isDark = useColorMode();
 provideDocxPortalClass(isDark);
 
 const reportToHost = useHostReport();
+const hostListens = useHostListens();
 
 /** Hand the host a document it owns; its listeners share it. */
 function notifyHostDocument(doc: Document): void {
@@ -1060,6 +1066,13 @@ const {
     props.onSlashMenuKeyAction?.(action) ?? false,
   // The editor's notifications already carry a copy the host owns.
   onChange: notifyHostDocument,
+  get onUnreportedChange() {
+    if (!hostListens("unreported-change")) return undefined;
+    return (change: UnreportedChange) =>
+      reportToHost("unreported-change", [change], () =>
+        emit("unreported-change", change),
+      );
+  },
   onError: reportEditorError,
   onSelectionUpdate: (state) => {
     props.onSelectionChange?.(extractSelectionState(state));
