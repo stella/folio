@@ -47,10 +47,17 @@ class MalformedFailureMarkerError extends TaggedError(
   message: string;
 }> {}
 
+/** A runner's result line, whose title may name the marker. */
+const RESULT_LINE = /(?:^|\s)\((?:pass|fail|skip|todo)\) /u;
+
 export const extractFailureMarkers = (log: string): FailureMarker[] =>
   log.split("\n").flatMap((line, index) => {
     const start = line.indexOf("FOLIO_FAILURE");
     if (start === -1) return [];
+    const isTitle =
+      RESULT_LINE.test(line.slice(0, start)) &&
+      !line.slice(start).startsWith(`${MARKER}{`);
+    if (isTitle) return [];
     const malformed = () =>
       new MalformedFailureMarkerError({
         message: `Malformed FOLIO_FAILURE line ${index + 1}`,
