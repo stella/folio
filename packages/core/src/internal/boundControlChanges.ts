@@ -17,8 +17,8 @@ export type BoundControlRecord = {
    * what was typed in another control on its node.
    */
   isAccepted?: boolean;
-  /** Whether it came holding tracked text, which opening leaves as it is. */
-  isSuggested?: boolean;
+  /** What it showed when it came holding tracked text no one had judged. */
+  suggested?: string;
   /**
    * Set for a control an edit added: a `copy`, which shows the value of the
    * others on its node until it is edited, or a `piece` cut from another,
@@ -27,6 +27,14 @@ export type BoundControlRecord = {
   added?: "copy" | "piece";
   /** Whether no one typed the text it was added with: it states no value. */
   isUntyped?: boolean;
+};
+
+/** A control that came with suggestions, each of them judged since. */
+export type BoundControlJudgment = {
+  /** What it showed with them made. */
+  suggested: string;
+  /** Whether the next open would fill it from its store. */
+  isFilledOnOpen: boolean;
 };
 
 /** A control an edit removed. */
@@ -39,6 +47,8 @@ export type RemovedBoundControl = {
   text: string;
   /** Whether it stood outside every pending tracked change. */
   isCounted: boolean;
+  /** Set where every suggestion it came with had been judged by then. */
+  judgment?: BoundControlJudgment;
   record: BoundControlRecord;
 };
 

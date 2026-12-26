@@ -30,7 +30,10 @@ import type {
   Run,
   RunContent,
 } from "../types/document";
-import type { BoundControlChanges } from "./boundControlChanges";
+import type {
+  BoundControlChanges,
+  BoundControlJudgment,
+} from "./boundControlChanges";
 import {
   type BoundControl,
   boundControlsIn,
@@ -40,6 +43,7 @@ import {
   DATA_BINDING,
   holdsSuggestedText,
   isShown,
+  judgmentOf,
   linesOf,
   recordOfUntouched,
   shownRunsOf,
@@ -51,23 +55,6 @@ const DOCUMENT_RELATIONSHIPS = "word/_rels/document.xml.rels";
 
 const paragraphIdsOf = (paragraphs: readonly Paragraph[]): string[] =>
   paragraphs.flatMap(({ paraId }) => paraId ?? []);
-
-/** Whether opening fills the control from its store when the two disagree. */
-const isFilledOnOpen = ({ content, suggestion }: BoundControl): boolean => {
-  if (suggestion !== undefined) return false;
-  const [block, ...others] = content.type === "block" ? content.blocks : [];
-  const own = content.type === "inline" ? content.items : [];
-  const items =
-    others.length === 0 && block?.type === "paragraph" ? block.content : own;
-  return (
-    items.length > 0 &&
-    items.every(
-      (item) =>
-        item.type === "run" &&
-        item.content.every(({ type }) => type === "text"),
-    )
-  );
-};
 
 /** Whether a control holds, or is, a tracked change no one has judged. */
 const hasPendingChange = (control: BoundControl): boolean => {
@@ -219,10 +206,19 @@ export const saveBoundControls = async ({
     if (node !== undefined && suggestion !== "insertion")
       onNode.set(node.key, (onNode.get(node.key) ?? 0) + 1);
   }
-  const values = new Map<
-    string,
-    { node: BoundNode; value: string; earlier: string[] }
-  >();
+  // Judging the tracked text in a control states what is left, also once an
+  // edit removed the control. Formatting it, or taking a comment off it, states
+  // nothing.
+  const states = (
+    judgment: BoundControlJudgment | undefined,
+    text: string,
+    node: BoundNode | undefined,
+  ) =>
+    judgment !== undefined &&
+    node !== undefined &&
+    text !== node.value &&
+    (judgment.isFilledOnOpen || judgment.suggested === node.value);
+  const values = new Map<string, { node: BoundNode; value: string }>();
   let unwritten = 0;
   let replaced = 0;
   const edits = [
@@ -230,8 +226,8 @@ export const saveBoundControls = async ({
       const { binding, access, suggestion } = control;
       // A control an insertion adds is there once that is accepted.
       if (suggestion === "insertion") return [];
-      const { added, at, base, isAccepted, isSuggested, isUntyped, prompt } =
-        recordOf(control);
+      const record = recordOf(control);
+      const { added, at, base, isAccepted, isUntyped, prompt } = record;
       const text = textOf(control);
       const node = nodeOf(binding);
       // The last control on a node states what it shows, a prompt nothing. One
@@ -247,22 +243,15 @@ export const saveBoundControls = async ({
               isAccepted,
             };
       if (added === "piece") return [];
-      // Judging the tracked text in a control states what is left, which the
-      // next open would fill from a store that never held it. Formatting it, or
-      // taking a comment off it, states nothing.
-      const isJudged =
-        isSuggested &&
-        added === undefined &&
-        node !== undefined &&
-        text !== node.value &&
-        isFilledOnOpen(control);
-      return text !== base || isJudged
+      return text !== base || states(judgmentOf(control, record), text, node)
         ? { binding, access, text, at, isAccepted }
         : [];
     }),
     ...changes.removed.flatMap(
-      ({ binding, access, text, isCounted, record }) =>
-        isCounted && record.added !== "piece" && text !== record.base
+      ({ binding, access, text, isCounted, judgment, record }) =>
+        isCounted &&
+        record.added !== "piece" &&
+        (text !== record.base || states(judgment, text, nodeOf(binding)))
           ? {
               binding,
               access,
@@ -279,10 +268,9 @@ export const saveBoundControls = async ({
       unwritten += text === node?.value ? 0 : 1;
     else {
       const last = values.get(node.key);
-      const earlier = last === undefined ? [] : [...last.earlier, last.value];
-      if (isAccepted === true)
-        replaced += earlier.filter((value) => value !== text).length;
-      values.set(node.key, { node, value: text, earlier });
+      if (isAccepted === true && last !== undefined && last.value !== text)
+        replaced += 1;
+      values.set(node.key, { node, value: text });
     }
   }
 

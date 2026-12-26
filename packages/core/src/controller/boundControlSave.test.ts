@@ -139,7 +139,7 @@ const readBack = async (buffer: ArrayBuffer) => {
   const reopened = await FolioDocxReviewer.fromBuffer(buffer);
   return {
     buffer,
-    value: /<party>(.*)<\/party>|<party\/>/u.exec(store)?.[1] ?? "",
+    value: /<party>(.*)<\/party>|<party\/>/su.exec(store)?.[1] ?? "",
     store,
     body: await partText("word/document.xml"),
     header: await partText("word/header1.xml"),
@@ -1189,6 +1189,219 @@ describe("a suggestion in a bound control", () => {
       ).toEqual(agreed("new"));
     },
   );
+
+  const TAKEN = { value: "new", twin: run("new"), third: run("new") };
+  const removeFirst = typing({ from: 0, to: 3, text: "" });
+
+  test("rejected keeps its restoration when the control is then removed", async () => {
+    const session = await openSession(await threeControls(TAKEN));
+    session.edit(reject(DELETION, INSERTION));
+    session.edit(removeFirst);
+    const removed = { value: "old", text: ["", "old", "old"], reports: [] };
+    expect(outcome(await session.save())).toEqual(removed);
+    session.edit("undo");
+    expect(outcome(await session.save())).toEqual(agreed("old"));
+    session.edit("undo");
+    session.edit("redo");
+    session.edit("redo");
+    expect(outcome(await session.save())).toEqual(removed);
+  });
+
+  test("a value typed in a twin stands when a rejected control is removed before it", async () => {
+    const outcomeOf = async (edits: Edit[]) =>
+      outcome(await editAndSave(await threeControls(TAKEN), edits));
+    expect(
+      await outcomeOf([
+        reject(DELETION, INSERTION),
+        removeFirst,
+        typeOver("typed", TWIN),
+      ]),
+    ).toEqual({ value: "typed", text: ["", "typed", "typed"], reports: [] });
+  });
+
+  test("no one judged writes nothing when its control is removed", async () => {
+    const saved = await editAndSave(await threeControls(TAKEN), [
+      typing({ from: 0, to: 6, text: "" }),
+    ]);
+    expect(outcome(saved)).toEqual({
+      value: "new",
+      text: ["", "new", "new"],
+      reports: [],
+    });
+  });
+
+  test("accepted with the value typed last replaces nothing", async () => {
+    expect(
+      outcome(
+        await editAndSave(await threeControls(), [
+          typeOver("red", TWIN),
+          typeOver("new", THIRD),
+          accept(DELETION, INSERTION),
+        ]),
+      ),
+    ).toEqual(agreed("new"));
+  });
+
+  describe("of a paragraph break", () => {
+    const BREAK = 9;
+    const CUT = 10;
+    /** A control of two paragraphs, the break between them a suggestion. */
+    const lines = (text: string) =>
+      text
+        .split("\n")
+        .map((line) => run(line))
+        .join("<w:r><w:br/></w:r>");
+    const twoParagraphs = (
+      kind: "ins" | "del",
+      value: string,
+      second = run("B"),
+    ) =>
+      packageOf({
+        body: `${control(40, `${paragraph(BLOCK, `<w:pPr><w:rPr><w:${kind} w:id="${String(BREAK)}" w:author="A"/></w:rPr></w:pPr>${run("A")}`)}${paragraph("10000004", second)}`)}${paragraph(TWIN, control(41, lines(value)))}${paragraph(THIRD, control(42, lines(value)))}`,
+        store: store(value),
+      });
+    const both = (value: string) => [value, value];
+
+    test.each([
+      ["inserted, no one judged", "ins", "AB", [], "AB", ["A", "B"]],
+      ["inserted, accepted", "ins", "AB", [accept(BREAK)], "A\nB", ["A", "B"]],
+      ["inserted, rejected", "ins", "AB", [reject(BREAK)], "AB", ["AB"]],
+      ["deleted, no one judged", "del", "A\nB", [], "A\nB", ["A", "B"]],
+      ["deleted, accepted", "del", "A\nB", [accept(BREAK)], "AB", ["AB"]],
+      ["deleted, rejected", "del", "A\nB", [reject(BREAK)], "A\nB", ["A", "B"]],
+      // The file arrived with the suggestion taken into the property.
+      ["inserted, already taken", "ins", "A\nB", [], "A\nB", ["A", "B"]],
+      [
+        "inserted, already taken, rejected",
+        "ins",
+        "A\nB",
+        [reject(BREAK)],
+        "AB",
+        ["AB"],
+      ],
+      ["deleted, already taken", "del", "AB", [], "AB", ["A", "B"]],
+      [
+        "deleted, already taken, rejected",
+        "del",
+        "AB",
+        [reject(BREAK)],
+        "A\nB",
+        ["A", "B"],
+      ],
+    ] satisfies [
+      string,
+      "ins" | "del",
+      string,
+      Decision[],
+      string,
+      string[],
+    ][])("%s", async (_, kind, held, decisions, value, own) => {
+      expect(
+        outcome(await editAndSave(await twoParagraphs(kind, held), decisions)),
+      ).toEqual({ value, text: [...own, ...both(value)], reports: [] });
+    });
+
+    test.each([
+      ["inserted", "ins", "ABZ", "AB", "A\nB", ["A", "B"]],
+      ["deleted", "del", "A\nBZ", "A\nB", "AB", ["AB"]],
+    ] satisfies [string, "ins" | "del", string, string, string, string[]][])(
+      "%s and pending beside an accepted deletion counts as it stood",
+      async (_, kind, held, value, then, own) => {
+        const session = await openSession(
+          await twoParagraphs(
+            kind,
+            held,
+            `${run("B")}${change("del", CUT, "Z")}`,
+          ),
+        );
+        session.edit(accept(CUT));
+        const pending = await session.save();
+        expect(outcome(pending)).toEqual({
+          value,
+          text: ["A", "B", ...both(value)],
+          reports: [],
+        });
+        expect(pending.body).toContain(`<w:${kind} w:id="${String(BREAK)}"`);
+        session.edit(accept(BREAK));
+        expect(outcome(await session.save())).toEqual({
+          value: then,
+          text: [...own, ...both(then)],
+          reports: [],
+        });
+      },
+    );
+
+    test.each([
+      ["inserted", "ins", "AB", "A\nB", ["A", "B"]],
+      ["deleted", "del", "A\nB", "AB", ["AB"]],
+    ] satisfies [string, "ins" | "del", string, string, string[]][])(
+      "%s and accepted after a twin was typed in says it replaced that",
+      async (_, kind, held, value, own) => {
+        expect(
+          outcome(
+            await editAndSave(await twoParagraphs(kind, held), [
+              typeOver("typed", TWIN, held.length),
+              accept(BREAK),
+            ]),
+          ),
+        ).toEqual({
+          value,
+          text: [...own, ...both(value)],
+          reports: ["boundControlReplaced"],
+        });
+      },
+    );
+
+    test("inserted and then deleted is no break either way", async () => {
+      const source = await packageOf({
+        body: `${control(40, `${paragraph(BLOCK, `<w:pPr><w:rPr><w:ins w:id="9" w:author="A"/><w:del w:id="10" w:author="B"/></w:rPr></w:pPr>${run("A")}`)}${paragraph("10000004", run("B"))}`)}${paragraph(TWIN, control(41, run("AB")))}`,
+        store: store("AB"),
+      });
+      for (const decision of [accept(BREAK, CUT), reject(BREAK, CUT)])
+        expect(outcome(await editAndSave(source, [decision]))).toEqual({
+          value: "AB",
+          text: ["AB", "AB"],
+          reports: [],
+        });
+      expect(outcome(await editAndSave(source, [accept(BREAK)]))).toEqual({
+        value: "A\nB",
+        text: ["A", "B", "A\nB"],
+        reports: [],
+      });
+    });
+
+    test("made and accepted in the editor follows the same rule", async () => {
+      const session = await openSession(
+        await packageOf({
+          body: `${control(40, paragraph(BLOCK, run("AB")))}${paragraph(TWIN, control(41, run("AB")))}`,
+          store: store("AB"),
+        }),
+      );
+      session.suggest({
+        type: "splitParagraph",
+        at: at(1),
+        newBlockId: "10000004",
+      });
+      expect(outcome(await session.save())).toEqual({
+        value: "AB",
+        text: ["A", "B", "AB"],
+        reports: [],
+      });
+      const [block] = session.document().package.document.content;
+      const breaks =
+        block?.type === "blockSdt"
+          ? block.content.flatMap((held) =>
+              held.type === "paragraph" ? (held.pPrMark?.info.id ?? []) : [],
+            )
+          : [];
+      session.edit(accept(...breaks));
+      expect(outcome(await session.save())).toEqual({
+        value: "A\nB",
+        text: ["A", "B", "A\nB"],
+        reports: [],
+      });
+    });
+  });
 
   test("accepted elsewhere in one control only gives way to the store on opening", async () => {
     const source = await threeControls({ first: run("new") });

@@ -27,7 +27,10 @@ import type {
   TableRow,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
-import type { BoundControlRecord } from "./boundControlChanges";
+import type {
+  BoundControlJudgment,
+  BoundControlRecord,
+} from "./boundControlChanges";
 
 export const DATA_BINDING = "dataBinding";
 
@@ -89,6 +92,17 @@ const SUGGESTIONS: Partial<
   tableRowDeletion: "deletion",
   tableCellDeletion: "deletion",
 };
+
+/** What each tracked change makes of the paragraph break it marks. */
+const BREAK_SUGGESTIONS = {
+  ins: "insertion",
+  moveTo: "insertion",
+  del: "deletion",
+  moveFrom: "deletion",
+} as const satisfies Record<
+  NonNullable<Paragraph["pPrMark"]>["kind"],
+  ControlSuggestion
+>;
 
 /** The change around something, given those around it: a deletion wins. */
 const suggestionOf = (
@@ -374,22 +388,73 @@ export const linesOf = ({
 export const shownRunsOf = (control: Pick<BoundControl, "content">): Run[][] =>
   linesOf(control).map(shownRuns);
 
-const textOfLines = (lines: readonly (readonly Run[])[]): string =>
-  lines
-    .map((runs) =>
-      runs
+/** What is suggested of a break: one can be added and then taken out again. */
+const suggestionsOfBreak = ({
+  kind,
+  deletion,
+}: NonNullable<Paragraph["pPrMark"]>): ControlSuggestion[] => [
+  BREAK_SUGGESTIONS[kind],
+  ...(deletion === undefined ? [] : (["deletion"] as const)),
+];
+
+/**
+ * What tracked changes make of the break after each paragraph of a control.
+ * The last break of a list of blocks joins nothing in it, so it has none.
+ */
+const suggestedBreaksIn = (
+  blocks: readonly BlockContent[],
+): ControlSuggestion[][] =>
+  blocks.flatMap((block, index): ControlSuggestion[][] => {
+    switch (block.type) {
+      case "paragraph":
+        return [
+          block.pPrMark !== undefined && blocks[index + 1]?.type === "paragraph"
+            ? suggestionsOfBreak(block.pPrMark)
+            : [],
+        ];
+      case "table":
+        return block.rows.flatMap(({ cells }) =>
+          cells.flatMap(({ content }) => suggestedBreaksIn(content)),
+        );
+      case "blockSdt":
+      case "blockCustomXml":
+        return suggestedBreaksIn(block.content);
+      default:
+        return [];
+    }
+  });
+
+const suggestedBreaksOf = ({
+  content,
+}: Pick<BoundControl, "content">): ControlSuggestion[][] =>
+  content.type === "inline" ? [] : suggestedBreaksIn(content.blocks);
+
+/** The text of `lines`, without the breaks that `gone` changes suggest. */
+const textOfLines = (
+  control: Pick<BoundControl, "content">,
+  lines: readonly (readonly Run[])[],
+  gone: ControlSuggestion,
+): string => {
+  const breaks = suggestedBreaksOf(control);
+  return lines
+    .map((runs, index) => {
+      const text = runs
         .flatMap(({ content }) => content.map((item) => characterOf(item)))
-        .join(""),
-    )
-    .join("\n");
+        .join("");
+      return index === lines.length - 1 || breaks[index]?.includes(gone)
+        ? text
+        : `${text}\n`;
+    })
+    .join("");
+};
 
 /** What a control shows, tracked changes shown as made and a prompt included. */
 export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
-  textOfLines(shownRunsOf(control));
+  textOfLines(control, shownRunsOf(control), "deletion");
 
 /** What a control holds while no one has judged its tracked changes. */
 const settledTextOf = (control: Pick<BoundControl, "content">): string =>
-  textOfLines(linesOf(control).map(settledRuns));
+  textOfLines(control, linesOf(control).map(settledRuns), "insertion");
 
 /**
  * Whether a control still shows a prompt (`w:showingPlcHdr`). An edit leaves
@@ -433,15 +498,50 @@ export const recordOfUntouched = (
     at: 0,
     prompt,
     isTouched: false,
-    ...(holdsSuggestedText(control) && { isSuggested: true }),
+    ...(holdsSuggestedText(control) && { suggested: shownTextOf(control) }),
   };
 };
 
-/** Whether a control holds tracked text no one has judged. */
+/** Whether opening fills the control from its store when the two disagree. */
+const isFilledOnOpen = ({
+  content,
+}: Pick<BoundControl, "content">): boolean => {
+  const [block, ...others] = content.type === "block" ? content.blocks : [];
+  const own = content.type === "inline" ? content.items : [];
+  const items =
+    others.length === 0 && block?.type === "paragraph" ? block.content : own;
+  return (
+    items.length > 0 &&
+    items.every(
+      (item) =>
+        item.type === "run" &&
+        item.content.every(({ type }) => type === "text"),
+    )
+  );
+};
+
+/**
+ * Whether what is left of a control that came with suggestions states its
+ * value although its text is the one it came with, given what the store holds.
+ * It does once every suggestion is judged, where the store came with the
+ * suggested text or the next open would fill the control with another one.
+ */
+export const judgmentOf = (
+  control: BoundControl,
+  { added, suggested }: BoundControlRecord,
+): BoundControlJudgment | undefined =>
+  suggested === undefined ||
+  added !== undefined ||
+  control.suggestion !== undefined ||
+  holdsSuggestedText(control)
+    ? undefined
+    : { suggested, isFilledOnOpen: isFilledOnOpen(control) };
+
+/** Whether a control holds tracked text or a break no one has judged. */
 export const holdsSuggestedText = (
   control: Pick<BoundControl, "content">,
 ): boolean => {
-  let isFound = false;
+  let isFound = suggestedBreaksOf(control).some(({ length }) => length > 0);
   visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
     if (
       (item.type === "insertion" ||

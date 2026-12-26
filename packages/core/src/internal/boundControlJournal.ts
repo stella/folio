@@ -16,6 +16,7 @@ import {
   boundControlStories,
   boundControlText,
   isShown,
+  judgmentOf,
   recordOfUntouched,
   shownTextOf,
 } from "./boundControls";
@@ -406,6 +407,7 @@ export class BoundControlJournal {
       if (staying.has(control)) continue;
       const { binding, access, suggestion } = control;
       const record = this.recordOf(control);
+      const judgment = judgmentOf(control, record);
       this.touched.add(binding);
       entries.set(`#${control.key}`, undefined);
       entries.set(newKey(), {
@@ -416,6 +418,7 @@ export class BoundControlJournal {
           shown: shownTextOf(control),
           text: boundControlText(control, record.prompt),
           isCounted: suggestion === undefined,
+          ...(judgment && { judgment }),
           record,
         },
       });
