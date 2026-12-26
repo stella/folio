@@ -10,7 +10,9 @@
  * document, page, kind and item, which the census cannot: its signatures erase
  * per-file values so that files group. The run fails when any document drops
  * something silently, has a layout the audit cannot enumerate, fails to
- * export, or cannot be read, and when it audits no document at all. A package
+ * export, or cannot be read, and when it audits no document at all. A drop
+ * `corpus/expected-pdf-drops.json` gives a reason for is listed, not failed;
+ * once it is gone the run fails until its entry is removed. A package
  * `corpus/expected-refusals.json` says folio declines is listed, not failed:
  * the corpus gate ratchets those.
  */
@@ -22,6 +24,10 @@ import path from "node:path";
 
 import { buildFileList, loadExpectedRefusals } from "./corpus-gate";
 import { classifyCorpusFile } from "./lib/corpus-classify";
+import {
+  loadExpectedPdfDrops,
+  partitionPdfDrops,
+} from "./lib/corpus-expected-pdf-drops";
 import {
   type AuditGap,
   auditPdfExport,
@@ -215,6 +221,8 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   const refusals: (DocumentRef & { reason: string })[] = [];
   const unreadable: (DocumentRef & { reason: string })[] = [];
   const notADocx: (DocumentRef & { reason: string })[] = [];
+  /** The files exported, or declined as expected. */
+  const checked = new Set<string>();
   let duplicates = 0;
   let audited = 0;
   let pages = 0;
@@ -258,12 +266,13 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
         cause === undefined
           ? audit.reason
           : `${audit.reason} ${describeError(cause)}`;
-      (isExpectedRefusal(expectedRefusals, cause)
-        ? refusals
-        : exportFailures
-      ).push({ ...ref, reason });
+      if (isExpectedRefusal(expectedRefusals, cause)) {
+        refusals.push({ ...ref, reason });
+        checked.add(entry.sha256);
+      } else exportFailures.push({ ...ref, reason });
       continue;
     }
+    checked.add(entry.sha256);
     pages += audit.pageCount;
     for (const { pageIndex, kind, layer, item } of audit.drops) {
       drops.push({ ...ref, page: pageIndex + 1, kind, layer, item });
@@ -273,8 +282,14 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     }
   }
 
+  const { unexpected, expected, gone } = partitionPdfDrops({
+    drops,
+    expected: await loadExpectedPdfDrops(),
+    checked,
+  });
   const failing = new Set([
-    ...drops.map(({ document }) => document),
+    ...unexpected.map(({ document }) => document),
+    ...gone.map(({ document }) => document),
     ...gaps.map(({ document }) => document),
     ...exportFailures.map(({ document }) => document),
     ...unreadable.map(({ document }) => document),
@@ -290,7 +305,9 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     auditedPages: pages,
     duplicates,
     failingFiles: failing.size,
-    drops,
+    drops: unexpected,
+    expectedDrops: expected,
+    goneDrops: gone,
     gaps,
     exportFailures,
     refusals,
@@ -308,16 +325,22 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   const lines = [
     `PDF export audit, ${scope}, in ${seconds}s -> ${outPath}`,
     `  ${String(audited)} documents, ${String(pages)} pages audited; ${String(duplicates)} duplicates, ${String(notADocx.length)} not a DOCX`,
-    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(gaps.length)} unenumerable layouts; ${String(exportFailures.length)} export failures; ${String(refusals.length)} expected refusals; ${String(unreadable.length)} unreadable`,
-    ...drops
+    `  ${String(unexpected.length)} silent drops in ${String(new Set(unexpected.map(({ document }) => document)).size)} documents; ${String(expected.length)} expected drops; ${String(gaps.length)} unenumerable layouts; ${String(exportFailures.length)} export failures; ${String(refusals.length)} expected refusals; ${String(unreadable.length)} unreadable`,
+    ...unexpected
       .slice(0, REPORTED_DROPS)
       .map(
         ({ document, page, kind, layer, item }) =>
           `  DROP ${document} page ${String(page)} ${kind} (${layer}): ${item}`,
       ),
-    ...(drops.length > REPORTED_DROPS
-      ? [`  … ${String(drops.length - REPORTED_DROPS)} more in the artifact`]
+    ...(unexpected.length > REPORTED_DROPS
+      ? [
+          `  … ${String(unexpected.length - REPORTED_DROPS)} more in the artifact`,
+        ]
       : []),
+    ...gone.map(
+      ({ document, page, item }) =>
+        `  GONE ${document} page ${String(page)}: ${item}; remove it from corpus/expected-pdf-drops.json`,
+    ),
     ...[...gaps, ...exportFailures, ...unreadable].map(
       ({ document, reason }) => `  FAILED ${document}: ${reason}`,
     ),

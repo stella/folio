@@ -38,6 +38,11 @@ import { base64ToBytes } from "@stll/utf8-boundaries";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { loadExpectedRefusals } from "./corpus-gate";
 import { auditCorpusEntry } from "./corpus-pdf-export";
+import {
+  type ExpectedPdfDrop,
+  loadExpectedPdfDrops,
+  partitionPdfDrops,
+} from "./lib/corpus-expected-pdf-drops";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
@@ -53,6 +58,7 @@ import {
   PDF_ITEM_KINDS,
   pdfDrops,
 } from "./lib/corpus-invariants/pdf-export";
+import { loadCorpusLock } from "./lib/corpus-manifest";
 import { isExpectedRefusal } from "./lib/corpus-refusals";
 
 const DOCUMENT_PART = "word/document.xml";
@@ -1674,5 +1680,73 @@ describe("an export that fails", () => {
       false,
     );
     expect(isExpectedRefusal(refusals, undefined)).toBe(false);
+  });
+});
+
+describe("the expected drops", () => {
+  const entry = {
+    document: "source/a.docx",
+    sha256: "a".repeat(64),
+    page: 1,
+    kind: "text",
+    item: 'text run "cut"',
+    reason: "The row is too low.",
+  } as const satisfies ExpectedPdfDrop;
+  const dropAt = (position: string) => ({
+    ...entry,
+    item: `${entry.item} in block ${position}`,
+  });
+  const drop = dropAt("block-4, model 7-10");
+  const checked = new Set([entry.sha256]);
+
+  test("name files and drops as the corpus and the audit do", async () => {
+    const drops = await loadExpectedPdfDrops();
+    const { sources } = await loadCorpusLock();
+    const locked = new Map<string, string>(
+      sources.flatMap(({ id, files }) =>
+        files.map((file) => [`${id}/${file.path}`, file.sha256] as const),
+      ),
+    );
+    for (const { document, sha256, item } of drops) {
+      expect(locked.get(document)).toBe(sha256);
+      expect(item).not.toContain(" in block ");
+    }
+  });
+
+  test("answer for their item wherever it stands, once", () => {
+    const moved = dropAt("block-9, model 70-73");
+    expect(
+      partitionPdfDrops({ drops: [moved], expected: [entry], checked }),
+    ).toEqual({ unexpected: [], expected: [moved], gone: [] });
+    expect(
+      partitionPdfDrops({ drops: [drop, moved], expected: [entry], checked }),
+    ).toEqual({ unexpected: [moved], expected: [drop], gone: [] });
+  });
+
+  test("answer for no other file, page, kind or text", () => {
+    for (const other of [
+      { sha256: "b".repeat(64) },
+      { page: 2 },
+      { kind: "picture" as const },
+      { item: 'text run "other" in block block-4, model 7-10' },
+    ])
+      expect(
+        partitionPdfDrops({
+          drops: [{ ...drop, ...other }],
+          expected: [entry],
+          checked,
+        }),
+      ).toEqual({
+        unexpected: [{ ...drop, ...other }],
+        expected: [],
+        gone: [entry],
+      });
+  });
+
+  test("are gone only once their file was checked", () => {
+    const run = (files: ReadonlySet<string>) =>
+      partitionPdfDrops({ drops: [], expected: [entry], checked: files }).gone;
+    expect(run(checked)).toEqual([entry]);
+    expect(run(new Set())).toEqual([]);
   });
 });
