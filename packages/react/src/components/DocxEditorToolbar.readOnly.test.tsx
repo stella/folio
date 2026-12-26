@@ -212,6 +212,7 @@ function Host({
       onZoomChange={record("zoom")}
       onToggleRuler={record("ruler")}
       showReviewControls={showReviewControls}
+      hasTrackedChanges={false}
       trackChangesOn={false}
       toggleTrackChanges={record("toggleTrackChanges")}
       displayMode="all-markup"

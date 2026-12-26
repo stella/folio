@@ -13,7 +13,11 @@ import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
 import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
-import { FormattingBar, type FormattingBarProps } from "./FormattingBar";
+import {
+  EditorBar,
+  type ExtraToolbarTools,
+  type FormattingBarProps,
+} from "./FormattingBar";
 
 const previousActEnvironment = Reflect.get(
   globalThis,
@@ -27,6 +31,21 @@ const TRACKING_MODE = {
   onSuggestingChange: () => undefined,
 };
 const noop = () => undefined;
+const CHANGE_TOOLS = {
+  changes: {
+    label: "Changes",
+    icon: null,
+    content: {
+      type: "actions",
+      actions: ["Previous", "Next", "Accept", "Reject"].map((label) => ({
+        label,
+        icon: null,
+        onSelect: noop,
+        after: "stay" as const,
+      })),
+    },
+  },
+} satisfies ExtraToolbarTools;
 
 /** The layout a browser would give: a bar's width, and one width per tool. */
 const layout = { bar: 0, tool: 80, text: 1 };
@@ -119,16 +138,18 @@ const mountBar = async (
     await act(async () => root.unmount());
     container.remove();
   });
-  const render = (hasMode: boolean) =>
+  const render = (hasMode: boolean, hasTrackedChanges = false) =>
     root.render(
       <IntlProvider
         locale="en"
         messages={getFolioMessages("en")}
         timeZone="UTC"
       >
-        <FormattingBar
+        <EditorBar
           canUndo
           enableShortcuts={false}
+          extraTools={CHANGE_TOOLS}
+          hasTrackedChanges={hasTrackedChanges}
           onAddComment={noop}
           onInsertLink={noop}
           onRefocusEditor={options.onRefocusEditor}
@@ -138,7 +159,7 @@ const mountBar = async (
           }
         >
           {options.children}
-        </FormattingBar>
+        </EditorBar>
       </IntlProvider>,
     );
   await act(async () => render(isTracked));
@@ -148,6 +169,8 @@ const mountBar = async (
   return {
     bar,
     setTracked: (hasMode: boolean) => act(async () => render(hasMode)),
+    setHasChanges: (hasTrackedChanges: boolean) =>
+      act(async () => render(isTracked, hasTrackedChanges)),
     tools: () =>
       [...bar.querySelectorAll(`[${TOOL}]`)].map((tool) =>
         tool.getAttribute(TOOL),
@@ -321,4 +344,36 @@ test("the tracking mode that joins or leaves keeps every other tool's element an
     ).toEqual(before.map(() => true));
     expect(document.activeElement).toBe(last);
   }
+});
+
+test("the tools that settle changes stand last while there are changes, and move nothing", async () => {
+  const { bar, tools, more, setHasChanges } = await mountBar(1600);
+  const elements = () =>
+    tools().map((id) => bar.querySelector(`[${TOOL}="${id}"]`));
+  const without = tools();
+  const before = elements();
+  expect(without).not.toContain("changes");
+  const last = itemAt(
+    [...bar.querySelectorAll<HTMLElement>(`[${TOOL}] button`)],
+    -1,
+  );
+  await act(async () => last.focus());
+  await setHasChanges(true);
+  expect(tools()).toEqual([...without, "changes"]);
+  expect(before.map((element, index) => element === elements()[index])).toEqual(
+    before.map(() => true),
+  );
+  expect(document.activeElement).toBe(last);
+  // Short of room they leave before any other tool does.
+  const narrower = WIDTHS.toReversed().filter((width) => width < 1600);
+  for (const width of narrower) {
+    await relayout({ bar: width });
+    if (!tools().includes("changes")) break;
+  }
+  expect(tools()).toEqual(without);
+  expect(more()).not.toBe(null);
+  await relayout({ bar: 1600 });
+  await setHasChanges(false);
+  expect(tools()).toEqual(without);
+  expect(document.activeElement).toBe(last);
 });

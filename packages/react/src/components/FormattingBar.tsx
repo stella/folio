@@ -140,6 +140,7 @@ const RANKING = [
   "alignment",
   "link",
   "host",
+  "changes",
 ] as const;
 
 type BarToolId = Exclude<(typeof RANKING)[number], "label">;
@@ -162,6 +163,7 @@ const BAR_ORDER = [
   "comment",
   "link",
   "host",
+  "changes",
 ] as const satisfies readonly BarToolId[];
 
 /** Tools of one section stand side by side, with a line around them. */
@@ -178,6 +180,7 @@ const SECTION = {
   comment: "insert",
   link: "insert",
   host: "host",
+  changes: "review",
 } as const satisfies Record<BarToolId, string>;
 
 /** The rows of the "…" popup, in blocks, with a place for every tool. Tools
@@ -191,8 +194,6 @@ const OVERFLOW_BLOCKS = [
   [["zoom"], ["ruler"], ["outline"]],
   [["host"]],
 ] as const;
-
-const BAR_TOOLS: ReadonlySet<ToolId> = new Set(BAR_ORDER);
 
 /** The keys name the place, not what stands in it now, so a tool that joins or
  *  leaves the popup does not replace the elements around it. */
@@ -280,6 +281,9 @@ const useFormatPainterPress = (
 
 type EditorBarProps = FormattingBarProps & {
   extraTools?: ExtraToolbarTools | undefined;
+  /** Whether the document holds tracked changes: only then the tools that
+   *  settle them may stand in the bar. */
+  hasTrackedChanges?: boolean | undefined;
 };
 
 /** The bar with the tools only folio's own editor can fill. */
@@ -327,6 +331,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     showHighlightColorPicker = true,
     trackingMode,
     extraTools,
+    hasTrackedChanges = false,
     stylePickerLabel,
     stylePickerLabelStyle,
   } = props;
@@ -1211,21 +1216,24 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   };
 
   const tools = new Map<ToolId, ToolbarTool>();
-  let isMorePinned = false;
   for (const id of OVERFLOW_BLOCKS.flat(2)) {
     const content = toolContents[id];
     if (content === null) continue;
     tools.set(id, { ...content, id });
-    isMorePinned ||= !BAR_TOOLS.has(id);
   }
   const ranked: RankedTool[] = [];
   for (const id of RANKING) {
     if (id === "label") {
       if (trackingMode) ranked.push({ type: "label" });
-    } else if (tools.has(id)) {
+    } else if (tools.has(id) && (id !== "changes" || hasTrackedChanges)) {
       ranked.push({ type: "tool", id, section: SECTION[id] });
     }
   }
+
+  const mayStand: ReadonlySet<string> = new Set(
+    ranked.flatMap((entry) => (entry.type === "tool" ? [entry.id] : [])),
+  );
+  const isMorePinned = [...tools.keys()].some((id) => !mayStand.has(id));
 
   const pinnedRef = useRef<HTMLDivElement>(null);
   const pinnedLabelRef = useRef<HTMLSpanElement>(null);

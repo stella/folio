@@ -763,6 +763,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const [outlineHeadings, setHeadingInfos] = useEqualState<HeadingInfo[]>([]);
 
     const [, setTrackedChangeEntries] = useEqualState<TrackedChangeEntry[]>([]);
+    const [hasTrackedChanges, setHasTrackedChanges] = useState(false);
     // Mirrors the tracked-change entries so the sidebar accept/reject handlers
     // can resolve a specific `revisionId` from a (from, to) range without
     // subscribing to the state value (avoids extra re-renders / dep churn).
@@ -828,12 +829,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
 
       const raw: TrackedChangeEntry[] = [];
+      // What the "next change" tool can reach: inserted and deleted content,
+      // pictures included.
+      let isAnyReachable = false;
       doc.descendants((node, pos) => {
-        if (!node.isText) {
+        if (!node.isInline) {
           return;
         }
         for (const mark of node.marks) {
           if (mark.type === insertionType || mark.type === deletionType) {
+            isAnyReachable = true;
+            if (!node.isText) continue;
             const entry: TrackedChangeEntry = {
               type: mark.type === insertionType ? "insertion" : "deletion",
               text: node.text || "",
@@ -867,6 +873,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         }
       }
       setTrackedChanges(merged);
+      setHasTrackedChanges(isAnyReachable);
     }, [setTrackedChanges]);
 
     // Clean up debounce timers on unmount
@@ -5320,6 +5327,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           commentAuthors={commentAuthors}
                           visibleCommentAuthorSet={visibleCommentAuthorSet}
                           setCommentAuthorVisible={setCommentAuthorVisible}
+                          hasTrackedChanges={hasTrackedChanges}
                           activeTrackedChange={state.activeTrackedChange}
                           isInMainText={isInMainText}
                           handleAcceptActiveChange={handleAcceptActiveChange}

@@ -370,6 +370,7 @@ export type DocxEditorToolbarProps = Omit<
   "trackingMode" | "readOnly"
 > &
   ReviewToolsOptions & {
+    hasTrackedChanges: boolean;
     trackChangesOn: boolean;
     /** Null where the mode is the host's alone: the bar only names it. */
     toggleTrackChanges: (() => void) | null;
@@ -377,6 +378,7 @@ export type DocxEditorToolbarProps = Omit<
 
 export function DocxEditorToolbar(props: DocxEditorToolbarProps) {
   const {
+    hasTrackedChanges,
     showReviewControls,
     readOnly,
     trackChangesOn,
@@ -407,6 +409,7 @@ export function DocxEditorToolbar(props: DocxEditorToolbarProps) {
     <EditorBar
       {...formattingBarProps}
       extraTools={extraTools}
+      hasTrackedChanges={hasTrackedChanges}
       readOnly={readOnly}
       trackingMode={trackingMode}
     >
