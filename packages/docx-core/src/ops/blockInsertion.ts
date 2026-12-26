@@ -653,18 +653,23 @@ const blockBefore = (
 ): BlockContent | undefined => (index > 0 ? blocks[index - 1] : undefined);
 
 /**
- * Whether the pending property changes of `source`, a container's final
- * paragraph, are what its own insertion recorded: `previous`, the paragraph
- * before it, gave it its mark. A next paragraph that takes the mark over in
- * turn then records what the mark had before both, and `source` keeps its
- * own record, so each of the two is decided alone. A change made to a
- * paragraph that was there before goes with its mark instead. One a pending
- * join decides stays with that join.
+ * Whether `source`, a container's final paragraph, keeps its pending property
+ * changes as `taker` takes its mark over: its own insertion recorded them, as
+ * `previous`, the paragraph before it, gave it its mark, and they do not say
+ * of `taker` what they say of `source`, whose properties differ. `taker` then
+ * records what the mark had before both. With the same properties the changes
+ * go with the mark, as those of a paragraph that was there before do. One a
+ * pending join decides stays with that join.
  */
 const keepsOwnPropertyChanges = (
   source: Paragraph,
   previous: BlockContent | undefined,
+  taker: Paragraph | undefined,
 ): boolean =>
+  !sameParagraphProperties(
+    finalizeParagraphFormatting(source.formatting),
+    finalizeParagraphFormatting(taker?.formatting),
+  ) &&
   previous?.type === "paragraph" &&
   previous.pPrMark?.survivor === "first" &&
   source.pPrMark === undefined &&
@@ -688,6 +693,8 @@ type TrackedParagraphReplacementOptions = {
   source: Paragraph;
   /** The block before `source`. */
   previous: BlockContent | undefined;
+  /** No block follows `source` in its container. */
+  endsList: boolean;
   anchor: Paragraph;
   takesOverMark: boolean;
   canonicalBlocks: readonly Paragraph[];
@@ -700,6 +707,7 @@ const trackedParagraphReplacement = ({
   revision,
   source,
   previous,
+  endsList,
   anchor,
   takesOverMark,
   canonicalBlocks,
@@ -731,7 +739,9 @@ const trackedParagraphReplacement = ({
   });
   if (marks.isErr()) return marks;
   const anchorKeepsChanges =
-    takesOverMark && keepsOwnPropertyChanges(source, previous);
+    takesOverMark &&
+    endsList &&
+    keepsOwnPropertyChanges(source, previous, op.blocks.at(-1));
   const blocks: Paragraph[] = [];
   for (const [index, paragraph] of canonicalBlocks.entries()) {
     const wrapped = insertedContent({
@@ -764,9 +774,9 @@ const trackedParagraphReplacement = ({
       current: finalizeParagraphFormatting(paragraph.formatting),
       revision,
     };
-    // After a new paragraph with its own record, one is made even where the
-    // two properties are the same: accepting that paragraph gives the mark
-    // its properties, and this record is what then says so.
+    // After a new paragraph with its own record, one is made in any case:
+    // accepting that paragraph gives the mark its properties, and this record
+    // is what then says so.
     const propertyChanges = anchorKeepsChanges
       ? Result.ok([
           paragraphPropertyChange(stampInfo(revision), taken.source, undefined),
@@ -905,7 +915,7 @@ const finalMarkTakeoverRefusal = (
   const changes = paragraph.propertyChanges ?? [];
   if (
     changes.length === 0 ||
-    keepsOwnPropertyChanges(paragraph, previous) ||
+    keepsOwnPropertyChanges(paragraph, previous, taker) ||
     (changes.every(({ resolvesWith }) => resolvesWith === undefined) &&
       sameParagraphProperties(
         finalizeParagraphFormatting(paragraph.formatting),
@@ -1010,6 +1020,7 @@ export const prepareTrackedParagraphInsertion = ({
     revision: op.revision,
     source,
     previous,
+    endsList: following === undefined,
     anchor,
     takesOverMark,
     canonicalBlocks,
@@ -1573,6 +1584,7 @@ export const insertBlocks = ({
     revision: op.revision,
     source: location.paragraph,
     previous: blockBefore(list, location.index),
+    endsList: following === undefined,
     anchor,
     takesOverMark,
     canonicalBlocks,
