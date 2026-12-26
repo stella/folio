@@ -156,6 +156,7 @@ const gestureArb = fc.oneof(
   fc.record({ type: fc.constant("key" as const), pause: pauseArb }),
   fc.record({ type: fc.constant("blur" as const), pause: pauseArb }),
   fc.record({ type: fc.constant("undo" as const), pause: pauseArb }),
+  fc.record({ type: fc.constant("peer" as const), pause: pauseArb }),
 );
 type Gesture =
   typeof gestureArb extends fc.Arbitrary<infer Value> ? Value : never;
@@ -275,7 +276,7 @@ for (const story of STORIES)
                   ),
                 );
                 const steps: string[] = [];
-                const peers = "";
+                let peers = "";
                 const reads = (count: number) =>
                   (story === "body" ? peers : "") +
                   TEXT.slice(0, CARET) +
@@ -322,6 +323,24 @@ for (const story of STORIES)
                       leaveAndReturn(view());
                       jest.advanceTimersByTime(gesture.pause);
                       break;
+                    case "peer": {
+                      // Waits until the room holds the writer's suggestions.
+                      if (mode === "suggesting") {
+                        jest.advanceTimersByTime(100);
+                        await deliver();
+                      }
+                      const own = peer.view();
+                      own.dispatch(
+                        own.state.tr.setSelection(
+                          TextSelection.create(own.state.doc, 1),
+                        ),
+                      );
+                      pressKey(own, "p");
+                      peers += "p";
+                      await deliver();
+                      jest.advanceTimersByTime(gesture.pause);
+                      break;
+                    }
                     default:
                       gesture satisfies never;
                   }

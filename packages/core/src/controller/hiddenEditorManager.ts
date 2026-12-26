@@ -1897,7 +1897,12 @@ export const createHiddenEditorManager = (
       // peer's edit: refusing one would stop the session following its room.
       if (viewPhase.isHeld()) return;
       deps.onCanonicalCompositionLayout();
-      room?.flush();
+      // The composed text is written later in this turn, at the place it was
+      // composed; peers' edits that waited for it come after.
+      const ended = room;
+      queueMicrotask(() => {
+        if (room === ended && !viewPhase.isHeld()) ended?.flush();
+      });
     },
   };
   const input = createCanonicalInputBoundary({
