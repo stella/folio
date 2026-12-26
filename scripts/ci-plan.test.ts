@@ -1511,6 +1511,21 @@ describe("CI plan", () => {
         FOLIO_SMOKE_MCP: "registered",
       },
     ]);
+    // The editors are downloaded on every run: bounded, with one retry of the
+    // download and none of the test.
+    const download = steps.find(
+      (step) => isRecord(step) && step["name"] === "Prepare smoke test editors",
+    );
+    if (!isRecord(download) || !isRecord(download["env"]))
+      throw new Error("Missing VS Code download step");
+    const script = String(download["run"]);
+    expect(script).toContain('timeout --kill-after=10 "$ATTEMPT_SECONDS"');
+    expect(script).toContain("process.exit(0);");
+    expect(script.match(/^\s*attempt$/gmu)).toHaveLength(1);
+    expect(script).toMatch(/^if ! attempt; then$/mu);
+    expect(Number(download["timeout-minutes"]) * 60).toBeGreaterThan(
+      2 * (Number(download["env"]["ATTEMPT_SECONDS"]) + 10),
+    );
     expect(
       steps.filter(
         (step) => isRecord(step) && step["run"] === "bun run package",

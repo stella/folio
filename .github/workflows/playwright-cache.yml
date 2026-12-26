@@ -1,0 +1,39 @@
+name: Playwright cache
+
+# Fills the Playwright caches on main, where pull request and merge queue runs
+# can read them; those runs only restore. CI on main runs no browser job, so
+# this runs when the Playwright version may have changed. The nightly browser
+# jobs refresh the caches after a runner image change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/actions/playwright-deps/action.yml"
+      - ".github/workflows/playwright-cache.yml"
+      - "bun.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playwright-cache
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    name: Warm the Playwright caches
+    # A run started by hand on another branch has no shared copy to write.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun
+        with:
+          package-json: package.json
+          install-cache: actions
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/playwright-deps
