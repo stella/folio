@@ -240,6 +240,17 @@ export const ORACLE_NORMALISATIONS = {
     via: "canonicalReviewModel",
   },
 
+  // Whole documents two sets of calls reached (support/document-comparison.ts).
+  normalizeDocumentForComparison: {
+    file: "document-comparison.ts",
+    leavesOut:
+      "the ids and dates the calls allocated (matched by first appearance), w14:textId, rsids, the nsid and tmpl of a list they started, the source bytes kept beside the model, and reader captures",
+    probe: {
+      file: PROBES,
+      test: "normalizeDocumentForComparison leaves allocated ids and stamps out and keeps everything else",
+    },
+  },
+
   // The raw-XML structure reader (support/structure-signature.ts).
   IGNORED_BOOKMARKS: {
     file: "structure-signature.ts",

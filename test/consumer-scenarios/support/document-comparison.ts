@@ -3,6 +3,7 @@
  * every property, with only the ids and stamps the calls allocated matched by
  * where they first appear.
  */
+import { createHash } from "node:crypto";
 
 const idKey = (id: string): string => id.toUpperCase();
 
@@ -35,6 +36,19 @@ const isCommentAnchorType = (type: unknown): boolean =>
 
 const isBookmarkType = (type: unknown): boolean =>
   type === "bookmarkStart" || type === "bookmarkEnd";
+
+const contentDigests = new WeakMap<ArrayBufferLike, Map<string, string>>();
+
+/** Binary content by its bytes, read once for every document that shares it. */
+const contentOf = (bytes: Uint8Array): { bytes: number; sha256: string } => {
+  const range = `${String(bytes.byteOffset)}+${String(bytes.byteLength)}`;
+  const digests = contentDigests.get(bytes.buffer) ?? new Map<string, string>();
+  contentDigests.set(bytes.buffer, digests);
+  const sha256 =
+    digests.get(range) ?? createHash("sha256").update(bytes).digest("hex");
+  digests.set(range, sha256);
+  return { bytes: bytes.byteLength, sha256 };
+};
 
 /** The ids `doc` holds, which a comparison keeps as they are. */
 export const collectBaselineIds = (doc: unknown): BaselineIds => {
@@ -196,8 +210,8 @@ export const normalizeDocumentForComparison = (
       return value;
     }
     if (value instanceof Date) return value.toISOString();
-    if (value instanceof Uint8Array) return { bytes: value.byteLength };
-    if (value instanceof ArrayBuffer) return { bytes: value.byteLength };
+    if (value instanceof Uint8Array) return contentOf(value);
+    if (value instanceof ArrayBuffer) return contentOf(new Uint8Array(value));
     if (value instanceof Map) {
       return [...value.entries()]
         .toSorted(([a], [b]) => String(a).localeCompare(String(b)))
@@ -288,7 +302,9 @@ export const normalizeDocumentForComparison = (
         continue;
       }
       if (
-        (k === "emptyOwner" || k === "destination" || k === "source") &&
+        (k === "emptyOwner" ||
+          ((k === "destination" || k === "source") &&
+            "destinationMark" in value)) &&
         typeof v === "string"
       ) {
         out[k] = mapPara(v);

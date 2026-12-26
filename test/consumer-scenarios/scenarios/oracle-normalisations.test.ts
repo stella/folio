@@ -8,6 +8,10 @@ import { test } from "node:test";
 
 import { fromMarkdown } from "@stll/folio-core/markdown";
 
+import {
+  collectBaselineIds,
+  normalizeDocumentForComparison,
+} from "../support/document-comparison.ts";
 import { openReviewer, packDocument } from "../support/documents.ts";
 import { projectCommentIdentities } from "../support/identity.ts";
 import {
@@ -430,4 +434,123 @@ test("settledText leaves empty blocks out and keeps kind, text and order", async
       [],
       `${name} must stay detectable`,
     );
+});
+
+test("normalizeDocumentForComparison leaves allocated ids and stamps out and keeps everything else", () => {
+  const before = {
+    content: [
+      { type: "paragraph", paraId: "00000001", text: "Kept." },
+      { type: "insertion", info: { id: 1, author: "A", date: "2026-01-01" } },
+    ],
+    numbering: [{ abstractNumId: 1, nsid: "AAAA" }],
+  };
+  const baseline = collectBaselineIds(before);
+  type Choice = {
+    paraId?: string;
+    keptParaId?: string;
+    revision?: number;
+    date?: string;
+    keptDate?: string;
+    author?: string;
+    comment?: string;
+    numId?: number;
+    otherNumId?: number;
+    nsid?: string;
+    keptNsid?: string;
+    textId?: string;
+    rsidR?: string;
+    text?: string;
+    bold?: boolean;
+    picture?: number[];
+    source?: string;
+    moveSource?: string;
+    originalBuffer?: ArrayBuffer;
+    readerCaptures?: string;
+  };
+  const after = ({
+    paraId = "0000000A",
+    keptParaId = "00000001",
+    revision = 7,
+    date = "2026-02-01",
+    keptDate = "2026-01-01",
+    author = "A",
+    comment = "3",
+    numId = 5,
+    otherNumId = numId,
+    nsid = "BBBB",
+    keptNsid = "AAAA",
+    textId = "77777777",
+    rsidR = "00AA",
+    text = "New.",
+    bold = false,
+    picture = [1, 2, 3],
+    source = "footer.png",
+    moveSource = paraId,
+    originalBuffer = new ArrayBuffer(1),
+    readerCaptures = "one",
+  }: Choice): unknown => ({
+    originalBuffer,
+    readerCaptures,
+    content: [
+      { type: "paragraph", paraId: keptParaId, text: "Kept." },
+      { type: "insertion", info: { id: 1, author: "A", date: keptDate } },
+      {
+        type: "paragraph",
+        paraId,
+        textId,
+        rsidR,
+        text,
+        formatting: { bold, numPr: { numId } },
+        pPrMark: { kind: "ins", info: { id: revision, author, date } },
+      },
+      { type: "commentRangeStart", id: comment },
+      { type: "paragraph", formatting: { numPr: { numId: otherNumId } } },
+      { type: "picture", source, data: new Uint8Array(picture) },
+      {
+        source: moveSource,
+        destination: "00000001",
+        destinationMark: revision,
+      },
+    ],
+    comments: [{ id: comment, author, date, text: "Note." }],
+    numbering: [
+      { abstractNumId: 1, nsid: keptNsid },
+      { abstractNumId: 9, nsid },
+    ],
+  });
+
+  probe<unknown>({
+    view: (value) => normalizeDocumentForComparison(value, baseline),
+    base: after({}),
+    same: {
+      "another new paragraph id": after({ paraId: "0000000B" }),
+      "another new revision id": after({ revision: 12 }),
+      "another date on what the calls wrote": after({ date: "2026-03-01" }),
+      "another comment id": after({ comment: "8" }),
+      "another id for the new list": after({ numId: 6 }),
+      "another nsid on the new list": after({ nsid: "CCCC" }),
+      "another text id": after({ textId: "11111111" }),
+      "another rsid": after({ rsidR: "00BB" }),
+      "other source bytes": after({ originalBuffer: new ArrayBuffer(2) }),
+      "other reader captures": after({ readerCaptures: "two" }),
+    },
+    defects: {
+      "other words": after({ text: "Other." }),
+      "other run formatting": after({ bold: true }),
+      "another author": after({ author: "B" }),
+      "another id on a paragraph that stood before": after({
+        keptParaId: "00000002",
+      }),
+      "another date on a change that stood before": after({
+        keptDate: "2026-01-02",
+      }),
+      "another nsid on a list that stood before": after({ keptNsid: "DDDD" }),
+      "a second list where there was one": after({ otherNumId: 6 }),
+      "another picture of the same size": after({ picture: [1, 2, 4] }),
+      "a move of another paragraph": after({ moveSource: "00000001" }),
+      "another name under a key a move also uses": after({
+        source: "header.png",
+      }),
+    },
+  });
 });
