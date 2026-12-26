@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "drops": [
     {
-      "document": "apache-tika/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testWORD_emptyParaInTextbox.docx",
+      "document": "testWORD_emptyParaInTextbox.docx",
       "sha256": "28a372a0932d7d5ec5032094130200124fb8c3126d2dfaa3cc63312f5d92a36e",
       "page": 1,
       "kind": "text",
@@ -10,7 +10,7 @@
       "reason": "The row states an exact height of 981 twips and holds ten paragraphs. An exact row does not grow, so the paragraphs below its edge are cut."
     },
     {
-      "document": "docx2python/tests/resources/checked_boxes.docx",
+      "document": "checked_boxes.docx",
       "sha256": "916c54edb5a1dbc8c1cdeec742be096aa86d55a586017f3d6803c9ae6c518309",
       "page": 1,
       "kind": "text",

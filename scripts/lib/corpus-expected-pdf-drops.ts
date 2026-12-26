@@ -15,6 +15,7 @@ import { PDF_ITEM_KINDS } from "./corpus-invariants/pdf-export";
 import { CORPUS_DIRECTORY } from "./corpus-manifest";
 
 const expectedDrop = z.strictObject({
+  /** The file's name, for the reader: the hash says which file it is. */
   document: z.string().min(1),
   sha256: z.string().regex(/^[a-f0-9]{64}$/u),
   /** 1-based, as the audit prints it. */
