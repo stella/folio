@@ -73,6 +73,67 @@ test("before the toolbar arrives the keys format, and its arrival moves nothing"
   await expect.poll(() => isSelectionBold(page)).toBe(true);
 });
 
+type PaintedBar = { height: number; crowded: string[] };
+
+declare global {
+  var __folioPaintedBars: PaintedBar[] | undefined;
+}
+
+/** Keep how the bar stands after each painted frame, from its first one on. */
+const recordPaintedBars = () => {
+  const painted: PaintedBar[] = [];
+  globalThis.__folioPaintedBars = painted;
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => {
+    const bar = document.querySelector('[role="toolbar"][data-folio-toolbar]');
+    if (bar) {
+      const room = bar.getBoundingClientRect();
+      painted.push({
+        height: room.height,
+        crowded: [...bar.querySelectorAll("button")]
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            return (
+              box.left < room.left ||
+              box.right > room.right ||
+              box.top < room.top ||
+              box.bottom > room.bottom
+            );
+          })
+          .map((button) => button.getAttribute("aria-label") ?? ""),
+      });
+    }
+    requestAnimationFrame(afterPaint);
+  };
+  const afterPaint = () => port2.postMessage(null);
+  requestAnimationFrame(afterPaint);
+};
+
+for (const width of [320, 1280])
+  test(`at ${width}px the arriving toolbar is one row that fits, in every frame`, async ({
+    page,
+  }) => {
+    await page.addInitScript(recordPaintedBars);
+    const held: Route[] = [];
+    await page.route(TOOLBAR_FILE, (route) => {
+      held.push(route);
+    });
+    await openDocument(page, width);
+    await expect.poll(() => held.length).toBe(1);
+    const top = await documentTop(page);
+    for (const route of held) await route.continue();
+    await expect(toolbar(page)).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => globalThis.__folioPaintedBars?.length))
+      .toBeGreaterThan(30);
+    const painted = await page.evaluate(() => globalThis.__folioPaintedBars);
+    // Every painted bar looks the same: 44 px high, with all its buttons inside.
+    expect(new Set(painted?.map((bar) => JSON.stringify(bar)))).toEqual(
+      new Set([JSON.stringify({ height: 44, crowded: [] })]),
+    );
+    expect(await documentTop(page)).toBe(top);
+  });
+
 for (const width of [320, 1280]) {
   test(`a toolbar that did not load says so and can be loaded again at ${width}px`, async ({
     page,
