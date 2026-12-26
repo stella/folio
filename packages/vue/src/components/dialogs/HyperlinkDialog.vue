@@ -153,7 +153,7 @@ const emit = defineEmits<{
       url?: string;
       bookmark?: string;
       displayText: string;
-      tooltip: string;
+      tooltip?: string | undefined;
     },
   ): void;
   (e: "remove"): void;
@@ -258,13 +258,18 @@ function close() {
   emit("close");
 }
 
+/** Only a dialog that showed the link's tooltip can have had it cleared. */
+function submittedTooltip(): string | undefined {
+  return isEditing.value ? tooltip.value : tooltip.value || undefined;
+}
+
 function submit() {
   if (linkType.value === "bookmark") {
     if (!bookmark.value) return;
     emit("submit", {
       bookmark: bookmark.value,
       displayText: displayText.value,
-      tooltip: tooltip.value,
+      tooltip: submittedTooltip(),
     });
     close();
     return;
@@ -279,7 +284,7 @@ function submit() {
   emit("submit", {
     url: normalizeUrl(url.value),
     displayText: displayText.value,
-    tooltip: tooltip.value,
+    tooltip: submittedTooltip(),
   });
   close();
 }
