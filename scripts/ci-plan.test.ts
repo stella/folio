@@ -1391,14 +1391,19 @@ describe("CI plan", () => {
       run: "bun scripts/packaged-consumer-dependencies.ts --pack-dir test-results/package-tarballs",
     });
     // Checks over the packed tarballs run with the smoke; the browser smoke
-    // waits for the full suite.
+    // waits for the full suite, unless the paths select the VS Code bundle.
+    const browserSmoke =
+      "needs.ci-plan.outputs.suite_depth == 'full' || needs.ci-plan.outputs.interaction_webview_specs != ''";
+    expect(
+      steps.find(
+        (step) =>
+          isRecord(step) && step["name"] === "Install Playwright Chromium",
+      ),
+    ).toMatchObject({ if: browserSmoke });
     for (const [name, condition] of [
       ["Validate published artifacts", undefined],
       ["Production Vite build over packed tarballs", undefined],
-      [
-        "Runtime smoke over packed tarballs",
-        "needs.ci-plan.outputs.suite_depth == 'full'",
-      ],
+      ["Runtime smoke over packed tarballs", browserSmoke],
     ] as const) {
       const step = steps.find(
         (candidate) => isRecord(candidate) && candidate["name"] === name,

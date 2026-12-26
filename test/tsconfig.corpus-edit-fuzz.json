@@ -3,7 +3,6 @@
   "compilerOptions": {
     "types": ["node", "bun-types"],
     "allowImportingTsExtensions": true,
-    "exactOptionalPropertyTypes": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },

@@ -228,6 +228,42 @@ const keptLinkFields = (
     : { ...kept, docLocation };
 };
 
+/** A link's address as an editor names it: external, or a `#anchor` here. */
+const linkAddress = ({ href, anchor }: Hyperlink): string => {
+  if (href) return href;
+  return anchor ? `#${anchor}` : "";
+};
+
+/** `link` with the tip an edit asks for: none given keeps the link's own, and
+ *  an empty one takes it off. */
+const withTooltip = (
+  link: Hyperlink,
+  tooltip: string | undefined,
+): Hyperlink => {
+  if (tooltip === undefined) return link;
+  const { tooltip: _own, ...rest } = link;
+  return tooltip === "" ? rest : { ...rest, tooltip };
+};
+
+/** Whether `items` hold a link with this very address. */
+const holdsAddress = (
+  items: readonly ParagraphContent[],
+  address: string,
+): boolean =>
+  items.some((item) => {
+    switch (item.type) {
+      case "hyperlink":
+        return linkAddress(item) === address;
+      case "inlineWrapper":
+      case "inlineSdt":
+      case "insertion":
+      case "moveTo":
+        return holdsAddress(item.content, address);
+      default:
+        return false;
+    }
+  });
+
 /**
  * Every link an edit writes. `source` is the link it replaces, whose fields
  * it keeps, and is required so no path can leave it out: `null` only for a
@@ -238,6 +274,10 @@ const hyperlink = (
   children: Hyperlink["children"],
   source: Hyperlink | null,
 ): Hyperlink => {
+  // An edit that leaves the address alone leaves all it is stored as.
+  if (source !== null && linkAddress(source) === intent.href) {
+    return withTooltip({ ...source, children }, intent.tooltip);
+  }
   const internal = intent.href.startsWith("#");
   const result: Hyperlink = {
     ...keptLinkFields(source, internal),
@@ -246,8 +286,7 @@ const hyperlink = (
   };
   if (internal) result.anchor = intent.href.slice(1);
   else if (intent.href !== "") result.href = intent.href;
-  if (intent.tooltip !== undefined) result.tooltip = intent.tooltip;
-  return result;
+  return withTooltip(result, intent.tooltip);
 };
 
 /**
@@ -1009,19 +1048,6 @@ export const compileHyperlinkIntent = (
   DocumentOpRefusal
 > => {
   let intent = sourceIntent;
-  if (
-    intent.type !== "removeHyperlink" &&
-    intent.href !== "" &&
-    !intent.href.startsWith("#")
-  ) {
-    const href = sanitizeExternalUrl(intent.href);
-    if (href === undefined)
-      return refuse(
-        "Hyperlink targets must use a supported URL scheme.",
-        DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
-      );
-    intent = { ...intent, href };
-  }
   const selected = selectedParagraphRuns(document, intent.from, intent.to);
   if (selected.isErr()) return Result.err(selected.error);
   const locations = selected.value.flat();
@@ -1079,6 +1105,22 @@ export const compileHyperlinkIntent = (
       middle: asParagraphContent(middle),
       after: asParagraphContent(after),
     });
+  }
+  const address = intent.type === "removeHyperlink" ? "" : intent.href;
+  if (
+    intent.type !== "removeHyperlink" &&
+    address !== "" &&
+    !address.startsWith("#") &&
+    // An address the edited text is already linked to is no new address.
+    !pieces.some(({ middle }) => holdsAddress(middle, address))
+  ) {
+    const href = sanitizeExternalUrl(address);
+    if (href === undefined)
+      return refuse(
+        "Hyperlink targets must use a supported URL scheme.",
+        DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+      );
+    intent = { ...intent, href };
   }
   if (intent.type === "insertHyperlink") {
     if (intent.text === "")

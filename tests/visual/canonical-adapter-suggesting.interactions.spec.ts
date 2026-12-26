@@ -8,6 +8,7 @@ import { createEmptyHeaderFooter } from "../../packages/core/src/utils/headerFoo
 import type {} from "../parity/canonicalBridge";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import { PLAYGROUND_PORTS } from "../parity/playgroundHosts";
+import { chooseTrackingMode } from "../support/editorToolbar";
 
 const MODIFIER = process.platform === "darwin" ? "Meta" : "Control";
 const adapters = [
@@ -174,13 +175,7 @@ for (const adapter of adapters) {
       adapter.port,
     );
 
-    const trackChanges = page.getByRole("button", {
-      name: "Toggle Track Changes",
-      exact: true,
-    });
-    await expect(trackChanges).toBeVisible();
-    await trackChanges.click();
-    await expect(trackChanges).toHaveAttribute("aria-pressed", "true");
+    await chooseTrackingMode(page, "Suggesting");
 
     const body = page.locator(".layout-page-content .layout-paragraph").first();
     await body.click();

@@ -11,6 +11,7 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { revealTool } from "../support/editorToolbar";
 import {
   afterPanelDrawersDismissed,
   expectPanelDrawers,
@@ -63,9 +64,10 @@ for (const { width, review, expected } of PANEL_LAYOUT_CASES) {
       expect(await readPanelState(page)).toEqual(expected);
       await expectPanelsDoNotOverlap(page, expected);
       if (review !== "none") {
-        await expect(page.getByTestId("toolbar-comments-count")).toHaveText(
-          "1",
-        );
+        const count = page.getByTestId("toolbar-comments-count");
+        await revealTool(page, count);
+        await expect(count).toHaveText("1");
+        await page.keyboard.press("Escape");
       }
 
       await expectPanelDrawers(page, expected);
@@ -81,10 +83,9 @@ forEachAdapter(
   async (adapter, { page }) => {
     await page.setViewportSize({ width: 1500, height: VIEWPORT_HEIGHT });
     await loadDocument(page, adapter, "changes-only");
-    await expect(page.getByTestId("toolbar-comments-toggle")).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    const toggle = page.getByTestId("toolbar-comments-toggle");
+    await revealTool(page, toggle);
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByTestId("toolbar-comments-count")).toHaveCount(0);
     expect(await readPanelState(page)).toEqual({
       tier: "wide",
@@ -133,6 +134,7 @@ forEachAdapter(
     await page.setViewportSize({ width: 800, height: VIEWPORT_HEIGHT });
     await loadDocument(page, adapter, "comment-and-changes");
     const toggle = page.getByTestId("toolbar-comments-toggle");
+    await revealTool(page, toggle);
     await toggle.click();
     await expect(
       page.locator('[data-folio-comments-surface="drawer"]'),
@@ -188,9 +190,11 @@ forEachAdapter(
     await page.setViewportSize({ width: 1500, height: VIEWPORT_HEIGHT });
     await loadDocument(page, adapter, "comment-and-changes");
     const toggle = page.getByTestId("toolbar-comments-toggle");
+    await revealTool(page, toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
     await toggle.click();
+    await revealTool(page, toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     const closed = {
       tier: "wide",
@@ -215,8 +219,11 @@ forEachAdapter(
     const before = await position();
     expect(before).toBeGreaterThan(0);
 
+    await revealTool(page, toggle);
     await toggle.click();
+    await revealTool(page, toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     const reopened = {
       tier: "wide",
       outline: "column",

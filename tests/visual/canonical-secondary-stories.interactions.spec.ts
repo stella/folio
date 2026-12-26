@@ -7,6 +7,7 @@ import { reviewDifferences } from "../../test/reviewDifferences";
 import type {} from "../parity/canonicalBridge";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import { PLAYGROUND_PORTS } from "../parity/playgroundHosts";
+import { chooseTrackingMode } from "../support/editorToolbar";
 
 const adapters = [
   { name: "React", port: PLAYGROUND_PORTS.react },
@@ -168,12 +169,7 @@ for (const adapter of adapters) {
       .getByRole("button", { name: "Close", exact: true })
       .click();
 
-    const trackChanges = page.getByRole("button", {
-      name: "Toggle Track Changes",
-      exact: true,
-    });
-    await trackChanges.click();
-    await expect(trackChanges).toHaveAttribute("aria-pressed", "true");
+    await chooseTrackingMode(page, "Suggesting");
     const endnoteRef = page
       .locator('[data-note-kind="endnote"][data-note-id="1"]')
       .first();

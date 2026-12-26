@@ -35,6 +35,9 @@ const initialFocusTarget = (
   );
 };
 
+/** The toolbar's "…" button. */
+export const MORE_TOOLS_TEST_ID = "toolbar-more";
+
 /**
  * While `onClose` is set, `container` is an open drawer: focus moves into it,
  * Escape calls `onClose`, and once it closes focus returns to what had it
@@ -66,6 +69,7 @@ export const useDrawerFocus = (options: UseDrawerFocusOptions): void => {
         ? document.activeElement
         : null;
     const element = container.current;
+    const editor = element?.closest(".folio-editor");
     if (element) {
       initialFocusTarget(element, initial).focus({ preventScroll: true });
     }
@@ -81,7 +85,15 @@ export const useDrawerFocus = (options: UseDrawerFocusOptions): void => {
       document.removeEventListener("keydown", handleKeyDown);
       const returnTarget = returnFocusTarget?.();
       const target = returnTarget?.isConnected ? returnTarget : previous;
-      if (target?.isConnected) target.focus({ preventScroll: true });
+      if (target?.isConnected) {
+        target.focus({ preventScroll: true });
+        return;
+      }
+      // A control in the toolbar's "…" popup went with the popup, whose own
+      // button takes the focus instead.
+      editor
+        ?.querySelector<HTMLElement>(`[data-testid="${MORE_TOOLS_TEST_ID}"]`)
+        ?.focus({ preventScroll: true });
     };
   }, [active, container, initial, returnFocusTarget]);
 };

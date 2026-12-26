@@ -544,7 +544,7 @@ export const MISTAKES: Record<
   unknownType: () => ({
     operations: [{ type: "rewriteEverything", text: "x" }],
   }),
-  missingFields: (blocks, random) => ({
+  missingFields: (_blocks, random) => ({
     operations: [
       {
         type: random.pick(["replaceBlock", "insertAfterBlock", "deleteBlock"]),

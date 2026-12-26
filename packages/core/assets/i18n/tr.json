@@ -15,6 +15,7 @@
     "bold": "Kalın",
     "boldShortcut": "Kalın (Ctrl+B)",
     "bulletList": "Madde işaretli liste",
+    "changesGroup": "Değişiklikler",
     "checkingDocxEditDescription": "Bu DOCX dosyasının güvenle düzenlenip düzenlenemeyeceği hâlâ denetleniyor. Belgenin yüklenmesi tamamlandığında yeniden deneyin.",
     "checkingDocxEditTitle": "Belge denetleniyor",
     "clearDate": "Tarihi temizle",
@@ -43,6 +44,7 @@
     "comment": "Açıklama",
     "comments": {
       "addPlaceholder": "Açıklama ekle...",
+      "authors": "Açıklama yazarları",
       "cancel": "İptal",
       "hideAll": "Açıklamaları gizle",
       "moreReplies": "{count} yanıt daha",
@@ -133,6 +135,7 @@
         "displayTextHint": "Varsayılan olarak seçili metin kullanılır",
         "displayTextLabel": "Görüntülenecek metin",
         "displayTextPlaceholder": "Görüntülenecek metin",
+        "documentChanged": "Bu pencere açıkken belge değişti, bu nedenle bağlantı kaydedilmedi. Pencereyi kapatıp yeniden deneyin.",
         "invalidUrl": "Geçerli bir URL girin",
         "linkTo": "Bağlantı hedefi",
         "removeLink": "Bağlantıyı kaldır",
@@ -493,10 +496,12 @@
     "lockFile": "Dosyayı kilitle",
     "markupView": {
       "allMarkup": "Tüm İşaretlemeler",
+      "label": "Gösterilen işaretleme",
       "noMarkup": "İşaretleme Yok",
       "original": "Özgün",
       "simple": "Basit İşaretleme"
     },
+    "moreActions": "Diğer işlemler",
     "moreFormatting": "Diğer biçimlendirme seçenekleri",
     "networkError": "Ağ hatası. İnternet bağlantınızı denetleyip yeniden deneyin.",
     "nextChange": "Sonraki Değişiklik",
@@ -556,6 +561,7 @@
     "selectAll": "Tümünü seç",
     "showDetails": "Ayrıntıları göster",
     "somethingWentWrong": "Bir şeyler ters gitti",
+    "styleGroup": "Stil",
     "styles": {
       "heading1": "Başlık 1",
       "heading2": "Başlık 2",
@@ -563,7 +569,8 @@
       "normalText": "Normal",
       "selectAriaLabel": "Paragraf stili seçin",
       "subtitle": "Alt Başlık",
-      "title": "Başlık"
+      "title": "Başlık",
+      "unnamed": "Adsız stil"
     },
     "synced": "Eşitlendi",
     "syncing": "Eşitleniyor",
@@ -654,12 +661,17 @@
       "tableOfContents": "İçindekiler Tablosu",
       "watermark": "Filigran"
     },
+    "toolbarLoadFailed": "Araç çubuğu yüklenemedi.",
     "trackedChanges": {
       "heldByLock": "Kilitli bir içerik denetimi bu değişikliğin kabul edilmesini veya reddedilmesini engelliyor.",
       "mainTextOnly": "Değişiklikler yalnızca ana metinde incelenebilir.",
       "replaced": "Değiştirildi",
       "unknown": "Bilinmiyor",
       "with": "yerine"
+    },
+    "trackingMode": {
+      "label": "Düzenleme modu",
+      "suggesting": "Öneri"
     },
     "trackingOff": "İzleme: Kapalı",
     "trackingOn": "İzleme: Açık",

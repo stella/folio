@@ -95,7 +95,7 @@ describe("canonical command descriptors", () => {
     }
   });
 
-  test("hyperlink descriptors omit absent optional fields", () => {
+  test("descriptors of new links omit absent and empty optional fields", () => {
     const state = stateWithSelection();
     for (const tooltip of [undefined, "", "Tip"]) {
       for (const command of [
@@ -121,6 +121,52 @@ describe("canonical command descriptors", () => {
     expect(removal).toHaveLength(1);
     for (const intent of removal ?? [])
       expect(Object.values(intent).includes(undefined)).toBe(false);
+  });
+
+  test("an edited link keeps, changes or loses its tooltip as asked", () => {
+    const link = (tooltip: string | null) =>
+      schema.mark("hyperlink", { href: "https://old.example/", tooltip });
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("first", [link("Own")])]),
+    ]);
+    const state = EditorState.create({
+      schema,
+      doc,
+      selection: TextSelection.create(doc, 1, 6),
+    });
+    for (const href of ["https://old.example/", "https://new.example/"]) {
+      for (const { tooltip, asked, written } of [
+        { tooltip: undefined, asked: {}, written: "Own" },
+        { tooltip: "", asked: { tooltip: "" }, written: null },
+        { tooltip: "Tip", asked: { tooltip: "Tip" }, written: "Tip" },
+      ]) {
+        for (const [command, type] of [
+          [
+            singletonManager.requireCommand("setHyperlink")(href, tooltip),
+            { type: "setHyperlink" },
+          ],
+          [
+            singletonManager.requireCommand("insertHyperlink")(
+              "Link",
+              href,
+              tooltip,
+            ),
+            { type: "insertHyperlink", text: "Link" },
+          ],
+        ] as const) {
+          expect(getCanonicalCommandIntents(command, state)).toStrictEqual([
+            { ...type, from: 1, to: 6, href, ...asked },
+          ]);
+          let edited = state;
+          command(state, (tr) => {
+            edited = state.apply(tr);
+          });
+          expect(
+            edited.doc.nodeAt(1)?.marks.map(({ attrs }) => attrs["tooltip"]),
+          ).toEqual([written]);
+        }
+      }
+    }
   });
 
   test("numbering command descriptors retain their start value", () => {

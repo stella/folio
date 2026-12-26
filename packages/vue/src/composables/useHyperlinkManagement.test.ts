@@ -23,9 +23,9 @@ afterEach(() => {
 });
 
 /** "Read the link." with the caret at `caret`; "the link" is linked. */
-const viewWithLink = (caret: number): EditorView => {
+const viewWithLink = (caret: number, head = caret): EditorView => {
   const link =
-    schema.marks["hyperlink"]?.create({ href: HREF }) ??
+    schema.marks["hyperlink"]?.create({ href: HREF, tooltip: "Own" }) ??
     panic("Expected the hyperlink mark");
   const doc = schema.node("doc", null, [
     schema.node("paragraph", null, [
@@ -39,7 +39,7 @@ const viewWithLink = (caret: number): EditorView => {
   const state = EditorState.create({ doc });
   const view = new EditorView(host, {
     state: state.apply(
-      state.tr.setSelection(TextSelection.create(state.doc, caret)),
+      state.tr.setSelection(TextSelection.create(state.doc, caret, head)),
     ),
   });
   cleanups.push(() => {
@@ -86,4 +86,23 @@ test("a refused link edit keeps the popup open", () => {
   const { links } = popupOver(viewWithLink(2));
   links.handleHyperlinkPopupEdit("edited", "https://example.org");
   expect(links.hyperlinkPopupData.value?.href).toBe(HREF);
+});
+
+test("a submitted tooltip is kept, cleared or changed as the dialog says", () => {
+  for (const [submitted, written] of [
+    [{}, "Own"],
+    [{ tooltip: "" }, null],
+    [{ tooltip: "Tip" }, "Tip"],
+  ] as const) {
+    const view = viewWithLink(6, 14);
+    const { links } = popupOver(view);
+    links.handleHyperlinkSubmit({
+      url: "https://example.org",
+      displayText: "the link",
+      ...submitted,
+    });
+    const [link] = view.state.doc.nodeAt(6)?.marks ?? [];
+    expect(link?.attrs["href"]).toContain("https://example.org");
+    expect(link?.attrs["tooltip"]).toBe(written);
+  }
 });

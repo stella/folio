@@ -15,6 +15,7 @@
     "bold": "Grassetto",
     "boldShortcut": "Grassetto (Ctrl+B)",
     "bulletList": "Elenco puntato",
+    "changesGroup": "Modifiche",
     "checkingDocxEditDescription": "Si sta ancora verificando se questo DOCX può essere modificato in sicurezza. Riprova quando il documento ha terminato il caricamento.",
     "checkingDocxEditTitle": "Verifica del documento",
     "clearDate": "Cancella data",
@@ -43,6 +44,7 @@
     "comment": "Commento",
     "comments": {
       "addPlaceholder": "Aggiungi un commento...",
+      "authors": "Autori dei commenti",
       "cancel": "Annulla",
       "hideAll": "Nascondi commenti",
       "moreReplies": "Altre {count} risposte",
@@ -133,6 +135,7 @@
         "displayTextHint": "Per impostazione predefinita è il testo selezionato",
         "displayTextLabel": "Testo da visualizzare",
         "displayTextPlaceholder": "Testo da visualizzare",
+        "documentChanged": "Il documento è cambiato mentre questa finestra era aperta, quindi il link non è stato salvato. Chiudi la finestra e riprova.",
         "invalidUrl": "Inserisci un URL valido",
         "linkTo": "Collega a",
         "removeLink": "Rimuovi link",
@@ -493,10 +496,12 @@
     "lockFile": "Blocca file",
     "markupView": {
       "allMarkup": "Tutte le revisioni",
+      "label": "Revisioni visualizzate",
       "noMarkup": "Nessuna revisione",
       "original": "Originale",
       "simple": "Revisioni semplici"
     },
+    "moreActions": "Altre azioni",
     "moreFormatting": "Altra formattazione",
     "networkError": "Errore di rete. Controlla la connessione a Internet e riprova.",
     "nextChange": "Modifica successiva",
@@ -556,6 +561,7 @@
     "selectAll": "Seleziona tutto",
     "showDetails": "Mostra dettagli",
     "somethingWentWrong": "Qualcosa è andato storto",
+    "styleGroup": "Stile",
     "styles": {
       "heading1": "Titolo 1",
       "heading2": "Titolo 2",
@@ -563,7 +569,8 @@
       "normalText": "Normale",
       "selectAriaLabel": "Seleziona stile paragrafo",
       "subtitle": "Sottotitolo",
-      "title": "Titolo"
+      "title": "Titolo",
+      "unnamed": "Stile senza nome"
     },
     "synced": "Sincronizzato",
     "syncing": "Sincronizzazione",
@@ -654,12 +661,17 @@
       "tableOfContents": "Sommario",
       "watermark": "Filigrana"
     },
+    "toolbarLoadFailed": "La barra degli strumenti non è stata caricata.",
     "trackedChanges": {
       "heldByLock": "Un controllo del contenuto bloccato impedisce di accettare o rifiutare questa modifica.",
       "mainTextOnly": "Le modifiche si possono rivedere solo nel testo principale.",
       "replaced": "Sostituito",
       "unknown": "Sconosciuto",
       "with": "con"
+    },
+    "trackingMode": {
+      "label": "Modalità di modifica",
+      "suggesting": "Suggerimenti"
     },
     "trackingOff": "Revisioni: disattivate",
     "trackingOn": "Revisioni: attivate",

@@ -613,6 +613,17 @@ function createLargeDocument(paragraphCount: number): FolioDocument {
   return document;
 }
 
+/** Controls a host adds to the toolbar, for `?hostTools`. */
+const HOST_TOOLS = (
+  <>
+    <input aria-label="Host search" type="search" />
+    <button type="button">Host action one</button>
+    <button type="button">Host action two</button>
+    <button type="button">Host action three</button>
+    <textarea aria-label="Host note" cols={60} rows={1} />
+  </>
+);
+
 export function App() {
   if (isCollaborationDemo()) {
     return <CollaborationApp />;
@@ -977,7 +988,8 @@ const DocumentPlayground = () => {
             {...(pageRenderer === undefined ? {} : { pageRenderer })}
             initialZoom={ZOOM_INITIAL}
             mode={editorMode}
-            onModeChange={setEditorMode}
+            {...(query.has("fixedMode") ? {} : { onModeChange: setEditorMode })}
+            {...(query.has("hostTools") && { toolbarExtra: HOST_TOOLS })}
             onInsertImage={handleInsertImage}
             onInsertTable={handleInsertTable}
             showTableInsert={true}

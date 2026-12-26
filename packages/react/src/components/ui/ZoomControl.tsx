@@ -105,7 +105,7 @@ export function ZoomControl({
       <SelectTrigger
         size="sm"
         className={cn(
-          "min-h-0 min-w-0 border-transparent bg-transparent text-[var(--doc-text-muted)] tabular-nums shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]",
+          "min-h-0 min-w-0 border-transparent bg-transparent text-[var(--doc-text)] tabular-nums shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)]",
           compact ? "text-xs" : "text-sm",
           className,
         )}
