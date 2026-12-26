@@ -69,6 +69,7 @@ const RAW_STATE: Record<string, Record<string, string>> = {
     setWidestLaidOutPageWidth: "number",
     setFormatPainterModeState: "a user choice",
     setActiveNoteStory: "set when a note story opens",
+    setHasTrackedChanges: "boolean",
     setShowPageSetup: "boolean",
     setControlledCommentsRetry: "number",
   },

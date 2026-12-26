@@ -16,6 +16,7 @@ import type { Mark, MarkType, Node as PMNode } from "prosemirror-model";
 import {
   type Command,
   type EditorState,
+  type Selection,
   TextSelection,
 } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
@@ -151,6 +152,20 @@ export const linkTextAtCursor = (
   return link === undefined ? undefined : linkText(state, link);
 };
 
+/** The link at the cursor, as a dialog shows it before an edit. */
+export const linkAtCursor = (
+  state: EditorState,
+): { displayText: string; href: string; tooltip: string } | undefined => {
+  const link = linkRangeAtCursor(state, undefined);
+  return link === undefined
+    ? undefined
+    : {
+        displayText: linkText(state, link),
+        href: hyperlinkHref(link.mark),
+        tooltip: expectHyperlinkMarkAttrs(link.mark).tooltip ?? "",
+      };
+};
+
 /** The hyperlink commands of the editor's command registry. */
 const hyperlinkCommand = <
   Name extends "setHyperlink" | "insertHyperlink" | "removeHyperlink",
@@ -164,6 +179,25 @@ const hyperlinkCommand = <
   );
 
 /**
+ * Select what a link edit is of. A host hears of the selection at once and may
+ * answer with another one, or with another document; then the edit has lost
+ * its place, which the answer says.
+ */
+export const selectForLinkEdit = (
+  view: EditorView,
+  selection: Selection,
+): boolean => {
+  const { doc } = view.state;
+  if (!view.state.selection.eq(selection))
+    view.dispatch(view.state.tr.setSelection(selection));
+  return (
+    !view.isDestroyed &&
+    view.state.doc === doc &&
+    view.state.selection.eq(selection)
+  );
+};
+
+/**
  * Select the link run, then run the command over it as a link edit: the
  * view's owner decides it, or the view's gate where no owner takes commands
  * (a header, footer or note editor). An edit that does not apply leaves the
@@ -175,11 +209,10 @@ const runOverLink = (
   command: Command,
 ): DocumentEditOutcome => {
   const previous = view.state.selection;
-  view.dispatch(
-    view.state.tr.setSelection(
-      TextSelection.create(view.state.doc, start, end),
-    ),
-  );
+  if (
+    !selectForLinkEdit(view, TextSelection.create(view.state.doc, start, end))
+  )
+    return refuseLostLink(view);
   const outcome = executeDocumentEdit(
     view,
     DOCUMENT_EDIT_KIND.hyperlink,
@@ -194,11 +227,47 @@ const runOverLink = (
   return outcome;
 };
 
+export type InsertHyperlinkInput = {
+  displayText: string;
+  href: string;
+  tooltip: string | undefined;
+  /** The editor's command registry, whose hyperlink commands make the edit. */
+  commands: FolioCommandMap;
+};
+
+/**
+ * Link the selected text, or insert linked text at the caret. A selection whose
+ * text was left as it was keeps its content and formatting; one without text
+ * (a picture) is named by the address, and is kept as well.
+ */
+export const insertHyperlinkAtSelection = (
+  view: EditorView,
+  { displayText, href, tooltip, commands }: InsertHyperlinkInput,
+): DocumentEditOutcome => {
+  const { doc, selection } = view.state;
+  const selectedText = doc.textBetween(selection.from, selection.to).trim();
+  const keepsText =
+    !selection.empty && displayText.trim() === (selectedText || href);
+  return executeDocumentEdit(
+    view,
+    DOCUMENT_EDIT_KIND.hyperlink,
+    keepsText
+      ? hyperlinkCommand(commands, "setHyperlink")(href, tooltip)
+      : hyperlinkCommand(commands, "insertHyperlink")(
+          displayText,
+          href,
+          tooltip,
+        ),
+  );
+};
+
 export type EditHyperlinkInput = {
   displayText: string;
   href: string;
   /** href from the popup, which picks the link at the seam of two. */
   popupHref: string | undefined;
+  /** The screen tip; omit it to keep the link's own. */
+  tooltip?: string | undefined;
   /** The editor's command registry, whose hyperlink commands make the edit. */
   commands: FolioCommandMap;
 };
@@ -211,29 +280,40 @@ export type EditHyperlinkInput = {
  */
 export const editHyperlinkAtCursor = (
   view: EditorView,
-  { displayText, href, popupHref, commands }: EditHyperlinkInput,
+  { displayText, href, popupHref, tooltip, commands }: EditHyperlinkInput,
 ): DocumentEditOutcome => {
   const link = linkRangeAtCursor(view.state, popupHref);
   if (!link) return refuseLostLink(view);
-  const tooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
+  const ownTooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
+  const nextTooltip = tooltip ?? ownTooltip;
   const unchangedText = linkText(view.state, link) === displayText;
   // An address read back as the popup showed it is unchanged, also where
   // the document stores it in a form the popup's input would normalize.
+  const ownHref = hyperlinkHref(link.mark);
+  const typedHref = normalizeHyperlinkInput(href);
+  const unchangedHref =
+    href === ownHref ||
+    (typedHref !== "" && typedHref === normalizeHyperlinkInput(ownHref));
   if (
     unchangedText &&
-    normalizeHyperlinkInput(hyperlinkHref(link.mark)) ===
-      normalizeHyperlinkInput(href)
+    unchangedHref &&
+    (nextTooltip ?? "") === (ownTooltip ?? "")
   )
     return { type: "unchanged" };
+  if (!unchangedHref && typedHref === "")
+    return refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.hyperlink, {
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
+  const nextHref = unchangedHref ? ownHref : href;
   return runOverLink(
     view,
     link,
     unchangedText
-      ? hyperlinkCommand(commands, "setHyperlink")(href, tooltip)
+      ? hyperlinkCommand(commands, "setHyperlink")(nextHref, nextTooltip)
       : hyperlinkCommand(commands, "insertHyperlink")(
           displayText,
-          href,
-          tooltip,
+          nextHref,
+          nextTooltip,
         ),
   );
 };

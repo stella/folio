@@ -7,6 +7,7 @@ import type {} from "../parity/canonicalBridge";
 import type {} from "../parity/canonicalFuzzErrors";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import { PLAYGROUND_PORTS } from "../parity/playgroundHosts";
+import { revealTool } from "../support/editorToolbar";
 
 const MODIFIER = process.platform === "darwin" ? "Meta" : "Control";
 const snapshot = async (page: Page) => {
@@ -62,14 +63,14 @@ for (const { adapter, port } of [
       await page.evaluate(() => globalThis.__folioCanonical?.select(14, 17)),
     ).toBe(true);
     const insert = async () => {
-      if (adapter === "React")
-        await page
-          .getByRole("button", {
-            name: "Insert table of contents",
-            exact: true,
-          })
-          .click();
-      else {
+      if (adapter === "React") {
+        const insertToc = page.getByRole("button", {
+          name: "Insert table of contents",
+          exact: true,
+        });
+        await revealTool(page, insertToc);
+        await insertToc.click();
+      } else {
         await page.getByRole("button", { name: "Insert", exact: true }).click();
         await page
           .getByRole("button", { name: "Table of Contents", exact: true })

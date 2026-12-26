@@ -26,7 +26,11 @@ import {
 import { loadDefaultPrimitives } from "../../ui/lazy-defaults";
 import { HyperlinkPopup } from "../ui/HyperlinkPopup";
 import { FindReplaceDialog } from "./FindReplaceDialog";
-import { HyperlinkDialog } from "./HyperlinkDialog";
+import {
+  HyperlinkDialog,
+  type HyperlinkDialogData,
+  type HyperlinkDialogProps,
+} from "./HyperlinkDialog";
 import { ImagePositionDialog } from "./ImagePositionDialog";
 import { ImagePropertiesDialog } from "./ImagePropertiesDialog";
 import { InsertImageDialog } from "./InsertImageDialog";
@@ -794,4 +798,146 @@ test("a symbol the editor refused to insert does not become a recent one", async
   expect(onInsert).toHaveBeenCalledTimes(1);
   expect(getRecentSymbols()).toBe(recentBefore);
   await act(async () => root.unmount());
+});
+
+/** A link dialog on `currentData`, and what it submitted. */
+const mountLinkDialog = async (
+  currentData: { href: string; displayText: string } | undefined,
+  refused: string | undefined,
+) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const submitted: HyperlinkDialogData[] = [];
+  const close = mock(() => {});
+  const submit = mock((data: HyperlinkDialogData) => {
+    submitted.push(data);
+    return refused === undefined ? undefined : { refused };
+  });
+  await act(async () =>
+    root.render(
+      wrap(
+        <HyperlinkDialog
+          isOpen
+          onClose={close}
+          onSubmit={submit}
+          {...(currentData && { currentData })}
+        />,
+      ),
+    ),
+  );
+  const field = (label: string) =>
+    [...container.querySelectorAll("label")]
+      .find((candidate) => candidate.textContent?.startsWith(label))
+      ?.querySelector("input") ?? null;
+  return {
+    submitted,
+    closed: () => close.mock.calls.length,
+    alert: () => container.querySelector('[role="alert"]')?.textContent,
+    field,
+    type: async (label: string, value: string) => {
+      const input = field(label) ?? panic(`Expected the ${label} field`);
+      await act(async () => {
+        // happy-dom has no `oninput`, so React reads the focused field on keyup.
+        input.focus();
+        Reflect.set(HTMLInputElement.prototype, "value", value, input);
+        input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+      });
+    },
+    submit: async () => {
+      const button = [...container.querySelectorAll("button")].find(
+        ({ textContent }) =>
+          textContent === "Insert" || textContent === "Update",
+      );
+      await act(async () => button?.click());
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+};
+
+test("the link dialog takes the addresses the document takes", async () => {
+  for (const [typed, href] of [
+    ["example.com/terms", "https://example.com/terms"],
+    ["mailto:a@example.com", "mailto:a@example.com"],
+    ["ftp://example.com/file", null],
+    ["javascript:alert(1)", null],
+  ] as const) {
+    const form = await mountLinkDialog(undefined, undefined);
+    await form.type("Address", typed);
+    await form.submit();
+    expect(
+      form.submitted.map((data) => data.href),
+      typed,
+    ).toEqual(href === null ? [] : [href]);
+    await form.unmount();
+  }
+});
+
+test("a refused link keeps the dialog open with its text and the reason", async () => {
+  const form = await mountLinkDialog(undefined, "Not now.");
+  await form.type("Address", "example.com");
+  await form.type("Text to display", "Terms");
+  await form.submit();
+  expect(form.submitted).toHaveLength(1);
+  expect(form.closed()).toBe(0);
+  expect(form.field("Address")?.value).toBe("example.com");
+  expect(form.field("Text to display")?.value).toBe("Terms");
+  expect(form.alert()).toBe("Not now.");
+  await form.unmount();
+});
+
+test("the dialog of a linked picture has no text to give it", async () => {
+  const form = await mountLinkDialog(
+    { href: "https://example.com/", displayText: "" },
+    undefined,
+  );
+  expect(form.field("Text to display")).toBeNull();
+  await form.type("Address", "example.org");
+  await form.submit();
+  expect(form.submitted).toEqual([
+    { href: "https://example.org/", displayText: "" },
+  ]);
+  expect(form.closed()).toBe(1);
+  await form.unmount();
+});
+
+const OPEN_LINK = { href: "https://example.com/", displayText: "Terms" };
+
+test("the link dialog closes on whatever a host answers but a refusal", async () => {
+  for (const onSubmit of [
+    async () => {},
+    async () => true,
+    () => true,
+    () => null,
+    () => ({ saved: true }),
+  ] satisfies HyperlinkDialogProps["onSubmit"][]) {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const close = mock(() => {});
+    await act(async () =>
+      root.render(
+        wrap(
+          <HyperlinkDialog
+            currentData={OPEN_LINK}
+            isOpen
+            onClose={close}
+            onRemove={onSubmit}
+            onSubmit={onSubmit}
+          />,
+        ),
+      ),
+    );
+    for (const name of ["Update", "Remove"]) {
+      const button = [...container.querySelectorAll("button")].find(
+        ({ textContent }) => textContent === name,
+      );
+      await act(async () => button?.click());
+    }
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => root.unmount());
+  }
 });

@@ -15,6 +15,7 @@ import {
   type PanelLayoutTier,
 } from "@stll/folio-core/panel-layout";
 
+import { revealTool } from "./editorToolbar";
 import type { PanelLayoutReview } from "./panelLayoutDocument";
 
 export type PanelState = {
@@ -301,6 +302,7 @@ export const expectDrawerCycle = async (
 ): Promise<void> => {
   const scrim = page.getByTestId("folio-panel-scrim");
 
+  await revealTool(page, opener);
   await opener.focus();
   await page.keyboard.press("Enter");
   await expect(drawer).toBeVisible();
@@ -309,8 +311,14 @@ export const expectDrawerCycle = async (
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(scrim).toBeHidden();
-  await expect.poll(() => focusIsWithin(opener)).toBe(true);
+  // An opener in the "…" popup went with it: the popup's button takes over.
+  await expect
+    .poll(() =>
+      focusIsWithin(opener.or(page.getByTestId("toolbar-more")).first()),
+    )
+    .toBe(true);
 
+  await revealTool(page, opener);
   await opener.click();
   await expect(drawer).toBeVisible();
   await expect.poll(() => focusIsWithin(drawer)).toBe(true);
@@ -396,6 +404,7 @@ const expectExpandedOutline = async (
   page: Page,
   { opener, panel }: { opener: Locator; panel: Locator },
 ): Promise<void> => {
+  await revealTool(page, opener);
   await opener.focus();
   await page.keyboard.press("Enter");
   await expect(panel).toBeVisible();

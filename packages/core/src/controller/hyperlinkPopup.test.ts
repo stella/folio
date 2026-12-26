@@ -477,3 +477,124 @@ describe("where the edit cannot be made", () => {
     }
   });
 });
+
+/** Where each piece of text links to, with all the link's address is made of. */
+const addresses = (view: EditorView) => {
+  const found: Record<string, unknown>[] = [];
+  view.state.doc.descendants((node) => {
+    const linkMark = node.marks.find(({ type }) => type.name === "hyperlink");
+    if (!node.isText || linkMark === undefined) return true;
+    if (node.marks.some(({ type }) => type.name === "deletion")) return false;
+    const { href, anchor, rId, tooltip } = linkMark.attrs;
+    found.push({ href, anchor: anchor ?? null, rId, tooltip: tooltip ?? null });
+    return false;
+  });
+  return found;
+};
+
+describe.each<Mode>(["editing", "suggesting"])(
+  "an address left as it is, %s",
+  (mode) => {
+    test.each([
+      { target: HREF, anchor: "" },
+      { target: "HTTPS://Example.TEST", anchor: "" },
+      { target: "https://example.test/a b", anchor: "" },
+      { target: "https://example.test/", anchor: "part" },
+      { target: "ftp://example.test/file", anchor: "" },
+      { target: "ftp://example.test/file", anchor: "part" },
+      { target: "../terms.docx", anchor: "" },
+    ])(
+      "stays through a new tip and a new text: $target $anchor",
+      async ({ target, anchor }) => {
+        const attribute = anchor === "" ? "" : ` w:anchor="${anchor}"`;
+        for (const change of [
+          { displayText: "the site", tooltip: "New tip" },
+          { displayText: "our page", tooltip: undefined },
+        ]) {
+          const editor = await openPopupEditor({
+            mode,
+            fixture: {
+              relationships: [relationship("rIdLink", target)],
+              body: `${text("See ")}<w:hyperlink r:id="rIdLink"${attribute}>${text("the site")}</w:hyperlink>${text(" now")}`,
+            },
+            caret: IN_LINK,
+          });
+          try {
+            const [before] = addresses(editor.view);
+            const href = String(before?.["href"]);
+            expect(
+              editHyperlinkAtCursor(editor.view, {
+                displayText: change.displayText,
+                href,
+                popupHref: href,
+                tooltip: change.tooltip,
+                commands,
+              }),
+            ).toEqual(APPLIED);
+            expect(addresses(editor.view)).toEqual([
+              { ...before, tooltip: change.tooltip ?? null },
+            ]);
+          } finally {
+            editor.release();
+          }
+        }
+      },
+    );
+  },
+);
+
+test("an address the document cannot take leaves the link as it was", async () => {
+  const editor = await openPopupEditor({
+    mode: "editing",
+    fixture: LINKED,
+    caret: IN_LINK,
+  });
+  try {
+    expect(
+      editHyperlinkAtCursor(editor.view, {
+        displayText: "the site",
+        href: "ftp://example.test/new",
+        popupHref: HREF,
+        commands,
+      }),
+    ).toEqual(refusedFor(CANONICAL_CONDITION.invalidRequest));
+    expect(editor.changed()).toBe(false);
+  } finally {
+    editor.release();
+  }
+});
+
+test("a host that answers the selection with another one stops the edit", async () => {
+  const editor = await openPopupEditor({
+    mode: "editing",
+    fixture: LINKED,
+    caret: IN_LINK,
+  });
+  const view: EditorView = new EditorView(document.createElement("div"), {
+    state: editor.view.state,
+    dispatchTransaction: (transaction) => {
+      view.updateState(view.state.apply(transaction));
+      if (transaction.selectionSet && view.state.selection.from !== 1)
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, 1, 4),
+          ),
+        );
+    },
+  });
+  try {
+    const { doc } = view.state;
+    expect(
+      editHyperlinkAtCursor(view, {
+        displayText: "the site",
+        href: NEW_HREF,
+        popupHref: HREF,
+        commands,
+      }),
+    ).toEqual(refusedFor(CANONICAL_CONDITION.stale));
+    expect(view.state.doc).toBe(doc);
+  } finally {
+    view.destroy();
+    editor.release();
+  }
+});

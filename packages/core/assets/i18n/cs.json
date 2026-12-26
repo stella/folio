@@ -15,6 +15,7 @@
     "bold": "Tučné",
     "boldShortcut": "Tučné (Ctrl+B)",
     "bulletList": "Odrážkový seznam",
+    "changesGroup": "Změny",
     "checkingDocxEditDescription": "Ještě se ověřuje, jestli lze tento DOCX bezpečně upravovat. Zkuste to znovu, až se dokument načte.",
     "checkingDocxEditTitle": "Kontrola dokumentu",
     "clearDate": "Vymazat datum",
@@ -43,6 +44,7 @@
     "comment": "Komentář",
     "comments": {
       "addPlaceholder": "Přidat komentář...",
+      "authors": "Autoři komentářů",
       "cancel": "Zrušit",
       "hideAll": "Skrýt komentáře",
       "moreReplies": "{count} dalších odpovědí",
@@ -133,6 +135,7 @@
         "displayTextHint": "Výchozí je vybraný text",
         "displayTextLabel": "Zobrazený text",
         "displayTextPlaceholder": "Text, který se má zobrazit",
+        "documentChanged": "Dokument se změnil, když bylo toto okno otevřené, odkaz se proto neuložil. Zavřete okno a zkuste to znovu.",
         "invalidUrl": "Zadejte platnou adresu URL",
         "linkTo": "Odkaz na",
         "removeLink": "Odebrat odkaz",
@@ -493,10 +496,12 @@
     "lockFile": "Zamknout soubor",
     "markupView": {
       "allMarkup": "Všechny revize",
+      "label": "Zobrazené revize",
       "noMarkup": "Žádná revize",
       "original": "Původní",
       "simple": "Jednoduché revize"
     },
+    "moreActions": "Další akce",
     "moreFormatting": "Další formátování",
     "networkError": "Chyba sítě. Zkontrolujte připojení k internetu a zkuste to znovu.",
     "nextChange": "Následující změna",
@@ -556,6 +561,7 @@
     "selectAll": "Vybrat vše",
     "showDetails": "Zobrazit podrobnosti",
     "somethingWentWrong": "Něco se pokazilo",
+    "styleGroup": "Styl",
     "styles": {
       "heading1": "Nadpis 1",
       "heading2": "Nadpis 2",
@@ -563,7 +569,8 @@
       "normalText": "Normální",
       "selectAriaLabel": "Vybrat styl odstavce",
       "subtitle": "Podnadpis",
-      "title": "Název"
+      "title": "Název",
+      "unnamed": "Styl bez názvu"
     },
     "synced": "Synchronizováno",
     "syncing": "Synchronizuji",
@@ -654,12 +661,17 @@
       "tableOfContents": "Obsah",
       "watermark": "Vodoznak"
     },
+    "toolbarLoadFailed": "Panel nástrojů se nenačetl.",
     "trackedChanges": {
       "heldByLock": "Uzamčený ovládací prvek obsahu brání přijetí nebo odmítnutí této změny.",
       "mainTextOnly": "Změny lze procházet a vyřizovat jen v hlavním textu.",
       "replaced": "Nahrazeno",
       "unknown": "Neznámý",
       "with": "za"
+    },
+    "trackingMode": {
+      "label": "Režim úprav",
+      "suggesting": "Návrhy"
     },
     "trackingOff": "Sledování: Vypnuto",
     "trackingOn": "Sledování: Zapnuto",

@@ -36,6 +36,16 @@ export const loadDefaultPrimitives = (): Promise<Primitives> => {
   return loading;
 };
 
+/** The built-in primitives, for a surface whose consumer does not inject every
+ *  one of them. */
+export const loadPrimitivesFor = async (
+  components: Partial<FolioUIComponents> | undefined,
+): Promise<void> => {
+  if (loaded !== undefined || LAZY_KEYS.every((key) => components?.[key]))
+    return;
+  await loadDefaultPrimitives();
+};
+
 /**
  * Start loading the built-in primitives a surface is about to render, unless
  * the consumer injects every one of them. A failure here is left to the part
@@ -44,9 +54,7 @@ export const loadDefaultPrimitives = (): Promise<Primitives> => {
 export const preloadDefaultPrimitives = (
   components: Partial<FolioUIComponents> | undefined,
 ): void => {
-  if (loaded !== undefined || LAZY_KEYS.every((key) => components?.[key]))
-    return;
-  loadDefaultPrimitives().catch(() => undefined);
+  loadPrimitivesFor(components).catch(() => undefined);
 };
 
 /**

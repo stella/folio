@@ -52,6 +52,17 @@
   --doc-success: var(--success);
 
   --doc-link: #2563eb;
+  /* The toolbar's tracking mode while changes are suggested. */
+  --doc-suggesting-surface: color-mix(
+    in srgb,
+    var(--doc-link) 14%,
+    var(--doc-page)
+  );
+  --doc-suggesting-text: color-mix(
+    in srgb,
+    var(--doc-link) 70%,
+    var(--doc-text)
+  );
 
   --doc-selection: rgba(37, 99, 235, 0.25);
   --doc-selection-dark-bg: rgba(96, 165, 250, 0.4);
@@ -1793,6 +1804,53 @@
   height: 2.5rem;
   padding: 0 0.75rem;
   font-size: 0.875rem;
+}
+
+/* On the bar a select is as quiet as the buttons beside it. A host's utility
+   classes sit in a cascade layer and would lose to the defaults above. */
+[data-folio-toolbar] .folio-default-select-trigger {
+  border-color: transparent;
+  background: transparent;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger:hover,
+[data-folio-toolbar] .folio-default-select-trigger[data-popup-open] {
+  background: var(--doc-primary-light);
+}
+
+/* A row of the "…" popup: its name keeps its width, and a picker takes what its
+   value needs of the rest, whatever width it has in the bar. */
+.folio-toolbar-row .folio-toolbar-row-name {
+  flex: 1 0.001 auto;
+  min-width: 0;
+}
+
+.folio-toolbar-row .folio-toolbar-picker {
+  flex-shrink: 1;
+  width: auto !important;
+  min-width: 3.5rem;
+}
+
+/* A host's own controls in the popup: they wrap, and none is wider than it. */
+.folio-toolbar-host > * {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.folio-toolbar-host :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger.folio-font-size-picker {
+  justify-content: center;
+  padding: 0;
+}
+
+[data-folio-toolbar] .folio-default-select-trigger.folio-suggesting-mode {
+  background: var(--doc-suggesting-surface);
+  color: var(--doc-suggesting-text);
 }
 
 :where(.folio-default-select-icon) {

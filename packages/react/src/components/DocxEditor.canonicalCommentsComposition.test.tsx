@@ -570,8 +570,12 @@ test("external loads refresh committed comments when selection and history stay 
     const view = api.getView() ?? panic("Expected loaded canonical view");
     const selection = view.state.selection.toJSON();
     expect(api.canUndo()).toBe(false);
+    const more =
+      container.querySelector<HTMLElement>("[data-testid=toolbar-more]") ??
+      panic("Expected the toolbar's popup button");
+    await act(async () => more.click());
     expect(
-      container.querySelector("[data-testid=toolbar-comments-count]")
+      document.querySelector("[data-testid=toolbar-comments-count]")
         ?.textContent,
     ).toBe("1");
     await act(async () =>
@@ -594,11 +598,11 @@ test("external loads refresh committed comments when selection and history stay 
       "Second loaded note",
     );
     expect(
-      container.querySelector("[data-testid=toolbar-comments-count]")
+      document.querySelector("[data-testid=toolbar-comments-count]")
         ?.textContent,
     ).toBe("2");
     expect(container.textContent).not.toContain("First loaded note");
-    const nextToggle = container.querySelector<HTMLButtonElement>(
+    const nextToggle = document.querySelector<HTMLButtonElement>(
       "[data-testid=toolbar-comments-toggle]",
     );
     if (!nextToggle) panic("Expected refreshed comment visibility toggle");

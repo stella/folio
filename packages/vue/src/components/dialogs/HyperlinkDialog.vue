@@ -135,6 +135,7 @@
 import type { EditorView } from "prosemirror-view";
 import { computed, nextTick, ref, watch } from "vue";
 
+import type { HyperlinkSubmitData } from "../../composables/useHyperlinkManagement";
 import { useTranslation } from "../../i18n";
 
 const { t } = useTranslation();
@@ -147,15 +148,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "close"): void;
-  (
-    e: "submit",
-    data: {
-      url?: string;
-      bookmark?: string;
-      displayText: string;
-      tooltip: string;
-    },
-  ): void;
+  (e: "submit", data: HyperlinkSubmitData): void;
   (e: "remove"): void;
 }>();
 
@@ -258,13 +251,18 @@ function close() {
   emit("close");
 }
 
+/** Only a dialog that showed the link's tooltip can have had it cleared. */
+function submittedTooltip(): string | undefined {
+  return isEditing.value ? tooltip.value : tooltip.value || undefined;
+}
+
 function submit() {
   if (linkType.value === "bookmark") {
     if (!bookmark.value) return;
     emit("submit", {
       bookmark: bookmark.value,
       displayText: displayText.value,
-      tooltip: tooltip.value,
+      tooltip: submittedTooltip(),
     });
     close();
     return;
@@ -279,7 +277,7 @@ function submit() {
   emit("submit", {
     url: normalizeUrl(url.value),
     displayText: displayText.value,
-    tooltip: tooltip.value,
+    tooltip: submittedTooltip(),
   });
   close();
 }

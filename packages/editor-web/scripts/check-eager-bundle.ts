@@ -263,12 +263,36 @@ const eagerMetrics = (
   return metrics;
 };
 
+/** The comment the package build leaves above a module's code. */
+const TOOLBAR_MARKER = "// src/components/EditorBar.tsx";
+
+/** The editor loads its toolbar on demand. The bar must stay out of the files
+ *  every host starts with, also while the package exports it by name. */
+const checkToolbarPlacement = (metafile: Metafile, eager: Set<string>) => {
+  let shipped = false;
+  for (const [name, output] of Object.entries(metafile.outputs)) {
+    for (const [source, input] of Object.entries(output.inputs)) {
+      if (!source.startsWith("packages/react/dist/")) continue;
+      if (input.bytesInOutput === 0) continue;
+      const code = readFileSync(path.join(root, source), "utf8");
+      if (!code.includes(TOOLBAR_MARKER)) continue;
+      if (eager.has(name))
+        throw new Error(
+          `@stll/folio-react loaded the toolbar eagerly (${source}); keep it in the output file packages/react/scripts/build.ts gives it`,
+        );
+      shipped = true;
+    }
+  }
+  if (!shipped) throw new Error("@stll/folio-react did not ship the toolbar");
+};
+
 const checkEagerContents = async (
   adapter: Adapter,
   { result: buildResult, eager }: EagerBundle,
 ): Promise<void> => {
   const packageName = `@stll/folio-${adapter}`;
   checkCatalogs(buildResult.metafile, eager);
+  if (adapter === "react") checkToolbarPlacement(buildResult.metafile, eager);
   // A normal ZIP needs only the container signature. The readers must
   // still ship in the consumer graph for password-protected documents.
   for (const reader of [

@@ -2261,11 +2261,6 @@
   "packages/react/src/components/ErrorBoundary.tsx": {
     "typescript(strict-boolean-expressions) 1fbed8ebc9c20f37": 1
   },
-  "packages/react/src/components/FormattingBar.tsx": {
-    "typescript(consistent-return) 993e600b6e209001": 1,
-    "typescript(prefer-nullish-coalescing) 49ff9974fa010866": 1,
-    "typescript(strict-boolean-expressions) 0c19e01b4e7c5250": 1
-  },
   "packages/react/src/components/hooks/useFindReplace.ts": {
     "typescript(consistent-return) 5fa3148f751d5f19": 1
   },
