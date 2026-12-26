@@ -218,7 +218,7 @@ test("a layout pass during a composition does not outlive its cancellation", asy
   await cdp.detach();
 });
 
-test("refused native IME commit ends composition before driver completion", async ({
+test("a composition in a rewritten paragraph commits its text before driver completion", async ({
   page,
 }) => {
   await page.goto("/?session=canonical");
@@ -293,21 +293,15 @@ test("refused native IME commit ends composition before driver completion", asyn
           await expect
             .poll(
               () =>
-                evaluateCanonicalPage(page, () =>
-                  page.evaluate(() =>
-                    globalThis.__folioCanonicalFuzzErrors?.some((error) =>
-                      error.message.includes(
-                        "Composition changed unsupported content",
-                      ),
-                    ),
-                  ),
-                ),
+                page
+                  .locator(".ProseMirror")
+                  .evaluate((editor) => editor.textContent),
               {
                 message:
-                  "marked native composition must be refused before the final commit",
+                  "a rewritten paragraph must show the document's text again",
               },
             )
-            .toBe(true);
+            .toBe("alpha");
           // A full snapshot is unavailable while canonical composition remains active.
           expect(
             await evaluateCanonicalPage(page, () =>
@@ -316,11 +310,6 @@ test("refused native IME commit ends composition before driver completion", asyn
               ),
             ),
           ).toBe(true);
-          expect(
-            await page
-              .locator(".ProseMirror")
-              .evaluate((editor) => editor.textContent),
-          ).toBe("alpha");
         },
         commit: async (text) => {
           await cdp.send("Input.insertText", { text });
@@ -347,8 +336,8 @@ test("refused native IME commit ends composition before driver completion", asyn
             page.evaluate(() => globalThis.__folioCanonical?.snapshot()),
           );
           expect(current?.composing).toBe(false);
-          expect(current?.text).toBe("alpha");
-          expect(current?.canUndo).toBe(false);
+          expect(current?.text).toBe(text);
+          expect(current?.canUndo).toBe(true);
           expect(current?.projectionMatchesCanonical).toBe(true);
         },
         cancel: async () => {
@@ -374,10 +363,13 @@ test("refused native IME commit ends composition before driver completion", asyn
     const final = await evaluateCanonicalPage(page, () =>
       page.evaluate(() => globalThis.__folioCanonical?.snapshot()),
     );
-    expect(final?.text).toBe("alpha");
+    expect(final?.text).toBe("契");
     expect(final?.composing).toBe(false);
-    expect(final?.canUndo).toBe(false);
+    expect(final?.canUndo).toBe(true);
     expect(final?.projectionMatchesCanonical).toBe(true);
+    expect(
+      await page.evaluate(() => globalThis.__folioCanonicalFuzzErrors),
+    ).toEqual([]);
   } finally {
     if (!page.isClosed()) await cdp.detach();
   }
