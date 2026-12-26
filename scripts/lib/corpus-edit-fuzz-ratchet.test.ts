@@ -5,9 +5,11 @@ import {
   caseIdentity,
   compareBaseline,
   type EditBaseline,
+  editBaseline,
   type EditCase,
   type EditReport,
-} from "./corpus-edit-fuzz-ratchet.ts";
+  editReport,
+} from "./corpus-edit-fuzz-ratchet";
 
 const original: EditCase = {
   document: "public-corpus/test-data/document/example.docx",
@@ -131,4 +133,31 @@ test("a partial shard set cannot claim a full corpus result", () => {
   expect(() => compareBaseline([first, second], baseline([original]))).toThrow(
     "every shard exactly once",
   );
+});
+
+test("decoding preserves the serialized operation used for failure identities", () => {
+  const entry = {
+    ...original,
+    operations: [
+      { mode: "direct", operation: { text: "A", type: "insertText" } },
+    ],
+  } satisfies EditCase;
+  const decoded = editReport.parse(report([entry]));
+  expect(decoded.cases.map(caseIdentity)).toEqual([caseIdentity(entry)]);
+  expect(editBaseline.parse(baseline([entry]))).toEqual(baseline([entry]));
+});
+
+test("rejects malformed saved reports and baseline identities", () => {
+  const data = report([original]);
+  for (const change of [
+    { attempts: -1 },
+    { counts: { outcome: "1" } },
+    { cases: [{ ...original, seed: -1 }] },
+    { incomplete: [{ reason: "worker" }] },
+  ]) {
+    expect(() => editReport.parse({ ...data, ...change })).toThrow();
+  }
+  expect(() =>
+    editBaseline.parse({ ...baseline([]), identities: [42] }),
+  ).toThrow();
 });
