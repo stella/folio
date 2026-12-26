@@ -432,6 +432,21 @@ describe("a clean export", () => {
     ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
   });
 
+  test.each(["header", "footer"] as const)(
+    "%s text after an anchored picture is drawn, in a cell or not",
+    async (section) => {
+      for (const content of [
+        FLOATING_PICTURE_AND_TEXT,
+        `${tableAround(FLOATING_PICTURE_AND_TEXT)}<w:p/>`,
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one export at a time:
+        // the measure provider is process-wide.
+        const audit = await exported(BODY, { [section]: content });
+        expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+      }
+    },
+  );
+
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
     const audit = await exported(
       `<w:p><w:r><w:t>ITU</w:t></w:r><w:r><w:noBreakHyphen/></w:r>` +

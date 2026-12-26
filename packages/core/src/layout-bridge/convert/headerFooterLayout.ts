@@ -43,6 +43,7 @@ import type {
   Measure,
   PageMargins,
   ParagraphBlock,
+  ParagraphMeasure,
   Run,
   TableBlock,
 } from "../../layout-engine/types";
@@ -284,6 +285,76 @@ function normalizeTableBlock(block: TableBlock): TableBlock {
 
   return blockState.changed ? { ...block, rows } : block;
 }
+
+/**
+ * A cell paragraph's measure with its lines counted in the authored runs. The
+ * measured copy leaves anchored pictures out, while a cell is painted with all
+ * its runs: text after a picture would otherwise be read from the wrong run.
+ */
+const measureInAuthoredRuns = (
+  block: ParagraphBlock,
+  measure: ParagraphMeasure,
+): ParagraphMeasure => {
+  const authoredIndexes = block.runs.flatMap((run, index) =>
+    isAnchoredImageRun(run) ? [] : [index],
+  );
+  const pictureCount = block.runs.length - authoredIndexes.length;
+  if (pictureCount === 0 || authoredIndexes.length === 0) {
+    return measure;
+  }
+  const authored = (index: number): number =>
+    authoredIndexes[index] ?? index + pictureCount;
+  return {
+    ...measure,
+    lines: measure.lines.map((line) => ({
+      ...line,
+      fromRun: authored(line.fromRun),
+      toRun: authored(line.toRun),
+      ...(line.discretionaryHyphen === undefined
+        ? {}
+        : {
+            discretionaryHyphen: {
+              runIndex: authored(line.discretionaryHyphen.runIndex),
+            },
+          }),
+      ...(line.fieldText === undefined
+        ? {}
+        : {
+            fieldText: new Map(
+              [...line.fieldText].map(([index, text]) => [
+                authored(index),
+                text,
+              ]),
+            ),
+          }),
+    })),
+  };
+};
+
+const cellMeasuresInAuthoredRuns = (
+  block: FlowBlock | undefined,
+  measure: Measure,
+): Measure => {
+  if (block?.kind !== "table" || measure.kind !== "table") {
+    return measure;
+  }
+  return {
+    ...measure,
+    rows: measure.rows.map((row, rowIndex) => ({
+      ...row,
+      cells: row.cells.map((cell, cellIndex) => ({
+        ...cell,
+        blocks: cell.blocks.map((child, childIndex) => {
+          const authored =
+            block.rows[rowIndex]?.cells[cellIndex]?.blocks[childIndex];
+          return authored?.kind === "paragraph" && child.kind === "paragraph"
+            ? measureInAuthoredRuns(authored, child)
+            : cellMeasuresInAuthoredRuns(authored, child);
+        }),
+      })),
+    })),
+  };
+};
 
 // =============================================================================
 // 3. Visual bounds (account for floating images that paint above/below the
@@ -879,7 +950,9 @@ function finalizeHeaderFooterContent(
     measuredBlocks: blocksForMeasure,
     measures: reserveHeaderFooterFullWidthWrapBands({
       blocks,
-      measures: measuredBlocks,
+      measures: measuredBlocks.map((measure, index) =>
+        cellMeasuresInAuthoredRuns(blocks[index], measure),
+      ),
       contentWidth,
       metrics,
     }),
