@@ -8,7 +8,11 @@
  * coordinates and returns the PM position at the click point.
  */
 
-import { sliceTextRun } from "../../internal/textRunSlice";
+import {
+  onlyEndShown,
+  type PreviewTextRun,
+  sliceTextRun,
+} from "../../internal/textRunSlice";
 import {
   measuredLineAdvance,
   measuredLineContentOffset,
@@ -121,6 +125,35 @@ function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[] {
 
   return result;
 }
+
+const measureRunBefore = (run: TextRun, next: Run | undefined) =>
+  measurePositionedRun({
+    text: run.text,
+    style: runToFontStyle(run),
+    trailingAutomaticSpacingPx: automaticRunGap(run, next),
+  });
+
+/** The end of its marker a place in a value stands for, however many runs of the line paint it. */
+const valueEndAt = (
+  runs: readonly Run[],
+  index: number,
+  localX: number,
+): "start" | "end" => {
+  const marker = runs[index]?.pmStart;
+  const shown: PreviewTextRun["templatePreviewEnd"][] = [];
+  let x = localX;
+  let width = 0;
+  for (const [at, run] of runs.entries()) {
+    if (run.kind !== "text" || run.templatePreview === undefined) continue;
+    if (run.pmStart !== marker) continue;
+    const { templatePreviewEnd }: PreviewTextRun = run;
+    shown.push(templatePreviewEnd);
+    const measured = measureRunBefore(run, runs[at + 1]);
+    width += measured.width;
+    if (at < index) x += measured.width;
+  }
+  return onlyEndShown(shown) ?? (x * 2 < width ? "start" : "end");
+};
 
 /**
  * Find which line contains a Y coordinate within a fragment.
@@ -302,12 +335,7 @@ function findCharacterInLine({
         continue;
       }
 
-      const style = runToFontStyle(run);
-      const measurement = measurePositionedRun({
-        text,
-        style,
-        trailingAutomaticSpacingPx: automaticRunGap(run, runs[runIndex + 1]),
-      });
+      const measurement = measureRunBefore(run, runs[runIndex + 1]);
       const runEndX = currentX + measurement.width;
 
       if (adjustedX <= runEndX) {
@@ -318,12 +346,13 @@ function findCharacterInLine({
           findCharAtX(localX, measurement.charWidths),
         );
         const charOffset = currentCharOffset + charInRun;
-        if (run.templatePreview !== undefined && run.pmEnd !== undefined)
+        if (run.templatePreview !== undefined && run.pmEnd !== undefined) {
+          const end = valueEndAt(runs, runIndex, localX);
           return {
             charOffset,
-            pmPosition:
-              charInRun * 2 < text.length ? positionIn(run, 0) : run.pmEnd,
+            pmPosition: end === "start" ? positionIn(run, 0) : run.pmEnd,
           };
+        }
         return { charOffset, pmPosition: positionIn(run, charInRun) };
       }
 

@@ -3,9 +3,9 @@ import { panic } from "better-result";
 import {
   isPaintedAsOnePiece,
   positionBesideSpan,
-  shownPreviewEndPosition,
   spanHoldsCaret,
   spanTextOffset,
+  valueOnLine,
 } from "../../internal/paintedSpan";
 import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 /**
@@ -175,13 +175,14 @@ export function findPositionInSpan(
     return pmStart;
   }
 
-  const shownEnd = shownPreviewEndPosition(spanEl);
-  if (shownEnd !== undefined) return shownEnd;
   if (isPaintedAsOnePiece(spanEl, textLength)) {
+    const { pieces, onlyEnd } = valueOnLine(spanEl);
+    if (onlyEnd !== undefined) return onlyEnd === "start" ? pmStart : pmEnd;
+    const pieceNodes = pieces.flatMap(descendantTextNodes);
     const ownerDoc = spanEl.ownerDocument;
     const range = ownerDoc.createRange();
     const distanceToBoundary = (offset: number): number => {
-      const boundary = textBoundaryAt(textNodes, offset, "start");
+      const boundary = textBoundaryAt(pieceNodes, offset, "start");
       if (!boundary) return Number.POSITIVE_INFINITY;
       range.setStart(boundary.node, boundary.offset);
       range.setEnd(boundary.node, boundary.offset);
@@ -189,7 +190,8 @@ export function findPositionInSpan(
       const nearestY = Math.max(rect.top, Math.min(rect.bottom, clientY));
       return Math.hypot(clientX - rect.left, clientY - nearestY);
     };
-    return distanceToBoundary(0) < distanceToBoundary(textLength)
+    return distanceToBoundary(0) <
+      distanceToBoundary(totalTextLength(pieceNodes))
       ? pmStart
       : pmEnd;
   }

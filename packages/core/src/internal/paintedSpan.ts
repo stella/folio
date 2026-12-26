@@ -1,5 +1,6 @@
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "./templatePreviewRunClass";
+import { onlyEndShown } from "./textRunSlice";
 
 /** Whether a span paints a field result or a template value: a place in it is one of its ends. */
 export const isPaintedAsOnePiece = (
@@ -30,10 +31,26 @@ export const spanHoldsCaret = (
   return shown === (pmPosition === start ? "start" : "end");
 };
 
-/** The marker's end a span of a value shows, wherever in it the pointer is. */
-export const shownPreviewEndPosition = (
-  span: HTMLElement,
-): number | undefined => {
+/** What a line shows of the value a span paints: its spans, and the marker's end if it is only one. */
+export const valueOnLine = (span: HTMLElement) => {
+  const start = readPaintedStart(span);
+  const painted = span
+    .closest(".layout-line")
+    ?.querySelectorAll<HTMLElement>(`.${TEMPLATE_PREVIEW_RUN_CLASS}`);
+  const beside = Array.from(painted ?? []).filter(
+    (piece) => readPaintedStart(piece) === start,
+  );
+  const pieces = beside.includes(span) ? beside : [span];
+  return {
+    pieces,
+    onlyEnd: onlyEndShown(
+      pieces.map(({ dataset }) => dataset["templatePreviewEnd"]),
+    ),
+  };
+};
+
+/** The marker's end a span of a value shows. */
+const shownPreviewEndPosition = (span: HTMLElement): number | undefined => {
   switch (span.dataset["templatePreviewEnd"]) {
     case "start":
       return readPaintedStart(span);

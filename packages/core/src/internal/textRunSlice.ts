@@ -5,6 +5,16 @@ export type PreviewTextRun = TextRun & {
   templatePreviewEnd?: "start" | "end" | "none";
 };
 
+/** The one end of its marker that a value's pieces on a line show, or undefined for both and neither. */
+export const onlyEndShown = (
+  shown: readonly (string | undefined)[],
+): "start" | "end" | undefined => {
+  const isStart = shown.some((end) => end === undefined || end === "start");
+  const isEnd = shown.some((end) => end === undefined || end === "end");
+  if (isStart === isEnd) return undefined;
+  return isStart ? "start" : "end";
+};
+
 /**
  * The position of a character of a run's text. A value painted in place of its
  * marker has no character in common with it, so a place inside the value is

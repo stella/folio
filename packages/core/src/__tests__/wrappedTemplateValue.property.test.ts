@@ -21,7 +21,15 @@ import {
   descendantTextNodes,
   measurePaintedSpanRange,
 } from "../layout-bridge/dom/textStreamDom";
+import { clickToPositionInParagraph } from "../layout-bridge/engine/clickToPosition";
 import { computeLinePmRange } from "../layout-bridge/engine/linePmRange";
+import { installFixedWidthProvider } from "../layout-engine/measure/__tests__/fixedWidthProvider";
+import {
+  buildRunFontStyle,
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_SIZE,
+} from "../layout-engine/measure/measureHelpers";
+import { measureTextWidth } from "../layout-engine/measure/measureProvider";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -222,10 +230,19 @@ test(
                 if (!span.classList.contains("folio-template-preview-run"))
                   continue;
                 const { left, right } = span.getBoundingClientRect();
-                for (let x = left; x <= right; x += 2)
-                  expect([start, end]).toContain(
-                    findPositionInSpan(span, x, index * LINE + 5) ?? -1,
+                // However it is formatted, the line's part of the value counts.
+                const from = Math.max(valueStart - index * width, 0) * CHAR;
+                const to = Math.min(valueEnd - index * width, columns) * CHAR;
+                for (let x = left; x <= right; x += 2) {
+                  let expected = x - from < to - x ? start : end;
+                  if (firstLine !== lastLine && index === firstLine)
+                    expected = start;
+                  if (firstLine !== lastLine && index === lastLine)
+                    expected = end;
+                  expect(findPositionInSpan(span, x, index * LINE + 5)).toBe(
+                    expected,
                   );
+                }
                 // Selected or not, a piece of a value is so as a whole.
                 expect(measurePaintedSpanRange(span, 1, start).type).toBe(
                   "outside",
@@ -271,6 +288,83 @@ test(
         },
       ),
       { id: "wrapped-template-value-ends", numRuns: 200 },
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+test(
+  "a click measured without the page lands at the nearer end of a formatted value",
+  () => {
+    installFixedWidthProvider();
+    assertProperty(
+      fc.property(
+        valueArb,
+        fc.integer({ min: 5, max: 40 }),
+        fc.double({ min: 0.01, max: 0.99, noNaN: true }),
+        (value, markerLength, share) => {
+          const start = 1;
+          const end = start + markerLength;
+          const [block] = applyTemplatePreviewToBlocks(
+            [
+              {
+                kind: "paragraph",
+                id: "p",
+                pmStart: 0,
+                pmEnd: end + AFTER.length + 1,
+                runs: [
+                  {
+                    kind: "text",
+                    text: "m".repeat(markerLength) + AFTER,
+                    pmStart: start,
+                    pmEnd: end + AFTER.length,
+                  },
+                ],
+              },
+            ],
+            {
+              entries: [{ from: start, to: end, value }],
+              hidden: [],
+              mode: "plain",
+            },
+          );
+          if (block?.kind !== "paragraph") panic("Expected the paragraph.");
+          let width = 0;
+          for (const run of block.runs) {
+            if (run.kind !== "text" || run.templatePreview === undefined)
+              continue;
+            width += measureTextWidth(
+              run.text,
+              buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE),
+            );
+          }
+          // At the very middle either end will do.
+          fc.pre(Math.abs(share - 0.5) > 0.01);
+          const click = clickToPositionInParagraph({
+            fragment: {
+              kind: "paragraph",
+              blockId: block.id,
+              x: 0,
+              y: 0,
+              width: 10_000,
+              height: LINE,
+              fromLine: 0,
+              toLine: 1,
+            },
+            block,
+            measure: {
+              kind: "paragraph",
+              lines: wrap(block, 1000),
+              totalHeight: LINE,
+            },
+            pageIndex: 0,
+            localX: width * share,
+            localY: 5,
+          });
+          expect(click?.pmPosition).toBe(share < 0.5 ? start : end);
+        },
+      ),
+      { id: "formatted-template-value-click", numRuns: 200 },
     );
   },
   propertyTestTimeout(30_000),
