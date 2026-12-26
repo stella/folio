@@ -1,0 +1,586 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
+import { checkCoverageSample } from "../../../../../../test/property-coverage";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../../test/property-testing";
+import type { Paragraph, ParagraphContent, Run } from "../../../model/content";
+import { type Document, NO_READER_CAPTURES } from "../../../model/document";
+import { storyBody, storyParagraphs } from "../../blocks";
+import { equalForStaleness } from "../../equality";
+import { zeroWidthLeavesAt } from "../../leaves";
+import { paragraphLength } from "../../offsets";
+import {
+  DOCUMENT_OP_SCHEMA_VERSION,
+  DOCUMENT_OP_TYPES,
+  type DocumentOp,
+  OP_STORIES,
+  type TextPosition,
+} from "../../types";
+import { applyBatch } from "../applyBatch";
+import {
+  type DocumentBatch,
+  parseDocumentBatch,
+  type SequencedBatch,
+} from "../envelope";
+import { isYieldingSeam } from "../inlineTransform";
+import { PAIR_RULES, type PairRules } from "../pairRules";
+import { rebaseBatch } from "../rebase";
+
+/*
+ * Content inserted beside a paragraph join that merges records, with
+ * zero-width leaves on either side of the boundary and more edits after the
+ * join. The seam a rebase gives the insertion joins it to the records across
+ * the boundary, and never costs the insertion its acceptance.
+ */
+
+const FIRST = "00000001";
+const SECOND = "00000002";
+const NEXT = "00000003";
+const { MAIN } = OP_STORIES;
+
+const run = (...content: Run["content"]): Run => ({ type: "run", content });
+const text = (value: string) => ({ type: "text" as const, text: value });
+const PAGE_BREAK = { type: "renderedPageBreak" } as const;
+
+/**
+ * What stands between a paragraph's text and the boundary. A join merges the
+ * two records at it, so a marker is followed by a run of its own there.
+ */
+const EDGES = [
+  "none",
+  "breakInRun",
+  "breakInOwnRun",
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+] as const;
+type Edge = (typeof EDGES)[number];
+
+/** A paragraph's text run and what follows it, up to the boundary. */
+const contentUpTo = (words: string, edge: Edge, id: number) => {
+  switch (edge) {
+    case "none":
+      return { run: [text(words)], beside: [] };
+    case "breakInRun":
+      return { run: [text(words), PAGE_BREAK], beside: [] };
+    case "breakInOwnRun":
+      return { run: [text(words)], beside: [run(PAGE_BREAK)] };
+    case "bookmarkStart":
+      return {
+        run: [text(words)],
+        beside: [
+          { type: edge, id, name: `mark${id}` } as const,
+          run(PAGE_BREAK),
+        ],
+      };
+    case "bookmarkEnd":
+    case "commentRangeStart":
+    case "commentRangeEnd":
+      return {
+        run: [text(words)],
+        beside: [{ type: edge, id } as const, run(PAGE_BREAK)],
+      };
+    default:
+      return edge satisfies never;
+  }
+};
+
+const paragraph = (
+  paraId: string,
+  content: readonly ParagraphContent[],
+): Paragraph => ({ type: "paragraph", paraId, content: [...content] });
+
+const TAIL_KINDS = [
+  "delete",
+  "trackedDelete",
+  "split",
+  "splitInline",
+  "seam",
+  "format",
+  "insert",
+  "insertText",
+  "joinNext",
+  "insertParagraph",
+  "deleteNext",
+  "undoJoin",
+] as const;
+
+const tailEdit = fc.record({
+  kind: fc.constantFrom(...TAIL_KINDS),
+  at: fc.nat({ max: 7 }),
+  width: fc.integer({ min: 1, max: 3 }),
+});
+
+const edge = fc.oneof(
+  { weight: 2, arbitrary: fc.constant("none" as const) },
+  { weight: 3, arbitrary: fc.constantFrom(...EDGES) },
+);
+
+const scenario = fc.record({
+  first: fc.constantFrom("a", "ca"),
+  firstEdge: edge,
+  second: fc.constantFrom("b", "bd"),
+  secondEdge: edge,
+  /** Two merge the texts as well, where both runs end in one. */
+  depth: fc.constantFrom(1, 1, 2),
+  half: fc.constantFrom("first" as const, "second" as const),
+  distance: fc.nat({ max: 1 }),
+  /** The gap among the zero-width leaves at the insertion's offset. */
+  leaf: fc.nat({ max: 2 }),
+  bold: fc.boolean(),
+  /** Whether the insertion joins its own run to alike neighbours, as typing does. */
+  typed: fc.boolean(),
+  tail: fc.array(tailEdit, { maxLength: 3 }),
+  /** The join and its tail as one batch, or a batch each. */
+  together: fc.boolean(),
+});
+
+type Scenario = ArbitraryValue<typeof scenario>;
+
+const baseOf = (picked: Scenario): Document => {
+  const first = contentUpTo(picked.first, picked.firstEdge, 1);
+  const second = contentUpTo(picked.second, picked.secondEdge, 2);
+  return {
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: {
+        content: [
+          paragraph(FIRST, [run(...first.run), ...first.beside]),
+          paragraph(SECOND, [
+            ...second.beside.toReversed(),
+            run(...second.run.toReversed()),
+          ]),
+          paragraph(NEXT, [run(text("next"))]),
+        ],
+      },
+    },
+  };
+};
+
+const paragraphIn = (document: Document, paraId: string) =>
+  storyParagraphs(storyBody(document, MAIN)).find(
+    ({ paragraph: candidate }) => candidate.paraId === paraId,
+  )?.paragraph;
+
+const batchOf = (
+  opId: string,
+  baseRev: number,
+  ops: readonly DocumentOp[],
+): DocumentBatch => ({
+  schema: DOCUMENT_OP_SCHEMA_VERSION,
+  opId,
+  actor: opId,
+  baseRev,
+  ops,
+});
+
+const contentAt = (
+  at: TextPosition,
+  value: string,
+  bold: boolean,
+): DocumentOp => ({
+  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+  at,
+  slice: {
+    openStart: 0,
+    openEnd: 0,
+    content: [
+      {
+        type: "run",
+        ...(bold ? { formatting: { bold: true } } : {}),
+        content: [text(value)],
+      },
+    ],
+  },
+  newIds: { revision: [], control: [] },
+});
+
+const seamAt = (at: TextPosition): DocumentOp => ({
+  type: DOCUMENT_OP_TYPES.JOIN_INLINE,
+  at,
+  depth: 2,
+  ifAlike: true,
+});
+
+/** The insertion a scenario names, against the base. */
+const insertionOf = (
+  base: Document,
+  { half, distance, leaf, bold, typed }: Scenario,
+): readonly DocumentOp[] => {
+  const blockId = half === "first" ? FIRST : SECOND;
+  const target = paragraphIn(base, blockId);
+  if (target === undefined) throw new Error("Both paragraphs are in the base.");
+  const length = paragraphLength(target);
+  const offset = half === "first" ? Math.max(0, length - distance) : distance;
+  const leaves = zeroWidthLeavesAt(target.content, offset).length;
+  const at = {
+    story: MAIN,
+    blockId,
+    offset,
+    zeroWidthBefore: leaf % (leaves + 1),
+  };
+  return [
+    contentAt(at, "x", bold),
+    ...(typed
+      ? [seamAt({ ...at, offset: offset + 1, zeroWidthBefore: 0 }), seamAt(at)]
+      : []),
+  ];
+};
+
+/** An edit after the join, or undefined when the document has no place for it. */
+const tailOps = (
+  document: Document,
+  { kind, at: place, width }: ArbitraryValue<typeof tailEdit>,
+  serial: number,
+  undo: readonly DocumentOp[],
+): readonly DocumentOp[] | undefined => {
+  const target = paragraphIn(document, SECOND);
+  if (target === undefined) return undefined;
+  const length = paragraphLength(target);
+  const at = {
+    story: MAIN,
+    blockId: SECOND,
+    offset: place % (length + 1),
+    zeroWidthBefore: 0,
+  };
+  const range = {
+    from: { story: MAIN, blockId: SECOND, offset: at.offset },
+    to: {
+      story: MAIN,
+      blockId: SECOND,
+      offset: Math.min(length, at.offset + width),
+    },
+  };
+  const empty = range.from.offset === range.to.offset;
+  const newBlockId = `0000A00${serial}`;
+  switch (kind) {
+    case "delete":
+      return empty
+        ? undefined
+        : [{ type: DOCUMENT_OP_TYPES.DELETE_RANGE, ...range }];
+    case "trackedDelete":
+      return empty
+        ? undefined
+        : [
+            {
+              type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+              ...range,
+              revision: {
+                id: 900 + serial * 20,
+                author: "reviewer",
+                date: "2026-01-01T00:00:00.000Z",
+              },
+              newIds: {
+                revision: Array.from(
+                  { length: 8 },
+                  (_, index) => 901 + serial * 20 + index,
+                ),
+                control: [],
+              },
+            },
+          ];
+    case "split":
+      return [{ type: DOCUMENT_OP_TYPES.SPLIT_BLOCK, at, newBlockId }];
+    case "splitInline":
+      return [{ type: DOCUMENT_OP_TYPES.SPLIT_INLINE, at, depth: 1 }];
+    case "seam":
+      return [seamAt(at)];
+    case "format":
+      return empty
+        ? undefined
+        : [
+            {
+              type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+              ...range,
+              patch: { bold: true },
+            },
+          ];
+    case "insert":
+      return [contentAt(at, "y", false)];
+    case "insertText":
+      return [
+        {
+          type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+          at,
+          text: "z",
+          runProps: "inherit",
+        },
+      ];
+    case "joinNext":
+      return [
+        {
+          type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+          story: MAIN,
+          blockId: SECOND,
+          nextBlockId: NEXT,
+          depth: 1,
+        },
+      ];
+    case "insertParagraph":
+      return [
+        {
+          type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+          story: MAIN,
+          at: { type: "after", blockId: SECOND },
+          blocks: [paragraph(newBlockId, [run(text("new"))])],
+        },
+      ];
+    case "deleteNext":
+      return [
+        {
+          type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+          story: MAIN,
+          blockIds: [NEXT],
+        },
+      ];
+    case "undoJoin":
+      return undo;
+    default:
+      return kind satisfies never;
+  }
+};
+
+/** Production's rules, but for the seam a rebase gives an insertion. */
+const WITHOUT_SEAM: PairRules = {
+  ...PAIR_RULES,
+  transformInlinePair: (pair) =>
+    PAIR_RULES.transformInlinePair(pair)?.map((ops) =>
+      ops.filter((op) => !isYieldingSeam(op)),
+    ),
+};
+
+/** The insertion after everything the authority sequenced, or undefined when refused. */
+const rebasedOver = (
+  insertion: DocumentBatch,
+  sequenced: readonly SequencedBatch[],
+  document: Document,
+  rules: PairRules,
+): { ops: readonly DocumentOp[]; document: Document } | undefined => {
+  let pending = insertion;
+  for (const remote of sequenced) {
+    const moved = rebaseBatch(pending, [remote], { rules });
+    if (moved.isErr()) return undefined;
+    // A pending batch crosses the wire between any two broadcasts.
+    pending = parseDocumentBatch(JSON.stringify(moved.value)).unwrap();
+  }
+  const applied = applyBatch(document, pending.ops);
+  return applied.isErr()
+    ? undefined
+    : { ops: pending.ops, document: applied.value.document };
+};
+
+/** The insertion first, then each sequenced batch rebased over it. */
+const insertionFirst = (
+  base: Document,
+  insertion: DocumentBatch,
+  sequenced: readonly SequencedBatch[],
+  history: readonly Document[],
+): Document | undefined => {
+  const first = applyBatch(base, insertion.ops).unwrap();
+  let { document } = first;
+  let mine: SequencedBatch = {
+    ...insertion,
+    revision: 1,
+    effects: first.effects,
+  };
+  for (const [index, remote] of sequenced.entries()) {
+    const moved = rebaseBatch(remote, [mine], {
+      rules: PAIR_RULES,
+      order: "before",
+    });
+    if (moved.isErr()) return undefined;
+    const applied = applyBatch(document, moved.value.ops);
+    if (applied.isErr()) return undefined;
+    ({ document } = applied.value);
+    const next = rebaseBatch(mine, [remote], { rules: PAIR_RULES });
+    const at = history.at(index + 1);
+    if (next.isErr() || at === undefined) return undefined;
+    const placed = applyBatch(at, next.value.ops);
+    if (placed.isErr()) return undefined;
+    mine = {
+      ...next.value,
+      revision: remote.revision + 1,
+      effects: placed.value.effects,
+    };
+  }
+  return document;
+};
+
+type Reached = {
+  accepted: number;
+  seams: number;
+  compared: number;
+  leavesCompared: number;
+  tails: Set<string>;
+};
+const nothing = (): Reached => ({
+  accepted: 0,
+  seams: 0,
+  compared: 0,
+  leavesCompared: 0,
+  tails: new Set(),
+});
+
+/**
+ * The insertion rebased over the join and the edits after it, as production
+ * does (`seamed`) and without the seam (`plain`), each undefined when refused.
+ * Undefined when the two paragraphs' records do not merge that deep.
+ */
+const replayOf = (picked: Scenario) => {
+  const base = baseOf(picked);
+  const join = applyBatch(base, [
+    {
+      type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+      story: MAIN,
+      blockId: FIRST,
+      nextBlockId: SECOND,
+      depth: picked.depth,
+    },
+  ]);
+  // Records that do not merge that deep are no such join.
+  if (join.isErr()) return undefined;
+  const steps: (readonly DocumentOp[])[] = [
+    [
+      {
+        type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+        story: MAIN,
+        blockId: FIRST,
+        nextBlockId: SECOND,
+        depth: picked.depth,
+      },
+    ],
+  ];
+  let { document } = join.value;
+  const kinds: string[] = [];
+  for (const [serial, edit] of picked.tail.entries()) {
+    const ops = tailOps(document, edit, serial, join.value.inverse);
+    if (ops === undefined) continue;
+    const applied = applyBatch(document, ops);
+    if (applied.isErr()) continue;
+    ({ document } = applied.value);
+    steps.push(ops);
+    kinds.push(edit.kind);
+  }
+  const batches = picked.together ? [steps.flat()] : steps;
+  const history = [base];
+  const sequenced: SequencedBatch[] = [];
+  for (const [index, ops] of batches.entries()) {
+    const applied = applyBatch(history.at(-1) ?? base, ops).unwrap();
+    history.push(applied.document);
+    sequenced.push({
+      ...batchOf(`remote-${index}`, index, ops),
+      revision: index + 1,
+      effects: applied.effects,
+    });
+  }
+  const insertion = batchOf("insertion", 0, insertionOf(base, picked));
+  const plain = rebasedOver(insertion, sequenced, document, WITHOUT_SEAM);
+  const seamed = rebasedOver(insertion, sequenced, document, PAIR_RULES);
+  return { base, insertion, sequenced, history, kinds, plain, seamed };
+};
+
+const law = (reached: Reached = nothing()) =>
+  fc.property(scenario, (picked) => {
+    const replay = replayOf(picked);
+    if (replay === undefined) return;
+    const { base, insertion, sequenced, history, kinds, plain, seamed } =
+      replay;
+    // The seam costs the insertion nothing: it is accepted as without one.
+    expect(seamed === undefined).toBe(plain === undefined);
+    if (seamed === undefined) return;
+    reached.accepted += 1;
+    if (seamed.ops.some(isYieldingSeam)) reached.seams += 1;
+    for (const kind of kinds) reached.tails.add(kind);
+    if (kinds.includes("trackedDelete")) return;
+    const other = insertionFirst(base, insertion, sequenced, history);
+    if (other === undefined) return;
+    reached.compared += 1;
+    if (picked.firstEdge !== "none" || picked.secondEdge !== "none")
+      reached.leavesCompared += 1;
+    if (equalForStaleness(seamed.document, other)) return;
+    // Three pairs leave different runs without any paragraph join too: a
+    // deletion or a format reaching zero-width leaves at the insertion, and a
+    // format beside typing that joins its run to alike neighbours. There the
+    // seam must not part two orders that meet without it.
+    const leaves = picked.firstEdge !== "none" || picked.secondEdge !== "none";
+    const partsWithoutJoin =
+      (kinds.includes("delete") && leaves) ||
+      (kinds.includes("format") && (leaves || picked.typed));
+    if (
+      partsWithoutJoin &&
+      (plain === undefined || !equalForStaleness(plain.document, other))
+    )
+      return;
+    expect(seamed.document.package.document.content).toEqual(
+      other.package.document.content,
+    );
+    throw new Error("The two orders leave different documents.");
+  });
+
+const NUM_RUNS = 2000;
+
+describe("an insertion beside a paragraph join that merges records", () => {
+  test(
+    "is accepted as without its seam, and leaves the same runs in either order",
+    () => {
+      assertProperty(law(), {
+        id: "insertion beside a record join and its tail",
+        numRuns: NUM_RUNS,
+      });
+      const reached = nothing();
+      checkCoverageSample(law(reached), NUM_RUNS);
+      expect(reached.accepted).toBeGreaterThan(100);
+      expect(reached.seams).toBeGreaterThan(30);
+      expect(reached.leavesCompared).toBeGreaterThan(30);
+      expect([...reached.tails].toSorted()).toEqual([...TAIL_KINDS].toSorted());
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  const example = (
+    picked: Pick<Scenario, "half" | "distance" | "leaf"> & Partial<Scenario>,
+  ): Scenario => ({
+    first: "a",
+    firstEdge: "none",
+    second: "b",
+    secondEdge: "none",
+    depth: 1,
+    bold: false,
+    typed: false,
+    tail: [],
+    together: false,
+    ...picked,
+  });
+
+  /** The seams the insertion carries in the end; undefined when refused. */
+  const seamsOf = (picked: Scenario): number | undefined =>
+    replayOf(picked)?.seamed?.ops.filter(isYieldingSeam).length;
+  const FIRST_END = { half: "first", distance: 0, leaf: 0 } as const;
+
+  test("takes its seam only past the leaves ending the first paragraph", () => {
+    const breakAtEnd = { firstEdge: "breakInOwnRun" } as const;
+    expect(seamsOf(example({ ...FIRST_END, ...breakAtEnd }))).toBe(0);
+    expect(seamsOf(example({ ...FIRST_END, ...breakAtEnd, leaf: 1 }))).toBe(1);
+    expect(seamsOf(example(FIRST_END))).toBe(1);
+    expect(seamsOf(example({ ...FIRST_END, half: "second" }))).toBe(1);
+  });
+
+  test.each([true, false])(
+    "is accepted over a deletion after the join (one batch: %p)",
+    (together) => {
+      const tail = [{ kind: "delete" as const, at: 1, width: 1 }];
+      const over = { ...FIRST_END, together, tail };
+      // The deletion takes the whole run across the boundary, and the seam.
+      expect(seamsOf(example(over))).toBe(0);
+      // It leaves a part of that run, which the seam still joins.
+      expect(seamsOf(example({ ...over, second: "bd" }))).toBe(1);
+      // A seam the author asked for refuses the deletion as before.
+      expect(seamsOf(example({ ...over, typed: true }))).toBeUndefined();
+    },
+  );
+});

@@ -30,11 +30,13 @@ import {
   namesZeroWidthLeaf,
 } from "../gaps";
 import { identityKeysIn } from "../ids";
+import { compareGaps } from "../leaves";
 import {
   type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type InsertContentOp,
+  type JoinInlineOp,
   type SetRunPropsOp,
   type TextPosition,
 } from "../types";
@@ -450,9 +452,11 @@ const atJoinedStart = (
  * join that merges the records at its boundary. In the other order the join
  * merges the inserted content's edge with the records across the boundary,
  * `depth` levels deep; rebased over the join, the insertion cuts the merged
- * records apart instead. So content inserted at the start of the second
- * paragraph joins what ends the first, and content inserted at the end of
- * the first joins what starts the second. Empty anywhere else.
+ * records apart instead. So content inserted before everything in the second
+ * paragraph joins what ends the first, and content inserted after everything
+ * in the first, its zero-width leaves too, joins what starts the second.
+ * Empty anywhere else, and where the join's effect or the insertion does not
+ * say which side of the leaves at the boundary the content stands.
  */
 const seamAcrossRecordJoin = (
   op: InsertContentOp,
@@ -463,28 +467,112 @@ const seamAcrossRecordJoin = (
     over.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
     over.revision ||
     over.depth === undefined ||
-    over.depth === 0
+    over.depth === 0 ||
+    effect?.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
+    effect.firstZeroWidth === undefined
   )
     return [];
-  const seam = { type: DOCUMENT_OP_TYPES.JOIN_INLINE, depth: over.depth };
+  const seam = (point: TextPosition): JoinInlineOp => ({
+    type: DOCUMENT_OP_TYPES.JOIN_INLINE,
+    at: point,
+    depth: over.depth ?? 0,
+    ifAlike: true,
+    yields: true,
+  });
   if (
-    effect?.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+    sameParagraph(op.at, { story: over.story, blockId: over.blockId }) &&
     op.at.offset === effect.firstLength &&
-    sameParagraph(op.at, { story: over.story, blockId: over.blockId })
+    op.at.zeroWidthBefore === effect.firstZeroWidth
   )
     return [
-      {
-        ...seam,
-        at: {
-          ...at,
-          offset: at.offset + insertionWidth(op),
-          zeroWidthBefore: 0,
-        },
-        ifAlike: true,
-      },
+      seam({
+        ...at,
+        offset: at.offset + insertionWidth(op),
+        zeroWidthBefore: 0,
+      }),
     ];
-  return atJoinedStart(op.at, over) && !namesZeroWidthLeaf(op.at)
-    ? [{ ...seam, at, ifAlike: true }]
+  return atJoinedStart(op.at, over) && op.at.zeroWidthBefore === 0
+    ? [seam(at)]
+    : [];
+};
+
+/** A seam a rebase added to an insertion, which gives way to every edit. */
+export const isYieldingSeam = (op: DocumentOp): op is JoinInlineOp =>
+  op.type === DOCUMENT_OP_TYPES.JOIN_INLINE &&
+  op.ifAlike === true &&
+  op.yields === true;
+
+/**
+ * Move a yielding seam over a concurrent operation as a seam join moves.
+ * Where that would refuse, and where a direct deletion reaches the records
+ * the seam joins, the seam goes ({@link seamOverDeletion} keeps it where it
+ * can tell).
+ */
+export const yieldingSeamOver = (
+  seam: JoinInlineOp,
+  over: DocumentOp,
+  transformed: Transformed,
+): readonly DocumentOp[] =>
+  over.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+  !over.revision &&
+  rangeReaches(over, seam.at)
+    ? []
+    : transformed.unwrapOr([]);
+
+/**
+ * A yielding seam over a direct deletion reaching the insertion it stands
+ * beside. The record across it is there afterwards when the deletion's effect
+ * says it cut that record, or when the deletion stops at the insertion: the
+ * seam then stays beside the insertion, now at `moved`. Otherwise the seam
+ * has nothing left to join and goes. Undefined for any other operation.
+ */
+export const seamOverDeletion = (
+  seam: JoinInlineOp,
+  {
+    insertion,
+    moved,
+    over,
+    effect,
+  }: {
+    insertion: InsertContentOp;
+    moved: DocumentOp | undefined;
+    over: DocumentOp;
+    effect: SequencedOpEffect | undefined;
+  },
+): readonly DocumentOp[] | undefined => {
+  if (
+    over.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
+    over.revision ||
+    !rangeReaches(over, insertion.at)
+  )
+    return undefined;
+  if (
+    moved?.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT ||
+    effect?.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
+    namesZeroWidth(over)
+  )
+    return [];
+  const at = gapBeforeAll(insertion.at);
+  if (seam.at.offset === insertion.at.offset) {
+    const kept =
+      over.from.offset === at.offset ||
+      (effect.cutStart !== undefined && compareGaps(effect.cutStart, at) >= 0);
+    return kept ? [{ ...seam, at: moved.at }] : [];
+  }
+  const kept =
+    over.to.offset === at.offset ||
+    (effect.cutEnd !== undefined && compareGaps(effect.cutEnd, at) <= 0);
+  return kept
+    ? [
+        {
+          ...seam,
+          at: {
+            ...moved.at,
+            offset: moved.at.offset + insertionWidth(moved),
+            zeroWidthBefore: 0,
+          },
+        },
+      ]
     : [];
 };
 

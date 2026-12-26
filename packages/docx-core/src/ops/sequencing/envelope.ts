@@ -105,7 +105,18 @@ export const NO_SEQUENCED_EFFECT = "none";
 /** Document-dependent facts captured when an operation is sequenced. */
 export type SequencedOpEffect =
   | { type: "splitBlock"; newHalf: SplitHalf }
-  | { type: "joinBlocks"; firstLength: number }
+  | {
+      type: "joinBlocks";
+      firstLength: number;
+      /**
+       * The zero-width leaves at the end of the first paragraph, which the
+       * second's content goes after.
+       *
+       * Compatibility: a journal sequenced before this was recorded has none;
+       * content inserted at the boundary then only moves by `firstLength`.
+       */
+      firstZeroWidth?: number;
+    }
   | {
       type: "insertContent";
       /**
@@ -124,6 +135,15 @@ export type SequencedOpEffect =
        * the deletion closes up to its start lands after the mark.
        */
       keptMark?: Gap;
+      /**
+       * The outermost records a direct deletion cut in two, by where they
+       * reach outside it: the one at its start, by the gap after its last
+       * leaf, and the one at its end, by the gap before its first leaf, both
+       * before the deletion. A record is there afterwards when one of these
+       * names it, or when the deletion does not reach it.
+       */
+      cutStart?: Gap;
+      cutEnd?: Gap;
     }
   | {
       type: "setRunProps";
@@ -687,6 +707,7 @@ const operationFields = {
     at: position,
     depth: natural,
     ifAlike: optional(literal(true)),
+    yields: optional(literal(true)),
   } satisfies OperationFields<"joinInline">,
   replaceBlocks: {
     type: literal("replaceBlocks"),
@@ -1038,6 +1059,7 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("joinBlocks"),
               firstLength: natural,
+              firstZeroWidth: optional(natural),
             })(effect);
           case "insertBlocks":
             return object({
@@ -1054,6 +1076,12 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("deleteRange"),
               keptMark: optional(
+                object({ offset: natural, zeroWidthBefore: natural }),
+              ),
+              cutStart: optional(
+                object({ offset: natural, zeroWidthBefore: natural }),
+              ),
+              cutEnd: optional(
                 object({ offset: natural, zeroWidthBefore: natural }),
               ),
             })(effect);

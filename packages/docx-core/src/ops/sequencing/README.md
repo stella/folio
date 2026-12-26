@@ -348,6 +348,13 @@ does not express, so the transform refuses ambiguous boundary insertion.
 A join with a `depth` merges the records at the boundary, so content inserted
 there first is merged across it as well: the insertion rebased over such a
 join carries a seam join of that depth to the records on the other side.
+It does so only where it stands past every zero-width leaf between it and the
+boundary, which the join's effect counts at the first paragraph's end
+(`firstZeroWidth`). Its author never asked for that seam, so it is marked
+`yields`: no concurrent edit is refused over it. A direct deletion keeps it
+while its effect shows the record across the seam cut and not taken
+(`cutStart`, `cutEnd`), and the seam goes otherwise. A seam join an author sent
+refuses as any other cut does.
 
 ## Id leases
 
