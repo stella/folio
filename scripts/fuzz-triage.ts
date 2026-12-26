@@ -48,15 +48,20 @@ export type Toolchain = {
   arch: string;
 };
 
-export type TriageRecord = {
+const failureFields = (record: FailureRecord) => ({
+  test: record.marker.test,
+  seed: record.marker.seed,
+  path: record.marker.path,
+  assertion: record.marker.assertion,
+  error: record.error,
+});
+
+export type TriageRecord = ReturnType<typeof failureFields> & {
   version: typeof TRIAGE_RECORD_VERSION;
   commit: string;
   toolchain: Toolchain;
   /** A digest of the inputs the run drew documents from; "" when it drew none. */
   corpus: string;
-  test: string;
-  seed: number;
-  path: string | null;
   /** The minimized repro, by value: the replay command and the case it reaches. */
   repro: {
     command: string;
@@ -67,8 +72,6 @@ export type TriageRecord = {
   /** The exact case; the same case seen twice is one record's replays, not two records. */
   exact: string;
   replays: { attempts: number; reproduced: number };
-  assertion: string;
-  error: string;
   /** The marker and record as the run wrote them, so a bucket can be filed. */
   record: FailureRecord;
   observedAt: string;
@@ -120,9 +123,7 @@ export const toTriageRecord = (
     commit: context.commit,
     toolchain: context.toolchain ?? toolchainOf(),
     corpus: context.corpus,
-    test: marker.test,
-    seed: marker.seed,
-    path: marker.path,
+    ...failureFields(record),
     repro: {
       command: record.replays.at(0) ?? marker.repro,
       counterexample,
@@ -140,8 +141,6 @@ export const toTriageRecord = (
         ].join("\0"),
       ).slice(0, 16),
     replays: { attempts: 0, reproduced: 0 },
-    assertion: marker.assertion,
-    error: record.error,
     record,
     observedAt: context.observedAt ?? new Date().toISOString(),
   };
@@ -150,30 +149,68 @@ export const toTriageRecord = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const parseToolchain = (value: unknown): Toolchain | null => {
+  if (!isRecord(value)) return null;
+  const { bun, node, platform, arch } = value;
+  if (
+    typeof bun !== "string" ||
+    typeof node !== "string" ||
+    typeof platform !== "string" ||
+    typeof arch !== "string"
+  )
+    return null;
+  return { bun, node, platform, arch };
+};
+
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 /** A triage line read back, or null when it is not one. */
 export const parseTriageRecord = (value: unknown): TriageRecord | null => {
   if (!isRecord(value) || value["version"] !== TRIAGE_RECORD_VERSION)
     return null;
   const record = parseFailureRecord(value["record"]);
-  const replays = value["replays"];
-  const repro = value["repro"];
+  const toolchain = parseToolchain(value["toolchain"]);
+  const { commit, corpus, exact, observedAt, replays, repro } = value;
   if (
     record === null ||
-    typeof value["commit"] !== "string" ||
-    typeof value["corpus"] !== "string" ||
-    typeof value["exact"] !== "string" ||
-    typeof value["observedAt"] !== "string" ||
+    toolchain === null ||
+    typeof commit !== "string" ||
+    typeof corpus !== "string" ||
+    typeof exact !== "string" ||
+    typeof observedAt !== "string" ||
     !isRecord(replays) ||
-    typeof replays["attempts"] !== "number" ||
-    typeof replays["reproduced"] !== "number" ||
-    !isRecord(repro) ||
-    typeof repro["command"] !== "string" ||
-    typeof repro["digest"] !== "string"
+    !isRecord(repro)
   )
     return null;
-  const parsed = value as unknown as TriageRecord;
-  // The signature is recomputed: a line cannot claim a bucket it does not hash to.
-  return { ...parsed, record, cause: causeOfRecord(record) };
+
+  const fields = failureFields(record);
+  const { attempts, reproduced } = replays;
+  const { command, digest, counterexample } = repro;
+  if (
+    Object.entries(fields).some(([key, field]) => value[key] !== field) ||
+    !isCount(attempts) ||
+    !isCount(reproduced) ||
+    reproduced > attempts ||
+    typeof command !== "string" ||
+    typeof digest !== "string" ||
+    counterexample === undefined
+  )
+    return null;
+
+  return {
+    version: TRIAGE_RECORD_VERSION,
+    commit,
+    toolchain,
+    corpus,
+    ...fields,
+    repro: { command, digest, counterexample },
+    cause: causeOfRecord(record),
+    exact,
+    replays: { attempts, reproduced },
+    record,
+    observedAt,
+  };
 };
 
 export const readTriageRecords = (file: string): TriageRecord[] =>

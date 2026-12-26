@@ -84,16 +84,77 @@ describe("triage records", () => {
 
   test("round-trip through a JSON line; a forged signature is recomputed", () => {
     const record = triage(5);
-    const line = JSON.parse(JSON.stringify(record)) as Record<string, unknown>;
+    const line: unknown = JSON.parse(JSON.stringify(record));
     expect(parseTriageRecord(line)).toEqual(record);
     const forged = {
-      ...line,
+      ...record,
       cause: { ...record.cause, signature: "0".repeat(16) },
     };
     expect(parseTriageRecord(forged)?.cause.signature).toBe(
       record.cause.signature,
     );
     expect(parseTriageRecord({ version: 2 })).toBeNull();
+  });
+
+  test("rejects incomplete or contradictory saved records", () => {
+    const record = triage(5);
+    const marker = record.record.marker;
+    const nestedRecord = record.record;
+
+    const invalid = [
+      {
+        ...record,
+        toolchain: {
+          bun: toolchain.bun,
+          node: toolchain.node,
+          platform: toolchain.platform,
+        },
+      },
+      {
+        ...record,
+        repro: { command: record.repro.command, digest: record.repro.digest },
+      },
+      { ...record, test: "other::test" },
+      { ...record, seed: 6 },
+      { ...record, path: "6:0" },
+      { ...record, error: "different error" },
+      { ...record, assertion: "different assertion" },
+      {
+        ...record,
+        record: { ...nestedRecord, marker: { ...marker, test: "other::test" } },
+      },
+      { ...record, record: { ...nestedRecord, error: "different error" } },
+    ];
+    for (const candidate of invalid) {
+      expect(parseTriageRecord(candidate)).toBeNull();
+    }
+  });
+
+  test("checks replay counts and preserves negative seeds and null cases", () => {
+    const record = triage(-5);
+    expect(parseTriageRecord(record)?.seed).toBe(-5);
+
+    const failure = new Error("[invariant:x.y] broke");
+    const marker = failureMarker({ test: "t::p", seed: 0, repro: "r", failure });
+    const withoutFlow = toTriageRecord(failureRecord(marker, failure), {
+      commit: "a".repeat(40),
+      corpus: "c0ffee",
+      toolchain,
+    });
+    expect(withoutFlow.repro.counterexample).toBeNull();
+    expect(parseTriageRecord(withoutFlow)?.repro.counterexample).toBeNull();
+
+    const invalidReplayCounts = [
+      { attempts: -1, reproduced: 0 },
+      { attempts: 1.5, reproduced: 1 },
+      { attempts: Number.MAX_SAFE_INTEGER + 1, reproduced: 0 },
+      { attempts: 2, reproduced: -1 },
+      { attempts: 2, reproduced: 1.5 },
+      { attempts: 2, reproduced: 3 },
+    ];
+    for (const replays of invalidReplayCounts) {
+      expect(parseTriageRecord({ ...record, replays })).toBeNull();
+    }
   });
 
   test("replays of one exact case merge into one record", () => {
