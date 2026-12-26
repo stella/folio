@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "title": "#4619: a table before the paragraph the batch deletes [04e08910defe3d7a]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 601365516,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1801095659,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 0,
+            "endOffset": 5,
+            "selectedTextHash": "h3uv5ju"
+          },
+          "replace": "updated"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 4136614748,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 345600728,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5CFDAD72",
+            "startOffset": 0,
+            "endOffset": 9,
+            "selectedTextHash": "ho5az99"
+          },
+          "comment": {
+            "text": "Delivery delivery written agreement term period goods party."
+          }
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3816908763,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "412DDC7F",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 601365516"
+}

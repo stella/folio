@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "suggested",
+  "seed": 1873083933,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3072814076,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "@5",
+            "startOffset": 11,
+            "endOffset": 19,
+            "selectedTextHash": "h4xglxh"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7735D914",
+          "text": "Supplier buyer period invoice clause."
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "@5"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "accept all",
+      "seed": 1049424672
+    },
+    {
+      "action": "accept all",
+      "seed": 2880990485
+    },
+    {
+      "action": "mistake",
+      "seed": 417589002
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 4080720628,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "412DDC7F",
+          "find": "Delivery",
+          "replace": "revised"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 985483475
+    },
+    {
+      "action": "reject one",
+      "seed": 2185213618
+    },
+    {
+      "action": "core batch",
+      "seed": 1553377948,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "7B806329",
+            "startOffset": 11,
+            "endOffset": 19,
+            "selectedTextHash": "hb35i6n"
+          },
+          "formatting": {
+            "italic": true
+          }
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "7B806329",
+          "find": "Balance",
+          "replace": "the Customer",
+          "precondition": {
+            "blockContentHash": "cd2ecf712198e557f0e9ae7186e05b0e"
+          }
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "accept all",
+      "seed": 3193120170
+    },
+    {
+      "action": "accept all",
+      "seed": 729718687
+    },
+    {
+      "action": "add_comment",
+      "seed": 2561284500
+    },
+    {
+      "action": "selective save",
+      "seed": 1233671963
+    },
+    {
+      "action": "story batch",
+      "seed": 3065237776,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "separator": " "
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "31617F9A",
+          "find": "Goods",
+          "replace": "revised"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1801566436,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "1BF99289",
+            "startOffset": 10,
+            "endOffset": 15,
+            "selectedTextHash": "h46ma61"
+          },
+          "formatting": {
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3569191052,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "1BF99289",
+          "text": "Delivery payment clause.",
+          "styleId": "Heading2"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Party payment schedule buyer."
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "save and reopen",
+      "seed": 2745531791
+    }
+  ],
+  "origin": "collisions flow seed 1873083933"
+}

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "title": "#4619: a comment on a word the batch writes a second time [3b81590b21279a99]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "direct",
+  "seed": 2005868580,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2445880659,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 0,
+            "endOffset": 8,
+            "selectedTextHash": "h8syeus"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 102785270,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 8,
+            "endOffset": 13,
+            "selectedTextHash": "h3xf15e"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "commentOnBlock",
+          "blockId": "412DDC7F",
+          "quote": "updated",
+          "comment": {
+            "text": "Invoice party supplier supplier term warranty."
+          }
+        }
+      ],
+      "atomic": true
+    }
+  ],
+  "origin": "shrunk from random flow seed 2005868580"
+}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -31,6 +32,7 @@ import {
   tableDocument,
   toArrayBuffer,
 } from "../support/documents.ts";
+import { parseFlowFile } from "../support/flow-file.ts";
 import { runFlow, runFlowFile } from "../support/fuzz.ts";
 import {
   capture,
@@ -1072,14 +1074,9 @@ test(
                   operation.type === "insertBeforeBlock") &&
                 operation.text === text,
             );
-            if (scenarioEngine() === "canonical") {
-              assert.equal(inserted, undefined);
-              assert.equal(proposal, undefined);
-            } else {
-              assert.ok(inserted);
-              assert.deepEqual(inserted.listReference, expected);
-              assert.ok(proposal);
-            }
+            assert.ok(inserted);
+            assert.deepEqual(inserted.listReference, expected);
+            assert.ok(proposal);
             const attempted = flow.trace
               .at(-1)
               ?.operations?.find(
@@ -1235,31 +1232,22 @@ test(
         },
       ],
     } satisfies Parameters<typeof runFlow>[3];
-    if (scenarioEngine() === "canonical") {
-      // The tracked placement used by a suggestion reaches a final mark
-      // whose paragraph properties are under review. Pin the refusal and
-      // atomic rollback before exercising persistence on the saved baseline.
-      const { flow } = await runFlow(1873083933, 16, "collisions", {
-        generation: options.generation,
-      });
-      const insertion = flow.steps.at(14);
-      assert.equal(insertion?.action, "story batch");
-      assert.equal(insertion.atomic, true);
-      assert.equal(insertion.operations?.length, 2);
-      const steps = flow.steps.with(14, {
-        ...insertion,
-        expectedRefusals: {
-          canonical: {
-            code: "pendingParagraphPropertyChange",
-            message:
-              "A tracked insertion after a paragraph no paragraph follows needs the anchor's properties free of a pending change.",
-          },
-        },
-      });
-      await runFlowFile({ ...flow, steps }, options);
-    } else {
-      await runFlow(1873083933, 16, "collisions", options);
-    }
+    // The steps the seed drew when this was written: what it draws depends on
+    // which earlier operations apply.
+    await runFlowFile(
+      parseFlowFile(
+        JSON.parse(
+          readFileSync(
+            new URL(
+              "../flows/suggested-heading-beside-a-pending-formatted-mark.json",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        ),
+      ),
+      options,
+    );
     assert.equal(
       checked,
       true,
@@ -1581,15 +1569,41 @@ test("a heading inserted beside a join into a deleted list item takes no numberi
   };
   // The list item is wholly pending deletion before a table; the body text
   // keeps its words but its break stays pending, running into the list item.
-  apply(pending, "tracked-changes", [
-    { id: "delete", type: "deleteBlock", blockId: "5E88C024" },
-    {
-      id: "table",
-      type: "insertTable",
-      blockId: "5E88C024",
-      rows: [["Term", "Value"]],
-    },
-  ]);
+  // The table is listed first: after the deletion a separate call refuses it,
+  // since the last paragraph's properties are under review by then.
+  const table = {
+    id: "table",
+    type: "insertTable",
+    blockId: "5E88C024",
+    rows: [["Term", "Value"]],
+  } as const;
+  const deletion = {
+    id: "delete",
+    type: "deleteBlock",
+    blockId: "5E88C024",
+  } as const;
+  for (const calls of [[[deletion], [table]], [[deletion, table]]]) {
+    const other = await openReviewer(await directNumberedDocument());
+    const skipped = calls.flatMap(
+      (operations) =>
+        other.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "tracked-changes",
+            operations,
+          },
+          {
+            snapshot: other.snapshot(),
+            undefinedReferences: "refuse",
+          },
+        ).skipped,
+    );
+    assert.deepEqual(
+      skipped.map(({ id, reason }) => ({ id, reason })),
+      [{ id: "table", reason: "pendingParagraphPropertyChange" }],
+    );
+  }
+  apply(pending, "tracked-changes", [table, deletion]);
   resolveFirst("rowInserted", true);
   apply(pending, "tracked-changes", [
     { id: "body", type: "deleteBlock", blockId: "31617F9A" },

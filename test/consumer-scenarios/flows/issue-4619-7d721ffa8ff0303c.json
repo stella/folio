@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "title": "#4619: a list started after a note's last paragraph whose alignment the batch changed [7d721ffa8ff0303c]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1737366029,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 473694689,
+      "operations": [
+        {
+          "type": "commentOnBlock",
+          "blockId": "5E88C024",
+          "quote": "are",
+          "comment": {
+            "text": "Notice goods agreement delivery."
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 2113436911,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "29821FD2",
+            "startOffset": 17,
+            "endOffset": 23,
+            "selectedTextHash": "hi6s0k"
+          },
+          "comment": {
+            "text": "Warranty agreement supplier party delivery payment."
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "add_comment",
+      "seed": 26106310
+    },
+    {
+      "action": "add_comment",
+      "seed": 530059586
+    },
+    {
+      "action": "story batch",
+      "seed": 3489838045,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "alignment": "center"
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Invoice notice buyer.",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ],
+      "atomic": false
+    }
+  ],
+  "origin": "shrunk from random flow seed 1737366029"
+}

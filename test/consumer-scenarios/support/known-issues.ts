@@ -195,12 +195,13 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   "issue-1350-replace-over-deleted-commented-text.json": [0],
   "issue-1842-comment-on-split-note-tail.json": [0],
   "issue-3510-b7cce28fa47e0dae.json": [0],
-  // A second block goes after a story's last paragraph, whose properties the
-  // first one left pending (pendingParagraphPropertyChange). The later steps
-  // name what the refused batch would have added.
-  "issue-1738-228d94596056a516.json": [0, 1],
+  // A table goes after a story's last paragraph, whose deletion left its
+  // properties pending (pendingParagraphPropertyChange). The next step names
+  // what the refused batch would have added.
   "issue-1817-insert-beside-a-join-into-a-deleted-list-item.json": [0, 1],
-  "suggested-endnote-list-deletion-authored-formatting-4510.json": [0, 1],
+  // The first step adds one block more than when this was recorded, so the
+  // second names another paragraph.
+  "suggested-endnote-list-deletion-authored-formatting-4510.json": [1],
   // Not atomic: the same refusal leaves one paragraph fewer, so the last step
   // finds other words. `issue-1762-reject-deletion-inside-one-inserted-paragraph.json`
   // adds that paragraph alone, and acts in every step.
@@ -225,8 +226,11 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   "issue-4619-4b95e0c1e96f29f6.json": [2, 6],
   "issue-4619-4b95e0c1e96f29f6-not-atomic.json": [2],
   "issue-4619-e574644e1c4d3005.json": [4],
-  "issue-4619-fa13a3365b2d9e9a.json": [3, 7],
+  "issue-4619-fa13a3365b2d9e9a.json": [3],
   "issue-4619-fa13a3365b2d9e9a-not-atomic.json": [3],
+  // Step 0 replaces a paragraph that is refused alone too, and step 4 clears
+  // an alignment the paragraph does not have.
+  "issue-4619-24910e19846ffeba.json": [0, 4],
   // A property change on a paragraph the batch has as a pending join
   // (pendingParagraphPropertyChange).
   "issue-4619-0b52b6743527150e.json": [0],
