@@ -162,6 +162,7 @@ import {
 } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import { itemBefore } from "../utils/listItems";
+import { runEveryStep } from "../utils/runEveryStep";
 import { rehomedIntent, rehomedOp } from "./canonicalContentPlacement";
 import { CanonicalIdLease } from "./canonicalIdLease";
 import {
@@ -4549,7 +4550,11 @@ class CanonicalSession {
   private reportHistoryDrop(drop: CanonicalHistoryDrop): void {
     if (drop.undo === 0 && drop.redo === 0) return;
     this.boundControls.dropSteps(drop);
-    for (const listener of this.historyDropListeners) listener(drop);
+    runEveryStep(
+      [...this.historyDropListeners].map((listener) => () => {
+        if (this.historyDropListeners.has(listener)) listener(drop);
+      }),
+    );
   }
 
   /**
@@ -5189,7 +5194,11 @@ class CanonicalSession {
             baseVersion,
           });
         }
-        for (const listener of this.committedListeners) listener(committed);
+        runEveryStep(
+          [...this.committedListeners].map((listener) => () => {
+            if (this.committedListeners.has(listener)) listener(committed);
+          }),
+        );
         return Result.ok(undefined);
       },
     });

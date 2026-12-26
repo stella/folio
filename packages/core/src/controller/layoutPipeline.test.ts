@@ -23,8 +23,13 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import {
   EXPECTED_CANCELLED_STYLE_TOGGLES,
   findStyleToggleRun,
@@ -49,10 +54,14 @@ import type {
   TextBoxBlock,
 } from "../layout-engine/types";
 import { LayoutPainter } from "../layout-painter";
+import { DISPLAY_MODES } from "../managers/EditorModeManager";
 import { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
 import { twipsToPixels } from "../paged-layout/sectionGeometry";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
-import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import {
+  footnoteToProseDoc,
+  toProseDoc,
+} from "../prosemirror/conversion/toProseDoc";
 import {
   createTemplatePreviewValuesPlugin,
   templatePreviewValuesKey,
@@ -914,6 +923,133 @@ describe("runLayoutPipeline", () => {
       expect(text).toBe(markupView === "original" ? "1 deleted" : "1 inserted");
       expect(layoutErrors).toHaveLength(0);
     },
+  );
+
+  test(
+    "a note's painted text addresses the authored note in every view",
+    () => {
+      const segment = fc.record({
+        text: fc.constantFrom("alpha ", "beta", "gamma delta "),
+        change: fc.constantFrom("plain", "insertion", "deletion"),
+      });
+      const paragraph = fc.record({
+        segments: fc.array(segment, { minLength: 1, maxLength: 4 }),
+        mark: fc.constantFrom("plain", "ins", "del"),
+      });
+      assertProperty(
+        fc.property(
+          fc.array(paragraph, { minLength: 1, maxLength: 4 }),
+          fc.constantFrom("footnote" as const, "endnote" as const),
+          fc.constantFrom(...DISPLAY_MODES),
+          (paragraphs, kind, markupView) => {
+            let revisionId = 0;
+            const authored = schema.node(
+              "doc",
+              null,
+              paragraphs.map(({ segments, mark }, index) =>
+                schema.node(
+                  "paragraph",
+                  // A story's last paragraph mark stays untracked.
+                  mark === "plain" || index === paragraphs.length - 1
+                    ? null
+                    : {
+                        pPrMark: {
+                          kind: mark,
+                          info: { id: ++revisionId, author: "Reviewer" },
+                        },
+                      },
+                  segments.map(({ text, change }) =>
+                    schema.text(
+                      text,
+                      change === "plain"
+                        ? []
+                        : [schema.mark(change, { revisionId: ++revisionId })],
+                    ),
+                  ),
+                ),
+              ),
+            );
+            const content = proseDocToBlocks(authored, []);
+            const document = createEmptyDocument();
+            if (kind === "footnote")
+              document.package.footnotes = [
+                { type: kind, id: 1, noteType: "normal", content },
+              ];
+            else
+              document.package.endnotes = [
+                { type: kind, id: 1, noteType: "normal", content },
+              ];
+            let footnote: FootnoteContent | undefined;
+            const outcome = runLayoutPipeline(
+              makeDeps(createLayoutSession(), {
+                document,
+                markupView,
+                painter: new LayoutPainter(),
+                pagesContainer: asContainer(fakeDocument.createElement("div")),
+                buildFootnoteRenderItems: (_pageMap, contentMap) => {
+                  footnote = contentMap.get(1);
+                  return new Map();
+                },
+              }),
+              EditorState.create({
+                doc: schema.node("doc", null, [
+                  schema.node("paragraph", null, [
+                    schema.text("Body"),
+                    schema.text("1", [
+                      schema.mark("footnoteRef", {
+                        occurrenceId: "fixture-note",
+                        id: "1",
+                        noteType: kind,
+                      }),
+                    ]),
+                  ]),
+                ]),
+              }),
+            );
+            const blocks =
+              kind === "footnote"
+                ? footnote?.blocks
+                : [...(outcome.blockLookup?.values() ?? [])].flatMap(
+                    ({ block, noteStory }) =>
+                      noteStory === undefined ? [] : [block],
+                  );
+            const story = footnoteToProseDoc(content);
+            // The first run is the note's own number.
+            const [, ...painted] = (blocks ?? []).flatMap((block) =>
+              block.kind === "paragraph"
+                ? block.runs.flatMap((run) =>
+                    run.kind === "text" ? [run] : [],
+                  )
+                : [],
+            );
+            const hidden = {
+              "all-markup": undefined,
+              "no-markup": "deletion",
+              "simple-markup": "deletion",
+              original: "insertion",
+            }[markupView];
+            expect(painted.map(({ text }) => text).join("")).toBe(
+              paragraphs
+                .flatMap(({ segments }) => segments)
+                .filter(({ change }) => change !== hidden)
+                .map(({ text }) => text)
+                .join(""),
+            );
+            // Endnotes flow with the body, so their text carries no positions.
+            for (const { text, pmStart = 0, pmEnd = 0 } of painted)
+              expect(story.textBetween(pmStart, pmEnd)).toBe(
+                kind === "footnote" ? text : "",
+              );
+            expect(layoutErrors).toHaveLength(0);
+          },
+        ),
+        {
+          id: "a note's painted text addresses the authored note in every view",
+          numRuns: 60,
+        },
+      );
+    },
+    propertyTestTimeout(5_000),
   );
 
   test.each([

@@ -201,6 +201,49 @@ describe("layoutDocxHeadless", () => {
     },
   );
 
+  test("text after spaced paragraphs keeps clear of both floating tables beside it", async () => {
+    installFixedWidthProvider();
+    const table = (position: string, text: string): string =>
+      `<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" ${position}/><w:tblW w:type="dxa" w:w="1800"/></w:tblPr>` +
+      '<w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="9000" w:hRule="exact"/></w:trPr>' +
+      `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const paragraph = (text: string): string =>
+      '<w:p><w:pPr><w:spacing w:before="180" w:after="150"/></w:pPr>' +
+      `<w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const bytes = await buildRawPackage({
+      styles: null,
+      body:
+        table('w:vertAnchor="text" w:tblpXSpec="left" w:tblpY="1"', "Left") +
+        paragraph("Between") +
+        paragraph("Between") +
+        table(
+          'w:vertAnchor="page" w:tblpXSpec="right" w:tblpY="1800"',
+          "Right",
+        ) +
+        paragraph("beside ".repeat(30).trim()) +
+        SECTION(),
+    });
+
+    const result = await layoutDocxHeadless(bytes);
+    if (result.isErr()) throw result.error;
+
+    const lines = [...result.value.blockLookup.values()].flatMap(
+      ({ block, measure }) =>
+        block.kind === "paragraph" &&
+        measure.kind === "paragraph" &&
+        block.runs.some(
+          (run) => run.kind === "text" && run.text.includes("beside"),
+        )
+          ? measure.lines
+          : [],
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.leftOffset ?? 0).toBeGreaterThanOrEqual(110);
+      expect(line.rightOffset ?? 0).toBeGreaterThanOrEqual(110);
+    }
+  });
+
   test("paginates a real package with no DOM", async () => {
     installFixedWidthProvider();
     const bytes = await Bun.file(FIXTURE).arrayBuffer();

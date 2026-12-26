@@ -1,18 +1,29 @@
 /**
- * Where the flow stood when a page-anchored floating table was placed.
+ * Where a provisional layout placed each floating table.
  *
  * Measuring runs before pagination and cannot see a page filling up, so its own
  * page cursor is only right until the first page the text overflows. A table
  * held to the page needs the real cursor: without it the blocks below cannot
- * tell whether they reach the table.
+ * tell whether they reach the table, or which earlier tables share its page.
  */
 
 import type { FlowBlock, Layout, Measure, TableFragment } from "../types";
 
-/** Page Y of the flow cursor at each page-anchored table. */
-export type TableAnchorPageYs = ReadonlyMap<FlowBlock["id"], number>;
+type RecordedPlacement = {
+  column: number;
+  /** Page Y of the flow cursor at a table held to its page. */
+  flowPageY: number | undefined;
+};
 
-const anchorPageYs = new WeakMap<TableFragment, number>();
+type TablePlacement = RecordedPlacement & {
+  page: number;
+  /** Page Y of the table's own top. */
+  pageY: number;
+};
+
+export type TablePlacements = ReadonlyMap<FlowBlock["id"], TablePlacement>;
+
+const recordedPlacements = new WeakMap<TableFragment, RecordedPlacement>();
 const assumedAnchorPageYs = new WeakMap<Measure, number>();
 
 /** Measured line heights and placed ones differ by rounding only. */
@@ -25,11 +36,11 @@ export const isPageAnchoredTable = (block: FlowBlock): boolean =>
   (block.floating.tblpY !== undefined ||
     block.floating.tblpYSpec !== undefined);
 
-export const recordTableAnchorPageY = (
+export const recordTablePlacement = (
   fragment: TableFragment,
-  pageY: number,
+  placement: RecordedPlacement,
 ): void => {
-  anchorPageYs.set(fragment, pageY);
+  recordedPlacements.set(fragment, placement);
 };
 
 /** The page Y a table was measured at, before any page was laid out. */
@@ -43,17 +54,17 @@ export const recordAssumedTableAnchorPageY = (
 type TableAnchorsAgreeOptions = {
   blocks: readonly FlowBlock[];
   measures: readonly Measure[];
-  anchorPageYs: TableAnchorPageYs;
+  placements: TablePlacements;
 };
 
 /** Whether every table was placed where the blocks below it were measured for. */
 export const tableAnchorsAgree = ({
   blocks,
   measures,
-  anchorPageYs: placed,
+  placements,
 }: TableAnchorsAgreeOptions): boolean =>
   blocks.every((block, index) => {
-    const pageY = placed.get(block.id);
+    const pageY = placements.get(block.id)?.flowPageY;
     if (pageY === undefined) return true;
     const measure = measures[index];
     const assumed =
@@ -63,13 +74,30 @@ export const tableAnchorsAgree = ({
     );
   });
 
-export const collectTableAnchorPageYs = (layout: Layout): TableAnchorPageYs => {
-  const found = new Map<FlowBlock["id"], number>();
-  for (const page of layout.pages) {
-    for (const fragment of page.fragments) {
+/** Whether two layouts put every floating table in the same place. */
+export const sameTablePlacements = (
+  before: TablePlacements,
+  after: TablePlacements,
+): boolean =>
+  before.size === after.size &&
+  [...before].every(([id, { page, column, pageY }]) => {
+    const next = after.get(id);
+    return (
+      next?.page === page &&
+      next.column === column &&
+      Math.abs(next.pageY - pageY) <= ANCHOR_TOLERANCE_PX
+    );
+  });
+
+export const collectTablePlacements = (layout: Layout): TablePlacements => {
+  const found = new Map<FlowBlock["id"], TablePlacement>();
+  for (const [page, { fragments }] of layout.pages.entries()) {
+    for (const fragment of fragments) {
       if (fragment.kind !== "table") continue;
-      const pageY = anchorPageYs.get(fragment);
-      if (pageY !== undefined) found.set(fragment.blockId, pageY);
+      const recorded = recordedPlacements.get(fragment);
+      if (recorded !== undefined) {
+        found.set(fragment.blockId, { ...recorded, page, pageY: fragment.y });
+      }
     }
   }
   return found;

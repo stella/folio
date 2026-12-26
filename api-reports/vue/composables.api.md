@@ -12,7 +12,6 @@ import { CanonicalReviewEditor } from '@stll/folio-core/controller/canonicalRevi
 import { CanonicalRoomCollaboration } from '@stll/folio-core/controller/canonicalRoomEditor';
 import { CellCoordinates } from '@stll/folio-core/managers/types';
 import { ClipboardSelection } from '@stll/folio-core/managers/ClipboardManager';
-import { Command } from 'prosemirror-state';
 import { CommandMap } from '@stll/folio-core/prosemirror/extensions/types';
 import { ComputedRef } from 'vue';
 import { createSelectionFromDOM } from '@stll/folio-core/managers/ClipboardManager';
@@ -322,21 +321,6 @@ export type UseSelectionHighlightReturn = {
     isSelectionInContainer: ComputedRef<boolean>;
     refresh: () => void;
     getOverlayStyle: (rect: HighlightRect) => CSSProperties;
-};
-
-// @public (undocumented)
-export function useTableResize(input: UseTableResizeOptions): UseTableResizeReturn;
-
-// @public (undocumented)
-export type UseTableResizeOptions = {
-    runCommand: (view: EditorView, command: Command) => void;
-};
-
-// @public (undocumented)
-export type UseTableResizeReturn = {
-    tryStartResize: (e: MouseEvent, view: EditorView) => boolean;
-    install: () => () => void;
-    isResizing: () => boolean;
 };
 
 // @public (undocumented)

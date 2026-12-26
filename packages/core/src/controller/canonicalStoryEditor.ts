@@ -143,6 +143,9 @@ export const createCanonicalStoryEditor = ({
     endComposition: () => {
       getApi()?.updateCanonicalInputLifecycle("endComposition");
     },
+    settleComposition: () => {
+      getApi()?.updateCanonicalInputLifecycle("settleComposition");
+    },
     replace: (intent) => {
       const view = getView();
       if (

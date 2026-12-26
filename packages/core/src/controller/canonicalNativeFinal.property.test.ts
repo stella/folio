@@ -181,13 +181,9 @@ test(
                     }
                     expect(rig.view.composing).toBe(false);
                     expect(rig.boundary.isComposing).toBe(false);
-                    expect(rig.refusals).toHaveLength(
-                      phase === "refused" ? 1 : 0,
-                    );
-                    expect(rig.view.state.doc.textContent).toBe(
-                      phase === "refused" ? "alpha" : text,
-                    );
-                    const edited = phase !== "refused" && text !== "alpha";
+                    expect(rig.refusals).toEqual([]);
+                    expect(rig.view.state.doc.textContent).toBe(text);
+                    const edited = text !== "alpha";
                     expect(rig.session.version).toBe(edited ? 1 : 0);
                     expect(
                       rig.session.projection.doc.eq(rig.view.state.doc),
@@ -218,6 +214,7 @@ test(
         {
           numRuns: 36,
           id: "native final text is committed exactly once or refused without a journal change",
+          examples: [["alpha", "refused"]],
         },
       );
     } finally {

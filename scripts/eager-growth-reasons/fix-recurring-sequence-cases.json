@@ -1,0 +1,5 @@
+{
+  "reason": "Rebasing an insertion over a concurrent paragraph join also joins the runs it meets across the boundary, and a join records the zero-width leaves that end its first paragraph. Both are part of applying and rebasing operations, which every edit runs.",
+  "react": { "docxOps": 2050 },
+  "vue": { "docxOps": 2050 }
+}

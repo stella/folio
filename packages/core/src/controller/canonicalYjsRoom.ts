@@ -14,6 +14,7 @@ import {
 
 import type { Document } from "../types/document";
 import { itemBefore } from "../utils/listItems";
+import { runEveryStep } from "../utils/runEveryStep";
 import type { CanonicalPresenceChannel } from "./canonicalPresence";
 import {
   type CanonicalRoomRecord,
@@ -445,12 +446,14 @@ export const openCanonicalYjsRoom = ({
   const connected = () =>
     !closed && failure === undefined && (connection?.connected ?? true);
 
+  const notifyConnection = (next: boolean): void =>
+    runEveryStep([...connectionListeners].map((listen) => () => listen(next)));
   const loseConnection = (): void => {
     const lost = [...submissions];
     submissions.clear();
     subscriptions.clear();
     for (const [, resolve] of lost) resolve({ type: "disconnected", opId: "" });
-    for (const listener of [...connectionListeners]) listener(false);
+    notifyConnection(false);
   };
   /** Answer every waiting lease call: no authority answer can reach it now. */
   const abandonLeases = (): void => {
@@ -462,9 +465,13 @@ export const openCanonicalYjsRoom = ({
     if (failure !== undefined) return;
     const wasConnected = connected();
     failure = error;
-    onError(error);
-    abandonLeases();
-    if (wasConnected) loseConnection();
+    runEveryStep([
+      () => onError(error),
+      abandonLeases,
+      () => {
+        if (wasConnected) loseConnection();
+      },
+    ]);
   };
 
   const checkSnapshot = (): void => {
@@ -478,7 +485,14 @@ export const openCanonicalYjsRoom = ({
       );
   };
 
-  const readEntries = (items: Iterable<Y.Item>): void => {
+  /**
+   * Record the entries' batches. What the host and the subscribers hear of
+   * them waits in `reports`, so none of them can interrupt the recording.
+   */
+  const recordEntries = (
+    items: Iterable<Y.Item>,
+    reports: (() => void)[],
+  ): void => {
     for (const item of items) {
       if (failure !== undefined) return;
       const values = valuesOf(item);
@@ -487,10 +501,12 @@ export const openCanonicalYjsRoom = ({
         if (refused.has(item)) continue;
         refused.add(item);
         for (const _ of values)
-          onError(
-            yjsRoomError(
-              "foreignJournalEntry",
-              `Yjs client ${item.id.client} wrote the journal; its entry is refused.`,
+          reports.push(() =>
+            onError(
+              yjsRoomError(
+                "foreignJournalEntry",
+                `Yjs client ${item.id.client} wrote the journal; its entry is refused.`,
+              ),
             ),
           );
         continue;
@@ -529,9 +545,20 @@ export const openCanonicalYjsRoom = ({
       next = waiting.get(sequenced.length + 1)
     ) {
       waiting.delete(next.revision);
-      sequenced.push(next);
-      for (const listener of [...subscriptions]) listener(next);
+      const batch = next;
+      sequenced.push(batch);
+      for (const listener of subscriptions)
+        reports.push(() => {
+          if (subscriptions.has(listener)) listener(batch);
+        });
     }
+  };
+  const readEntries = (items: Iterable<Y.Item>): void => {
+    const reports: (() => void)[] = [];
+    runEveryStep([
+      () => recordEntries(items, reports),
+      () => runEveryStep(reports),
+    ]);
   };
 
   const settle = (key: string): void => {
@@ -567,8 +594,11 @@ export const openCanonicalYjsRoom = ({
   };
   const watchAnswers = (event: Y.YMapEvent<unknown>): void => {
     if (closed) return;
-    for (const key of event.keysChanged)
-      if (typeof key === "string") settle(key);
+    runEveryStep(
+      [...event.keysChanged].map((key) => () => {
+        if (typeof key === "string") settle(key);
+      }),
+    );
   };
   const watchRoom = (): void => {
     if (!closed) checkSnapshot();
@@ -617,7 +647,7 @@ export const openCanonicalYjsRoom = ({
         loseConnection();
         return;
       }
-      for (const listener of [...connectionListeners]) listener(true);
+      notifyConnection(true);
     }) ?? (() => {});
 
   const presence: CanonicalPresenceChannel | undefined =

@@ -1141,6 +1141,7 @@ export type JoinInlineOp = {
     at: TextPosition;
     depth: number;
     ifAlike?: true;
+    yields?: true;
 };
 
 // @public

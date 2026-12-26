@@ -68,7 +68,7 @@ import { measureTextBox } from "./measureTextBox";
 import {
   isPageAnchoredTable,
   recordAssumedTableAnchorPageY,
-  type TableAnchorPageYs,
+  type TablePlacements,
 } from "./pageAnchoredTable";
 import { getParagraphLineGeometry } from "./paragraphMeasureShared";
 import type { RaisedTableWrapInputs } from "./raisedTableWrap";
@@ -116,8 +116,8 @@ export type MeasureBlocksOptions = {
   // Paragraph-local exclusions found from a provisional page layout.
   raisedTableWrap?: RaisedTableWrapInputs;
   facingTableOffsets?: FacingTableOffsets;
-  /** Where a provisional layout anchored each table held to its page. */
-  tableAnchorPageYs?: TableAnchorPageYs;
+  /** Where a provisional layout placed the floating tables. */
+  tablePlacements?: TablePlacements;
   textBoxClearancePageStarts?: TextBoxClearancePageStarts;
 };
 
@@ -715,6 +715,7 @@ type FloatingZoneWithAnchor = {
 } & FloatingImageZone;
 
 type FloatingTablePageRectTemplateWithAnchor = {
+  blockId: FlowBlock["id"];
   anchorBlockIndex: number;
   /** Horizontal exclusion bounds in physical-page coordinates. */
   pageLeft: number;
@@ -726,6 +727,7 @@ type FloatingTablePageRectTemplateWithAnchor = {
 };
 
 type FloatingTablePageRect = {
+  template: FloatingTablePageRectTemplateWithAnchor;
   pageLeft: number;
   pageRight: number;
   pageTop: number;
@@ -1142,6 +1144,7 @@ function extractFloatingZones({
         : blockMarginLeft + facingOffset;
 
     tablePageRects.push({
+      blockId: block.id,
       pageLeft: pageX - distLeft,
       pageRight: pageX + tableWidth + distRight,
       vertical: resolveFloatingTableY({
@@ -1384,6 +1387,20 @@ export function isUndecoratedParagraphMark(block: FlowBlock): boolean {
   );
 }
 
+/** The exclusion of a table whose top is at `tableTop` on its page. */
+function floatingTablePageRectAt(
+  template: FloatingTablePageRectTemplateWithAnchor,
+  tableTop: number,
+): FloatingTablePageRect {
+  return {
+    template,
+    pageLeft: template.pageLeft,
+    pageRight: template.pageRight,
+    pageTop: tableTop - template.distTop,
+    pageBottom: tableTop + template.tableHeight + template.distBottom,
+  };
+}
+
 function activateFloatingTablePageRect(
   template: FloatingTablePageRectTemplateWithAnchor,
   anchorPageY: number,
@@ -1392,12 +1409,7 @@ function activateFloatingTablePageRect(
     template.vertical?.frame === "page"
       ? template.vertical.top
       : anchorPageY + (template.vertical?.top ?? 0);
-  return {
-    pageLeft: template.pageLeft,
-    pageRight: template.pageRight,
-    pageTop: tableTop - template.distTop,
-    pageBottom: tableTop + template.tableHeight + template.distBottom,
-  };
+  return floatingTablePageRectAt(template, tableTop);
 }
 
 /**
@@ -1636,6 +1648,7 @@ export function measureBlocks(
   // frame is kept per zone.
   const zonesByAnchor = new Map<number, FloatingImageZone[]>();
   const pagePinnedBandZones = new Set<FloatingImageZone>();
+  const marginRelativeZones = new Set<FloatingImageZone>();
   const paragraphTextBoxes = new Map<FloatingImageZone, FlowBlock["id"]>();
   for (const z of adjustedZones) {
     const existing = zonesByAnchor.get(z.anchorBlockIndex) ?? [];
@@ -1644,10 +1657,13 @@ export function measureBlocks(
     // dropped here.
     const {
       anchorBlockIndex: _anchorBlockIndex,
-      isMarginRelative: _isMarginRelative,
+      isMarginRelative,
       paragraphTextBoxId,
       ...zone
     } = z;
+    if (isMarginRelative) {
+      marginRelativeZones.add(zone);
+    }
     if (paragraphTextBoxId !== undefined) {
       paragraphTextBoxes.set(zone, paragraphTextBoxId);
     }
@@ -1768,18 +1784,38 @@ export function measureBlocks(
     // If so, replace active zones (old zones from previous anchors are invalid
     // after a Y reset since their topY/bottomY are in the old coordinate system).
     if (anchorIndices.has(blockIndex)) {
-      const anchorPageY = options?.tableAnchorPageYs?.get(block.id);
-      if (anchorPageY !== undefined) {
-        pageRelativeY = anchorPageY - blockContentTop;
+      const placement = options?.tablePlacements?.get(block.id);
+      if (placement?.flowPageY !== undefined) {
+        pageRelativeY = placement.flowPageY - blockContentTop;
+        // The measured cursor runs on past the end of a page and adds up
+        // spacing that pagination collapses, so the earlier tables move to
+        // where they were placed. One on another page, or in another column
+        // than the text is measured in, does not reach this text.
+        const placedRects: FloatingTablePageRect[] = [];
+        for (const { template } of activeTablePageRects) {
+          const earlier = options?.tablePlacements?.get(template.blockId);
+          if (
+            earlier?.page === placement.page &&
+            (earlier.column === placement.column ||
+              placement.column === blockColumnIndex)
+          ) {
+            placedRects.push(floatingTablePageRectAt(template, earlier.pageY));
+          }
+        }
+        activeTablePageRects = placedRects;
       }
       const anchorZones = zonesByAnchor.get(blockIndex) ?? [];
-      activeTablePageRects = (tableRectsByAnchor.get(blockIndex) ?? []).map(
-        (template) =>
-          activateFloatingTablePageRect(
-            template,
-            blockContentTop + pageRelativeY,
-          ),
-      );
+      const anchorY = blockContentTop + pageRelativeY;
+      // Tables are held in page coordinates, so one that still reaches below
+      // this anchor keeps narrowing the text beside it.
+      activeTablePageRects = [
+        ...activeTablePageRects.filter(
+          ({ pageBottom }) => pageBottom > anchorY,
+        ),
+        ...(tableRectsByAnchor.get(blockIndex) ?? []).map((template) =>
+          activateFloatingTablePageRect(template, anchorY),
+        ),
+      ];
       // Floating-image anchors open a fresh local frame (cumulativeY → 0), as
       // do bands positioned from their paragraph or line. A page/margin-pinned
       // band instead reserves against the page, so it
@@ -1794,21 +1830,30 @@ export function measureBlocks(
         anchorZones.every((zone) => pagePinnedBandZones.has(zone));
       cumulativeY =
         bandOnlyAnchor || activeTablePageRects.length > 0 ? pageRelativeY : 0;
-      // A page-pinned band sharing a local frame moves into that frame.
-      const pageFrameShift = cumulativeY - pageRelativeY;
-      activeZones = anchorZones;
-      if (pageFrameShift !== 0) {
-        activeZones = [];
-        for (const zone of anchorZones) {
-          activeZones.push(
-            pagePinnedBandZones.has(zone)
-              ? Object.assign({}, zone, {
-                  topY: zone.topY + pageFrameShift,
-                  bottomY: zone.bottomY + pageFrameShift,
-                })
-              : zone,
-          );
+      // Each zone moves into the frame the anchor's blocks are measured in: a
+      // page-pinned band from the page, one placed from its anchor from there.
+      activeZones = [];
+      for (const zone of anchorZones) {
+        let shift = 0;
+        if (pagePinnedBandZones.has(zone)) {
+          shift = cumulativeY - pageRelativeY;
+        } else if (!marginRelativeZones.has(zone)) {
+          shift = cumulativeY;
         }
+        if (shift === 0) {
+          activeZones.push(zone);
+          continue;
+        }
+        const shifted = {
+          ...zone,
+          topY: zone.topY + shift,
+          bottomY: zone.bottomY + shift,
+        };
+        const textBoxId = paragraphTextBoxes.get(zone);
+        if (textBoxId !== undefined) {
+          paragraphTextBoxes.set(shifted, textBoxId);
+        }
+        activeZones.push(shifted);
       }
     }
 

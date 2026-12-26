@@ -336,9 +336,7 @@ test("native composition cancellation preserves the captured selection and journ
                   expect(rig.session.version).toBe(version);
                   expect(rig.session.canUndo).toBe(canUndo);
                   expect(rig.session.canRedo).toBe(canRedo);
-                  expect(rig.refusals).toHaveLength(
-                    phase === "refused" ? 1 : 0,
-                  );
+                  expect(rig.refusals).toEqual([]);
                   if (history !== "empty") {
                     rig.history(history);
                     expect(rig.view.state.doc.textContent).toBe(
@@ -822,9 +820,9 @@ test("fake-clock completion receipts admit only final input from the unchanged o
               .addMark(1, 2, canonicalSchema.mark("bold"))
               .setMeta("composition", 1),
           );
-          expect(rig.refusals).toHaveLength(1);
         }
         jest.advanceTimersByTime(26);
+        expect(rig.refusals).toHaveLength(invalidate === "refused" ? 1 : 0);
         switch (invalidate) {
           case "reset":
             rig.boundary.reset();
@@ -1208,10 +1206,11 @@ test("every canonical composition exit ends native composition and admits DOM re
             expect(view.state.doc.eq(baseline.doc)).toBe(true);
             expect(view.state.selection.eq(baseline.selection)).toBe(true);
             expect(ends).toBe(1);
-            expect(refusals).toBe(refused ? 1 : 0);
-            expect(replacements).toBe(
-              !refused && exit !== "cancel" && exit !== "reset" ? 1 : 0,
-            );
+            const kept = exit !== "cancel" && exit !== "reset";
+            // Only the final input names the text of a rewritten paragraph.
+            const named = !refused || exit === "refusedFinal";
+            expect(refusals).toBe(kept && !named ? 1 : 0);
+            expect(replacements).toBe(kept && named ? 1 : 0);
             // Native IME keys also bypass extension shortcuts after recovery.
             for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
               const nativeKey = new KeyboardEvent("keydown", {
@@ -1560,6 +1559,180 @@ test("a restarted composition commits its final text at the captured caret", () 
   expect(cancelled.inputs).toEqual([]);
   expect(cancelled.refusals).toEqual([]);
   expect(cancelled.state.doc.eq(baseline.doc)).toBe(true);
+});
+
+/** The DOM fixture aliases CompositionEvent to Event and drops its data. */
+const compositionEnd = (data: string) => {
+  const event = new CompositionEvent("compositionend", { bubbles: true });
+  Object.defineProperty(event, "data", { value: data });
+  return event;
+};
+
+const composingInput = (inputType: string, data: string | null) =>
+  new InputEvent("beforeinput", {
+    bubbles: true,
+    cancelable: true,
+    data,
+    inputType,
+    isComposing: true,
+  });
+
+test("text composed in a paragraph the browser rewrote is kept at the caret", () => {
+  jest.useFakeTimers();
+  try {
+    assertProperty(
+      fc.property(
+        fc.array(fc.constantFrom("か", "漢字", "한", "é", "😀"), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 1, max: 6 }),
+        fc.constantFrom("bold", "emptied", "split"),
+        fc.constantFrom("end", "blur", "mousedown", "final", "cancel"),
+        (updates, anchor, head, damage, exit) => {
+          const rig = createLateFinalRig();
+          try {
+            const { view } = rig;
+            view.dispatch(
+              view.state.tr.setSelection(
+                TextSelection.create(view.state.doc, anchor, head),
+              ),
+            );
+            const baseline = view.state;
+            const { from, to } = baseline.selection;
+            rig.begin();
+            for (const text of updates) {
+              view.dom.dispatchEvent(
+                composingInput("insertCompositionText", text),
+              );
+              const { tr } = view.state;
+              switch (damage) {
+                case "bold":
+                  tr.insertText(text, from, to).addMark(
+                    from,
+                    from + text.length,
+                    canonicalSchema.mark("bold"),
+                  );
+                  break;
+                case "emptied":
+                  tr.replaceWith(
+                    0,
+                    tr.doc.content.size,
+                    canonicalSchema.node("paragraph"),
+                  );
+                  break;
+                case "split":
+                  tr.insertText(text, from, to).split(from);
+                  break;
+              }
+              view.dispatch(tr.setMeta("composition", 1));
+              expect(view.state.doc.eq(baseline.doc)).toBe(true);
+            }
+            const text = updates.at(-1) ?? "";
+            switch (exit) {
+              case "end":
+              case "cancel":
+                view.dom.dispatchEvent(
+                  compositionEnd(exit === "end" ? text : ""),
+                );
+                jest.advanceTimersByTime(26);
+                break;
+              case "blur":
+              case "mousedown":
+                rig.boundary.handleDOMEvents[exit](view);
+                break;
+              case "final":
+                view.dom.dispatchEvent(
+                  new InputEvent("beforeinput", {
+                    bubbles: true,
+                    cancelable: true,
+                    data: text,
+                    inputType: "insertText",
+                  }),
+                );
+                break;
+            }
+            const committed =
+              exit === "cancel"
+                ? "alpha"
+                : `${"alpha".slice(0, from - 1)}${text}${"alpha".slice(to - 1)}`;
+            expect(rig.boundary.isComposing).toBe(false);
+            expect(rig.refusals).toEqual([]);
+            expect(view.state.doc.textContent).toBe(committed);
+            expect(view.state.doc.childCount).toBe(1);
+            expect(rig.session.canUndo).toBe(exit !== "cancel");
+            if (exit === "cancel") return;
+            rig.history("undo");
+            expect(view.state.doc.eq(baseline.doc)).toBe(true);
+          } finally {
+            rig.destroy();
+          }
+        },
+      ),
+      {
+        numRuns: 60,
+        id: "text composed in a rewritten paragraph is kept",
+      },
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("compositions that follow each other at once keep each text", () => {
+  jest.useFakeTimers();
+  try {
+    assertProperty(
+      fc.property(
+        fc.array(
+          fc.record({
+            text: fc.constantFrom("가", "한", "글", "é"),
+            damaged: fc.boolean(),
+          }),
+          { minLength: 2, maxLength: 4 },
+        ),
+        (syllables) => {
+          const rig = createLateFinalRig();
+          try {
+            const { view } = rig;
+            view.dispatch(
+              view.state.tr.setSelection(
+                TextSelection.create(view.state.doc, 3),
+              ),
+            );
+            for (const { text, damaged } of syllables) {
+              rig.begin();
+              view.dom.dispatchEvent(
+                composingInput("insertCompositionText", text),
+              );
+              const caret = view.state.selection.head;
+              const transaction = view.state.tr.insertText(text, caret);
+              if (damaged)
+                transaction.addMark(
+                  caret,
+                  caret + text.length,
+                  canonicalSchema.mark("bold"),
+                );
+              view.dispatch(transaction.setMeta("composition", 1));
+              // The next composition starts before the flush delay has passed.
+              view.dom.dispatchEvent(compositionEnd(text));
+            }
+            jest.advanceTimersByTime(26);
+            expect(rig.refusals).toEqual([]);
+            expect(view.state.doc.textContent).toBe(
+              `al${syllables.map(({ text }) => text).join("")}pha`,
+            );
+          } finally {
+            rig.destroy();
+          }
+        },
+      ),
+      { numRuns: 30, id: "compositions in a row keep each text" },
+    );
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("a repeated start before any update is not a restart", () => {

@@ -753,15 +753,26 @@ const commutes = ({
     revision: batch.baseRev + 1,
     effects: first.value.effects,
   };
+  // What each side joined, which a sequencer measures and hands over too.
+  let mineAbsorbed = first.value.absorbedRevisions;
   for (const remote of tail) {
-    const moved = kernel.transformBatch(remote, [mine], { order: "before" });
+    const moved = kernel.transformBatch(remote, [mine], {
+      order: "before",
+      absorbedRevisions: [mineAbsorbed],
+    });
     if (moved.isErr()) return undefined;
     const applied = kernel.applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     document = applied.value.document;
-    const next = kernel.transformBatch(mine, [remote]);
+    const before = history.at(remote.revision - 1);
     const at = history.at(remote.revision);
-    if (next.isErr() || at === undefined) return undefined;
+    if (before === undefined || at === undefined) return undefined;
+    const theirs = kernel.applyBatch(before, remote.ops);
+    if (theirs.isErr()) return undefined;
+    const next = kernel.transformBatch(mine, [remote], {
+      absorbedRevisions: [theirs.value.absorbedRevisions],
+    });
+    if (next.isErr()) return undefined;
     const placed = kernel.applyBatch(at, next.value.ops);
     if (placed.isErr()) return undefined;
     mine = {
@@ -769,6 +780,7 @@ const commutes = ({
       revision: remote.revision + 1,
       effects: placed.value.effects,
     };
+    mineAbsorbed = placed.value.absorbedRevisions;
   }
   return equalForStaleness(document, result);
 };

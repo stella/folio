@@ -195,7 +195,11 @@ export type HiddenEditorApi = {
     author: string,
   ) => boolean;
   updateCanonicalInputLifecycle: (
-    action: "beginComposition" | "endComposition" | "breakUndoGroup",
+    action:
+      | "beginComposition"
+      | "endComposition"
+      | "settleComposition"
+      | "breakUndoGroup",
   ) => boolean;
   applyCanonicalStoryHistory: (
     options: CanonicalStoryHistoryOptions,
