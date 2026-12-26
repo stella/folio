@@ -367,6 +367,18 @@ const isAnchoredPictureRun = (
   run.kind === "image" &&
   (isFloatingImageRun(run) || run.position !== undefined);
 
+/**
+ * The paragraph its measure describes. A header or footer paragraph is measured
+ * without the pictures it anchors, so its lines count runs with those left out:
+ * read against the whole run list, the text after a picture is off by one.
+ */
+const asMeasured = (block: ParagraphBlock): ParagraphBlock => {
+  const runs = block.runs.filter((run) => !isAnchoredPictureRun(run));
+  return runs.length === block.runs.length || runs.length === 0
+    ? block
+    : { ...block, runs };
+};
+
 /** The page facts the shared placement rules read, at a story's flow origin. */
 const storyLayoutInfo = ({
   page,
@@ -519,7 +531,7 @@ export const paintHeaderFooterBlocks = (
         paragraphTopById.set(block.id, blockYPx - yPx);
         paintStoryBlock({
           composer,
-          block,
+          block: asMeasured(block),
           measure,
           xPx,
           yPx: blockYPx,

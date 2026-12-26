@@ -509,7 +509,7 @@ const loadBaseline = async (): Promise<CorpusBaseline> => {
   return (await file.json()) as CorpusBaseline;
 };
 
-const loadExpectedRefusals = async (): Promise<ExpectedRefusals> => {
+export const loadExpectedRefusals = async (): Promise<ExpectedRefusals> => {
   const file = Bun.file(EXPECTED_REFUSALS_PATH);
   if (!(await file.exists())) {
     // Absent, every deliberate refusal would read as a defect and

@@ -214,6 +214,7 @@ describe("manifest-derived published API scope", () => {
       "scripts/build-esm.ts",
       "scripts/lib/stable-relative-import-order.ts",
       "scripts/lib/oxc-ast.ts",
+      "scripts/lib/packed-exports.ts",
       "scripts/lib/prune-declarations.ts",
       "scripts/api-surface-budget.ts",
       "scripts/api-reports.ts",
@@ -329,6 +330,7 @@ describe("manifest-derived packed dependency scope", () => {
       "scripts/build-esm.ts",
       "scripts/lib/stable-relative-import-order.ts",
       "scripts/lib/oxc-ast.ts",
+      "scripts/lib/packed-exports.ts",
       "scripts/lib/prune-declarations.ts",
     ])
       expect(

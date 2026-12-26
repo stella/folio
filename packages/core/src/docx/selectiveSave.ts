@@ -663,6 +663,7 @@ async function writeChangedParts({
       }
     }
 
+    const sourceZip = zip.clone();
     await publishCopiedPackageParts({
       document: doc,
       zip,
@@ -673,6 +674,7 @@ async function writeChangedParts({
       // must rebind goes through the full repack.
       const rebinding = await publishCanonicalImageResources({
         document: doc,
+        sourceZip,
         zip,
         compressionLevel: 6,
         rebind: false,

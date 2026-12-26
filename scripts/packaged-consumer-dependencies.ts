@@ -1,18 +1,30 @@
 #!/usr/bin/env bun
 // All published packages use the existing clean-room pack recipe, once per run.
 import { $ } from "bun";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { installCleanRoomDependencies } from "./clean-room-install";
-import { publicEntries } from "./lib/packed-exports";
+import { publicEntries, unreachedDeclarations } from "./lib/packed-exports";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import {
   assertStandaloneInstall,
   buildAndPack,
   repoRoot,
 } from "./packaged-consumer-lib";
+
+/** Modules a framework loads by path; their types are checked like an entry's. */
+const LOADED_BY_PATH: Readonly<Record<string, readonly string[]>> = {
+  "@stll/folio-nuxt": ["dist/runtime/components/DocxEditor.d.ts"],
+};
 
 const packIndex = process.argv.indexOf("--pack-dir");
 const packDir =
@@ -120,6 +132,9 @@ for (const entry of ${JSON.stringify(assets)}) { await access(fileURLToPath(impo
           )
           .join("\n"),
       );
+      const installed = await realpath(
+        path.join(consumer, "node_modules", pkg.name),
+      );
       await writeFile(
         path.join(consumer, "tsconfig.json"),
         JSON.stringify({
@@ -133,7 +148,12 @@ for (const entry of ${JSON.stringify(assets)}) { await access(fileURLToPath(impo
             types: [],
             lib: ["ES2022", "DOM", "DOM.Iterable"],
           },
-          files: ["consumer.ts"],
+          files: [
+            "consumer.ts",
+            ...(LOADED_BY_PATH[pkg.name] ?? []).map((file) =>
+              path.join(installed, file),
+            ),
+          ],
         }),
       );
       const compiler = path.join(
@@ -143,7 +163,30 @@ for (const entry of ${JSON.stringify(assets)}) { await access(fileURLToPath(impo
         "bin",
         "tsc",
       );
-      await $`node ${compiler} -p tsconfig.json`.cwd(consumer);
+      const checked = await $`node ${compiler} -p tsconfig.json --listFiles`
+        .cwd(consumer)
+        .quiet()
+        .nothrow();
+      const program = checked.stdout.toString().split("\n");
+      if (checked.exitCode !== 0)
+        throw new TypeError(
+          `${pkg.name} does not type-check in a packed consumer:\n${program
+            .filter((line) => !path.isAbsolute(line))
+            .join("\n")}${checked.stderr.toString()}`,
+        );
+      const dist = path.join(installed, "dist");
+      const unreached = unreachedDeclarations({
+        shipped: (await readdir(dist, { recursive: true })).map((file) =>
+          path.join(dist, file),
+        ),
+        program,
+      });
+      if (unreached.length > 0)
+        throw new TypeError(
+          `${pkg.name} ships declarations no export reaches; the build must drop them:\n${unreached
+            .map((file) => path.relative(installed, file))
+            .join("\n")}`,
+        );
       const declarationCheck = path.join(
         repoRoot,
         "scripts",

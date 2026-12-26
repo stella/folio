@@ -36,12 +36,14 @@ import {
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
+import { loadExpectedRefusals } from "./corpus-gate";
 import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
   type AuditableExport,
   auditFindings,
+  auditPdfExport,
   displayListDrops,
   displayListFindings,
   exportForAudit,
@@ -51,6 +53,7 @@ import {
   PDF_ITEM_KINDS,
   pdfDrops,
 } from "./lib/corpus-invariants/pdf-export";
+import { isExpectedRefusal } from "./lib/corpus-refusals";
 
 const DOCUMENT_PART = "word/document.xml";
 const DOCUMENT_RELS_PART = "word/_rels/document.xml.rels";
@@ -102,6 +105,21 @@ const TABLE =
   `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
   `<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
   `<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+
+const tableAround = (content: string): string =>
+  TABLE.replace(`<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`, content);
+
+/** Text, a picture anchored behind it, and more text, in one paragraph. */
+const FLOATING_PICTURE_AND_TEXT = PICTURE.replace(
+  "<wp:inline>",
+  `<wp:anchor behindDoc="1">` +
+    `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>`,
+)
+  .replace(`<wp:docPr id="3"`, `<wp:wrapNone/><wp:docPr id="3"`)
+  .replace("</wp:inline>", "</wp:anchor>")
+  .replace("<w:p>", "<w:p><w:r><w:t>Before</w:t></w:r>")
+  .replace("</w:p>", "<w:r><w:t>and the words after it</w:t></w:r></w:p>");
 
 const TEXT_BOX =
   `<w:p><w:r><w:drawing><wp:anchor behindDoc="0">` +
@@ -387,6 +405,48 @@ const withReports = (
 ): DisplayList => ({ ...list, unsupported: [...list.unsupported, ...reports] });
 
 describe("a clean export", () => {
+  test("a header text box that paints nothing is no gap", async () => {
+    const emptyBox = TEXT_BOX.replace(
+      `<a:solidFill><a:srgbClr val="FFEEAA"/></a:solidFill>`,
+      "<a:noFill/>",
+    ).replace(`<w:r><w:t>${BOX_TEXT}</w:t></w:r>`, "");
+    const audit = await exported(BODY, { header: emptyBox });
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a picture floating in a nested table is found with the outer one", async () => {
+    const audit = await exported(
+      tableAround(`${tableAround(FLOATING_PICTURE_AND_TEXT)}<w:p/>`),
+    );
+    expect(
+      itemsOf(audit).filter(({ kind }) => kind === PDF_ITEM_KINDS.picture),
+    ).toHaveLength(1);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    expect(
+      kindsAndLayers(
+        displayListDrops(itemsOf(audit), {
+          ...audit,
+          list: withFirstEmptied(audit.list, isImage),
+        }),
+      ),
+    ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
+  });
+
+  test.each(["header", "footer"] as const)(
+    "%s text after an anchored picture is drawn, in a cell or not",
+    async (section) => {
+      for (const content of [
+        FLOATING_PICTURE_AND_TEXT,
+        `${tableAround(FLOATING_PICTURE_AND_TEXT)}<w:p/>`,
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one export at a time:
+        // the measure provider is process-wide.
+        const audit = await exported(BODY, { [section]: content });
+        expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+      }
+    },
+  );
+
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
     const audit = await exported(
       `<w:p><w:r><w:t>ITU</w:t></w:r><w:r><w:noBreakHyphen/></w:r>` +
@@ -1595,5 +1655,24 @@ describe("a corpus file", () => {
       sha256: "0".repeat(64),
     });
     expect(outcome.kind).toBe("unreadable");
+  });
+});
+
+describe("an export that fails", () => {
+  test("is an expected refusal only by the parser error the list names", async () => {
+    const nested = "<w:sdt><w:sdtContent>".repeat(3000);
+    const closed = "</w:sdtContent></w:sdt>".repeat(3000);
+    const audit = await auditPdfExport(
+      await packageWithBody(`${nested}<w:p/>${closed}`),
+    );
+    if (audit.status !== "export-failed") {
+      throw new Error("the nested package was exported");
+    }
+    const refusals = await loadExpectedRefusals();
+    expect(isExpectedRefusal(refusals, audit.cause)).toBe(true);
+    expect(isExpectedRefusal(refusals, new Error("another failure"))).toBe(
+      false,
+    );
+    expect(isExpectedRefusal(refusals, undefined)).toBe(false);
   });
 });
