@@ -12,7 +12,7 @@ import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
 import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "../internal/templatePreviewRunClass";
-import { sliceTextRun } from "../internal/textRunSlice";
+import { type PreviewTextRun, sliceTextRun } from "../internal/textRunSlice";
 import { measuredLineBaseline } from "../layout-engine/measure";
 import {
   automaticRunGap,
@@ -903,7 +903,7 @@ function appendPaintedText({
 }
 
 function renderTextRun(
-  run: TextRun,
+  run: PreviewTextRun,
   doc: Document,
   options?: RenderTextRunOptions,
 ): HTMLElement {

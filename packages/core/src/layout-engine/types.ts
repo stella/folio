@@ -280,8 +280,6 @@ export type TextRun = RunFormatting & {
    * of assuming one PM position per character.
    */
   templatePreview?: "highlighted" | "plain";
-  /** The marker's end this run shows, when several runs paint one value; each has the whole range. */
-  templatePreviewEnd?: "start" | "end" | "none";
 };
 
 /**

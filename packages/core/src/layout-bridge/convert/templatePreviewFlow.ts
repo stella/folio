@@ -36,6 +36,7 @@
  * fingerprinting and the incremental measure path see them unchanged.
  */
 
+import type { PreviewTextRun } from "../../internal/textRunSlice";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -351,8 +352,11 @@ const withPreviewEnds = (runs: Run[]): Run[] => {
   if (first === last) return runs;
   return runs.map((run, index) => {
     if (run.kind !== "text") return run;
-    if (index === first) return { ...run, templatePreviewEnd: "start" };
-    return { ...run, templatePreviewEnd: index === last ? "end" : "none" };
+    let templatePreviewEnd: PreviewTextRun["templatePreviewEnd"] = "none";
+    if (index === first) templatePreviewEnd = "start";
+    if (index === last) templatePreviewEnd = "end";
+    const shown: PreviewTextRun = { ...run, templatePreviewEnd };
+    return shown;
   });
 };
 
