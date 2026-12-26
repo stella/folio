@@ -110,6 +110,7 @@ import {
   type MeasuredLine,
   type ParagraphBlock,
   type Run,
+  type TextBoxBlock,
 } from "@stll/folio-core/layout-engine/types";
 import { sliceRunsForLine } from "@stll/folio-core/layout-painter/renderParagraph";
 import { presetDashForOutlineAttr } from "@stll/folio-core/types/documentEnumValues";
@@ -514,6 +515,15 @@ const rowShownOn = (
   }
 };
 
+const paintsBoxFill = (block: TextBoxBlock): boolean =>
+  block.fillColor !== undefined || block.fillGradient !== undefined;
+
+/** As the builder reads the outline: an unnamed dash is solid. */
+const paintsBoxOutline = (block: TextBoxBlock): boolean =>
+  block.outlineWidth !== undefined &&
+  block.outlineWidth > 0 &&
+  presetDashForOutlineAttr(block.outlineStyle) !== "none";
+
 const visitBlock = (
   block: FlowBlock,
   { pages, story, fields, owner, label, enclosing, into }: BlockVisit,
@@ -637,7 +647,7 @@ const visitBlock = (
       return;
     }
     case "textBox": {
-      if (block.fillColor !== undefined || block.fillGradient !== undefined) {
+      if (paintsBoxFill(block)) {
         into.push({
           ...place,
           kind: PDF_ITEM_KINDS.shape,
@@ -646,12 +656,7 @@ const visitBlock = (
           item: `${label}text box ${blockId} fill${pmRangeOf(block)}`,
         });
       }
-      // As the builder reads the outline: an unnamed dash is solid.
-      if (
-        block.outlineWidth !== undefined &&
-        block.outlineWidth > 0 &&
-        presetDashForOutlineAttr(block.outlineStyle) !== "none"
-      ) {
+      if (paintsBoxOutline(block)) {
         into.push({
           ...place,
           kind: PDF_ITEM_KINDS.shape,
@@ -736,7 +741,11 @@ const holdsContent = (
           ),
       );
     case "textBox":
-      return true;
+      return (
+        paintsBoxFill(block) ||
+        paintsBoxOutline(block) ||
+        block.content.some((child) => holdsContent(child, on))
+      );
     case "sectionBreak":
     case "pageBreak":
     case "columnBreak":

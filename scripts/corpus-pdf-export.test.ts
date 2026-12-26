@@ -387,6 +387,15 @@ const withReports = (
 ): DisplayList => ({ ...list, unsupported: [...list.unsupported, ...reports] });
 
 describe("a clean export", () => {
+  test("a header text box that paints nothing is no gap", async () => {
+    const emptyBox = TEXT_BOX.replace(
+      `<a:solidFill><a:srgbClr val="FFEEAA"/></a:solidFill>`,
+      "<a:noFill/>",
+    ).replace(`<w:r><w:t>${BOX_TEXT}</w:t></w:r>`, "");
+    const audit = await exported(BODY, { header: emptyBox });
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
   test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
     const audit = await exported(
       `<w:p><w:r><w:t>ITU</w:t></w:r><w:r><w:noBreakHyphen/></w:r>` +
