@@ -31,6 +31,7 @@ import {
   MAX_PEERS,
   paragraphs,
   peerSeed,
+  returnedEdit,
 } from "./__tests__/canonicalPeerEdits";
 import {
   type CanonicalCollaboration,
@@ -211,12 +212,19 @@ const simulate = async (
                   self.peer?.state ?? self.state ?? panic("No state."),
                 publish: (commit: CanonicalCommit) => {
                   const peer = self.peer ?? panic("No peer.");
+                  const returned =
+                    commit.origin === "remote"
+                      ? undefined
+                      : returnedEdit(index, commit);
+                  nextMeta = returned?.meta;
                   const published = publishCanonicalProjection({
                     state: peer.state,
                     commit,
                     session,
                   });
+                  nextMeta = undefined;
                   if (published.isErr()) return published;
+                  if (returned !== undefined) peer.history.push(returned.step);
                   peer.state = published.value.state;
                   if (commit.origin === "remote") coverage.remoteApplied += 1;
                   return Result.ok(undefined);

@@ -103,6 +103,42 @@ export type CommitLocal<P extends EditingPeer> = (
   meta: BatchMeta,
 ) => CanonicalCommit | undefined;
 
+/**
+ * The commit that types again text a refused edit took with it, as the
+ * mirrors record it: the keystrokes it puts back, one step to undo.
+ */
+export const returnedEdit = (
+  peer: number,
+  { batches }: Pick<CanonicalCommit, "batches">,
+): { meta: BatchMeta; step: HistoryMirror } => {
+  const chars = Array.from(
+    batches
+      .flat()
+      .flatMap((op) => {
+        if (op.type === "insertText") return op.text;
+        return op.type === "insertContent"
+          ? op.slice.content.flatMap((item) =>
+              item.type === "run"
+                ? item.content.flatMap((leaf) =>
+                    leaf.type === "text" ? leaf.text : [],
+                  )
+                : [],
+            )
+          : [];
+      })
+      .join(""),
+  );
+  return chars.some((char) => typedBy(char, peer))
+    ? {
+        meta: { peer, kind: "typing", chars },
+        step: { kind: "typing", chars, rebased: false },
+      }
+    : {
+        meta: { peer, kind: "other" },
+        step: { kind: "other", rebased: false },
+      };
+};
+
 let seedBytes: Uint8Array | undefined;
 /** A saved DOCX with one "AAAABBBB" paragraph per possible peer. */
 export const peerSeed = async (): Promise<Uint8Array> => {

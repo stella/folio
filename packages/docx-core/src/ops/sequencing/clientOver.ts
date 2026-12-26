@@ -1,11 +1,13 @@
 import { panic, Result } from "better-result";
 
 import type { Document } from "../../model/document";
+import { maxOf } from "../../model/extremes";
 import { storyParagraphs } from "../blocks";
 import { validateOpsDocument } from "../contract";
 import { equalForStaleness, structurallyEqual } from "../equality";
 import { IDENTITY_SPACES, packageIdentityKeys, slotKey } from "../ids";
 import { paragraphLength } from "../offsets";
+import { isSameAuthorRecord } from "../revisionOwner";
 import { documentStories, findStoryBody } from "../stories";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -19,6 +21,7 @@ import type {
   ClientDocumentChange,
   ClientNotice,
   createClient,
+  EnqueueOptions,
 } from "./client";
 import { CLIENT_BATCH_KINDS, type ClientBatchOps } from "./clientBatchKinds";
 import { applyRebasedBatch } from "./continuedInsertion";
@@ -32,7 +35,17 @@ import {
 } from "./envelope";
 import { foldBatches, foldClientBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
-import { rebaseWithMovedText } from "./movedText";
+import { type MovingBatch, rebaseWithMovedText } from "./movedText";
+import { transformPosition } from "./position";
+import {
+  goneEdits,
+  inDocumentOrder,
+  joinedRuns,
+  type ReturningText,
+  sameCharacters,
+  takesTextAt,
+  textOf,
+} from "./returningText";
 import type { BatchAck, BatchReject } from "./sequencer";
 import type {
   BatchAbsorptions,
@@ -53,7 +66,15 @@ type PendingEntry = {
   inverse: readonly DocumentOp[];
   effects: NonNullable<SequencedBatch["effects"]>;
   status: (typeof PENDING_STATUSES)[keyof typeof PENDING_STATUSES];
+  /** How often its text was typed again; absent unless its author typed it. */
+  returns?: number;
 };
+
+/** How often one text is typed again before its refusal stands. */
+const RETURN_LIMIT = 3;
+
+/** Text of a batch the document no longer shows. */
+type HeldText = ReturningText & { opId: string; returns: number };
 
 // Whether two documents hold the same paragraphs, story by story, at the same
 // lengths: a position by paragraph id and offset means the same place in both.
@@ -104,6 +125,18 @@ export const clientOver = (
   const appliedIds = new Set<string>();
   const localIds = new Set<string>();
   const notices: ClientNotice[] = [];
+  /** In document order, each placed in `current`. */
+  let held: HeldText[] = [];
+  /** Batches some of whose text has no place in the document any more. */
+  const placeless = new Set<string>();
+  /**
+   * Text a refused deletion left standing, and the edits made knowing it
+   * deleted: the same text typed by one of them, as moving or redoing does,
+   * is no text the document misses.
+   */
+  let restorations: { by: string; text: string; known: Set<string> }[] = [];
+  /** How many of the held texts `returnText` is having typed. */
+  let typing: { texts: number; returns: number } | undefined;
 
   const drop = (entry: PendingEntry, reason: BatchRejection): void => {
     notices.push({ opId: entry.batch.opId, reason, ops: entry.batch.ops });
@@ -597,8 +630,134 @@ export const clientOver = (
     entries = surviving;
   };
 
+  const heldOver = (
+    texts: readonly HeldText[],
+    over: readonly MovingBatch[],
+    affinity: (index: number) => "before" | "after" = () => "before",
+  ): HeldText[] =>
+    texts.flatMap((text, index) => {
+      const at = transformPosition(text.at, over, affinity(index));
+      if (at !== undefined) return [Object.assign({}, text, { at })];
+      placeless.add(text.opId);
+      return [];
+    });
+
+  /**
+   * Carry the held text over a change of the document, and hold what stood of
+   * the typed batches the change took away.
+   */
+  const holdOver = (
+    previous: Document,
+    previousEntries: readonly PendingEntry[],
+    change: ClientDocumentChange | undefined,
+    sequenced?: string,
+  ): void => {
+    if (change === undefined) return;
+    const standing = new Set(entries.map(({ batch }) => batch.opId));
+    const isGone = ({ batch: { opId } }: PendingEntry): boolean =>
+      !standing.has(opId) && !appliedIds.has(opId);
+    const first = previousEntries.findIndex(isGone);
+    const run = first < 0 ? [] : previousEntries.slice(first);
+    let before = previous;
+    for (const { inverse } of run.toReversed())
+      before = applyClientBatch(
+        before,
+        { kind: CLIENT_BATCH_KINDS.INVERSE, ops: inverse },
+        kernel.applyBatch,
+      ).unwrap("Recorded inverse must apply after its batch.").document;
+    const taken: HeldText[] = [];
+    for (const { opId, typed, deleted } of goneEdits({
+      before,
+      run: run.map((entry) => ({
+        batch: entry.batch,
+        effects: entry.effects,
+        gone: isGone(entry),
+        typed: entry.returns !== undefined && entry.returns < RETURN_LIMIT,
+      })),
+      applyBatch: kernel.applyBatch,
+    })) {
+      const index = run.findIndex(({ batch }) => batch.opId === opId);
+      if (deleted !== "")
+        restorations.push({
+          by: opId,
+          text: deleted,
+          known: new Set(run.slice(index).map(({ batch }) => batch.opId)),
+        });
+      const returns = run[index]?.returns ?? 0;
+      for (const text of typed) taken.push({ ...text, opId, returns });
+    }
+    if (taken.length > 0) held = inDocumentOrder(previous, [...held, ...taken]);
+    const own = held.findLastIndex(({ opId }) => opId === sequenced);
+    held = heldOver(
+      held,
+      change.type === "replaced"
+        ? (change.moves ?? change.batches)
+        : change.batches,
+      // Text the room took after all keeps its place among what is held.
+      (index) => (own >= 0 && index > own ? "after" : "before"),
+    );
+    held = held.filter(({ opId }) => opId !== sequenced);
+  };
+
+  const returnText = (type: (text: ReturningText) => boolean): void => {
+    // Nothing is sent before the answer, and text of a batch the room took
+    // after all is not typed again.
+    if (withheld !== undefined) return;
+    const refused = new Set(notices.map(({ opId }) => opId));
+    held = held.filter(({ opId }) => {
+      const text = held
+        .flatMap((other) => (other.opId === opId ? textOf(other.runs) : []))
+        .join("");
+      return restorations.every(
+        (restored) =>
+          !refused.has(restored.by) ||
+          !restored.known.has(opId) ||
+          !sameCharacters(restored.text, text),
+      );
+    });
+    const pending = new Set(entries.map(({ batch }) => batch.opId));
+    restorations = restorations.filter(({ known }) =>
+      [...known].some((opId) => pending.has(opId)),
+    );
+    const missing = new Set<string>();
+    const offered = new Set<string>();
+    for (;;) {
+      const [first] = held;
+      if (first === undefined) break;
+      // Texts standing together are typed as one.
+      const others = held.findIndex(
+        (text) =>
+          !isSameAuthorRecord(text, first) ||
+          !equalForStaleness(text.at, first.at),
+      );
+      const texts = held.slice(0, others < 0 ? held.length : others);
+      const { at, author } = first;
+      typing = {
+        texts: texts.length,
+        returns: maxOf(texts.map(({ returns }) => returns)) + 1,
+      };
+      const typed =
+        takesTextAt(current, at) &&
+        type({
+          at,
+          runs: joinedRuns(texts.flatMap(({ runs }) => runs)),
+          ...(author === undefined ? {} : { author }),
+        });
+      typing = undefined;
+      held = held.slice(texts.length);
+      for (const { opId } of texts) {
+        offered.add(opId);
+        if (!typed || placeless.has(opId)) missing.add(opId);
+      }
+    }
+    for (const [index, notice] of notices.entries())
+      if (offered.has(notice.opId) && !missing.has(notice.opId))
+        notices[index] = { ...notice, textReturned: true };
+  };
+
   const enqueue = (
     batch: DocumentBatch,
+    { typed = false }: EnqueueOptions = {},
   ): Result<DocumentBatch, BatchRejection> => {
     const validated = validateDocumentBatch(batch);
     if (validated.isErr()) {
@@ -655,7 +814,21 @@ export const clientOver = (
       inverse: applied.value.inverse,
       effects: applied.value.effects,
       status: PENDING_STATUSES.QUEUED,
+      ...(typed ? { returns: typing?.returns ?? 0 } : {}),
     });
+    // Held text stays before what is typed at its place now, unless that is
+    // held text standing before it.
+    held = heldOver(
+      held,
+      [
+        {
+          ...normalized,
+          revision: headRev + 1,
+          effects: applied.value.effects,
+        },
+      ],
+      () => (typing === undefined ? "before" : "after"),
+    );
     localIds.add(batch.opId);
     current = applied.value.document;
     return Result.ok(normalized);
@@ -700,6 +873,8 @@ export const clientOver = (
       if (withheld?.batch.opId === rejection.opId) {
         drop(withheld, rejection.reason);
         withheld = undefined;
+        if (rejection.reason.reason === BATCH_REJECTION_REASONS.NOT_ADMITTED)
+          held = [];
       }
       return [];
     }
@@ -738,21 +913,28 @@ export const clientOver = (
       inFlight = undefined;
     }
     replay();
-    if (notices.length > noticesBefore + 1)
-      return [replacement(previous, previousEntries, [], source)];
-    const landed = landing(previous, inverse);
-    switch (landed) {
-      case "exact":
-        return [{ type: "rebased", batches: inverse }];
-      case "offsets":
-        return [replacement(previous, previousEntries, [], source, inverse)];
-      case "elsewhere":
-        return [replacement(previous, previousEntries, [], source)];
-      default: {
-        const exhaustive: never = landed;
-        return exhaustive;
+    const change = ((): ClientDocumentChange => {
+      if (notices.length > noticesBefore + 1)
+        return replacement(previous, previousEntries, [], source);
+      const landed = landing(previous, inverse);
+      switch (landed) {
+        case "exact":
+          return { type: "rebased", batches: inverse };
+        case "offsets":
+          return replacement(previous, previousEntries, [], source, inverse);
+        case "elsewhere":
+          return replacement(previous, previousEntries, [], source);
+        default: {
+          const exhaustive: never = landed;
+          return exhaustive;
+        }
       }
-    }
+    })();
+    holdOver(previous, previousEntries, change);
+    // Its sender may no longer edit.
+    if (rejection.reason.reason === BATCH_REJECTION_REASONS.NOT_ADMITTED)
+      held = [];
+    return [change];
   };
 
   const receiveBroadcast = (
@@ -865,6 +1047,7 @@ export const clientOver = (
       received.delete(headRev);
       history.set(headRev, next);
       replay();
+      const changesBefore = changes.length;
       const source = {
         opId: next.opId,
         actor: next.actor,
@@ -915,6 +1098,7 @@ export const clientOver = (
           }
         }
       }
+      holdOver(previous, previousEntries, changes[changesBefore], next.opId);
     }
     return Result.ok(changes);
   };
@@ -925,6 +1109,7 @@ export const clientOver = (
     receiveAck,
     receiveReject,
     receiveBroadcast,
+    returnText,
     get document(): Document {
       return current;
     },
@@ -936,8 +1121,13 @@ export const clientOver = (
         .filter(({ status }) => status !== PENDING_STATUSES.ACKNOWLEDGED)
         .map(({ batch }) => batch);
     },
+    get waitingTexts(): number {
+      return new Set(held.map(({ opId }) => opId)).size;
+    },
     get notices(): readonly ClientNotice[] {
-      return notices.slice();
+      const waiting = new Set(held.map(({ opId }) => opId));
+      const unsettled = notices.findIndex(({ opId }) => waiting.has(opId));
+      return unsettled < 0 ? notices.slice() : notices.slice(0, unsettled);
     },
   };
 };

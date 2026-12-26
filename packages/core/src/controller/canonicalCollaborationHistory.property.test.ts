@@ -287,15 +287,26 @@ const simulate = async (
                 publish: (commit: CanonicalCommit) => {
                   const peer = self.peer ?? panic("No peer.");
                   const before = documentText(readModel(session.document));
+                  const opIds: string[] = [];
+                  // The session types again text a refused edit took with it.
+                  const off = session.onCommitted(({ batches, origin }) => {
+                    if (origin !== "remote")
+                      for (const { opId } of batches) opIds.push(opId);
+                  });
                   const published = publishCanonicalProjection({
                     state: peer.state,
                     commit,
                     session,
                   });
+                  off();
                   if (published.isErr()) return published;
                   peer.state = published.value.state;
-                  const after = documentText(readModel(session.document));
-                  if (changeOf(before, after).added.size > 0)
+                  const change = changeOf(
+                    before,
+                    documentText(readModel(session.document)),
+                  );
+                  for (const opId of opIds) changes.set(opId, change);
+                  if (commit.origin === "remote" && change.added.size > 0)
                     peer.heardText = true;
                   return Result.ok(undefined);
                 },

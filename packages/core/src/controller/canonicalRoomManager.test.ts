@@ -1,12 +1,19 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import {
+  BATCH_REJECTION_REASONS,
+  BatchRejection,
+  type DocumentBatch,
+} from "@stll/docx-core/ops";
+
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import type { CanonicalHistoryDrop } from "../canonical/canonicalSession";
 import { createEmptyDocument } from "../utils/createDocument";
 import type { CanonicalRoomCollaboration } from "./canonicalRoomEditor";
 import {
   type CanonicalMemoryRoom,
+  type CanonicalRoomSubmission,
   createCanonicalMemoryRoom,
 } from "./canonicalRoomTransport";
 import { createHiddenEditorManager } from "./hiddenEditorManager";
@@ -24,7 +31,8 @@ const settle = async () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 };
 
-const openEditors = () => {
+/** `holdFirst`: the first edit sent waits for `refuse` instead of the room. */
+const openEditors = ({ holdFirst = false } = {}) => {
   let room: CanonicalMemoryRoom | undefined;
   const open = (actor: string) => {
     const host = document.createElement("div");
@@ -35,18 +43,45 @@ const openEditors = () => {
     paragraph.paraId = "12345678";
     const drops: CanonicalHistoryDrop[] = [];
     const events: string[] = [];
+    const returned: boolean[] = [];
+    const access = { readOnly: false };
+    let holds = holdFirst;
+    let refuse = (): void => panic("No edit waits.");
     let shown = { document: source, identity: "0" };
     const collaboration: CanonicalRoomCollaboration = {
       snapshot: SNAPSHOT,
       actor,
-      onEvent: (event) => events.push(event.type),
+      onEvent: (event) => {
+        events.push(event.type);
+        if (event.type === "localEditRefused")
+          returned.push(event.textReturned === true);
+      },
       connect: (base) => {
         room ??= createCanonicalMemoryRoom({
           document: base.document,
           snapshot: base.snapshot,
         });
         const connection = room.connect();
-        return Object.assign(connection, { close: connection.disconnect });
+        const { submit } = connection;
+        return Object.assign(connection, {
+          close: connection.disconnect,
+          submit: (batch: DocumentBatch) => {
+            if (!holds) return submit(batch);
+            holds = false;
+            return new Promise<CanonicalRoomSubmission>((resolve) => {
+              refuse = () =>
+                resolve({
+                  type: "reject",
+                  opId: batch.opId,
+                  reason: new BatchRejection({
+                    reason: BATCH_REJECTION_REASONS.CONFLICT,
+                    message: "Refused.",
+                  }),
+                  headRev: connection.headRev,
+                });
+            });
+          },
+        });
       },
     };
     const manager = createHiddenEditorManager({
@@ -56,7 +91,7 @@ const openEditors = () => {
       getExtensionManager: () => undefined,
       getExternalPlugins: () => [],
       getCanonicalRoom: () => collaboration,
-      getReadOnly: () => false,
+      getReadOnly: () => access.readOnly,
       onCanonicalHistoryDrop: (drop) => drops.push(drop),
       getDocumentIdentity: () => shown.identity,
       getDocumentContext: () => shown.document,
@@ -92,7 +127,18 @@ const openEditors = () => {
       };
       manager.syncExternalDocument();
     };
-    return { manager, view, type, drops, events, replace, close };
+    return {
+      manager,
+      view,
+      type,
+      drops,
+      events,
+      returned,
+      access,
+      refuse: () => refuse(),
+      replace,
+      close,
+    };
   };
   return { open };
 };
@@ -176,6 +222,45 @@ test("a composition that ends with its document takes no peer's edit that waited
   } finally {
     first.close();
     second.close();
+    releaseDom();
+  }
+});
+
+test.each([
+  { name: "comes back while editing", readOnly: [], returned: true },
+  {
+    name: "comes back once read-only ended before the refusal",
+    readOnly: [true, false],
+    returned: true,
+  },
+  {
+    name: "is only reported when read-only began before the refusal",
+    readOnly: [true],
+    returned: false,
+  },
+])("text of a refused edit $name", async ({ readOnly, returned }) => {
+  const releaseDom = acquireHarnessDom();
+  const editor = openEditors({ holdFirst: true }).open("first");
+  try {
+    await settle();
+    editor.manager.api.setSelection(6);
+    editor.type("!");
+    await settle();
+    expect(editor.view.state.doc.textContent).toBe("Start!");
+    for (const value of readOnly) editor.access.readOnly = value;
+    editor.refuse();
+    await settle();
+    const text = returned ? "Start!" : "Start";
+    expect(editor.view.state.doc.textContent).toBe(text);
+    expect(editor.returned).toEqual([returned]);
+    expect(editor.manager.api.canUndo()).toBe(returned);
+    // Text that was only reported does not come back later.
+    editor.access.readOnly = false;
+    await settle();
+    expect(editor.view.state.doc.textContent).toBe(text);
+    expect(editor.returned).toEqual([returned]);
+  } finally {
+    editor.close();
     releaseDom();
   }
 });

@@ -47,9 +47,10 @@ const readsEffects = (ops: readonly DocumentOp[]): boolean =>
 export const remapSelection = (
   selection: CanonicalSelection,
   over: readonly SequencedBatch[],
+  affinity: "before" | "after" = REMOTE_AFFINITY,
 ): CanonicalSelection | undefined => {
-  const anchor = transformPosition(selection.anchor, over, REMOTE_AFFINITY);
-  const head = transformPosition(selection.head, over, REMOTE_AFFINITY);
+  const anchor = transformPosition(selection.anchor, over, affinity);
+  const head = transformPosition(selection.head, over, affinity);
   if (anchor === undefined || head === undefined) return undefined;
   return { type: selection.type === "all" ? "all" : "text", anchor, head };
 };
@@ -123,6 +124,7 @@ export const remoteSelection = ({
   previous,
   document,
   story,
+  affinity = REMOTE_AFFINITY,
 }: {
   selection: CanonicalSelection | null;
   /** The remote edit's batches, in order. */
@@ -130,14 +132,16 @@ export const remoteSelection = ({
   previous: Document;
   document: Document;
   story: OpStory;
+  /** Which side of content put in at an end's own place the end keeps to. */
+  affinity?: "before" | "after";
 }): CanonicalSelection => {
   const mapped =
-    selection === null ? undefined : remapSelection(selection, over);
+    selection === null ? undefined : remapSelection(selection, over, affinity);
   if (mapped !== undefined) return mapped;
   const move = (position: TextPosition | undefined) =>
     (position === undefined
       ? undefined
-      : transformPosition(position, over, REMOTE_AFFINITY)) ??
+      : transformPosition(position, over, affinity)) ??
     nearestPosition({ position, previous, document, story });
   return {
     type: selection?.type === "all" ? "all" : "text",

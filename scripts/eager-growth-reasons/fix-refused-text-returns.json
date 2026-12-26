@@ -1,0 +1,5 @@
+{
+  "reason": "Text a person typed goes back into the document when the room cannot merge its edit. The client reads that text from the edit before it goes, follows its place over every later change and types it again once the room has settled the edit. That is part of the shared editing client, which loads with the operations and has to be there when a refusal arrives.",
+  "react": { "minified": 9600, "gzip": 3100, "docxOps": 7200 },
+  "vue": { "minified": 9600, "gzip": 3150, "docxOps": 7200 }
+}
