@@ -92,7 +92,7 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
     "prosemirror-view": "^1.44.4",
-    "vite": "8.4.4",
+    "vite": "8.4.5",
     "vite-plugin-dts": "^5.1.2",
     "vue": "^3.5.48",
     "vue-tsc": "^3.4.4",
