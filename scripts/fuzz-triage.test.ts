@@ -130,12 +130,17 @@ describe("triage records", () => {
     }
   });
 
-  test("checks replay counts and preserves negative seeds and null cases", () => {
+  test("checks replay counts and accepts negative seeds and nulls", () => {
     const record = triage(-5);
     expect(parseTriageRecord(record)?.seed).toBe(-5);
 
     const failure = new Error("[invariant:x.y] broke");
-    const marker = failureMarker({ test: "t::p", seed: 0, repro: "r", failure });
+    const marker = failureMarker({
+      test: "law.property.test.ts::law",
+      seed: 0,
+      repro: "bun test ./law.property.test.ts",
+      failure,
+    });
     const withoutFlow = toTriageRecord(failureRecord(marker, failure), {
       commit: "a".repeat(40),
       corpus: "c0ffee",
