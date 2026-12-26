@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   CANONICAL_CONDITION,
   CANONICAL_GAP,
+  CANONICAL_RULE,
 } from "../packages/core/src/types/canonicalCapabilities";
 import {
   canonicalBrowserRefusalRows,
@@ -91,6 +92,30 @@ test("a condition row takes a refusal under its condition, never one under a gap
   ).toBeUndefined();
   // A condition never retires, so its row needs no ledger entry.
   expect(() => validateHarnessRefusalRows([cleanup], {})).not.toThrow();
+});
+
+test("a rule row takes a refusal under its rule, never one under another ground", () => {
+  const row = {
+    id: "rule-row",
+    rule: CANONICAL_RULE.revisionContentShape,
+    message: "refused",
+  };
+  const { message } = row;
+  expect(
+    matchCanonicalRefusalRow({
+      rows: [row],
+      refusal: { rule: row.rule, message },
+    }),
+  ).toEqual(row);
+  for (const refusal of [
+    { rule: CANONICAL_RULE.contentControlLock, message },
+    { condition: CANONICAL_CONDITION.invalidRequest, message },
+    { gap: CANONICAL_GAP.trackedTableStructure, message },
+    { rule: row.rule, message: "another refusal" },
+  ])
+    expect(matchCanonicalRefusalRow({ rows: [row], refusal })).toBeUndefined();
+  // A rule never retires, so its row needs no ledger entry.
+  expect(() => validateHarnessRefusalRows([row], {})).not.toThrow();
 });
 
 test("typing, pasting and deleting over selected cells stay strict; IME replacement declares its refusal", () => {

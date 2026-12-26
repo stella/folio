@@ -152,6 +152,7 @@ import type {
   Comment,
   Document,
   Paragraph,
+  PropertyChangeInfo,
   StyleDefinitions,
 } from "../types/document";
 import {
@@ -2771,6 +2772,34 @@ class CanonicalSession {
       offset += count;
     }
     return Result.ok(groups);
+  }
+
+  /**
+   * One tracked-change record for each main-story paragraph `blockIds` names,
+   * in order, for a change a suggestion records on it; `undefined` while edits
+   * apply directly. The ids are free in the current document and nothing
+   * reserves them until the batch applies, so a batch asks once.
+   */
+  suggestionRevisions(
+    blockIds: readonly string[],
+  ): Result<PropertyChangeInfo[] | undefined, CanonicalSessionError> {
+    if (this.mode.type === "editing") return Result.ok(undefined);
+    const { author } = this.mode;
+    // The allocation counts several records for every paragraph in its range.
+    const allocated = this.allocateIntentIds(
+      this.currentDocument,
+      { type: "deleteParagraphs", story: OP_STORIES.MAIN, blockIds },
+      this.leased?.lease,
+    );
+    if (allocated.isErr()) return refuseOp(allocated.error);
+    const { revisionId, newIds } = allocated.value;
+    const date = new Date().toISOString();
+    const infos = [revisionId, ...newIds.revision]
+      .slice(0, blockIds.length)
+      .map((id) => ({ id, author, date }));
+    return infos.length === blockIds.length
+      ? Result.ok(infos)
+      : refuse("The revision identity space is exhausted.", ID_SPACE);
   }
 
   private intentMode(

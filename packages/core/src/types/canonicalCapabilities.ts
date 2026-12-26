@@ -39,8 +39,11 @@ export const CANONICAL_RULE: {
    * `w:sdt` takes no revision of its own (CT_SdtBlock records none), so a
    * suggested paste or move of a block content control, or of block markup
    * kept as it was read, is refused; so is a copied added paragraph mark on
-   * a pasted break, which holds the paste's one insertion. The same change
-   * made directly applies.
+   * a pasted break, which holds the paste's one insertion. A
+   * `w:sectPrChange` stands inside the `w:sectPr` it changes, once
+   * (CT_SectPr, §17.13.5.32), so removing a section break is refused, as is
+   * changing one another author's pending change holds or one that states
+   * nothing. The same change made directly applies.
    */
   revisionContentShape: "revisionContentShape",
   /** Review snapshots cannot store JavaScript's distinction between omitted and own undefined fields. */
