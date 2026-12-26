@@ -804,11 +804,11 @@ test("a control piece a rejection empties folds into its other piece, whichever 
       }
     }
   }
-  // The shapes include a control piece rejecting the text alone empties.
-  expect({ failures, cases, emptied: emptiedFirst > 0 }).toEqual({
+  // A piece that held the text alone goes with it: none is left empty.
+  expect({ failures, cases, emptiedFirst }).toEqual({
     failures: [],
     cases: 26,
-    emptied: true,
+    emptiedFirst: 0,
   });
 });
 

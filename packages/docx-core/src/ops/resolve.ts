@@ -227,6 +227,7 @@ import { preservedAttributesEqual, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { resolveSectionChange, sectionResolutionPatch } from "./sectionReview";
 import { identitySlots, withInlineIdentity } from "./slots";
+import { closeSpentCuts, markLoneInsertions, openEdges } from "./spentCuts";
 import { findStoryBody } from "./stories";
 import { storyLifecycleTouched } from "./storyLifecycle";
 import { settledNativeMoveRangeEdits } from "./tableNativeMoves";
@@ -13340,13 +13341,45 @@ const planSingleRecordResolution = (
   );
   const receiverEffects: ResolutionReceiverEffect[] = [];
   const emptiedEnds: EmptiedEndsById = new Map();
+  const withoutSpentCuts = (
+    nodes: readonly InlineNode[],
+    location: ParagraphLocation,
+  ): readonly InlineNode[] =>
+    closeSpentCuts({
+      nodes:
+        op.decision === REVISION_DECISIONS.ACCEPT
+          ? markLoneInsertions(
+              nodes,
+              (node) =>
+                isTrackedWrapper(node) && resolution.ids.has(node.info.id),
+            )
+          : nodes,
+      goes: (_leaf, ancestors) =>
+        ancestors.some(
+          (ancestor) =>
+            isTrackedWrapper(ancestor) &&
+            resolution.ids.has(ancestor.info.id) &&
+            removesContent(ancestor, op.decision) &&
+            ancestor.resolutionJoins?.holdsControlText !== true,
+        ),
+      open: openEdges(storyBody(document, op.story), location),
+      drops:
+        op.decision === REVISION_DECISIONS.REJECT ||
+        !paragraphRecordFacts(location.paragraph).holdsRangeBoundary,
+    });
   const resolvedContents = new Map<string, readonly InlineNode[]>();
   const resolvedCutEdges = new Map<string, CutEdges>();
   const prepareContents = () => {
-    const prepared = resolving.map(({ paragraph }) => ({
-      paragraph,
+    const prepared = resolving.map((location) => ({
+      paragraph: location.paragraph,
       content: prepareDeferredRemovals(
-        withoutResolvedHolderMarks(paragraph.content, resolution.ids),
+        withoutSpentCuts(
+          withoutResolvedHolderMarks(
+            location.paragraph.content,
+            resolution.ids,
+          ),
+          location,
+        ),
         resolution,
       ),
     }));

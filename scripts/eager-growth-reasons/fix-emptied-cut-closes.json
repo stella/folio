@@ -1,0 +1,5 @@
+{
+  "reason": "Each deletion and decision checks whether a container cut for a pending insertion is whole again; operations are applied synchronously, so this cannot load later.",
+  "react": { "minified": 7490, "gzip": 2400, "docxOps": 7490 },
+  "vue": { "minified": 7490, "gzip": 2450, "docxOps": 7490 }
+}

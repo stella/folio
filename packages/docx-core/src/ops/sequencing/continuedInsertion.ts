@@ -212,12 +212,54 @@ const clearOfRecords = (
     });
 };
 
+/** The records text can go into without coming under somebody's revision. */
+const UNTRACKED_RECORDS: ReadonlySet<InlineNode["type"]> = new Set([
+  "inlineSdt",
+  "inlineWrapper",
+  "hyperlink",
+]);
+
+/**
+ * The slice in the records its gap would cut, the fewest first. A concurrent
+ * deletion of what stood between two pieces of a control makes them one
+ * again, and cutting that one takes an id the insertion does not bring: its
+ * author saw a gap between two controls.
+ */
+const insideJoinedRecords = (
+  document: Document,
+  { at, slice }: InsertContentOp,
+): readonly InlineSlice[] => {
+  if (depthOf(slice) > 0) return [];
+  const body = findStoryBody(document, at.story);
+  const content =
+    body === undefined
+      ? undefined
+      : findStoryParagraph(body, at.blockId)?.paragraph.content;
+  if (content === undefined) return [];
+  const spanning = spanningRecords(content, [gapBeforeAll(at)], 0, 1);
+  const end = spanning.findIndex(({ type }) => !UNTRACKED_RECORDS.has(type));
+  const chain = end === -1 ? spanning : spanning.slice(0, end);
+  return chain.map((_, index) => {
+    const depth = index + 1;
+    let inside: readonly InlineNode[] = slice.content;
+    for (const record of chain.slice(0, depth).toReversed())
+      inside = [rebuildNode(record, inside)];
+    return {
+      content: asParagraphContent([...inside]),
+      openStart: depth,
+      openEnd: depth,
+    };
+  });
+};
+
 /** Other ways to put in what does not apply as it is, the closest first. */
 const placements = (
   document: Document,
   op: InsertContentOp,
 ): readonly InsertContentOp[] => {
-  const slices = continuesRecords(op) ? narrowed(op.slice) : [];
+  const slices = continuesRecords(op)
+    ? narrowed(op.slice)
+    : insideJoinedRecords(document, op);
   const placed = (at: TextPosition, slice: InlineSlice): InsertContentOp => ({
     ...op,
     at,
@@ -243,8 +285,10 @@ type RebasedBatch<Applied> = {
  * record typed text continues, or struck the text around its gap, which its
  * operation cannot say: where the batch does not apply, text whose record is
  * gone from a side continues it on the other or, gone from both, stands as an
- * insertion of its own under the record's author, date and id, and text
- * inside a tracked record it cannot cut goes to the record's end. Returns the
+ * insertion of its own under the record's author, date and id, text at the
+ * former gap between two pieces of a control that are one again goes into it,
+ * and text inside a tracked record it cannot cut goes to the record's end.
+ * Returns the
  * operations that applied: they are what is sequenced, so every receiver
  * applies them as they are.
  */

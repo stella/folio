@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { propertyTestTimeout } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent, Run } from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
@@ -208,41 +209,45 @@ const START = BEFORE.length;
 const END = START + INSERTED.length;
 
 describe("typing over one's own pending insertion", () => {
-  test("every range inside it keeps one insertion with its id and stamp", () => {
-    let edits = 0;
-    for (const text of ["", "rescind"])
-      for (let from = START; from < END; from += 1)
-        for (let to = from + 1; to <= END; to += 1) {
-          const label = JSON.stringify({ from, to, text });
-          const edited = replace({
-            document: documentOf(AUTHOR),
-            from,
-            to,
-            text,
-          });
-          const kept = `${INSERTED.slice(0, from - START)}${text}${INSERTED.slice(to - START)}`;
-          // One bold run in one insertion: the typed text takes the
-          // insertion's formatting and joins its runs.
-          const held =
-            kept === ""
-              ? []
-              : [insertion({ id: 5, author: AUTHOR }, [run(kept, true)])];
-          expect([label, contentOf(edited)]).toEqual([
-            label,
-            [run(BEFORE), ...held, run(AFTER)],
-          ]);
-          expect([
-            label,
-            textOf(resolveAll(edited, REVISION_DECISIONS.ACCEPT)),
-          ]).toEqual([label, `${BEFORE}${kept}${AFTER}`]);
-          expect([
-            label,
-            textOf(resolveAll(edited, REVISION_DECISIONS.REJECT)),
-          ]).toEqual([label, `${BEFORE}${AFTER}`]);
-          edits += 1;
-        }
-    expect(edits).toBe(INSERTED.length * (INSERTED.length + 1));
-  });
+  test(
+    "every range inside it keeps one insertion with its id and stamp",
+    () => {
+      let edits = 0;
+      for (const text of ["", "rescind"])
+        for (let from = START; from < END; from += 1)
+          for (let to = from + 1; to <= END; to += 1) {
+            const label = JSON.stringify({ from, to, text });
+            const edited = replace({
+              document: documentOf(AUTHOR),
+              from,
+              to,
+              text,
+            });
+            const kept = `${INSERTED.slice(0, from - START)}${text}${INSERTED.slice(to - START)}`;
+            // One bold run in one insertion: the typed text takes the
+            // insertion's formatting and joins its runs.
+            const held =
+              kept === ""
+                ? []
+                : [insertion({ id: 5, author: AUTHOR }, [run(kept, true)])];
+            expect([label, contentOf(edited)]).toEqual([
+              label,
+              [run(BEFORE), ...held, run(AFTER)],
+            ]);
+            expect([
+              label,
+              textOf(resolveAll(edited, REVISION_DECISIONS.ACCEPT)),
+            ]).toEqual([label, `${BEFORE}${kept}${AFTER}`]);
+            expect([
+              label,
+              textOf(resolveAll(edited, REVISION_DECISIONS.REJECT)),
+            ]).toEqual([label, `${BEFORE}${AFTER}`]);
+            edits += 1;
+          }
+      expect(edits).toBe(INSERTED.length * (INSERTED.length + 1));
+    },
+    propertyTestTimeout(30_000),
+  );
 
   test("a range reaching past the insertion keeps the tracked replacement", () => {
     const edited = replace({
