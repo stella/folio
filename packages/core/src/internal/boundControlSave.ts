@@ -38,7 +38,6 @@ import {
   type BoundControl,
   boundControlsIn,
   boundControlStories,
-  boundControlText,
   characterOf,
   DATA_BINDING,
   holdsSuggestedText,
@@ -48,6 +47,7 @@ import {
   recordOfUntouched,
   shownRunsOf,
   showsPrompt,
+  statedTextOf,
   statesNothing,
 } from "./boundControls";
 
@@ -196,7 +196,7 @@ export const saveBoundControls = async ({
   const recordOf = (control: BoundControl) =>
     changes.records.get(control.key) ?? recordOfUntouched(control);
   const textOf = (control: BoundControl) =>
-    boundControlText(control, recordOf(control).prompt);
+    statedTextOf(control, recordOf(control));
   /** How many controls stand on each node with every suggestion rejected. */
   const onNode = new Map<string, number>();
   for (const { binding, suggestion } of boundControlStories(document)
@@ -224,10 +224,12 @@ export const saveBoundControls = async ({
   const edits = [
     ...controls.flatMap((control) => {
       const { binding, access, suggestion } = control;
-      // A control an insertion adds is there once that is accepted.
-      if (suggestion === "insertion") return [];
       const record = recordOf(control);
-      const { added, at, base, isAccepted, isUntyped, prompt } = record;
+      const { added, at, base, isAccepted, isUntyped, prompt, standing } =
+        record;
+      // A control an insertion adds is there once that is accepted. The one it
+      // stands in for counts until then.
+      if (suggestion === "insertion" && standing === undefined) return [];
       const text = textOf(control);
       const node = nodeOf(binding);
       // The last control on a node states what it shows, a prompt nothing. One
@@ -243,7 +245,8 @@ export const saveBoundControls = async ({
               isAccepted,
             };
       if (added === "piece") return [];
-      return text !== base || states(judgmentOf(control, record), text, node)
+      return text !== base ||
+        states(standing?.judgment ?? judgmentOf(control, record), text, node)
         ? { binding, access, text, at, isAccepted }
         : [];
     }),

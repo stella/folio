@@ -517,14 +517,21 @@ const boundDiagnostics = ({
     .map(({ type }) => type)
     .filter((type) => type.startsWith("boundControl"));
 
+/** A place in a control, its two ends more often than any other. */
+const fractionArb = fc.oneof(
+  { weight: 1, arbitrary: fc.constant(0) },
+  { weight: 1, arbitrary: fc.constant(1) },
+  { weight: 3, arbitrary: fc.double({ min: 0, max: 1, noNaN: true }) },
+);
+
 const stepArb = fc.oneof(
   {
     weight: 4,
     arbitrary: fc.record({
       kind: fc.constantFrom("type", "suggest", "delete"),
       control: fc.nat(),
-      from: fc.double({ min: 0, max: 1, noNaN: true }),
-      to: fc.double({ min: 0, max: 1, noNaN: true }),
+      from: fractionArb,
+      to: fractionArb,
       text: fc.constantFrom("n", "<&>'\"", " é ", "🙂"),
       /** Whether an edit at the control's edge belongs to the control. */
       edge: fc.constantFrom("inside", "outside"),
@@ -569,7 +576,7 @@ const stepArb = fc.oneof(
     arbitrary: fc.record({
       kind: fc.constantFrom("split", "suggestSplit"),
       control: fc.nat(),
-      from: fc.double({ min: 0, max: 1, noNaN: true }),
+      from: fractionArb,
     }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
@@ -2102,6 +2109,8 @@ test("an operation on a bound control is saved to its store and every control on
         shown.set(String(index), step.text);
         pending.add(String(index));
       }
+      if (step.next === "rejectAll")
+        for (const tag of pending) shown.set(tag, opened.get(tag) ?? "");
       if (step.next === "acceptAll")
         for (const tag of pending) now.set(tag, openedAsShown.get(tag) ?? "");
       expect(control.place).not.toBe("header");
@@ -2118,7 +2127,13 @@ test("an operation on a bound control is saved to its store and every control on
               ...inOrder.filter((tag) => !isInHeader(tag)),
               ...inOrder.filter(isInHeader),
             ]
-          : [String(index), ...inOrder.filter((tag) => tag !== String(index))];
+          : [
+              String(index),
+              // Rejecting a suggestion changes no text a control states.
+              ...inOrder.filter(
+                (tag) => tag !== String(index) && step.next !== "rejectAll",
+              ),
+            ];
       const expected = expectedSave({
         generated,
         opened,

@@ -1190,6 +1190,72 @@ describe("a suggestion in a bound control", () => {
     },
   );
 
+  // Suggesting over all the text of a control without an id deletes the control
+  // and inserts another.
+  describe.each(["stated", "missing"] as const)(
+    "over all of a control, its id %s",
+    (id) => {
+      const opened = async () =>
+        openSession(
+          await packageOf({
+            body: `${paragraph(BLOCK, `${run("L")}${control(id === "stated" ? 40 : undefined, run("old"))}${run("R")}`)}${paragraph(TWIN, control(41, run("old")))}`,
+            store: store("old"),
+          }),
+        );
+      type Session = Awaited<ReturnType<typeof openSession>>;
+      const over = (text: string, length = 3) =>
+        typing({ from: 1, to: 1 + length, text, inside });
+      const decide = (
+        { session, edit }: Session,
+        resolution: Decision["resolution"],
+      ) => {
+        const ids = new Set<number>();
+        JSON.stringify(readModel(session.document), (key, value: unknown) => {
+          if (
+            key === "info" &&
+            typeof value === "object" &&
+            value !== null &&
+            "id" in value &&
+            typeof value.id === "number"
+          )
+            ids.add(value.id);
+          return value;
+        });
+        edit({ resolution, revisionIds: [...ids] });
+      };
+
+      test("counts from when it is accepted", async () => {
+        const session = await opened();
+        session.suggest(over("new"));
+        session.edit(typeOver("typed", TWIN));
+        decide(session, "accept");
+        expect(outcome(await session.save())).toEqual({
+          value: "new",
+          text: ["LnewR", "new"],
+          reports: ["boundControlReplaced"],
+        });
+      });
+
+      test("leaves the value typed there before until it is accepted", async () => {
+        const session = await opened();
+        session.edit(over("first"));
+        session.suggest(over("new", 5));
+        expect(outcome(await session.save())).toEqual({
+          value: "first",
+          text: ["LnewR", "first"],
+          reports: [],
+        });
+        session.edit(typeOver("typed", TWIN));
+        decide(session, "reject");
+        expect(outcome(await session.save())).toEqual({
+          value: "typed",
+          text: ["LtypedR", "typed"],
+          reports: [],
+        });
+      });
+    },
+  );
+
   const TAKEN = { value: "new", twin: run("new"), third: run("new") };
   const removeFirst = typing({ from: 0, to: 3, text: "" });
 

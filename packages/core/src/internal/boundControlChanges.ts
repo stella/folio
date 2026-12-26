@@ -20,6 +20,11 @@ export type BoundControlRecord = {
   /** What it showed when it came holding tracked text no one had judged. */
   suggested?: string;
   /**
+   * What it stated when a suggestion over all of it put another in its place,
+   * which it states until that one is accepted.
+   */
+  standing?: { text: string; judgment?: BoundControlJudgment };
+  /**
    * Set for a control an edit added: a `copy`, which shows the value of the
    * others on its node until it is edited, or a `piece` cut from another,
    * whose text is its own. The only one on its node states its text.

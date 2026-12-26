@@ -485,6 +485,12 @@ export const boundControlText = (
   prompt: string | undefined,
 ): string => (statesNothing(control, prompt) ? "" : settledTextOf(control));
 
+/** The value a control states, or the one a suggested one stands in for. */
+export const statedTextOf = (
+  control: Pick<BoundControl, "content" | "properties">,
+  { prompt, standing }: BoundControlRecord,
+): string => standing?.text ?? boundControlText(control, prompt);
+
 /** The record of a control as it came. */
 export const recordOfUntouched = (
   control: Pick<BoundControl, "content" | "properties">,
