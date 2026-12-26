@@ -223,6 +223,7 @@ function Host({
       visibleCommentAuthorSet={NO_VISIBLE_AUTHORS}
       setCommentAuthorVisible={record("commentAuthor")}
       activeTrackedChange={activeTrackedChange}
+      isInMainText
       handleAcceptActiveChange={record("accept")}
       handleRejectActiveChange={record("reject")}
       handlePreviousChange={record("previousChange")}

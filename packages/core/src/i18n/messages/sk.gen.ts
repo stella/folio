@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Obsah",
   "Vodotlač",
   "Uzamknutý ovládací prvok obsahu bráni prijatiu alebo odmietnutiu tejto zmeny.",
+  "Zmeny možno prechádzať a vybavovať len v hlavnom texte.",
   "Nahradené",
   "Neznáme",
   "za",

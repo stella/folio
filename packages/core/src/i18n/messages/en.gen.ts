@@ -660,6 +660,7 @@ export const messages: FolioMessages = {
     },
     "trackedChanges": {
       "heldByLock": "A locked content control prevents accepting or rejecting this change.",
+      "mainTextOnly": "Changes can be reviewed in the main text only.",
       "replaced": "Replaced",
       "unknown": "Unknown",
       "with": "with"

@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Tartalomjegyzék",
   "Vízjel",
   "Egy zárolt tartalomvezérlő megakadályozza a módosítás elfogadását vagy elutasítását.",
+  "A módosítások csak a főszövegben nézhetők át.",
   "Lecserélve",
   "Ismeretlen",
   "erre:",

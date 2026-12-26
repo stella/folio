@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Satura rādītājs",
   "Ūdenszīme",
   "Bloķēta satura vadīkla neļauj pieņemt vai noraidīt šīs izmaiņas.",
+  "Izmaiņas var pārskatīt tikai pamattekstā.",
   "Aizstāts",
   "Nezināms",
   "ar",

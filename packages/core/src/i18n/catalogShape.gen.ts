@@ -661,6 +661,7 @@ export const CATALOG_SHAPE: CatalogShape = {
     },
     "trackedChanges": {
       "heldByLock": 0,
+      "mainTextOnly": 0,
       "replaced": 0,
       "unknown": 0,
       "with": 0

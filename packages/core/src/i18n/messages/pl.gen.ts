@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Spis treści",
   "Znak wodny",
   "Zablokowana kontrolka zawartości uniemożliwia zaakceptowanie lub odrzucenie tej zmiany.",
+  "Zmiany można przeglądać tylko w tekście głównym.",
   "Zamieniono",
   "Nieznane",
   "na",

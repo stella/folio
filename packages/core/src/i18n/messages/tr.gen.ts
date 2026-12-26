@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "İçindekiler Tablosu",
   "Filigran",
   "Kilitli bir içerik denetimi bu değişikliğin kabul edilmesini veya reddedilmesini engelliyor.",
+  "Değişiklikler yalnızca ana metinde incelenebilir.",
   "Değiştirildi",
   "Bilinmiyor",
   "yerine",

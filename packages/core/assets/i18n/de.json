@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Ein gesperrtes Inhaltssteuerelement verhindert, dass diese Änderung angenommen oder abgelehnt wird.",
+      "mainTextOnly": "Änderungen lassen sich nur im Haupttext prüfen.",
       "replaced": "Ersetzt",
       "unknown": "Unbekannt",
       "with": "durch"

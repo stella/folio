@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Sisukord",
   "Vesimärk",
   "Lukustatud sisujuhtelement ei luba seda muudatust vastu võtta ega tagasi lükata.",
+  "Muudatusi saab läbi vaadata ainult põhitekstis.",
   "Asendatud",
   "Tundmatu",
   "väärtusega",
