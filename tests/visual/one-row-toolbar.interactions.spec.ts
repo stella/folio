@@ -6,6 +6,9 @@
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { createDocx } from "../../packages/core/src/docx/rezip";
+import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
+import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import {
   chooseTrackingMode,
   expectTrackingMode,
@@ -386,6 +389,16 @@ test("a tool or picker used by keyboard in the popup keeps the focus there", asy
     await expect(numbered).toHaveAttribute("aria-pressed", String(isOn));
     await expect(numbered).toBeFocused();
   }
+  const larger = popup(page).getByRole("button", {
+    name: "Increase font size",
+  });
+  await larger.focus();
+  await page.keyboard.press("Enter");
+  // The next frame is when a command in the bar goes back to the text.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(resolve)),
+  );
+  await expect(larger).toBeFocused();
   const style = popup(page).getByRole("combobox", {
     name: "Select paragraph style",
   });
@@ -564,3 +577,111 @@ test("the comment button opens a comment on the selected words", async ({
   await comment.click();
   await expect(page.getByPlaceholder("Add a comment...")).toBeFocused();
 });
+
+const CHANGE_TOOLS = [
+  "Previous Change",
+  "Next Change",
+  "Accept Change",
+  "Reject Change",
+] as const;
+
+/** An inserted text in the body, and a header, a footer and a footnote. */
+const docxWithChangeAndStories = () => {
+  const document = createEmptyDocument({ initialText: "Body " });
+  const body = document.package.document.content.at(0);
+  if (body?.type !== "paragraph")
+    throw new TypeError("Expected a body paragraph.");
+  body.content.push(
+    {
+      type: "insertion",
+      info: { id: 7, author: "Reviewer", date: "2026-01-01T00:00:00Z" },
+      content: [
+        { type: "run", content: [{ type: "text", text: "added words" }] },
+      ],
+    },
+    { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+  );
+  const paragraph = (text: string) => ({
+    type: "paragraph" as const,
+    content: [
+      { type: "run" as const, content: [{ type: "text" as const, text }] },
+    ],
+  });
+  document.package.headers = new Map([
+    [
+      "rIdHeader",
+      {
+        type: "header",
+        hdrFtrType: "default",
+        content: [paragraph("Header words")],
+      },
+    ],
+  ]);
+  document.package.footers = new Map([
+    [
+      "rIdFooter",
+      {
+        type: "footer",
+        hdrFtrType: "default",
+        content: [paragraph("Footer words")],
+      },
+    ],
+  ]);
+  document.package.document.finalSectionProperties = {
+    ...document.package.document.finalSectionProperties,
+    headerReferences: [{ type: "default", rId: "rIdHeader" }],
+    footerReferences: [{ type: "default", rId: "rIdFooter" }],
+  };
+  document.package.footnotes = [
+    { type: "footnote", id: 1, content: [paragraph("Note words")] },
+  ];
+  return createDocx(document);
+};
+
+const STORIES = [
+  { name: "header", opener: ".layout-page-header" },
+  { name: "footer", opener: ".layout-page-footer" },
+  { name: "note", opener: '[data-note-kind="footnote"][data-note-id="1"]' },
+] as const;
+
+for (const { name, opener } of STORIES) {
+  test(`in a ${name} the change tools stand in the bar, disabled with the reason`, async ({
+    page,
+  }) => {
+    await open(page, 1920);
+    const bytes = [...new Uint8Array(await docxWithChangeAndStories())];
+    expect(await evaluateCanonicalLoad(page, bytes)).toBe(true);
+    const content = page.locator(".layout-page-content").first();
+    await expect(content).toContainText("added words");
+    await content.getByText("added words").click();
+    const accept = toolbar(page).getByRole("button", { name: "Accept Change" });
+    await expect(accept).toBeEnabled();
+
+    await page.locator(opener).first().dblclick();
+    for (const label of CHANGE_TOOLS) {
+      const tool = toolbar(page).getByRole("button", { name: label });
+      await expect(tool, label).toHaveAttribute("aria-disabled", "true");
+      await expect(tool, label).toHaveAccessibleDescription(
+        "Changes can be reviewed in the main text only.",
+      );
+      // A press by hand; Playwright waits for a disabled control otherwise.
+      await tool.click({ force: true });
+    }
+    await expect(accept).toHaveAttribute("aria-disabled", "true");
+    await expect(content).toContainText("added words");
+    const insertions = await page.evaluate(() => {
+      let count = 0;
+      globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView()
+        ?.state.doc.descendants((node) => {
+          count += node.marks.filter(
+            (mark) => mark.type.name === "insertion",
+          ).length;
+        });
+      return count;
+    });
+    expect(insertions).toBe(1);
+  });
+}

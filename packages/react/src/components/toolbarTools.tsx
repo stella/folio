@@ -70,17 +70,36 @@ const stopFocusOut = (event: FocusEvent) => event.stopPropagation();
 
 /**
  * Run an action of the popup, which works on the text and may take the focus
- * there. The pressed button takes it back for the next press; the popup is not
- * told of the way there and back, since it closes when the focus leaves it.
+ * there. `control`, which had it, takes it back for the next press; the popup
+ * is not told of the way there and back, since it closes when the focus leaves
+ * it.
  */
-const runKeepingFocus = (button: HTMLElement, run: () => void) => {
-  button.addEventListener("focusout", stopFocusOut);
+const runKeepingFocus = (control: HTMLElement, run: () => void) => {
+  control.addEventListener("focusout", stopFocusOut);
   try {
     run();
   } finally {
-    button.removeEventListener("focusout", stopFocusOut);
+    control.removeEventListener("focusout", stopFocusOut);
   }
-  button.focus({ preventScroll: true });
+  control.focus({ preventScroll: true });
+};
+
+/** The "…" popup as the bar's commands know it: open, or not there. */
+export const createPopupFocus = () => {
+  let popup: HTMLElement | null = null;
+  const isOpen = () => popup !== null;
+  return {
+    attach: (element: HTMLElement | null) => {
+      popup = element;
+    },
+    isOpen,
+    /** Run a command on the text; an open popup keeps the focus it has. */
+    run: (command: () => void) => {
+      const control = isOpen() ? document.activeElement : null;
+      if (control instanceof HTMLElement) runKeepingFocus(control, command);
+      else command();
+    },
+  };
 };
 
 type ActionButtonProps = {

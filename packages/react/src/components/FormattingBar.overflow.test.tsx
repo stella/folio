@@ -289,24 +289,35 @@ const HOST_FIELDS = (
   </>
 );
 
+/** Press `control` with the mouse; whether the bar kept the browser from
+ *  moving the focus there. */
+const press = async (control: Element | null) => {
+  const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  await act(async () => {
+    control?.dispatchEvent(down);
+    control?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  return down.defaultPrevented;
+};
+
+test("a list opened in the bar keeps the focus, which would close it", async () => {
+  const onRefocusEditor = mock(() => {});
+  const { bar } = await mountBar(1600, true, { onRefocusEditor });
+  const openers = [...bar.querySelectorAll('[role="combobox"]')];
+  expect(openers.length).toBeGreaterThan(1);
+  for (const opener of openers) await press(opener);
+  expect(onRefocusEditor).not.toHaveBeenCalled();
+  await press(bar.querySelector('button[aria-label^="Undo"]'));
+  expect(onRefocusEditor).toHaveBeenCalledTimes(1);
+});
+
 test("a host's fields in the bar keep the press and the focus", async () => {
   const onRefocusEditor = mock(() => {});
   const { bar } = await mountBar(1600, true, {
     children: HOST_FIELDS,
     onRefocusEditor,
   });
-  const press = async (control: Element | null) => {
-    const down = new MouseEvent("mousedown", {
-      bubbles: true,
-      cancelable: true,
-    });
-    await act(async () => {
-      control?.dispatchEvent(down);
-      control?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    });
-    return down.defaultPrevented;
-  };
   for (const field of ["input", "textarea"]) {
     expect(await press(bar.querySelector(field)), field).toBe(false);
     expect(onRefocusEditor, field).not.toHaveBeenCalled();

@@ -289,7 +289,7 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
   /** The button's name or shortcut ("Bold (Ctrl+B)"); never a reason. */
   title?: string | undefined;
   /** Click handler */
-  onClick?: (() => void) | undefined;
+  onClick?: ((event: React.MouseEvent<HTMLButtonElement>) => void) | undefined;
   /** Double-click handler (e.g. format painter sticky mode) */
   onDoubleClick?: (() => void) | undefined;
   /** Button content */

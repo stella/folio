@@ -71,6 +71,7 @@ import type { FormattingAction, ToolbarProps } from "./toolbarPrimitives";
 import { useReadOnlyGate } from "./toolbarReadOnly";
 import {
   BarTool,
+  createPopupFocus,
   type ToolbarAction,
   ToolbarRow,
   type ToolbarTool,
@@ -279,6 +280,9 @@ const useFormatPainterPress = (
   };
 };
 
+/** A control that opens a list, a menu or a popup. */
+const OPENER = '[aria-haspopup], [aria-expanded], [role="combobox"]';
+
 type EditorBarProps = FormattingBarProps & {
   extraTools?: ExtraToolbarTools | undefined;
   /** Whether the document holds tracked changes: only then the tools that
@@ -347,6 +351,11 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   const readOnlyGate = useReadOnlyGate(readOnly);
   const gated = readOnlyGate !== null;
   const barRef = useRef<HTMLDivElement>(null);
+  const [popupFocus] = useState(createPopupFocus);
+  const attachPopup = useCallback(
+    (element: HTMLElement | null) => popupFocus.attach(element),
+    [popupFocus],
+  );
   // Every formatting path, shortcuts included, ends here: while read-only it
   // reports the attempt instead. Controls never reach it then (they are gated).
   const handleFormat = useCallback(
@@ -355,10 +364,17 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         readOnlyGate.onEditAttempt();
         return;
       }
-      onFormat?.(action);
+      popupFocus.run(() => onFormat?.(action));
     },
-    [readOnlyGate, onFormat],
+    [readOnlyGate, onFormat, popupFocus],
   );
+  /** After a choice in the bar the person goes on in the text; in the popup
+   *  they go on there. */
+  const refocusFromBar = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (!popupFocus.isOpen()) onRefocusEditor?.();
+    });
+  }, [onRefocusEditor, popupFocus]);
   const handleBold = useCallback(() => handleFormat("bold"), [handleFormat]);
   const handleItalic = useCallback(
     () => handleFormat("italic"),
@@ -394,31 +410,31 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   const handleFontFamilyChange = useCallback(
     (fontFamily: string) => {
       handleFormat({ type: "fontFamily", value: fontFamily });
-      requestAnimationFrame(() => onRefocusEditor?.());
+      refocusFromBar();
     },
-    [handleFormat, onRefocusEditor],
+    [handleFormat, refocusFromBar],
   );
 
   const handleFontSizeChange = useCallback(
     (sizePt: number) => {
       handleFormat({ type: "fontSize", value: sizePt });
-      requestAnimationFrame(() => onRefocusEditor?.());
+      refocusFromBar();
     },
-    [handleFormat, onRefocusEditor],
+    [handleFormat, refocusFromBar],
   );
 
   const handleTextColorSelect = useCallback(
     (hex: string) => {
       handleFormat({ type: "textColor", value: { rgb: hex } });
-      requestAnimationFrame(() => onRefocusEditor?.());
+      refocusFromBar();
     },
-    [handleFormat, onRefocusEditor],
+    [handleFormat, refocusFromBar],
   );
 
   const handleTextColorClear = useCallback(() => {
     handleFormat({ type: "textColor", value: { auto: true } });
-    requestAnimationFrame(() => onRefocusEditor?.());
-  }, [handleFormat, onRefocusEditor]);
+    refocusFromBar();
+  }, [handleFormat, refocusFromBar]);
 
   const handleHighlightSelect = useCallback(
     (hex: string) => {
@@ -426,15 +442,15 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         type: "highlightColor",
         value: nearestHighlightName(hex),
       });
-      requestAnimationFrame(() => onRefocusEditor?.());
+      refocusFromBar();
     },
-    [handleFormat, onRefocusEditor],
+    [handleFormat, refocusFromBar],
   );
 
   const handleHighlightClear = useCallback(() => {
     handleFormat({ type: "highlightColor", value: "none" });
-    requestAnimationFrame(() => onRefocusEditor?.());
-  }, [handleFormat, onRefocusEditor]);
+    refocusFromBar();
+  }, [handleFormat, refocusFromBar]);
 
   const handleAlignmentChange = useCallback(
     (alignment: ParagraphAlignment) => {
@@ -466,9 +482,9 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
   const handleStyleChange = useCallback(
     (styleId: string) => {
       handleFormat({ type: "applyStyle", value: styleId });
-      requestAnimationFrame(() => onRefocusEditor?.());
+      refocusFromBar();
     },
-    [handleFormat, onRefocusEditor],
+    [handleFormat, refocusFromBar],
   );
 
   // After an insert, return focus to the editor so the caret lands in the new
@@ -678,6 +694,10 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
         return;
       }
       if (isFocusInInputLike(e.target, null)) {
+        return;
+      }
+      // Nor does the list a press opens lose the focus: it would close.
+      if (e.target instanceof Element && e.target.closest(OPENER) !== null) {
         return;
       }
       requestAnimationFrame(() => onRefocusEditor?.());
@@ -1348,7 +1368,11 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
               {/* The bar hands the focus back to the text after a press; in the
                 popup it stays for the next one. */}
               {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- stops the bar's refocus; the controls inside are the controls */}
-              <div data-folio-toolbar="true" onMouseUp={stopPropagation}>
+              <div
+                data-folio-toolbar="true"
+                onMouseUp={stopPropagation}
+                ref={attachPopup}
+              >
                 {overflowBlocks.map(({ key, rows }, index) => (
                   <div
                     className={cn(
