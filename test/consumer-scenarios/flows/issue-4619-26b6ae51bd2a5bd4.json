@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "title": "#4619: a table after a deletion that pending joins run into, and formatting beside it [26b6ae51bd2a5bd4]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 1797766459,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2365660932,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "separator": " "
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 3877520760
+    },
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "31617F9A",
+            "startOffset": 36,
+            "endOffset": 40,
+            "selectedTextHash": "hyks5xo"
+          },
+          "formatting": {
+            "italic": true
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice+delete of f8b45fa8a2ab5c4d"
+}

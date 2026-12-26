@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "title": "#4619: a property change on a paragraph deleted before it [3a56ebd1af378b70]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 315711871,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 5593106,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnBlock",
+          "blockId": "3CEFFC83",
+          "comment": {
+            "text": "Invoice"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 819665147,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Supplier"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1323618423,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin+reseed+dropOperation of ed6d4f32f967fce5"
+}

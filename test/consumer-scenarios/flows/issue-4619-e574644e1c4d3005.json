@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "title": "#4619: a block after a last paragraph respaced before it, and a comment on that paragraph [e574644e1c4d3005]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 1345616742,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 961969560,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7735D914",
+          "text": "Clause"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3865383122,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnBlock",
+          "blockId": "04D9A0FF",
+          "comment": {
+            "text": "Schedule"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 514381181,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Party"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 826510866,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "04D9A0FF",
+          "text": "Agreement"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 570746078,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Delivery",
+          "styleId": "Heading2"
+        },
+        {
+          "type": "commentOnBlock",
+          "blockId": "581FD868",
+          "comment": {
+            "text": "Warranty"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1345616742"
+}

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "title": "#4619: batches after a suggested deletion, past an accepted and a rejected change, right before this change too [2d29e0fcb1e84f38]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 805738802,
+  "steps": [
+    {
+      "action": "reject one",
+      "seed": 3756155360
+    },
+    {
+      "action": "core batch",
+      "seed": 2573363418,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Period agreement notice notice period agreement written."
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "accept one",
+      "seed": 3581269970
+    },
+    {
+      "action": "reject all",
+      "seed": 2885493103
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1621821763,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1429998172,
+      "atomic": false
+    }
+  ],
+  "origin": "insert+unpin of e7dfe1d77ebc7ba3"
+}

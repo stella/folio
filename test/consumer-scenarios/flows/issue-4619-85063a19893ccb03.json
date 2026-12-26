@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "title": "#4619: a block after a last paragraph put in a list before it [85063a19893ccb03]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 6845227,
+  "swarm": [
+    "formatRange",
+    "insertAfterBlock",
+    "deleteBlock",
+    "splitBlock",
+    "setBlockParagraphProperties",
+    "commentOnBlock",
+    "insertTableRow",
+    "deleteTableRow",
+    "deleteTable"
+  ],
+  "steps": [
+    {
+      "action": "add_comment",
+      "seed": 3038141183
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1710528646,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7B806329",
+          "text": "Notice"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 318974912,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Goods"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3726341750,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "7B806329",
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1198999070,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "numbered"
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Warranty"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 6845227"
+}

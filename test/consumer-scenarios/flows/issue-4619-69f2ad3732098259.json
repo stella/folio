@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "title": "#4619: a suggested insertion after a paragraph deleted before it, among characters of two units [69f2ad3732098259]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 521103458,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 4174240994,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Invoice"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3225117129,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Invoice"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "insertAfterBlock",
+    "insertBeforeBlock",
+    "replaceBlock",
+    "deleteBlock",
+    "insertTableRow",
+    "deleteTableRow",
+    "insertTableColumn"
+  ],
+  "origin": "shrunk from reseed+insert of b07defa5d0d06418"
+}

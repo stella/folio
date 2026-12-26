@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "title": "#4619: a numbered block after a last paragraph respaced before it, without `atomic` [fa13a3365b2d9e9a]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 1099822660,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2299552803,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "7B806329",
+          "find": "terms",
+          "replace": "the"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3435341749,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "581FD868",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1348011148,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "581FD868",
+          "text": "Warranty"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2987753370,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 0,
+            "endOffset": 1,
+            "selectedTextHash": "h3l1zda"
+          },
+          "comment": {
+            "text": "Goods"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2036211715,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 8,
+            "endOffset": 17,
+            "selectedTextHash": "hnqfstq"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 140704705
+    },
+    {
+      "action": "add_comment",
+      "seed": 1340434848
+    },
+    {
+      "action": "story batch",
+      "seed": 12822311,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "@1",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "@1",
+          "text": "Delivery goods written notice supplier.",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1099822660"
+}

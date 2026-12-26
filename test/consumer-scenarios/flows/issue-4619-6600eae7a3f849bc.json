@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "title": "#4619: a suggested insertion beside a paragraph the batch deletes [6600eae7a3f849bc]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "suggested",
+  "seed": 1512329802,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2712059945,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2200530369,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Party",
+          "styleId": "Heading2"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1512329802"
+}

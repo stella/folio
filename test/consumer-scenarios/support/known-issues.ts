@@ -219,6 +219,14 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   "issue-4619-093c13f93f8dbada.json": [0],
   "issue-4619-247f34cfd0e984a2.json": [0],
   "issue-4619-ba47d067a061ee5d.json": [0],
+  // Step 2 of 4b95e0c1e96f29f6 asks for the numbering the paragraph has, and
+  // step 3 of fa13a3365b2d9e9a names words that have changed; neither applies
+  // without `atomic` either.
+  "issue-4619-4b95e0c1e96f29f6.json": [2, 6],
+  "issue-4619-4b95e0c1e96f29f6-not-atomic.json": [2],
+  "issue-4619-e574644e1c4d3005.json": [4],
+  "issue-4619-fa13a3365b2d9e9a.json": [3, 7],
+  "issue-4619-fa13a3365b2d9e9a-not-atomic.json": [3],
   // A property change on a paragraph the batch has as a pending join
   // (pendingParagraphPropertyChange).
   "issue-4619-0b52b6743527150e.json": [0],
@@ -236,6 +244,15 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   "issue-4619-d5a17a4c7cb1c5b7.json": [1],
   // The paragraph is pending deletion already (noopOperation).
   "issue-4619-f8213d9a6224283e.json": [3],
+  // Recorded flows of #4619 with a step before the one they are kept for that
+  // has nothing to do: words replaced by themselves, a change to reject where
+  // none is pending, words or a place that have changed (staleRange), and a
+  // list the document does not have (missingNumbering).
+  "issue-4619-0475f6e8089ecfb0.json": [2],
+  "issue-4619-2d29e0fcb1e84f38.json": [0],
+  "issue-4619-41f9621e31781d57.json": [0],
+  "issue-4619-85063a19893ccb03.json": [3],
+  "issue-4619-cd43de80eebfc979.json": [2],
 };
 
 /**

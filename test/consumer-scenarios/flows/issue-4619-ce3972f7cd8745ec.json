@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "title": "#4619: a right-aligned block after a last paragraph respaced before it [ce3972f7cd8745ec]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 204037124,
+  "steps": [
+    {
+      "action": "mistake",
+      "seed": 3355639174
+    },
+    {
+      "action": "story batch",
+      "seed": 2531979913,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "04D9A0FF",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "04D9A0FF",
+          "text": "Invoice",
+          "alignment": "right"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 204037124"
+}

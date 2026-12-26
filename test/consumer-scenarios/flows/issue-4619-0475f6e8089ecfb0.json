@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "title": "#4619: a block after a last paragraph put in a list before it, past suggested edits [0475f6e8089ecfb0]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 916072580,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2051861526,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7B806329",
+          "text": "Clause"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3251591669,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "04D9A0FF",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1796096738,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "581FD868",
+          "find": "the",
+          "replace": "the"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2804003290,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "412DDC7F",
+          "find": "Service",
+          "replace": "revised"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1540331950,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "581FD868",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "numbered"
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Delivery"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 916072580"
+}
