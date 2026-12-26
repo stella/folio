@@ -10,7 +10,7 @@
  */
 
 import { expect, mock, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -357,13 +357,13 @@ const BEFORE_TABLE: Case = {
   ranges: [{ family: "bookmark", from: 1, to: 1 }],
 };
 
-test("accepting a tracked deletion of whole paragraphs equals deleting them directly, for the ranges they hold", () => {
-  assertProperty(law(new Set()), {
+test("accepting a tracked deletion of whole paragraphs equals deleting them directly, for the ranges they hold", async () => {
+  await assertProperty(law(new Set()), {
     numRuns: 100,
     id: "accepting a tracked deletion of whole paragraphs equals deleting them directly",
   });
   const exercised = new Set<string>();
-  checkCoverageSample(law(exercised), COVERAGE_RUNS);
+  await checkCoverageSample(law(exercised), COVERAGE_RUNS);
   const required = [
     "paragraph:direct",
     "nothing:direct",
@@ -398,8 +398,8 @@ test("accepting the deletion of a paragraph before a table hands its bookmark pa
   expect(accepted.touched.modified).toContain(paraIdOf(0));
 });
 
-test("deletion after a section break retires local comments before placing a surviving range", () => {
-  assertProperty(
+test("deletion after a section break retires local comments before placing a surviving range", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 10_000, max: 12_500 }),
       fc.integer({ min: 1, max: 3 }),

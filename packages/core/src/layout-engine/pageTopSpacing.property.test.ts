@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -110,8 +110,8 @@ const startedByParagraphBreak = (
 };
 
 describe("page-top paragraph spacing (properties)", () => {
-  test("a paragraph starting a later page sits at the top margin unless a paragraph-start break keeps its spacing", () => {
-    fc.assert(
+  test("a paragraph starting a later page sits at the top margin unless a paragraph-start break keeps its spacing", async () => {
+    await fc.assert(
       fc.property(draws, fc.constantFrom("keep", "drop"), (items, mode) => {
         const { blocks, measures } = build(items);
         const layout = layoutDocument(blocks, measures, {

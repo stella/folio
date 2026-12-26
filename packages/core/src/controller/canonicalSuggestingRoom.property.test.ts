@@ -11,7 +11,7 @@
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "@stll/docx-core/ops";
 
@@ -336,7 +336,7 @@ const editsTogether = async (
   ).toEqual([]);
 };
 
-const law = fc.asyncProperty(
+const law = fc.property(
   fc.array(fc.constantFrom<PeerMode>("direct", "suggesting"), {
     minLength: 2,
     maxLength: 3,

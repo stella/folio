@@ -27,7 +27,11 @@ import { canonicalJson } from "../../utils/canonicalJson";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
 import type { SaveDiagnosticOptions } from "../saveDiagnostics";
 import type { SerializedPart } from "../selectiveXmlPatch";
-import { sameDocumentBody } from "../sourceBlockMatching";
+import {
+  holdsRefilled,
+  sameDocumentBody,
+  type SourceReplayOptions,
+} from "../sourceBlockMatching";
 import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
@@ -216,6 +220,7 @@ export type DocumentBodyAuthorityOptions = {
 };
 
 type DocumentSourceOptions = SaveDiagnosticOptions &
+  SourceReplayOptions &
   DocumentBodyAuthorityOptions & {
     xml?: string | undefined;
     fragmentValidation?: ReplayFragmentValidation | undefined;
@@ -261,6 +266,7 @@ export function serializeDocumentPart(
   if (
     baseline.type === "captured" &&
     sourceMatches &&
+    !holdsRefilled(doc.package.document.content, source?.refilledParagraphs) &&
     sameDocumentBody(doc.package.document, baseline.body)
   ) {
     const unchanged = {
@@ -323,6 +329,7 @@ export function serializeDocumentPart(
           current: doc.package.document,
           written: current,
           requiresGeneration: allocatesDrawingId,
+          refilledParagraphs: source?.refilledParagraphs,
         })
       : null;
   if (baseline.type === "captured" && plan?.partial) {
@@ -334,6 +341,7 @@ export function serializeDocumentPart(
       current: doc.package.document,
       serializedXml,
       validation: source?.fragmentValidation,
+      refilledParagraphs: source?.refilledParagraphs,
       plan,
     });
     if (replay !== null) return replay;
@@ -376,6 +384,7 @@ export function serializeDocumentPart(
       current: doc.package.document,
       serializedXml,
       validation: source?.fragmentValidation,
+      refilledParagraphs: source?.refilledParagraphs,
     });
     if (replay !== null) return replay;
   }

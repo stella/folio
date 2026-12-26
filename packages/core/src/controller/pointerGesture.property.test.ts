@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -137,8 +137,8 @@ const step = fc.oneof(
 describe("the pointer gesture", () => {
   test(
     "runs at most one gesture, and ending it leaves none and no marked handle",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
           const gesture = createPointerGesture();
           const handles: HTMLElement[] = [];
@@ -217,9 +217,9 @@ describe("the pointer gesture", () => {
 
   test(
     "a resize stays within its limits and commits what the drag measured",
-    () => {
+    async () => {
       const [tablePos = panic("Expected a table")] = tablePositions(DOC);
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.constantFrom(...HANDLE_CLASSES),
           fc.boolean(),
@@ -358,7 +358,7 @@ describe("a document that changes under a resize", () => {
 
   test(
     "commits in the table it started on, wherever edits around it move it",
-    () => {
+    async () => {
       const [first = 0, middle = 0] = tablePositions(three);
       const last = tablePositions(three).at(2) ?? 0;
       const outside = fc.constantFrom(
@@ -368,7 +368,7 @@ describe("a document that changes under a resize", () => {
         last + 4,
         three.content.size - 1,
       );
-      assertProperty(
+      await assertProperty(
         fc.property(outside, fc.integer({ min: 1, max: 80 }), (at, length) => {
           const { doc } = EditorState.create({ doc: three }).tr.insertText(
             "x".repeat(length),

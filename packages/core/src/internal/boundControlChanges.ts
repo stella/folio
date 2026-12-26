@@ -12,8 +12,20 @@ export type BoundControlRecord = {
   prompt?: string | undefined;
   /** Whether an edit changed it since it came, its text or not. */
   isTouched: boolean;
-  /** Whether it came holding tracked text, which opening leaves as it is. */
-  isSuggested?: boolean;
+  /**
+   * Whether accepting a suggestion last changed its text, which can replace
+   * what was typed in another control on its node.
+   */
+  isAccepted?: boolean;
+  /** What it showed when it came holding tracked text no one had judged. */
+  suggested?: string;
+  /**
+   * What it stated when a suggestion over all of it put another in its place,
+   * which it states until that one is accepted.
+   */
+  standing?: string;
+  /** Set once every suggestion it came with was judged, whatever came after. */
+  judgment?: BoundControlJudgment;
   /**
    * Set for a control an edit added: a `copy`, which shows the value of the
    * others on its node until it is edited, or a `piece` cut from another,
@@ -24,12 +36,22 @@ export type BoundControlRecord = {
   isUntyped?: boolean;
 };
 
+/** A control that came with suggestions, each of them judged since. */
+export type BoundControlJudgment = {
+  /** What it showed with them made. */
+  suggested: string;
+  /** Whether the next open would fill it from its store. */
+  isFilledOnOpen: boolean;
+};
+
 /** A control an edit removed. */
 export type RemovedBoundControl = {
   binding: string;
   access: "written" | "unsupported";
   /** What it showed, a prompt included. */
   shown: string;
+  /** The value it stated: a prompt or a pending change states none. */
+  text: string;
   /** Whether it stood outside every pending tracked change. */
   isCounted: boolean;
   record: BoundControlRecord;

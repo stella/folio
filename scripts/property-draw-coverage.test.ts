@@ -98,7 +98,7 @@ describe("assertions over a property's draw", () => {
 
   test("names resolve by scope, through helpers and aliases", () => {
     const source = (body: string) =>
-      `import fc from "fast-check";\nconst run = (p: unknown) => p;\n${body}`;
+      `import * as fc from "fast-check";\nconst run = (p: unknown) => p;\n${body}`;
     expect(
       drawCoverageAssertions(
         "probe.ts",
@@ -131,7 +131,7 @@ describe("assertions over a property's draw", () => {
       drawCoverageAssertions(
         "probe.ts",
         [
-          'import fc from "fast-check";',
+          'import * as fc from "fast-check";',
           'import { Builder } from "builder";',
           "const run = (p: unknown) => p;",
           "run(fc.property(fc.nat(), () => { Builder.create().items.push(1); }));",
@@ -145,7 +145,7 @@ describe("assertions over a property's draw", () => {
       drawCoverageAssertions(
         "probe.ts",
         [
-          'import fc from "fast-check";',
+          'import * as fc from "fast-check";',
           'import { seen } from "tallies";',
           'import type { Hits } from "tallies";',
           "const Hits = new Set<number>();",

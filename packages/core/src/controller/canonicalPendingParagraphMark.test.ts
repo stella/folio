@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -231,7 +231,7 @@ describe("a paragraph whose mark is pending deletion", () => {
       addedThenDeleted: await source("addedThenDeleted"),
     };
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         caseArbitrary,
         fc.constantFrom<Mode>("direct", "tracked-changes"),
         fc.constantFrom<PendingMark>("deleted", "addedThenDeleted"),

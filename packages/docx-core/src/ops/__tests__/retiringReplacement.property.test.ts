@@ -5,7 +5,7 @@
  * suggestion puts it, when the two remove the same anchors.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

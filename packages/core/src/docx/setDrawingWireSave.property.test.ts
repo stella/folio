@@ -10,7 +10,7 @@
  * place of what was captured.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { IMAGE_MEDIA_FIELDS } from "@stll/docx-core/model";
 import {
@@ -278,7 +278,7 @@ describe("a setDrawing from the wire", () => {
 
     const paths = pathsIn(full);
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...paths),
         fc.constantFrom(...REPLACEMENTS),
         async (path, replacement) => {

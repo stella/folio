@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -142,7 +142,7 @@ const textOf = (characters: readonly Character[]) =>
   characters.map(({ char }) => char).join("");
 
 describe("markdown emphasis boundaries (properties)", () => {
-  test("clean revision boundaries preserve visible text without adding emphasis", () => {
+  test("clean revision boundaries preserve visible text without adding emphasis", async () => {
     const revisionSegment = fc.record({
       segment: segmentOf(WORDS_AND_PUNCTUATION),
       revision: fc.constantFrom(
@@ -153,7 +153,7 @@ describe("markdown emphasis boundaries (properties)", () => {
         "moveFrom",
       ),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(revisionSegment, { minLength: 1, maxLength: 6 }),
         (segments) => {
@@ -245,7 +245,7 @@ describe("markdown emphasis boundaries (properties)", () => {
     expect(toMarkdown(split, CLEAN)).toBe(toMarkdown(whole, CLEAN));
   });
 
-  test("content that writes nothing leaves the markdown around it unchanged", () => {
+  test("content that writes nothing leaves the markdown around it unchanged", async () => {
     const silent: readonly ParagraphContent[] = [
       { type: "bookmarkStart", id: 1, name: "mark" },
       { type: "bookmarkEnd", id: 1 },
@@ -269,7 +269,7 @@ describe("markdown emphasis boundaries (properties)", () => {
       segment: segmentOf(WORDS_AND_PUNCTUATION),
       marker: fc.option(fc.constantFrom(...silent), { nil: undefined }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(segmentWithMarker, { minLength: 1, maxLength: 6 }),
         (segments) => {
@@ -292,7 +292,7 @@ describe("markdown emphasis boundaries (properties)", () => {
     );
   });
 
-  test("emphasis on words and on either part of a word reads back as written", () => {
+  test("emphasis on words and on either part of a word reads back as written", async () => {
     // Words apart, each emphasized whole or in two parts. (Three differently
     // emphasized parts of one word can overlap in a way the reader cannot
     // match; the next property covers any mix for its text.)
@@ -313,7 +313,7 @@ describe("markdown emphasis boundaries (properties)", () => {
           index === 0 ? parts : [plainSpace, ...parts],
         ),
       );
-    fc.assert(
+    await fc.assert(
       fc.property(words, (segments) => {
         const { markdown, before, after } = roundTrip(segments);
         expect({ markdown, text: textOf(after) }).toEqual({
@@ -334,8 +334,8 @@ describe("markdown emphasis boundaries (properties)", () => {
     );
   });
 
-  test("beside punctuation, the text reads back and no emphasis is added", () => {
-    fc.assert(
+  test("beside punctuation, the text reads back and no emphasis is added", async () => {
+    await fc.assert(
       fc.property(
         fc.array(segmentOf(WORDS_AND_PUNCTUATION), {
           minLength: 1,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
@@ -96,7 +96,7 @@ for (const [kind, operation] of Object.entries(operations)) {
     `${kind} preserves pending deletion ownership across saves`,
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             prefix: fc.integer({ min: 1, max: 30 }),
             suffix: fc.integer({ min: 1, max: 30 }),

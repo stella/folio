@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -316,7 +316,7 @@ const mutateParsedParagraph = (
 };
 
 describe("captured paragraph properties follow modeled fallback emission", () => {
-  test("owned captures replay exactly while their modeled emission is current", () => {
+  test("owned captures replay exactly while their modeled emission is current", async () => {
     const formattingArbitrary = fc.record({
       alignment: fc.constantFrom("left", "center", "right", "both"),
       keepNext: fc.boolean(),
@@ -331,7 +331,7 @@ describe("captured paragraph properties follow modeled fallback emission", () =>
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         formattingArbitrary,
         fc.boolean(),

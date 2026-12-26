@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -109,7 +109,7 @@ describe("bullet w:lvlText characters", () => {
     }
   });
 
-  test("does not leak one symbol font's code table into another symbol font", () => {
+  test("does not leak one symbol font's code table into another symbol font", async () => {
     const fonts = Object.keys(SYMBOL_BULLET_ENTRIES_BY_FONT) as Array<
       keyof typeof SYMBOL_BULLET_ENTRIES_BY_FONT
     >;
@@ -128,7 +128,7 @@ describe("bullet w:lvlText characters", () => {
       ).toBeUndefined();
     }
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...fonts),
         fc.constantFrom(...fonts),
@@ -151,8 +151,8 @@ describe("bullet w:lvlText characters", () => {
     );
   });
 
-  test("shows an unmapped symbol-font code as a round bullet", () => {
-    fc.assert(
+  test("shows an unmapped symbol-font code as a round bullet", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...Object.keys(SYMBOL_BULLET_ENTRIES_BY_FONT)),
         fc.oneof(

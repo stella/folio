@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -26,8 +26,16 @@ const run = (text: string): ParagraphContent => ({
   content: [{ type: "text", text }],
 });
 const start = (id: number) =>
-  ({ type: "bookmarkStart", id, name: `_Ref${id}` }) as const;
-const end = (id: number) => ({ type: "bookmarkEnd", id }) as const;
+  ({
+    type: "bookmarkStart",
+    id,
+    name: `_Ref${id}`,
+  }) as const;
+const end = (id: number) =>
+  ({
+    type: "bookmarkEnd",
+    id,
+  }) as const;
 
 const wrap = (
   content: ParagraphContent,
@@ -109,8 +117,8 @@ const markersAt = (where: keyof typeof MARKERS) => MARKERS[where];
 
 test(
   "resolving a revision never moves text across a range boundary",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("none", "ins", "del"),
         fc.constantFrom("none", "insertion", "deletion"),

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -605,14 +605,18 @@ test("list-level commands preserve plain paragraphs and refuse all-plain selecti
   // and one case is enough.
   const RUNS = 3;
   const counts = { cases: 0 };
-  checkCoverageSample(law(counts), RUNS);
+  await checkCoverageSample(law(counts), RUNS);
   expect(counts.cases).toBeGreaterThan(0);
 });
 
 const autoformatMarkerArbitrary = fc.oneof(
-  fc
-    .constantFrom("*", "-")
-    .map((marker) => ({ type: "bullet", marker }) as const),
+  fc.constantFrom("*", "-").map(
+    (marker) =>
+      ({
+        type: "bullet",
+        marker,
+      }) as const,
+  ),
   fc
     .record({
       start: fc.integer({ min: 1, max: 999 }),
@@ -627,18 +631,20 @@ const autoformatMarkerArbitrary = fc.oneof(
           punctuation,
         }) as const,
     ),
-  fc
-    .integer({ min: 1, max: 6 })
-    .map(
-      (level) =>
-        ({ type: "heading", marker: "#".repeat(level), level }) as const,
-    ),
+  fc.integer({ min: 1, max: 6 }).map(
+    (level) =>
+      ({
+        type: "heading",
+        marker: "#".repeat(level),
+        level,
+      }) as const,
+  ),
 );
 
 describe("canonical structural commands", () => {
   test("generated structural sequences preserve text, identities, projection and exact history selections", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(inputArbitrary, { minLength: 14, maxLength: 28 }),
         async (generated) => {
           const document = seed();
@@ -662,7 +668,12 @@ describe("canonical structural commands", () => {
           const exercised = new Set<(typeof kinds)[number]>();
           const repeatedSplits = [0, 1].map(
             (offset) =>
-              ({ kind: "split", offset, reverse: false, bold: false }) as const,
+              ({
+                kind: "split",
+                offset,
+                reverse: false,
+                bold: false,
+              }) as const,
           );
           const inputs = [
             ...kinds.map((kind) => ({
@@ -902,7 +913,7 @@ describe("canonical structural commands", () => {
 
   test("marker rules atomically remove their marker, apply paragraph meaning and restore exactly what was typed on undo", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         autoformatMarkerArbitrary,
         fc.boolean(),
         async (generated, styleAvailable) => {
@@ -1082,7 +1093,7 @@ describe("canonical structural commands", () => {
 
   test("numbered autoformat keeps its start at level zero through every nested level", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           start: fc.integer({ min: 2, max: 999 }),
           punctuation: fc.constantFrom(".", ")"),
@@ -1198,7 +1209,7 @@ describe("canonical structural commands", () => {
 
   test("note-reference digits and inline atoms do not become autoformat markers", async () => {
     await assertProperty(
-      fc.asyncProperty(fc.constantFrom(".", ")"), async (punctuation) => {
+      fc.property(fc.constantFrom(".", ")"), async (punctuation) => {
         for (const type of ["footnoteRef", "endnoteRef"] as const) {
           for (const id of [1, 12]) {
             for (const atom of ["none", "tab", "break"] as const) {
@@ -1274,7 +1285,7 @@ describe("canonical structural commands", () => {
 
   test("generated restart, continue and nesting commands preserve zero starts and exact history", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             start: fc.integer({ min: 0, max: 30 }),
@@ -1422,7 +1433,7 @@ describe("canonical structural commands", () => {
 
   test("generated cross-paragraph selections format and replace across run boundaries with exact undo", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(0, 1, 2, 4, 5),
         fc.integer({ min: 1, max: 2 }),
         fc.boolean(),
@@ -1516,7 +1527,7 @@ describe("canonical structural commands", () => {
 
   test("split identities never reuse retired identities and undo restores each source lineage", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(0, 1, 2, 4, 5, 6, 7, 8), {
           minLength: 1,
           maxLength: 8,
@@ -1649,7 +1660,7 @@ const paragraphCommandFactories = {
 
 test("generated direction and tab command histories preserve authored values and exact inverse", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.tuple(
         fc.constantFrom(undefined, false, true),
         fc.constantFrom(undefined, false, true),

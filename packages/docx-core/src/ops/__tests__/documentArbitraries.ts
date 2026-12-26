@@ -8,7 +8,7 @@
  * per-section view. Every paragraph has a unique `paraId`.
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { finalizeParagraphFormatting } from "../../model/canonical";
 import { NO_READER_CAPTURES } from "../../model/content";

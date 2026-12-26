@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -443,7 +443,7 @@ describe("tracked table edits", () => {
     );
   });
 
-  test("tracked vertical splits resolve to the direct edit or original with wire undo and redo", () => {
+  test("tracked vertical splits resolve to the direct edit or original with wire undo and redo", async () => {
     const row = fc.record({
       texts: fc.array(fc.string({ maxLength: 16 }), {
         minLength: 1,
@@ -454,7 +454,7 @@ describe("tracked table edits", () => {
       verticalAlign: fc.constantFrom("top", "center", "bottom"),
       bold: fc.boolean(),
     });
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(row, { minLength: 2, maxLength: 5 }),
         fc.integer({ min: 1, max: 3 }),
@@ -915,8 +915,8 @@ describe("tracked table edits", () => {
   });
 });
 
-test("imported grid and table property histories resolve with the selected baseline and exact inverse", () => {
-  assertProperty(
+test("imported grid and table property histories resolve with the selected baseline and exact inverse", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 10, max: 10000 }),
       fc.integer({ min: 10, max: 10000 }),
@@ -925,7 +925,11 @@ test("imported grid and table property histories resolve with the selected basel
       fc.boolean(),
       (originalWidth, intermediateWidth, currentWidth, reject, selectBoth) => {
         const table = tableOf();
-        const dxa = (value: number) => ({ value, type: "dxa" }) as const;
+        const dxa = (value: number) =>
+          ({
+            value,
+            type: "dxa",
+          }) as const;
         table.formatting = {
           width: dxa(currentWidth),
           gridChange: { id: 503, columns: [510, 610, 710].map(gridColumnOf) },
@@ -1063,8 +1067,8 @@ describe("table edits in every story", () => {
   );
 });
 
-test("cell batches preserve target order, revisions and exact undo", () => {
-  assertProperty(
+test("cell batches preserve target order, revisions and exact undo", async () => {
+  await assertProperty(
     fc.property(
       fc.shuffledSubarray(
         [

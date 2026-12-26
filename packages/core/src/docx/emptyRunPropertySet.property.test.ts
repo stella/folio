@@ -26,7 +26,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -215,8 +215,8 @@ const OWNERS = [
 ] as const satisfies readonly RunPropertySetOwner[];
 
 describe("an empty run property set is not an absent one", () => {
-  test("every owner writes back the empty element it was given", () => {
-    fc.assert(
+  test("every owner writes back the empty element it was given", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...OWNERS), (owner) => {
         expect(owner.save(owner.authored)).toContain(owner.expected);
       }),
@@ -224,8 +224,8 @@ describe("an empty run property set is not an absent one", () => {
     );
   });
 
-  test("the second save is a fixed point", () => {
-    fc.assert(
+  test("the second save is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...OWNERS), (owner) => {
         const once = owner.save(owner.authored);
         expect(owner.save(owner.reauthor(once))).toBe(once);

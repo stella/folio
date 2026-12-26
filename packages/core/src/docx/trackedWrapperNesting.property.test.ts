@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -103,8 +103,8 @@ const layerStack = fc.array(
 );
 
 describe("nesting a revision and a transparent wrapper", () => {
-  test("a save keeps the authored stack", () => {
-    fc.assert(
+  test("a save keeps the authored stack", async () => {
+    await fc.assert(
       fc.property(layerStack, fc.boolean(), (layers, siblings) => {
         const authored = markup(layers, siblings);
         expect(bodyOf(save(authored))).toBe(authored);
@@ -113,8 +113,8 @@ describe("nesting a revision and a transparent wrapper", () => {
     );
   });
 
-  test("a second save changes nothing", () => {
-    fc.assert(
+  test("a second save changes nothing", async () => {
+    await fc.assert(
       fc.property(layerStack, fc.boolean(), (layers, siblings) => {
         const once = bodyOf(save(markup(layers, siblings)));
         expect(bodyOf(save(once))).toBe(once);

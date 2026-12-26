@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -277,8 +277,8 @@ test("unchanged field and continuation passes reuse each placement", () => {
     expect(note(4)).toBe(0);
   });
 });
-test("edits around fields, controls and a continued note agree with cold layout", () => {
-  withFakeTextMeasure(() => {
+test("edits around fields, controls and a continued note agree with cold layout", async () => {
+  await withFakeTextMeasure(async () => {
     const document = createEmptyDocument();
     const paragraph = (text: string) =>
       schema.node("paragraph", null, schema.text(text));
@@ -348,7 +348,7 @@ test("edits around fields, controls and a continued note agree with cold layout"
           : [],
       ),
     ).toEqual(["PAGEREF target", "NUMPAGES", "SEQ Figure"]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.tuple(
@@ -378,9 +378,9 @@ test("edits around fields, controls and a continued note agree with cold layout"
     );
   });
 });
-test("a chain of edits always matches cold placement", () => {
-  withFakeTextMeasure(() => {
-    fc.assert(
+test("a chain of edits always matches cold placement", async () => {
+  await withFakeTextMeasure(async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("PAGE", "float", "footnote"),
         fc.integer({ min: 1, max: 5 }),

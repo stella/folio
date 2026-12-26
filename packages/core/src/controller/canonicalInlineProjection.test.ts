@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -170,7 +170,7 @@ test("explicit comment boundaries retain gap ordinals and validate mark coverage
   }
 });
 
-test("generated collapsed and paired markers retain exact source gap ordinals", () => {
+test("generated collapsed and paired markers retain exact source gap ordinals", async () => {
   const check = (pairs: (typeof PAIRS)[RangeStart][]) => {
     const content: ParagraphContent[] = [run("L")];
     const expected = [{ position: 1, zeroWidthBefore: 0 }];
@@ -230,7 +230,7 @@ test("generated collapsed and paired markers retain exact source gap ordinals", 
   };
   for (const pair of Object.values(PAIRS)) check([pair]);
   check(Object.values(PAIRS));
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(fc.constantFrom(...Object.values(PAIRS)), {
         minLength: 1,
@@ -246,11 +246,11 @@ test("generated collapsed and paired markers retain exact source gap ordinals", 
   );
 });
 
-test("generated nonempty bookmark and move ranges preserve native gap geometry", () => {
+test("generated nonempty bookmark and move ranges preserve native gap geometry", async () => {
   const pairs = Object.values(PAIRS).filter(
     (pair) => pair[0].type !== "commentRangeStart",
   );
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom(...pairs),
       fc.constantFrom("a", "契", "e\u0301"),
@@ -403,7 +403,7 @@ test("source markers with no native boundary receive typed activation refusals",
   if (result.isErr()) expect(result.error.reason).toBe("refused");
 });
 
-test("generated erased containers keep unique source seams beside text and collapsed markers", () => {
+test("generated erased containers keep unique source seams beside text and collapsed markers", async () => {
   const empty = (
     kind: "hyperlink" | "bidi" | "smartTag" | "customXml",
   ): ParagraphContent => {
@@ -527,7 +527,7 @@ test("generated erased containers keep unique source seams beside text and colla
   };
   for (const kind of ["hyperlink", "bidi", "smartTag", "customXml"] as const)
     check(kind, 2);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom("hyperlink", "bidi", "smartTag", "customXml"),
       fc.integer({ min: 1, max: 5 }),
@@ -541,7 +541,7 @@ test("generated erased containers keep unique source seams beside text and colla
   );
 });
 
-test("adjacent note-reference carriers preserve every distinct source occurrence", () => {
+test("adjacent note-reference carriers preserve every distinct source occurrence", async () => {
   const check = (
     kind: NoteReferenceContent["type"],
     count: number,
@@ -656,7 +656,7 @@ test("adjacent note-reference carriers preserve every distinct source occurrence
     for (const count of [2, 3])
       for (const ids of [[1], [11], [111], [1, 11, 111]])
         check(kind, count, ids);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom("footnoteRef", "endnoteRef"),
       fc.integer({ min: 2, max: 6 }),
@@ -717,7 +717,7 @@ test("adjacent field atoms retain separate source-unit boundaries", () => {
     }
 });
 
-test("story-owned eligibility preserves unpaired and cross-paragraph bookmark source gaps", () => {
+test("story-owned eligibility preserves unpaired and cross-paragraph bookmark source gaps", async () => {
   const cases = [
     { placement: "root", partner: "absent" },
     { placement: "wrapper", partner: "absent" },
@@ -836,7 +836,7 @@ test("story-owned eligibility preserves unpaired and cross-paragraph bookmark so
   };
   for (const endpoint of ["start", "end"] as const)
     for (const scenario of cases) check(endpoint, scenario);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom("start", "end"),
       fc.constantFrom(...cases),

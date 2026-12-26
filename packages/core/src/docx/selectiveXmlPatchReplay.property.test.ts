@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import * as streamingXml from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -519,7 +519,7 @@ describe("routing a replayed document part", () => {
 
   test("writes the bytes of the routing that scans the serialized part whole, over edit chains", async () => {
     await assertProperty(
-      fc.asyncProperty(partSpecArb, stepsOf(editArb), (spec, steps) =>
+      fc.property(partSpecArb, stepsOf(editArb), (spec, steps) =>
         expectChainRouting(spec, steps),
       ),
       {
@@ -531,7 +531,7 @@ describe("routing a replayed document part", () => {
 
   test("routes parts that spell tags in comments, text and attribute values", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         trappedPartSpecArb,
         stepsOf(fc.oneof(editArb, boxTextArb)),
         (spec, steps) => expectChainRouting(spec, steps),

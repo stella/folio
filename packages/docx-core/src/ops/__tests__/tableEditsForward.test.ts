@@ -1,7 +1,7 @@
 /** Forward effects are checked against logical slots and content, independently of inverse snapshots. */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -239,9 +239,9 @@ const insertionOracle = (table: Table, column: number, firstId: number) => {
 describe("independent table forward oracles", () => {
   test(
     "absolute columns keep positive twips and conserve the available width",
-    () => {
+    async () => {
       const twips = fc.integer({ min: 1, max: 6000 });
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(twips, { minLength: 1, maxLength: 8 }),
           twips,
@@ -443,9 +443,9 @@ describe("independent table forward oracles", () => {
 
   test(
     "column edits preserve every surviving slot, including vertical owners, spans, omissions and nested contents",
-    () => {
+    async () => {
       // Width-only assertions admit dropping whole cells. The oracle checks every surviving physical payload.
-      assertProperty(
+      await assertProperty(
         fc.property(geometry, fc.nat(), (shape, seed) => {
           const document = fixture(shape);
           const table = tableOf(document);
@@ -494,9 +494,9 @@ describe("independent table forward oracles", () => {
 
   test(
     "multi-step changes match an independent slot oracle after every forward step",
-    () => {
+    async () => {
       // Final rollback permits paired errors. Intermediate payload checks prevent an insertion/deletion pair masking lost data.
-      assertProperty(
+      await assertProperty(
         fc.property(
           geometry,
           fc.array(fc.integer({ min: 0, max: 5 }), {
@@ -639,9 +639,9 @@ describe("independent table forward oracles", () => {
 
   test(
     "mixed-chain merges preserve nested content; splits preserve owners across columns and rows",
-    () => {
+    async () => {
       // A merge that drops continuation/nested content passes snapshot restoration. Pin every moved block and new empty slot.
-      assertProperty(
+      await assertProperty(
         fc.property(geometry, (shape) => {
           // The merge leaves each row its last column, so every row keeps a
           // cell it starts and stays.
@@ -782,9 +782,9 @@ describe("independent table forward oracles", () => {
 
   test(
     "nonrectangular merge selections refuse their exact reasons, and a deletion taking every cell removes the table",
-    () => {
+    async () => {
       // A fixture with no omissions cannot detect clipped-grid merges; asymmetric rows and active omissions close that gap.
-      assertProperty(
+      await assertProperty(
         fc.property(geometry, (shape) => {
           const document = fixture({
             ...shape,
@@ -952,8 +952,8 @@ describe("independent table forward oracles", () => {
 
   test(
     "tracked columns resolve captured row gaps to their direct edit or their authored positions",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(fc.boolean(), fc.nat(3), fc.nat(3), (insert, slot, gap) => {
           const document = fixture({
             rows: 2,
@@ -1031,8 +1031,8 @@ describe("independent table forward oracles", () => {
 
   test(
     "tracked grid edits restore spans, omissions and unmeasured widths",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.constantFrom("span", "leading", "trailing", "resize"),
           fc.integer({ min: 2, max: 6 }),
@@ -1200,8 +1200,8 @@ describe("independent table forward oracles", () => {
 
   test(
     "mixed column deletions keep vertical merges aligned in both review outcomes",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.boolean(),
           fc.boolean(),
@@ -1306,8 +1306,8 @@ describe("independent table forward oracles", () => {
 
   test(
     "a tracked horizontal merge accepts source paragraph identities at their new locations",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.boolean(),
           fc.integer({ min: 2, max: 6 }),
@@ -1707,8 +1707,8 @@ describe("independent table forward oracles", () => {
 
   test(
     "a tracked merge moves words across both retained and absorbed rows",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.integer({ min: 2, max: 5 }),
           fc.integer({ min: 1, max: 4 }),

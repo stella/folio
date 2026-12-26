@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -146,8 +146,8 @@ describe("comment threads", () => {
 
   test(
     "every comment is a root or listed in exactly one thread, whatever its stated parent",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.option(fc.nat(12), { nil: undefined }), {
             maxLength: 12,

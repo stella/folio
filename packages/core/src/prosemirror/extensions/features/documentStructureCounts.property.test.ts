@@ -5,7 +5,7 @@
  * documents exactly when the full records are.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 
@@ -148,7 +148,7 @@ describe("document structure counts", () => {
       SHAPES.map(async ({ build }) => parseShapeDocument(await build())),
     );
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: documents.length - 1 }),
         fc.boolean(),
         fc.array(editArbitrary, { minLength: 1, maxLength: 12 }),

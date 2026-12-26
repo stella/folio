@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { setDocumentBodyComments } from "@stll/docx-core/model";
 import type { BlockContent } from "@stll/docx-core/model";
@@ -236,8 +236,8 @@ describe("canonical Folio document model validation", () => {
     },
   );
 
-  test("never throws when arbitrary JSON replaces a document position", () => {
-    fc.assert(
+  test("never throws when arbitrary JSON replaces a document position", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 6 }),
         fc.jsonValue(),

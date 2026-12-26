@@ -9,7 +9,7 @@
  * in it, then wrote `w:val="0"` for it on every such run.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -149,7 +149,7 @@ const runsOf = async (bytes: ArrayBuffer) => {
 describe("toggle properties of a paragraph written from the model", () => {
   test("stay as the runs stated them", async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (example) => {
+      fc.property(caseArbitrary, async (example) => {
         const source = await documentOf(example);
         const reviewer = await FolioDocxReviewer.fromBuffer(source);
         if (example.edit === "direct") {

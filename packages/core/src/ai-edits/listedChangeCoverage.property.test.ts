@@ -4,7 +4,7 @@
  * reaches stays pending after the host resolves everything it sees.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { applyDocumentOp } from "@stll/docx-core/ops";
 
@@ -39,7 +39,7 @@ describe("the change list reaches every revision", () => {
       `a tracked ${kind}`,
       async () => {
         await assertProperty(
-          fc.asyncProperty(seedArbitrary, async (seed) => {
+          fc.property(seedArbitrary, async (seed) => {
             const document = await fixture(seed);
             const applied = applyDocumentOp(
               document,

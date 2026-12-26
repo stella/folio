@@ -18,6 +18,8 @@ import {
 } from "@stll/folio-core/utils/outlineDepth";
 import type { OutlineDepth } from "@stll/folio-core/utils/outlineDepth";
 
+import { FolioUIProvider } from "../ui/folio-ui";
+import { PLAIN_SELECT } from "../ui/plainSelect.test-support";
 import {
   DocumentOutline,
   type DocumentOutlineSurface,
@@ -41,6 +43,18 @@ const headings: HeadingInfo[] = [
   { id: "1A2B3C03", text: "Third level", level: 2, pmPos: 3 },
   { id: "1A2B3C04", text: "Deep level", level: 8, pmPos: 4 },
 ];
+/** The host's own primitives; the default select needs a layout to open. */
+const HOST_COMPONENTS = { Select: PLAIN_SELECT };
+const chooseDepth = async (container: HTMLElement, value: string) => {
+  const option = container.querySelector<HTMLButtonElement>(
+    `[data-option="${value}"]`,
+  );
+  if (!option) throw new Error(`outline depth ${value} missing`);
+  await act(async () => option.click());
+};
+/** The control that says which depth is shown, by its accessible name. */
+const depthTrigger = (container: HTMLElement) =>
+  container.querySelector('[aria-label="Show headings"]');
 const EMPTY_HEADINGS: HeadingInfo[] = [];
 const onJumpNoop = () => {};
 const onOutlineDepthChangeNoop = (_depth: OutlineDepth) => {};
@@ -74,17 +88,19 @@ test("defaults to two outline levels and reports depth selector changes", async 
         timeZone="UTC"
         messages={getFolioMessages("en")}
       >
-        <DocumentOutline
-          activeId={null}
-          available
-          docSize={10}
-          headings={filterHeadingsByDepth(headings, depth)}
-          onOutlineDepthChange={onDepthChange}
-          onJump={onJumpNoop}
-          outlineDepth={depth}
-          scrollContainerRef={scrollContainerRef}
-          surface="expanded"
-        />
+        <FolioUIProvider components={HOST_COMPONENTS}>
+          <DocumentOutline
+            activeId={null}
+            available
+            docSize={10}
+            headings={filterHeadingsByDepth(headings, depth)}
+            onOutlineDepthChange={onDepthChange}
+            onJump={onJumpNoop}
+            outlineDepth={depth}
+            scrollContainerRef={scrollContainerRef}
+            surface="expanded"
+          />
+        </FolioUIProvider>
       </IntlProvider>
     );
   };
@@ -99,22 +115,17 @@ test("defaults to two outline levels and reports depth selector changes", async 
       [...container.querySelectorAll(".folio-outline-item-label")].map(
         (node) => node.textContent,
       );
-    const select = container.querySelector("select");
-    expect(select?.value).toBe("2");
+    // The shared select, never the browser's, and no label beside its value.
+    expect(container.querySelector("select")).toBeNull();
+    expect(depthTrigger(container)).not.toBeNull();
+    expect(container.textContent).not.toContain("Show headings");
     expect(itemLabels()).toEqual(["First level", "Second level"]);
-    if (!select) throw new Error("outline depth selector missing");
-    await act(async () => {
-      select.value = "3";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await chooseDepth(container, "3");
     expect(onOutlineDepthChange).toHaveBeenCalledWith(3);
     expect(itemLabels()).toContain("Third level");
     expect(itemLabels()).not.toContain("Deep level");
 
-    await act(async () => {
-      select.value = "all";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await chooseDepth(container, "all");
     expect(onOutlineDepthChange).toHaveBeenCalledWith("all");
     expect(itemLabels()).toContain("Deep level");
 
@@ -125,21 +136,23 @@ test("defaults to two outline levels and reports depth selector changes", async 
           timeZone="UTC"
           messages={getFolioMessages("en")}
         >
-          <DocumentOutline
-            activeId={null}
-            available
-            docSize={10}
-            headings={EMPTY_HEADINGS}
-            onOutlineDepthChange={onOutlineDepthChange}
-            onJump={onJumpNoop}
-            outlineDepth={DEFAULT_OUTLINE_DEPTH}
-            scrollContainerRef={createRef<HTMLDivElement>()}
-            surface="expanded"
-          />
+          <FolioUIProvider components={HOST_COMPONENTS}>
+            <DocumentOutline
+              activeId={null}
+              available
+              docSize={10}
+              headings={EMPTY_HEADINGS}
+              onOutlineDepthChange={onOutlineDepthChange}
+              onJump={onJumpNoop}
+              outlineDepth={DEFAULT_OUTLINE_DEPTH}
+              scrollContainerRef={createRef<HTMLDivElement>()}
+              surface="expanded"
+            />
+          </FolioUIProvider>
         </IntlProvider>,
       ),
     );
-    expect(container.querySelector("select")).not.toBeNull();
+    expect(depthTrigger(container)).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -175,6 +188,7 @@ test("DocxEditor defaults to two levels and forwards depth changes to the host",
         >
           <DocxEditor
             accessibleName="Document editor"
+            components={HOST_COMPONENTS}
             ref={editorRef}
             document={outlineDocument}
             onOutlineDepthChange={onOutlineDepthChange}
@@ -195,13 +209,7 @@ test("DocxEditor defaults to two levels and forwards depth changes to the host",
     expect(itemLabels()).toContain("Second level");
     expect(itemLabels()).not.toContain("Third level");
 
-    const select = container.querySelector(".folio-outline select");
-    if (!(select instanceof HTMLSelectElement))
-      throw new Error("outline depth selector missing");
-    await act(async () => {
-      select.value = "all";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await chooseDepth(container, "all");
     expect(onOutlineDepthChange).toHaveBeenCalledWith("all");
     expect(itemLabels()).toContain("Third level");
   } finally {

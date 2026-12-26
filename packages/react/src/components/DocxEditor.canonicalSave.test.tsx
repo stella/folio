@@ -4,7 +4,7 @@ import { itemAt } from "../../../../test/itemAt";
 
 GlobalRegistrator.register();
 
-import { act, createContext, createRef, useContext } from "react";
+import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
@@ -46,7 +46,7 @@ import {
   SERIALIZATION_PATH_CASES,
   serializationPathSource,
 } from "../../../../test/serializationPaths";
-import type { FolioSelect, FolioSelectRootProps } from "../ui/folio-ui";
+import { PLAIN_SELECT } from "../ui/plainSelect.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 import * as editorDialogs from "./DocxEditorDialogs";
@@ -63,34 +63,6 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
-/** A host's select whose options are plain buttons: this DOM has no layout,
- *  which the default one needs to open. */
-const PlainSelectContext =
-  createContext<FolioSelectRootProps["onValueChange"]>(undefined);
-const PLAIN_SELECT: FolioSelect = {
-  Root: ({ children, onValueChange }) => (
-    <PlainSelectContext value={onValueChange}>{children}</PlainSelectContext>
-  ),
-  Trigger: ({ children, size: _size, ...props }) => (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  ),
-  Value: () => null,
-  Popup: ({ children }) => children,
-  Item: ({ children, value }) => {
-    const onValueChange = useContext(PlainSelectContext);
-    return (
-      <button
-        data-option={value}
-        onClick={() => onValueChange?.(value)}
-        type="button"
-      >
-        {children}
-      </button>
-    );
-  },
-};
 const PLAIN_COMPONENTS = { Select: PLAIN_SELECT };
 
 const createHostMutationObserver = () => {

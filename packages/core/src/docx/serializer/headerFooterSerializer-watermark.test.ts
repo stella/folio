@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -321,8 +321,8 @@ describe("serializeHeaderFooter — watermark replay", () => {
 
 test(
   "structural story edits emit one captured watermark",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 0, max: 4 }),
         fc.constantFrom("insert", "delete", "format"),

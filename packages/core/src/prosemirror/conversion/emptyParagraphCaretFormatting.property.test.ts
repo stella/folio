@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -132,8 +132,8 @@ const caretFormatting = (document: Document) => {
 
 test(
   "empty inline carriers have the caret formatting of a genuinely empty paragraph",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(settings, (picked) => {
         const expected = caretFormatting(source({ ...picked, content: [] }));
         for (const content of Object.values(emptyCarriers))

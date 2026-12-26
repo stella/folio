@@ -1,0 +1,5 @@
+{
+  "reason": "The editor and the batch planner ask whether an edit would put text into the instruction of a field that spans paragraphs, before the operation is made. The question is asked for every local edit, so it loads with the editing session.",
+  "react": { "minified": 4500, "gzip": 1800 },
+  "vue": { "minified": 4500, "gzip": 1800 }
+}

@@ -6,7 +6,7 @@
  * after a save and reopen.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -486,7 +486,7 @@ describe("block content hash", () => {
     "changes with every content edit and reads the same after a save",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           segmentsArbitrary,
           fc.oneof(
             fc.record({
@@ -535,7 +535,7 @@ describe("block content hash", () => {
     "keeps its value through formatting, run splits and the editing bookmark",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           segmentsArbitrary,
           fc.oneof(
             fc.record({

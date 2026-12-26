@@ -10,7 +10,7 @@
  * versions branching from an earlier one and versions indexed out of order.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

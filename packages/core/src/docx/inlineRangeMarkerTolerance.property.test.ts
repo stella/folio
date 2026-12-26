@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -206,7 +206,7 @@ const occurrences = (xml: string, needle: string): number =>
 describe("an unbalanced inline range marker never refuses the document", () => {
   test("every marker kind, in every wrapper, in every balance, opens and re-saves", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...MARKER_KINDS),
         fc.constantFrom(...HOST_NAMES),
         fc.constantFrom(...BALANCES),

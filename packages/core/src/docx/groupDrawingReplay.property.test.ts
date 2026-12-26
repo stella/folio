@@ -18,7 +18,7 @@ import { describe, expect, test } from "bun:test";
  * part must come back carrying the source `w:drawing` byte for byte and its
  * relationship must still resolve to the same target.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
@@ -235,7 +235,7 @@ describe("a group drawing is replayed, never rebuilt", () => {
     "every part keeps the source drawing and its relationship, in every model state",
     async () => {
       await fc.assert(
-        fc.asyncProperty(placementCase, async ({ kind, placement, state }) => {
+        fc.property(placementCase, async ({ kind, placement, state }) => {
           const source = await docxFor(placement, kind);
           const parsed = await parseDocx(source, {
             detectVariables: false,

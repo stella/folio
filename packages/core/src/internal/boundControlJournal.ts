@@ -16,8 +16,10 @@ import {
   boundControlStories,
   boundControlText,
   isShown,
+  judgmentOf,
   recordOfUntouched,
   shownTextOf,
+  statedTextOf,
 } from "./boundControls";
 
 const NO_CONTROLS: readonly BoundControl[] = [];
@@ -405,6 +407,7 @@ export class BoundControlJournal {
     for (const control of earlier) {
       if (staying.has(control)) continue;
       const { binding, access, suggestion } = control;
+      const record = this.recordOf(control);
       this.touched.add(binding);
       entries.set(`#${control.key}`, undefined);
       entries.set(newKey(), {
@@ -413,8 +416,9 @@ export class BoundControlJournal {
           binding,
           access,
           shown: shownTextOf(control),
-          isCounted: suggestion === undefined,
-          record: this.recordOf(control),
+          text: statedTextOf(control, record),
+          isCounted: suggestion === undefined || record.standing !== undefined,
+          record,
         },
       });
     }
@@ -427,20 +431,36 @@ export class BoundControlJournal {
         continue;
       }
       const isSame =
+        from.suggestion === control.suggestion &&
         from.records.length === control.records.length &&
         from.records.every((record, at) => record === control.records[at]);
       if (isSame && from.key === control.key) continue;
       const { binding } = control;
       this.touched.add(binding);
       const record = this.recordOf(from);
-      const was = boundControlText(from, record.prompt);
-      const now = boundControlText(control, record.prompt);
+      const was = statedTextOf(from, record);
+      const { standing: stood, ...own } = record;
+      const standing =
+        control.suggestion === "insertion"
+          ? (stood ?? (from.suggestion === "insertion" ? undefined : was))
+          : undefined;
+      // One made before stays in the record, whatever is suggested since.
+      const judgment = judgmentOf(control, record);
+      const next = {
+        ...own,
+        ...(standing !== undefined && { standing }),
+        ...(judgment && { judgment }),
+      };
+      const now = statedTextOf(control, next);
+      // What a paste can hold is what the control showed.
+      const shownBefore = shownTextOf(from);
+      const shown = shownTextOf(control);
       if (record.added === "piece")
-        entries.set(pieceTextKey(binding, now), { type: "pieceText" });
-      if (now.length < was.length) {
+        entries.set(pieceTextKey(binding, shown), { type: "pieceText" });
+      if (shown.length < shownBefore.length) {
         entries.set(newKey(), {
           type: "cut",
-          value: { binding, before: was, after: now },
+          value: { binding, before: shownBefore, after: shown },
         });
       }
       if (from.key !== control.key) entries.set(`#${from.key}`, undefined);
@@ -451,9 +471,13 @@ export class BoundControlJournal {
           isSame
             ? record
             : {
-                ...record,
+                ...next,
                 isTouched: true,
-                at: now === was ? record.at : this.changes,
+                ...(now !== was && {
+                  at: this.changes,
+                  // Accepting changes what stands, not what is shown.
+                  isAccepted: shown === shownBefore,
+                }),
               },
         ),
       );

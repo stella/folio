@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
@@ -230,7 +230,7 @@ describe("list normalization of a parsed package", () => {
     "keeps the parser's list renderings through content controls and custom XML",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(blockArbitrary, { minLength: 2, maxLength: 8 }),
           async (blocks) => {
             const parsed = await parsedPackage(blocks);
@@ -271,8 +271,8 @@ describe("list normalization of a parsed package", () => {
 describe("derived list formatting inverses", () => {
   test(
     "restore review fields without authoring derived indentation",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.integer({ min: 1, max: 2880 }),
           fc.boolean(),

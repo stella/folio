@@ -465,7 +465,7 @@
       :title="t('decreaseIndent')"
       :aria-label="t('decreaseIndent')"
       :disabled="!canOutdent"
-      @activate="execCommand('outdent')"
+      @activate="stepIndent('decrease')"
     >
       <MaterialSymbol name="format_indent_decrease" />
     </ToolbarEditButton>
@@ -473,7 +473,7 @@
       :gate="gate"
       :title="t('increaseIndent')"
       :aria-label="t('increaseIndent')"
-      @activate="execCommand('indent')"
+      @activate="stepIndent('increase')"
     >
       <MaterialSymbol name="format_indent_increase" />
     </ToolbarEditButton>
@@ -657,6 +657,7 @@ import type {
 } from "@stll/folio-core/managers/EditorModeManager";
 import { listStateLevel, NO_LIST_STATE } from "@stll/folio-core/prosemirror";
 import { clearFormatting } from "@stll/folio-core/prosemirror/commands/formatting";
+import { applyIndentStep } from "@stll/folio-core/prosemirror/commands/indentStep";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import {
   extractSelectionContext,
@@ -1087,8 +1088,18 @@ function execCommand(name: string, ...args: unknown[]) {
       console.warn("[Toolbar] command not found:", name);
     return;
   }
-  const command = cmdFactory(...args);
-  executeEditorCommand(v, command);
+  executeEditorCommand(v, cmdFactory(...args));
+  finishCommand(v);
+}
+
+function stepIndent(direction: "increase" | "decrease") {
+  const v = props.view;
+  if (!v) return;
+  applyIndentStep(v, direction);
+  finishCommand(v);
+}
+
+function finishCommand(v: EditorView) {
   // The dispatched transaction triggers the host's onSelectionUpdate, which
   // bumps stateTick — `ctx` re-derives marks for the toolbar automatically.
   // Only refocus if PM lost focus — unconditional focus() can dispatch

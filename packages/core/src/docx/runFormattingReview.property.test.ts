@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Document } from "@stll/docx-core/model";
 import {
@@ -31,7 +31,7 @@ test(
   "overlapping formatting has one latest-author revision and the first baseline",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 3, max: 7 }),
         fc.integer({ min: 3, max: 9 }),
         fc.boolean(),

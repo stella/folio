@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -181,8 +181,8 @@ const referenceEffective = ({
 };
 
 describe("w:tblLook survives a rebuild", () => {
-  test("a rebuilt look states exactly what the document stated", () => {
-    fc.assert(
+  test("a rebuilt look states exactly what the document stated", async () => {
+    await fc.assert(
       fc.property(authored, (sample) => {
         expect(throughRealSave(tblPrXml(sample))).toEqual(expectedLook(sample));
       }),
@@ -190,8 +190,8 @@ describe("w:tblLook survives a rebuild", () => {
     );
   });
 
-  test("and resolves to the same six answers as the format's own rule", () => {
-    fc.assert(
+  test("and resolves to the same six answers as the format's own rule", async () => {
+    await fc.assert(
       fc.property(authored, (sample) => {
         expect(resolveTableLook(throughRealSave(tblPrXml(sample)))).toEqual(
           referenceEffective(sample),

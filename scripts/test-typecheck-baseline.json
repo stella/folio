@@ -571,9 +571,6 @@
     "TS2345": 1,
     "TS2379": 1
   },
-  "packages/core/src/controller/canonicalCollaboration.property.test.ts": {
-    "TS2769": 1
-  },
   "packages/core/src/controller/canonicalCollapsedReplies.property.test.ts": {
     "TS2769": 3
   },
@@ -581,7 +578,7 @@
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalComments.test.ts": {
-    "TS2769": 2
+    "TS2769": 1
   },
   "packages/core/src/controller/canonicalCopiedImageSave.test.ts": {
     "TS2339": 1,
@@ -630,9 +627,6 @@
     "TS2740": 1,
     "TS2741": 4
   },
-  "packages/core/src/controller/canonicalRemoteApply.property.test.ts": {
-    "TS2769": 1
-  },
   "packages/core/src/controller/canonicalReplaceBlockStyle.test.ts": {
     "TS2741": 1
   },
@@ -680,18 +674,12 @@
   "packages/core/src/controller/canonicalTableSession.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/controller/canonicalTabRoom.property.test.ts": {
-    "TS2769": 1
-  },
   "packages/core/src/controller/canonicalTocSelection.property.test.ts": {
     "TS2322": 3,
     "TS2345": 2
   },
   "packages/core/src/controller/canonicalTrackedReplacementOrder.test.ts": {
     "TS2769": 2
-  },
-  "packages/core/src/controller/canonicalYjsRoom.property.test.ts": {
-    "TS2769": 1
   },
   "packages/core/src/controller/commentOverMarkersRetirement.test.ts": {
     "TS2339": 1
@@ -931,8 +919,7 @@
     "TS2724": 1
   },
   "packages/core/src/docx/noteDirtyHintSave.property.test.ts": {
-    "TS2412": 1,
-    "TS2769": 1
+    "TS2412": 1
   },
   "packages/core/src/docx/notePartCommentRangeBalance.property.test.ts": {
     "TS2322": 1
@@ -1711,7 +1698,6 @@
     "TS2322": 14,
     "TS2345": 4,
     "TS2375": 1,
-    "TS2769": 3,
     "TS7053": 2
   },
   "packages/docx-core/src/ops/__tests__/apply.test.ts": {
@@ -1721,7 +1707,6 @@
   },
   "packages/docx-core/src/ops/__tests__/applyInverse.property.test.ts": {
     "TS2345": 1,
-    "TS2769": 2,
     "TS7053": 1
   },
   "packages/docx-core/src/ops/__tests__/applyPropertySupport.ts": {
@@ -1782,8 +1767,7 @@
   "packages/docx-core/src/ops/__tests__/comments.property.test.ts": {
     "TS2322": 3,
     "TS2339": 1,
-    "TS2345": 1,
-    "TS2769": 3
+    "TS2345": 1
   },
   "packages/docx-core/src/ops/__tests__/containerStartInsertion.test.ts": {
     "TS2339": 1,
@@ -1806,9 +1790,6 @@
     "TS2339": 4,
     "TS2345": 2,
     "TS2353": 7,
-    "TS2769": 1
-  },
-  "packages/docx-core/src/ops/__tests__/editorIntentApplied.property.test.ts": {
     "TS2769": 1
   },
   "packages/docx-core/src/ops/__tests__/editorIntentIds.property.test.ts": {
@@ -1959,8 +1940,7 @@
   },
   "packages/docx-core/src/ops/__tests__/review.property.test.ts": {
     "TS2322": 1,
-    "TS2353": 1,
-    "TS2769": 9
+    "TS2353": 1
   },
   "packages/docx-core/src/ops/__tests__/review.test.ts": {
     "TS2322": 6,
@@ -2088,8 +2068,7 @@
     "TS2769": 1
   },
   "packages/docx-core/src/ops/sequencing/__tests__/runtime.property.test.ts": {
-    "TS2379": 2,
-    "TS2769": 1
+    "TS2379": 2
   },
   "packages/docx-core/src/ops/sequencing/commentTransform.test.ts": {
     "TS2353": 1,
@@ -2546,7 +2525,7 @@
   "test/__fixtures__/editor-commands/valid/packages/react/src/components/DocxEditor.tsx": {
     "TS2307": 1,
     "TS6133": 1,
-    "TS7006": 3
+    "TS7006": 2
   },
   "test/__fixtures__/editor-commands/valid/packages/react/src/paged-editor/PagedEditor.tsx": {
     "TS2304": 6,

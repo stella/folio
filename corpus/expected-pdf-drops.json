@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "drops": [
+    {
+      "document": "testWORD_emptyParaInTextbox.docx",
+      "sha256": "28a372a0932d7d5ec5032094130200124fb8c3126d2dfaa3cc63312f5d92a36e",
+      "page": 1,
+      "kind": "text",
+      "item": "text run \"preradenia\"",
+      "reason": "The row states an exact height of 981 twips and holds ten paragraphs. An exact row does not grow, so the paragraphs below its edge are cut."
+    },
+    {
+      "document": "checked_boxes.docx",
+      "sha256": "916c54edb5a1dbc8c1cdeec742be096aa86d55a586017f3d6803c9ae6c518309",
+      "page": 1,
+      "kind": "text",
+      "item": "text run \" Referring Agency Information           …\"",
+      "reason": "The row states an exact height of 273 twips, room for one line, and its heading wraps to a second. An exact row does not grow, so the second line is cut."
+    }
+  ]
+}

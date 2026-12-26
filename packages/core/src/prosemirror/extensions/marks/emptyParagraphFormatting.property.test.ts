@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 
@@ -221,7 +221,7 @@ test("random formatting and text edit sequences preserve authored paragraph defa
     right: fc.nat(20),
   });
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("editing", "suggesting"),
       fc.array(editAction, { minLength: 1, maxLength: 12 }),
       async (mode, actions) => {

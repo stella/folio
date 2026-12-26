@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -79,8 +79,8 @@ const assertRemoval = ({ nodes, link, neighbor }: AssertRemovalOptions) => {
   }
 };
 
-test("collapsed removal covers exactly one equal hyperlink across formatting segments", () => {
-  assertProperty(
+test("collapsed removal covers exactly one equal hyperlink across formatting segments", async () => {
+  await assertProperty(
     fc.property(segments, neighboringAttributes, (pieces, different) => {
       const attrs = {
         href: "https://example.com/",
@@ -133,8 +133,8 @@ const atomFactories = {
   tab: (link: Mark) => schema.node("tab", undefined, undefined, [link]),
 } as const;
 
-test("collapsed removal crosses linked inline atoms without losing content", () => {
-  assertProperty(
+test("collapsed removal crosses linked inline atoms without losing content", async () => {
+  await assertProperty(
     fc.property(segments, neighboringAttributes, (pieces, different) => {
       const attrs = {
         href: "https://example.com/",
@@ -258,8 +258,8 @@ test("removal inside a linked structured field takes the link off the whole fiel
   assertPartialFieldWidening("result");
 });
 
-test("every generated field substring widens to the whole field", () => {
-  assertProperty(
+test("every generated field substring widens to the whole field", async () => {
+  await assertProperty(
     fc.property(fc.integer({ min: 2, max: 8 }), (length) =>
       assertPartialFieldWidening("x".repeat(length)),
     ),

@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 import {
@@ -143,8 +143,8 @@ const treeCounts = (
 };
 
 describe("preflight counts and parsed tree", () => {
-  test("agree on elements and attributes for a part under the bound", () => {
-    fc.assert(
+  test("agree on elements and attributes for a part under the bound", async () => {
+    await fc.assert(
       fc.property(node, (generated) => {
         const xml = `<root>${render(generated)}</root>`;
         const scanned = assertXmlResourceLimits({
@@ -165,9 +165,9 @@ describe("preflight counts and parsed tree", () => {
 // the shortcut is checked against the encoder at and around that threshold,
 // including lone surrogates, which encode as a three-byte replacement.
 describe("byte bound", () => {
-  test("agrees with the UTF-8 encoder at every limit around the string's size", () => {
+  test("agrees with the UTF-8 encoder at every limit around the string's size", async () => {
     const encoder = new TextEncoder();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ unit: "binary", maxLength: 64 }),
         fc.integer({ min: -2, max: 2 }),

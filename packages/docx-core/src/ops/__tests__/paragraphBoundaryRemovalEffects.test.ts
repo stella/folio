@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -148,7 +148,7 @@ const SUFFIXES = {
   readonly BlockContent[]
 >;
 
-test("paragraph removal plans declare exactly the retained-boundary receiver across structural cases", () => {
+test("paragraph removal plans declare exactly the retained-boundary receiver across structural cases", async () => {
   const law = (exercised: Set<string>) =>
     fc.property(
       fc.shuffledSubarray(BOUNDARIES, {
@@ -245,12 +245,12 @@ test("paragraph removal plans declare exactly the retained-boundary receiver acr
         }
       },
     );
-  assertProperty(law(new Set()), {
+  await assertProperty(law(new Set()), {
     numRuns: 30,
     id: "paragraph removal plans declare exactly the retained-boundary receiver across structural cases",
   });
   const exercised = new Set<string>();
-  checkCoverageSample(law(exercised), COVERAGE_RUNS);
+  await checkCoverageSample(law(exercised), COVERAGE_RUNS);
   expect([...exercised].sort()).toEqual(Object.keys(REMOVAL_CASES).sort());
 });
 

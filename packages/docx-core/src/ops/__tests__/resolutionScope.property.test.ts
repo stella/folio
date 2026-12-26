@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -110,16 +110,16 @@ const oneAtATimeLaw = (tally: Tally) => {
   );
 };
 
-test("resolving changes one at a time gives what reading every paragraph for each gives", () => {
-  assertProperty(oneAtATimeLaw({ leftOut: 0 }), {
+test("resolving changes one at a time gives what reading every paragraph for each gives", async () => {
+  await assertProperty(oneAtATimeLaw({ leftOut: 0 }), {
     id: "resolution reads only the paragraphs it can change",
     numRuns: 150,
   });
 });
 
-test("the generated resolutions leave paragraphs out", () => {
+test("the generated resolutions leave paragraphs out", async () => {
   const tally: Tally = { leftOut: 0 };
-  checkCoverageSample(oneAtATimeLaw(tally), 30);
+  await checkCoverageSample(oneAtATimeLaw(tally), 30);
   expect(tally.leftOut).toBeGreaterThan(20);
 });
 

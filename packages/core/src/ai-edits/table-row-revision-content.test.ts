@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -475,7 +475,7 @@ describe("row insert/delete round trips through the reviewed views", () => {
     "the final view is the target and the original view is the base",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.array(cellWord, { minLength: 1, maxLength: 3 }), {
             minLength: 1,
             maxLength: 4,

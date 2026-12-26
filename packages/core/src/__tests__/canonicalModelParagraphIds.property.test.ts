@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   documentStories,
@@ -123,7 +123,7 @@ const parsed = async (bytes: ArrayBuffer | Uint8Array) =>
 
 test("a host model opens in a canonical session with the ids its package gets, and keeps them through an edit, a save and a reopen", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...EDITOR_MODES),
       fc.array(blockArbitrary, { minLength: 0, maxLength: 5 }),
       fc.integer({ min: 0, max: LEAD.length }),

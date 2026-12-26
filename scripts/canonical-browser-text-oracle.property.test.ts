@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -17,8 +17,8 @@ const text = fc
   .array(fc.constantFrom("a", "é", "😀", "東京", "é"), { maxLength: 5 })
   .map((parts) => parts.join(""));
 
-test("document-position text slices agree with flat text replacement across paragraphs", () => {
-  assertProperty(
+test("document-position text slices agree with flat text replacement across paragraphs", async () => {
+  await assertProperty(
     fc.property(
       fc.array(text, { minLength: 1, maxLength: 5 }),
       fc.nat(),

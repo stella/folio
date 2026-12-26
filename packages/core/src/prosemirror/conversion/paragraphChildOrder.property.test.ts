@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -205,8 +205,8 @@ describe("paragraph child order through an editor save", () => {
     }
   });
 
-  test("mixed sequences of runs and inline containers keep their order", () => {
-    fc.assert(
+  test("mixed sequences of runs and inline containers keep their order", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(...CHILD_KINDS), {
           minLength: 1,

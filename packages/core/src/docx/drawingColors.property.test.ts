@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 
@@ -116,7 +116,7 @@ const paintedFill = (host: Host | "note", document: Document) => {
 describe("drawing colors", () => {
   test("an edit inside a box leaves its color elements as authored", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           host: fc.constantFrom(...HOSTS),
           fill: fc.constantFrom("solid", "gradient"),
@@ -158,7 +158,7 @@ describe("drawing colors", () => {
       { index: "accent2", slot: "accent2" },
     ] as const;
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("body", "note"),
         fc.constantFrom(...mapped),
         fc.constantFrom(...slots),
@@ -179,11 +179,11 @@ describe("drawing colors", () => {
     );
   });
 
-  test("a color built without markup writes values the schema allows", () => {
+  test("a color built without markup writes values the schema allows", async () => {
     const hexByte = fc
       .integer({ min: 0, max: 255 })
       .map((byte) => byte.toString(16).padStart(2, "0"));
-    assertProperty(
+    await assertProperty(
       fc.property(hexByte, hexByte, fraction, (tint, shade, alpha) => {
         const color: DrawingColorValue = {
           themeColor: "accent1",

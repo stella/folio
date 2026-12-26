@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -104,7 +104,7 @@ test(
   "point threads retire with their last anchor while source orphans survive edits, inverse and save",
   async () => {
     await assertProperty(
-      fc.asyncProperty(shape, async (example) => {
+      fc.property(shape, async (example) => {
         const source = await createDocx(documentOf(example));
         const parsed = await parse(source);
         expect(

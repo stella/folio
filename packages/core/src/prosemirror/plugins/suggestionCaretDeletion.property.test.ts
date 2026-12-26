@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { DOMParser } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
@@ -275,7 +275,7 @@ test(
                   deletedLength,
                   character,
                 });
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.record({
           direction: fc.constantFrom("forward", "backward"),

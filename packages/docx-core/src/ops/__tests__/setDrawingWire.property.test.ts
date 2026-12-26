@@ -4,7 +4,7 @@
  * its size or wrap, or states either with the wrong type, before apply.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

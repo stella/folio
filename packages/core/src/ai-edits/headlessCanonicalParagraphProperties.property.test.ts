@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -22,6 +22,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import * as patchAsRead from "../canonical/paragraphPatchAsRead";
 import {
@@ -262,7 +263,7 @@ const liveAndReopened = async (buffer: ArrayBuffer, draw: Draw) => {
 };
 
 const law = (buffer: ArrayBuffer, tally: { applied: number }) =>
-  fc.asyncProperty(drawArbitrary, async (draw) => {
+  fc.property(drawArbitrary, async (draw) => {
     const read = await liveAndReopened(buffer, draw);
     if (read === null) return;
     tally.applied += 1;
@@ -294,8 +295,8 @@ const DIRECT_AFTER_TRACKED: Draw = {
 describe("paragraph properties an operation sets", () => {
   test(
     "only draws requests accepted by the operation schema",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(drawArbitrary, (draw) => {
           // Splitting validates both property draws, even when the save law's
           // operation only uses the first one.
@@ -348,7 +349,7 @@ describe("paragraph properties an operation sets", () => {
       }));
       const buffer = await fixture();
       try {
-        const result = await fc.check(
+        const result = await runDetails(
           law(buffer, { applied: 0 }),
           propertyConfig({
             numRuns: 1,

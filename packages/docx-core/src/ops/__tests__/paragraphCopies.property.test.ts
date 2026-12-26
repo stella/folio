@@ -11,7 +11,7 @@
  * story does not hold, is refused.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -41,7 +41,7 @@ const copyOf = (paragraph: Paragraph): Paragraph => {
 };
 
 describe("paragraph copies", () => {
-  test("stand in their paragraphs' places and keep the contract", () => {
+  test("stand in their paragraphs' places and keep the contract", async () => {
     const law = (counts: {
       copied: number;
       unchecked: number;
@@ -113,21 +113,21 @@ describe("paragraph copies", () => {
           counts.copied += copies.size;
         },
       );
-    assertProperty(law({ copied: 0, unchecked: 0, viewed: 0 }), {
+    await assertProperty(law({ copied: 0, unchecked: 0, viewed: 0 }), {
       id: "paragraph copies keep places and the contract",
       numRuns: 300,
     });
     // The property's run count, which the thresholds were set for.
     const COVERAGE_RUNS = 300;
     const counts = { copied: 0, unchecked: 0, viewed: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.copied).toBeGreaterThan(300);
     expect(counts.unchecked).toBeGreaterThan(50);
     // Section views held copied paragraphs, so their check ran.
     expect(counts.viewed).toBeGreaterThan(20);
   });
 
-  test("a broken unchecked document stays refused, and false copies are refused", () => {
+  test("a broken unchecked document stays refused, and false copies are refused", async () => {
     const law = (counts: { refused: number }) =>
       fc.property(
         documentArbitrary,
@@ -198,14 +198,14 @@ describe("paragraph copies", () => {
           ).toThrow("must replace a paragraph of its story");
         },
       );
-    assertProperty(law({ refused: 0 }), {
+    await assertProperty(law({ refused: 0 }), {
       id: "paragraph copies of a broken document",
       numRuns: 100,
     });
     // The property's run count, which the threshold was set for.
     const COVERAGE_RUNS = 100;
     const counts = { refused: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.refused).toBeGreaterThan(20);
   });
 });

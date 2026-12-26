@@ -9,7 +9,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
@@ -379,7 +379,7 @@ const EXAMPLES: [Segment[]][] = [
 test(
   "canonical Backspace and Delete remove exactly one whole grapheme cluster in editing and suggesting",
   async () => {
-    await assertProperty(fc.asyncProperty(paragraphArb, checkParagraph), {
+    await assertProperty(fc.property(paragraphArb, checkParagraph), {
       numRuns: 12,
       examples: EXAMPLES,
       id: "canonical Backspace and Delete remove exactly one whole grapheme cluster in editing and suggesting",

@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -27,6 +27,7 @@ import {
   parseConsumerArgs,
 } from "./consumer-scenario-args";
 import { extractFailureMarkers } from "./failure-fingerprints";
+import { failureClass } from "./fuzz-failure-class";
 import {
   artifactInputs,
   AUTO_CLOSE_CLEAN_RUNS,
@@ -35,6 +36,7 @@ import {
   collectFindings,
   type Context,
   type Finding,
+  findingsSummary,
   LABEL,
   MAX_LISTED_SEEDS,
   parseClosingCommitPages,
@@ -48,17 +50,20 @@ import {
   readFindings,
   renderSignatureIssue,
   requireFindings,
+  requireKnown,
   RUN_TRIGGER,
   shellWords,
   signatureOf,
   type SignatureState,
   TITLE_FORMAT,
   TITLE_PREFIX,
+  unexplainedFailures,
 } from "./fuzz-failure-issues";
 import {
   fileClasses,
   type Issue,
   type IssueStore,
+  type JudgedFinding,
   QUIET_LABEL,
 } from "./fuzz-issue-classes";
 
@@ -765,8 +770,8 @@ const signatureState = fc
 
 test(
   "a signature issue body round-trips its state",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(signatureState, (state) => {
         const { body } = renderSignatureIssue(state);
         expect(parseSignatureState({ number: 1, body })).toEqual(state);
@@ -1020,8 +1025,8 @@ test("legacy replay conversion preserves unsupported shell commands", () => {
 
 test(
   "scenario shell quoting decodes every generated word",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(fc.array(fc.string(), { maxLength: 20 }), (values) => {
         expect(
           shellWords(values.map(shellQuote).join(" "))?.map(
@@ -1072,7 +1077,7 @@ test("legacy environment-only and flags-only replays resolve through the shared 
 
 test(
   "converted legacy replays resolve to the runner's merged inputs",
-  () => {
+  async () => {
     const replayInputs = CONSUMER_SCENARIO_REPLAY_INPUTS.map(
       ({ env, flag }) => ({
         env,
@@ -1089,7 +1094,7 @@ test(
       fc.constantFrom(...options),
       fc.stringMatching(/^\/[a-zA-Z0-9_-]{1,20}$/u),
     );
-    assertProperty(
+    await assertProperty(
       fc.property(
         generatedInputs,
         generatedInputs,
@@ -1325,6 +1330,129 @@ test("failed runs without markers fail; malformed marker lines carry a clear loc
       "Malformed FOLIO_FAILURE line 2",
     );
   }
+});
+
+test("a failed run passes only when an open issue tracks everything it found", () => {
+  const known = {
+    fingerprint: "0123456789abcdef",
+    issue: "#1",
+    standing: "open",
+    isListed: true,
+  } as const satisfies JudgedFinding;
+  expect(() => requireKnown([known])).not.toThrow();
+  for (const standing of ["opened", "reopened", "closed", "awaiting"] as const)
+    expect(() =>
+      requireKnown([known, { ...known, issue: "#2", standing }]),
+    ).toThrow("1 of 2 findings");
+  const summary = findingsSummary([
+    known,
+    { ...known, issue: "#2", isListed: false },
+    { ...known, issue: "#3", standing: "closed" },
+  ]);
+  expect(summary).toContain("Fuzz findings: 2 known, 1 not");
+  expect(summary).toContain("#2 `0123456789abcdef`: known, its issue is open;");
+  expect(summary.indexOf("#3")).toBeLessThan(summary.indexOf("#1"));
+  expect(summary).toContain("is not a clean run");
+});
+
+test("the reporter exits by the issues it reads", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "folio-verdict-"));
+  try {
+    const found = marker(1);
+    writeFileSync(
+      path.join(root, "run.log"),
+      `FOLIO_FAILURE ${JSON.stringify(found)}\n✖ failing tests:\n\ntest at a.test.ts:1:1\n✖ a (1ms)\n  Error: Replay: ${found.repro}\nℹ cancelled 0\n`,
+    );
+    const { title } = failureClass(found.test, found.assertion);
+    const issue = (state: "open" | "closed") => ({
+      number: 1,
+      title,
+      body: null,
+      created_at: "2026-01-01T00:00:00Z",
+      state,
+      closed_at: state === "open" ? null : "2026-01-02T00:00:00Z",
+      state_reason: state === "open" ? null : "completed",
+    });
+    const report = (answer: string) => {
+      // Stands in for `gh`: lists the issues, accepts every write.
+      writeFileSync(
+        path.join(root, "gh"),
+        `#!/bin/sh\ncase "$*" in\n*"issues?"*) ${answer} ;;\n*"issue create"*) echo https://github.com/o/r/issues/2 ;;\n*"issue view"*) echo '${JSON.stringify({ number: 2, title: "New", state: "OPEN", body: "", createdAt: "2026-01-03T00:00:00Z", closedAt: null, stateReason: null })}' ;;\nesac\n`,
+        { mode: 0o755 },
+      );
+      return expectExited(
+        runChild(
+          [
+            "bun",
+            "scripts/fuzz-failure-issues.ts",
+            "--log",
+            path.join(root, "run.log"),
+            "--lane",
+            "nightly-swarm-fuzz",
+            "--result",
+            "failure",
+            "--trigger",
+            "scheduled",
+          ],
+          {
+            cwd: path.resolve(import.meta.dir, ".."),
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env["PATH"] ?? ""}`,
+              GITHUB_STEP_SUMMARY: "",
+            },
+          },
+        ),
+      );
+    };
+    const listing = (state: "open" | "closed") =>
+      `echo '${JSON.stringify([issue(state)]).replaceAll("'", String.raw`'\''`)}'`;
+    const known = report(listing("open"));
+    expect(known.stderr).toBe("");
+    expect(known.exitCode).toBe(0);
+    expect(known.stdout).toContain("Fuzz findings: 1 known, 0 not");
+    const settled = report(listing("closed"));
+    expect(settled.exitCode).not.toBe(0);
+    expect(settled.stderr).toContain("1 of 1 findings are not tracked");
+    const unanswered = report("echo 'HTTP 404' >&2; exit 1");
+    expect(unanswered.exitCode).not.toBe(0);
+    expect(unanswered.stderr).toContain("404");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a failed run says what failed beside its findings", () => {
+  const totals = "ℹ tests 2\nℹ fail 1\nℹ cancelled 0\n";
+  const failing = (...errors: string[]) =>
+    `✖ failing tests:\n${errors.map((error, index) => `\ntest at a.test.ts:1:${index}\n✖ case ${index} (1ms)\n  Error: ${error}\n`).join("")}`;
+  const closing =
+    "✗ consumer-scenarios: scenarios failed (FOLIO_SCENARIO_SEED=1 reproduces the fuzz runs).\n";
+  const replay = "Replay: bun scripts/consumer-scenarios.ts";
+  const [recorded] = fixtureMarkers;
+  if (recorded === undefined) throw new Error("Expected a marker");
+  const explained = [
+    totals + failing(replay) + closing,
+    totals +
+      failing(`2 failing fingerprint(s):\n    a ×1 b: c\n      ${replay}`),
+    `${fixtureLog}\n${totals}${failing(`flow with seed ${recorded.seed} (a) failed`)}`,
+    "Ran 12 tests across 3 files. [1.00s]\n",
+    "  1 failed\n  4 passed (2.0m)\n",
+  ];
+  expect(unexplainedFailures(explained)).toEqual([]);
+  expect(
+    unexplainedFailures([
+      failing(replay),
+      totals.replace("cancelled 0", "cancelled 1"),
+      totals + failing(replay, "Out of memory"),
+      `${totals}✗ consumer-scenarios: 2 required coverage cell(s) had no applied operation.\n`,
+    ]),
+  ).toEqual([
+    "a runner stopped before its totals",
+    "a runner stopped before its totals",
+    "✖ case 1 (1ms)",
+    "✗ consumer-scenarios: 2 required coverage cell(s) had no applied operation.",
+  ]);
 });
 
 test("artifact discovery keeps matrix logs separate and scopes shared browser artifacts", () => {

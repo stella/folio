@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -224,7 +224,7 @@ describe("bilingual body block preservation", () => {
     "every non-stamped block survives random mixed body sequences in source order",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               unit: fc.constantFrom(...Object.values(UNITS)),

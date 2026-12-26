@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   PAGED_SCROLL_NAVIGATION_CASES,

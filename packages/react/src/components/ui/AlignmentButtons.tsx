@@ -116,7 +116,7 @@ export function AlignmentButtons({
       <PopoverPopup
         side="bottom"
         sideOffset={4}
-        className="flex gap-0.5 p-1"
+        className="folio-root flex gap-0.5 p-1"
         onMouseDown={stopMouseDownPropagation}
       >
         {OPTIONS.map((opt) => (

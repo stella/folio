@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 export type InterleavingAction =
   | { kind: "suggest"; text: string }
@@ -13,10 +13,18 @@ const textArbitrary = fc
   })
   .map((words) => words.join(" "));
 const suggestArbitrary = textArbitrary.map(
-  (text) => ({ kind: "suggest", text }) as const,
+  (text) =>
+    ({
+      kind: "suggest",
+      text,
+    }) as const,
 );
 const typingArbitrary = textArbitrary.map(
-  (text) => ({ kind: "typing", text }) as const,
+  (text) =>
+    ({
+      kind: "typing",
+      text,
+    }) as const,
 );
 const remainingArbitrary = fc.oneof(
   suggestArbitrary,

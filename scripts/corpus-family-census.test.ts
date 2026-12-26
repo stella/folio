@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { CORPUS_EVIDENCE, type CorpusFileId } from "./lib/corpus-census";
@@ -132,7 +132,7 @@ describe("FamilyCensusBuilder", () => {
 describe("mergeFamilyCensuses", () => {
   test("interleaved shards preserve every file cost in canonical order", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 3, max: 20 }),
         fc.integer({ min: 2, max: 5 }),
         async (count, shardCount) => {

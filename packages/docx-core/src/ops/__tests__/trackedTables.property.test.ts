@@ -1,6 +1,6 @@
 /** Tracked whole-table and terminal-carrier laws across container, cell and text shapes. */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
@@ -369,8 +369,8 @@ describe("tracked whole table properties", () => {
   for (const family of families) {
     test(
       `${family}: L1 accept, L2 reject, L4 inverse, L5 determinism, L6 locality and S8 review shape`,
-      () => {
-        assertProperty(
+      async () => {
+        await assertProperty(
           fc.property(shapes, (shape) => {
             const anchors = [
               makeParagraph(1, shape),
@@ -498,8 +498,8 @@ describe("tracked whole table properties", () => {
 
   test(
     "L3 batches: table insertion, original-span deletion and other-table deletion resolve together or separately",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(shapes, (shape) => {
           const textShape = { ...shape, text: shape.text || "source" };
           const original = documentOf(shape, [
@@ -586,8 +586,8 @@ describe("tracked whole table properties", () => {
 
   test(
     "incomplete moves and conflicting revisions refuse atomically",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           shapes,
           fc.constantFrom("rowRevision", "moveFrom", "moveTo", "finalMark"),
@@ -742,8 +742,8 @@ describe("tracked whole table properties", () => {
 
   test(
     "partial resolution retains cell final marks after keeping rows and restores them exactly through inverses",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           shapes,
           fc.constantFrom("insertion", "deletion"),
@@ -828,8 +828,8 @@ describe("tracked whole table properties", () => {
 
 test(
   "deleting a wholly own inserted table withdraws it across table shapes",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         shapes.filter(({ placement }) => placement !== "terminal"),
         (shape) => {
@@ -866,8 +866,8 @@ test(
 
 test(
   "whole-table and whole-column withdrawal clean up the inserted table's final note reference",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         shapes.filter(
           ({ placement, rows, cells }) =>
@@ -987,8 +987,8 @@ test(
 
 test(
   "tables in a wrapper without a local paragraph resolve and undo at the outer anchor",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         shapes,
         fc.constantFrom("sdt", "customXml", "wrapperCell"),
@@ -1048,8 +1048,8 @@ test(
 
 test(
   "complete moves within a row retain their own revisions",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(shapes, fc.boolean(), (shape, insert) => {
         const text = shape.text || "moved";
         const info = stamp(50);

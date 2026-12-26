@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 
 import {
@@ -491,8 +491,8 @@ test.each([
   ["without padding, beside sibling cells", treeOf(fc.constant(0), false)],
 ] as const)(
   "every line of every nested row is whole on some page of both painters: %s",
-  (_label, shape) => {
-    fc.assert(
+  async (_label, shape) => {
+    await fc.assert(
       fc.property(
         fc.record({
           pageHeight: fc.integer({ min: 240, max: 520 }),

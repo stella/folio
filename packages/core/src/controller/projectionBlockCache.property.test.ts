@@ -11,7 +11,7 @@
  * text boxes, are projected both ways after every edit.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -234,7 +234,7 @@ describe("a projection reusing converted blocks across story versions", () => {
     // runs, at the same ratio.
     const RUNS = 100;
     const counts = { marked: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.marked).toBeGreaterThan(RUNS / 8);
   });
 });

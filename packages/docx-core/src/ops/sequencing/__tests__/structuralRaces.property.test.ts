@@ -14,7 +14,7 @@
  */
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import { itemAt } from "../../../../../../test/itemAt";
@@ -468,14 +468,14 @@ const EXAMPLES: [Step[]][] = [
 
 test(
   "racing splits, section settings and comments keep what each peer chose",
-  () => {
-    assertProperty(law(emptyCoverage()), {
+  async () => {
+    await assertProperty(law(emptyCoverage()), {
       numRuns: 120,
       examples: EXAMPLES,
       id: "structural races between two peers",
     });
     const coverage = emptyCoverage();
-    checkCoverageSample(law(coverage), 24, {
+    await checkCoverageSample(law(coverage), 24, {
       map: ([steps], index) => {
         const [race] = itemAt(EXAMPLES, index % EXAMPLES.length);
         return [[...race, ...steps]] satisfies [Step[]];

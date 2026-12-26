@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -17,8 +17,8 @@ const paragraph = (id: number): Paragraph => ({
 
 test(
   "independent note insertions commute over authored lists and undo exactly",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.uniqueArray(fc.integer({ min: 1, max: 30 }), {
           minLength: 2,

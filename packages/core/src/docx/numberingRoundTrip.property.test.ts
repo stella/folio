@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraphNumberingFromSlots,
@@ -141,8 +141,8 @@ const overrides: fc.Arbitrary<ParagraphNumberingOverride | undefined> = fc
 describe("a stated override is a fixed point of parse → save → parse", () => {
   test(
     "over every slot pair a package can carry",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(overrides, (stated) => {
           expect(savedAndReread(stated)).toEqual(stated);
         }),
@@ -156,8 +156,8 @@ describe("a stated override is a fixed point of parse → save → parse", () =>
 // That the `none` arm has no slot for a level at all is proved in
 // `typecheck/model/paragraphNumbering.typecheck.ts` in `@stll/docx-core`.
 describe("a cancellation carries no level", () => {
-  test("whatever level the package stated beside the reserved id", () => {
-    fc.assert(
+  test("whatever level the package stated beside the reserved id", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: -2, max: 12 }), (ilvl) => {
         expect(paragraphNumberingFromSlots({ ilvl, numId: 0 })).toEqual({
           kind: "none",
@@ -167,8 +167,8 @@ describe("a cancellation carries no level", () => {
     );
   });
 
-  test("so nothing resolves the reserved id to a reference", () => {
-    fc.assert(
+  test("so nothing resolves the reserved id to a reference", async () => {
+    await fc.assert(
       fc.property(overrides, (stated) => {
         const resolved = resolveParagraphNumbering(stated);
         if (resolved.kind === "reference") {
@@ -266,8 +266,8 @@ describe("a style that cancels the numbering its base supplies", () => {
 describe("the editor round trip keeps what the paragraph stated", () => {
   test(
     "over every arm, direct and inside a recorded w:pPrChange",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(overrides, overrides, (stated, previous) => {
           const document = documentWith({
             formatting: stated === undefined ? {} : { numPr: stated },
@@ -313,8 +313,8 @@ const NUMBER_FORMATS = [
 describe("bullet detection reads the level, not the instance id", () => {
   test(
     "over generated numbering definitions",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.nat({ max: 20 }).map((offset) => offset + 1),
           fc.nat({ max: 8 }),

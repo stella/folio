@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
@@ -158,7 +158,7 @@ test(
   "style edits preserve declarations across inheritance chains",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(tier, { minLength: 1, maxLength: 4 }),
         fc.constantFrom("paragraph", "table"),
         fc.boolean(),
@@ -466,7 +466,7 @@ test(
   "style element edits preserve unchanged source bytes and extensions",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(selection, { maxLength: 3 }),
         selection,
         async (parents, additions) => {
@@ -700,7 +700,7 @@ test(
   "styles keep the source namespace across prefix and conformance choices",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("w", "x", ""),
         fc.boolean(),
         fc.constantFrom("default", "indent", "bold"),
@@ -833,7 +833,7 @@ test(
   "a cloned style inherits every unchanged formatting element after reopen",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 100, max: 900 }),
         fc.boolean(),
         fc.constantFrom("repack", "full", "prefer-selective", "create"),
@@ -1047,7 +1047,7 @@ test(
   "numbering changes preserve inherited and owned indent groups on added styles",
   async () => {
     await assertProperty(
-      fc.asyncProperty(fc.integer({ min: 100, max: 900 }), async (amount) => {
+      fc.property(fc.integer({ min: 100, max: 900 }), async (amount) => {
         const same = `<w:ind w:left="${amount}" w:firstLine="60"/>`;
         const different = `<w:ind w:left="${amount + 1}"/>`;
         const rows = [

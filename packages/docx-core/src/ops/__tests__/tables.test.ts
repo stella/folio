@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -181,8 +181,8 @@ describe("whole table operations", () => {
     }
   });
 
-  test("tables placed beside tables preserve topology, review outcomes and wire history", () => {
-    assertProperty(
+  test("tables placed beside tables preserve topology, review outcomes and wire history", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("beforeTable", "afterTable"),
         fc.constantFrom("start", "end", "touching"),

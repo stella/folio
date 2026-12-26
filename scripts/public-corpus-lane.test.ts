@@ -95,7 +95,7 @@ test("public corpus generation stays outside PR gates and files findings with a 
   expect(report["with"]).toEqual({
     "artifact-pattern": "public-corpus-full-flows",
     lane: "nightly-public-corpus-flows",
-    result: "${{ needs.corpus-flows.result }}",
+    result: "${{ needs.corpus-flows.outputs.corpus_flows_outcome }}",
   });
   const dispatcher = workflow("continuous-fuzz.yml").jobs[
     "public-corpus-flows"

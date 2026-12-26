@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { withoutParagraphIds } from "@stll/folio-core/docx/__tests__/paragraphIds";
@@ -149,7 +149,7 @@ describe("declared operation refusals", () => {
     "refusal accounting merges, deduplicates per file and never counts a pass",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.array(fc.constantFrom(...OPS), { minLength: 1, maxLength: 4 }),
             {

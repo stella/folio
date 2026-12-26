@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -126,8 +126,8 @@ const propertiesOf = (saved: string): string =>
   );
 
 describe("a table's property set survives a rebuild", () => {
-  test("every declared child comes back, and the save after it is a fixed point", () => {
-    fc.assert(
+  test("every declared child comes back, and the save after it is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuild(SAMPLES[name]);
 
@@ -138,8 +138,8 @@ describe("a table's property set survives a rebuild", () => {
     );
   });
 
-  test("a child the reader takes nothing from keeps its bytes", () => {
-    fc.assert(
+  test("a child the reader takes nothing from keeps its bytes", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...UNREAD_CHILDREN), (child) => {
         const saved = rebuild(`<w:tblStyle w:val="TableGrid"/>${child}`);
 
@@ -192,12 +192,12 @@ describe("a table's property set survives a rebuild", () => {
     );
   });
 
-  test("every declared child survives the editor projection", () => {
+  test("every declared child survives the editor projection", async () => {
     // `TableAttrs._originalFormatting` carries the whole record through
     // ProseMirror, so the sink and the newly modelled properties ride it; the
     // assertion is that the way back does not rebuild the element from the
     // handful of attrs the editor surfaces.
-    assertProperty(
+    await assertProperty(
       // The comparison is the property set alone: the editor gives every cell
       // an explicit width, which is a decision about cells and not about this.
       fc.property(fc.constantFrom(...DECLARED), (name) => {

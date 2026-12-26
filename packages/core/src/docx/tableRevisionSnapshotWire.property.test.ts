@@ -9,7 +9,7 @@
  * table then applies and its revisions reject cleanly.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -175,7 +175,7 @@ const readTable = async (): Promise<Table> => {
 test("a table's property revision snapshots cross the wire checked whole", async () => {
   const table = await readTable();
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.option(fc.constantFrom(...Object.values(SNAPSHOT_BREAKS)), {
         nil: undefined,
       }),

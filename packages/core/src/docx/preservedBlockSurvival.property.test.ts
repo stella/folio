@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -149,7 +149,7 @@ const markerFor = (kind: PreservedKind): string =>
 describe("a block child folio does not model survives in place", () => {
   test("every kind, in every position, comes back between the same blocks", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...PRESERVED_KINDS),
         fc.constantFrom(...PLACEMENT_VALUES),
         async (kind, placement) => {

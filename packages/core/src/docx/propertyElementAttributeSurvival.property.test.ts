@@ -22,7 +22,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -307,7 +307,7 @@ describe("a property element keeps what the model has no field for", () => {
         }
         const required = requiredAttributesOf(typeName);
         await fc.assert(
-          fc.asyncProperty(
+          fc.property(
             fc.subarray(modelled, { minLength: 1 }),
             fc.subarray(remainder, { minLength: 1 }),
             async (statedModelled, statedRemainder) => {

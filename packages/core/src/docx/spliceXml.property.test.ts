@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -150,8 +150,8 @@ const overlaps = (splices: readonly XmlSplice[]): boolean =>
   );
 
 describe("spliceXml", () => {
-  test("non-overlapping splices in any order equal applying them one at a time", () => {
-    fc.assert(
+  test("non-overlapping splices in any order equal applying them one at a time", async () => {
+    await fc.assert(
       fc.property(disjointCaseArb, ({ xml, splices }) => {
         expect(spliceXml(xml, splices)).toBe(spliceOneAtATime(xml, splices));
       }),
@@ -159,8 +159,8 @@ describe("spliceXml", () => {
     );
   });
 
-  test("any splices, overlapping ones included, equal applying them one at a time", () => {
-    fc.assert(
+  test("any splices, overlapping ones included, equal applying them one at a time", async () => {
+    await fc.assert(
       fc.property(anyCaseArb, ({ xml, splices }) => {
         expect(spliceXml(xml, splices)).toBe(spliceOneAtATime(xml, splices));
       }),
@@ -168,8 +168,8 @@ describe("spliceXml", () => {
     );
   });
 
-  test("overlapping source regions are refused", () => {
-    fc.assert(
+  test("overlapping source regions are refused", async () => {
+    await fc.assert(
       fc.property(
         anyCaseArb.filter(({ splices }) => overlaps(splices)),
         ({ xml, splices }) => {

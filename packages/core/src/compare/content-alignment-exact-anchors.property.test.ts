@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -207,7 +207,7 @@ describe("gap-local exact block anchors", () => {
     expect(exactPairs).toEqual(["Beta"]);
   });
 
-  test("preserves the historical exact subsequence for generated unique permutations", () => {
+  test("preserves the historical exact subsequence for generated unique permutations", async () => {
     const texts = [
       "Alpha",
       "Beta",
@@ -218,7 +218,7 @@ describe("gap-local exact block anchors", () => {
       "Eta",
       "Theta",
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.shuffledSubarray(texts, {
           minLength: texts.length,
@@ -252,7 +252,7 @@ describe("gap-local exact block anchors", () => {
     );
   });
 
-  test("reconstructs generated repeated, blank, and Unicode sequences", () => {
+  test("reconstructs generated repeated, blank, and Unicode sequences", async () => {
     const texts = fc.array(
       fc.constantFrom(
         "",
@@ -266,7 +266,7 @@ describe("gap-local exact block anchors", () => {
       ),
       { maxLength: 20 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(texts, texts, (baseTexts, revisedTexts) => {
         const base = positionalBlocks(baseTexts, "base");
         const revised = positionalBlocks(revisedTexts, "revised");
@@ -285,8 +285,8 @@ describe("gap-local exact block anchors", () => {
   });
 });
 
-test("persisted exact neighbours anchor generated edits around a recreated relocation", () => {
-  assertProperty(
+test("persisted exact neighbours anchor generated edits around a recreated relocation", async () => {
+  await assertProperty(
     fc.property(
       fc.stringMatching(/^[A-Za-z]{1,12}$/u),
       fc.integer({ min: 1, max: 8 }),

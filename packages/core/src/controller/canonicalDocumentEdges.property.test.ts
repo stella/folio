@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { AllSelection, EditorState } from "prosemirror-state";
 
 import {
@@ -12,8 +12,8 @@ import type { Paragraph } from "../types/document";
 
 test(
   "every canonical input owner resolves document edges as content gaps",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc

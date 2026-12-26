@@ -7,7 +7,7 @@
  */
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import { coverageSample } from "../../../../../../test/property-coverage";
@@ -244,8 +244,8 @@ const undoesExactly = (picked: Scenario): void => {
 
 test(
   "a refused insertion leaves typing beside it as it would fare alone",
-  () => {
-    assertProperty(fc.property(scenario, keepsTyping), {
+  async () => {
+    await assertProperty(fc.property(scenario, keepsTyping), {
       numRuns: 300,
       id: "a refused insertion leaves typing beside it alone",
     });
@@ -255,8 +255,8 @@ test(
 
 test(
   "undoing the insertion is exact with and without typing beside it",
-  () => {
-    assertProperty(fc.property(scenario, undoesExactly), {
+  async () => {
+    await assertProperty(fc.property(scenario, undoesExactly), {
       numRuns: 300,
       id: "undoing an insertion beside typing is exact",
     });
@@ -264,8 +264,8 @@ test(
   propertyTestTimeout(30_000),
 );
 
-test("the cases reach every wrapper, marker and insertion kind", () => {
-  const sample = coverageSample(scenario, 200);
+test("the cases reach every wrapper, marker and insertion kind", async () => {
+  const sample = await coverageSample(scenario, 200);
   for (const place of ["anchorIn", "neighbourIn"] as const)
     expect(new Set(sample.map((picked) => picked[place])).size).toBe(3);
   expect(new Set(sample.flatMap(({ between }) => between)).size).toBe(3);

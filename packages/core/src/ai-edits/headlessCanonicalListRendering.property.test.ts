@@ -14,7 +14,7 @@ import { panic } from "better-result";
  * formatting, on paragraphs whose style indents or numbers them too.
  */
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -317,7 +317,7 @@ const liveAndReopened = async (buffer: ArrayBuffer, draw: Draw) => {
 };
 
 const law = (buffer: ArrayBuffer, tally: { applied: number }) =>
-  fc.asyncProperty(drawArbitrary, async (draw) => {
+  fc.property(drawArbitrary, async (draw) => {
     const read = await liveAndReopened(buffer, draw);
     if (read === null) return;
     tally.applied += 1;

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -165,8 +165,8 @@ const occurrenceArbitrary = fc
     };
   });
 
-test("normalization preserves standing occurrences, retained quotas, and reaches a fixed point", () => {
-  assertProperty(
+test("normalization preserves standing occurrences, retained quotas, and reaches a fixed point", async () => {
+  await assertProperty(
     fc.property(
       fc.array(occurrenceArbitrary, { maxLength: 60 }),
       (occurrences) => {

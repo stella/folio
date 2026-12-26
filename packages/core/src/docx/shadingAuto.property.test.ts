@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -188,8 +188,8 @@ describe("w:shd auto", () => {
 
   test(
     "every tier reads a fill the same way",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...FILL_VALUES), (fill) => {
           const tiers = [
             runShading(fill),

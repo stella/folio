@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { OP_STORIES } from "@stll/docx-core/ops";
@@ -98,7 +98,7 @@ const documentXmlOf = async (buffer: ArrayBuffer): Promise<string> => {
 
 test("canonical joins save the exact generated section removal count", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.integer({ min: 1, max: 4 }), async (count) => {
+    fc.property(fc.integer({ min: 1, max: 4 }), async (count) => {
       const source = await createDocx(documentWithSectionEndpoints(count), {
         updateModifiedDate: false,
       });

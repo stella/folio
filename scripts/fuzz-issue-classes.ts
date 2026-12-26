@@ -525,15 +525,16 @@ const LEGACY_RECORDED_NOTE =
  * a closure covers the exact fingerprints it listed, never the rest of the
  * family and never a shared `primary`.
  */
-const coveredFingerprints = (issue: ClosedIssue): Set<unknown> => {
+const coveredFingerprints = (issue: ClosedIssue): Set<string> => {
   if (
     !closedWithoutFix(issue) ||
     issue.body?.includes(LEGACY_RECORDED_NOTE) === true
   )
     return new Set();
   const key = markedKey(issue);
-  return new Set<unknown>([
-    legacyState(issue)?.["fingerprint"],
+  const legacy = legacyState(issue)?.["fingerprint"];
+  return new Set([
+    ...(typeof legacy === "string" ? [legacy] : []),
     ...(key === undefined ? [] : (readClassState(issue, key)?.seeds ?? [])).map(
       ({ fingerprint }) => fingerprint,
     ),
@@ -586,10 +587,7 @@ export const fingerprintsTrackedBy = (
         ? listedFingerprints(
             stateOfIssue(issue) ?? { seeds: [], signatures: [] },
           )
-        : [...coveredFingerprints(issue)].filter(
-            (fingerprint): fingerprint is string =>
-              typeof fingerprint === "string",
-          );
+        : [...coveredFingerprints(issue)];
     for (const fingerprint of fingerprints)
       if (!tracked.has(fingerprint)) tracked.set(fingerprint, issue.number);
   }
@@ -604,6 +602,22 @@ export const QUIET_LABEL = {
 };
 export const QUIET_AFTER_CLEAN_RUNS = 7;
 
+/**
+ * Where a finding stood when its run filed it. Only `open` is known work: a
+ * closed issue says it is settled, which the finding contradicts, and one
+ * past the brake has no issue of its own yet.
+ */
+export type FindingStanding =
+  "open" | "opened" | "reopened" | "closed" | "awaiting";
+export type JudgedFinding = {
+  fingerprint: string;
+  /** The issue it was filed to, as `#<number>`. */
+  issue: string;
+  standing: FindingStanding;
+  /** Whether its issue listed this very fingerprint before the run. */
+  isListed: boolean;
+};
+
 type FileClassesOptions = {
   findings: readonly Finding[];
   context: Context;
@@ -613,6 +627,8 @@ type FileClassesOptions = {
   isAncestor?: (ancestor: string, descendant: string) => Promise<Ancestry>;
   /** Told the families the brake listed on the standing issue, for the run's summary. */
   awaiting?: (families: readonly AwaitingFamily[]) => void;
+  /** Told where each finding stood, for the run's verdict. */
+  judged?: (findings: readonly JudgedFinding[]) => void;
   /**
    * Whether this run may count as clean for the families it did not see. A
    * run that failed without producing findings broke before it checked
@@ -930,14 +946,27 @@ export const fileClasses = async ({
   known,
   isAncestor = gitAncestry,
   awaiting,
+  judged,
   countsClean = true,
 }: FileClassesOptions): Promise<Filed[]> => {
   const run =
     context.runUrl ?? `${context.source}:${context.sha ?? context.date}`;
   const now = Date.parse(context.date);
   const filed = new Map<string, Set<string>>();
-  const file = (fingerprints: Iterable<string>, issue: number): void => {
+  const standings = new Map<string, JudgedFinding>();
+  const file = (
+    fingerprints: Iterable<string>,
+    issue: number,
+    standing: FindingStanding,
+    listed: ReadonlySet<string> = new Set(),
+  ): void => {
     for (const fingerprint of fingerprints) {
+      standings.set(`${fingerprint} ${issue}`, {
+        fingerprint,
+        issue: `#${issue}`,
+        standing,
+        isListed: listed.has(fingerprint),
+      });
       const references = filed.get(fingerprint) ?? new Set<string>();
       references.add(`#${issue}`);
       filed.set(fingerprint, references);
@@ -952,6 +981,12 @@ export const fileClasses = async ({
       known.get(finding.record.marker.primary ?? fingerprint);
     if (tracked !== undefined) {
       filed.set(fingerprint, new Set([tracked]));
+      standings.set(fingerprint, {
+        fingerprint,
+        issue: tracked,
+        standing: "open",
+        isListed: true,
+      });
       continue;
     }
     for (const record of finding.records) {
@@ -1030,6 +1065,7 @@ export const fileClasses = async ({
     const preserved = preservedBodyFields(issue.body);
     const state = previousState ?? emptyState(key);
     const wasQuiet = state.quiet;
+    const listedBefore = new Set(listedFingerprints(state));
     // The fix closed every fingerprint listed so far; `recordEntries` takes
     // back those failing again, which need new evidence like the new ones.
     if (reopen)
@@ -1076,6 +1112,8 @@ export const fileClasses = async ({
     file(
       entries.map(({ fingerprint }) => fingerprint),
       issue.number,
+      reopen ? "reopened" : "open",
+      listedBefore,
     );
   };
   const pending: { family: FamilyGroup; previous: Issue | undefined }[] = [];
@@ -1101,7 +1139,7 @@ export const fileClasses = async ({
     const entries = family.entries.filter(({ fingerprint, row }) => {
       const cover = closed.find(({ covered }) => covered.has(row.fingerprint));
       if (cover === undefined) return true;
-      file([fingerprint], cover.issue.number);
+      file([fingerprint], cover.issue.number, "closed", cover.covered);
       return false;
     });
     if (entries.length === 0) continue;
@@ -1126,6 +1164,7 @@ export const fileClasses = async ({
       file(
         entries.map(({ fingerprint }) => fingerprint),
         latest.number,
+        "closed",
       );
       continue;
     }
@@ -1208,7 +1247,7 @@ export const fileClasses = async ({
       );
       created += 1;
       visible.add(family.signature.key);
-      file(fingerprints, issue.number);
+      file(fingerprints, issue.number, "opened");
     }
   }
   for (const issue of listed) {
@@ -1228,8 +1267,9 @@ export const fileClasses = async ({
   if (overflow.length > 0) {
     if (standing === null)
       return panic("Families past the brake have no standing issue");
-    file(waiting, standing);
+    file(waiting, standing, "awaiting");
   }
+  judged?.([...standings.values()]);
   // Clean runs never close an issue: a class that stops showing up is quiet,
   // not fixed. It closes only through a fix that pins its counterexample.
   if (context.trigger === "scheduled" && countsClean) {

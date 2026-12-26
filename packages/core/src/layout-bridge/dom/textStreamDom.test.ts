@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -9,8 +9,8 @@ import { paintedTextOffset } from "./textStreamDom";
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
-test("one-unit model ranges expose only the complete painted text's endpoints", () => {
-  fc.assert(
+test("one-unit model ranges expose only the complete painted text's endpoints", async () => {
+  await fc.assert(
     fc.property(
       fc.nat({ max: 1000 }),
       fc.string({ maxLength: 200 }),
@@ -38,8 +38,8 @@ test("one-unit model ranges expose only the complete painted text's endpoints", 
   );
 });
 
-test("literal model ranges retain their exact UTF-16 offsets", () => {
-  fc.assert(
+test("literal model ranges retain their exact UTF-16 offsets", async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         pmStart: fc.nat({ max: 1000 }),

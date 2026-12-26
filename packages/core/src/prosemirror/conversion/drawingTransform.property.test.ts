@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
@@ -223,8 +223,8 @@ const restore = (source: Document): Document =>
   });
 
 describe("drawing transform survives the editor projection", () => {
-  test("an untouched drawing is written back with its authored rotation and flips", () => {
-    fc.assert(
+  test("an untouched drawing is written back with its authored rotation and flips", async () => {
+    await fc.assert(
       fc.property(authoredTransform, (authored) => {
         expect(
           restoredTransform(restore(documentWithDrawing(authored))),
@@ -234,8 +234,8 @@ describe("drawing transform survives the editor projection", () => {
     );
   });
 
-  test("a second pass over the restored document changes nothing further", () => {
-    fc.assert(
+  test("a second pass over the restored document changes nothing further", async () => {
+    await fc.assert(
       fc.property(authoredTransform, (authored) => {
         const restored = restore(documentWithDrawing(authored));
 
@@ -247,8 +247,8 @@ describe("drawing transform survives the editor projection", () => {
     );
   });
 
-  test("a rotate or flip from the editor reaches the document", () => {
-    fc.assert(
+  test("a rotate or flip from the editor reaches the document", async () => {
+    await fc.assert(
       fc.property(
         authoredTransform,
         fc.constantFrom(
@@ -278,8 +278,8 @@ describe("drawing transform survives the editor projection", () => {
     );
   });
 
-  test("a rotation the editor computes names the turn it is at", () => {
-    fc.assert(
+  test("a rotation the editor computes names the turn it is at", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ max: 10_000, min: -10_000 }),
         fc.constantFrom("rotateCW" as const, "rotateCCW" as const),
