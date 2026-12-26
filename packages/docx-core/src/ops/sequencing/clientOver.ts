@@ -34,6 +34,7 @@ import { foldBatches, foldClientBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
 import { rebaseWithMovedText } from "./movedText";
 import type { BatchAck, BatchReject } from "./sequencer";
+import type { BatchAbsorptions, TransformOptions } from "./transform";
 
 type BatchSource = Pick<SequencedBatch, "opId" | "actor" | "revision">;
 
@@ -65,6 +66,15 @@ const sameOffsets = (left: Document, right: Document): boolean => {
     });
   return structurallyEqual(shape(left), shape(right));
 };
+
+const decides = ({ ops }: DocumentBatch): boolean =>
+  ops.some(({ type }) => type === DOCUMENT_OP_TYPES.RESOLVE_REVISION);
+
+const withAbsorbed = (
+  options: TransformOptions,
+  absorbedRevisions: TransformOptions["absorbedRevisions"],
+): TransformOptions =>
+  absorbedRevisions === undefined ? options : { ...options, absorbedRevisions };
 
 /** `createClient` over the given kernel. */
 export const clientOver = (
@@ -206,6 +216,25 @@ export const clientOver = (
       : "elsewhere";
   };
 
+  // What each batch of `over` joined, applied in turn from `start`: only a
+  // decision rebased over a decision asks.
+  const absorbedIn = (
+    batch: DocumentBatch,
+    over: readonly ClientChangeBatch[],
+    start: Document,
+  ): TransformOptions["absorbedRevisions"] => {
+    if (!decides(batch) || !over.some(decides)) return undefined;
+    const absorbed: BatchAbsorptions[] = [];
+    let reached = start;
+    for (const lead of over) {
+      const applied = applyClientBatch(reached, lead, kernel.applyBatch);
+      if (applied.isErr()) return absorbed;
+      absorbed.push(applied.value.absorbedRevisions);
+      reached = applied.value.document;
+    }
+    return absorbed;
+  };
+
   // Batches applied in turn, or undefined when one does not apply.
   const documentAfter = (
     start: Document,
@@ -235,8 +264,12 @@ export const clientOver = (
       revision: headRev + 1,
       effects: entry.effects,
     };
+    const options = withAbsorbed(
+      { localEffects: entry.effects },
+      absorbedIn(entry.batch, leading, at),
+    );
     const rebased = rebaseWithMovedText(entry.batch, leading, (batch, over) =>
-      kernel.transformBatch(batch, over, { localEffects: entry.effects }),
+      kernel.transformBatch(batch, over, options),
     );
     if (rebased.isErr()) return Result.err(rebased.error);
     // A rebased batch that does not apply where it rebased is dropped like
@@ -266,13 +299,26 @@ export const clientOver = (
     const passable =
       rebased.value.followed || settled.value.displaced ? [] : leading;
     for (const lead of passable) {
-      const past = kernel.transformBatch(lead, [carriedMine], {
-        order: "before",
-        localEffects: lead.effects,
-      });
-      const next = kernel.transformBatch(carriedMine, [lead], {
-        localEffects: carriedMine.effects,
-      });
+      const past = kernel.transformBatch(
+        lead,
+        [carriedMine],
+        withAbsorbed(
+          { order: "before", localEffects: lead.effects },
+          absorbedIn(
+            lead,
+            [{ ...carriedMine, kind: CLIENT_BATCH_KINDS.EDIT }],
+            cursor,
+          ),
+        ),
+      );
+      const next = kernel.transformBatch(
+        carriedMine,
+        [lead],
+        withAbsorbed(
+          { localEffects: carriedMine.effects },
+          absorbedIn(carriedMine, [lead], cursor),
+        ),
+      );
       const afterMine = applyClientBatch(
         cursor,
         {

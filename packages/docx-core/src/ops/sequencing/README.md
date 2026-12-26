@@ -67,7 +67,13 @@ The position transform rebases text insertions, inline content insertions,
 inline record splits and joins, direct deletions, run and paragraph
 formatting, paragraph splits and joins, anchored paragraph insertion and
 repeated revision decisions. Overlapping revision decisions with opposite
-outcomes reject. A revision decision names its revisions, not positions: it
+outcomes reject. Resolving a change joins the pieces of another on its two
+sides, and one id then stands for them all; a concurrent decision naming some
+of those pieces and not the others is refused, since it would decide all of
+them or none. `applyBatch` reports what each operation joined
+(`absorbedRevisions`), and the sequencer and each client measure it where they
+apply a batch and hand it to `transformBatch`: no batch carries it. A revision
+decision names its revisions, not positions: it
 passes a concurrent direct positional edit (typing, an inline insertion, a
 deletion, a format, an inline record split or join, a paragraph split,
 paragraph formatting, or a paragraph join that states both halves without
@@ -203,7 +209,12 @@ other records meeting there, which the join merges only when they are alike,
 and a tracked one removes nothing; the two orders may record other cuts (see
 below). The seam joins that end a batch only tidy what its edits left, so
 they never cost those edits: where one cannot be placed, or a concurrent
-operation cannot be carried past the edits to it, it is dropped.
+operation cannot be carried past the edits to it, it is dropped. Where a
+direct deletion touches directly typed text, the two arrival orders may
+therefore cut the same formatted text into other runs: sequenced after the
+deletion, the typing joins the run now beside it, and sequenced before it,
+the runs stay as the deletion left them. Everyone in one room holds the
+authority's cuts.
 
 Any other slice with open ends, such as the inverse of a deletion that cut
 runs, merges with the records at its point, and a slice holding zero-width leaves, comment references or paragraphs depends on

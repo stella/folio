@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { OP_STORIES } from "@stll/docx-core/ops";
+
 import type { Document, Paragraph } from "../types/document";
 import {
   type CrossingRoomOptions,
@@ -224,6 +226,58 @@ describe("a letter continuing typed text crosses", () => {
             expect(texts).toEqual(shown(text[peerMode]));
           }
         });
+});
+
+describe("a letter typed where the peer joins paragraphs and deletes", () => {
+  const lines = (...texts: string[]): Document => ({
+    package: {
+      document: {
+        content: texts.map((text) => ({
+          type: "paragraph" as const,
+          content: [
+            {
+              type: "run" as const,
+              content: [{ type: "text" as const, text }],
+            },
+          ],
+        })),
+      },
+    },
+  });
+  const WRITE = "write";
+  const JOIN = "join";
+  const DELETE = "delete";
+  for (const mode of MODES)
+    for (const order of [
+      [WRITE, JOIN, DELETE],
+      [JOIN, WRITE, DELETE],
+      [JOIN, DELETE, WRITE],
+    ])
+      test(`${mode}: ${order.join(", ")}`, async () => {
+        const room = await openCrossingRoom({
+          document: lines("a", "b"),
+          target: { story: OP_STORIES.MAIN, paragraph: 1 },
+        });
+        const writer = await room.join("writer", mode);
+        const peer = await room.join("peer", "direct");
+        for (const step of order) {
+          if (step === WRITE) {
+            room.input(writer, { type: "select", from: 0, above: true });
+            room.input(writer, type("x"));
+          } else if (step === JOIN) room.input(peer, { type: "joinAbove" });
+          else {
+            room.input(peer, select(0, 1));
+            room.input(peer, BACKSPACE);
+          }
+        }
+        await room.deliver();
+        await room.join("third", "direct");
+        await room.deliver();
+        expect(room.refusals()).toEqual([]);
+        expect(room.texts()).toEqual(shown("xb"));
+        const [held, ...shownBy] = room.contents();
+        for (const content of shownBy) expect(content).toEqual(held ?? []);
+      });
 });
 
 describe("a letter typed into an empty paragraph the peer splits", () => {

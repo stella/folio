@@ -9,6 +9,7 @@ import {
   INHERIT_RUN_PROPS,
   type InsertContentOp,
   type OpStory,
+  type RevisionAbsorption,
   type TextPosition,
 } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
@@ -935,6 +936,29 @@ const passesInlineDecision = ({
   return decidedElsewhere(decision, edit, effect);
 };
 
+/**
+ * Whether a decision names some, not all, of the revisions a concurrent one
+ * joined into a single record: applied after it, the decision would take the
+ * others in with the one that stands for them all, or find its own gone.
+ */
+const decidesPartOfJoined = (
+  decision: DocumentOp,
+  over: DocumentOp,
+  absorbed: readonly RevisionAbsorption[] = [],
+): boolean => {
+  if (
+    decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
+    over.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
+    !sameStory(decision.story, over.story)
+  )
+    return false;
+  const names = (id: number) => decision.revisionIds.includes(id);
+  // One pair of a record differing means its revisions are not all named.
+  return absorbed.some(
+    ({ absorbed: id, survivor }) => names(id) !== names(survivor),
+  );
+};
+
 type DecisionScopeAfterEdit = {
   decision: DocumentOp;
   edit: DocumentOp;
@@ -1075,7 +1099,8 @@ export const rebaseBatch = (
         : undefined,
   }));
   const order = options.order ?? "after";
-  for (const sequenced of over) {
+  for (const [batchIndex, sequenced] of over.entries()) {
+    const absorbed = options.absorbedRevisions?.at(batchIndex);
     for (const [index, other] of sequenced.ops.entries()) {
       const next: typeof ops = [];
       let remote: readonly DocumentOp[] = [other];
@@ -1105,6 +1130,12 @@ export const rebaseBatch = (
           }
         } else if (seamsLost) continue;
         const endingSeam = lastEdit >= 0 && opIndex > lastEdit;
+        if (decidesPartOfJoined(op, other, absorbed?.at(index)))
+          return refusal(
+            op,
+            other,
+            "A concurrent decision joined a revision this decision resolves with another.",
+          );
         let local = [entry];
         for (const remoteOp of remote) {
           const mapped: typeof ops = [];

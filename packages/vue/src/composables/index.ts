@@ -23,7 +23,6 @@ export * from "./useFindReplace";
 export * from "./useFixedDropdown";
 export * from "./useHistory";
 export * from "./useSelectionHighlight";
-export * from "./useTableResize";
 export * from "./useTableSelection";
 export * from "./useTrackedChanges";
 export * from "./useVisualLineNavigation";

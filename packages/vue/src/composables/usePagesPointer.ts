@@ -1,11 +1,10 @@
 /**
  * Pages-area pointer composable — owns every mousedown / mousemove /
  * click / dblclick handler on the pages viewport, plus the
- * incidental state those handlers own: multi-click detection, drag
- * selection, the table quick-insert button, the header/footer
- * double-click editor state.
- * Reads `selectedImage` / `imageInteracting` from `useImageActions`
- * and the table-resize bridge from `useTableResize`. The
+ * incidental state those handlers own: multi-click detection, the running
+ * pointer gesture (drag selection or table resize), the table quick-insert
+ * button, the header/footer double-click editor state.
+ * Reads `selectedImage` / `imageInteracting` from `useImageActions`. The
  * selection-overlay (caret + text-rect) primitive `clearOverlay`
  * still lives in the parent — passed in as a callback.
  */
@@ -29,6 +28,11 @@ import {
 import { hostHandlesExternalLink } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import {
+  BODY_SURFACE,
+  createPointerGesture,
+  type GestureSurface,
+} from "@stll/folio-core/controller/pointerGesture";
+import {
   clickToPositionInHfSlot,
   findHeaderFooterOnPage,
 } from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
@@ -40,10 +44,7 @@ import {
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
-import {
-  createCellDragTracker,
-  findCellPosFromPmPos,
-} from "@stll/folio-core/prosemirror/cellDragSelection";
+import { applyCellSelection } from "@stll/folio-core/prosemirror/cellDragSelection";
 import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { Document } from "@stll/folio-core/types/document";
@@ -71,11 +72,6 @@ import { useDragAutoScroll } from "./useDragAutoScroll";
 
 type CommandFactory = (...args: readonly unknown[]) => Command;
 type Commands = Record<string, CommandFactory>;
-
-type TableResizeApi = {
-  tryStartResize: (e: MouseEvent, view: EditorView) => boolean;
-  isResizing: Ref<boolean>;
-};
 
 export type TableInsertButton = {
   type: "row" | "column";
@@ -112,7 +108,10 @@ export type UsePagesPointerOptions = {
   layout: Ref<Layout | null>;
   /** Lay an opened document out now instead of waiting for its fonts. */
   finishOpening: () => void;
-  tableResize: TableResizeApi;
+  /** The zoom the pages are set to: 1 is 100%. */
+  zoom: Readonly<Ref<number>>;
+  /** Run a command in the body, through the session that owns the document. */
+  runBodyCommand: (command: Command) => void;
   getCommands: () => Commands;
   getDocument: () => Document | null;
   reLayout: () => void;
@@ -178,17 +177,16 @@ export function usePagesPointer(
   let lastClickPos: number | null = null;
   let clickCount = 0;
 
-  // ─── Drag-to-select ─────────────────────────────────────────────────────
-  let isDragging = false;
-  let dragAnchor: number | null = null;
-  const cellDrag = createCellDragTracker();
+  // ─── Drag-to-select and table resize ────────────────────────────────────
+  const pointerGesture = createPointerGesture();
 
   const dragAutoScroll = useDragAutoScroll({
     pagesContainer: opts.pagesRef,
     onScrollExtendSelection: (clientX, clientY) => {
-      if (!isDragging || dragAnchor === null) return;
+      const anchor = pointerGesture.textAnchor;
+      if (pointerGesture.dragSurface() === null || anchor === null) return;
       const pos = resolvePos(clientX, clientY);
-      if (pos !== null && pos !== dragAnchor) setPmSelection(dragAnchor, pos);
+      if (pos !== null && pos !== anchor) setPmSelection(anchor, pos);
     },
   });
 
@@ -213,12 +211,20 @@ export function usePagesPointer(
    * "active" view; otherwise (or as a fallback) it's the body PM.
    */
   function activeView(): EditorView | null {
+    return viewOf(activeSurface());
+  }
+
+  function activeSurface(): GestureSurface {
     const hf = hfEdit.value;
-    if (hf?.rId) {
-      const v = opts.getHfPmView(hf.rId);
-      if (v) return v;
-    }
-    return opts.editorView.value;
+    return hf?.rId && opts.getHfPmView(hf.rId)
+      ? { type: "headerFooter", kind: hf.position, rId: hf.rId }
+      : BODY_SURFACE;
+  }
+
+  function viewOf(surface: GestureSurface): EditorView | null {
+    return surface.type === "body"
+      ? opts.editorView.value
+      : opts.getHfPmView(surface.rId);
   }
 
   function resolvePointerPos(clientX: number, clientY: number): number | null {
@@ -282,7 +288,7 @@ export function usePagesPointer(
     const caret = bookmarkCaret(view.state.doc, bookmarkName);
     if (caret === null) return;
     handleMouseUp();
-    dragAnchor = null;
+    pointerGesture.clearTextAnchor();
     setPmSelection(caret);
     scrollVisiblePositionIntoView(caret);
   }
@@ -294,9 +300,9 @@ export function usePagesPointer(
    */
   function handlePagesMouseMove(event: MouseEvent) {
     if (opts.readOnly.value) return;
-    // Skip the hit-test during text drag-selects so the (+) doesn't
-    // pop in mid-selection when the drag path crosses a table edge.
-    if (isDragging) return;
+    // Skip the hit-test during a gesture so the (+) doesn't pop in when the
+    // drag path crosses a table edge.
+    if (pointerGesture.current.type !== "idle") return;
     // The button keeps a position, which a replaced document's pages cannot
     // give. A pointer move does not end the opening for it.
     if (opts.layout.value === null) return;
@@ -699,11 +705,25 @@ export function usePagesPointer(
 
     // Resolve the PM the user is currently editing (HF when active, body
     // otherwise). Every gesture below dispatches on this view.
-    const view = activeView() ?? body;
+    const surface = activeSurface();
+    const view = viewOf(surface) ?? body;
 
     // Table resize: column / row / right-edge handles claim the gesture
     // regardless of which doc the cells belong to.
-    if (!opts.readOnly.value && opts.tableResize.tryStartResize(event, view)) {
+    if (
+      !opts.readOnly.value &&
+      targetEl &&
+      pointerGesture.beginResize({
+        handle: targetEl,
+        point: event,
+        zoom: opts.zoom.value,
+        buttons: event.buttons,
+        surface,
+        doc: view.state.doc,
+      })
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
 
@@ -765,39 +785,59 @@ export function usePagesPointer(
       setPmSelection(from, pos);
     } else {
       setPmSelection(pos);
-      dragAnchor = pos;
-      isDragging = true;
-      // Record the cell under the press so a drag across cells promotes to a
-      // CellSelection (null when the press isn't inside a table).
-      cellDrag.begin(findCellPosFromPmPos(view, pos));
+      pointerGesture.beginDrag({
+        surface,
+        anchor: pos,
+        press: { doc: view.state.doc, pmPos: pos },
+        cells: "pastText",
+        buttons: event.buttons,
+      });
     }
 
     view.focus();
   }
 
   function handleMouseMove(event: MouseEvent) {
-    if (!isDragging || dragAnchor === null) return;
-    const pos = resolvePointerPos(event.clientX, event.clientY);
-    if (pos !== null) {
-      const view = activeView();
-      // A drag that crosses cell boundaries becomes a CellSelection; when it
-      // does, skip the text-selection update for this move.
-      if (view && cellDrag.update(view, pos, event.clientX)) {
-        dragAutoScroll.updateMousePosition(event.clientX, event.clientY);
-        return;
-      }
-      if (pos !== dragAnchor) {
-        setPmSelection(dragAnchor, pos);
-      }
+    if (pointerGesture.missedRelease(event)) {
+      handleMouseUp();
+      return;
     }
+    if (pointerGesture.resizeTo(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (pointerGesture.dragSurface() === null) return;
+    extendDrag(event);
     // Drive edge auto-scroll while dragging.
     dragAutoScroll.updateMousePosition(event.clientX, event.clientY);
   }
 
+  function extendDrag({ clientX, clientY }: MouseEvent) {
+    const pmPos = resolvePointerPos(clientX, clientY);
+    const view = activeView();
+    if (pmPos === null || !view) return;
+    const selection = pointerGesture.dragTo({
+      doc: view.state.doc,
+      pmPos,
+      clientX,
+    });
+    if (selection?.type === "cells") {
+      applyCellSelection(view, selection.anchorCellPos, selection.headCellPos);
+    } else if (selection && selection.head !== selection.anchor) {
+      setPmSelection(selection.anchor, selection.head);
+    }
+  }
+
   function handleMouseUp() {
-    isDragging = false;
-    cellDrag.end();
+    const resize = pointerGesture.end((surface) => viewOf(surface)?.state.doc);
     dragAutoScroll.stopAutoScroll();
+    if (resize === null) return;
+    if (resize.surface.type === "body") {
+      opts.runBodyCommand(resize.command);
+      return;
+    }
+    const view = viewOf(resize.surface);
+    if (view) executeEditorCommand(view, resize.command);
   }
 
   onMounted(() => {

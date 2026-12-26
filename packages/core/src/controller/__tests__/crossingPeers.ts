@@ -48,7 +48,15 @@ export type PeerMode = "direct" | "suggesting";
 
 /** An edit at a peer's selection, or a move of the selection. */
 export type PeerInput =
-  | { type: "select"; from: number; to?: number }
+  | {
+      type: "select";
+      from: number;
+      to?: number;
+      /** In the paragraph above the shared one, until they are joined. */
+      above?: boolean;
+    }
+  /** Join the paragraph above into the shared one. */
+  | { type: "joinAbove" }
   | { type: "text"; text: string }
   | { type: "backspace" }
   | { type: "enter" }
@@ -131,16 +139,18 @@ export const openCrossingRoom = async ({
             session,
             editor: {
               state: () => self.peer?.state ?? self.state ?? panic("No state."),
-              publish: (commit: CanonicalCommit) =>
-                publishCanonicalProjection({
+              publish: (commit: CanonicalCommit) => {
+                const published = publishCanonicalProjection({
                   state: self.peer?.state ?? self.state ?? panic("No state."),
                   commit,
                   session,
-                }).map(({ state }) => {
-                  if (self.peer === undefined) self.state = state;
-                  else self.peer.state = state;
-                  return undefined;
-                }),
+                });
+                if (published.isErr()) return Result.err(published.error);
+                const { state } = published.value;
+                if (self.peer === undefined) self.state = state;
+                else self.peer.state = state;
+                return Result.ok(undefined);
+              },
             },
           };
         }),
@@ -218,7 +228,8 @@ export const openCrossingRoom = async ({
     const projection = peer.session.projectStory(story).unwrap();
     switch (edit.type) {
       case "select": {
-        const { paraId } = paragraphOf(readModel(peer.session.document));
+        const shown = readModel(peer.session.document);
+        const { paraId } = edit.above ? aboveOf(shown) : paragraphOf(shown);
         const at = (offset: number): number => {
           const position: TextPosition = {
             story,
@@ -274,6 +285,19 @@ export const openCrossingRoom = async ({
             ),
           }),
         );
+      case "joinAbove": {
+        const shown = readModel(peer.session.document);
+        return publish(
+          peer,
+          peer.session.prepareIntent(state, {
+            type: "joinParagraphs",
+            story,
+            blockId: aboveOf(shown).paraId ?? panic("The paragraph has an id."),
+            nextBlockId:
+              paragraphOf(shown).paraId ?? panic("The paragraph has an id."),
+          }),
+        );
+      }
       case "bold": {
         const { anchor, head } = selectionOf(peer);
         return publish(
@@ -297,6 +321,11 @@ export const openCrossingRoom = async ({
     storyParagraphs(storyBody(model, story)).find(
       ({ paragraph }) => paragraph.paraId === home,
     )?.paragraph ?? panic("The shared paragraph stands.");
+  const aboveOf = (model: Document) => {
+    const held = storyParagraphs(storyBody(model, story));
+    const index = held.findIndex(({ paragraph }) => paragraph.paraId === home);
+    return itemAt(held, index - 1).paragraph;
+  };
   /** The text of the shared paragraph's story from it on, a line per paragraph. */
   const textOf = (model: Document): string =>
     storyParagraphs(storyBody(model, story))
