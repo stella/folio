@@ -345,6 +345,9 @@ identified ranges crossing a split also reject. Inserting within tracked-deleted
 is refused by the apply contract. A join can preserve two adjacent runs; an
 insertion at that boundary requires an affinity the current text operation
 does not express, so the transform refuses ambiguous boundary insertion.
+A join with a `depth` merges the records at the boundary, so content inserted
+there first is merged across it as well: the insertion rebased over such a
+join carries a seam join of that depth to the records on the other side.
 
 ## Id leases
 

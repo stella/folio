@@ -446,6 +446,49 @@ const atJoinedStart = (
   sameParagraph(point, { story: join.story, blockId: join.nextBlockId });
 
 /**
+ * The seam join an inline insertion takes with it over a direct paragraph
+ * join that merges the records at its boundary. In the other order the join
+ * merges the inserted content's edge with the records across the boundary,
+ * `depth` levels deep; rebased over the join, the insertion cuts the merged
+ * records apart instead. So content inserted at the start of the second
+ * paragraph joins what ends the first, and content inserted at the end of
+ * the first joins what starts the second. Empty anywhere else.
+ */
+const seamAcrossRecordJoin = (
+  op: InsertContentOp,
+  at: TextPosition,
+  { over, effect }: Pair,
+): readonly DocumentOp[] => {
+  if (
+    over.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
+    over.revision ||
+    over.depth === undefined ||
+    over.depth === 0
+  )
+    return [];
+  const seam = { type: DOCUMENT_OP_TYPES.JOIN_INLINE, depth: over.depth };
+  if (
+    effect?.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+    op.at.offset === effect.firstLength &&
+    sameParagraph(op.at, { story: over.story, blockId: over.blockId })
+  )
+    return [
+      {
+        ...seam,
+        at: {
+          ...at,
+          offset: at.offset + insertionWidth(op),
+          zeroWidthBefore: 0,
+        },
+        ifAlike: true,
+      },
+    ];
+  return atJoinedStart(op.at, over) && !namesZeroWidthLeaf(op.at)
+    ? [{ ...seam, at, ifAlike: true }]
+    : [];
+};
+
+/**
  * Decide a pair in which either side is an inline insertion or an inline
  * split or join. Undefined leaves the pair to the rest of the position
  * transform.
@@ -581,7 +624,7 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
           over,
           "Position cannot be mapped without structural context.",
         )
-      : Result.ok([{ ...op, at }]);
+      : Result.ok([{ ...op, at }, ...seamAcrossRecordJoin(op, at, pair)]);
   }
   if (isInlineCut(op)) {
     const seam = isSeamJoin(op);
