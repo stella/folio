@@ -4,7 +4,7 @@
  * order, gives one document, and every resolution is undone exactly.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -103,8 +103,8 @@ const marksArbitrary = fc.array(
 
 test(
   "resolving a run of marks' records at once equals resolving them one at a time, in any order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         marksArbitrary,
         fc.constantFrom(REVISION_DECISIONS.ACCEPT, REVISION_DECISIONS.REJECT),
@@ -136,8 +136,8 @@ test(
 
 test(
   "accepting and rejecting a run's records in two batches, either order first, agree",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         marksArbitrary,
         fc.array(fc.boolean(), { minLength: 12, maxLength: 12 }),

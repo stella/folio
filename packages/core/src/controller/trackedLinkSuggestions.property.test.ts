@@ -8,7 +8,7 @@
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -28,6 +28,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   createCanonicalSession,
@@ -470,7 +471,7 @@ const checkLinkEdit = async (
 
 test("a suggested link change resolves to the direct edit or the original, saved or not", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(pieceArbitrary, { minLength: 1, maxLength: 6 }),
       fc.constantFrom(
         "setHyperlink" as const,
@@ -644,8 +645,8 @@ const linkHistoryArbitrary = fc.tuple(
   fc.nat(),
 );
 
-test("undo and redo of a link edit show the selections its publish showed, direct and suggested", () => {
-  assertProperty(
+test("undo and redo of a link edit show the selections its publish showed, direct and suggested", async () => {
+  await assertProperty(
     fc.property(linkHistoryArbitrary, ([pieces, type, left, right]) =>
       checkLinkHistory(pieces, type, left, right, (state) => state),
     ),
@@ -656,7 +657,7 @@ test("undo and redo of a link edit show the selections its publish showed, direc
   );
 });
 
-test("the link history check notices a publish whose selection history does not give back", () => {
+test("the link history check notices a publish whose selection history does not give back", async () => {
   // Moves the shown selection to another place its address names.
   const moved = (state: EditorState) => {
     const target = Math.min(state.selection.head + 1, state.doc.content.size);
@@ -666,7 +667,7 @@ test("the link history check notices a publish whose selection history does not 
           state.tr.setSelection(TextSelection.near(state.doc.resolve(target))),
         );
   };
-  const outcome = fc.check(
+  const outcome = await runDetails(
     fc.property(linkHistoryArbitrary, ([pieces, type, left, right]) =>
       checkLinkHistory(pieces, type, left, right, moved),
     ),

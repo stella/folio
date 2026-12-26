@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -106,8 +106,8 @@ const childrenOf = (saved: string): string =>
   saved.slice(saved.indexOf(">") + 1, saved.lastIndexOf("</w:sectPr>"));
 
 describe("a section's property set survives a rebuild", () => {
-  test("every declared child comes back, and the save after it is a fixed point", () => {
-    fc.assert(
+  test("every declared child comes back, and the save after it is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuild(SAMPLES[name]);
 
@@ -118,8 +118,8 @@ describe("a section's property set survives a rebuild", () => {
     );
   });
 
-  test("a child the reader takes nothing from keeps its bytes", () => {
-    fc.assert(
+  test("a child the reader takes nothing from keeps its bytes", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...UNREAD_CHILDREN), (child) => {
         const saved = rebuild(`<w:type w:val="continuous"/>${child}`);
 
@@ -152,7 +152,7 @@ describe("a section's property set survives a rebuild", () => {
     expect(rebuild('<w:pgSz w:w="11906"/><w:cols/>')).toContain("<w:pgSz");
   });
 
-  test("every declared child survives the editor projection", () => {
+  test("every declared child survives the editor projection", async () => {
     // The record travels through ProseMirror whole, so the sink travels with
     // it; the assertion is that nothing on the way back rebuilds it from the
     // fields the editor happens to know.
@@ -161,7 +161,7 @@ describe("a section's property set survives a rebuild", () => {
     // here: folio drops a reference whose part the package does not carry,
     // and this document carries none. The survival census covers those two
     // against a package that has the part.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...PROJECTED), (name) => {
         const element = parseXmlDocument(
           `<w:sectPr xmlns:w="${W}" xmlns:r="${R}">${SAMPLES[name]}</w:sectPr>`,

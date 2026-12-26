@@ -5,7 +5,7 @@
  * failure on another commit read it back with `parseReplayCommand`. Both go
  * through this module, so the reader cannot drift from the writer.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { hash32 } from "./commit-seed";
 import { NUM_RUNS_FACTOR_ENV } from "./property-run-factor";

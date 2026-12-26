@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   chain,
@@ -14,7 +14,7 @@ test(
   "a literal is reported exactly when no eager runtime read reaches it",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom("named", "renamed", "star", "imported"), {
           maxLength: 4,
         }),

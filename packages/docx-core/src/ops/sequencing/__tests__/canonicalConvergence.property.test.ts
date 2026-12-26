@@ -8,7 +8,7 @@ import { panic, Result } from "better-result";
  * journal tail it was rebased over.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
 import { namedProperty } from "../../../../../../test/property-symptoms";
@@ -1443,7 +1443,7 @@ const convergenceOver =
     // Whether every edit must be accepted, rather than refused with a type.
     acceptAll = false,
   ) =>
-    fc.asyncProperty(scenarios, async ([peers, steps]) => {
+    fc.property(scenarios, async ([peers, steps]) => {
       const outcome = simulateUnder(harness, [peers, steps]);
       counts.rebased += outcome.rebased;
       counts.proven += outcome.proven;
@@ -3133,8 +3133,8 @@ describe("canonical sequencing", () => {
 
   test(
     "a comment id outside the submitter's lease is refused",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.nat({ max: 1023 }),
           fc.constantFrom("comment" as const, "pointComment" as const),

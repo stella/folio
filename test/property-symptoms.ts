@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 /**
  * Named symptoms for property tests.
@@ -185,42 +185,23 @@ const named = (invariant: string, title: string, error: unknown): Error => {
  * `property` with every failure named as `invariant`'s symptom (see `named`);
  * pass and precondition outcomes, generation and shrinking are unchanged.
  */
-export function namedProperty<Ts>(
+export const namedProperty = <Ts>(
   invariant: string,
   title: string,
-  property: fc.IAsyncProperty<Ts>,
-): fc.IAsyncProperty<Ts>;
-export function namedProperty<Ts>(
-  invariant: string,
-  title: string,
-  property: fc.IProperty<Ts>,
-): fc.IProperty<Ts>;
-export function namedProperty<Ts>(
-  invariant: string,
-  title: string,
-  property: fc.IRawProperty<Ts>,
-): fc.IRawProperty<Ts> {
+  property: fc.Property<Ts>,
+): fc.Property<Ts> => {
   checkedId(invariant);
-  type Outcome = ReturnType<fc.IRawProperty<Ts>["run"]>;
-  type Settled = Awaited<Outcome>;
-  const rename = (outcome: Settled): Settled =>
-    outcome === null || outcome instanceof fc.PreconditionFailure
-      ? outcome
-      : { ...outcome, error: named(invariant, title, outcome.error) };
   return {
-    isAsync: () => property.isAsync(),
     generate: (mrng, runId) => property.generate(mrng, runId),
     shrink: (value) => property.shrink(value),
-    runBeforeEach: () => property.runBeforeEach(),
-    runAfterEach: () => property.runAfterEach(),
-    run: (value) => {
-      const outcome = property.run(value);
-      return (
-        outcome instanceof Promise ? outcome.then(rename) : rename(outcome)
-      ) as Outcome;
+    run: async (value, context) => {
+      const outcome = await property.run(value, context);
+      return outcome === null || outcome instanceof fc.PreconditionFailure
+        ? outcome
+        : { ...outcome, error: named(invariant, title, outcome.error) };
     },
   };
-}
+};
 
 /**
  * Run `body`, naming `invariant` on whatever it throws that is not already a

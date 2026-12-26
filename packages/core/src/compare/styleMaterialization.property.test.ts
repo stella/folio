@@ -7,7 +7,7 @@
  * context that way on its own; the importer either reproduces it or refuses.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphSpacingExplicit } from "@stll/docx-core/model";
 
@@ -133,8 +133,8 @@ const NORMAL = { styleId: "Normal", type: "paragraph", default: true } as const;
 describe("a style carried into another formatting context", () => {
   test(
     "shows there what it shows in its own, or is refused",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             sourceDefaults: fc.record({

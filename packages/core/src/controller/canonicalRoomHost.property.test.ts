@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -15,6 +15,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   LOCAL_KINDS,
@@ -599,7 +600,7 @@ const simulate = async ({
 };
 
 const law = (fault: StoreFault | undefined, coverage: HostCoverage) =>
-  fc.asyncProperty(
+  fc.property(
     fc.integer({ min: 3, max: MAX_PEERS }),
     fc.option(fc.nat({ max: MAX_PEERS - 1 }), { nil: undefined }),
     fc.array(commandArbitrary, { minLength: 10, maxLength: 40 }),
@@ -1164,8 +1165,8 @@ const modelledOnly: Lister = (batch) => {
   return { authors, listing: "complete" };
 };
 
-test("listBatchAuthors names an author hidden in raw markup, or says it cannot", () => {
-  assertProperty(hiddenAuthorLaw(listBatchAuthors), {
+test("listBatchAuthors names an author hidden in raw markup, or says it cannot", async () => {
+  await assertProperty(hiddenAuthorLaw(listBatchAuthors), {
     numRuns: 300,
     id: "canonical room host hidden authors",
   });
@@ -1181,7 +1182,7 @@ test("listBatchAuthors names an author hidden in raw markup, or says it cannot",
     text: "",
   };
   expect(listBatchAuthors(hidingBatch(broken)).listing).toBe("opaque");
-  const caught = fc.check(
+  const caught = await runDetails(
     hiddenAuthorLaw(modelledOnly),
     propertyConfig({ numRuns: 100, endOnFailure: true }),
   );
@@ -1228,8 +1229,8 @@ test("listBatchAuthors reads a part only in the encoding it signals", () => {
   );
 });
 
-test("typed text never makes the listing opaque", () => {
-  assertProperty(
+test("typed text never makes the listing opaque", async () => {
+  await assertProperty(
     fc.property(fc.string({ maxLength: 24 }), (text) => {
       const batch = decodedBatch([
         {

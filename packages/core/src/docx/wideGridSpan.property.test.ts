@@ -11,7 +11,7 @@
  * fewer columns than its grid. Past it, the read fails instead.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { gridColumnOf, tableGridIsOversized } from "@stll/docx-core/model";
 import {
@@ -116,7 +116,7 @@ const gridCount = (min: number) =>
 
 test("a table's grid counts survive a read, a property edit and a save, or the read stops", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         skipped: fc.oneof(fc.constant(0), gridCount(1)),
         span: gridCount(2),
@@ -256,7 +256,7 @@ test("independent row and cell revisions fit even when the declared grid differs
     { minLength: 2, maxLength: 5 },
   );
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       rows,
       fc.integer({ min: 1, max: 100 }),
       fc.oneof(

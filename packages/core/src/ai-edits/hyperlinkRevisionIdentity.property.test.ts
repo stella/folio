@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { canonicalReviewModel } from "../../../../test/consumer-scenarios/support/review-comparison";
 import {
@@ -30,7 +30,7 @@ test(
   "generated rejected partial edits retain one hyperlink through save and reopen",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("notice", "éclair", "合同", "😀"),
         fc.constantFrom("tip", "contains & <tag>", "Unicode 合同", ""),
         async (token, tooltip) => {

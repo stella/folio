@@ -3,7 +3,7 @@
  * returns, decodes through the batch wire boundary and back unchanged.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
@@ -87,13 +87,13 @@ const law = (observed: Set<string>) =>
   );
 
 describe("canonical operation wire coverage", () => {
-  test("every compiled canonical edit and its inverse is sendable", () => {
-    assertProperty(law(new Set()), {
+  test("every compiled canonical edit and its inverse is sendable", async () => {
+    await assertProperty(law(new Set()), {
       numRuns: NUM_RUNS,
       id: "canonical operation wire coverage",
     });
     const observed = new Set<string>();
-    checkCoverageSample(law(observed), NUM_RUNS);
+    await checkCoverageSample(law(observed), NUM_RUNS);
     // The sample reaches text, block, table, list, note, header, package,
     // section and comment operations and the inverses of comment edits.
     for (const type of [

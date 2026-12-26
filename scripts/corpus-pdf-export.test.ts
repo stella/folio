@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -1536,7 +1536,7 @@ describe("an item claims only its own report and its own paint", () => {
           minLength: values.length,
           maxLength: values.length,
         });
-      assertProperty(
+      await assertProperty(
         fc.property(
           permutationOf(items),
           permutationOf(list.unsupported),

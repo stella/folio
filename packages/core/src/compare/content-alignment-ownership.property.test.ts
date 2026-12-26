@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -160,11 +160,11 @@ const applyBarrier = (
 };
 
 describe("block alignment ownership", () => {
-  test("pairs every presentation-kind transition through every pairing pass", () => {
+  test("pairs every presentation-kind transition through every pairing pass", async () => {
     for (const pass of PAIRING_PASSES) {
       for (const baseKind of PARAGRAPH_KINDS) {
         for (const revisedKind of PARAGRAPH_KINDS) {
-          fc.assert(
+          await fc.assert(
             fc.property(fc.string({ minLength: 1, maxLength: 40 }), (text) => {
               const { base, revised } = candidateForPass(pass, text);
               base.kind = baseKind;
@@ -184,12 +184,12 @@ describe("block alignment ownership", () => {
     }
   });
 
-  test("keeps distinct structural kinds separate through every pairing pass", () => {
+  test("keeps distinct structural kinds separate through every pairing pass", async () => {
     for (const pass of PAIRING_PASSES) {
       for (const paragraphKind of PARAGRAPH_KINDS) {
         for (const structuralKind of DISTINCT_STRUCTURAL_KINDS) {
           for (const direction of ["fromParagraph", "toParagraph"] as const) {
-            fc.assert(
+            await fc.assert(
               fc.property(
                 fc.string({ minLength: 1, maxLength: 40 }),
                 (text) => {
@@ -222,10 +222,10 @@ describe("block alignment ownership", () => {
     }
   });
 
-  test("applies every structural barrier to every pairing pass", () => {
+  test("applies every structural barrier to every pairing pass", async () => {
     for (const pass of PAIRING_PASSES) {
       for (const barrier of STRUCTURAL_BARRIERS) {
-        fc.assert(
+        await fc.assert(
           fc.property(fc.string({ minLength: 1, maxLength: 40 }), (text) => {
             const unblocked = candidateForPass(pass, text);
             expect(
@@ -363,8 +363,8 @@ describe("block alignment ownership", () => {
     }
   });
 
-  test("keeps authored-ID policy independent from structural ownership", () => {
-    fc.assert(
+  test("keeps authored-ID policy independent from structural ownership", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 50 }),
         fc.uuid(),
@@ -534,13 +534,13 @@ describe("block alignment ownership", () => {
     ).toEqual(["baseOnly", "revisedOnly"]);
   });
 
-  test("preserves arbitrary path equality without conflating distinct paths", () => {
+  test("preserves arbitrary path equality without conflating distinct paths", async () => {
     const pathEntry = fc.record({
       kind: fc.string({ minLength: 1, maxLength: 20 }),
       id: fc.string({ minLength: 1, maxLength: 20 }),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(pathEntry, { maxLength: 8 }), (path) => {
         const base = {
           id: "base",

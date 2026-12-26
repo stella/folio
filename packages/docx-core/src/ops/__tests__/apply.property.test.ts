@@ -23,7 +23,7 @@ import { panic } from "better-result";
  *    properties exactly as its definition says.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import { noteCommentDocument } from "../../../../../test/generators/noteCommentDocument";
@@ -521,8 +521,8 @@ const codePointGaps = (text: string): number[] => {
 };
 
 describe("document operations", () => {
-  test("rejecting generated run formatting restores authored boundaries inside wrappers and pending review", () => {
-    assertProperty(
+  test("rejecting generated run formatting restores authored boundaries inside wrappers and pending review", async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.string({
@@ -738,8 +738,8 @@ describe("document operations", () => {
   });
 
   // Undo restores each edit-time record; rejection restores the first pending baseline.
-  test("coalesced formatting keeps the first baseline and latest author", () => {
-    assertProperty(
+  test("coalesced formatting keeps the first baseline and latest author", async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("Author A", "Author B", "Author C"), {
           minLength: 2,
@@ -859,8 +859,8 @@ describe("document operations", () => {
       },
     );
   });
-  test("run formatting intent patches preserve authored fields in direct and tracked insertion", () => {
-    assertProperty(
+  test("run formatting intent patches preserve authored fields in direct and tracked insertion", async () => {
+    await assertProperty(
       fc.property(fc.boolean(), fc.boolean(), (atom, italic) => {
         const formatting = {
           bold: true,
@@ -966,7 +966,7 @@ describe("document operations", () => {
       },
     );
   });
-  test("editor intent sequences preserve accepted editing, rejected baseline and exact journal undo", () => {
+  test("editor intent sequences preserve accepted editing, rejected baseline and exact journal undo", async () => {
     const kinds = [
       "insert",
       "delete",
@@ -1266,13 +1266,13 @@ describe("document operations", () => {
           expect(tracked).toStrictEqual(original);
         },
       );
-    assertProperty(law(new Set()), {
+    await assertProperty(law(new Set()), {
       numRuns: 300,
       id: "editor intent sequences preserve accepted editing, rejected baseline and exact journal undo",
     });
     // Every input of a coverage run takes its turn, so each run tries every kind.
     const tally = new Set<string>();
-    checkCoverageSample(law(tally), 30, {
+    await checkCoverageSample(law(tally), 30, {
       map: ([generated, text, inputs], index) => [
         generated,
         text,
@@ -1716,8 +1716,8 @@ describe("document operations", () => {
     }
   });
 
-  test("generated clipboard fragments preserve history and accepted tracked content", () => {
-    assertProperty(
+  test("generated clipboard fragments preserve history and accepted tracked content", async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.string({ minLength: 1, maxLength: 8 }), {
           minLength: 1,
@@ -2003,7 +2003,7 @@ describe("document operations", () => {
     assertExactModel(paragraphs, incoming);
   });
 
-  test("generated clipboard sequences preserve arbitrary ranges, marked content and every inverse", () => {
+  test("generated clipboard sequences preserve arbitrary ranges, marked content and every inverse", async () => {
     const payloadText = fc.string({
       unit: fc.constantFrom("x", "é", "😀"),
       minLength: 1,
@@ -2361,14 +2361,14 @@ describe("document operations", () => {
           }
         },
       );
-    assertProperty(law(new Map(), new Map()), {
+    await assertProperty(law(new Map(), new Map()), {
       numRuns: 50,
       id: "generated clipboard sequences preserve arbitrary ranges, marked content and every inverse",
     });
     // Each case runs eight or more steps; a few cases reach both outcomes.
     const applied = new Map<string, number>();
     const refusals = new Map<DocumentOpRefusalReason, number>();
-    checkCoverageSample(law(applied, refusals), 5);
+    await checkCoverageSample(law(applied, refusals), 5);
     expect(applied.get("replaceFragment") ?? 0).toBeGreaterThan(0);
     expect([...refusals.keys()]).toEqual([
       DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
@@ -2378,8 +2378,8 @@ describe("document operations", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("generated move intents rebase the original target and refuse atomically", () => {
-    assertProperty(
+  test("generated move intents rebase the original target and refuse atomically", async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 0, max: 12 }),
         fc.boolean(),
@@ -2499,8 +2499,8 @@ describe("document operations", () => {
       },
     );
   });
-  test("generated comment-anchor move sequences retain source anchors when suggesting and move them when editing", () => {
-    assertProperty(
+  test("generated comment-anchor move sequences retain source anchors when suggesting and move them when editing", async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.record({ target: fc.nat(), gap: fc.nat(), tracked: fc.boolean() }),
@@ -2674,7 +2674,7 @@ describe("document operations", () => {
       },
     );
   });
-  test("plain-text input sequences preserve exact inverse, redo and rejection atomicity", () => {
+  test("plain-text input sequences preserve exact inverse, redo and rejection atomicity", async () => {
     const law = (tally: Map<string, number>) =>
       fc.property(
         documentArbitrary,
@@ -2824,10 +2824,10 @@ describe("document operations", () => {
           expect(current).toStrictEqual(final);
         },
       );
-    fc.assert(law(new Map()), propertyConfig({ numRuns: NUM_RUNS }));
+    await fc.assert(law(new Map()), propertyConfig({ numRuns: NUM_RUNS }));
     // Every input of a coverage run takes its turn, so each run tries every kind.
     const tally = new Map<string, number>();
-    checkCoverageSample(law(tally), 40, {
+    await checkCoverageSample(law(tally), 40, {
       map: ([generated, initialText, inputs], index) => [
         generated,
         initialText,
@@ -2842,8 +2842,8 @@ describe("document operations", () => {
     expect([...tally.keys()].sort()).toEqual([...PLAIN_INPUT_KINDS].sort());
   });
 
-  test("editor joins select properties from visible content and preserve trailing mark formatting", () => {
-    assertProperty(
+  test("editor joins select properties from visible content and preserve trailing mark formatting", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("visible", "deleted", "empty"),
         fc
@@ -2968,7 +2968,7 @@ describe("document operations", () => {
     );
   });
 
-  test("generated editor intents agree in direct and accepted tracked mode across structural shapes", () => {
+  test("generated editor intents agree in direct and accepted tracked mode across structural shapes", async () => {
     const expectedRefusals: readonly DocumentOpRefusalReason[] = [
       ...TRACKED_REFUSAL_REASONS,
       DOCUMENT_OP_REFUSAL_REASONS.INSIDE_TRACKED_DELETION,
@@ -3292,13 +3292,13 @@ describe("document operations", () => {
           }
         }
       });
-    assertProperty(law(fresh()), {
+    await assertProperty(law(fresh()), {
       numRuns: 100,
       id: "generated editor intents agree in direct and accepted tracked mode across structural shapes",
     });
     // Every case tries every intent kind; a quarter of the runs reaches each.
     const counts = fresh();
-    checkCoverageSample(law(counts), 25);
+    await checkCoverageSample(law(counts), 25);
     for (const kind of [
       "formatParagraph",
       "formatRun",
@@ -3314,10 +3314,10 @@ describe("document operations", () => {
     expect(counts.refusals).toBeLessThan(counts.attemptedPlans / 2);
   });
 
-  test("the same operation on equal documents gives equal results", () => {
+  test("the same operation on equal documents gives equal results", async () => {
     const outcome = (result: ReturnType<typeof applyDocumentOp>) =>
       result.isOk() ? result.value : { refused: result.error.reason };
-    assertProperty(
+    await assertProperty(
       fc.property(documentArbitrary, opSeedArbitrary, (document, seed) => {
         const op = opFor(document, seed);
         // SAFETY: the operation is plain data; this is the journal's round-trip.
@@ -3339,8 +3339,8 @@ describe("document operations", () => {
     );
   });
 
-  test("every generated document meets the seed contract", () => {
-    fc.assert(
+  test("every generated document meets the seed contract", async () => {
+    await fc.assert(
       fc.property(documentArbitrary, (document) => {
         const copy = independentCopy(document);
         expect(copy).toStrictEqual(document);
@@ -3358,7 +3358,7 @@ describe("document operations", () => {
     );
   });
 
-  test("blocks an operation does not touch are the same objects", () => {
+  test("blocks an operation does not touch are the same objects", async () => {
     const law = (tally: Tally) =>
       fc.property(documentArbitrary, opSeedArbitrary, (document, seed) => {
         const op = opFor(document, seed);
@@ -3467,19 +3467,19 @@ describe("document operations", () => {
         expect(body.comments).toBe(document.package.document.comments!);
         expect(next.warnings).toBe(document.warnings!);
       });
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS,
       id: "blocks an operation does not touch are the same objects",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
     });
     expectEveryKindApplied(tally);
   });
 
-  test("operations change logical text and run properties as defined", () => {
-    assertProperty(
+  test("operations change logical text and run properties as defined", async () => {
+    await assertProperty(
       fc.property(documentArbitrary, opSeedArbitrary, (document, seed) => {
         const op = opFor(document, seed);
         const applied = applyDocumentOp(document, op);

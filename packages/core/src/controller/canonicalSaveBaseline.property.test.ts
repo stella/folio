@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -191,7 +191,7 @@ test(
   "saves after a save patch the previous save and reopen to the session's document, across undo",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 8 }),
         async (steps) => {
           const source = await sourcePackage();

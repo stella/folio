@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CanonicalSessionRefusalError } from "../packages/core/src/controller/canonicalSessionRefusalError";
 import { CanonicalSaveDiagnosticError } from "../packages/core/src/docx/canonicalSave";
@@ -58,11 +58,11 @@ const PHASES = {
 
 test(
   "save-error records retain every diagnostic and phase beyond assertion truncation",
-  () => {
+  async () => {
     const previousErrors = globalThis.__folioCanonicalFuzzErrors;
     const previousPhase = globalThis.__folioCanonicalFuzzPhase;
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(fc.string({ maxLength: 80 }), (message) => {
           for (const diagnostic of Object.values(DIAGNOSTICS)) {
             for (const phase of Object.values(PHASES)) {
@@ -141,11 +141,11 @@ test(
 
 test(
   "refusal records preserve every gap and phase without becoming save fallbacks",
-  () => {
+  async () => {
     const previousErrors = globalThis.__folioCanonicalFuzzErrors;
     const previousPhase = globalThis.__folioCanonicalFuzzPhase;
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(fc.string({ maxLength: 80 }), (message) => {
           for (const gap of Object.values(CANONICAL_GAP)) {
             for (const phase of [...Object.values(PHASES), undefined]) {

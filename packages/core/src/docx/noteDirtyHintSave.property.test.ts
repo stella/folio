@@ -6,7 +6,7 @@ import { panic } from "better-result";
  * hinted real edits and never exercised unchanged source-less paragraph hints.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -88,7 +88,7 @@ describe("note dirty hints preserve semantic edits and unchanged parts", () => {
             await sourceZip.generate({ compression: "store" })
           ).buffer;
           await fc.assert(
-            fc.asyncProperty(
+            fc.property(
               fc.subarray([...NOTE_PARA_IDS]),
               fc.boolean(),
               fc.boolean(),

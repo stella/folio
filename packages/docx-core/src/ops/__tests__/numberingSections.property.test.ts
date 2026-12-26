@@ -1,9 +1,10 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../test/property-testing";
 import type {
   BlockContent,
@@ -249,8 +250,8 @@ test("nested paragraph splices retain the changed outer block and section bounds
   expect(sectionsInStep(body)).toBe(true);
 });
 
-test("numbering instance creation and its inverse preserve absent numbering and exact ids", () => {
-  fc.assert(
+test("numbering instance creation and its inverse preserve absent numbering and exact ids", async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom(
         base,
@@ -316,8 +317,8 @@ test("numbering instance creation and its inverse preserve absent numbering and 
   );
 });
 
-test("generated section endpoint edits restore paragraph, final, and section-view state", () => {
-  fc.assert(
+test("generated section endpoint edits restore paragraph, final, and section-view state", async () => {
+  await fc.assert(
     fc.property(
       documentArbitrary,
       fc.integer({ min: 10_000, max: 20_000 }),
@@ -547,8 +548,8 @@ const footer: HeaderFooter = {
 };
 const sectionPresence = ["omitted", "undefined", "empty", "populated"] as const;
 
-test("generated section boundary changes preserve exact map presence through wire undo and redo", () => {
-  fc.assert(
+test("generated section boundary changes preserve exact map presence through wire undo and redo", async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom(...sectionPresence),
       fc.constantFrom(...sectionPresence),
@@ -823,8 +824,8 @@ test("metadata-only endpoint updates and view creation have exact inverses", () 
   }
 });
 
-test("endpoint property states preserve exact omitted and undefined keys through wire history", () => {
-  fc.assert(
+test("endpoint property states preserve exact omitted and undefined keys through wire history", async () => {
+  await fc.assert(
     fc.property(fc.integer({ min: 8_000, max: 20_000 }), (width) => {
       for (const endpoint of [
         { type: "paragraph", blockId: "00000001" },
@@ -990,16 +991,16 @@ const concurrentCreations = (appending: boolean) =>
 
 test(
   "concurrent numbering creations leave one order whichever applies first",
-  () => {
-    fc.assert(concurrentCreations(false), propertyConfig());
+  async () => {
+    await fc.assert(concurrentCreations(false), propertyConfig());
   },
   propertyTestTimeout(30_000),
 );
 
 test(
   "appending numbering creations are caught",
-  () => {
-    const result = fc.check(
+  async () => {
+    const result = await runDetails(
       concurrentCreations(true),
       // The break is a counterexample on purpose: report nothing.
       propertyConfig({ numRuns: 1, reporter: () => undefined }),
@@ -1009,8 +1010,8 @@ test(
   propertyTestTimeout(30_000),
 );
 
-test("undoing the deletion of a numbering instance puts it back where it was", () => {
-  fc.assert(
+test("undoing the deletion of a numbering instance puts it back where it was", async () => {
+  await fc.assert(
     fc.property(unorderedNumbering, fc.nat(), (numbering, pick) => {
       const removed = numbering.nums[pick % numbering.nums.length];
       const abstractNum = numbering.abstractNums.find(

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../../test/property-testing";
 import type { Document, RunContent } from "../../../model/document";
 import { RUN_LEAF_SAMPLES, RUN_LEAVES } from "../../__tests__/runLeafSamples";
@@ -359,8 +360,8 @@ const rejoined = (forget?: Forgotten) =>
 describe("a direct format inside a concurrent direct deletion", () => {
   test(
     "leaves the same document in either order, whatever leaves the run holds",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         rejoined(),
         propertyConfig({ numRuns: 300, examples: EXAMPLES }),
       );
@@ -370,8 +371,8 @@ describe("a direct format inside a concurrent direct deletion", () => {
 
   test(
     "a format that records no cut records is caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         rejoined(DOCUMENT_OP_TYPES.SET_RUN_PROPS),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -387,8 +388,8 @@ describe("a direct format inside a concurrent direct deletion", () => {
 
   test(
     "a format whose cut records name no kept note mark is caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         rejoined("keptMarkOfCut"),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({

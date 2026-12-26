@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -16,8 +16,8 @@ const paragraphs = fc.array(fc.string({ minLength: 1, maxLength: 30 }), {
 });
 
 for (const mode of ["accept", "reject"] as const) {
-  test(`${mode} preserves unchanged stories and sibling identities`, () => {
-    fc.assert(
+  test(`${mode} preserves unchanged stories and sibling identities`, async () => {
+    await fc.assert(
       fc.property(paragraphs, (texts) => {
         const clean = texts.map((text) =>
           schema.node("paragraph", null, [

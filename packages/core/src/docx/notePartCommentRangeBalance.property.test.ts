@@ -20,7 +20,7 @@ import { panic } from "better-result";
  * throwing — and every story in the saved package must be balanced.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -217,7 +217,7 @@ describe("a save leaves every note part's comment ranges balanced", () => {
     "over generated spans, marker placements and edits",
     async () => {
       await fc.assert(
-        fc.asyncProperty(generatedCase, async (generated) => {
+        fc.property(generatedCase, async (generated) => {
           const source = await createDocx(buildDocument(generated));
           const reviewer = await FolioDocxReviewer.fromBuffer(source, {
             author: "Editor",

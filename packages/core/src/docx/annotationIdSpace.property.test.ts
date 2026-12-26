@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -124,8 +124,8 @@ const otherAnnotationIdsOf = (xml: string): Set<number> =>
   ]);
 
 describe("revision ids are minted out of the whole annotation space", () => {
-  test("a minted id never lands on a comment, bookmark, perm or move-range id", () => {
-    fc.assert(
+  test("a minted id never lands on a comment, bookmark, perm or move-range id", async () => {
+    await fc.assert(
       fc.property(generatedPackage, (generated) => {
         const parts = buildParts(generated);
         const source = parts.get("word/document.xml") ?? "";
@@ -146,8 +146,8 @@ describe("revision ids are minted out of the whole annotation space", () => {
     );
   });
 
-  test("revision ids are unique, and an already-unique set is untouched", () => {
-    fc.assert(
+  test("revision ids are unique, and an already-unique set is untouched", async () => {
+    await fc.assert(
       fc.property(generatedPackage, (generated) => {
         const parts = buildParts(generated);
         const normalized = normalizeRevisionIdsInXmlParts(parts);
@@ -166,8 +166,8 @@ describe("revision ids are minted out of the whole annotation space", () => {
     );
   });
 
-  test("the pass is a fixed point", () => {
-    fc.assert(
+  test("the pass is a fixed point", async () => {
+    await fc.assert(
       fc.property(generatedPackage, (generated) => {
         const once = normalizeRevisionIdsInXmlParts(buildParts(generated));
         expect(normalizeRevisionIdsInXmlParts(once)).toEqual(once);

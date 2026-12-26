@@ -1,6 +1,6 @@
 /** Cross-paragraph plans preserve review, inverse and survivor laws at partial endpoints. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -402,8 +402,8 @@ const expectLaws = ({
   expect(document).toStrictEqual(original);
 };
 
-test("cross-paragraph deletion and replacement plans satisfy generated review laws", () => {
-  assertProperty(
+test("cross-paragraph deletion and replacement plans satisfy generated review laws", async () => {
+  await assertProperty(
     fc.property(caseArbitrary, (seed) => {
       const identified = makeCase(seed);
       const { document, from, to, paragraphs, replacement } = identified;

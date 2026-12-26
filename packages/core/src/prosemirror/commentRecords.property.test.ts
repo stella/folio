@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { redo, undo } from "prosemirror-history";
 import { type EditorState, TextSelection } from "prosemirror-state";
 
@@ -192,8 +192,8 @@ const historyStep = (
 describe("comment records", () => {
   test(
     "undo after any comment edit restores the saved comments exactly",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.constantFrom("editing" as const, "suggesting" as const),
           fc.array(opArbitrary, { minLength: 1, maxLength: 8 }),

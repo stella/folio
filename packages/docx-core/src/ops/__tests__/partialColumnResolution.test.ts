@@ -5,7 +5,7 @@
  * the cell after it when the inserted cell started the row.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -185,8 +185,8 @@ test("an imported zero grid span occupies one column during cell revision review
 
 test(
   "partly rejecting cell insertion records preserves vertical merges across omission positions",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("before", "after", "interior"),
         fc.integer({ min: 1, max: 4 }),
@@ -288,8 +288,8 @@ test(
 
 test(
   "selective cell review keeps a blank interior slot between vertical merges",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 4 }),
         fc.constantFrom(REVISION_DECISIONS.ACCEPT, REVISION_DECISIONS.REJECT),

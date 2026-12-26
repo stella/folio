@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -164,8 +164,8 @@ const propertiesOf = (saved: string): string =>
 const repeat = fc.constantFrom(...DISAGREEING_REPEATS);
 
 describe("a property stated twice in one w:rPr", () => {
-  test("resolves to the last statement, on a run and on a style alike", () => {
-    fc.assert(
+  test("resolves to the last statement, on a run and on a style alike", async () => {
+    await fc.assert(
       fc.property(repeat, ({ field, first, last, value }) => {
         const properties = `${first}${last}`;
 
@@ -187,8 +187,8 @@ describe("a property stated twice in one w:rPr", () => {
     );
   });
 
-  test("comes back stated once, carrying the value that won", () => {
-    fc.assert(
+  test("comes back stated once, carrying the value that won", async () => {
+    await fc.assert(
       fc.property(
         repeat,
         fc.constantFrom(rebuildRun, rebuildParagraphMark),

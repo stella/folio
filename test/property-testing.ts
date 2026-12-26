@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { numRunsFactor } from "./property-run-factor";
 
@@ -551,8 +551,14 @@ const runBudget = (): RunBudget | undefined => {
 const remainingMs = (budget: RunBudget): number =>
   Math.max(1, budget.budgetMs * RUN_BUDGET_SHARE - spent(budget));
 
-/** Each configuration's budget, refreshed into its limit when its run starts. */
-const configBudgets = new WeakMap<object, RunBudget>();
+/**
+ * Each budgeted configuration's budget, and the same configuration without
+ * fast-check's own limit, for runs this module bounds itself.
+ */
+const budgetedConfigs = new WeakMap<
+  object,
+  { budget: RunBudget; withoutLimit: object }
+>();
 
 const budgetText = (budget: RunBudget | undefined, share: number): string =>
   budget === undefined
@@ -566,37 +572,27 @@ const budgetText = (budget: RunBudget | undefined, share: number): string =>
  * the shrink share is spent. A case already running finishes first.
  */
 const shrinkBounded = <Ts>(
-  property: fc.IRawProperty<Ts>,
+  property: fc.Property<Ts>,
   budget: RunBudget,
-): fc.IRawProperty<Ts> => {
+): fc.Property<Ts> => {
   let failed = false;
-  const seen = (
-    outcome: fc.PreconditionFailure | fc.PropertyFailure | null,
-  ) => {
-    if (outcome !== null && !(outcome instanceof fc.PreconditionFailure))
-      failed = true;
-    return outcome;
-  };
-  const bounded: fc.IRawProperty<Ts> = {
-    isAsync: () => property.isAsync(),
+  return {
     generate: (mrng, runId) => property.generate(mrng, runId),
     shrink: (value) => property.shrink(value),
-    runBeforeEach: () => property.runBeforeEach(),
-    runAfterEach: () => property.runAfterEach(),
-    run: (value) => {
+    run: async (value, context) => {
       const used = spent(budget);
       if (
         used >= budget.budgetMs * RUN_BUDGET_SHARE ||
         (failed && used >= budget.budgetMs * SHRINK_BUDGET_SHARE)
       ) {
-        const stop = new fc.PreconditionFailure(true);
-        return property.isAsync() ? Promise.resolve(stop) : stop;
+        return new fc.PreconditionFailure(true);
       }
-      const outcome = property.run(value);
-      return outcome instanceof Promise ? outcome.then(seen) : seen(outcome);
+      const outcome = await property.run(value, context);
+      if (outcome !== null && !(outcome instanceof fc.PreconditionFailure))
+        failed = true;
+      return outcome;
     },
   };
-  return bounded;
 };
 
 /** A pin whose path no longer leads to the counterexample it was recorded for. */
@@ -692,6 +688,34 @@ const recordPinDigest = <Ts>(
   );
 };
 
+/** The failure text fast-check's own reporter would throw for `details`. */
+const defaultReport = async <Ts>(
+  details: fc.RunDetails<Ts>,
+): Promise<string> => {
+  let message = "Property failed";
+  try {
+    await fc.assert(
+      fc.property(fc.constant(null), () => true),
+      {
+        numRuns: 1,
+        noDefaultPlugins: true,
+        noGlobalPlugins: true,
+        plugins: [
+          (index, store) => ({
+            onAllRunsComplete: () =>
+              fc
+                .defaultReporter()<Ts>(index, store)
+                .onAllRunsComplete?.(details),
+          }),
+        ],
+      },
+    );
+  } catch (error) {
+    if (error instanceof Error) message = error.message;
+  }
+  return message;
+};
+
 /**
  * A reporter that throws what fast-check would, plus the replay line and, for
  * a property with no pinned entry for this seed, the per-file seed entry
@@ -704,7 +728,7 @@ const replayReporter =
     exploration: ExplorationContext,
     budget?: RunBudget,
   ) =>
-  (details: fc.RunDetails<Ts>): void => {
+  async (details: fc.RunDetails<Ts>): Promise<void> => {
     const registryFile = identity.site
       ? seedFileFor(identity.site.file)
       : PROPERTY_SEEDS_FILE;
@@ -713,8 +737,8 @@ const replayReporter =
     if (stale !== undefined) throw stale;
     const health = classifyFuzzRun(details);
     reportFuzzHealth(health);
-    // Interrupted without a counterexample (fast-check marks it failed when no case passed).
-    if (details.interrupted && details.counterexample === null) {
+    // A run that gave up on skipped cases is interrupted too, but failed.
+    if (details.interrupted && !details.failed) {
       // Fewer cases than planned is not a pass: the property never saw the rest.
       throw new Error(
         `${identity.key ?? identity.title ?? "Property"} ran ${String(details.numRuns)} of ${String(details.runConfiguration.numRuns)} planned cases before stopping at ${budgetText(budget, RUN_BUDGET_SHARE)}; every planned case must run: raise the test's stated budget or lower numRuns.`,
@@ -784,7 +808,7 @@ const replayReporter =
               : { counterexample: byValue }),
           }),
     };
-    const lines = [fc.defaultReportMessage(details) ?? "Property failed", ""];
+    const lines = [await defaultReport(details), ""];
     if (details.interrupted) {
       lines.push(
         `Shrinking stopped at ${budgetText(budget, SHRINK_BUDGET_SHARE)}: the counterexample is the smallest found so far, and the replay below reproduces it.`,
@@ -967,20 +991,52 @@ const runOf = <Ts>(
   };
 };
 
+/** What a run does once every case has run; it throws to fail the property. */
+type Reporter<Ts> = (details: fc.RunDetails<Ts>) => Promise<void> | void;
+
+/**
+ * fast-check's parameters, plus a reporter that replaces this module's own
+ * and a time limit that replaces the test's stated budget. A run stopped at
+ * `timeLimitMs` before it found a failure fails.
+ */
+export type RunParameters<Ts> = Omit<
+  fc.Parameters<Ts>,
+  "noDefaultPlugins" | "noGlobalPlugins"
+> & {
+  reporter?: Reporter<Ts>;
+  timeLimitMs?: number;
+};
+
+type ConfigOptions<Ts> = {
+  pinned?: PinnedSeed | undefined;
+  /** Wraps this module's reporter, for a runner that judges the outcome itself. */
+  judge?: (report: Reporter<Ts>) => Reporter<Ts>;
+  /** An exact number of cases, whatever the nightly factor. */
+  numRuns?: number;
+};
+
 const buildConfig = <Ts>(
-  params: fc.Parameters<Ts>,
+  { reporter, timeLimitMs, plugins = [], ...params }: RunParameters<Ts>,
   identity: PropertyIdentity,
-  pinned?: PinnedSeed,
+  { pinned, judge = (report) => report, numRuns }: ConfigOptions<Ts> = {},
 ): fc.Parameters<Ts> => {
-  const baseNumRuns = params.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   const { seed, replayPath, exploration } = runOf(params, identity, pinned);
-  const own =
-    params.reporter === undefined && params.asyncReporter === undefined;
-  const expected = pinned?.expectedFailure;
   // A caller's own limit stands; otherwise the test's stated budget bounds the run.
-  const budget =
-    params.interruptAfterTimeLimit === undefined ? runBudget() : undefined;
-  const config: fc.Parameters<Ts> = {
+  const budget = timeLimitMs === undefined ? runBudget() : undefined;
+  // A recorded counterexample is judged here, whatever reporter the caller has.
+  const report =
+    reporter === undefined || pinned?.expectedFailure !== undefined
+      ? judge(replayReporter<Ts>(identity, pinned, exploration, budget))
+      : reporter;
+  // fast-check's own limit reads the clock fake timers move.
+  const limitMs =
+    budget === undefined || fakeTimers() ? timeLimitMs : remainingMs(budget);
+  // A pin with a path is one recorded case: replaying the rest of its run
+  // repeats what the generated pass already explores, once per pin.
+  const oneCase =
+    pinned?.expectedFailure !== undefined ||
+    (pinned?.path !== undefined && pinned.path !== "");
+  const withoutLimit: fc.Parameters<Ts> = {
     verbose: isCi(),
     ...params,
     ...(seed === undefined ? {} : { seed }),
@@ -991,32 +1047,33 @@ const buildConfig = <Ts>(
     (pinDigestsFile() === undefined || pinned?.path === undefined)
       ? {}
       : { verbose: fc.VerbosityLevel.VeryVerbose }),
-    ...(own
-      ? { reporter: replayReporter<Ts>(identity, pinned, exploration, budget) }
-      : {}),
-    numRuns: Math.ceil(baseNumRuns * numRunsFactor()),
+    ...(oneCase
+      ? { numRuns: 1, endOnFailure: true }
+      : {
+          numRuns:
+            numRuns ??
+            Math.ceil(
+              (params.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS) * numRunsFactor(),
+            ),
+        }),
+    noDefaultPlugins: true,
+    plugins: [...plugins, () => ({ onAllRunsComplete: report })],
   };
-  if (budget !== undefined) {
-    configBudgets.set(config, budget);
-    // fast-check's own limit reads the clock fake timers move.
-    if (!fakeTimers()) config.interruptAfterTimeLimit = remainingMs(budget);
-    // A caller's reporter sees a stopped run as failed, never as a short pass.
-    if (!own) config.markInterruptAsFailure = true;
+  if (limitMs === undefined) {
+    if (budget !== undefined)
+      budgetedConfigs.set(withoutLimit, { budget, withoutLimit });
+    return withoutLimit;
   }
-  if (expected !== undefined) {
-    // A recorded counterexample is one exact replay, independent of the nightly
-    // factor and caller reporters. The generated pass keeps its own configuration.
-    Reflect.deleteProperty(config, "asyncReporter");
-    Reflect.deleteProperty(config, "markInterruptAsFailure");
-    config.reporter = replayReporter<Ts>(identity, pinned, exploration, budget);
-    config.numRuns = 1;
-    config.endOnFailure = true;
-  } else if (pinned?.path !== undefined && pinned.path !== "") {
-    // A pin with a path is one recorded case: replaying the rest of its run
-    // repeats what the generated pass already explores, once per pin.
-    config.numRuns = 1;
-    config.endOnFailure = true;
-  }
+  const config: fc.Parameters<Ts> = {
+    ...withoutLimit,
+    plugins: [
+      ...(withoutLimit.plugins ?? []),
+      // A caller's reporter never turns a stopped run into a short pass.
+      fc.interruptAfterTimeLimit(limitMs, { failOnInterrupt: true }),
+    ],
+  };
+  if (budget !== undefined)
+    budgetedConfigs.set(config, { budget, withoutLimit });
   return config;
 };
 
@@ -1027,17 +1084,18 @@ const buildConfig = <Ts>(
  * under CI and makes a failure print its replay line.
  *
  * ```ts
- * fc.assert(fc.property(arb, predicate), propertyConfig({ numRuns: 200 }));
+ * await fc.assert(fc.property(arb, predicate), propertyConfig({ numRuns: 200 }));
  * ```
  */
-export const propertyConfig = <Ts>(
-  params: fc.Parameters<Ts> = {},
+export const propertyConfig = <Ts extends Drawn>(
+  params: RunParameters<Ts> = {},
 ): fc.Parameters<Ts> => configFor(params, identify(), false);
 
 const configFor = <Ts>(
-  params: fc.Parameters<Ts>,
+  params: RunParameters<Ts>,
   identity: PropertyIdentity,
   viaAssertProperty: boolean,
+  options: ConfigOptions<Ts> = {},
 ): fc.Parameters<Ts> => {
   if (!viaAssertProperty && pinnedFor(identity.key).length > 0) {
     throw new Error(
@@ -1046,7 +1104,7 @@ const configFor = <Ts>(
         "`fc.assert(property, propertyConfig({ numRuns }))`.",
     );
   }
-  return buildConfig(params, identity);
+  return buildConfig(params, identity, options);
 };
 
 /**
@@ -1060,186 +1118,160 @@ const exampleParameters = <Ts>(examples: readonly Ts[]): fc.Parameters<Ts> => ({
   endOnFailure: true,
 });
 
+/** The values a property draws, one per arbitrary: a tuple, never a plain array. */
+export type Drawn = [unknown, ...unknown[]];
+
 /** Check a property on exactly `examples`; the details name a failing case. */
-export function checkExamples<Ts>(
-  property: fc.IAsyncProperty<Ts>,
+export const checkExamples = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   examples: readonly Ts[],
-): Promise<fc.RunDetails<Ts>>;
-export function checkExamples<Ts>(
-  property: fc.IProperty<Ts>,
-  examples: readonly Ts[],
-): fc.RunDetails<Ts>;
-export function checkExamples<Ts>(
-  property: fc.IRawProperty<Ts>,
-  examples: readonly Ts[],
-): Promise<fc.RunDetails<Ts>> | fc.RunDetails<Ts> {
-  return fc.check(property, exampleParameters(examples));
-}
+): Promise<fc.RunDetails<Ts>> =>
+  await runDetails(property, exampleParameters(examples));
+
+/** Run `property` and return how it went, failed or not. */
+export const runDetails = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
+  params: fc.Parameters<NoInfer<Ts>> = {},
+): Promise<fc.RunDetails<Ts>> => {
+  let details: fc.RunDetails<Ts> | undefined;
+  try {
+    await fc.assert(property, {
+      ...params,
+      noDefaultPlugins: true,
+      plugins: [
+        ...(params.plugins ?? []),
+        () => ({
+          onAllRunsComplete: (result) => {
+            details = result;
+          },
+        }),
+      ],
+    });
+  } catch (error) {
+    // A reporter that throws has judged a finished run; the caller judges it here.
+    if (details === undefined) throw error;
+  }
+  return details ?? panic("fast-check completed a run without its details");
+};
 
 /**
  * Assert a property on exactly `examples`: a failing case throws with the
  * case and its error.
  */
-export function assertExamples<Ts>(
-  property: fc.IAsyncProperty<Ts>,
+export const assertExamples = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   examples: readonly Ts[],
-): Promise<void>;
-export function assertExamples<Ts>(
-  property: fc.IProperty<Ts>,
-  examples: readonly Ts[],
-): void;
-export function assertExamples<Ts>(
-  property: fc.IRawProperty<Ts>,
-  examples: readonly Ts[],
-): Promise<void> | void {
-  return fc.assert(property, exampleParameters(examples));
-}
+): Promise<void> => {
+  await fc.assert(property, exampleParameters(examples));
+};
 
 /**
  * `fc.assert(property, propertyConfig(params))`, after first replaying every
  * seed test/property-seeds/ pins for the calling test.
  */
-export type PropertyParameters<Ts> = fc.Parameters<Ts> & { id: string };
+export type PropertyParameters<Ts> = RunParameters<Ts> & { id: string };
 
-export function assertProperty<Ts>(
-  property: fc.IAsyncProperty<Ts>,
-  params: PropertyParameters<Ts>,
-): Promise<void>;
-export function assertProperty<Ts>(
-  property: fc.IProperty<Ts>,
-  params: PropertyParameters<Ts>,
-): void;
-export function assertProperty<Ts>(
-  property: fc.IRawProperty<Ts>,
+export const assertProperty = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   { id, ...params }: PropertyParameters<Ts>,
-): Promise<void> | void {
+): Promise<void> => {
   const identity = identifyProperty(id);
   const pinned = namedCaseReplay() ? [] : pinnedFor(identity.key);
   // Examples run in the generated pass; including them in a pinned replay
   // shifts fast-check's path indices away from the recorded counterexample.
   const replays = pinned.map((entry) =>
-    buildConfig({ ...params, examples: [] }, identity, entry),
+    buildConfig({ ...params, examples: [] }, identity, { pinned: entry }),
   );
-  if (pinsOnly()) return runConfiguredProperty(property, replays);
+  if (pinsOnly()) {
+    await runConfiguredProperty(property, replays);
+    return;
+  }
   const generated = configFor(params, identity, true);
-  return runConfiguredProperty(property, [...replays, generated]);
-}
+  await runConfiguredProperty(property, [...replays, generated]);
+};
 
 /** Run the raw law for pinned seeds and require every recorded cause in generated cases. */
 export type KnownPropertyParameters<Ts> = PropertyParameters<Ts> & {
   expectedFailures: readonly KnownPropertyFailure<Ts>[];
 };
 
-export function assertKnownProperty<Ts>(
-  property: fc.IAsyncProperty<Ts>,
-  params: KnownPropertyParameters<Ts>,
-): Promise<void>;
-export function assertKnownProperty<Ts>(
-  property: fc.IProperty<Ts>,
-  params: KnownPropertyParameters<Ts>,
-): void;
-export function assertKnownProperty<Ts>(
-  property: fc.IRawProperty<Ts>,
+export const assertKnownProperty = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   { id, expectedFailures, ...params }: KnownPropertyParameters<Ts>,
-): Promise<void> | void {
+): Promise<void> => {
   if (expectedFailures.length === 0)
     throw new Error("Known property requires a recorded cause");
   const identity = identifyProperty(id);
   const seen = new Set<KnownPropertyFailure<Ts>>();
-  const inspect = (
-    value: Ts,
-    outcome: fc.PreconditionFailure | fc.PropertyFailure | null,
-  ) => {
-    if (outcome === null || outcome instanceof fc.PreconditionFailure)
-      return outcome;
-    const marker = failureMarker({
-      test: identity.key ?? identity.title ?? "property",
-      seed: 0,
-      repro: "",
-      failure: outcome.error,
-    });
-    const matched = expectedFailures.filter(
-      (expected) =>
-        expected.fingerprint === marker.fingerprint &&
-        (expected.matches === undefined || expected.matches(value)),
-    );
-    if (matched.length === 0) return outcome;
-    for (const expected of matched) seen.add(expected);
-    return null;
-  };
-  const search: fc.IRawProperty<Ts> = {
-    isAsync: () => property.isAsync(),
+  const search: fc.Property<Ts> = {
     generate: (mrng, runId) => property.generate(mrng, runId),
     shrink: (value) => property.shrink(value),
-    runBeforeEach: () => property.runBeforeEach(),
-    runAfterEach: () => property.runAfterEach(),
-    run: (value) => {
-      const result = property.run(value);
-      return result instanceof Promise
-        ? result.then((outcome) => inspect(value, outcome))
-        : inspect(value, result);
+    run: async (value, context) => {
+      const outcome = await property.run(value, context);
+      if (outcome === null || outcome instanceof fc.PreconditionFailure)
+        return outcome;
+      const marker = failureMarker({
+        test: identity.key ?? identity.title ?? "property",
+        seed: 0,
+        repro: "",
+        failure: outcome.error,
+      });
+      const matched = expectedFailures.filter(
+        (expected) =>
+          expected.fingerprint === marker.fingerprint &&
+          (expected.matches === undefined || expected.matches(value)),
+      );
+      if (matched.length === 0) return outcome;
+      for (const expected of matched) seen.add(expected);
+      return null;
     },
   };
-  const generated = configFor(params, identity, true);
-  const { exploration } = runOf(params, identity, undefined);
-  Reflect.deleteProperty(generated, "asyncReporter");
-  generated.reporter = (details) => {
-    replayReporter<Ts>(
-      identity,
-      undefined,
-      exploration,
-      configBudgets.get(generated),
-    )(details);
-    // Reported without failing: the search stopped at that case, so the
-    // recorded causes it had not reached yet prove nothing.
-    if (details.failed) return;
-    const missing = expectedFailures.filter((expected) => !seen.has(expected));
-    if (missing.length > 0) {
-      throw new Error(
-        `${missing.map(({ family, fingerprint }) => `${family}:${fingerprint}`).join(", ")} no longer reproduces: fixed: set this kind to holds.`,
+  const { reporter: _reporter, ...searchParams } = params;
+  const generated = configFor(searchParams, identity, true, {
+    judge: (report) => async (details) => {
+      await report(details);
+      // Reported without failing: the search stopped at that case, so the
+      // recorded causes it had not reached yet prove nothing.
+      if (details.failed) return;
+      const missing = expectedFailures.filter(
+        (expected) => !seen.has(expected),
       );
-    }
-  };
+      if (missing.length > 0) {
+        throw new Error(
+          `${missing.map(({ family, fingerprint }) => `${family}:${fingerprint}`).join(", ")} no longer reproduces: fixed: set this kind to holds.`,
+        );
+      }
+    },
+  });
   const replays = (namedCaseReplay() ? [] : pinnedFor(identity.key)).map(
-    (entry) => buildConfig({ ...params, examples: [] }, identity, entry),
+    (entry) =>
+      buildConfig({ ...params, examples: [] }, identity, { pinned: entry }),
   );
-  if (pinsOnly()) return runConfiguredProperty(property, replays);
-  if (property.isAsync()) {
-    return (async () => {
-      await runConfiguredProperty(property, replays);
-      await runConfiguredProperty(search, [generated]);
-    })();
-  }
-  runConfiguredProperty(property, replays);
-  return runConfiguredProperty(search, [generated]);
-}
+  await runConfiguredProperty(property, replays);
+  if (!pinsOnly()) await runConfiguredProperty(search, [generated]);
+};
 
 /** Run only registry seeds for bugs already fixed, without a fresh generated pass. */
-export function assertPinnedProperty<Ts>(
-  property: fc.IAsyncProperty<Ts>,
-  params: PropertyParameters<Ts>,
-): Promise<void>;
-export function assertPinnedProperty<Ts>(
-  property: fc.IProperty<Ts>,
-  params: PropertyParameters<Ts>,
-): void;
-export function assertPinnedProperty<Ts>(
-  property: fc.IRawProperty<Ts>,
+export const assertPinnedProperty = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   { id, ...params }: PropertyParameters<Ts>,
-): Promise<void> | void {
+): Promise<void> => {
   const identity = identifyProperty(id);
   const pinned = pinnedFor(identity.key);
   if (pinned.length === 0)
     throw new Error(
       `No fixed regression seeds registered for ${String(identity.key)}`,
     );
-  const replays = pinned.map((entry) => {
-    const config = buildConfig({ ...params, examples: [] }, identity, entry);
-    config.numRuns = 1;
-    return config;
-  });
-  return runConfiguredProperty(property, replays);
-}
+  await runConfiguredProperty(
+    property,
+    pinned.map((entry) =>
+      buildConfig({ ...params, examples: [] }, identity, {
+        pinned: entry,
+        numRuns: 1,
+      }),
+    ),
+  );
+};
 
 /**
  * `property` replayed along `config`'s path, running no more than its planned
@@ -1250,68 +1282,49 @@ export function assertPinnedProperty<Ts>(
  * case that fails still shrinks as fast-check would.
  */
 const plannedCasesOnly = <Ts>(
-  property: fc.IRawProperty<Ts>,
+  property: fc.Property<Ts>,
   config: fc.Parameters<Ts>,
-): fc.IRawProperty<Ts> => {
+): fc.Property<Ts> => {
   if (config.path === undefined || !config.path.includes(":")) return property;
   const planned = config.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   let ran = 0;
   let failed = false;
-  const counted = (
-    outcome: fc.PreconditionFailure | fc.PropertyFailure | null,
-  ) => {
-    if (outcome instanceof fc.PreconditionFailure) return outcome;
-    ran += 1;
-    if (outcome !== null) failed = true;
-    return outcome;
-  };
   return {
-    isAsync: () => property.isAsync(),
     generate: (mrng, runId) => property.generate(mrng, runId),
-    shrink: (value) =>
-      property.shrink(value).takeWhile(() => failed || ran < planned),
-    runBeforeEach: () => property.runBeforeEach(),
-    runAfterEach: () => property.runAfterEach(),
-    run: (value) => {
-      const outcome = property.run(value);
-      return outcome instanceof Promise
-        ? outcome.then(counted)
-        : counted(outcome);
+    *shrink(value) {
+      for (const smaller of property.shrink(value)) {
+        if (!failed && ran >= planned) return;
+        yield smaller;
+      }
+    },
+    run: async (value, context) => {
+      const outcome = await property.run(value, context);
+      if (outcome instanceof fc.PreconditionFailure) return outcome;
+      ran += 1;
+      if (outcome !== null) failed = true;
+      return outcome;
     },
   };
 };
 
-const withoutTimeLimit = <Ts>(config: fc.Parameters<Ts>): fc.Parameters<Ts> => {
-  const copy = { ...config };
-  Reflect.deleteProperty(copy, "interruptAfterTimeLimit");
-  return copy;
-};
-
-const runConfiguredProperty = <Ts>(
-  property: fc.IRawProperty<Ts>,
+const runConfiguredProperty = async <Ts>(
+  property: fc.Property<Ts>,
   configs: readonly fc.Parameters<Ts>[],
-): Promise<void> | void => {
+): Promise<void> => {
   // Configurations are built before the first run; each limit counts from its own start.
-  const started = (
-    config: fc.Parameters<Ts>,
-  ): [fc.IRawProperty<Ts>, fc.Parameters<Ts>] => {
+  for (const config of configs) {
     reportFuzzHealth({ status: "started", completed: 0 });
-    const budget = configBudgets.get(config);
     const planned = plannedCasesOnly(property, config);
+    const budgeted = budgetedConfigs.get(config);
+    if (budgeted === undefined) {
+      await fc.assert(planned, config);
+      continue;
+    }
     // fast-check's own limit reads a clock fake timers may move; the wrapper
     // keeps the budget on the real one.
-    return budget === undefined
-      ? [planned, config]
-      : [shrinkBounded(planned, budget), withoutTimeLimit(config)];
-  };
-  if (property.isAsync()) {
-    return (async () => {
-      for (const config of configs) {
-        await fc.assert(...started(config));
-      }
-    })();
-  }
-  for (const config of configs) {
-    fc.assert(...started(config));
+    await fc.assert(
+      shrinkBounded(planned, budgeted.budget),
+      budgeted.withoutLimit,
+    );
   }
 };

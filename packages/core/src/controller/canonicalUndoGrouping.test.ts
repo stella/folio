@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -88,7 +88,7 @@ const actionArbitrary = fc.record({
 describe("canonical semantic undo partition", () => {
   test("generated intent sequences restore every group exactly without projection adjacency", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(actionArbitrary, { minLength: 20, maxLength: 40 }),
         async (generated) => {
           // Exercise the same trace from empty, short and multi-run paragraphs.

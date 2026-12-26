@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -68,8 +68,8 @@ const TEXT = "several words that take up more than one line ".repeat(6).trim();
 describe("the height a number or bullet gives its line", () => {
   test(
     "the first line holds the taller of the marker and the text, and no other line changes",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           face,
           face,
@@ -114,13 +114,13 @@ describe("the height a number or bullet gives its line", () => {
 
   test(
     "a marker is as tall as the tallest face it is drawn in",
-    () => {
+    async () => {
       const markers = fc.constantFrom(
         { listMarker: "\u2022", drawnIn: ["hAnsi"] } as const,
         { listMarker: "1.", drawnIn: ["ascii"] } as const,
         { listMarker: "\u00a71.", drawnIn: ["hAnsi", "ascii"] } as const,
       );
-      assertProperty(
+      await assertProperty(
         fc.property(
           markers,
           fc.constantFrom(...FAMILIES),

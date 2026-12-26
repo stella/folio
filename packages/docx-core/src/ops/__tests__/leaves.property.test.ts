@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -12,8 +12,8 @@ setDefaultTimeout(propertyTestTimeout(30_000));
 
 // Resolving an inner wrapper can shorten the surviving branch below its
 // recorded cut depth. The depth bounds an alike merge; exact cuts stay exact.
-test("alike merges consume surviving text within the maximum source depth", () => {
-  assertProperty(
+test("alike merges consume surviving text within the maximum source depth", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 3 }),
       fc.integer({ min: 1, max: 5 }),
@@ -57,8 +57,8 @@ test("alike merges consume surviving text within the maximum source depth", () =
   );
 });
 
-test("open continuations preserve the source wrapper's cut facts", () => {
-  assertProperty(
+test("open continuations preserve the source wrapper's cut facts", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 5 }),
       fc.constantFrom("first", "second"),

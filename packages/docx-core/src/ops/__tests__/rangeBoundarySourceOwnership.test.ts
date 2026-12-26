@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../../test/itemAt";
 import {
@@ -374,8 +374,8 @@ test("batch rejection leaves a marker outside a foreign insertion when both sour
 
 test.each([false, true])(
   "directional source edges preserve separately floated bookmarks through interior rejections (mirrored: %s)",
-  (mirrored) => {
-    assertProperty(
+  async (mirrored) => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.constantFrom("a", "漢"),
@@ -649,11 +649,13 @@ test("batch rejection keeps an authored start before a foreign bidi comment carr
           at: { story: "main", blockId: "00000001", offset: 0 },
           text: "x",
           runProps: {},
+
           revision: {
             id: index + 2,
             author: "C",
             date: `2026-03-04T05:00:0${index}Z`,
           },
+
           newIds: { revision: [300 + index * 10, 301 + index * 10] },
         }) as const,
     ),
@@ -758,8 +760,8 @@ const assertAdjacentRejectionPreservesBoundary = ({
   );
 };
 
-test("adjacent tracked insertions and deletions preserve range boundaries", () => {
-  assertProperty(
+test("adjacent tracked insertions and deletions preserve range boundaries", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...boundaryPairs),
       fc.constantFrom("é漢abc", "Ж字def"),
@@ -781,8 +783,8 @@ test("adjacent tracked insertions and deletions preserve range boundaries", () =
   );
 });
 
-test("retained boundary attachment belongs to surviving source occurrences, never merely compatible neighbors", () => {
-  assertProperty(
+test("retained boundary attachment belongs to surviving source occurrences, never merely compatible neighbors", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...foreignShapes),
       fc.integer({ min: 3, max: 20 }),
@@ -804,8 +806,8 @@ test("retained boundary attachment belongs to surviving source occurrences, neve
   );
 });
 
-test("source occurrence ownership stays distinct when authored containers reuse the same immutable object", () => {
-  assertProperty(
+test("source occurrence ownership stays distinct when authored containers reuse the same immutable object", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(
         ...foreignShapes.filter(

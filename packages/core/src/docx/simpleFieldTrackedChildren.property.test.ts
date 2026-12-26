@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { type Command, EditorState } from "prosemirror-state";
 
@@ -122,7 +122,7 @@ test(
   "simple field child revision ownership survives editor save and reopen",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("insertion", "deletion", "moveFrom", "moveTo"),
         fc.constantFrom("none", "insertion", "deletion"),
         fc.constantFrom("run", "hyperlink", "inlineWrapper"),
@@ -430,7 +430,7 @@ test(
       { type: "symbol", font: "Wingdings", char: "F0A7" },
     ] as const satisfies readonly RunContent[];
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...nonTextResults), {
           minLength: 1,
           maxLength: 6,

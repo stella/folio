@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -228,7 +228,7 @@ const packaged = async (document: Document): Promise<ArrayBuffer | null> => {
 };
 
 const generatedSaves = (tally: Map<SaveOutcome, number>) =>
-  fc.asyncProperty(
+  fc.property(
     reviewerDocumentArbitrary,
     operationDrawArbitrary,
     fc.constantFrom<Mode>("direct", "tracked-changes"),
@@ -286,7 +286,7 @@ const fieldDeletionDocument = (kind: FieldKind, result: string): Document => {
   return document;
 };
 
-const trackedFieldDeletionSaves = fc.asyncProperty(
+const trackedFieldDeletionSaves = fc.property(
   fc.constantFrom<FieldKind>("simple", "complex"),
   fc.constantFrom("3", "page", "é"),
   async (kind, result) => {
@@ -402,7 +402,7 @@ describe("a canonical reviewer's save gives back what it reads", () => {
         namedProperty(
           "save.reopen-same-reads",
           "Saved documents reopen to the same reads",
-          fc.asyncProperty(
+          fc.property(
             fc.constant(splitRevisionSource),
             fc.constant(draw),
             fc.constant("tracked-changes"),

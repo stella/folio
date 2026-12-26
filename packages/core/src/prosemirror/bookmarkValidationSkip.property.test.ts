@@ -4,7 +4,7 @@
  * the issues it reports equal the pass that walks every node.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
@@ -116,8 +116,8 @@ const edited = (doc: PMNode, edit: Edit): PMNode => {
 };
 
 describe("bookmark validation skip", () => {
-  test("reports what the pass over every node reports", () => {
-    fc.assert(
+  test("reports what the pass over every node reports", async () => {
+    await fc.assert(
       fc.property(
         fc.array(blockOf, { minLength: 1, maxLength: 5 }),
         fc.array(editOf, { minLength: 1, maxLength: 8 }),

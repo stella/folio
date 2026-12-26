@@ -7,7 +7,7 @@
  * surface can compare it with the live version.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
@@ -132,7 +132,7 @@ test(
   "a guarded call lands only on the block it read, and each result keeps the held hashes current",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("direct" as const, "tracked-changes" as const),
         CALLS,
         async (mode, calls) => {
@@ -242,7 +242,7 @@ test(
   "a pinned version proves the read only where the surface compares it",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...SURFACES),
         fc.constantFrom(...CALLERS),
         fc.constantFrom("deleteBlock" as const, "replaceBlock" as const),

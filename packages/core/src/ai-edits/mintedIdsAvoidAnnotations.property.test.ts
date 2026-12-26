@@ -7,7 +7,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { sharedSpaceIds } from "@stll/docx-core/ops";
 
@@ -139,7 +139,7 @@ const operationFor = (
 describe("every id folio mints is one no annotation of the package holds", () => {
   test("over generated annotations in every part, at opening and for batches of edits", async () => {
     await assertProperty(
-      fc.asyncProperty(generatedCase, async (generated) => {
+      fc.property(generatedCase, async (generated) => {
         const source = await buildAnnotatedPackage(generated);
         const before = await packageIds(source);
         const reviewer = await FolioDocxReviewer.fromBuffer(source, {
@@ -223,7 +223,7 @@ const seedCase = fc.record({
 describe("an editor's id seed visits every annotation it holds", () => {
   test("over generated bookmarks, comments and move ranges of the body", async () => {
     await assertProperty(
-      fc.asyncProperty(seedCase, async ({ kinds, ids }) => {
+      fc.property(seedCase, async ({ kinds, ids }) => {
         const document = await parseDocx(
           await buildAnnotatedPackage({
             annotations: ids.map((id, index) => ({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -979,9 +979,9 @@ describe("continuous property shards", () => {
 
   test(
     "a plan loads no shard past its budget and places every file once, or refuses a measured file over it",
-    () => {
+    async () => {
       const budget = 28 * MINUTE_MS;
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(
             fc.record({

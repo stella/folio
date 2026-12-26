@@ -9,7 +9,7 @@
  * in every page's header and footer.
  */
 import { beforeAll, beforeEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { coverageSample } from "../../../../test/property-coverage";
 import {
@@ -246,9 +246,9 @@ const admits = (configuration: Configuration): boolean => {
   });
 };
 
-test("the generator reaches both admitted and refused configurations", () => {
+test("the generator reaches both admitted and refused configurations", async () => {
   const decisions = new Set(
-    coverageSample(configurations, 60).map((configuration) =>
+    (await coverageSample(configurations, 60)).map((configuration) =>
       admits(configuration),
     ),
   );
@@ -259,7 +259,7 @@ test(
   "an admitted empty reference lays out as no reference",
   async () => {
     await fc.assert(
-      fc.asyncProperty(configurations, async (configuration) => {
+      fc.property(configurations, async (configuration) => {
         if (!admits(configuration)) return;
         const referenced = documentOf(configuration, true);
         const [absent, empty] = await Promise.all([

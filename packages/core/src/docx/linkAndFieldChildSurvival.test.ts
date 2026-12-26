@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -124,8 +124,8 @@ describe("a link and a simple field keep the children folio does not model", () 
     });
   }
 
-  test("a child kept by one container is kept by both, for every kind", () => {
-    fc.assert(
+  test("a child kept by one container is kept by both, for every kind", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...CONTAINERS),
         fc.constantFrom(...UNMODELLED_CHILDREN),
@@ -149,8 +149,8 @@ describe("a link and a simple field keep the children folio does not model", () 
     );
   });
 
-  test("the editor gives the child back inside the same container", () => {
-    fc.assert(
+  test("the editor gives the child back inside the same container", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...CONTAINERS),
         fc.constantFrom(...UNMODELLED_CHILDREN),

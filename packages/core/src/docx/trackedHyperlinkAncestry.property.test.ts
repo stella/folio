@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -92,8 +92,8 @@ const reopen = (paragraph: Paragraph): Paragraph => {
 
 test(
   "saving a lifted hyperlink preserves its revision and wrapper ancestry through resolution",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom(...revisionKinds),
         fc.array(

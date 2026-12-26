@@ -5,7 +5,7 @@
  */
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
@@ -520,7 +520,7 @@ const blocksOf = (session: CanonicalSession, story: Story) => {
 
 test("an edit of a bound control in the editor is saved to its store and every control on the node", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       packageArb,
       fc.array(stepArb, { minLength: 1, maxLength: 8 }),
       async (generated, steps) => {
@@ -812,19 +812,58 @@ const make = {
     control: number,
     text: "N" | "M" | "Q",
     kind: "type" | "suggest" = "type",
-  ) => ({ kind, control, text }) as const,
-  keys: (control: number) => ({ kind: "keys", control, text: "QQQ" }) as const,
+  ) =>
+    ({
+      kind,
+      control,
+      text,
+    }) as const,
+  keys: (control: number) =>
+    ({
+      kind: "keys",
+      control,
+      text: "QQQ",
+    }) as const,
   remote: (
     control: number,
     where: "control" | "text" | "beside" | "remove" | "move" = "control",
-  ) => ({ kind: "remote", control, where }) as const,
-  drop: (control: number) => ({ kind: "drop", control }) as const,
-  half: (control: number) => ({ kind: "half", control }) as const,
-  foreign: (control: number) => ({ kind: "foreign", control }) as const,
-  bold: (control: number) => ({ kind: "bold", control }) as const,
-  visit: (control: number) => ({ kind: "visit", control }) as const,
+  ) =>
+    ({
+      kind: "remote",
+      control,
+      where,
+    }) as const,
+  drop: (control: number) =>
+    ({
+      kind: "drop",
+      control,
+    }) as const,
+  half: (control: number) =>
+    ({
+      kind: "half",
+      control,
+    }) as const,
+  foreign: (control: number) =>
+    ({
+      kind: "foreign",
+      control,
+    }) as const,
+  bold: (control: number) =>
+    ({
+      kind: "bold",
+      control,
+    }) as const,
+  visit: (control: number) =>
+    ({
+      kind: "visit",
+      control,
+    }) as const,
   at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
-    ({ kind, from, to }) as const,
+    ({
+      kind,
+      from,
+      to,
+    }) as const,
   undo: { kind: "undo" },
   redo: { kind: "redo" },
 } as const;
@@ -960,7 +999,11 @@ const checkTwins = async (
         : [],
     );
   const at = (blockId: string, offset: number) =>
-    ({ story: "main", blockId, offset }) as const;
+    ({
+      story: "main",
+      blockId,
+      offset,
+    }) as const;
   let names = 0;
   const newTwin = (node: number, text = TWIN_VALUE): Twin => {
     names += 1;
@@ -1487,7 +1530,7 @@ const checkTwins = async (
 
 test("of twins alike in tag and binding a save writes what was typed last and loses no text", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       twinsArb,
       fc.array(twinStepArb, { minLength: 2, maxLength: 12 }),
       fc.constantFrom("missing", "stated"),
@@ -1707,7 +1750,7 @@ const operationArb = fc.record({
 
 test("an operation on a bound control is saved to its store and every control on the node", async () => {
   await assertProperty(
-    fc.asyncProperty(packageArb, operationArb, async (generated, step) => {
+    fc.property(packageArb, operationArb, async (generated, step) => {
       const source = await buildPackage(generated);
       const reviewer = await FolioDocxReviewer.fromBuffer(source);
       const openedDocument = await parseDocx(source, { preloadFonts: false });

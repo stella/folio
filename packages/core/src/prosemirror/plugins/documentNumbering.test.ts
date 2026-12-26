@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -163,7 +163,7 @@ describe("document numbering invalidation", () => {
     expect(getDocumentNumbering(replaced)).toBe(getDocumentNumbering(state));
   });
 
-  test("keeps the numbering a fresh state computes through any edit", () => {
+  test("keeps the numbering a fresh state computes through any edit", async () => {
     const numIds = fc.constantFrom<number | null>(null, 5, 7, 8);
     const edit = fc.oneof(
       fc.record({
@@ -180,7 +180,7 @@ describe("document numbering invalidation", () => {
       fc.record({ type: fc.constant("type" as const), at: fc.nat() }),
       fc.record({ type: fc.constant("join" as const), at: fc.nat() }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(numIds, { minLength: 1, maxLength: 5 }),
         fc.array(edit, { minLength: 1, maxLength: 8 }),

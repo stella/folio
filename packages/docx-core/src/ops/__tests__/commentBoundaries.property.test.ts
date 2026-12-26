@@ -6,7 +6,7 @@
  * crosses the wire.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -215,7 +215,7 @@ test(
   "a comment opening or closing between blocks is removed, replied to, resolved and restored exactly",
   async () => {
     await assertProperty(
-      fc.asyncProperty(layoutArbitrary, async (layout) => {
+      fc.property(layoutArbitrary, async (layout) => {
         const document = documentFor(layout);
         expect(commentDocumentIssue(document)).toBeUndefined();
         const others = anchorsOf(document, 2);

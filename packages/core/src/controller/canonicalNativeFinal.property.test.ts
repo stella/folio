@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -88,10 +88,10 @@ const createRig = (refusal: "marks" | "plugin" = "marks") => {
 
 test(
   "native final text is committed exactly once or refused without a journal change",
-  () => {
+  async () => {
     jest.useFakeTimers();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.constantFrom("契", "😀", "مرحبا", "alpha", "alphabet", "alpine"),
           fc.constantFrom("provisional", "refused", "empty"),
@@ -276,10 +276,10 @@ test.each([
 
 test(
   "same-payload typing after native end is always a separate gesture",
-  () => {
+  async () => {
     jest.useFakeTimers();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.constantFrom("契", "😀", "مرحبا", "alphabet"),
           (text) => {

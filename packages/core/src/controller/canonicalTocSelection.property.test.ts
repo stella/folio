@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import type { Document } from "@stll/docx-core/model";
@@ -32,8 +32,8 @@ import { prepareCanonicalCommands } from "./canonicalStructure";
 setDefaultTimeout(propertyTestTimeout(120_000));
 
 // The TOC history generator previously varied text offsets but omitted marker ordinals.
-test("TOC splits preserve every endpoint between source bookmark markers", () => {
-  assertProperty(
+test("TOC splits preserve every endpoint between source bookmark markers", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 12 }),
       fc.constantFrom(0, 2, 4),
@@ -97,9 +97,13 @@ test("TOC splits preserve every endpoint between source bookmark markers", () =>
                   type: "paragraph",
                   paraId: "3456789A",
                   content: [
-                    ...markers
-                      .toReversed()
-                      .map(({ id }) => ({ type: "bookmarkEnd", id }) as const),
+                    ...markers.toReversed().map(
+                      ({ id }) =>
+                        ({
+                          type: "bookmarkEnd",
+                          id,
+                        }) as const,
+                    ),
                     { type: "run", content: [{ type: "text", text: "End" }] },
                   ],
                 },

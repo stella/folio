@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "@stll/docx-core/ops";
@@ -287,7 +287,7 @@ describe("a typed control's value in the canonical session", () => {
     "the saved package states what the headless rules state, for every kind",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...(Object.keys(CONTROLS) as Kind[])),
           fc.constantFrom("ca", "ny"),
           fc.date({

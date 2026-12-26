@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -108,7 +108,7 @@ const throughEditor = (document: Document): Document =>
 describe("move range markers between blocks", () => {
   test("parse as typed blocks, survive the editor and the save in place, and reparse alike", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...MOVES),
         fc.constantFrom(...PLACEMENTS),
         fc.integer({ min: 1, max: 5000 }),

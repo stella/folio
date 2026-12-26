@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -297,7 +297,7 @@ test("resolved note-occurrence deletion preserves text, references, and formatti
     endnote: await sourceDocument("endnote"),
   };
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...NOTE_TYPES),
       fc.constantFrom("forward", "backward"),
       fc.tuple(

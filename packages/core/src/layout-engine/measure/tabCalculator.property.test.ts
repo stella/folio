@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -20,8 +20,8 @@ setDefaultTimeout(propertyTestTimeout(30_000));
 const MAX_DEFAULT_TAB_STOP_COUNT = 720;
 
 describe("computeTabStops (properties)", () => {
-  test("returns a bounded set of stops for every numeric default interval", () => {
-    fc.assert(
+  test("returns a bounded set of stops for every numeric default interval", async () => {
+    await fc.assert(
       fc.property(fc.double(), (defaultTabInterval) => {
         const stops = computeTabStops({ defaultTabInterval });
 
@@ -31,13 +31,13 @@ describe("computeTabStops (properties)", () => {
     );
   });
 
-  test("tabs of a hanging first line stop at each own stop, then the indent", () => {
+  test("tabs of a hanging first line stop at each own stop, then the indent", async () => {
     const stopArbitrary = fc.record({
       val: fc.constantFrom("start", "clear", "bar"),
       // Steps of 60 keep a stop clear of the matching tolerance of another.
       pos: fc.integer({ min: 1, max: 60 }).map((step) => step * 60),
     });
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.uniqueArray(stopArbitrary, {
           maxLength: 6,

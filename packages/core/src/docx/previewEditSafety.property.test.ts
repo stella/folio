@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -226,7 +226,7 @@ describe("an edited preview saves the drawing it was made from", () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...PREVIEW_KINDS_UNDER_TEST),
         fc.constantFrom(...EDIT_NAMES),
         // The render is what a package over the preview budget loses. A drawing

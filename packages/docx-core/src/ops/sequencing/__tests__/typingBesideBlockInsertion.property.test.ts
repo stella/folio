@@ -1,11 +1,12 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../../test/property-testing";
 import type { Document } from "../../../model/document";
 import { storyBody, storyParagraphs } from "../../blocks";
@@ -250,8 +251,8 @@ const refusingBeside: Transform = (batch, over, options) => {
 describe("typing beside a concurrent paragraph insertion", () => {
   test(
     "passes it in either order and leaves the same document",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         besideTyping(transformBatch),
         propertyConfig({ numRuns: 300, examples: EXAMPLES }),
       );
@@ -261,8 +262,8 @@ describe("typing beside a concurrent paragraph insertion", () => {
 
   test(
     "typing and an insertion that refuse each other are caught",
-    () => {
-      const result = fc.check(
+    async () => {
+      const result = await runDetails(
         besideTyping(refusingBeside),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({

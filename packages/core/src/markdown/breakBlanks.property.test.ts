@@ -5,7 +5,7 @@
  * reading the Markdown back gives the paragraph's text with every blank.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

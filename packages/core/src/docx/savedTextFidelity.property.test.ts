@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -291,7 +291,7 @@ const expectSavedPackageSaysIt = async (
 describe("a saved package says what the source said", () => {
   test("a plain repack preserves the paragraph's text", async () => {
     await assertProperty(
-      fc.asyncProperty(paragraphArbitrary, async (specs) => {
+      fc.property(paragraphArbitrary, async (specs) => {
         const parsed = await parseDocx(
           await buildPackage(specs.map(childFor)),
           {
@@ -315,7 +315,7 @@ describe("a saved package says what the source said", () => {
 
   test("the editor round trip preserves the paragraph's text", async () => {
     await assertProperty(
-      fc.asyncProperty(paragraphArbitrary, async (specs) => {
+      fc.property(paragraphArbitrary, async (specs) => {
         const parsed = await parseDocx(
           await buildPackage(specs.map(childFor)),
           {

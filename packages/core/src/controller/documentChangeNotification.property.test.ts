@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -160,8 +160,8 @@ describe("document change notifier", () => {
     expect(timersArmed).toBe(edits.length + reports.length);
   });
 
-  test("every edit is reported once, no later than the longest wait and no sooner than the edits settle", () => {
-    fc.assert(
+  test("every edit is reported once, no later than the longest wait and no sooner than the edits settle", async () => {
+    await fc.assert(
       fc.property(fc.array(gapMs, { minLength: 1, maxLength: 80 }), (gaps) => {
         const { edits, reports, timersLeft } = typeWithGaps(gaps);
         expect(reports.flatMap((report) => report.edits)).toEqual(edits);
@@ -215,10 +215,10 @@ describe("document change notifier", () => {
     }
   });
 
-  test("a report never comes during a composition, nor for a document that has left", () => {
+  test("a report never comes during a composition, nor for a document that has left", async () => {
     jest.useFakeTimers();
     try {
-      fc.assert(
+      await fc.assert(
         fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
           const { clock, advanceTo, now, timersLeft } = createTestClock();
           const view = createView();

@@ -639,11 +639,19 @@ export const drawCoverageAssertions = (
       isFastCheckCall(node, new Set(["sample"])) &&
       !seeded(node.arguments[1])
     ) {
-      // The sample itself, or the binding it is stored in: where it is
+      // The awaited sample itself, or the binding it is stored in: where it is
       // iterated, each value is a draw.
-      const parent = parentOf(node);
-      const uses: Node[] = [node];
-      if (parent?.type === "VariableDeclarator" && parent.init === node) {
+      let sample: Node = node;
+      let parent = parentOf(sample);
+      while (
+        parent?.type === "AwaitExpression" ||
+        parent?.type === "ParenthesizedExpression"
+      ) {
+        sample = parent;
+        parent = parentOf(sample);
+      }
+      const uses: Node[] = [sample];
+      if (parent?.type === "VariableDeclarator" && parent.init === sample) {
         const key = resolveKey(parent.id);
         for (const use of nodes)
           if (

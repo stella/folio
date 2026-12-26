@@ -1,4 +1,6 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
+
+import type { Drawn } from "./property-testing";
 
 /**
  * What a property reaches, checked on a fixed sample: the same cases in every
@@ -20,11 +22,11 @@ import fc from "fast-check";
  */
 const COVERAGE_SEED = 20_261_112;
 
-export const coverageSample = <T>(
+export const coverageSample = async <T>(
   arbitrary: fc.Arbitrary<T>,
   numRuns: number,
   seed: number = COVERAGE_SEED,
-): T[] => fc.sample(arbitrary, { seed, numRuns });
+): Promise<T[]> => await fc.sample(arbitrary, { seed, numRuns });
 
 type CoverageOptions<Ts> = {
   seed?: number;
@@ -45,43 +47,22 @@ const settle = <Ts>(
 };
 
 /**
- * Run `property`'s predicate on a fixed sample of its own arbitraries, with
- * its hooks, failing on the first case that fails. Pass the property a tally
- * of its own and assert coverage over that tally afterwards.
+ * Run `property`'s predicate on a fixed sample of its own arbitraries,
+ * failing on the first case that fails. Pass the property a tally of its own
+ * and assert coverage over that tally afterwards.
  */
-export function checkCoverageSample<Ts>(
-  property: fc.IAsyncProperty<Ts>,
-  numRuns: number,
-  options?: CoverageOptions<Ts>,
-): Promise<void>;
-export function checkCoverageSample<Ts>(
-  property: fc.IProperty<Ts>,
-  numRuns: number,
-  options?: CoverageOptions<Ts>,
-): void;
-export function checkCoverageSample<Ts>(
-  property: fc.IRawProperty<Ts>,
+export const checkCoverageSample = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
   numRuns: number,
   { seed = COVERAGE_SEED, map = (value) => value }: CoverageOptions<Ts> = {},
-): Promise<void> | void {
-  const values = fc
-    .sample(property, { seed, numRuns })
-    .map((value, index) => map(value, index));
-  if (property.isAsync()) {
-    return (async () => {
-      for (const value of values) {
-        await property.runBeforeEach();
-        const outcome = await property.run(value);
-        await property.runAfterEach();
-        settle(value, outcome);
-      }
-    })();
+): Promise<void> => {
+  const values = await fc.sample(property, {
+    seed,
+    numRuns,
+    noPredicateExecution: true,
+  });
+  for (const [index, drawn] of values.entries()) {
+    const value = map(drawn, index);
+    settle(value, await property.run(value, {}));
   }
-  for (const value of values) {
-    void property.runBeforeEach();
-    const outcome = property.run(value) as
-      fc.PreconditionFailure | fc.PropertyFailure | null;
-    void property.runAfterEach();
-    settle(value, outcome);
-  }
-}
+};

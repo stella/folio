@@ -9,7 +9,7 @@
  * apart from what it gains.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { foreignAttributesOf } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -177,7 +177,7 @@ describe("foreign namespace declarations on save", () => {
 
   test("any namespace width over many edited paragraphs is declared once", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           width: fc.integer({ min: 1, max: 16 * 1024 }),
           paragraphs: fc.integer({ min: 1, max: 300 }),

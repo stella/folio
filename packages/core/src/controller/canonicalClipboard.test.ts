@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
@@ -599,8 +599,8 @@ describe("canonical clipboard", () => {
     }
   });
 
-  test("generated owned story-reference moves preserve arbitrary-target sequences and count atomic refusals", () => {
-    assertProperty(
+  test("generated owned story-reference moves preserve arbitrary-target sequences and count atomic refusals", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("comment", "footnote", "endnote"),
         fc.array(fc.nat(), { minLength: 8, maxLength: 16 }),
@@ -795,8 +795,8 @@ describe("canonical clipboard", () => {
     );
   });
 
-  test("generated multi-digit note moves preserve owned stories and exact arbitrary-target histories", () => {
-    assertProperty(
+  test("generated multi-digit note moves preserve owned stories and exact arbitrary-target histories", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("footnote", "endnote"),
         fc.integer({ min: 1, max: 2147483647 }),
@@ -1012,8 +1012,8 @@ describe("canonical clipboard", () => {
     );
   });
 
-  test("generated Strict and Transitional image link caches rebind ids while preserving authored metadata", () => {
-    assertProperty(
+  test("generated Strict and Transitional image link caches rebind ids while preserving authored metadata", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("a", "draw", "alternate"),
         fc.boolean(),
@@ -1156,7 +1156,7 @@ describe("canonical clipboard", () => {
     const png =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             kind: fc.constantFrom("text", "image"),
@@ -1791,7 +1791,7 @@ describe("canonical clipboard", () => {
     assertClipboardModel(session.document, after);
   });
 
-  test("generated clipboard sequences preserve every intermediate journal state at arbitrary targets", () => {
+  test("generated clipboard sequences preserve every intermediate journal state at arbitrary targets", async () => {
     type Tally = { refusals: Map<string, number>; appliedKinds: Set<string> };
     const text = fc.string({
       unit: fc.constantFrom("x", "é", "😀"),
@@ -1995,23 +1995,26 @@ describe("canonical clipboard", () => {
           }
         },
       );
-    assertProperty(law({ refusals: new Map(), appliedKinds: new Set() }), {
-      numRuns: 50,
-      id: "generated clipboard sequences preserve every intermediate journal state at arbitrary targets",
-    });
+    await assertProperty(
+      law({ refusals: new Map(), appliedKinds: new Set() }),
+      {
+        numRuns: 50,
+        id: "generated clipboard sequences preserve every intermediate journal state at arbitrary targets",
+      },
+    );
     // A fixed sample applies both kinds and meets a refusal. Each case runs
     // 8 to 16 steps with undo and redo, so half of the runs.
     const RUNS = 25;
     const tally: Tally = { refusals: new Map(), appliedKinds: new Set() };
-    checkCoverageSample(law(tally), RUNS);
+    await checkCoverageSample(law(tally), RUNS);
     expect([...tally.appliedKinds].sort()).toEqual(["move", "paste"]);
     expect(
       [...tally.refusals.values()].reduce((sum, count) => sum + count, 0),
     ).toBeGreaterThan(0);
   });
 
-  test("generated marked slices obey all open edges, replacement directions and exact history", () => {
-    assertProperty(
+  test("generated marked slices obey all open edges, replacement directions and exact history", async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.string({

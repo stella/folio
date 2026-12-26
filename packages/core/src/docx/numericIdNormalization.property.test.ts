@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertValidOoxmlNumericIds } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -30,8 +30,8 @@ const invalidId = fc
   )
   .map(String);
 
-test("in-range packages reuse their source map without a reservation or rewrite pass", () => {
-  fc.assert(
+test("in-range packages reuse their source map without a reservation or rewrite pass", async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: -2_147_483_648, max: 2_147_483_647 }),
       fc.integer({ min: 0, max: 4_294_967_295 }),
@@ -62,8 +62,8 @@ test("in-range packages reuse their source map without a reservation or rewrite 
   );
 });
 
-test("the retained repair tree equals an independent parse of the normalized XML", () => {
-  fc.assert(
+test("the retained repair tree equals an independent parse of the normalized XML", async () => {
+  await fc.assert(
     fc.property(
       invalidId,
       fc.constantFrom(...WORD_NAMESPACES),
@@ -92,8 +92,8 @@ test("the retained repair tree equals an independent parse of the normalized XML
   );
 });
 
-test("imported numeric identities stay paired, avoid occupied ids, and reach a fixed point across spaces", () => {
-  fc.assert(
+test("imported numeric identities stay paired, avoid occupied ids, and reach a fixed point across spaces", async () => {
+  await fc.assert(
     fc.property(
       invalidId,
       fc.constantFrom(...WORD_NAMESPACES),
@@ -178,7 +178,7 @@ test("normalization follows nested namespace bindings and canonical integer alia
   );
 });
 
-test("normalization splices decoded integer aliases without changing surrounding entity spellings", () => {
+test("normalization splices decoded integer aliases without changing surrounding entity spellings", async () => {
   const characterReference = fc.constantFrom("decimal", "hexadecimal");
   const encode = (value: string, spelling: string) =>
     [...value]
@@ -189,7 +189,7 @@ test("normalization splices decoded integer aliases without changing surrounding
           : `&#x${codePoint.toString(16)};`;
       })
       .join("");
-  fc.assert(
+  await fc.assert(
     fc.property(
       invalidId,
       fc.constantFrom(...WORD_NAMESPACES),
@@ -215,12 +215,12 @@ test("normalization splices decoded integer aliases without changing surrounding
   );
 });
 
-test("range repair leaves malformed lexical identities for the parser's existing drop-and-warn path", () => {
+test("range repair leaves malformed lexical identities for the parser's existing drop-and-warn path", async () => {
   const malformedId = fc.oneof(
     fc.constantFrom("", "bare", "1.5", "1e3", "+", "--1"),
     fc.integer().map((prefix) => `${prefix}invalid`),
   );
-  assertProperty(
+  await assertProperty(
     fc.property(
       malformedId,
       invalidId,
@@ -293,7 +293,7 @@ const annotationCensus = (document: Document) => ({
 
 test("the same invalid source id in separate annotation families stays stable across both save paths", async () => {
   await fc.assert(
-    fc.asyncProperty(invalidId, async (id) => {
+    fc.property(invalidId, async (id) => {
       const document = createEmptyDocument();
       document.package.document.comments = [
         {

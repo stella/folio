@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -165,7 +165,7 @@ describe("a vertical merge keeps its origin", () => {
       const template = await parse(await createEmptyDocx());
 
       await fc.assert(
-        fc.asyncProperty(mergeCase, async (merge) => {
+        fc.property(mergeCase, async (merge) => {
           const opened = await parse(
             await save(withTable(template, tableFor(merge))),
           );

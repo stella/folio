@@ -26,7 +26,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -162,7 +162,7 @@ describe("a field character with no field keeps itself and its run", () => {
 
   test("every w:ffData child survives a save and the editor", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...FF_DATA_CHILDREN),
         fc.constantFrom(...FIELD_CHAR_TYPES),
         async (childName, charType) => {

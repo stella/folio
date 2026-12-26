@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -69,8 +69,8 @@ const projectedNoteReference = (
 describe("inline reference metadata", () => {
   test(
     "every authored hyperlink attribute survives the editor projection",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           optionalString,
           optionalBoolean,
@@ -104,8 +104,8 @@ describe("inline reference metadata", () => {
 
   test(
     "an explicit custom-mark decision survives on every note reference",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom("footnoteRef", "endnoteRef"),
           optionalBoolean,

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import { DOMParser, DOMSerializer } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
@@ -100,8 +100,8 @@ const bodyParagraph = (document: Document): Paragraph => {
 
 test(
   "generated collapsed comment clusters preserve authored marker order and indivisible source gaps",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.tuple(fc.nat(30), fc.nat(30)), {
           minLength: 2,
@@ -420,7 +420,7 @@ test(
   "generated actual reply histories preserve collapsed source occurrences through parsing and exact reversal",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.nat(8), { minLength: 1, maxLength: 5 }),
         async (parents) => {
           const source = await parseDocx(

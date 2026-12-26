@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -179,15 +179,15 @@ const law = (reached: Map<Operation, number>) =>
     },
   );
 
-test("a pending suggestion leaves the saved table's grid as it was", () => {
-  assertProperty(law(new Map()), {
+test("a pending suggestion leaves the saved table's grid as it was", async () => {
+  await assertProperty(law(new Map()), {
     id: "a pending suggestion leaves the saved table's grid as it was",
   });
 });
 
-test("the generated grids reach every suggested grid change", () => {
+test("the generated grids reach every suggested grid change", async () => {
   const reached = new Map<Operation, number>();
-  checkCoverageSample(law(reached), 200);
+  await checkCoverageSample(law(reached), 200);
   for (const operation of OPERATIONS)
     expect(reached.get(operation) ?? 0).toBeGreaterThan(20);
 });

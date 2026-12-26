@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -14,8 +14,8 @@ const footerType =
 
 test(
   "content-type registration preserves authored entries and treats equivalent part URIs once",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("", "ct:", "pkg:"),
         fc.constantFrom('"', "'"),
