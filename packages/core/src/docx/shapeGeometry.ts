@@ -277,13 +277,19 @@ const pathData = (
     } else {
       points = pairs(numbers);
     }
-    const written = points
-      .map(
-        ({ x, y }) =>
-          `${coordinate(box.x + x * scaleX)} ${coordinate(box.y + y * scaleY)}`,
-      )
-      .join(" ");
-    parts.push(`${kind === "arc" ? LETTERS.cubic : LETTERS[kind]} ${written}`);
+    const written = points.map(
+      ({ x, y }) =>
+        `${coordinate(box.x + x * scaleX)} ${coordinate(box.y + y * scaleY)}`,
+    );
+    if (kind === "arc") {
+      for (let index = 0; index < written.length; index += 3) {
+        parts.push(
+          `${LETTERS.cubic} ${written.slice(index, index + 3).join(" ")}`,
+        );
+      }
+    } else {
+      parts.push(`${LETTERS[kind]} ${written.join(" ")}`);
+    }
     current = points.at(-1) ?? current;
     if (kind === "move") {
       start = current;

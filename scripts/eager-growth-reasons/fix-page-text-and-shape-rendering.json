@@ -1,5 +1,5 @@
 {
   "reason": "A drawing group's preview is drawn while its part is parsed, in one synchronous read that also serves single parts read without a package, so the outlines of its shapes have to be loaded by then. Checking for a minimum font size runs on every painted page.",
-  "react": { "minified": 15473, "gzip": 5053 },
-  "vue": { "minified": 15433, "gzip": 5038 }
+  "react": { "minified": 15550, "gzip": 5100 },
+  "vue": { "minified": 15510, "gzip": 5090 }
 }
