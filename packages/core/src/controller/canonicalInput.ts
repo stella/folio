@@ -606,6 +606,8 @@ export const createCanonicalInputBoundary = (
     },
     handleDOMEvents: {
       keydown: (view: EditorView, event: KeyboardEvent): boolean => {
+        // Whatever key it is, a composition the browser has ended is done.
+        composition.settle(view);
         // Mark native IME keys handled without preventing their browser default;
         // they must not fall through to PM or extension keyboard shortcuts.
         if (event.isComposing || event.keyCode === 229) {
@@ -615,7 +617,6 @@ export const createCanonicalInputBoundary = (
           return true;
         }
         nativeKeyView = undefined;
-        composition.settle(view);
         if (composition.active) {
           if (event.key !== "Escape") return false;
           event.preventDefault();
@@ -740,12 +741,20 @@ export const createCanonicalInputBoundary = (
           }
           // A plain input after native compositionend belongs to typing,
           // even when its text equals the preceding composition payload.
+          // Before it, one that names its target is the final only where it
+          // replaces the composed text: at a caret it is the next letter.
+          const target = getEditorInputTargetRange(view, event);
           const nativeFinal =
             nativeStillComposing &&
             (event.inputType === "insertText" ||
-              event.inputType === "insertReplacementText");
+              event.inputType === "insertReplacementText") &&
+            (target === null || composition.replacesProposal(view, target));
           if (nativeFinal)
-            composition.authorizeNative(view, "explicitFinal", event.data);
+            composition.authorizeNative(
+              view,
+              "explicitFinal",
+              target === null ? null : event.data,
+            );
           const recovered = composition.recover(view);
           composition.forgetCompleted();
           proposal = { type: "idle" };

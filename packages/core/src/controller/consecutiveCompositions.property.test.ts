@@ -138,7 +138,18 @@ const openRoom = () => {
   };
 };
 
-const pauseArb = fc.integer({ min: 0, max: 60 });
+/**
+ * How an engine ends a composition. Chromium writes the final text, then ends.
+ * Gecko announces its last input after the end, WebKit sends the key that ended
+ * the composition after it, and an engine may write the final text after it too.
+ */
+const ENGINES = ["chromium", "gecko", "webkit", "lateFinal"] as const;
+
+/** What comes before a typed letter: no key, or the key of an input method. */
+const KEY_SIGNALS = ["none", "inputMethodKey"] as const;
+
+/** Often none at all: what follows at once meets a composition still settling. */
+const pauseArb = fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 60 }));
 const gestureArb = fc.oneof(
   {
     weight: 4,
@@ -149,11 +160,22 @@ const gestureArb = fc.oneof(
         maxLength: 3,
       }),
       end: fc.constantFrom("commit", "cancel", "blur"),
+      engine: fc.constantFrom(...ENGINES),
+      length: fc.integer({ min: 1, max: 3 }),
       /** Before the first update, between updates, before the end, after it. */
       pauses: fc.tuple(pauseArb, pauseArb, pauseArb, pauseArb),
     }),
   },
-  fc.record({ type: fc.constant("key" as const), pause: pauseArb }),
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      type: fc.constant("key" as const),
+      signal: fc.constantFrom(...KEY_SIGNALS),
+      /** A text of its own, or one the text before it holds or equals. */
+      data: fc.constantFrom("own", "first", "last", "whole"),
+      pause: pauseArb,
+    }),
+  },
   fc.record({ type: fc.constant("blur" as const), pause: pauseArb }),
   fc.record({ type: fc.constant("undo" as const), pause: pauseArb }),
   fc.record({ type: fc.constant("peer" as const), pause: pauseArb }),
@@ -161,12 +183,51 @@ const gestureArb = fc.oneof(
 type Gesture =
   typeof gestureArb extends fc.Arbitrary<infer Value> ? Value : never;
 
+type KeyData = Extract<Gesture, { type: "key" }>["data"];
+
+/** The letters a key writes beside the text written before it. */
+const keyText = (data: KeyData, own: string, before: string | undefined) => {
+  if (before === undefined) return own;
+  switch (data) {
+    case "own":
+      return own;
+    case "first":
+      return before.slice(0, 1);
+    case "last":
+      return before.slice(-1);
+    case "whole":
+      return before;
+    default:
+      data satisfies never;
+      return panic(`Unknown key data: ${String(data)}`);
+  }
+};
+
 /** Lets the room's promises run; no clock is involved. */
 const deliver = async () => {
   for (let round = 0; round < 40; round += 1) await Promise.resolve();
 };
 
-const pressKey = (view: EditorView, data: string) => {
+/** The key of an input method, which names no letter. */
+const pressInputMethodKey = (view: EditorView, isComposing: boolean) => {
+  if (!isComposing) showCaret(view);
+  view.dom.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Unidentified",
+      keyCode: 229,
+      isComposing,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+};
+
+const pressKey = (
+  view: EditorView,
+  data: string,
+  signal: (typeof KEY_SIGNALS)[number] = "none",
+) => {
+  if (signal === "inputMethodKey") pressInputMethodKey(view, false);
   showCaret(view);
   view.dom.dispatchEvent(
     new InputEvent("beforeinput", {
@@ -205,28 +266,34 @@ const leaveAndReturn = (view: EditorView) => {
   view.dom.dispatchEvent(new FocusEvent("focus"));
 };
 
-/** One composition's events and edits, in the order Chromium sends them. */
+/** One composition's events and edits, in the order its engine sends them. */
 const compose = async (
   view: () => EditorView,
-  { updates, end, pauses }: Extract<Gesture, { type: "compose" }>,
+  { updates, end, engine, pauses }: Extract<Gesture, { type: "compose" }>,
   text: string,
 ) => {
   const [first, between, before, after] = pauses;
   const target = view().dom;
   showCaret(view());
-  const send = (type: string, data: string) =>
-    target.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+  const send = (type: string, data: string) => {
+    const event = new CompositionEvent(type, { bubbles: true });
+    // The test DOM keeps no text on this event.
+    Object.defineProperty(event, "data", { value: data });
+    target.dispatchEvent(event);
+  };
   send("compositionstart", "");
   jest.advanceTimersByTime(first);
   const { from } = view().state.selection;
   let shown = 0;
-  const propose = (data: string) => {
-    send("compositionupdate", data);
+  const propose = (
+    data: string,
+    inputType: "insertCompositionText" | "insertFromComposition",
+  ) => {
     target.dispatchEvent(
       new InputEvent("beforeinput", {
-        inputType: "insertCompositionText",
+        inputType,
         data,
-        isComposing: true,
+        isComposing: inputType === "insertCompositionText",
         bubbles: true,
       }),
     );
@@ -237,160 +304,194 @@ const compose = async (
     shown = data.length;
   };
   for (const length of updates) {
-    propose(text.slice(0, length));
+    pressInputMethodKey(view(), true);
+    send("compositionupdate", text.slice(0, length));
+    propose(text.slice(0, length), "insertCompositionText");
     await deliver();
     jest.advanceTimersByTime(between);
   }
   jest.advanceTimersByTime(before);
   const final = end === "cancel" ? "" : text;
-  propose(final);
-  send("compositionend", final);
+  const input = () =>
+    target.dispatchEvent(
+      new InputEvent("input", {
+        inputType: "insertCompositionText",
+        data: final,
+        bubbles: true,
+      }),
+    );
+  switch (engine) {
+    case "chromium":
+      propose(final, "insertCompositionText");
+      input();
+      send("compositionend", final);
+      break;
+    case "gecko":
+      propose(final, "insertCompositionText");
+      send("compositionend", final);
+      input();
+      break;
+    case "webkit":
+      propose(final, "insertFromComposition");
+      send("compositionend", final);
+      pressInputMethodKey(view(), false);
+      break;
+    case "lateFinal":
+      send("compositionend", final);
+      // Nothing is written after a cancelled composition.
+      if (final !== "") propose(final, "insertFromComposition");
+      break;
+    default:
+      engine satisfies never;
+  }
   if (end === "blur") leaveAndReturn(view());
   jest.advanceTimersByTime(after);
 };
 
-for (const story of STORIES)
-  for (const mode of EDITOR_MODES)
-    test(
-      `every committed composition is in the ${story} once while ${mode}`,
-      async () => {
-        await assertProperty(
-          fc.asyncProperty(
-            fc.array(gestureArb, { minLength: 1, maxLength: 7 }),
-            async (gestures) => {
-              const releaseDom = acquireHarnessDom();
-              jest.useFakeTimers();
-              const room = openRoom();
-              try {
-                const { manager, headers, view, refusals } = room.open(
-                  "writer",
-                  story,
-                  mode,
-                );
-                const peer = room.open("peer", "body", "editing");
-                await deliver();
-                const { doc } = view().state;
-                view().dispatch(
-                  view().state.tr.setSelection(
-                    TextSelection.create(doc, 1 + CARET),
-                  ),
-                );
-                const steps: string[] = [];
-                let peers = "";
-                const reads = (count: number) =>
-                  (story === "body" ? peers : "") +
-                  TEXT.slice(0, CARET) +
-                  steps.slice(0, count).join("") +
-                  TEXT.slice(CARET);
-                for (const [index, gesture] of gestures.entries()) {
-                  // No two gestures write the same characters.
-                  const text = String.fromCodePoint(
-                    ...[0, 1, 2].map((at) => 0x4e_00 + index * 3 + at),
-                  );
-                  switch (gesture.type) {
-                    case "compose":
-                      await compose(view, gesture, text);
-                      if (gesture.end !== "cancel") steps.push(text);
-                      break;
-                    case "key":
-                      pressKey(view(), text.slice(0, 1));
-                      steps.push(text.slice(0, 1));
-                      jest.advanceTimersByTime(gesture.pause);
-                      break;
-                    case "undo": {
-                      const composed = gestures.at(index - 1);
-                      const isAfterCommit =
-                        index > 0 &&
-                        composed?.type === "compose" &&
-                        composed.end !== "cancel";
-                      pressUndo(view());
-                      // Keys typed in a row may share a step; a composition
-                      // has its own.
-                      const left = isAfterCommit
-                        ? steps.length - 1
-                        : steps.findIndex(
-                            (_, count) =>
-                              reads(count) === view().state.doc.textContent,
-                          );
-                      steps.length = Math.max(0, left);
-                      expect(view().state.doc.textContent).toBe(
-                        reads(steps.length),
-                      );
-                      jest.advanceTimersByTime(gesture.pause);
-                      break;
-                    }
-                    case "blur":
-                      leaveAndReturn(view());
-                      jest.advanceTimersByTime(gesture.pause);
-                      break;
-                    case "peer": {
-                      // Waits until the room holds the writer's suggestions.
-                      if (mode === "suggesting") {
-                        jest.advanceTimersByTime(100);
-                        await deliver();
-                      }
-                      const own = peer.view();
-                      own.dispatch(
-                        own.state.tr.setSelection(
-                          TextSelection.create(own.state.doc, 1),
-                        ),
-                      );
-                      pressKey(own, "p");
-                      peers += "p";
-                      await deliver();
-                      jest.advanceTimersByTime(gesture.pause);
-                      break;
-                    }
-                    default:
-                      gesture satisfies never;
-                  }
+test(
+  "every committed composition is in its story once, in every mode",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom(...STORIES),
+        fc.constantFrom(...EDITOR_MODES),
+        fc.array(gestureArb, { minLength: 1, maxLength: 7 }),
+        async (story, mode, gestures) => {
+          const releaseDom = acquireHarnessDom();
+          jest.useFakeTimers();
+          const room = openRoom();
+          try {
+            const { manager, headers, view, refusals } = room.open(
+              "writer",
+              story,
+              mode,
+            );
+            const peer = room.open("peer", "body", "editing");
+            await deliver();
+            const { doc } = view().state;
+            view().dispatch(
+              view().state.tr.setSelection(
+                TextSelection.create(doc, 1 + CARET),
+              ),
+            );
+            const steps: string[] = [];
+            let peers = "";
+            const reads = (count: number) =>
+              (story === "body" ? peers : "") +
+              TEXT.slice(0, CARET) +
+              steps.slice(0, count).join("") +
+              TEXT.slice(CARET);
+            for (const [index, gesture] of gestures.entries()) {
+              // Characters no other gesture writes, save the letters that
+              // repeat the text before them on purpose.
+              const text = String.fromCodePoint(
+                ...[0, 1, 2]
+                  .slice(0, gesture.type === "compose" ? gesture.length : 1)
+                  .map((at) => 0x4e_00 + index * 3 + at),
+              );
+              switch (gesture.type) {
+                case "compose":
+                  await compose(view, gesture, text);
+                  if (gesture.end !== "cancel") steps.push(text);
+                  break;
+                case "key": {
+                  const typed = keyText(gesture.data, text, steps.at(-1));
+                  pressKey(view(), typed, gesture.signal);
+                  steps.push(typed);
+                  jest.advanceTimersByTime(gesture.pause);
+                  break;
+                }
+                case "undo": {
+                  const composed = gestures.at(index - 1);
+                  const isAfterCommit =
+                    index > 0 &&
+                    composed?.type === "compose" &&
+                    composed.end !== "cancel";
+                  pressUndo(view());
+                  // A peer's edit that waited for the composition comes now.
                   await deliver();
-                }
-                jest.advanceTimersByTime(100);
-                await deliver();
-                expect(refusals).toEqual([]);
-                expect(view().state.selection.head).toBe(
-                  1 + reads(steps.length).length - TEXT.length + CARET,
-                );
-                expect(view().state.doc.textContent).toBe(reads(steps.length));
-                if (mode === "suggesting")
-                  view().state.doc.descendants((node) => {
-                    if (
-                      !node.isText ||
-                      !/[\u4E00-\u9FFF]/u.test(node.text ?? "")
-                    )
-                      return;
-                    expect(node.marks.map(({ type }) => type.name)).toContain(
-                      "insertion",
-                    );
-                  });
-                expect(peer.manager.getView()?.state.doc.textContent).toBe(
-                  peers +
-                    (story === "body"
-                      ? reads(steps.length).slice(peers.length)
-                      : TEXT),
-                );
-                let left = steps.length;
-                while (left > 0) {
-                  expect(manager.api.undo()).toBe(true);
-                  headers.sync();
-                  const text = view().state.doc.textContent;
-                  const next = steps.findIndex(
-                    (_, count) => reads(count) === text,
+                  // Keys typed in a row may share a step; a composition
+                  // has its own.
+                  const left = isAfterCommit
+                    ? steps.length - 1
+                    : steps.findIndex(
+                        (_, count) =>
+                          reads(count) === view().state.doc.textContent,
+                      );
+                  steps.length = Math.max(0, left);
+                  expect(view().state.doc.textContent).toBe(
+                    reads(steps.length),
                   );
-                  expect(next).toBeGreaterThanOrEqual(0);
-                  expect(next).toBeLessThan(left);
-                  left = next;
+                  jest.advanceTimersByTime(gesture.pause);
+                  break;
                 }
-              } finally {
-                room.close();
-                jest.useRealTimers();
-                releaseDom();
+                case "blur":
+                  leaveAndReturn(view());
+                  jest.advanceTimersByTime(gesture.pause);
+                  break;
+                case "peer": {
+                  // Waits until the room holds the writer's suggestions.
+                  if (mode === "suggesting") {
+                    jest.advanceTimersByTime(100);
+                    await deliver();
+                  }
+                  const own = peer.view();
+                  own.dispatch(
+                    own.state.tr.setSelection(
+                      TextSelection.create(own.state.doc, 1),
+                    ),
+                  );
+                  pressKey(own, "p");
+                  peers += "p";
+                  await deliver();
+                  jest.advanceTimersByTime(gesture.pause);
+                  break;
+                }
+                default:
+                  gesture satisfies never;
               }
-            },
-          ),
-          { id: `consecutive-compositions-${story}-${mode}`, numRuns: 60 },
-        );
-      },
-      propertyTestTimeout(120_000),
+              await deliver();
+            }
+            jest.advanceTimersByTime(100);
+            await deliver();
+            expect(refusals).toEqual([]);
+            expect(view().state.selection.head).toBe(
+              1 + reads(steps.length).length - TEXT.length + CARET,
+            );
+            expect(view().state.doc.textContent).toBe(reads(steps.length));
+            if (mode === "suggesting")
+              view().state.doc.descendants((node) => {
+                if (!node.isText || !/[\u4E00-\u9FFF]/u.test(node.text ?? ""))
+                  return;
+                expect(node.marks.map(({ type }) => type.name)).toContain(
+                  "insertion",
+                );
+              });
+            expect(peer.manager.getView()?.state.doc.textContent).toBe(
+              peers +
+                (story === "body"
+                  ? reads(steps.length).slice(peers.length)
+                  : TEXT),
+            );
+            let left = steps.length;
+            while (left > 0) {
+              expect(manager.api.undo()).toBe(true);
+              headers.sync();
+              const text = view().state.doc.textContent;
+              const next = steps.findIndex((_, count) => reads(count) === text);
+              expect(next).toBeGreaterThanOrEqual(0);
+              expect(next).toBeLessThan(left);
+              left = next;
+            }
+          } finally {
+            room.close();
+            jest.useRealTimers();
+            releaseDom();
+          }
+        },
+      ),
+      { id: "consecutive-compositions", numRuns: 800 },
     );
+  },
+  propertyTestTimeout(120_000),
+);

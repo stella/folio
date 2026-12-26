@@ -373,3 +373,63 @@ test(
   },
   propertyTestTimeout(5_000),
 );
+
+test(
+  "text typed in an open composition is its final only over the composed text",
+  () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("契", "a", "hello", "مرحبا"),
+        fc.constantFrom("whole", "first", "last", "other"),
+        fc.constantFrom("composition", "caret"),
+        (text, repeat, target) => {
+          const typed = {
+            whole: text,
+            first: text.slice(0, 1),
+            last: text.slice(-1),
+            other: "z",
+          }[repeat];
+          const rig = createRig();
+          try {
+            const { view } = rig;
+            view.dom.dispatchEvent(
+              new Event("compositionstart", { bubbles: true }),
+            );
+            view.dispatch(
+              view.state.tr.insertText(text, 1, 6).setMeta("composition", 1),
+            );
+            const end = view.domAtPos(1 + text.length);
+            const start =
+              target === "caret" ? end : view.domAtPos(1, text.length);
+            const event = new InputEvent("beforeinput", {
+              bubbles: true,
+              cancelable: true,
+              inputType: "insertText",
+              data: typed,
+            });
+            Object.defineProperty(event, "getTargetRanges", {
+              value: () => [
+                {
+                  startContainer: start.node,
+                  startOffset: start.offset,
+                  endContainer: end.node,
+                  endOffset: end.offset,
+                },
+              ],
+            });
+            view.dom.dispatchEvent(event);
+            expect(rig.refusals).toEqual([]);
+            expect(event.defaultPrevented).toBe(true);
+            expect(view.state.doc.textContent).toBe(
+              target === "caret" ? text + typed : typed,
+            );
+          } finally {
+            rig.destroy();
+          }
+        },
+      ),
+      { numRuns: 40, id: "typed-text-in-an-open-composition" },
+    );
+  },
+  propertyTestTimeout(5_000),
+);

@@ -279,6 +279,10 @@ export const createCanonicalComposition = (
 ): {
   readonly status: CompositionState["type"];
   readonly active: boolean;
+  replacesProposal: (
+    view: EditorView,
+    range: { from: number; to: number },
+  ) => boolean;
   matchesCancellationRange: (
     view: EditorView,
     range: { from: number; to: number },
@@ -481,17 +485,25 @@ export const createCanonicalComposition = (
    * The browser can lose its composition range when the projection redraws a
    * neighbouring node, and then starts again from a position it computes itself.
    * Its final text still names what was composed, and the captured selection says
-   * where. A proposal that reaches the caret and holds that text is such a restart
-   * even when the restart event went unseen.
+   * where. An end event names at least what its composition changed, so a proposal
+   * at the caret that holds more than the end's text is such a restart even when
+   * the restart event went unseen.
    */
   const finalInput = (
     pending: Extract<CompositionState, { type: "provisional" }>,
     native: NonNullable<ReturnType<typeof replacement>>,
   ) => {
     const { phase, baseline } = pending;
-    const final = explicitFinal ?? (phase.type === "ended" ? phase.data : null);
-    if (!final || native.text === final) return native;
     const { from, to, empty } = baseline.selection;
+    if (explicitFinal !== null)
+      return {
+        from,
+        to,
+        text: explicitFinal,
+        semantic: "composition" as const,
+      };
+    const final = phase.type === "ended" ? phase.data : null;
+    if (!final || native.text === final) return native;
     const atCaret =
       empty &&
       native.from <= from &&
@@ -604,6 +616,19 @@ export const createCanonicalComposition = (
       CANONICAL_COMPOSITION_FLUSH_DELAY_MS,
     );
   };
+  /** Whether a range is the text the composition shows, whole. */
+  const replacesProposal = (
+    view: EditorView,
+    range: { from: number; to: number },
+  ) => {
+    if (state.type === "committed" || state.view !== view) return false;
+    if (state.type === "refused") return true;
+    const text = selectedText(state.baseline, view.state);
+    const { from } = state.baseline.selection;
+    return (
+      text !== null && range.from === from && range.to === from + text.length
+    );
+  };
   return {
     // Keep declaration emission tied to the authored union, not inferred member order.
     get status(): CompositionState["type"] {
@@ -612,6 +637,7 @@ export const createCanonicalComposition = (
     get active() {
       return state.type !== "committed";
     },
+    replacesProposal,
     matchesCancellationRange: (
       view: EditorView,
       range: { from: number; to: number },
@@ -620,10 +646,8 @@ export const createCanonicalComposition = (
       // A refused composition already restored the document, so the browser
       // removing its proposal must not land on the restored selection.
       if (state.type === "refused") return true;
-      const text = selectedText(state.baseline, view.state);
-      if (text === null || text.length === 0) return false;
-      const from = state.baseline.selection.from;
-      if (range.from !== from || range.to !== from + text.length) return false;
+      if (range.from === range.to || !replacesProposal(view, range))
+        return false;
       // A one-character Backspace can target the whole proposal too. Native
       // cancellation selects that proposal; ordinary deletion leaves a caret.
       const selection = view.dom.ownerDocument.getSelection();

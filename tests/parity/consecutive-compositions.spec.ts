@@ -53,3 +53,49 @@ forEachAdapter(
     }
   },
 );
+
+// Phone keyboards finish a word and type the next letter at once: its key names
+// no letter, and no composition begins for it.
+forEachAdapter(
+  "a letter typed right after composed text stands beside it",
+  async (adapter, { page }) => {
+    await openCanonicalEditor(page, adapter);
+    await ensureLiveView(page);
+    await page.locator(".layout-page-content .layout-line").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(INTRO);
+    const cdp = await page.context().newCDPSession(page);
+    const line = async () =>
+      await page.evaluate(
+        () =>
+          globalThis.__folioPlayground?.getEditorRef()?.getEditor()?.getView()
+            ?.state.selection.$head.parent.textContent,
+      );
+    let written = INTRO;
+    for (const [word, letter] of [
+      ["hello", "o"],
+      ["a", "a"],
+      ["契約", "契"],
+    ] as const) {
+      // Sent together, so that the letter comes while the word still settles.
+      await Promise.all([
+        cdp.send("Input.imeSetComposition", {
+          text: word,
+          selectionStart: word.length,
+          selectionEnd: word.length,
+        }),
+        cdp.send("Input.insertText", { text: word }),
+        cdp.send("Input.dispatchKeyEvent", {
+          type: "rawKeyDown",
+          windowsVirtualKeyCode: 229,
+          key: "Unidentified",
+        }),
+        cdp.send("Input.insertText", { text: letter }),
+      ]);
+      written += word + letter;
+      await expect.poll(line).toBe(written);
+    }
+    await expect(page.locator(".paged-editor__pages")).toContainText(written);
+  },
+);
