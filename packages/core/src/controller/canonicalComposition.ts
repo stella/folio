@@ -9,6 +9,7 @@ import {
 } from "prosemirror-model";
 import {
   EditorState,
+  type Selection,
   TextSelection,
   type Transaction,
 } from "prosemirror-state";
@@ -294,11 +295,11 @@ export const createCanonicalComposition = (
   readonly active: boolean;
   replacesProposal: (
     view: EditorView,
-    range: { from: number; to: number },
+    range: Pick<Selection, "from" | "to">,
   ) => boolean;
   matchesCancellationRange: (
     view: EditorView,
-    range: { from: number; to: number },
+    range: Pick<Selection, "from" | "to">,
   ) => boolean;
   start: (view: EditorView) => void;
   ended: (view: EditorView, data: string | null) => void;
@@ -311,11 +312,9 @@ export const createCanonicalComposition = (
     finalText?: string | null,
   ) => void;
   updated: (text: string) => void;
-  /** Whether an event has said what the composition's text is. */
-  readonly named: boolean;
   flushed: (view: EditorView) => void;
   settle: (view: EditorView) => void;
-  recover: (view: EditorView) => CompositionFinish;
+  recover: (view: EditorView, unplaced?: string | null) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
   reset: () => void;
   accept: (view: EditorView, transaction: Transaction) => boolean;
@@ -669,7 +668,7 @@ export const createCanonicalComposition = (
   /** Whether a range is the text the composition shows, whole. */
   const replacesProposal = (
     view: EditorView,
-    range: { from: number; to: number },
+    range: Pick<Selection, "from" | "to">,
   ) => {
     if (state.type === "committed" || state.view !== view) return false;
     // Its text is no longer on show, so a range over any text stands for it.
@@ -691,7 +690,7 @@ export const createCanonicalComposition = (
     replacesProposal,
     matchesCancellationRange: (
       view: EditorView,
-      range: { from: number; to: number },
+      range: Pick<Selection, "from" | "to">,
     ) => {
       if (state.type === "committed" || state.view !== view) return false;
       // A refused composition already restored the document, so the browser
@@ -806,9 +805,6 @@ export const createCanonicalComposition = (
     updated: (text: string) => {
       if (state.type !== "committed") lastUpdate = text;
     },
-    get named() {
-      return lastUpdate !== null;
-    },
     flushed: (view: EditorView) => {
       const authorized = authorizedNativeState;
       // A classified late final remains bound to its state until the observer
@@ -820,7 +816,11 @@ export const createCanonicalComposition = (
         schedule(view);
     },
     settle,
-    recover: (view: EditorView) => finish(view, true),
+    /** An input that names no target says what was composed if nothing else did. */
+    recover: (view: EditorView, unplaced: string | null = null) => {
+      lastUpdate ??= unplaced;
+      return finish(view, true);
+    },
     cancel: (view: EditorView) => finish(view, false),
     reset: () => {
       completed = { type: "idle" };

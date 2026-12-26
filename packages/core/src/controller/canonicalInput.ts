@@ -758,21 +758,16 @@ export const createCanonicalInputBoundary = (
             (event.inputType === "insertText" ||
               event.inputType === "insertReplacementText") &&
             (target === null || composition.replacesProposal(view, target));
-          // Without a target, it says what was composed only where no update has.
-          if (
-            nativeFinal &&
-            target === null &&
-            event.data !== null &&
-            !composition.named
-          )
-            composition.updated(event.data);
           if (nativeFinal)
             composition.authorizeNative(
               view,
               "explicitFinal",
               target === null ? null : event.data,
             );
-          const recovered = composition.recover(view);
+          const recovered = composition.recover(
+            view,
+            nativeFinal && target === null ? event.data : null,
+          );
           composition.forgetCompleted();
           proposal = { type: "idle" };
           // Missing-end recovery terminates the captured gesture once. Only
