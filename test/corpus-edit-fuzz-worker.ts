@@ -36,6 +36,7 @@ import type {
   EditStep,
   EditWorkerResult,
 } from "./corpus-edit-fuzz-contract.ts";
+import { unrelatedPartChanges } from "./corpus-edit-fuzz-locality.ts";
 
 const TYPES = [
   "replaceInBlock",
@@ -100,51 +101,16 @@ const partsOf = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
   );
 };
 
-const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
-  left.length === right.length &&
-  left.every((byte, index) => byte === right[index]);
-
-const allowedParts = (operation: Operation): ReadonlySet<string> => {
-  const common = ["word/document.xml", "docProps/core.xml"];
-  switch (operation.type) {
-    case "commentOnRange":
-      return new Set([
-        ...common,
-        "word/comments.xml",
-        "word/_rels/document.xml.rels",
-        "[Content_Types].xml",
-      ]);
-    default:
-      return new Set([
-        ...common,
-        ...(operation["numbering"]
-          ? [
-              "word/numbering.xml",
-              "word/_rels/document.xml.rels",
-              "[Content_Types].xml",
-            ]
-          : []),
-      ]);
-  }
-};
-
 const localityProblems = async (
   control: Uint8Array,
   edited: Uint8Array,
   operation: Operation,
-): Promise<string[]> => {
-  const before = await partsOf(control);
-  const after = await partsOf(edited);
-  const allowed = allowedParts(operation);
-  const changed: string[] = [];
-  for (const name of new Set([...before.keys(), ...after.keys()])) {
-    if (allowed.has(name)) continue;
-    const left = before.get(name);
-    const right = after.get(name);
-    if (!left || !right || !sameBytes(left, right)) changed.push(name);
-  }
-  return changed.sort();
-};
+): Promise<string[]> =>
+  unrelatedPartChanges(
+    await partsOf(control),
+    await partsOf(edited),
+    operation,
+  );
 
 /**
  * An edit moves what follows it, so an error the source already had reads with
