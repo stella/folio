@@ -392,7 +392,7 @@ const merge = (model: TableModel, operation: Operation): void => {
       origin.paragraphs = first.concat(appended);
     else origin.paragraphs = appended;
   } else {
-    origin.paragraphs = undefined;
+    delete origin.paragraphs;
   }
   start.table.cells = start.table.cells.filter(
     (cell) => cell === origin || !covered.includes(cell),

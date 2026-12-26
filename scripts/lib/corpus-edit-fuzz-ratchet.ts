@@ -12,13 +12,13 @@ const documentFields = {
 };
 const editCase = editFailure.extend(documentFields);
 export type EditCase = z.output<typeof editCase>;
-const incomplete = z.object({
+const incompleteSchema = z.object({
   ...documentFields,
   reason: z.enum(["timeout", "worker"]),
   detail: z.string(),
   durationMs: count,
 });
-export type Incomplete = z.output<typeof incomplete>;
+export type Incomplete = z.output<typeof incompleteSchema>;
 export const editReport = z.object({
   schemaVersion: z.literal(2),
   lockDigest: z.string(),
@@ -29,7 +29,7 @@ export const editReport = z.object({
   attempts: count,
   counts: z.record(z.string(), count),
   cases: z.array(editCase),
-  incomplete: z.array(incomplete),
+  incomplete: z.array(incompleteSchema),
 });
 export type EditReport = z.output<typeof editReport>;
 
