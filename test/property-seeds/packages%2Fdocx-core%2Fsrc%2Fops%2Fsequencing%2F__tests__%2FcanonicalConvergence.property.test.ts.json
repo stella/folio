@@ -134,6 +134,14 @@
       "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":38526,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"undo\",\"peer\":1},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":37759,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "note": "#4289: content inserted at the seam of a paragraph join that merges records joins the records across the seam in either order.",
       "date": "2026-12-26"
+    },
+    {
+      "seed": -1800573446,
+      "path": "725:2:1:4:5:5:5:7:11:15:15:20:22:24:27:20:21:19:19:19:19:19:21:22:25:22:34:36:0:18:18:18:18:18:16:17:18:17:17:17:17:17:17:17:17:17:20:17:17:17:18:19:19:19:19:19:19:19:21:21:21:21:21",
+      "digest": "bfd3b75b",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"deleteParagraph\",\"a\":0,\"b\":37548,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"note\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":85,\"b\":0,\"suggest\":false}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0}]]]",
+      "note": "Two concurrent decisions: one joins the pieces of a change the other decides one of, which then decides them all.",
+      "date": "2026-12-26"
     }
   ],
   "canonical sequencing same-paragraph convergence": [
