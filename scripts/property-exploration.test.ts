@@ -29,6 +29,7 @@ import {
   overridePinnedSeedsForTesting,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../test/property-testing";
 import { extractFailureMarkers } from "./failure-fingerprints";
 import { blockingFindings, propertyReplays } from "./fuzz-ejection";
@@ -207,6 +208,24 @@ describe("report mode", () => {
     const findings = readFindings([], [directory]);
     expect(findings).toHaveLength(1);
     expect(blockingFindings(findings)).toEqual([]);
+  });
+
+  test("a run its caller judges reports nothing", async () => {
+    const directory = reportingCi();
+    const fails = () => fc.property(fc.integer(), () => false);
+    const lines = await logged(async () => {
+      const details = await runDetails(fails(), propertyConfig({ numRuns: 5 }));
+      expect(details.failed).toBe(true);
+    });
+    expect(lines).toEqual([]);
+    expect(readdirSync(directory)).toEqual([]);
+    // The same run asserted does report.
+    const asserted = await logged(
+      async () => await fc.assert(fails(), propertyConfig({ numRuns: 5 })),
+    );
+    expect(asserted.some((line) => line.startsWith("PROPERTY_FAILURE "))).toBe(
+      true,
+    );
   });
 
   test("a reported finding prints its failure detail beside its marker", async () => {

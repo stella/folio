@@ -1015,6 +1015,16 @@ type ConfigOptions<Ts> = {
   numRuns?: number;
 };
 
+type RunPlugin<Ts> = NonNullable<fc.Parameters<Ts>["plugins"]>[number];
+
+/** The plugins that report a run, which `runDetails` leaves to its caller. */
+const reportPlugins = new WeakSet<object>();
+const reportPlugin = <Ts>(report: Reporter<Ts>): RunPlugin<Ts> => {
+  const plugin: RunPlugin<Ts> = () => ({ onAllRunsComplete: report });
+  reportPlugins.add(plugin);
+  return plugin;
+};
+
 const buildConfig = <Ts>(
   { reporter, timeLimitMs, plugins = [], ...params }: RunParameters<Ts>,
   identity: PropertyIdentity,
@@ -1057,7 +1067,7 @@ const buildConfig = <Ts>(
             ),
         }),
     noDefaultPlugins: true,
-    plugins: [...plugins, () => ({ onAllRunsComplete: report })],
+    plugins: [...plugins, reportPlugin(report)],
   };
   if (limitMs === undefined) {
     if (budget !== undefined)
@@ -1128,7 +1138,10 @@ export const checkExamples = async <Ts extends Drawn>(
 ): Promise<fc.RunDetails<Ts>> =>
   await runDetails(property, exampleParameters(examples));
 
-/** Run `property` and return how it went, failed or not. */
+/**
+ * Run `property` and return how it went, failed or not. The caller judges the
+ * run, so nothing reports it: a check that expects a failure is no finding.
+ */
 export const runDetails = async <Ts extends Drawn>(
   property: fc.Property<Ts>,
   params: fc.Parameters<NoInfer<Ts>> = {},
@@ -1139,7 +1152,9 @@ export const runDetails = async <Ts extends Drawn>(
       ...params,
       noDefaultPlugins: true,
       plugins: [
-        ...(params.plugins ?? []),
+        ...(params.plugins ?? []).filter(
+          (plugin) => !reportPlugins.has(plugin),
+        ),
         () => ({
           onAllRunsComplete: (result) => {
             details = result;
