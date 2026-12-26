@@ -1997,6 +1997,8 @@ export const pdfDrops = (
 
 class PdfExportFailedError extends TaggedError("PdfExportFailedError")<{
   message: string;
+  /** What the layout wrapped: the parser's own error for a refused package. */
+  cause?: unknown;
 }> {}
 
 /**
@@ -2041,7 +2043,10 @@ export const exportForAudit = async (
     );
     if (built.isErr()) {
       return Result.err(
-        new PdfExportFailedError({ message: describeError(built.error) }),
+        new PdfExportFailedError({
+          message: describeError(built.error),
+          cause: built.error.cause,
+        }),
       );
     }
     const { laidOut, list, imageOf } = built.value;
@@ -2083,7 +2088,11 @@ export const auditFindings = ({
 };
 
 export type PdfExportAudit =
-  | { readonly status: "export-failed"; readonly reason: string }
+  | {
+      readonly status: "export-failed";
+      readonly reason: string;
+      readonly cause?: unknown;
+    }
   | ({
       readonly status: "audited";
       readonly pageCount: number;
@@ -2095,7 +2104,11 @@ export const auditPdfExport = async (
 ): Promise<PdfExportAudit> => {
   const exported = await exportForAudit(input, timings);
   if (exported.isErr()) {
-    return { status: "export-failed", reason: exported.error.message };
+    return {
+      status: "export-failed",
+      reason: exported.error.message,
+      cause: exported.error.cause,
+    };
   }
   const findings = await timeStage(timings, "audit", () =>
     auditFindings(exported.value),

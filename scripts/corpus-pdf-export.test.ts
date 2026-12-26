@@ -36,12 +36,14 @@ import {
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
+import { loadExpectedRefusals } from "./corpus-gate";
 import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
   type AuditableExport,
   auditFindings,
+  auditPdfExport,
   displayListDrops,
   displayListFindings,
   exportForAudit,
@@ -51,6 +53,7 @@ import {
   PDF_ITEM_KINDS,
   pdfDrops,
 } from "./lib/corpus-invariants/pdf-export";
+import { isExpectedRefusal } from "./lib/corpus-refusals";
 
 const DOCUMENT_PART = "word/document.xml";
 const DOCUMENT_RELS_PART = "word/_rels/document.xml.rels";
@@ -1637,5 +1640,24 @@ describe("a corpus file", () => {
       sha256: "0".repeat(64),
     });
     expect(outcome.kind).toBe("unreadable");
+  });
+});
+
+describe("an export that fails", () => {
+  test("is an expected refusal only by the parser error the list names", async () => {
+    const nested = "<w:sdt><w:sdtContent>".repeat(3000);
+    const closed = "</w:sdtContent></w:sdt>".repeat(3000);
+    const audit = await auditPdfExport(
+      await packageWithBody(`${nested}<w:p/>${closed}`),
+    );
+    if (audit.status !== "export-failed") {
+      throw new Error("the nested package was exported");
+    }
+    const refusals = await loadExpectedRefusals();
+    expect(isExpectedRefusal(refusals, audit.cause)).toBe(true);
+    expect(isExpectedRefusal(refusals, new Error("another failure"))).toBe(
+      false,
+    );
+    expect(isExpectedRefusal(refusals, undefined)).toBe(false);
   });
 });
