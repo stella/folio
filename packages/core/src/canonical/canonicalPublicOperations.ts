@@ -1602,6 +1602,8 @@ type PreparedOperation = {
      * own properties even when the batch joins it to the next one first.
      */
     followsAnchor: boolean;
+    /** The insertion goes after the paragraph it names. */
+    putAfter: boolean;
     /** The operation names this paragraph, not a paragraph a join reaches. */
     namesSource: boolean;
     paragraphs: (lent: LentProperties) => Paragraph[];
@@ -2486,13 +2488,62 @@ const placeAfter = ({
       const end =
         projection.paragraphStartingAt(last) ??
         panic("A pending join lost its paragraph.");
-      return besideAsItStands(end);
+      return {
+        place: end,
+        formattingSource: lastOwnParagraph(paragraph, end, projection),
+      };
     }
     default: {
       const unreachable: never = rule;
       return unreachable;
     }
   }
+};
+
+/**
+ * Whether a pending change put `paragraph` there: its break is added and it
+ * holds nothing else. The first half of a split keeps words of the document,
+ * and the last paragraph of a container keeps its own identity when one is
+ * put after it (`survivor`).
+ */
+const isPendingInsertion = (paragraph: Paragraph): boolean =>
+  (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
+  paragraph.pPrMark.survivor !== "first" &&
+  !paragraphHoldsContent({
+    type: "paragraph",
+    content: paragraph.content.filter(
+      ({ type }) => type !== "insertion" && type !== "moveTo",
+    ),
+  });
+
+/**
+ * The paragraph whose properties a block put after `paragraph` copies where
+ * its pending join ends at `end`: the last one before a pending insertion
+ * (`isPendingInsertion`). That one ends the join only while its change
+ * stands, and its properties are its own.
+ */
+const lastOwnParagraph = (
+  paragraph: ProjectedParagraph,
+  end: ProjectedParagraph,
+  projection: CanonicalProjection,
+): ProjectedParagraph => {
+  const at = projection.doc.resolve(paragraph.start - 1);
+  let position = paragraph.start - 1 + paragraph.node.nodeSize;
+  let last = paragraph;
+  for (
+    let index = at.index() + 1;
+    index < at.parent.childCount && position < end.start;
+    index += 1
+  ) {
+    const block = at.parent.child(index);
+    if (block.type.name === "paragraph") {
+      const next = projection.paragraphStartingAt(position);
+      if (next === undefined || isPendingInsertion(next.source)) break;
+      last = next;
+    }
+    position += block.nodeSize;
+  }
+  return last;
 };
 
 type JoinAsTheBatchRunsOptions = {
@@ -3149,6 +3200,7 @@ const resolveBlockInsertion = ({
               operation.type === "insertAfterBlock" &&
               formattingSource.blockId === paragraph.blockId,
             namesSource,
+            putAfter: operation.type === "insertAfterBlock",
             paragraphs: paragraphsFrom,
           },
         }
@@ -4176,6 +4228,12 @@ const insertionIntentsAsItRuns = ({
         : undefined;
     const insertedLater = (block: BlockContent) =>
       (producer(block)?.inputIndex ?? inputIndex) > inputIndex;
+    // Put after a paragraph, a pending insertion the join reaches lends it
+    // nothing (`lastOwnParagraph`).
+    const lendsNothing = (block: Paragraph) =>
+      inheritsFrom.markDeleted &&
+      inheritsFrom.putAfter &&
+      isPendingInsertion(block);
     let index = at.index;
     let reached = source;
     while (markGoesWhenAccepted(reached.pPrMark)) {
@@ -4191,6 +4249,7 @@ const insertionIntentsAsItRuns = ({
       // its forward join, even when it now stands just after the anchor.
       const gap = producer(next)?.gap;
       if (gap !== undefined && gap <= inheritsFrom.position) break;
+      if (lendsNothing(next)) break;
       reached = next;
     }
     // Read where its own break was already pending removal, the copied
