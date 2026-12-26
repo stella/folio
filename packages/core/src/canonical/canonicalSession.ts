@@ -212,6 +212,11 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
+  instructionViolationBetween,
+  instructionViolationMessage,
+  outsideFieldInstruction,
+} from "./fieldInstructions";
+import {
   preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
@@ -3414,7 +3419,10 @@ class CanonicalSession {
     if (mode.isErr()) return refuseOp(mode.error);
     const compiled = this.requireMutationOps().compileEditorIntent(
       this.currentDocument,
-      { intent, mode: mode.value },
+      {
+        intent: outsideFieldInstruction(this.currentDocument, intent),
+        mode: mode.value,
+      },
     );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
@@ -3699,7 +3707,7 @@ class CanonicalSession {
       const mode = this.intentMode(document, intent);
       if (mode.isErr()) return intentRefusal(mode.error);
       const compiled = this.requireMutationOps().compileEditorIntent(document, {
-        intent,
+        intent: outsideFieldInstruction(document, intent),
         mode: mode.value,
         firstBlockId: this.nextBlockId,
       });
@@ -4869,6 +4877,19 @@ class CanonicalSession {
       admission,
     });
     if (locked !== null) return lockRefusal(locked);
+    // Another author's edit is already part of the document.
+    const inInstruction =
+      origin === "remote"
+        ? null
+        : instructionViolationBetween({
+            before: this.currentDocument,
+            after: applied.value.document,
+            admission,
+          });
+    if (inInstruction !== null)
+      return refuse(instructionViolationMessage(inInstruction), {
+        rule: CANONICAL_RULE.fieldInstruction,
+      });
     if (propertySourceDocument !== undefined)
       applied.value.document = preservePropertySources({
         target: applied.value.document,
