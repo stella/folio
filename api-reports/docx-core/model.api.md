@@ -804,7 +804,7 @@ type Image_2 = WritableRecord & {
     id?: string;
     rId?: RelationshipId;
     src?: string;
-    preview?: PreviewDescriptor;
+    preview?: PreviewDescriptor | LinePreview;
     mimeType?: string;
     filename?: string;
     docPrName?: string;
@@ -1091,6 +1091,13 @@ LiftedGroupTextBox,
 
 // @public
 export type LineNumberRestart = "continuous" | "newPage" | "newSection";
+
+// @public
+export type LinePreview = WritableRecord & {
+    kind: "line";
+    outline?: ShapeOutline;
+    styleLine?: ShapeStyleLine;
+};
 
 // @public
 export type LineSpacingRule = "auto" | "exact" | "atLeast";
@@ -2152,6 +2159,12 @@ export type ShapeOutline = WritableRecord & {
 };
 
 // @public
+export type ShapeStyleLine = WritableRecord & {
+    index: number;
+    color?: DrawingColorValue;
+};
+
+// @public
 export type ShapeTextBody = WritableRecord & {
     wordArt?: WritableRecord & {
         fromWordArt?: boolean;
@@ -2695,6 +2708,7 @@ export type Theme = WritableRecord & {
     fontScheme?: ThemeFontScheme;
     formatScheme?: WritableRecord & {
         name?: string;
+        lines?: ThemeLineStyle[];
     };
 };
 
@@ -2763,6 +2777,9 @@ export type ThemeFontScheme = WritableRecord & {
     majorFont?: ThemeFont;
     minorFont?: ThemeFont;
 };
+
+// @public
+export type ThemeLineStyle = WritableRecord & Pick<ShapeOutline, "width" | "dash">;
 
 // @public
 export type TrackedChangeInfo = WritableRecord & {

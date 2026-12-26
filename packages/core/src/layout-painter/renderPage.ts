@@ -64,6 +64,7 @@ import {
   stripFlowBlockPmAnchors,
 } from "../layout-engine/types";
 import type {
+  DrawnPreview,
   FlowBlock,
   FootnoteContent,
   FootnoteSeparatorBand,
@@ -90,12 +91,7 @@ import type {
 } from "../layout-engine/types";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
-import type {
-  BorderSpec,
-  PreviewDescriptor,
-  Theme,
-  Watermark,
-} from "../types/document";
+import type { BorderSpec, Theme, Watermark } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { cssBorderStyle } from "../utils/borderCss";
 import { resolveFontFamily } from "../utils/fontResolver";
@@ -123,7 +119,7 @@ import {
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles, pageShellStyles } from "./pageShellStyles";
-import { paintedImageSource } from "./previewSvg";
+import { applyPreviewBleed, paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
 import { renderFragment } from "./renderFragment";
 import {
@@ -150,7 +146,7 @@ import { renderWatermarkLayer } from "./renderWatermark";
  */
 export type PageFloatingImage = {
   src: string;
-  preview?: PreviewDescriptor;
+  preview?: DrawnPreview;
   width: number;
   height: number;
   alt?: string;
@@ -872,6 +868,7 @@ export function renderFloatingImagesLayer(
     // the image against its fixed height. eigenpal/docx-editor#694.
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
+    applyPreviewBleed(img, floatImg);
     if (floatImg.alt) {
       img.alt = floatImg.alt;
     }
@@ -909,10 +906,11 @@ function renderHeaderFooterContent(
   // Collect floating images to render separately, with their paragraph's Y position
   const floatingImages: {
     src: string;
-    preview?: PreviewDescriptor;
+    preview?: DrawnPreview;
     width: number;
     height: number;
     alt?: string;
+    transform?: string;
     /**
      * Opacity in [0, 1] from `<a:alphaModFix amt>`. Undefined / 1 means
      * fully opaque. eigenpal #424 (opacity render pipeline).
@@ -981,6 +979,9 @@ function renderHeaderFooterContent(
             width: run.width,
             height: run.height,
             ...(run.alt !== undefined ? { alt: run.alt } : {}),
+            ...(run.transform !== undefined
+              ? { transform: run.transform }
+              : {}),
             // eigenpal #424 (opacity render pipeline). `!= null` so a PM
             // null schema default doesn't leak into the HF floating-image
             // collector.
@@ -1186,6 +1187,10 @@ function renderHeaderFooterContent(
     img.style.height = `${floatImg.height}px`;
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
+    applyPreviewBleed(img, floatImg);
+    if (floatImg.transform) {
+      img.style.transform = floatImg.transform;
+    }
 
     // behindDoc images render behind text (full-page letterhead backgrounds)
     if (floatImg.behindDoc) {

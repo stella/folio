@@ -85,9 +85,15 @@ import {
   retainsEmptyRunProperties,
 } from "./runPropertyPresence";
 import { parseShading } from "./shadingParser";
-import { captureShapeAlternateContent } from "./shapeAlternateContent";
 import {
+  captureShapeAlternateContent,
+  isSoleBranchChild,
+} from "./shapeAlternateContent";
+import {
+  isModeledStraightLine,
+  isStraightLineDrawing,
   parseShapeFromDrawing,
+  parseStraightLineDrawing,
   shouldPreserveRawShapeDrawing,
 } from "./shapeParser";
 import type { StyleMap } from "./styleParser";
@@ -1036,13 +1042,16 @@ function parseInstrText(element: XmlElement): InstrTextContent {
  * `classifyDrawingSafety` and the serializer on the replay path instead of
  * regenerating DrawingML from the placeholder.
  */
-const preserveOnlyDrawing = (rawXml: string): DrawingContent => ({
-  type: "drawing",
-  image: {
+const preserveOnlyDrawing = (
+  rawXml: string,
+  image: Image = {
     type: "image",
     size: { width: 0, height: 0 },
     wrap: { type: "inline" },
   },
+): DrawingContent => ({
+  type: "drawing",
+  image,
   rawXml,
   rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
 });
@@ -1056,7 +1065,10 @@ const preserveOnlyDrawing = (rawXml: string): DrawingContent => ({
  *   `blockContentParser.enrichParagraphTextBoxes` can rebuild the shape
  *   with its inner paragraph content (it needs the style/numbering/theme
  *   context that is only available at the block parser level).
- * - `wps:wsp` without text body → generic shape; parsed via
+ * - `wps:wsp` that is a straight line without text → an image whose preview is
+ *   the line, over the preserved raw XML; or a `ShapeContent` where
+ *   `replaysUntilEdited` and the shape model holds the whole line.
+ * - any other `wps:wsp` without text body → generic shape; parsed via
  *   `shapeParser.parseShapeFromDrawing` into a `ShapeContent`.
  * - anything the model cannot project (a group the rasterizer declines,
  *   a diagram, a shape with unmodeled properties) → preservation-only raw XML.
@@ -1066,6 +1078,7 @@ function parseDrawingContent(
   rels: RelationshipMap | null,
   media: Map<string, MediaFile> | null,
   previews: PreviewLedger,
+  replaysUntilEdited = false,
 ): DrawingContent | ShapeContent | null {
   const groupImage = parseGroupDrawing(
     element,
@@ -1116,6 +1129,12 @@ function parseDrawingContent(
       rawXml: captureVerbatimXml(element),
       rawXmlMode: DRAWING_RAW_XML_MODES.PRESERVE_ONLY,
     };
+  }
+  // A line is an editable shape where an untouched save writes back the block
+  // it came in and the shape model holds all it paints.
+  const line = parseStraightLineDrawing(element);
+  if (line && !(replaysUntilEdited && isModeledStraightLine(element))) {
+    return preserveOnlyDrawing(captureVerbatimXml(element), line);
   }
   if (shouldPreserveRawShapeDrawing(element)) {
     return preserveOnlyDrawing(captureVerbatimXml(element));
@@ -1332,11 +1351,14 @@ function parseRunContents(
           (el) => getLocalName(el.name) === "Fallback",
         );
         const contentsBeforeAlternate = contents.length;
-        const choiceTextBoxDrawing = choiceEl
+        // A text box is rebuilt as an editable shape and a straight line is
+        // painted from its own markup. Both write the whole block back, its
+        // Fallback included.
+        const choiceReadDrawing = choiceEl
           ? getChildElements(choiceEl).find(
               (element) =>
                 getLocalName(element.name) === "drawing" &&
-                isTextBoxDrawing(element),
+                (isTextBoxDrawing(element) || isStraightLineDrawing(element)),
             )
           : undefined;
 
@@ -1371,10 +1393,8 @@ function parseRunContents(
           }
         }
 
-        // A text box in the Choice is rebuilt as an editable shape that
-        // writes the whole block back, its Fallback included.
         const fallbackDrawing =
-          fallbackEl && !choiceTextBoxDrawing
+          fallbackEl && !choiceReadDrawing
             ? getChildElements(fallbackEl).find(
                 (el) => getLocalName(el.name) === "drawing",
               )
@@ -1405,7 +1425,7 @@ function parseRunContents(
             )
           : undefined;
         const fallbackVml =
-          fallbackPict && !choiceTextBoxDrawing
+          fallbackPict && !choiceReadDrawing
             ? parseVmlImageContent(
                 fallbackPict,
                 rels,
@@ -1432,12 +1452,16 @@ function parseRunContents(
                 rels,
                 media,
                 previews,
+                isSoleBranchChild(targetEl, innerChild),
               );
               // Keep package-referenced drawings even when the browser cannot render
               // the media. The serializer must preserve the relationship reference.
               if (innerDrawing) {
+                // Beside other content the drawing keeps its own markup: each
+                // of them replaying the whole block would write it repeatedly.
                 if (
                   innerDrawing.type === "drawing" &&
+                  isSoleBranchChild(targetEl, innerChild) &&
                   (innerDrawing.rawXml !== undefined || !innerDrawing.image.src)
                 ) {
                   innerDrawing.rawXml = captureVerbatimXml(child);

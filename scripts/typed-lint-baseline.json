@@ -1339,7 +1339,6 @@
     "typescript(prefer-nullish-coalescing) 32c0fb45f5d0300f": 1,
     "typescript(prefer-nullish-coalescing) 3a77066616e7921e": 1,
     "typescript(prefer-nullish-coalescing) e74731edc63778df": 1,
-    "typescript(strict-boolean-expressions) 123eef9eb5a85d1c": 1,
     "typescript(strict-boolean-expressions) 24eb7dd33efd578f": 1,
     "typescript(strict-boolean-expressions) 3a77066616e7921e": 1,
     "typescript(strict-boolean-expressions) 3ff4646636bb3222": 1,
@@ -1347,13 +1346,9 @@
     "typescript(strict-boolean-expressions) 596a4938a788d548": 1,
     "typescript(strict-boolean-expressions) 5997bf88a4c44ae9": 1,
     "typescript(strict-boolean-expressions) 6b3d08a35f85355d": 1,
-    "typescript(strict-boolean-expressions) 87ba43eca23c9f99": 1,
     "typescript(strict-boolean-expressions) 90cc4e9669958e74": 2,
     "typescript(strict-boolean-expressions) b12e2f75a88b339e": 1,
-    "typescript(strict-boolean-expressions) b87eb6d10e1ad739": 1,
-    "typescript(strict-boolean-expressions) bc62dbd11fb04d14": 1,
-    "typescript(strict-boolean-expressions) d46c50567e23d3a8": 1,
-    "typescript(strict-boolean-expressions) f032961ea95d0096": 1
+    "typescript(strict-boolean-expressions) bc62dbd11fb04d14": 1
   },
   "packages/core/src/prosemirror/copyOriginResolution.ts": {
     "typescript(no-unsafe-assignment) 62d64f95985bde8a": 1

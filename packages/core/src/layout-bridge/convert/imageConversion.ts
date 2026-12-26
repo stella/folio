@@ -10,11 +10,10 @@ import type {
   ImageRun,
   RunFormatting,
 } from "../../layout-engine/types";
-import { expectImageAttrs } from "../../prosemirror/attrs";
-import type { ImageAttrs } from "../../prosemirror/schema/nodes";
 import { cssBorderStyleOf } from "../../utils/borderCss";
 import { sanitizeImageSrc } from "../../utils/sanitizeImageSrc";
-import { nextBlockId } from "./flowConversionShared";
+import { nextBlockId, type ToFlowBlocksOptions } from "./flowConversionShared";
+import { type LaidOutImageAttrs, laidOutImageAttrs } from "./straightLine";
 
 /**
  * Constrain image dimensions to fit within the page content area.
@@ -37,7 +36,7 @@ export function constrainImageToPage(
  * to satisfy exactOptionalPropertyTypes.
  */
 export function buildImageRun(
-  attrs: ImageAttrs,
+  attrs: LaidOutImageAttrs,
   constrained: { width: number; height: number },
   pmStart: number,
   pmEnd: number,
@@ -159,7 +158,9 @@ export function buildImageRun(
 }
 
 /** A package image whose bytes cannot paint still owns its authored line box. */
-export const hasRelationshipBackedImageBox = (attrs: ImageAttrs): boolean =>
+export const hasRelationshipBackedImageBox = (
+  attrs: LaidOutImageAttrs,
+): boolean =>
   typeof attrs.rId === "string" &&
   attrs.rId.trim().length > 0 &&
   typeof attrs.width === "number" &&
@@ -174,7 +175,7 @@ export const hasRelationshipBackedImageBox = (attrs: ImageAttrs): boolean =>
  * display list can produce them without I/O when it interns the descriptor.
  */
 export const hasPaintableImageSource = (
-  attrs: Pick<ImageAttrs, "src" | "preview">,
+  attrs: Pick<LaidOutImageAttrs, "src" | "preview">,
 ): boolean =>
   attrs.preview !== undefined || sanitizeImageSrc(attrs.src) !== undefined;
 
@@ -184,12 +185,12 @@ export const hasPaintableImageSource = (
 export function convertImage(
   node: PMNode,
   startPos: number,
-  pageContentHeight?: number,
+  options: ToFlowBlocksOptions,
 ): ImageBlock | undefined {
-  const attrs = expectImageAttrs(node);
+  const attrs = laidOutImageAttrs(node, options);
   if (
-    !hasPaintableImageSource(attrs) &&
-    !hasRelationshipBackedImageBox(attrs)
+    attrs === undefined ||
+    (!hasPaintableImageSource(attrs) && !hasRelationshipBackedImageBox(attrs))
   ) {
     return undefined;
   }
@@ -203,7 +204,7 @@ export function convertImage(
   const constrained = constrainImageToPage(
     attrs.width ?? 100,
     attrs.height ?? 100,
-    pageContentHeight,
+    options.pageContentHeight,
   );
 
   const imgBlock: ImageBlock = {

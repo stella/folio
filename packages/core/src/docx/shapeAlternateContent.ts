@@ -48,7 +48,7 @@ const shapeStructureFingerprint = (shape: Shape): string => {
  * drawing's shape alone: the siblings are parsed into their own run content,
  * and replaying the whole element would write them twice.
  */
-const isSoleBranchChild = (
+export const isSoleBranchChild = (
   branch: XmlElement,
   element: XmlElement,
 ): boolean => {

@@ -139,6 +139,7 @@ import { type BuildContext, trackedChangeColor } from "./buildContext";
 import { DOC_CANVAS_TEXT, parseDisplayColor } from "./colors";
 import { buildGlyphs, glyphRunText, type Glyphs } from "./glyphs";
 import { paintImage } from "./imagePrimitives";
+import { previewBleedPx } from "./previewPrimitives";
 import type { PageComposer, RegionDescriptor } from "./regions";
 import {
   resolveBorderStroke,
@@ -1507,9 +1508,16 @@ const paintLine = ({
             widthPx: boundingBox.width,
             heightPx: boundingBox.height,
           };
+          // A turned picture keeps its own size in the middle of the box it
+          // takes, as the painter's wrapper centres it.
           const primitives = paintImage({
             source: run,
-            rect: imageRect,
+            rect: {
+              xPx: imageRect.xPx + (imageRect.widthPx - run.width) / 2,
+              yPx: imageRect.yPx + (imageRect.heightPx - run.height) / 2,
+              widthPx: run.width,
+              heightPx: run.height,
+            },
             context,
             label: "inline image",
             item: unsupportedRunItem(context, block, run),
@@ -1521,18 +1529,19 @@ const paintLine = ({
           ) {
             sink.glyphs.push(...primitives);
           } else {
+            const bleedPx = previewBleedPx(run.preview);
             const visible = inlinePictureVisibleBounds({
-              pictureLeft: imageRect.xPx,
-              pictureWidth: imageRect.widthPx,
+              pictureLeft: imageRect.xPx - bleedPx,
+              pictureWidth: imageRect.widthPx + 2 * bleedPx,
               viewport: inlinePictureViewport,
             });
             sink.glyphs.push({
               kind: "clipGroup",
               rect: {
                 xPx: visible.left,
-                yPx: imageRect.yPx,
+                yPx: imageRect.yPx - bleedPx,
                 widthPx: visible.right - visible.left,
-                heightPx: imageRect.heightPx,
+                heightPx: imageRect.heightPx + 2 * bleedPx,
               },
               children: primitives,
               regions: [],

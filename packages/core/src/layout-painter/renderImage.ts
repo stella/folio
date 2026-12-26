@@ -7,6 +7,7 @@
  * - Basic image sizing
  */
 
+import { previewBleedPx } from "../display-list/build/previewPrimitives";
 import type {
   ImageBlock,
   ImageFragment,
@@ -17,7 +18,7 @@ import { imageLuminanceFilter } from "../utils/imageLuminance";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import { anchorTargetAttrs, sanitizeExternalUrl } from "../utils/urlSecurity";
-import { paintedImageSource } from "./previewSvg";
+import { applyPreviewBleed, paintedImageSource } from "./previewSvg";
 import type { RenderContext } from "./renderUtils";
 
 // eigenpal #424: shared visual-attrs helper used by the inline
@@ -244,7 +245,8 @@ export function renderImageFragment(
   containerEl.style.position = "absolute";
   containerEl.style.width = `${fragment.width}px`;
   containerEl.style.height = `${fragment.height}px`;
-  containerEl.style.overflow = "hidden";
+  containerEl.style.overflow =
+    previewBleedPx(block.preview) === 0 ? "hidden" : "visible";
 
   // Z-index for layering
   if (fragment.zIndex !== undefined) {
@@ -272,6 +274,7 @@ export function renderImageFragment(
   imgEl.style.height = "100%";
   imgEl.style.objectFit = "contain";
   imgEl.style.display = "block";
+  applyPreviewBleed(imgEl, block);
 
   // Apply transform if present (rotation, flip)
   if (block.transform) {

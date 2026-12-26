@@ -1,6 +1,6 @@
-import type { PreviewDescriptor } from "../../types/document";
 import { emuToPixels } from "../../utils/units";
 import {
+  type DrawnPreview,
   type ImageRun,
   isFloatingImageRun,
   type ParagraphBlock,
@@ -19,7 +19,7 @@ import {
 
 export type TableCellFloatingImage = {
   src: string;
-  preview?: PreviewDescriptor;
+  preview?: DrawnPreview;
   width: number;
   height: number;
   alt?: string;

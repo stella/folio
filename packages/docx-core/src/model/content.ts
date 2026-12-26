@@ -969,7 +969,7 @@ export type Image = WritableRecord & {
    * record would churn every consumer. A drawing with neither is the existing
    * "nothing to paint" case and stays valid.
    */
-  preview?: PreviewDescriptor;
+  preview?: PreviewDescriptor | LinePreview;
   /** Image MIME type */
   mimeType?: string;
   /** Original filename */
@@ -1310,6 +1310,24 @@ export type ShapeOutline = WritableRecord & {
     width?: "sm" | "med" | "lg";
     length?: "sm" | "med" | "lg";
   };
+};
+
+/** What `a:lnRef` gives a line that does not state it itself (`a:ln`). */
+export type ShapeStyleLine = WritableRecord & {
+  /** `@idx`: the theme's line style, from 1; `0` is no line. */
+  index: number;
+  /** Absent also where the shape's own `a:ln` states what fills the line. */
+  color?: DrawingColorValue;
+};
+
+/**
+ * A straight line kept as raw XML, as it is painted. Colors stay authored: the
+ * theme resolves them where the line is laid out.
+ */
+export type LinePreview = WritableRecord & {
+  kind: "line";
+  outline?: ShapeOutline;
+  styleLine?: ShapeStyleLine;
 };
 
 /**

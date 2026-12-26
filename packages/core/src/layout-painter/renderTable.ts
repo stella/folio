@@ -123,7 +123,7 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import { paintedImageSource } from "./previewSvg";
+import { applyPreviewBleed, paintedImageSource } from "./previewSvg";
 import {
   applyImageVisualAttrs,
   hasImageCrop,
@@ -412,6 +412,7 @@ function renderCellContent({
       imgEl.style.display = "block";
       imgEl.style.maxWidth = "none";
       imgEl.style.maxHeight = "none";
+      applyPreviewBleed(imgEl, img);
       if (img.alt) {
         imgEl.alt = img.alt;
       }
