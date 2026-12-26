@@ -18,6 +18,7 @@ import { describe, expect, test } from "bun:test";
 
 import { paintPreview } from "../display-list/build/previewPrimitives";
 import type { MediaFile, PreviewDescriptor } from "../types/document";
+import { describedPreview } from "./__tests__/describedPreview";
 import { parseDiagramPreview } from "./diagramPreview";
 import { parseRelationships } from "./relsParser";
 import { parseXmlDocument } from "./xmlParser";
@@ -125,11 +126,9 @@ const parsePreview = (
   extent: number,
   media: Map<string, MediaFile>,
 ): PreviewDescriptor => {
-  const preview = parseDiagramPreview(
-    diagramDrawing(extent),
-    DIAGRAM_RELATIONSHIPS,
-    media,
-  )?.preview;
+  const preview = describedPreview(
+    parseDiagramPreview(diagramDrawing(extent), DIAGRAM_RELATIONSHIPS, media),
+  );
   if (!preview) {
     throw new Error("diagram fixture produced no preview");
   }

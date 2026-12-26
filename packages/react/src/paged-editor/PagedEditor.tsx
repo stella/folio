@@ -214,7 +214,7 @@ import {
   twipsToPixels,
 } from "@stll/folio-core/paged-layout/sectionGeometry";
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
-import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
+import { columnDragStep } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
 import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
@@ -246,11 +246,13 @@ import type {
 } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import { singletonManager } from "@stll/folio-core/prosemirror/schema";
 import {
-  clampRowResizeDelta,
   columnResizeCommand,
+  extentDragStep,
+  MIN_CELL_WIDTH_TWIPS,
   MIN_ROW_HEIGHT_TWIPS,
   rightEdgeResizeCommand,
   rowResizeCommand,
+  screenPixelsToTwips,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
 import {
@@ -4534,10 +4536,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               }
             }
           }
-          resizeRowMinimumHeightRef.current = Math.min(
-            MIN_ROW_HEIGHT_TWIPS,
-            resizeRowOrigHeightRef.current,
-          );
           return;
         }
 
@@ -4584,12 +4582,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                     const rowEl = tableEl?.querySelector(
                       `[data-row-index="${rowIndex}"]`,
                     );
+                    const paintedZoom = frameScaleRef.current.zoom;
                     const renderedHeight =
                       rowEl instanceof HTMLElement
                         ? rowEl.getBoundingClientRect().height
-                        : 30;
-                    resizeRowOrigHeightRef.current = Math.round(
-                      renderedHeight * 15,
+                        : 30 * paintedZoom;
+                    resizeRowOrigHeightRef.current = screenPixelsToTwips(
+                      renderedHeight,
+                      paintedZoom,
                     );
                   }
                 }
@@ -4597,6 +4597,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               }
             }
           }
+          resizeRowMinimumHeightRef.current = Math.min(
+            MIN_ROW_HEIGHT_TWIPS,
+            resizeRowOrigHeightRef.current,
+          );
           return;
         }
 
@@ -4783,25 +4787,23 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // Column resize drag
         if (isResizingColumnRef.current) {
           e.preventDefault();
-          const delta = e.clientX - resizeStartXRef.current;
+          const { widths, offset, nextAnchor } = columnDragStep({
+            anchor: resizeStartXRef.current,
+            pointer: e.clientX,
+            zoom: frameScaleRef.current.zoom,
+            widths: resizeOrigWidthsRef.current,
+            bidi: resizeBidiRef.current,
+          });
           // Move the handle visually
           if (resizeHandleRef.current) {
             const origLeft = Number.parseFloat(
               resizeHandleRef.current.style.left,
             );
-            resizeHandleRef.current.style.left = `${origLeft + delta}px`;
-            resizeStartXRef.current = e.clientX;
+            resizeHandleRef.current.style.left = `${origLeft + offset}px`;
+            resizeStartXRef.current = nextAnchor;
 
-            // Update stored widths (convert pixel delta to twips: 1px ≈ 15 twips at 96dpi)
-            const deltaTwips = Math.round(delta * 15);
-            const minWidth = 300; // ~0.2 inches minimum
-            resizeOrigWidthsRef.current = resizeColumnPair(
-              resizeOrigWidthsRef.current.left,
-              resizeOrigWidthsRef.current.right,
-              deltaTwips,
-              resizeBidiRef.current,
-              minWidth,
-            );
+            // Update stored widths
+            resizeOrigWidthsRef.current = widths;
           }
           return;
         }
@@ -4809,22 +4811,22 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // Row resize drag
         if (isResizingRowRef.current) {
           e.preventDefault();
-          const delta = e.clientY - resizeStartYRef.current;
+          const { extent, offset, nextAnchor } = extentDragStep({
+            anchor: resizeStartYRef.current,
+            pointer: e.clientY,
+            zoom: frameScaleRef.current.zoom,
+            extent: resizeRowOrigHeightRef.current,
+            minimum: resizeRowMinimumHeightRef.current,
+          });
           if (resizeRowHandleRef.current) {
             const origTop = Number.parseFloat(
               resizeRowHandleRef.current.style.top,
             );
-            const deltaTwips = Math.round(delta * 15);
-            const clampedDelta = clampRowResizeDelta({
-              currentHeight: resizeRowOrigHeightRef.current,
-              delta: deltaTwips,
-              minimumHeight: resizeRowMinimumHeightRef.current,
-            });
-            resizeRowHandleRef.current.style.top = `${origTop + clampedDelta / 15}px`;
-            resizeStartYRef.current = e.clientY;
+            resizeRowHandleRef.current.style.top = `${origTop + offset}px`;
+            resizeStartYRef.current = nextAnchor;
 
-            // Update stored height (convert pixel delta to twips)
-            resizeRowOrigHeightRef.current += clampedDelta;
+            // Update stored height
+            resizeRowOrigHeightRef.current = extent;
           }
           return;
         }
@@ -4832,21 +4834,22 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // Right edge resize drag
         if (isResizingRightEdgeRef.current) {
           e.preventDefault();
-          const delta = e.clientX - resizeRightEdgeStartXRef.current;
+          const { extent, offset, nextAnchor } = extentDragStep({
+            anchor: resizeRightEdgeStartXRef.current,
+            pointer: e.clientX,
+            zoom: frameScaleRef.current.zoom,
+            extent: resizeRightEdgeOrigWidthRef.current,
+            minimum: MIN_CELL_WIDTH_TWIPS,
+          });
           if (resizeRightEdgeHandleRef.current) {
             const origLeft = Number.parseFloat(
               resizeRightEdgeHandleRef.current.style.left,
             );
-            resizeRightEdgeHandleRef.current.style.left = `${origLeft + delta}px`;
-            resizeRightEdgeStartXRef.current = e.clientX;
+            resizeRightEdgeHandleRef.current.style.left = `${origLeft + offset}px`;
+            resizeRightEdgeStartXRef.current = nextAnchor;
 
-            // Update stored width (convert pixel delta to twips)
-            const deltaTwips = Math.round(delta * 15);
-            const minWidth = 300; // ~0.2 inches minimum
-            const newWidth = resizeRightEdgeOrigWidthRef.current + deltaTwips;
-            if (newWidth >= minWidth) {
-              resizeRightEdgeOrigWidthRef.current = newWidth;
-            }
+            // Update stored width
+            resizeRightEdgeOrigWidthRef.current = extent;
           }
           return;
         }

@@ -743,7 +743,7 @@ export function toFlowBlocks(
 
       case "image": {
         // Standalone image block (if not inline)
-        const image = convertImage(node, pos, opts.pageContentHeight);
+        const image = convertImage(node, pos, opts);
         if (image !== undefined) {
           trackedPush(image);
         }

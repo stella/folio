@@ -12,6 +12,7 @@ import type {
   NumberFormat,
   OutlineLevel,
   ParagraphNumberingOverride,
+  PresetLineDashVal,
   PreviewDescriptor,
   SdtProperties,
   SdtType,
@@ -313,13 +314,32 @@ export type ImageRunPosition = {
 };
 
 /**
+ * A straight line from the top left to the bottom right corner of its box,
+ * which the drawing's transform turns and flips. Without a stroke it takes its
+ * place and paints nothing.
+ */
+export type DrawnLine = {
+  kind: "line";
+  stroke?: {
+    /** CSS color. */
+    color: string;
+    /** In pixels. */
+    width: number;
+    dash: PresetLineDashVal;
+  };
+};
+
+/** What a drawing with no image data paints. */
+export type DrawnPreview = PreviewDescriptor | DrawnLine;
+
+/**
  * An inline image run.
  */
 export type ImageRun = {
   kind: "image";
   src: string;
   /** Set instead of `src` for a drawing with no image data; see {@link ImageBlock.preview}. */
-  preview?: PreviewDescriptor;
+  preview?: DrawnPreview;
   width: number;
   height: number;
   alt?: string;
@@ -980,7 +1000,7 @@ export type ImageBlock = {
    * draws it as primitives and the legacy painter as an SVG source. `src` is
    * then empty, and a block with neither paints nothing.
    */
-  preview?: PreviewDescriptor;
+  preview?: DrawnPreview;
   width: number;
   height: number;
   alt?: string;

@@ -7,6 +7,7 @@
 
 import { panic } from "better-result";
 
+import { previewBleedPx } from "../display-list/build/previewPrimitives";
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
 import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
@@ -140,7 +141,7 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import { paintedImageSource } from "./previewSvg";
+import { applyPreviewBleed, paintedImageSource } from "./previewSvg";
 import {
   applyImageBorder,
   applyImageColorAttrs,
@@ -1320,6 +1321,7 @@ function renderInlineImageRun({
     img.style.position = "absolute";
     img.style.left = `${(bbox.width - run.width) / 2}px`;
     img.style.top = `${(bbox.height - run.height) / 2}px`;
+    applyPreviewBleed(img, run);
     applyPmPositions(wrapper, run.pmStart, run.pmEnd);
     wrapper.append(img);
     return wrapper;
@@ -1383,6 +1385,7 @@ function renderInlineImageRun({
   if (run.distBottom) {
     img.style.marginBottom = `${run.distBottom}px`;
   }
+  applyPreviewBleed(img, run, { top: run.distTop, bottom: run.distBottom });
 
   applyPmPositions(img, run.pmStart, run.pmEnd);
 
@@ -1470,6 +1473,8 @@ function renderBlockImage(run: ImageRun, doc: Document): HTMLElement {
     return container;
   }
 
+  applyPreviewBleed(img, run);
+
   // Global CSS reset (Tailwind preflight) sets img { display: block },
   // which makes text-align: center on the container ineffective.
   // Use margin: auto on the img itself to center it. Skip for rotated
@@ -1508,19 +1513,22 @@ type ClipInlineImageToViewportOptions = {
   content: HTMLElement;
   doc: Document;
   insets: { left: number; right: number };
+  /** How far the picture's paint reaches past its box, on every side. */
+  bleed: number;
 };
 
 const clipInlineImageToViewport = ({
   content,
   doc,
   insets,
+  bleed,
 }: ClipInlineImageToViewportOptions): HTMLElement => {
   if (insets.left === 0 && insets.right === 0) return content;
   const wrapper = doc.createElement("span");
   wrapper.className = PARAGRAPH_CLASS_NAMES.run;
   wrapper.style.display = "inline-block";
   wrapper.style.verticalAlign = "middle";
-  wrapper.style.clipPath = `inset(0px ${insets.right}px 0px ${insets.left}px)`;
+  wrapper.style.clipPath = `inset(${0 - bleed}px ${insets.right - bleed}px ${0 - bleed}px ${insets.left - bleed}px)`;
   wrapper.append(content);
   return wrapper;
 };
@@ -1560,6 +1568,7 @@ function renderImageRun({
           pictureWidth: inlineImageBoundingBox(run).width,
           viewport: context.inlinePictureViewport,
         }),
+        bleed: previewBleedPx(run.preview),
       });
     }
   }
@@ -3427,8 +3436,9 @@ export function renderLine(
     } else {
       // A mixed line is a flex row with a shared baseline. Redistributing
       // its margins raises or lowers the picture relative to that baseline.
-      element.style.marginTop = `${(run.distTop ?? 0) + offset}px`;
-      element.style.marginBottom = `${(run.distBottom ?? 0) - offset}px`;
+      const { marginTop, marginBottom } = element.style;
+      element.style.marginTop = `${(Number.parseFloat(marginTop) || 0) + offset}px`;
+      element.style.marginBottom = `${(Number.parseFloat(marginBottom) || 0) - offset}px`;
     }
     return element;
   };

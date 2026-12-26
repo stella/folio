@@ -20,6 +20,7 @@ import type {
   FieldType,
   FoldedListNumber,
   Hyperlink,
+  Image,
   ImageDocPrLink,
   ImageFrameLocks,
   ImagePosition,
@@ -40,7 +41,6 @@ import type {
   PositionedMoveRangeMarker,
   PreservedAttribute,
   PreservedMarkup,
-  PreviewDescriptor,
   Run,
   SdtEndProperties,
   SdtProperties,
@@ -568,7 +568,7 @@ export type ImageAttrs = {
    * A state saved before this existed carries the raster in `src` and still
    * paints from it, so nothing stored needs migrating.
    */
-  preview?: PreviewDescriptor;
+  preview?: NonNullable<Image["preview"]>;
   docPrName?: string;
   pictureNames?: NonVisualDrawingNames;
   alt?: string;

@@ -103,14 +103,18 @@ describe("previewToSvgDataUrl", () => {
 describe("paintedImageSource", () => {
   test("a preview wins over the empty source that accompanies it", () => {
     const preview = chart([]);
-    expect(paintedImageSource({ src: "", preview })).toBe(
-      previewToSvgDataUrl(preview),
-    );
+    expect(
+      paintedImageSource({ src: "", preview, width: 10, height: 10 }),
+    ).toBe(previewToSvgDataUrl(preview));
   });
 
   test("an image with bytes keeps them", () => {
-    expect(paintedImageSource({ src: "data:image/png;base64,AA==" })).toBe(
-      "data:image/png;base64,AA==",
-    );
+    expect(
+      paintedImageSource({
+        src: "data:image/png;base64,AA==",
+        width: 1,
+        height: 1,
+      }),
+    ).toBe("data:image/png;base64,AA==");
   });
 });

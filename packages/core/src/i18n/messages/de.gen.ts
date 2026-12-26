@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Inhaltsverzeichnis",
   "Wasserzeichen",
   "Ein gesperrtes Inhaltssteuerelement verhindert, dass diese Änderung angenommen oder abgelehnt wird.",
+  "Änderungen lassen sich nur im Haupttext prüfen.",
   "Ersetzt",
   "Unbekannt",
   "durch",

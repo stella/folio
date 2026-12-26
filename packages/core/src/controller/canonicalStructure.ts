@@ -22,6 +22,7 @@ import {
   OP_STORIES,
   type OpStory,
   physicalPositionAtEditorOffset,
+  type SectionPropertiesState,
   sectionReferenceCarry,
   tableCellBorderAndFillTargets,
 } from "@stll/docx-core/ops";
@@ -68,6 +69,7 @@ import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { TABLE_GRID_ID } from "../prosemirror/styles/tableStylePresets";
 import {
   CANONICAL_CONDITION,
+  CANONICAL_RULE,
   type CanonicalCondition,
 } from "../types/canonicalCapabilities";
 import type {
@@ -76,6 +78,7 @@ import type {
   DocumentBody,
   ListLevel,
   Paragraph,
+  PropertyChangeInfo,
   SectionProperties,
 } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -86,6 +89,10 @@ import { prepareContentControlValue } from "./canonicalContentControlValue";
 import { prepareDrawing } from "./canonicalDrawing";
 import type { CanonicalStructureInput } from "./canonicalInput";
 import { tableStylePlan } from "./canonicalTableStyles";
+import {
+  suggestSectionBreak,
+  suggestSectionBreakRemoval,
+} from "./suggestedSectionBreak";
 
 const DEFAULT_TOC_PAGE_WIDTH_TWIPS = 12240;
 const DEFAULT_TOC_MARGIN_TWIPS = 1440;
@@ -146,6 +153,16 @@ const refuse = (message: string, condition: CanonicalCondition) =>
   Result.err(
     new CanonicalSessionError({
       ground: { condition },
+      message,
+      reason: "refused",
+    }),
+  );
+
+/** OOXML has no revision record for the change a suggestion would track. */
+const refuseUntracked = (message: string) =>
+  Result.err(
+    new CanonicalSessionError({
+      ground: { rule: CANONICAL_RULE.revisionContentShape },
       message,
       reason: "refused",
     }),
@@ -465,6 +482,35 @@ const numberingIntent = (
   };
 };
 
+type SectionBreakEditOptions = {
+  current: SectionProperties | undefined;
+  command: Extract<
+    CanonicalCommandIntent,
+    { type: "setSectionBreak" | "removeSectionBreak" }
+  >;
+  /** The record the change carries as a suggestion; absent for a direct edit. */
+  revision: PropertyChangeInfo | undefined;
+};
+
+/** What a section command leaves on a paragraph, or why no suggestion holds it. */
+const sectionBreakEdit = ({
+  current,
+  command,
+  revision,
+}: SectionBreakEditOptions): Result<SectionPropertiesState, string> => {
+  if (command.type === "removeSectionBreak")
+    return revision === undefined
+      ? Result.ok({ type: "omitted" })
+      : suggestSectionBreakRemoval({ current, author: revision.author });
+  const { breakType } = command;
+  return revision === undefined
+    ? Result.ok({
+        type: "present",
+        value: { ...current, sectionStart: breakType },
+      })
+    : suggestSectionBreak({ current, breakType, revision });
+};
+
 type TextReplacementCommand = Extract<
   CanonicalCommandIntent,
   { type: "replaceText" }
@@ -651,27 +697,30 @@ export const prepareCanonicalCommands = (
       );
     const command =
       sectionCommands.at(0) ?? panic("A section command was counted.");
-    const endpoints: DocumentOp[] = paragraphs.map((paragraph) => {
-      const current = paragraph.sectionProperties;
-      const expected = currentSectionEndpoint(paragraph);
-      return {
+    const blockIds = paragraphs.map(
+      ({ paraId }) =>
+        paraId ?? panic("A projected paragraph needs an identity."),
+    );
+    const revisions = session.suggestionRevisions(blockIds);
+    if (revisions.isErr()) return revisions;
+    const endpoints: DocumentOp[] = [];
+    for (const [index, paragraph] of paragraphs.entries()) {
+      const properties = sectionBreakEdit({
+        current: paragraph.sectionProperties,
+        command,
+        revision: revisions.value?.[index],
+      });
+      if (properties.isErr()) return refuseUntracked(properties.error);
+      endpoints.push({
         type: DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
         endpoint: {
-          type: "paragraph" as const,
-          blockId:
-            paragraph.paraId ??
-            panic("A projected paragraph needs an identity."),
+          type: "paragraph",
+          blockId: blockIds[index] ?? panic("Every paragraph was identified."),
         },
-        expected,
-        properties:
-          command.type === "removeSectionBreak"
-            ? ({ type: "omitted" } as const)
-            : ({
-                type: "present",
-                value: { ...current, sectionStart: command.breakType },
-              } as const),
-      };
-    });
+        expected: currentSectionEndpoint(paragraph),
+        properties: properties.value,
+      });
+    }
     if (command.type !== "removeSectionBreak")
       return session.prepareOperations(state, endpoints);
     // The sections after the removed breaks keep the headers and footers

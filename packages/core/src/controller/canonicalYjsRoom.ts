@@ -14,6 +14,7 @@ import {
 
 import type { Document } from "../types/document";
 import { itemBefore } from "../utils/listItems";
+import { runEveryStep } from "../utils/runEveryStep";
 import type { CanonicalPresenceChannel } from "./canonicalPresence";
 import {
   type CanonicalRoomRecord,
@@ -283,31 +284,28 @@ export const serveCanonicalYjsRoom = ({
       journal.push(added.map((record) => toWireJson(record)));
   };
 
-  const take = (value: unknown): void => {
+  /** Answers one request, or returns why it was refused. */
+  const take = (value: unknown): CanonicalYjsRoomError | undefined => {
     const parsed = v.safeParse(INBOX_ENTRY, value);
-    if (!parsed.success) {
-      onError(
-        yjsRoomError("invalidInboxEntry", "An inbox entry is malformed."),
-      );
-      return;
-    }
+    if (!parsed.success)
+      return yjsRoomError("invalidInboxEntry", "An inbox entry is malformed.");
     const entry: InboxEntry = parsed.output;
     switch (entry.type) {
       case "submit": {
         const batch = validateDocumentBatch(entry.batch);
-        if (batch.isErr()) {
-          onError(
-            yjsRoomError("invalidInboxEntry", batch.error.message, batch.error),
+        if (batch.isErr())
+          return yjsRoomError(
+            "invalidInboxEntry",
+            batch.error.message,
+            batch.error,
           );
-          return;
-        }
         const { answer, records: added } = sequencer.submit(batch.value);
         append(added);
         answers.set(
           submitKey(batch.value.actor, batch.value.opId),
           toWireJson(encodeRoomSubmission(answer)),
         );
-        return;
+        return undefined;
       }
       case "lease": {
         const { actor, request, kind } = entry;
@@ -318,7 +316,7 @@ export const serveCanonicalYjsRoom = ({
             leaseKey(actor, request),
             toWireJson(encodeLeaseGrant(granted.answer)),
           );
-          return;
+          return undefined;
         }
         const renewed = sequencer.renewIdLease({ actor, kind, request });
         append(renewed.records);
@@ -326,7 +324,7 @@ export const serveCanonicalYjsRoom = ({
           leaseKey(actor, request),
           toWireJson(encodeLeaseRenewal(renewed.answer)),
         );
-        return;
+        return undefined;
       }
       default: {
         const exhaustive: never = entry;
@@ -335,19 +333,28 @@ export const serveCanonicalYjsRoom = ({
     }
   };
 
-  let taking = false;
-  let stopped = false;
+  let status: "idle" | "taking" | "stopped" = "idle";
   const takeInbox = (): void => {
-    if (taking || stopped) return;
-    taking = true;
+    if (status !== "idle") return;
+    // A throw below leaves this at `taking` on purpose: the sequencer may then
+    // be ahead of the journal, so only an authority restored from the journal
+    // may answer the rest.
+    status = "taking";
+    const refused: CanonicalYjsRoomError[] = [];
     while (inbox.length > 0) {
       const entries = inbox.toArray();
       write(() => {
-        for (const entry of entries) take(entry);
+        for (const entry of entries) {
+          const error = take(entry);
+          if (error !== undefined) refused.push(error);
+        }
         inbox.delete(0, entries.length);
       });
     }
-    taking = false;
+    status = "idle";
+    // The host hears of refusals last, so its callback cannot interrupt a
+    // request.
+    for (const error of refused) onError(error);
   };
   const watchJournal = (event: Y.YArrayEvent<unknown>): void => {
     for (const item of event.changes.added) {
@@ -378,7 +385,7 @@ export const serveCanonicalYjsRoom = ({
       return sequencer.journal;
     },
     stop: () => {
-      stopped = true;
+      status = "stopped";
       inbox.unobserve(takeInbox);
       journal.unobserve(watchJournal);
     },
@@ -439,12 +446,14 @@ export const openCanonicalYjsRoom = ({
   const connected = () =>
     !closed && failure === undefined && (connection?.connected ?? true);
 
+  const notifyConnection = (next: boolean): void =>
+    runEveryStep([...connectionListeners].map((listen) => () => listen(next)));
   const loseConnection = (): void => {
     const lost = [...submissions];
     submissions.clear();
     subscriptions.clear();
     for (const [, resolve] of lost) resolve({ type: "disconnected", opId: "" });
-    for (const listener of [...connectionListeners]) listener(false);
+    notifyConnection(false);
   };
   /** Answer every waiting lease call: no authority answer can reach it now. */
   const abandonLeases = (): void => {
@@ -456,9 +465,13 @@ export const openCanonicalYjsRoom = ({
     if (failure !== undefined) return;
     const wasConnected = connected();
     failure = error;
-    onError(error);
-    abandonLeases();
-    if (wasConnected) loseConnection();
+    runEveryStep([
+      () => onError(error),
+      abandonLeases,
+      () => {
+        if (wasConnected) loseConnection();
+      },
+    ]);
   };
 
   const checkSnapshot = (): void => {
@@ -472,7 +485,14 @@ export const openCanonicalYjsRoom = ({
       );
   };
 
-  const readEntries = (items: Iterable<Y.Item>): void => {
+  /**
+   * Record the entries' batches. What the host and the subscribers hear of
+   * them waits in `reports`, so none of them can interrupt the recording.
+   */
+  const recordEntries = (
+    items: Iterable<Y.Item>,
+    reports: (() => void)[],
+  ): void => {
     for (const item of items) {
       if (failure !== undefined) return;
       const values = valuesOf(item);
@@ -481,10 +501,12 @@ export const openCanonicalYjsRoom = ({
         if (refused.has(item)) continue;
         refused.add(item);
         for (const _ of values)
-          onError(
-            yjsRoomError(
-              "foreignJournalEntry",
-              `Yjs client ${item.id.client} wrote the journal; its entry is refused.`,
+          reports.push(() =>
+            onError(
+              yjsRoomError(
+                "foreignJournalEntry",
+                `Yjs client ${item.id.client} wrote the journal; its entry is refused.`,
+              ),
             ),
           );
         continue;
@@ -523,9 +545,20 @@ export const openCanonicalYjsRoom = ({
       next = waiting.get(sequenced.length + 1)
     ) {
       waiting.delete(next.revision);
-      sequenced.push(next);
-      for (const listener of [...subscriptions]) listener(next);
+      const batch = next;
+      sequenced.push(batch);
+      for (const listener of subscriptions)
+        reports.push(() => {
+          if (subscriptions.has(listener)) listener(batch);
+        });
     }
+  };
+  const readEntries = (items: Iterable<Y.Item>): void => {
+    const reports: (() => void)[] = [];
+    runEveryStep([
+      () => recordEntries(items, reports),
+      () => runEveryStep(reports),
+    ]);
   };
 
   const settle = (key: string): void => {
@@ -561,8 +594,11 @@ export const openCanonicalYjsRoom = ({
   };
   const watchAnswers = (event: Y.YMapEvent<unknown>): void => {
     if (closed) return;
-    for (const key of event.keysChanged)
-      if (typeof key === "string") settle(key);
+    runEveryStep(
+      [...event.keysChanged].map((key) => () => {
+        if (typeof key === "string") settle(key);
+      }),
+    );
   };
   const watchRoom = (): void => {
     if (!closed) checkSnapshot();
@@ -611,7 +647,7 @@ export const openCanonicalYjsRoom = ({
         loseConnection();
         return;
       }
-      for (const listener of [...connectionListeners]) listener(true);
+      notifyConnection(true);
     }) ?? (() => {});
 
   const presence: CanonicalPresenceChannel | undefined =

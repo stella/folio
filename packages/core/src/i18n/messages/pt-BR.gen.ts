@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Sumário",
   "Marca-d'água",
   "Um controle de conteúdo bloqueado impede que esta alteração seja aceita ou rejeitada.",
+  "As alterações só podem ser revisadas no texto principal.",
   "Substituído",
   "Desconhecido",
   "por",

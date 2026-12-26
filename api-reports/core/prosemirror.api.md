@@ -21,6 +21,7 @@ import { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { EffectExtentSlots } from '@stll/docx-core/model';
 import { Hyperlink } from '@stll/docx-core/model';
+import { Image as Image_2 } from '@stll/docx-core/model';
 import { ImageDocPrLink } from '@stll/docx-core/model';
 import { ImageFrameLocks } from '@stll/docx-core/model';
 import { ImagePosition } from '@stll/docx-core/model';
@@ -53,7 +54,6 @@ import { ParseWarningCode } from '@stll/docx-core/model';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
 import type { PluginKey } from 'prosemirror-state';
 import { PreservedAttribute } from '@stll/docx-core/model';
-import { PreviewDescriptor } from '@stll/docx-core/model';
 import { Result } from 'better-result';
 import { Schema } from 'prosemirror-model';
 import { SectionProperties } from '@stll/docx-core/model';
@@ -297,7 +297,7 @@ export type HyperlinkAttrs = Omit<Hyperlink, "type" | "children" | "href"> & {
 // @public
 export type ImageAttrs = {
     src: string;
-    preview?: PreviewDescriptor;
+    preview?: NonNullable<Image_2["preview"]>;
     docPrName?: string;
     pictureNames?: NonVisualDrawingNames;
     alt?: string;

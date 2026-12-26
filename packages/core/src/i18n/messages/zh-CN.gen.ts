@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "目录",
   "水印",
   "已锁定的内容控件阻止接受或拒绝此修订。",
+  "只能在正文中审阅修订。",
   "已替换",
   "未知",
   "替换为",

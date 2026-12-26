@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Un contrôle de contenu verrouillé empêche d’accepter ou de refuser cette modification.",
+      "mainTextOnly": "Les modifications ne peuvent être révisées que dans le texte principal.",
       "replaced": "Remplacé",
       "unknown": "Inconnu",
       "with": "par"

@@ -10,12 +10,15 @@
  * - Colors can be srgbClr, sysClr, or schemeClr
  */
 
+import { presetLineDashFrom } from "@stll/docx-core/model";
+
 import type {
   RecordField,
   Theme,
   ThemeColorScheme,
   ThemeFont,
   ThemeFontScheme,
+  ThemeLineStyle,
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import {
@@ -24,6 +27,7 @@ import {
   getAttribute,
   getChildElements,
   getLocalName,
+  parseNumericAttribute,
   parseXmlDocument,
 } from "./xmlParser";
 import type { XmlElement } from "./xmlParser";
@@ -282,6 +286,17 @@ function parseFontScheme(fontScheme: XmlElement | null): ThemeFontScheme {
   return result;
 }
 
+/** `a:lnStyleLst`: the widths and dashes a shape's style picks from by index. */
+const parseLineStyles = (fmtScheme: XmlElement | null): ThemeLineStyle[] =>
+  findChildren(findChild(fmtScheme, "a", "lnStyleLst"), "a", "ln").map((ln) => {
+    const width = parseNumericAttribute(ln, null, "w");
+    const dash = getAttribute(findChild(ln, "a", "prstDash"), null, "val");
+    const line: ThemeLineStyle = {};
+    if (width !== undefined) line.width = width;
+    if (dash) line.dash = presetLineDashFrom(dash);
+    return line;
+  });
+
 /**
  * Parse theme1.xml content
  *
@@ -317,10 +332,13 @@ export function parseTheme(themeXml: string | null): Theme {
     const fontSchemeEl = findChild(themeElements, "a", "fontScheme");
     const fontScheme = parseFontScheme(fontSchemeEl);
 
+    const lines = parseLineStyles(findChild(themeElements, "a", "fmtScheme"));
+
     return {
       name: themeName,
       colorScheme,
       fontScheme,
+      ...(lines.length === 0 ? {} : { formatScheme: { lines } }),
     };
   } catch {
     return { ...DEFAULT_THEME };

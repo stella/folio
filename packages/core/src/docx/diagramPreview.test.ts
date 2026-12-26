@@ -7,6 +7,7 @@ import type {
   PreviewDescriptor,
   RelationshipMap,
 } from "../types/document";
+import { describedPreview } from "./__tests__/describedPreview";
 import { MAX_PREVIEW_SHAPES, parseDiagramPreview } from "./diagramPreview";
 import { parseRelationships } from "./relsParser";
 import { parseXmlDocument } from "./xmlParser";
@@ -14,10 +15,11 @@ import { parseXmlDocument } from "./xmlParser";
 const BOX = { xPx: 0, yPx: 0, widthPx: 200, heightPx: 100 };
 
 const expectPreview = (image: Image | null | undefined): PreviewDescriptor => {
-  if (!image?.preview) {
+  const preview = describedPreview(image);
+  if (!preview) {
     throw new Error("diagram produced no preview descriptor");
   }
-  return image.preview;
+  return preview;
 };
 
 /** Every mark but the backdrop, which every preview paints. */
@@ -87,8 +89,11 @@ describe("SmartArt preview", () => {
     expect(image?.src).toBeUndefined();
     expect(image?.mimeType).toBeUndefined();
     expect(image?.preview?.kind).toBe("diagram");
-    expect(image?.preview?.extent).toEqual({ width: 914400, height: 457200 });
-    expect(image?.preview?.shapes).toEqual([
+    expect(describedPreview(image)?.extent).toEqual({
+      width: 914400,
+      height: 457200,
+    });
+    expect(describedPreview(image)?.shapes).toEqual([
       {
         type: "rect",
         x: 10_000,
@@ -129,7 +134,7 @@ describe("SmartArt preview", () => {
     );
     const media = new Map<string, MediaFile>();
     const image = parseDiagramPreview(drawing, rels, media);
-    expect(image?.preview?.shapes).toEqual([]);
+    expect(describedPreview(image)?.shapes).toEqual([]);
     // The backdrop alone, so the drawing still occupies the page it reserved.
     expect(paintPreview(expectPreview(image), BOX)).toHaveLength(1);
   });
@@ -169,7 +174,7 @@ describe("SmartArt preview", () => {
     const second = diagramDrawingFor("rIdData2");
 
     // Each preview describes its own diagram's shape, so the two differ.
-    expect(first?.preview?.shapes).toEqual([
+    expect(describedPreview(first)?.shapes).toEqual([
       {
         type: "rect",
         x: 0,
@@ -179,7 +184,7 @@ describe("SmartArt preview", () => {
         color: "70AD47",
       },
     ]);
-    expect(second?.preview?.shapes).toEqual([
+    expect(describedPreview(second)?.shapes).toEqual([
       {
         type: "rect",
         x: 0,
@@ -217,7 +222,7 @@ describe("SmartArt preview", () => {
     ]);
     if (!drawing) throw new Error("fixture did not parse");
     expect(
-      parseDiagramPreview(drawing, rels, media)?.preview?.shapes,
+      describedPreview(parseDiagramPreview(drawing, rels, media))?.shapes,
     ).toHaveLength(MAX_PREVIEW_SHAPES);
   });
 });

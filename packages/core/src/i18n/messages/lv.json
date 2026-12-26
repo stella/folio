@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Bloķēta satura vadīkla neļauj pieņemt vai noraidīt šīs izmaiņas.",
+      "mainTextOnly": "Izmaiņas var pārskatīt tikai pamattekstā.",
       "replaced": "Aizstāts",
       "unknown": "Nezināms",
       "with": "ar"

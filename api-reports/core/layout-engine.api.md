@@ -12,6 +12,7 @@ import type { InlineWrapper } from '@stll/docx-core/model';
 import type { NumberFormat } from '@stll/docx-core/model';
 import type { OutlineLevel } from '@stll/docx-core/model';
 import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { PresetLineDashVal } from '@stll/docx-core/model';
 import type { PreviewDescriptor } from '@stll/docx-core/model';
 import type { SdtProperties } from '@stll/docx-core/model';
 import type { SdtType } from '@stll/docx-core/model';
@@ -177,6 +178,19 @@ export type DocumentPosition = {
     charOffset?: number;
     pmPos?: number;
 };
+
+// @public
+export type DrawnLine = {
+    kind: "line";
+    stroke?: {
+        color: string;
+        width: number;
+        dash: PresetLineDashVal;
+    };
+};
+
+// @public
+export type DrawnPreview = PreviewDescriptor | DrawnLine;
 
 // @public
 export type FieldFormulaPart = {
@@ -349,7 +363,7 @@ export type ImageBlock = {
     kind: "image";
     id: BlockId;
     src: string;
-    preview?: PreviewDescriptor;
+    preview?: DrawnPreview;
     width: number;
     height: number;
     alt?: string;
@@ -395,7 +409,7 @@ export type ImageMeasure = {
 export type ImageRun = {
     kind: "image";
     src: string;
-    preview?: PreviewDescriptor;
+    preview?: DrawnPreview;
     width: number;
     height: number;
     alt?: string;

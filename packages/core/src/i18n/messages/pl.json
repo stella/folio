@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Zablokowana kontrolka zawartości uniemożliwia zaakceptowanie lub odrzucenie tej zmiany.",
+      "mainTextOnly": "Zmiany można przeglądać tylko w tekście głównym.",
       "replaced": "Zamieniono",
       "unknown": "Nieznane",
       "with": "na"

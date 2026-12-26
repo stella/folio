@@ -656,6 +656,7 @@
     },
     "trackedChanges": {
       "heldByLock": "Un control de contenido bloqueado impide aceptar o rechazar este cambio.",
+      "mainTextOnly": "Los cambios solo se pueden revisar en el texto principal.",
       "replaced": "Reemplazado",
       "unknown": "Desconocido",
       "with": "por"

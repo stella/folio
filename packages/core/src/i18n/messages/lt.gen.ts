@@ -546,6 +546,7 @@ export const messages: FolioMessages = localeMessages([
   "Turinys",
   "Vandens ženklas",
   "Užrakintas turinio valdiklis neleidžia priimti ar atmesti šio pakeitimo.",
+  "Pakeitimus galima peržiūrėti tik pagrindiniame tekste.",
   "Pakeista",
   "Nežinoma",
   "į",
