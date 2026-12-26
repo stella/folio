@@ -15,6 +15,7 @@ import {
 } from "./__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
+import { collectTablePlacements } from "./pageAnchoredTable";
 import {
   hasSettledRaisedTableWrap,
   settleBodyFloatingWrap,
@@ -305,6 +306,155 @@ test("wraps preceding lines on the left of a wide right-aligned raised table", (
       }
       expect(lead.lines.map((line) => line.leftOffset ?? 0)).toEqual([0, 0]);
       expect(lead.lines.map((line) => line.rightOffset ?? 0)).toEqual([0, 140]);
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+});
+
+type SpacingCase = {
+  before: number;
+  after: number;
+  contextualSpacing: boolean;
+};
+
+const SPACING_CASES: readonly SpacingCase[] = [
+  { before: 0, after: 0, contextualSpacing: false },
+  { before: 12, after: 10, contextualSpacing: false },
+  { before: 6.67, after: 13.33, contextualSpacing: false },
+  { before: 12, after: 10, contextualSpacing: true },
+];
+
+/** Two floating tables with spaced paragraphs around and between them. */
+const besideTwoTables = (
+  { before, after, contextualSpacing }: SpacingCase,
+  order: readonly ("lead" | "left" | "between" | "right" | "beside")[],
+) => {
+  const words = { lead: 400, between: 30, beside: 150 };
+  const body = (id: string, count: number): ParagraphBlock => ({
+    kind: "paragraph",
+    id,
+    runs: [{ kind: "text", text: "word ".repeat(count) }],
+    attrs: {
+      styleId: "Body",
+      contextualSpacing,
+      spacing: { before, after, line: 20, lineRule: "exact", lineUnit: "px" },
+    },
+  });
+  const tall = (id: "left" | "right"): TableBlock => ({
+    kind: "table",
+    id,
+    columnWidths: [100],
+    rows: [
+      {
+        height: id === "left" ? 600 : 800,
+        heightRule: "exact",
+        cells: [{ blocks: [paragraph(`${id}-cell`, ["Cell"])] }],
+      },
+    ],
+    floating:
+      id === "left"
+        ? { horzAnchor: "margin", vertAnchor: "text", tblpXSpec: id, tblpY: 0 }
+        : {
+            horzAnchor: "margin",
+            vertAnchor: "page",
+            tblpXSpec: id,
+            tblpY: 60,
+          },
+  });
+  const blocks = order.map((entry, index): FlowBlock => {
+    if (entry === "left" || entry === "right") return tall(entry);
+    return body(entry === "beside" ? entry : `${entry}-${index}`, words[entry]);
+  });
+  const measure = (wrap?: Parameters<typeof measureBlocks>[5]) =>
+    measureBlocks(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      600,
+      NO_FIELD_VALUES,
+      50,
+      {
+        pageWidth: 800,
+        pageHeight: 1000,
+        marginLeft: 100,
+        marginRight: 100,
+        marginBottom: 50,
+      },
+      wrap,
+    );
+  const result = settleBodyFloatingWrap({
+    blocks,
+    measures: measure(),
+    layout: (measures) =>
+      layoutDocument(blocks, measures, {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, bottom: 50, left: 100, right: 100 },
+      }),
+    measure,
+  });
+  const pageOf = (id: string) =>
+    result.layout.pages.findIndex(({ fragments }) =>
+      fragments.some(({ blockId }) => blockId === id),
+    );
+  const beside = result.measures[blocks.findIndex(({ id }) => id === "beside")];
+  if (beside?.kind !== "paragraph") throw new Error("Expected a paragraph");
+  return {
+    pages: { left: pageOf("left"), right: pageOf("right") },
+    offsets: beside.lines.map((line) => [
+      line.leftOffset ?? 0,
+      line.rightOffset ?? 0,
+    ]),
+    measures: result.measures,
+    // What the settled layout's own placements measure.
+    again: measure({ tablePlacements: collectTablePlacements(result.layout) }),
+  };
+};
+
+test.each(SPACING_CASES)(
+  "text keeps clear of a table and of one held to the page after it: $before, $after, contextual $contextualSpacing",
+  (spacing) => {
+    withFakeTextMeasure(
+      () => {
+        for (const leads of [0, 3]) {
+          const result = besideTwoTables(spacing, [
+            ...Array.from({ length: leads }, () => "lead" as const),
+            "left",
+            "between",
+            "between",
+            "right",
+            "beside",
+          ]);
+          const page = leads === 0 ? 0 : 1;
+          expect(result.pages).toEqual({ left: page, right: page });
+          expect(result.offsets.length).toBeGreaterThan(5);
+          for (const [left, right] of result.offsets) {
+            expect(left).toBe(112);
+            expect(right).toBe(112);
+          }
+          expect(result.again).toEqual(result.measures);
+        }
+      },
+      { charWidth: fixedCharWidth(5) },
+    );
+  },
+);
+
+test("a table on an earlier page does not narrow the text of a later one", () => {
+  withFakeTextMeasure(
+    () => {
+      for (const spacing of SPACING_CASES) {
+        const result = besideTwoTables(spacing, [
+          "left",
+          "lead",
+          "lead",
+          "lead",
+          "right",
+          "beside",
+        ]);
+        expect(result.pages).toEqual({ left: 0, right: 1 });
+        for (const offsets of result.offsets) {
+          expect(offsets).toEqual([0, 112]);
+        }
+        expect(result.again).toEqual(result.measures);
+      }
     },
     { charWidth: fixedCharWidth(5) },
   );
