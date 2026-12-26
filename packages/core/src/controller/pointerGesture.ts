@@ -49,6 +49,8 @@ type TableResize = {
   table: FoundTable | null;
   /** The scale the handle's page was last seen painted at. */
   zoom: number;
+  /** The document of the press. */
+  doc: PMNode;
 };
 
 export type PointerGesture =
@@ -83,6 +85,10 @@ type TableResizeGesture = Extract<PointerGesture, TableResize>;
 const IDLE = { type: "idle" } as const satisfies PointerGesture;
 
 const DRAGGING_CLASS = "dragging";
+/** The primary button in `MouseEvent.buttons`. */
+const PRIMARY_BUTTON = 1;
+const holdsPrimary = (buttons: number): boolean =>
+  (buttons & PRIMARY_BUTTON) !== 0;
 /** The height a row without one is taken to have when it is not painted. */
 const UNPAINTED_ROW_HEIGHT_PX = 30;
 
@@ -134,8 +140,9 @@ const paintedRowHeight = (
   const row = handle
     .closest(".layout-table")
     ?.querySelector(`[data-row-index="${String(rowIdx)}"]`);
+  const painted = row?.getBoundingClientRect().height ?? 0;
   return screenPixelsToTwips(
-    row?.getBoundingClientRect().height ?? UNPAINTED_ROW_HEIGHT_PX * zoom,
+    painted > 0 ? painted : UNPAINTED_ROW_HEIGHT_PX * zoom,
     zoom,
   );
 };
@@ -157,6 +164,8 @@ type BeginDragOptions = {
   /** Where the press landed, or null when it landed on no position. */
   press: { doc: PMNode; pmPos: number } | null;
   cells: CellDragStart;
+  /** `MouseEvent.buttons` of the press. */
+  buttons: number;
 };
 
 type DragToOptions = { doc: PMNode; pmPos: number; clientX: number };
@@ -171,6 +180,8 @@ type BeginResizeOptions = {
   point: PointerPoint;
   /** The host's zoom, for a page that has no box to read a scale from. */
   zoom: number;
+  /** `MouseEvent.buttons` of the press. */
+  buttons: number;
   surface: GestureSurface;
   /** The surface's document. */
   doc: PMNode;
@@ -193,6 +204,14 @@ export type PointerGestureController = {
   dragTo: (options: DragToOptions) => DragSelection | null;
   /** Take a press on a resize handle; false when the target is none. */
   beginResize: (options: BeginResizeOptions) => boolean;
+  /**
+   * Whether a gesture still runs in a pointer move with the primary button up:
+   * its release went to another window or an embedded page. The host then ends
+   * it as it does on a release, and a resize commits. The user did let go, and
+   * the resize is the one the last move showed; dropping it would undo what is
+   * on the page. A scripted press that reports no held button never ends so.
+   */
+  missedRelease: (move: { buttons: number }) => boolean;
   /** Move the resize that runs; false when none does. */
   resizeTo: (point: PointerPoint) => boolean;
   /**
@@ -208,6 +227,8 @@ export type PointerGestureController = {
 export const createPointerGesture = (): PointerGestureController => {
   let gesture: PointerGesture = IDLE;
   let textAnchor: number | null = null;
+  /** The press said its button was held, so a move can say it no longer is. */
+  let heldAtPress = false;
 
   const replace = (next: PointerGesture): void => {
     if ("handle" in gesture) gesture.handle.classList.remove(DRAGGING_CLASS);
@@ -229,6 +250,7 @@ export const createPointerGesture = (): PointerGestureController => {
       surface,
       handle,
       table: findTableAt(doc, pmStart),
+      doc,
       zoom: paintedZoom({ handle, zoom }),
     };
     switch (resize) {
@@ -313,7 +335,8 @@ export const createPointerGesture = (): PointerGestureController => {
       (gesture.type === "textDrag" || gesture.type === "cellDrag")
         ? gesture.surface
         : null,
-    beginDrag: ({ surface, anchor, press, cells }) => {
+    beginDrag: ({ surface, anchor, press, cells, buttons }) => {
+      heldAtPress = holdsPrimary(buttons);
       textAnchor = anchor;
       replace({
         type: "textDrag",
@@ -351,9 +374,12 @@ export const createPointerGesture = (): PointerGestureController => {
     beginResize: (options) => {
       const resize = resizeAt(options);
       if (resize === null) return false;
+      heldAtPress = holdsPrimary(options.buttons);
       replace(resize);
       return true;
     },
+    missedRelease: ({ buttons }) =>
+      gesture.type !== "idle" && heldAtPress && !holdsPrimary(buttons),
     resizeTo: ({ clientX, clientY }) => {
       switch (gesture.type) {
         case "idle":
@@ -410,8 +436,9 @@ export const createPointerGesture = (): PointerGestureController => {
       const ended = gesture;
       replace(IDLE);
       if (!("table" in ended) || ended.table === null) return null;
-      const doc = readDoc(ended.surface);
-      const pmStart = doc ? followTable(doc, ended.table) : null;
+      const { table, doc: from } = ended;
+      const to = readDoc(ended.surface);
+      const pmStart = to ? followTable({ table, from, to }) : null;
       if (pmStart === null) return null;
       const command = commandOf(ended, pmStart);
       return command === null ? null : { surface: ended.surface, command };

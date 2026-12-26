@@ -125,22 +125,31 @@ export type GestureEditor = {
   step: (run: () => void) => Promise<void>;
 };
 
-type PointerAt = { x?: number; y?: number; shiftKey?: boolean };
+type PointerAt = {
+  x?: number;
+  y?: number;
+  shiftKey?: boolean;
+  /** The buttons held; by default the primary one from press to release. */
+  buttons?: number;
+};
 
 export const pointerOf = ({ query, step }: GestureEditor) => {
+  let held = 0;
   const press = (
     /** An element, or a selector read when the event is sent. */
     target: EventTarget | string,
     type: "mousedown" | "mousemove" | "mouseup",
-    { x = 0, y = 0, shiftKey = false }: PointerAt = {},
+    { x = 0, y = 0, shiftKey = false, buttons }: PointerAt = {},
   ) =>
     step(() => {
+      if (type !== "mousemove") held = type === "mousedown" ? 1 : 0;
       const element = typeof target === "string" ? query(target) : target;
       element.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           cancelable: true,
           button: 0,
+          buttons: buttons ?? held,
           clientX: x,
           clientY: y,
           shiftKey,
@@ -479,6 +488,57 @@ export const POINTER_GESTURE_CHECKS: Record<string, GestureCheck> = {
         [2000, 2000],
         [2300, 1700],
       ]);
+    },
+  },
+  "a drag from a cell into the text below it stays a text selection": {
+    source: {},
+    run: async (editor) => {
+      const { query, view } = editor;
+      const { press, dragTo, release } = pointerOf(editor);
+      const body = query(BODY);
+      hitText(body, "delta", 1);
+      await press(query(`${BODY} .layout-table-cell`), "mousedown");
+      hitText(body, "After", 3);
+      for (const x of [10, 11, 20, 30]) {
+        await dragTo(x);
+        const { doc, selection } = view().state;
+        expect(selection).not.toBeInstanceOf(CellSelection);
+        expect(doc.textBetween(selection.from, selection.to)).toBe("eltaAft");
+      }
+      await release();
+    },
+  },
+  "a resize whose release was not seen commits where it last was": {
+    source: {},
+    run: async (editor) => {
+      const { query, view } = editor;
+      const { press, move } = pointerOf(editor);
+      const handle = query(COLUMN_HANDLE);
+      await press(handle, "mousedown", { x: 100 });
+      await move({ x: 120 });
+      await move({ x: 160, buttons: 0 });
+      expect(handle.classList.contains("dragging")).toBe(false);
+      expect(widthsIn(view().state.doc)).toEqual([[2300, 1700]]);
+      await move({ x: 200, buttons: 0 });
+      expect(widthsIn(view().state.doc)).toEqual([[2300, 1700]]);
+    },
+  },
+  "a drag whose release was not seen stops selecting": {
+    source: {},
+    run: async (editor) => {
+      const { query, view } = editor;
+      const { press, dragTo, move } = pointerOf(editor);
+      const body = query(BODY);
+      hitText(body, "alpha", 1);
+      await press(query(`${BODY} .layout-table-cell`), "mousedown");
+      hitText(body, "alpha", 3);
+      await dragTo(10);
+      hitText(body, "alpha", 5);
+      // Another button held is no drag.
+      await move({ x: 30, y: SCROLL_ROOT_HEIGHT / 2, buttons: 2 });
+      await dragTo(40);
+      const { doc, selection } = view().state;
+      expect(doc.textBetween(selection.from, selection.to)).toBe("lp");
     },
   },
   "the insert button does not appear while a gesture runs": {

@@ -116,7 +116,12 @@ export const continueCellDrag = (
     return { drag, headCellPos: cellPos };
   if (cellPos !== null && cellPos !== anchorCellPos)
     return { drag: { ...drag, overflowX: null }, headCellPos: cellPos };
-  if (pmPos < drag.contentEnd || pmPos !== drag.lastPmPos)
+  // Only a pointer still in its cell can be past that cell's text.
+  if (
+    cellPos !== anchorCellPos ||
+    pmPos < drag.contentEnd ||
+    pmPos !== drag.lastPmPos
+  )
     return {
       drag: { ...drag, lastPmPos: pmPos, overflowX: null },
       headCellPos: null,

@@ -153,6 +153,7 @@ describe("the pointer gesture", () => {
                   anchor: pmPos ?? 0,
                   press: pmPos === null ? null : { doc: DOC, pmPos },
                   cells,
+                  buttons: 1,
                 });
                 expect(gesture.current.type).toBe("textDrag");
                 break;
@@ -165,6 +166,7 @@ describe("the pointer gesture", () => {
                     handle,
                     point: ORIGIN,
                     zoom: taken.zoom,
+                    buttons: 1,
                     surface: taken.surface,
                     doc: DOC,
                   }),
@@ -229,6 +231,7 @@ describe("the pointer gesture", () => {
               handle: handleOf({ className, tablePos, bidi }),
               point: ORIGIN,
               zoom,
+              buttons: 1,
               surface: BODY_SURFACE,
               doc: DOC,
             });
@@ -285,6 +288,7 @@ test("each handle the painter draws starts a resize, and nothing else does", () 
       handle: cell,
       point: ORIGIN,
       zoom: 1,
+      buttons: 1,
       surface: BODY_SURFACE,
       doc: DOC,
     }),
@@ -302,6 +306,7 @@ test("a table without a grid takes no width resize", () => {
       handle: handleOf({ className, tablePos }),
       point: ORIGIN,
       zoom: 1,
+      buttons: 1,
       surface: BODY_SURFACE,
       doc: DOC,
     });
@@ -335,6 +340,7 @@ describe("a document that changes under a resize", () => {
       handle,
       point: ORIGIN,
       zoom: 1,
+      buttons: 1,
       surface: BODY_SURFACE,
       doc: three,
     });
@@ -396,4 +402,126 @@ describe("a document that changes under a resize", () => {
     ).toBeNull();
     expect(resizeMiddle(null)).toBeNull();
   });
+
+  /** Drag a border of the table at `tablePos` in `before`, and commit in `after`. */
+  const resizeIn = (before: PMNode, tablePos: number, after: PMNode) => {
+    const gesture = createPointerGesture();
+    gesture.beginResize({
+      handle: handleOf({ className: TABLE_CLASS_NAMES.resizeHandle, tablePos }),
+      point: ORIGIN,
+      zoom: 1,
+      buttons: 1,
+      surface: BODY_SURFACE,
+      doc: before,
+    });
+    gesture.resizeTo({ clientX: 20, clientY: 0 });
+    const commit = gesture.end(() => after);
+    if (commit === null) return null;
+    let state = EditorState.create({ doc: after });
+    commit.command(state, (transaction) => {
+      state = state.apply(transaction);
+    });
+    return widthsOf(state.doc);
+  };
+  const rebuilt = (doc: PMNode) => schema.nodeFromJSON(doc.toJSON());
+  const one = () => tableOf([["one", "two"]], [2000, 2000]);
+  const other = () => tableOf([["three", "four"]], [2000, 2000]);
+
+  test("follows a rebuilt table that kept its content", () => {
+    const before = documentOf(paragraph("x"), other(), paragraph("y"), one());
+    const after = rebuilt(
+      documentOf(paragraph("longer"), other(), paragraph("y"), one()),
+    );
+    const [, tablePos = 0] = tablePositions(before);
+    expect(resizeIn(before, tablePos, after)).toEqual([
+      [2000, 2000],
+      [2300, 1700],
+    ]);
+  });
+
+  test("follows no rebuilt table it cannot tell from another", () => {
+    const [first = 0] = tablePositions(documentOf(paragraph("x"), one()));
+    const single = documentOf(paragraph("x"), one(), paragraph("y"));
+    const twins = documentOf(paragraph("x"), one(), paragraph("y"), one());
+    expect(resizeIn(single, first, rebuilt(twins))).toBeNull();
+    // One of two equal tables is gone: the other may not be the one dragged.
+    expect(resizeIn(twins, first, rebuilt(single))).toBeNull();
+    const changed = documentOf(paragraph("x"), other(), paragraph("y"));
+    expect(resizeIn(single, first, changed)).toBeNull();
+  });
+});
+
+describe("a row without a stated height", () => {
+  const doc = documentOf(
+    schema.node("table", { columnWidths: [2000] }, [
+      schema.node("tableRow", null, [
+        schema.node("tableCell", null, [paragraph("one")]),
+      ]),
+    ]),
+  );
+  /** The height a press on the row's border starts from, and its commit. */
+  const startingHeight = (zoom: number, rowPx: number) => {
+    const table = document.createElement("div");
+    table.className = TABLE_CLASS_NAMES.table;
+    const row = document.createElement("div");
+    row.dataset["rowIndex"] = "0";
+    row.getBoundingClientRect = () => new DOMRect(0, 0, 100, rowPx * zoom);
+    const handle = handleOf({
+      className: TABLE_CLASS_NAMES.rowResizeHandle,
+      tablePos: 0,
+    });
+    table.append(row, handle);
+    const gesture = createPointerGesture();
+    const pointer = { clientX: 0, clientY: 400 };
+    gesture.beginResize({
+      handle,
+      point: pointer,
+      zoom,
+      buttons: 1,
+      surface: BODY_SURFACE,
+      doc,
+    });
+    gesture.resizeTo(pointer);
+    const { current } = gesture;
+    const { command } = gesture.end(() => doc) ?? panic("Expected a resize");
+    let state = EditorState.create({ doc });
+    command(state, (transaction) => {
+      state = state.apply(transaction);
+    });
+    const committed = state.doc.child(0).child(0).attrs["height"];
+    expect(current).toMatchObject({ type: "rowResize", height: committed });
+    return committed;
+  };
+
+  test("starts from its unscaled painted height", () => {
+    expect([0.5, 1, 2].map((zoom) => startingHeight(zoom, 40))).toEqual([
+      600, 600, 600,
+    ]);
+  });
+
+  test("starts from the unpainted height when it has no box", () => {
+    expect([0.5, 1, 2].map((zoom) => startingHeight(zoom, 0))).toEqual([
+      450, 450, 450,
+    ]);
+  });
+});
+
+test("a move with the button up ends only a gesture whose press held it", () => {
+  for (const [atPress, inMove, missed] of [
+    [1, 1, false],
+    [1, 0, true],
+    [1, 2, true],
+    [0, 0, false],
+  ] as const) {
+    const gesture = createPointerGesture();
+    expect(gesture.missedRelease({ buttons: inMove })).toBe(false);
+    gesture.beginDrag({
+      surface: BODY_SURFACE,
+      anchor: 1,
+      press: null,
+      cells: "pastText",
+      buttons: atPress,
+    });
+    expect(gesture.missedRelease({ buttons: inMove })).toBe(missed);
+  }
 });

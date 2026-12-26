@@ -4104,7 +4104,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     }, [ensureHiddenEditorView, readOnly, updateSelectionOverlay]);
 
     const startPointerTextSelection = useCallback(
-      (clientX: number, clientY: number) => {
+      ({ clientX, clientY, buttons }: React.MouseEvent) => {
         const pmPos = getPositionFromMouse(clientX, clientY);
         const beginDrag = (anchor: number): void => {
           const doc = readLayoutState()?.doc;
@@ -4113,6 +4113,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             anchor,
             press: pmPos === null || !doc ? null : { doc, pmPos },
             cells: "pastText",
+            buttons,
           });
         };
 
@@ -4334,6 +4335,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   anchor: keptAnchor ?? clamped,
                   press: { doc: hfView.state.doc, pmPos: clamped },
                   cells: "firstMove",
+                  buttons: e.buttons,
                 });
               }
               hfView.focus();
@@ -4373,6 +4375,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               handle: target,
               point: e,
               zoom: frameScaleRef.current.zoom,
+              buttons: e.buttons,
               surface: resizeHfSlot
                 ? {
                     type: "headerFooter",
@@ -4443,7 +4446,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
         e.preventDefault(); // Prevent native text selection
 
-        startPointerTextSelection(e.clientX, e.clientY);
+        startPointerTextSelection(e);
       },
       [
         readOnly,
@@ -4536,11 +4539,37 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
     }, [pointerGesture, readDragPoint, selectDragText]);
 
+    const handleMouseUp = useCallback(() => {
+      const viewOf = (surface: GestureSurface) =>
+        surface.type === "body"
+          ? hiddenPMRef.current?.getView()
+          : hfPMsRef.current?.getView(surface.rId);
+      const resize = pointerGesture.end(
+        (surface) => viewOf(surface)?.state.doc,
+      );
+      stopDragAutoScroll();
+      if (resize === null) return;
+      // A resize runs as a command in the view it started in: a header or
+      // footer view directly, the body through the editor, which applies it
+      // in the session that owns the document.
+      const { surface, command } = resize;
+      if (surface.type === "body") {
+        hiddenPMRef.current?.executeCommand(command);
+        return;
+      }
+      const view = viewOf(surface);
+      if (view) executeEditorCommand(view, command);
+    }, [pointerGesture, stopDragAutoScroll]);
+
     /**
      * Handle mousemove - move the resize or extend the selection that runs.
      */
     const handleMouseMove = useCallback(
       (e: MouseEvent) => {
+        if (pointerGesture.missedRelease(e)) {
+          handleMouseUp();
+          return;
+        }
         if (pointerGesture.resizeTo(e)) {
           e.preventDefault();
           return;
@@ -4573,30 +4602,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         if (view && !applyCellSelection(view, anchorCellPos, headCellPos))
           selectDragText(surface, anchor, point.pmPos);
       },
-      [pointerGesture, readDragPoint, selectDragText, updateDragScroll],
+      [
+        handleMouseUp,
+        pointerGesture,
+        readDragPoint,
+        selectDragText,
+        updateDragScroll,
+      ],
     );
-
-    const handleMouseUp = useCallback(() => {
-      const viewOf = (surface: GestureSurface) =>
-        surface.type === "body"
-          ? hiddenPMRef.current?.getView()
-          : hfPMsRef.current?.getView(surface.rId);
-      const resize = pointerGesture.end(
-        (surface) => viewOf(surface)?.state.doc,
-      );
-      stopDragAutoScroll();
-      if (resize === null) return;
-      // A resize runs as a command in the view it started in: a header or
-      // footer view directly, the body through the editor, which applies it
-      // in the session that owns the document.
-      const { surface, command } = resize;
-      if (surface.type === "body") {
-        hiddenPMRef.current?.executeCommand(command);
-        return;
-      }
-      const view = viewOf(surface);
-      if (view) executeEditorCommand(view, command);
-    }, [pointerGesture, stopDragAutoScroll]);
 
     // Add global mouse event listeners for drag selection
     useEffect(() => {

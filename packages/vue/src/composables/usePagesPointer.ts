@@ -717,6 +717,7 @@ export function usePagesPointer(
         handle: targetEl,
         point: event,
         zoom: opts.zoom.value,
+        buttons: event.buttons,
         surface,
         doc: view.state.doc,
       })
@@ -789,6 +790,7 @@ export function usePagesPointer(
         anchor: pos,
         press: { doc: view.state.doc, pmPos: pos },
         cells: "pastText",
+        buttons: event.buttons,
       });
     }
 
@@ -796,6 +798,10 @@ export function usePagesPointer(
   }
 
   function handleMouseMove(event: MouseEvent) {
+    if (pointerGesture.missedRelease(event)) {
+      handleMouseUp();
+      return;
+    }
     if (pointerGesture.resizeTo(event)) {
       event.preventDefault();
       return;

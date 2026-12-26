@@ -138,23 +138,44 @@ export function findTableAt(doc: PMNode, pmStart: number): FoundTable | null {
   return null;
 }
 
-/**
- * Where a table found earlier is in `doc`, a later document of the same story.
- * An edit elsewhere moves the table and keeps its node, so the node tells it
- * from every other table. Null when the table is gone, when it is no longer
- * the one that was found, or when the document holds that node twice.
- */
-export const followTable = (
+const tablesWhere = (
   doc: PMNode,
-  { node: table, tablePos }: FoundTable,
-): number | null => {
-  if (tablePos <= doc.content.size && doc.nodeAt(tablePos) === table)
-    return tablePos;
+  matches: (table: PMNode) => boolean,
+): number[] => {
   const places: number[] = [];
   doc.descendants((node, pos) => {
-    if (node === table) places.push(pos);
+    if (node.type.name === "table" && matches(node)) places.push(pos);
     return !node.isTextblock;
   });
+  return places;
+};
+
+type FollowTableOptions = {
+  table: FoundTable;
+  /** The document the table was found in. */
+  from: PMNode;
+  /** A later document of the same story. */
+  to: PMNode;
+};
+
+/**
+ * Where a table found in one document is in a later one. An edit elsewhere
+ * keeps its node, which tells it from every other table. A rebuilt document
+ * keeps no node: there the table is the one with the same content, if neither
+ * document has a second. Null when the table changed, is gone or is not
+ * certain.
+ */
+export const followTable = ({
+  table: { node, tablePos },
+  from,
+  to,
+}: FollowTableOptions): number | null => {
+  if (tablePos <= to.content.size && to.nodeAt(tablePos) === node)
+    return tablePos;
+  const isEqual = (table: PMNode) => table.eq(node);
+  let places = tablesWhere(to, (table) => table === node);
+  if (places.length === 0 && tablesWhere(from, isEqual).length === 1)
+    places = tablesWhere(to, isEqual);
   const [place = null] = places;
   return places.length === 1 ? place : null;
 };
