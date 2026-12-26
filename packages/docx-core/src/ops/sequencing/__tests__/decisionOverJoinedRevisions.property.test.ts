@@ -28,10 +28,12 @@ import { createSequencer } from "../sequencer";
  * others with it, nor be lost with the id it named.
  */
 
-type Piece = { kind: "insertion" | "deletion" | "text" | "nested" };
+/** A `cut` is an insertion that records the change it was made inside. */
+type Piece = { kind: "insertion" | "cut" | "deletion" | "text" | "nested" };
 
 const piece = fc.constantFrom<Piece["kind"]>(
   "insertion",
+  "cut",
   "deletion",
   "deletion",
   "text",
@@ -76,7 +78,8 @@ const baseOf = (kinds: Scenario["pieces"]) => {
       content.push(run(letter));
       continue;
     }
-    const deletionId = kind === "insertion" ? undefined : next++;
+    const deletionId =
+      kind === "insertion" || kind === "cut" ? undefined : next++;
     const insertionId = kind === "deletion" ? undefined : next++;
     owners.set(letter, {
       ...(insertionId === undefined ? {} : { insertion: insertionId }),
@@ -95,6 +98,9 @@ const baseOf = (kinds: Scenario["pieces"]) => {
         type: "insertion",
         info: info(insertionId, "writer"),
         content: [inner],
+        ...(kind === "cut"
+          ? { resolutionJoins: { before: 0, after: 0, remove: 1 } }
+          : {}),
       });
     else content.push(inner);
   }
@@ -238,18 +244,66 @@ describe("two concurrent decisions in one paragraph", () => {
   );
 
   const { ACCEPT, REJECT } = REVISION_DECISIONS;
-  // Rejecting the insertion (11) joins the deletions on its two sides.
-  const pieces: Scenario["pieces"] = ["deletion", "insertion", "deletion"];
   const removing = { decision: REJECT, picks: [1] };
-
+  // Rejecting an insertion (11) made inside one deletion joins its pieces, so
+  // a decision on one of them would decide both. Two deletions that only
+  // stand on its two sides are changes of their own, though their author and
+  // date are the same, and stay so.
   test.each([
-    { name: "one piece", picks: [0], accepted: false },
-    { name: "the other piece", picks: [2], accepted: false },
-    { name: "both pieces", picks: [0, 2], accepted: true },
-  ])("a decision on $name of a joined deletion", ({ picks, accepted }) => {
-    const second = { decision: ACCEPT, picks: [...picks] };
-    const picked: Scenario = { pieces, first: removing, second };
-    expect(settled(picked, "forward").accepted).toBe(accepted);
-    expect(settled(picked, "backward").accepted).toBe(true);
+    { name: "one piece", between: "cut", picks: [0], accepted: false },
+    { name: "the other piece", between: "cut", picks: [2], accepted: false },
+    { name: "both pieces", between: "cut", picks: [0, 2], accepted: true },
+    { name: "the first", between: "insertion", picks: [0], accepted: true },
+    { name: "the second", between: "insertion", picks: [2], accepted: true },
+    { name: "both", between: "insertion", picks: [0, 2], accepted: true },
+  ] as const)(
+    "a decision on $name of two deletions around a rejected $between",
+    ({ between, picks, accepted }) => {
+      const second = { decision: ACCEPT, picks: [...picks] };
+      const pieces: Scenario["pieces"] = ["deletion", between, "deletion"];
+      const picked: Scenario = { pieces, first: removing, second };
+      expect(settled(picked, "forward").accepted).toBe(accepted);
+      expect(settled(picked, "backward").accepted).toBe(true);
+    },
+  );
+
+  // A room can hold decisions made when the two deletions became one record
+  // under the first one's id. Every peer that reads such a history decides
+  // just the change it names, and all of them end in one document.
+  test("a decision of an earlier history ends alike on every peer", () => {
+    const { document, ids } = baseOf(["deletion", "insertion", "deletion"]);
+    const history = [
+      batchOf("first", { decision: REJECT, picks: [1] }, ids),
+      {
+        ...batchOf("second", { decision: ACCEPT, picks: [0] }, ids),
+        baseRev: 1,
+      },
+    ];
+    const sequencer = createSequencer(document);
+    const following = createClient(document);
+    const deciding = createClient(document);
+    const own = batchOf("own", { decision: ACCEPT, picks: [2] }, ids);
+    expect(deciding.enqueue(own).isOk()).toBe(true);
+    for (const batch of history) {
+      expect(sequencer.submit(batch).type).toBe("ack");
+      const broadcast = sequencer.broadcasts.at(-1);
+      if (broadcast === undefined) throw new Error("It is broadcast.");
+      for (const client of [following, deciding])
+        client.receiveBroadcast(JSON.parse(JSON.stringify(broadcast))).unwrap();
+    }
+    expect([...lettersIn(sequencer.document)]).toEqual([
+      ["c", { inserted: false, deleted: true }],
+    ]);
+    expect(equalForStaleness(following.document, sequencer.document)).toBe(
+      true,
+    );
+    expect(sequencer.submit(own).type).toBe("ack");
+    const last = sequencer.broadcasts.at(-1);
+    if (last === undefined) throw new Error("It is broadcast.");
+    for (const client of [following, deciding])
+      client.receiveBroadcast(JSON.parse(JSON.stringify(last))).unwrap();
+    expect([...lettersIn(sequencer.document)]).toEqual([]);
+    for (const client of [following, deciding])
+      expect(equalForStaleness(client.document, sequencer.document)).toBe(true);
   });
 });

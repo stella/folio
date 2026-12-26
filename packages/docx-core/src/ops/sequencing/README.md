@@ -493,6 +493,13 @@ call added before it broadcasts or answers anything, so a successor never
 forgets an edit somebody heard of, and a batch submitted again under an
 operation id it already sequenced gets its first answer.
 
+All editors of a shared room and the room itself have to run the same version:
+what a decision gives can change between versions under one schema version.
+Save a room that has stored history to a new base document before the update.
+An undo stores the content it takes back, so one recorded before may not
+replay; the restore then refuses the whole room (`replayDiverged`, a host's
+`restoreFailed`) and leaves its records as they are.
+
 `openCanonicalTabRoom` (controller/canonicalTabRoom.ts) shares a room
 between the tabs of one origin. The authority runs in the tab that holds the
 room's Web Lock (`navigator.locks`), a leader tab rather than a SharedWorker:

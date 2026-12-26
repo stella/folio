@@ -13,7 +13,6 @@ import {
   OP_STORIES,
   type ResolveRevisionOp,
   REVISION_DECISIONS,
-  type RevisionAbsorption,
   type RevisionDecision,
 } from "../types";
 
@@ -103,7 +102,11 @@ const resolveOp = (
 const resolve = (document: Document, id: number, decision: RevisionDecision) =>
   applyDocumentOp(document, resolveOp(id, decision)).unwrap();
 
-test("rejecting the break between two inserted paragraphs reports the words that rejoin", () => {
+// Everything one request makes carries one author and date, so neither shows
+// that two inserted paragraphs are one change. A decision on one listed change
+// must never take the text of another with it, and two entries where a reader
+// might expect one is the smaller harm: each keeps its id and its decision.
+test("rejecting the break between two inserted paragraphs keeps the words of each a change of its own", () => {
   const applied = inserted("body", 2);
   const [, first, second] = applied.document.package.document.content;
   if (first?.type !== "paragraph" || second?.type !== "paragraph")
@@ -118,21 +121,29 @@ test("rejecting the break between two inserted paragraphs reports the words that
     breakId,
     REVISION_DECISIONS.REJECT,
   );
-  expect(rejected.touched.absorbedRevisions).toEqual([
-    { absorbed: secondWords.info.id, survivor: firstWords.info.id },
-  ] satisfies RevisionAbsorption[]);
+  expect(rejected.touched.absorbedRevisions).toBeUndefined();
   const left = revisionIdsOf(rejected.document);
-  expect(left.has(secondWords.info.id)).toBe(false);
   expect(left.has(firstWords.info.id)).toBe(true);
-  // The absorbed id names nothing; its survivor decides the rejoined words.
-  expect(
-    resolve(rejected.document, secondWords.info.id, REVISION_DECISIONS.REJECT)
-      .document,
-  ).toStrictEqual(rejected.document);
-  expect(
-    resolve(rejected.document, firstWords.info.id, REVISION_DECISIONS.ACCEPT)
-      .document.package.document.content,
-  ).toMatchObject([
+  expect(left.has(secondWords.info.id)).toBe(true);
+
+  const textAfter = (id: number, decision: RevisionDecision) => {
+    const { document } = resolve(rejected.document, id, decision);
+    const joined = document.package.document.content[1];
+    if (joined?.type !== "paragraph")
+      throw new Error("The joined paragraph follows the head.");
+    return joined.content;
+  };
+  expect(textAfter(firstWords.info.id, REVISION_DECISIONS.REJECT)).toEqual([
+    secondWords,
+  ]);
+  expect(textAfter(secondWords.info.id, REVISION_DECISIONS.REJECT)).toEqual([
+    firstWords,
+  ]);
+  const accepted = applyDocumentOps(rejected.document, [
+    resolveOp(firstWords.info.id, REVISION_DECISIONS.ACCEPT),
+    resolveOp(secondWords.info.id, REVISION_DECISIONS.ACCEPT),
+  ]).unwrap();
+  expect(accepted.document.package.document.content).toMatchObject([
     { paraId: "00000001" },
     {
       paraId: "00000011",
@@ -140,13 +151,6 @@ test("rejecting the break between two inserted paragraphs reports the words that
     },
     { paraId: "00000005" },
   ]);
-
-  const batch = applyDocumentOps(applied.document, [
-    resolveOp(breakId, REVISION_DECISIONS.REJECT),
-    resolveOp(firstWords.info.id, REVISION_DECISIONS.ACCEPT),
-  ]).unwrap();
-  expect(revisionIdsOf(batch.document).has(firstWords.info.id)).toBe(false);
-  expect(batch.touched.absorbedRevisions).toBeUndefined();
 });
 
 const orderings = (ids: readonly number[]): number[][] =>
@@ -215,4 +219,6 @@ test.each(
         expect(revisionIdsOf(current).size).toBe(0);
       }
   },
+  // Three paragraphs hold six changes: 720 orders, twice.
+  20_000,
 );

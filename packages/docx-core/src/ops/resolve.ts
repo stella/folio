@@ -1085,6 +1085,80 @@ const mergedAtSeam = (
   ];
 };
 
+/** The ids of the tracked changes `node` itself records, its content aside. */
+const ownRevisionIds = (node: InlineNode): number[] =>
+  identitySlots(node).flatMap(({ space, id }) =>
+    space === "revision" ? [id] : [],
+  );
+
+/**
+ * Whether two listed changes meet at a seam that records no cut, down the
+ * records alike there. Records merge only when they are the same change.
+ * Every change of one request carries the same author and date, so those do
+ * not show it: a recorded cut does, or one id on both sides. Without either
+ * the two stay side by side, and each keeps its own decision.
+ */
+const meetSeparateChanges = (
+  left: InlineNode | undefined,
+  right: InlineNode | undefined,
+): boolean =>
+  left !== undefined &&
+  right !== undefined &&
+  alikeDepth(left, right) > 0 &&
+  (!structurallyEqual(ownRevisionIds(left), ownRevisionIds(right)) ||
+    meetSeparateChanges(childNodes(left)?.at(-1), childNodes(right)?.at(0)));
+
+/**
+ * The same at a seam whose cut a change made at `cutFrom` records: pieces of
+ * a change it cut are older than it. Changes younger than the cut came to
+ * stand there otherwise, as did changes of its own moment that both record
+ * no join there.
+ */
+const meetYoungerChanges = (
+  left: InlineNode | undefined,
+  right: InlineNode | undefined,
+  cutFrom: string,
+): boolean => {
+  if (
+    left === undefined ||
+    right === undefined ||
+    alikeDepth(left, right) === 0
+  )
+    return false;
+  if (
+    isTrackedWrapper(left) &&
+    isTrackedWrapper(right) &&
+    left.info.id !== right.info.id
+  ) {
+    const made = left.info.date ?? "";
+    if (made > cutFrom) return true;
+    if (
+      made === cutFrom &&
+      left.resolutionJoins?.after === 0 &&
+      right.resolutionJoins?.before === 0
+    )
+      return true;
+  }
+  return meetYoungerChanges(
+    childNodes(left)?.at(-1),
+    childNodes(right)?.at(0),
+    cutFrom,
+  );
+};
+
+/**
+ * Two paragraphs' content where the added break between them goes and no cut
+ * is recorded in it.
+ */
+const joinedAcrossAddedBreak = (
+  left: readonly InlineNode[],
+  right: readonly InlineNode[],
+  emptied: Emptied,
+): InlineNode[] =>
+  meetSeparateChanges(left.at(-1), right.at(0))
+    ? [...left, ...right]
+    : mergedAtSeam(left, right, emptied);
+
 type RetainedIdentity = NonNullable<
   NonNullable<Deletion["resolutionJoins"]>["retainedAfter"]
 >[number];
@@ -6039,6 +6113,8 @@ const resolveList = ({
   const addedRemovalSeams = new Set<number>();
   /** The date of the earliest removed insertion that recorded each of them. */
   const removalDates = new Map<number, string>();
+  /** When the earliest removed change whose cut a seam records was made. */
+  const cutDates = new Map<number, string>();
   /** The joins of the last removed insertion that recorded each of them. */
   const removalJoins = new Map<
     number,
@@ -7283,10 +7359,15 @@ const resolveList = ({
           );
           if (around?.side !== undefined) folds.push(out.length);
           recordSourceSeam(out.length, removalCut);
-          if (removalCut > 0) removalSeams.add(out.length);
+          const made = node.info.date ?? "";
+          if (removalCut > 0) {
+            removalSeams.add(out.length);
+            const cutFrom = cutDates.get(out.length);
+            if (cutFrom === undefined || made < cutFrom)
+              cutDates.set(out.length, made);
+          }
           if (removalCut > 0 && isAddedRevision(node)) {
             addedRemovalSeams.add(out.length);
-            const made = node.info.date ?? "";
             const known = removalDates.get(out.length);
             if (known === undefined || made < known)
               removalDates.set(out.length, made);
@@ -10037,6 +10118,8 @@ const resolveList = ({
             payloadJoinDepth(left, right, Number.POSITIVE_INFINITY),
             { mode: "asFarAsAlike" },
           ) ?? panic("An as-far-as-alike merge always returns its records.");
+      else if (exactDepth === undefined && meetSeparateChanges(left, right))
+        met = [left, right];
       else met = mergeAtSeam(left, right, emptiedIn(resolution));
     } else if (exactDepth === undefined) {
       met = foldAtSeam(left, right, emptiedIn(resolution));
@@ -10053,6 +10136,7 @@ const resolveList = ({
           (isEmptyContainer(right) && !resolution.emptied.has(right)))
       )
         continue;
+      const cutFrom = cutDates.get(recorded);
       const folded = foldAtCut({
         left,
         right,
@@ -10060,6 +10144,11 @@ const resolveList = ({
         emptied: emptiedIn(resolution),
       });
       if (folded.length === 1) met = folded;
+      else if (
+        cutFrom !== undefined &&
+        meetYoungerChanges(left, right, cutFrom)
+      )
+        met = [left, right];
       else {
         const held = deferNestedRemovalSeam(left, right, exactDepth);
         const deferred = deferRunReviewSeam({
@@ -10946,13 +11035,17 @@ const paragraphMarkPlan = (
 /**
  * Whether the cut a rejected added mark records, `depth` containers deep, goes
  * on at the pending mark `onto`: one a later split left beside an empty
- * paragraph, which holds neither piece of the cut.
+ * paragraph, which holds neither piece of the cut. So does one made with the
+ * cut (blocks inserted inside a record add a mark each), where every change
+ * `piece`, the record cut, holds at the cut is older than both.
  */
 const cutGoesOn = ({
+  piece,
   mark,
   depth,
   onto,
 }: {
+  piece: InlineNode | undefined;
   mark: ParagraphMarkChange | undefined;
   depth: number | undefined;
   onto: ParagraphMarkChange;
@@ -10962,7 +11055,13 @@ const cutGoesOn = ({
   return (
     madeAt !== undefined &&
     laterAt !== undefined &&
-    laterAt > madeAt &&
+    (laterAt > madeAt ||
+      (laterAt === madeAt &&
+        piece !== undefined &&
+        edgeChain(piece, "end").every(
+          (record) =>
+            !isTrackedWrapper(record) || (record.info.date ?? "") < madeAt,
+        ))) &&
     depth !== undefined &&
     depth > (onto.resolutionJoin ?? 0)
   );
@@ -11229,7 +11328,7 @@ const joinOps = (
     paraId,
     revisionId,
     added,
-    depth,
+    depth: plannedDepth,
     holders,
     pendingReceiverTableIds,
     emptiedPiece,
@@ -11259,6 +11358,9 @@ const joinOps = (
     );
   }
   const { paragraph } = location;
+  // A mark planned with no cut holds one where an earlier join of this
+  // resolution let its cut go on here.
+  const depth = plannedDepth ?? paragraph.pPrMark?.resolutionJoin;
   const blocks = blockListAt(body.content, location.list);
   // The paragraphs right before this one whose marks this resolution also
   // takes join it first, resolving the marks one at a time from the first:
@@ -11360,7 +11462,7 @@ const joinOps = (
     let merged: InlineNode[];
     if (depth === undefined) {
       merged = added
-        ? mergedAtSeam(incoming, receiving, emptied)
+        ? joinedAcrossAddedBreak(incoming, receiving, emptied)
         : joinParagraphSeam(paragraph.content, next.content);
     } else {
       // A piece an acceptance emptied away while the break was pending joins
@@ -11487,7 +11589,12 @@ const joinOps = (
       follower?.type === "paragraph" &&
       follower.content.every(isKeptBoundaryCarrier) &&
       survivor.pPrMark !== undefined &&
-      cutGoesOn({ mark: paragraph.pPrMark, depth, onto: survivor.pPrMark })
+      cutGoesOn({
+        piece: incoming.at(-1),
+        mark: paragraph.pPrMark,
+        depth,
+        onto: survivor.pPrMark,
+      })
     )
       survivor = {
         ...survivor,
