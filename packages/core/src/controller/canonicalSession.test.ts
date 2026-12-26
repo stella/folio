@@ -30,6 +30,7 @@ import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
+import { CANONICAL_PROJECTION_META } from "../internal/canonicalProjectionMeta";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import * as conversion from "../prosemirror/conversion/toProseDoc";
@@ -83,7 +84,6 @@ test.each(["editing", "suggesting"] as const)(
 );
 import { itemAt } from "../../../../test/itemAt";
 import {
-  CANONICAL_PROJECTION_META,
   type CanonicalCommit,
   type CanonicalSession,
   CanonicalSessionError,

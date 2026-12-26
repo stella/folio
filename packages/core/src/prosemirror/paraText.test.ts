@@ -7,7 +7,7 @@ import {
   getVanillaTextBetween,
 } from "./paraText";
 import {
-  collectBlockChunks,
+  collectTextblockChunks,
   joinChunks,
   offsetToDocPos,
 } from "./plugins/pmTextScan";
@@ -67,7 +67,9 @@ describe("field text extraction", () => {
       ),
     ).toBe(expected);
     expect(getVanillaNodeText(paragraph)).toBe(expected);
-    expect(collectBlockChunks(doc).map(joinChunks)).toEqual([expected]);
+    expect(collectTextblockChunks(doc.child(0), 0).map(joinChunks)).toEqual([
+      expected,
+    ]);
 
     for (const searchText of ["{page}", "Target"]) {
       const match = findTextInPmParagraph(doc, 0, doc.content.size, searchText);
@@ -82,7 +84,7 @@ describe("field text extraction", () => {
     expect(findTextInPmParagraph(doc, 0, doc.content.size, "{page")).toBeNull();
     expect(findTextInPmParagraph(doc, 0, doc.content.size, "page}")).toBeNull();
 
-    const chunks = collectBlockChunks(doc).at(0) ?? [];
+    const chunks = collectTextblockChunks(doc.child(0), 0).at(0) ?? [];
     const pageOffset = joinChunks(chunks).indexOf("{page}");
     const pageFrom = offsetToDocPos(chunks, pageOffset);
     const pageTo = offsetToDocPos(chunks, pageOffset + "{page}".length, "end");
@@ -111,7 +113,7 @@ describe("field text extraction", () => {
       findTextInPmParagraph(doc, 0, doc.content.size, "leftright"),
     ).toBeNull();
 
-    const scanSegments = collectBlockChunks(doc);
+    const scanSegments = collectTextblockChunks(doc.child(0), 0);
     expect(scanSegments.map(joinChunks)).toEqual(["left", "right"]);
     expect(offsetToDocPos(scanSegments[0] ?? [], 4, "end")).toBe(5);
     expect(offsetToDocPos(scanSegments[1] ?? [], 0)).toBe(6);

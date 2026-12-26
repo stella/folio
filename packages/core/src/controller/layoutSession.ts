@@ -10,6 +10,7 @@ import type {
   CachedFootnoteSeparatorBand,
 } from "../layout-bridge/convert/footnoteLayout";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
+import { templatePreviewDirtyRange } from "../layout-bridge/convert/templatePreviewFlow";
 import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
 import type { FieldTextValues, Layout, Measure } from "../layout-engine/types";
 import type { DisplayMode } from "../managers/EditorModeManager";
@@ -18,6 +19,7 @@ import type {
   TemplatePreviewHiddenRange,
   TemplatePreviewValues,
 } from "../prosemirror/plugins/templatePreviewValues";
+import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
 import type { NumberingDefinitions } from "../types/document";
 
 export type PaginationPass = {
@@ -43,6 +45,39 @@ export type LayoutTemplatePreview = {
   hidden: readonly TemplatePreviewHiddenRange[];
   mode: TemplatePreviewValues["mode"];
 };
+
+export const NO_TEMPLATE_PREVIEW: LayoutTemplatePreview = {
+  entries: [],
+  hidden: [],
+  mode: "plain",
+};
+
+/** The template preview a state shows: `previous` itself while it is the same. */
+export const templatePreviewOf = (
+  state: EditorState,
+  previous: LayoutTemplatePreview,
+): LayoutTemplatePreview => {
+  const shown = templatePreviewValuesKey.getState(state);
+  const {
+    entries = NO_TEMPLATE_PREVIEW.entries,
+    hidden = NO_TEMPLATE_PREVIEW.hidden,
+  } = shown ?? {};
+  const mode = shown?.preview?.mode ?? NO_TEMPLATE_PREVIEW.mode;
+  return entries === previous.entries &&
+    hidden === previous.hidden &&
+    mode === previous.mode
+    ? previous
+    : { entries, hidden, mode };
+};
+
+/** Whether a preview needs other pages than the painted one. */
+export const needsTemplatePreviewLayout = (
+  painted: LayoutTemplatePreview,
+  next: LayoutTemplatePreview,
+): boolean =>
+  painted !== next &&
+  (painted.mode !== next.mode ||
+    templatePreviewDirtyRange(painted, next) !== null);
 
 /**
  * The inputs besides the ProseMirror document and block widths that a block's
@@ -100,7 +135,7 @@ export const createLayoutSession = (): LayoutSession => ({
   lastEditorState: null,
   lastPmDoc: null,
   lastMeasureInputs: null,
-  lastTemplatePreview: { entries: [], hidden: [], mode: "plain" },
+  lastTemplatePreview: NO_TEMPLATE_PREVIEW,
   lastNoteFields: null,
   footnoteLayoutCache: null,
   paragraphBlocks: new ParagraphBlockCache(),

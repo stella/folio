@@ -14,13 +14,21 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { type EditorState, Plugin, type PluginKey } from "prosemirror-state";
+import {
+  type EditorState,
+  Plugin,
+  type PluginKey,
+  type Transaction,
+} from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
 import type {
   AISuggestion,
   AISuggestionSeverity,
 } from "../../ai-suggestions/types";
+import { committedPositions } from "../../internal/committedPositions";
+import type { RepeatMessage } from "../../internal/placeRange";
+import type { ViewStatePlugin } from "../../internal/viewStatePlugins";
 import { createPluginKeyOwner, type PluginKeyOwner } from "../pluginKeyOwner";
 
 export const aiSuggestionDecorationsKey: Readonly<{
@@ -35,6 +43,13 @@ export const aiSuggestionDecorationsKey: Readonly<{
 
 const SET_META = "set";
 const FOCUS_META = "focus";
+
+type AISuggestionMeta =
+  | { type: typeof SET_META; suggestions: AISuggestion[] }
+  | { type: typeof FOCUS_META; focusedId: string | null };
+
+const messageOf = (tr: Transaction) =>
+  tr.getMeta(aiSuggestionDecorationsKey) as AISuggestionMeta | undefined;
 
 type AISuggestionDecorationState = {
   suggestions: AISuggestion[];
@@ -143,6 +158,10 @@ function buildDecorationSet(
 export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecorationState> {
   return new Plugin<AISuggestionDecorationState>({
     key: aiSuggestionDecorationsKey.createKey(),
+    viewState: {
+      key: aiSuggestionDecorationsKey.key,
+      repeat: repeatAISuggestions,
+    } satisfies ViewStatePlugin,
     state: {
       init(_, state): AISuggestionDecorationState {
         return {
@@ -152,10 +171,7 @@ export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecora
         };
       },
       apply(tr, prev, _oldState, newState): AISuggestionDecorationState {
-        const setMeta = tr.getMeta(aiSuggestionDecorationsKey) as
-          | { type: typeof SET_META; suggestions: AISuggestion[] }
-          | { type: typeof FOCUS_META; focusedId: string | null }
-          | undefined;
+        const setMeta = messageOf(tr);
 
         if (setMeta?.type === SET_META) {
           return {
@@ -185,8 +201,9 @@ export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecora
           if (prev.suggestions.length === 0) {
             return prev;
           }
+          const positions = committedPositions(tr);
           // oxlint-disable-next-line unicorn/no-array-method-this-argument -- DecorationSet.map is not Array#map
-          const mapped = prev.decorationSet.map(tr.mapping, tr.doc);
+          const mapped = prev.decorationSet.map(positions, tr.doc);
           // Remap the suggestion ranges alongside the decoration set
           // (same bias as the non-inclusive inline decorations) so
           // consumers that project the ranges themselves — the paged
@@ -196,9 +213,9 @@ export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecora
             ...suggestion,
             range: {
               // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Mapping#map is not Array#map
-              from: tr.mapping.map(suggestion.range.from, 1),
+              from: positions.map(suggestion.range.from, 1),
               // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Mapping#map is not Array#map
-              to: tr.mapping.map(suggestion.range.to, -1),
+              to: positions.map(suggestion.range.to, -1),
             },
           }));
           return {
@@ -219,6 +236,22 @@ export function createAISuggestionDecorationsPlugin(): Plugin<AISuggestionDecora
     },
   });
 }
+
+const repeatAISuggestions: RepeatMessage = ({ told, tr, place }) => {
+  const meta = messageOf(told);
+  tr.setMeta(
+    aiSuggestionDecorationsKey,
+    meta?.type === SET_META
+      ? {
+          type: SET_META,
+          suggestions: meta.suggestions.map((suggestion) => ({
+            ...suggestion,
+            range: place(suggestion.range),
+          })),
+        }
+      : meta,
+  );
+};
 
 export function setAISuggestionsMeta(suggestions: AISuggestion[]): {
   key: PluginKeyOwner<AISuggestionDecorationState>;

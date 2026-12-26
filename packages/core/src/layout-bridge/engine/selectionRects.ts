@@ -8,6 +8,8 @@
  * of rectangles that cover the selected text across all pages and fragments.
  */
 
+import { lineHoldsCaret } from "../../internal/lineCaret";
+import { textRunPositionAt } from "../../internal/textRunSlice";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
@@ -124,11 +126,6 @@ function runToFontStyle(run: TextRun | TabRun): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 }
 
-/** Clamp a projected PM position to the run's own end position. */
-function clampToRunPmEnd(run: { pmEnd?: number }, position: number): number {
-  return run.pmEnd === undefined ? position : Math.min(position, run.pmEnd);
-}
-
 /**
  * Find lines in a paragraph that intersect with a PM range.
  */
@@ -202,13 +199,23 @@ function pmPosToCharOffset(
       const startChar = runIndex === line.fromRun ? line.fromChar : 0;
       const endChar = runIndex === line.toRun ? line.toChar : run.text.length;
       const sliceLength = Math.max(0, endChar - startChar);
-      const slicePmStart = clampToRunPmEnd(run, run.pmStart + startChar);
-      const slicePmEnd = clampToRunPmEnd(run, run.pmStart + endChar);
+      const slicePmStart = textRunPositionAt(
+        { ...run, pmStart: run.pmStart },
+        startChar,
+        "start",
+      );
+      const slicePmEnd = textRunPositionAt(
+        { ...run, pmStart: run.pmStart },
+        endChar,
+        "end",
+      );
       if (pmPos <= slicePmStart) {
         return charOffset;
       }
       if (pmPos < slicePmEnd) {
-        return charOffset + Math.min(pmPos - slicePmStart, sliceLength);
+        return run.templatePreview === undefined
+          ? charOffset + Math.min(pmPos - slicePmStart, sliceLength)
+          : charOffset + sliceLength;
       }
       charOffset += sliceLength;
       continue;
@@ -344,15 +351,6 @@ type LineOnPage = {
   readonly line: MeasuredLine;
   readonly top: number;
   readonly isFirstLine: boolean;
-};
-
-const lineHoldsPosition = (
-  block: ParagraphBlock,
-  line: MeasuredLine,
-  position: number,
-): boolean => {
-  const { pmStart, pmEnd } = computeLinePmRange(block, line);
-  return position >= pmStart && position <= pmEnd;
 };
 
 /** Where a position falls across its line. */
@@ -692,7 +690,7 @@ const positionCaret = (
           lineIndex++
         ) {
           const line = measure.lines[lineIndex];
-          if (!line || !lineHoldsPosition(block, line, pmPosition)) {
+          if (!line || !lineHoldsCaret(block, line, pmPosition)) {
             continue;
           }
           const top =
@@ -732,7 +730,7 @@ const positionCaret = (
         )) {
           const { shown } = paragraph.cell;
           for (const [index, line] of paragraph.measure.lines.entries()) {
-            if (!lineHoldsPosition(paragraph.block, line, pmPosition)) {
+            if (!lineHoldsCaret(paragraph.block, line, pmPosition)) {
               continue;
             }
             const onPage = cellLine(paragraph, line, index);

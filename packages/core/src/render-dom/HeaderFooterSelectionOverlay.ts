@@ -1,5 +1,6 @@
 import type { EditorView } from "prosemirror-view";
 
+import { spanTextOffset } from "../internal/paintedSpan";
 import {
   type CollapsedLineEdgeCaretGeometry,
   findCollapsedLineEdgeCaretTarget,
@@ -15,6 +16,7 @@ import {
 import {
   createTextStreamRange,
   descendantTextNodes,
+  measurePaintedSpanRange,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
 import type { DisplayMode } from "../managers/EditorModeManager";
@@ -150,8 +152,9 @@ export const resolveHeaderFooterSelectionGeometry = (
       Number.isFinite(pmStart) &&
       Number.isFinite(pmEnd)
     ) {
-      const offset = Math.min(
-        Math.max(0, selection.from - pmStart),
+      const offset = spanTextOffset(
+        hit.element,
+        selection.from,
         totalTextLength(textNodes),
       );
       const range = createTextStreamRange(hit.element, offset, offset);
@@ -176,20 +179,11 @@ export const resolveHeaderFooterSelectionGeometry = (
     if (!Number.isFinite(spanStart) || !Number.isFinite(spanEnd)) continue;
     if (spanEnd <= from || spanStart >= to) continue;
 
-    const textNodes = descendantTextNodes(span);
-    if (textNodes.length > 0) {
-      const length = totalTextLength(textNodes);
-      const startOffset = Math.max(0, from - spanStart);
-      const endOffset = Math.min(length, to - spanStart);
-      if (startOffset < endOffset) {
-        const range = createTextStreamRange(span, startOffset, endOffset);
-        if (range) {
-          for (const rect of Array.from(range.getClientRects())) {
-            ranges.push(relativeRect(rect, containerRect, scale));
-          }
-          continue;
-        }
-      }
+    const measured = measurePaintedSpanRange(span, from, to);
+    if (measured.type === "text") {
+      for (const rect of measured.rects)
+        ranges.push(relativeRect(rect, containerRect, scale));
+      continue;
     }
     ranges.push(
       relativeRect(span.getBoundingClientRect(), containerRect, scale),

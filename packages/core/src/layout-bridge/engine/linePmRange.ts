@@ -1,7 +1,5 @@
+import { textRunPositionAt } from "../../internal/textRunSlice";
 import type { MeasuredLine, ParagraphBlock } from "../../layout-engine/types";
-
-const clampToRunPmEnd = (run: { pmEnd?: number }, position: number) =>
-  run.pmEnd === undefined ? position : Math.min(position, run.pmEnd);
 
 export const computeLinePmRange = (
   block: ParagraphBlock,
@@ -13,11 +11,19 @@ export const computeLinePmRange = (
     return {
       pmStart:
         fromRun.kind === "text"
-          ? clampToRunPmEnd(fromRun, fromRun.pmStart + line.fromChar)
+          ? textRunPositionAt(
+              { ...fromRun, pmStart: fromRun.pmStart },
+              line.fromChar,
+              "start",
+            )
           : fromRun.pmStart,
       pmEnd:
         toRun.kind === "text"
-          ? clampToRunPmEnd(toRun, toRun.pmStart + line.toChar)
+          ? textRunPositionAt(
+              { ...toRun, pmStart: toRun.pmStart },
+              line.toChar,
+              "end",
+            )
           : (toRun.pmEnd ?? toRun.pmStart + 1),
     };
   }

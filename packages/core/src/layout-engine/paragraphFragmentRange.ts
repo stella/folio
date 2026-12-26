@@ -1,3 +1,4 @@
+import { textRunPositionAt } from "../internal/textRunSlice";
 import type { ParagraphBlock, ParagraphMeasure, Run } from "./types";
 
 function clampCharOffset(value: number | undefined, length: number): number {
@@ -18,7 +19,11 @@ function runBoundaryPmPos(
 
   if (run.kind === "text") {
     if (typeof run.pmStart === "number") {
-      return run.pmStart + clampCharOffset(charOffset, run.text.length);
+      return textRunPositionAt(
+        { ...run, pmStart: run.pmStart },
+        clampCharOffset(charOffset, run.text.length),
+        edge,
+      );
     }
     return edge === "end" ? run.pmEnd : undefined;
   }

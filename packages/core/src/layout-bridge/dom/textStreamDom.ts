@@ -1,3 +1,7 @@
+import {
+  isPaintedAsOnePiece,
+  spanTextOffset,
+} from "../../internal/paintedSpan";
 import { readPaintedEnd, readPaintedStart } from "../../utils/paintedPositions";
 
 export type TextBoundary = { node: Text; offset: number };
@@ -30,25 +34,6 @@ export const totalTextLength = (nodes: readonly Text[]): number => {
   let length = 0;
   for (const node of nodes) length += node.length;
   return length;
-};
-
-type PaintedTextOffsetOptions = {
-  pmStart: number;
-  pmEnd: number;
-  pmPosition: number;
-  textLength: number;
-};
-
-export const paintedTextOffset = ({
-  pmStart,
-  pmEnd,
-  pmPosition,
-  textLength,
-}: PaintedTextOffsetOptions): number => {
-  if (pmEnd - pmStart === 1) {
-    return pmPosition >= pmEnd ? textLength : 0;
-  }
-  return Math.max(0, Math.min(textLength, pmPosition - pmStart));
 };
 
 export const textBoundaryAt = (
@@ -123,6 +108,7 @@ export const measurePaintedSpanRange = (
   if (
     !Number.isFinite(pmStart) ||
     !Number.isFinite(pmEnd) ||
+    from >= to ||
     pmEnd <= from ||
     pmStart >= to
   ) {
@@ -134,18 +120,13 @@ export const measurePaintedSpanRange = (
 
   const textNodes = descendantTextNodes(element);
   const textLength = totalTextLength(textNodes);
-  const startOffset = paintedTextOffset({
-    pmStart,
-    pmEnd,
-    pmPosition: from,
-    textLength,
-  });
-  const endOffset = paintedTextOffset({
-    pmStart,
-    pmEnd,
-    pmPosition: to,
-    textLength,
-  });
+  const isOnePiece = isPaintedAsOnePiece(element, textLength);
+  const startOffset = isOnePiece
+    ? 0
+    : spanTextOffset(element, from, textLength);
+  const endOffset = isOnePiece
+    ? textLength
+    : spanTextOffset(element, to, textLength);
   if (startOffset >= endOffset) return { type: "outside" };
 
   const range = createTextStreamRange(element, startOffset, endOffset);

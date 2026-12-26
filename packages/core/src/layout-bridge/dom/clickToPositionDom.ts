@@ -1,5 +1,12 @@
 import { panic } from "better-result";
 
+import {
+  isPaintedAsOnePiece,
+  positionBesideSpan,
+  spanHoldsCaret,
+  spanTextOffset,
+  valueOnLine,
+} from "../../internal/paintedSpan";
 import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 /**
  * DOM-based Click-to-Position Mapping
@@ -38,7 +45,6 @@ import {
   descendantTextNodes,
   logicalTextOffset,
   measurePaintedSpanRange,
-  paintedTextOffset,
   textBoundaryAt,
   totalTextLength,
 } from "./textStreamDom";
@@ -169,11 +175,14 @@ export function findPositionInSpan(
     return pmStart;
   }
 
-  if (pmEnd - pmStart === 1 && textLength > 1) {
+  if (isPaintedAsOnePiece(spanEl, textLength)) {
+    const { pieces, onlyEnd } = valueOnLine(spanEl);
+    if (onlyEnd !== undefined) return onlyEnd === "start" ? pmStart : pmEnd;
+    const pieceNodes = pieces.flatMap(descendantTextNodes);
     const ownerDoc = spanEl.ownerDocument;
     const range = ownerDoc.createRange();
     const distanceToBoundary = (offset: number): number => {
-      const boundary = textBoundaryAt(textNodes, offset, "start");
+      const boundary = textBoundaryAt(pieceNodes, offset, "start");
       if (!boundary) return Number.POSITIVE_INFINITY;
       range.setStart(boundary.node, boundary.offset);
       range.setEnd(boundary.node, boundary.offset);
@@ -181,7 +190,8 @@ export function findPositionInSpan(
       const nearestY = Math.max(rect.top, Math.min(rect.bottom, clientY));
       return Math.hypot(clientX - rect.left, clientY - nearestY);
     };
-    return distanceToBoundary(0) < distanceToBoundary(textLength)
+    return distanceToBoundary(0) <
+      distanceToBoundary(totalTextLength(pieceNodes))
       ? pmStart
       : pmEnd;
   }
@@ -364,11 +374,7 @@ function findNearestSpanInElement(
     return null;
   }
 
-  const rect = closestSpan.getBoundingClientRect();
-  if (clientX < rect.left) {
-    return readPaintedStart(closestSpan) ?? Number.NaN;
-  }
-  return readPaintedEnd(closestSpan) ?? Number.NaN;
+  return positionBesideSpan(closestSpan, clientX);
 }
 
 /**
@@ -446,13 +452,7 @@ function findNearestSpan(
     return null;
   }
 
-  const rect = closestSpan.getBoundingClientRect();
-
-  // If click is to the left, return start; if right, return end
-  if (clientX < rect.left) {
-    return readPaintedStart(closestSpan) ?? Number.NaN;
-  }
-  return readPaintedEnd(closestSpan) ?? Number.NaN;
+  return positionBesideSpan(closestSpan, clientX);
 }
 
 /**
@@ -718,13 +718,7 @@ const getPaintedSpanCaretGeometry = (
     return { left: spanRect.left, top: spanRect.top, height: lineHeight };
   }
 
-  const pmStart = readPaintedStart(span) ?? Number.NaN;
-  const charIndex = paintedTextOffset({
-    pmStart,
-    pmEnd: readPaintedEnd(span) ?? Number.NaN,
-    pmPosition: pmPos,
-    textLength: totalTextLength(textNodes),
-  });
+  const charIndex = spanTextOffset(span, pmPos, totalTextLength(textNodes));
   const boundary = textBoundaryAt(textNodes, charIndex, "start");
   if (!boundary) {
     return { left: spanRect.left, top: spanRect.top, height: lineHeight };
@@ -841,7 +835,11 @@ const textCarets = function* (
     // A tab holds only the position at its start: the one at its end belongs
     // to the next run.
     const isTab = element.classList.contains("layout-run-tab");
-    if (!(pmPos >= pmStart && (isTab ? pmPos < pmEnd : pmPos <= pmEnd))) {
+    if (
+      isTab
+        ? !(pmPos >= pmStart && pmPos < pmEnd)
+        : !spanHoldsCaret(element, pmPos)
+    ) {
       continue;
     }
     const textNodes = isTab ? [] : descendantTextNodes(element);
@@ -850,12 +848,11 @@ const textCarets = function* (
       yield { element, left, top, height: lineHeightAt(element) };
       continue;
     }
-    const charIndex = paintedTextOffset({
-      pmStart,
-      pmEnd,
-      pmPosition: pmPos,
-      textLength: totalTextLength(textNodes),
-    });
+    const charIndex = spanTextOffset(
+      element,
+      pmPos,
+      totalTextLength(textNodes),
+    );
     const boundary = textBoundaryAt(textNodes, charIndex, "start");
     if (!boundary) {
       continue;

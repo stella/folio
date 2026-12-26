@@ -23,6 +23,7 @@ import { getCollapsedLineEdgeCaretGeometry } from "./dom/clickToPositionDom";
 import {
   createTextStreamRange,
   descendantTextNodes,
+  measurePaintedSpanRange,
   totalTextLength,
 } from "./dom/textStreamDom";
 
@@ -279,40 +280,12 @@ export function computeHfSelectionRectsFromView(
   if (!snapshot) return out;
   const { spans } = snapshot;
   for (const spanEl of spans) {
-    const pmStart = readPaintedStart(spanEl) ?? Number.NaN;
-    const pmEnd = readPaintedEnd(spanEl) ?? Number.NaN;
-    if (!Number.isFinite(pmStart) || !Number.isFinite(pmEnd)) continue;
-    if (pmEnd <= from || pmStart >= to) continue;
-
-    // Tab spans: full-span highlight.
-    if (spanEl.classList.contains("layout-run-tab")) {
-      const rect = spanEl.getBoundingClientRect();
-      out.push({
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      });
-      continue;
-    }
-
-    const textNodes = descendantTextNodes(spanEl);
-    if (textNodes.length === 0) continue;
-
-    const startChar = Math.max(0, from - pmStart);
-    const endChar = Math.min(totalTextLength(textNodes), to - pmStart);
-    if (startChar >= endChar) continue;
-
-    const range = createTextStreamRange(spanEl, startChar, endChar);
-    if (!range) continue;
-    for (const rect of Array.from(range.getClientRects())) {
-      out.push({
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      });
-    }
+    const measured = measurePaintedSpanRange(spanEl, from, to);
+    if (measured.type === "outside") continue;
+    const parts =
+      measured.type === "element" ? [measured.rect] : measured.rects;
+    for (const { top, left, width, height } of parts)
+      out.push({ top, left, width, height });
   }
 
   return out;

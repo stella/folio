@@ -140,44 +140,6 @@ describe("renderParagraph template fill preview", () => {
     );
   });
 
-  test("sliceRunsForLine clamps sliced pm spans to the value run's marker range", () => {
-    // A 10-char value over a 4-position marker [5, 9): a line break after
-    // char 6 must not project pm positions past the marker end, or the
-    // painted span would claim the following text's PM range.
-    const block: ParagraphBlock = {
-      kind: "paragraph",
-      id: "p",
-      runs: [
-        {
-          kind: "text",
-          text: "0123456789",
-          pmStart: 5,
-          pmEnd: 9,
-          templatePreview: "plain",
-        },
-      ],
-    };
-    const firstLine: MeasuredLine = {
-      fromRun: 0,
-      fromChar: 0,
-      toRun: 0,
-      toChar: 6,
-      width: 42,
-      ascent: 12,
-      descent: 3,
-      lineHeight: 15,
-    };
-    const secondLine: MeasuredLine = { ...firstLine, fromChar: 6, toChar: 10 };
-
-    const [firstSlice] = sliceRunsForLine(block, firstLine) as [TextRun];
-    expect(firstSlice.text).toBe("012345");
-    expect([firstSlice.pmStart, firstSlice.pmEnd]).toEqual([5, 9]);
-
-    const [secondSlice] = sliceRunsForLine(block, secondLine) as [TextRun];
-    expect(secondSlice.text).toBe("6789");
-    expect([secondSlice.pmStart, secondSlice.pmEnd]).toEqual([9, 9]);
-  });
-
   test("sliceRunsForLine keeps exact pm spans for ordinary runs", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",

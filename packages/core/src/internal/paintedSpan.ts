@@ -1,0 +1,91 @@
+import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "./templatePreviewRunClass";
+import { onlyEndShown } from "./textRunSlice";
+
+/** Whether a span paints a field result or a template value: a place in it is one of its ends. */
+export const isPaintedAsOnePiece = (
+  span: HTMLElement,
+  textLength: number,
+): boolean => {
+  if (span.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS)) return true;
+  const start = readPaintedStart(span);
+  const end = readPaintedEnd(span);
+  return (
+    textLength > 1 &&
+    start !== undefined &&
+    end !== undefined &&
+    end - start === 1
+  );
+};
+
+/** Whether the caret at a position stands in a span; of a value in several, the first or the last. */
+export const spanHoldsCaret = (
+  span: HTMLElement,
+  pmPosition: number,
+): boolean => {
+  const start = readPaintedStart(span) ?? Number.NaN;
+  const end = readPaintedEnd(span) ?? Number.NaN;
+  if (!(pmPosition >= start && pmPosition <= end)) return false;
+  const shown = span.dataset["templatePreviewEnd"];
+  if (shown === undefined) return true;
+  return shown === (pmPosition === start ? "start" : "end");
+};
+
+/** What a line shows of the value a span paints: its spans, and the marker's end if it is only one. */
+export const valueOnLine = (span: HTMLElement) => {
+  const start = readPaintedStart(span);
+  const painted = span
+    .closest(".layout-line")
+    ?.querySelectorAll<HTMLElement>(`.${TEMPLATE_PREVIEW_RUN_CLASS}`);
+  const beside = Array.from(painted ?? []).filter(
+    (piece) => readPaintedStart(piece) === start,
+  );
+  const pieces = beside.includes(span) ? beside : [span];
+  return {
+    pieces,
+    onlyEnd: onlyEndShown(
+      pieces.map(({ dataset }) => dataset["templatePreviewEnd"]),
+    ),
+  };
+};
+
+/** The marker's end a span of a value shows. */
+const shownPreviewEndPosition = (span: HTMLElement): number | undefined => {
+  switch (span.dataset["templatePreviewEnd"]) {
+    case "start":
+      return readPaintedStart(span);
+    case "end":
+      return readPaintedEnd(span);
+    default:
+      return undefined;
+  }
+};
+
+/** The end of a span on the side of it the pointer is. */
+export const positionBesideSpan = (
+  span: HTMLElement,
+  clientX: number,
+): number => {
+  const shownEnd = shownPreviewEndPosition(span);
+  if (shownEnd !== undefined) return shownEnd;
+  const end =
+    clientX < span.getBoundingClientRect().left
+      ? readPaintedStart(span)
+      : readPaintedEnd(span);
+  return end ?? Number.NaN;
+};
+
+/** Where a position stands in the text a span paints, whose ends are the span's ends. */
+export const spanTextOffset = (
+  span: HTMLElement,
+  pmPosition: number,
+  textLength: number,
+): number => {
+  const pmStart = readPaintedStart(span) ?? Number.NaN;
+  const pmEnd = readPaintedEnd(span) ?? Number.NaN;
+  if (pmPosition >= pmEnd) return textLength;
+  if (pmEnd - pmStart === 1) return 0;
+  if (isPaintedAsOnePiece(span, textLength))
+    return pmPosition > pmStart ? textLength : 0;
+  return Math.max(0, Math.min(textLength, pmPosition - pmStart));
+};
