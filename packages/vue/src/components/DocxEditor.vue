@@ -314,6 +314,7 @@
                     ? null
                     : activeHeaderFooterSelection
                 "
+                :markup-view="displayMode"
                 :zoom="zoom"
               />
 
