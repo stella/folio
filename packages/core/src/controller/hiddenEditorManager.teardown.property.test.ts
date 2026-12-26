@@ -51,11 +51,14 @@ type Step = {
 
 type Scenario = {
   hosting: "eager" | "deferred" | "room";
+  /** What the host opens once nothing throws any longer. */
+  finish: "nextDocument" | "sameDocument";
   steps: readonly Step[];
 };
 
 const scenarioArb: fc.Arbitrary<Scenario> = fc.record({
   hosting: fc.constantFrom("eager", "deferred", "room"),
+  finish: fc.constantFrom("nextDocument", "sameDocument"),
   steps: fc.array(
     fc.record({
       action: fc.constantFrom(...ACTIONS),
@@ -103,14 +106,19 @@ const openHarness = (hosting: Scenario["hosting"]) => {
     throw fault;
   };
 
+  let faultyPluginViews = 0;
   const views = new Set<EditorView>();
   const faulty = new Plugin({
     view: (view) => {
       views.add(view);
       reach("pluginOpen");
+      faultyPluginViews += 1;
       return {
         update: () => reach("pluginUpdate"),
-        destroy: () => reach("pluginDestroy"),
+        destroy: () => {
+          faultyPluginViews -= 1;
+          reach("pluginDestroy");
+        },
       };
     },
   });
@@ -151,11 +159,13 @@ const openHarness = (hosting: Scenario["hosting"]) => {
   };
 
   let loads = 0;
-  const load = (text = `Document ${String(loads + 1)}`) => {
+  const load = () => {
     loads += 1;
+    const text = `Document ${String(loads)}`;
     const loaded = loadDocument(text);
     const identity = `load-${String(loads)}`;
     return {
+      text,
       document: loaded,
       identity,
       room: hosting === "room" ? joinRoom(loaded, identity) : undefined,
@@ -252,6 +262,7 @@ const openHarness = (hosting: Scenario["hosting"]) => {
     manager,
     openViews: () => [...views].filter((view) => !view.isDestroyed),
     openPluginViews: () => openPluginViews,
+    faultyPluginViews: () => faultyPluginViews,
     connections: () => connections,
     /** Run one step; what it throws is the first fault it reached. */
     step: ({ action, faults }: Step): void => {
@@ -266,13 +277,19 @@ const openHarness = (hosting: Scenario["hosting"]) => {
       expect(thrown).toBe(fired.at(0));
     },
     disarm: () => armed.clear(),
-    loadLast: (text: string) => {
-      shown = load(text);
+    /** The text of the document `finish` leaves the host showing. */
+    finish: (finish: Scenario["finish"]): string => {
+      if (finish === "nextDocument" || shown === undefined) shown = load();
+      return shown.text;
     },
   };
 };
 
-const exercise = async ({ hosting, steps }: Scenario): Promise<void> => {
+const exercise = async ({
+  hosting,
+  finish,
+  steps,
+}: Scenario): Promise<void> => {
   const editor = openHarness(hosting);
   const { host, manager } = editor;
   const expectOneView = (): void => {
@@ -289,17 +306,22 @@ const exercise = async ({ hosting, steps }: Scenario): Promise<void> => {
     }
 
     editor.disarm();
-    editor.loadLast("Last");
+    const text = editor.finish(finish);
     manager.syncExternalDocument();
     manager.ensureView();
     await settle();
     expectOneView();
     const view = manager.getView() ?? panic("Expected the last view.");
-    expect(view.state.doc.textContent).toBe("Last");
+    // A composition still open on the same document shows its own text too.
+    expect(view.state.doc.textContent.replaceAll("\u3042", "")).toBe(text);
     expect(view.editable).toBe(true);
-    manager.api.setSelection(1);
-    type(view, "Z");
-    expect(view.state.doc.textContent).toBe("ZLast");
+    expect(editor.faultyPluginViews()).toBe(1);
+    expect(editor.connections()).toBe(hosting === "room" ? 1 : 0);
+    if (!manager.isCanonicalComposing()) {
+      manager.api.setSelection(1);
+      type(view, "Z");
+      expect(view.state.doc.textContent).toBe(`Z${text}`);
+    }
 
     manager.destroyView();
     expect(manager.getView()).toBeNull();
@@ -324,10 +346,10 @@ describe("hiddenEditorManager teardown", () => {
   });
 
   test(
-    "whatever throws on the way, one view at most is open and the next document opens",
+    "whatever throws on the way, one view at most is open and the document shown next is whole",
     async () => {
       await assertProperty(fc.asyncProperty(scenarioArb, exercise), {
-        id: "whatever throws on the way, one view at most is open and the next document opens",
+        id: "whatever throws on the way, one view at most is open and the document shown next is whole",
         numRuns: 150,
       });
     },
