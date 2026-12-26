@@ -72,7 +72,11 @@ test("in a header the change tools leave the changes of the body alone", async (
   /** The button, in the bar or in its "…" popup. */
   const button = async (name: string) => {
     if (find(name) === null) {
+      await actUntil(() => (find(name) ?? find("More formatting")) !== null);
+    }
+    if (find(name) === null) {
       await act(async () => find("More formatting")?.click());
+      await actUntil(() => find(name) !== null);
     }
     return find(name) ?? panic(`Expected the "${name}" button`);
   };
