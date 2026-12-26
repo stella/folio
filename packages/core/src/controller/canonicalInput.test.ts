@@ -937,7 +937,6 @@ describe("canonical input boundary", () => {
       view.dispatch(transaction.setMeta("composition", 1));
       expect(view.state).toBe(baseline);
       expect(inputs).toEqual([]);
-      expect(refusals).toHaveLength(1);
       expect(boundary.isComposing).toBe(true);
       // A later native flush of the refused gesture must not become a new edit.
       view.dispatch(
@@ -945,12 +944,13 @@ describe("canonical input boundary", () => {
       );
       expect(view.state).toBe(baseline);
       expect(inputs).toEqual([]);
-      expect(refusals).toHaveLength(1);
-      boundary.handleKeyDown(
-        view,
-        new KeyboardEvent("keydown", { key: "Escape" }),
-      );
+      expect(refusals).toEqual([]);
+      // No event named the composed text, so ending here loses it.
+      boundary.handleDOMEvents.blur(view);
       expect(boundary.isComposing).toBe(false);
+      expect(view.state).toBe(baseline);
+      expect(inputs).toEqual([]);
+      expect(refusals).toHaveLength(1);
     },
   );
 
@@ -1038,14 +1038,11 @@ describe("canonical input boundary", () => {
                 ]);
                 expect(refusals).toEqual([]);
               } else {
+                boundary.handleDOMEvents.blur(view);
                 expect(inputs).toEqual([]);
                 expect(refusals).toEqual([
                   "Composition changed unsupported content; the canonical document was restored.",
                 ]);
-                boundary.handleKeyDown(
-                  view,
-                  new KeyboardEvent("keydown", { key: "Escape" }),
-                );
               }
               expect(view.state).toBe(baseline);
               expect(boundary.isComposing).toBe(false);

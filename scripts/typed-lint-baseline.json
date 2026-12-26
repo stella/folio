@@ -406,7 +406,6 @@
     "typescript(no-deprecated) 29b34e42b0698d03": 1,
     "typescript(no-deprecated) 91b4e7d6e656b50f": 1,
     "typescript(no-unnecessary-condition) 2b42cd153e3b743e": 1,
-    "typescript(no-unnecessary-condition) 2c92bcff091bf54e": 1,
     "typescript(no-unnecessary-condition) 3a8a591189d9f7e5": 1,
     "typescript(no-unnecessary-condition) 81daf8e80ba1655d": 1
   },
@@ -1692,9 +1691,6 @@
     "typescript(prefer-nullish-coalescing) 4428d78ac7cf56e3": 1,
     "typescript(prefer-nullish-coalescing) b20c4243e121fa2d": 1,
     "typescript(strict-boolean-expressions) c5fdbb841fd9488d": 1
-  },
-  "packages/core/src/prosemirror/markupViewNotes.ts": {
-    "typescript(no-unnecessary-condition) ee606cfd7c95881f": 1
   },
   "packages/core/src/prosemirror/markupViewPositionMap.ts": {
     "typescript(no-unsafe-assignment) 2b0b3d10c8910ae8": 1,
