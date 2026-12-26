@@ -218,6 +218,24 @@ test("a switch in the popup says it is on with a check mark", async ({
   await expect(check).toHaveCount(wasOn ? 0 : 1);
 });
 
+test("on a phone the popup shows every value whole", async ({ page }) => {
+  await open(page, 390);
+  for (const locale of LOCALES) {
+    await page.getByTestId("language-select").selectOption(locale);
+    await page.getByTestId("toolbar-more").click();
+    const values = page.locator(".folio-toolbar-row .folio-toolbar-picker");
+    await expect(values.first()).toBeVisible();
+    const cut = await values.evaluateAll((pickers) =>
+      pickers
+        .flatMap((picker) => Array.from(picker.querySelectorAll("span")))
+        .filter((value) => value.scrollWidth > value.clientWidth + 1)
+        .map((value) => value.textContent),
+    );
+    expect(cut, locale).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("a wider bar never loses a tool, and the way back shows the same", async ({
   page,
 }) => {
@@ -239,10 +257,12 @@ test("a wider bar never loses a tool, and the way back shows the same", async ({
   }
 });
 
-test("larger text still gives one row, settled at once", async ({ page }) => {
+test("text at twice the size still gives one row, settled at once", async ({
+  page,
+}) => {
   await open(page, 768);
   const normal = await barTools(page);
-  await page.addStyleTag({ content: "html { font-size: 20px; }" });
+  await page.addStyleTag({ content: "html { font-size: 32px; }" });
   await expect
     .poll(async () => (await barTools(page)).length)
     .toBeLessThan(normal.length);

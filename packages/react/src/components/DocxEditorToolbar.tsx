@@ -12,6 +12,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   EyeIcon,
+  FileDiffIcon,
   ListTreeIcon,
   MessageSquareTextIcon,
   StickyNoteIcon,
@@ -167,7 +168,7 @@ const useReviewTools = ({
             { type: "unit" },
           )
         : t("changesGroup"),
-      icon: <CheckIcon size={ICON_SIZE} />,
+      icon: <FileDiffIcon size={ICON_SIZE} />,
       content: {
         type: "actions",
         actions: [

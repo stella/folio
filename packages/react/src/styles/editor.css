@@ -1861,7 +1861,8 @@
   background: var(--doc-primary-light);
 }
 
-/* A row of the "…" popup: its name keeps its width, a picker gives way. */
+/* A row of the "…" popup: its name keeps its width, and a picker takes what its
+   value needs of the rest, whatever width it has in the bar. */
 .folio-toolbar-row .folio-toolbar-row-name {
   flex: 1 0.001 auto;
   min-width: 0;
@@ -1869,6 +1870,7 @@
 
 .folio-toolbar-row .folio-toolbar-picker {
   flex-shrink: 1;
+  width: auto !important;
   min-width: 3.5rem;
 }
 

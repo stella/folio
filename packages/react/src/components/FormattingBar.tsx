@@ -1332,7 +1332,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
             <PopoverTrigger render={overflowTrigger} />
             <PopoverPopup
               align="end"
-              className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(21rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
+              className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(23rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
             >
               {/* The bar hands the focus back to the text after a press; in the
                 popup it stays for the next one. */}
