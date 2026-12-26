@@ -166,6 +166,7 @@ import {
   getStandaloneClipboardImageFiles,
   INTERNAL_CLIPBOARD_TYPE,
 } from "../utils/clipboardFiles";
+import { runEveryStep } from "../utils/runEveryStep";
 import {
   type AfterFirstPaintOptions,
   DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS,
@@ -233,7 +234,6 @@ import {
   type HiddenEditorViewPhase,
 } from "./hiddenEditorViewPhase";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
-import { runEveryStep } from "./runEveryStep";
 
 /** A view an edit is made in, and the story it shows. */
 type EditTarget = { view: EditorView; story: OpStory };

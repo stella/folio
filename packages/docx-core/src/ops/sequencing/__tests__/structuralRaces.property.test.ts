@@ -477,8 +477,8 @@ test(
     const coverage = emptyCoverage();
     checkCoverageSample(law(coverage), 24, {
       map: ([steps], index) => {
-        const example = EXAMPLES[index % EXAMPLES.length];
-        return [example === undefined ? steps : [...example[0], ...steps]];
+        const [race] = itemAt(EXAMPLES, index % EXAMPLES.length);
+        return [[...race, ...steps]] satisfies [Step[]];
       },
     });
     expect(coverage.splits.concurrent).toBeGreaterThan(0);

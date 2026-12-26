@@ -5,6 +5,7 @@ import {
   validateSequencedBatch,
 } from "@stll/docx-core/ops";
 
+import { runEveryStep } from "../utils/runEveryStep";
 import {
   type CanonicalPresenceChannel,
   type CanonicalPresenceState,
@@ -104,10 +105,11 @@ export const createCanonicalRoomClient = ({
 
   const notifyConnection = (next: boolean): void => {
     const current = transition;
-    for (const listener of [...connectionListeners]) {
-      if (current !== transition) return;
-      listener(next);
-    }
+    runEveryStep(
+      [...connectionListeners].map((listener) => () => {
+        if (current === transition) listener(next);
+      }),
+    );
   };
   const loseConnection = (): void => {
     following = false;
@@ -121,34 +123,51 @@ export const createCanonicalRoomClient = ({
 
   const followLeader = (next: number, announcedHead: number): void => {
     if (next <= term) return;
-    if (following) {
-      const disconnected = transition + 1;
-      loseConnection();
-      if (closed || transition !== disconnected) return;
-    }
-    term = next;
-    following = true;
-    headRev = Math.max(headRev, announcedHead);
-    const current = ++transition;
-    const waiting = [...leaseRequests];
-    notifyConnection(true);
-    for (const [id, request] of waiting) {
-      if (transition !== current) return;
-      if (leaseRequests.has(id)) post(request.frame(next));
-    }
+    let expected = transition;
+    const superseded = () => closed || transition !== expected;
+    runEveryStep([
+      () => {
+        if (!following) return;
+        expected += 1;
+        loseConnection();
+      },
+      () => {
+        if (superseded()) return;
+        term = next;
+        following = true;
+        headRev = Math.max(headRev, announcedHead);
+        transition += 1;
+        expected = transition;
+        const waiting = [...leaseRequests];
+        runEveryStep([
+          () => notifyConnection(true),
+          () => {
+            for (const [id, request] of waiting) {
+              if (superseded()) return;
+              if (leaseRequests.has(id)) post(request.frame(next));
+            }
+          },
+        ]);
+      },
+    ]);
   };
 
-  const deliver = (batches: readonly unknown[]): void => {
-    for (const value of batches) {
-      const batch = validateSequencedBatch(value);
-      if (batch.isErr()) {
-        onInvalid(batch.error.message, batch.error);
-        continue;
-      }
-      headRev = Math.max(headRev, batch.value.revision);
-      for (const listener of [...subscriptions]) listener(batch.value);
-    }
-  };
+  const deliver = (batches: readonly unknown[]): void =>
+    runEveryStep(
+      batches.map((value) => () => {
+        const batch = validateSequencedBatch(value);
+        if (batch.isErr()) {
+          onInvalid(batch.error.message, batch.error);
+          return;
+        }
+        headRev = Math.max(headRev, batch.value.revision);
+        runEveryStep(
+          [...subscriptions].map((listener) => () => {
+            if (subscriptions.has(listener)) listener(batch.value);
+          }),
+        );
+      }),
+    );
 
   const settleAnswer = (value: unknown): void => {
     const outcome = decodeRoomSubmission(value);
@@ -200,7 +219,9 @@ export const createCanonicalRoomClient = ({
   const presenceListeners = new Set<(peer: string, state: unknown) => void>();
   let ownPresence: CanonicalPresenceState | null = null;
   const notifyPresence = (peer: string, state: unknown): void => {
-    for (const listener of [...presenceListeners]) listener(peer, state);
+    runEveryStep(
+      [...presenceListeners].map((listener) => () => listener(peer, state)),
+    );
   };
   /**
    * Whether a state arriving from a peer is older than the one held from
@@ -366,9 +387,14 @@ export const createCanonicalRoomClient = ({
         term = 0;
         presenceStates.clear();
       }
-      if (following) loseConnection();
-      for (const peer of departed)
-        if (!presenceStates.has(peer)) notifyPresence(peer, null);
+      runEveryStep([
+        () => {
+          if (following) loseConnection();
+        },
+        ...departed.map((peer) => () => {
+          if (!presenceStates.has(peer)) notifyPresence(peer, null);
+        }),
+      ]);
     },
     queryPresence: () => {
       postPresence();

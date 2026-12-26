@@ -492,11 +492,9 @@ test("undo and redo keep the text other peers typed in between", async () => {
   });
   const coverage = emptyCoverage();
   await checkCoverageSample(law(coverage), 12, {
-    map: ([peersCount, commands], index) => {
-      const example = EXAMPLES[index % EXAMPLES.length];
-      return example === undefined
-        ? [peersCount, commands]
-        : [example[0], [...example[1], ...commands]];
+    map: ([, commands], index) => {
+      const [peersCount, race] = itemAt(EXAMPLES, index % EXAMPLES.length);
+      return [peersCount, [...race, ...commands]] satisfies [number, Command[]];
     },
   });
   expect(coverage.undoneOverPeers).toBeGreaterThan(0);

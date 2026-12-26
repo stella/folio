@@ -34,6 +34,7 @@ import {
   NO_NUMBERING_NUM_ID,
   paragraphNumberingReference,
 } from "../model/paragraphNumbering";
+import { sectionBreaks } from "../model/sectionGroups";
 import { gridSpanInColumns } from "../model/tableGridLimits";
 import {
   type AppliedDocumentOp,
@@ -43,6 +44,7 @@ import {
   batchRecord,
   combineRecordedRevisions,
 } from "./apply";
+import { sectionEndpointRemoval } from "./blockDeletion";
 import {
   blockListAt,
   type ParagraphLocation,
@@ -3928,6 +3930,64 @@ const replacementSourceRunStart = (
   return { ...op.at, ...at };
 };
 
+/** The paragraphs a deletion names that end a section of the body. */
+const sectionEndsAmong = (
+  document: Document,
+  { story, blockIds }: { story: OpStory; blockIds: readonly string[] },
+): ParagraphLocation[] => {
+  if (story !== OP_STORIES.MAIN) return [];
+  const named = new Set(blockIds.map(idKey));
+  const ends = new Set(
+    sectionBreaks(document.package.document.content).flatMap(
+      ({ paragraph: { paraId } }) =>
+        paraId !== undefined && named.has(idKey(paraId)) ? [idKey(paraId)] : [],
+    ),
+  );
+  if (ends.size === 0) return [];
+  return storyParagraphs(storyBody(document, story)).filter(
+    ({ paragraph: { paraId } }) =>
+      paraId !== undefined && ends.has(idKey(paraId)),
+  );
+};
+
+type SectionEndRemovalOptions = {
+  sectionEnds: readonly ParagraphLocation[];
+  /** The body before the deletion, and as the deletion alone leaves it. */
+  before: DocumentBody;
+  after: DocumentBody;
+};
+
+/**
+ * The section breaks a deletion takes with their paragraphs, each removed by
+ * its own operation. A section setting names its section by index, so an edit
+ * that changes how many sections there are must say so for a peer's setting
+ * to meet it (`footprintOf`); deleting blocks alone names only the blocks.
+ */
+const sectionEndRemovals = ({
+  sectionEnds,
+  before,
+  after,
+}: SectionEndRemovalOptions): DocumentOp[] => {
+  if (sectionEnds.length === 0) return [];
+  const left = sectionBreaks(after.content);
+  const kept = new Set(
+    left.flatMap(({ paragraph: { paraId } }) =>
+      paraId === undefined ? [] : [idKey(paraId)],
+    ),
+  );
+  const removed = sectionEnds.filter(
+    ({ paragraph: { paraId } }) =>
+      paraId !== undefined && !kept.has(idKey(paraId)),
+  );
+  // A break that moved to another paragraph is still there.
+  if (sectionBreaks(before.content).length - left.length !== removed.length)
+    return [];
+  return removed.flatMap(
+    (location) =>
+      sectionEndpointRemoval({ story: OP_STORIES.MAIN, location }).ops,
+  );
+};
+
 /**
  * Where the caret lands once whole paragraphs go directly: at the start of the
  * paragraph that follows them, or, when they end their container, in the
@@ -5669,19 +5729,22 @@ const compileGeneralIntent = (
           ? { move: true as const }
           : {}),
       };
+      const sectionEnds = sectionEndsAmong(document, intent);
       // A section break deleted with its paragraph leaves the section after
       // it with the headers and footers it showed.
       let carry: DocumentOp[] = [];
-      if (mode.type === "editing") {
+      let breakRemovals: DocumentOp[] = [];
+      if (mode.type === "editing" || sectionEnds.length > 0) {
         const deleted = applyDocumentOp(document, deletion);
         if (deleted.isErr()) return Result.err(deleted.error);
-        carry = sectionReferenceCarry({
-          before: document.package.document,
-          after: deleted.value.document.package.document,
-        });
+        const before = document.package.document;
+        const after = deleted.value.document.package.document;
+        if (mode.type === "editing")
+          carry = sectionReferenceCarry({ before, after });
+        breakRemovals = sectionEndRemovals({ sectionEnds, before, after });
       }
       return Result.ok({
-        ops: [deletion, ...carry],
+        ops: [...breakRemovals, deletion, ...carry],
         selection:
           mode.type === "editing"
             ? directDeletionCaret(document, intent)

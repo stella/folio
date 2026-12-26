@@ -278,7 +278,10 @@ one operation writes a part both name, by entry where the operation names one
 (a numbering instance, a relationship id, a note, a comment): `partConflict`,
 with the part. Notes added concurrently name different notes and pass: a
 new note takes its place in its note list before the first note of a
-greater id, so the list is the same whichever is added first. A comment operation that may add or remove the comment part
+greater id, so the list is the same whichever is added first. A section
+setting names its section by index, so an editor's deletion of paragraphs
+removes the section breaks among them with their own operations, which write
+the sections, before it deletes the paragraphs. A comment operation that may add or remove the comment part
 relationships writes the whole relationships part. A revision decision reads
 the revisions it resolves, and a paragraph replacement, inline replacement,
 paragraph review or container replacement writes every revision its new
@@ -401,7 +404,9 @@ taken back the same way and reported to the host (`localEditRefused`), never
 lost silently. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
-a composition is pending. The controller holds no Yjs state.
+a composition is pending. The controller holds no Yjs state. A subscriber or
+listener that throws keeps no other from being told: each hears every batch,
+then the first error reaches whoever delivered it.
 
 ## Room transports
 
