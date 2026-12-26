@@ -2418,7 +2418,6 @@
   "packages/vue/src/composables/useOutlineDrawerFocus.test.ts": 6,
   "packages/vue/src/composables/useOutlineSidebar.test.ts": 2,
   "packages/vue/src/composables/usePageSetupControls.test.ts": 1,
-  "packages/vue/src/composables/useTableResize.test.ts": 11,
   "packages/vue/src/composables/useTransientNotice.test.ts": 1,
   "packages/vue/src/i18n/locale.test.ts": 15,
   "packages/vue/src/styles/bundledFonts.test.ts": 1,

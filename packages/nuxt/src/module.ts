@@ -37,7 +37,6 @@ const VUE_COMPOSABLES = [
   "useFixedDropdown",
   "useHistory",
   "useSelectionHighlight",
-  "useTableResize",
   "useTableSelection",
   "useTrackedChanges",
   "useVisualLineNavigation",

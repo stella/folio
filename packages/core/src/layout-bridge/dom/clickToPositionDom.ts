@@ -753,15 +753,12 @@ type GapBoundary = { span: HTMLElement; boundaryPos: number };
  * paints its paragraphs on each, so every nearest boundary counts.
  */
 const nearestGapBoundaries = (
-  container: ParentNode,
+  paragraphs: readonly HTMLElement[],
   pmPos: number,
 ): GapBoundary[] => {
   let nearest: GapBoundary[] = [];
   let shortest = Number.POSITIVE_INFINITY;
-  for (const paragraph of htmlQueryAll(
-    container,
-    ".layout-page-content .layout-paragraph",
-  )) {
+  for (const paragraph of paragraphs) {
     const paragraphStart = readPaintedStart(paragraph) ?? Number.NaN;
     const paragraphEnd = readPaintedEnd(paragraph) ?? Number.NaN;
     if (!(pmPos > paragraphStart && pmPos < paragraphEnd)) continue;
@@ -876,14 +873,24 @@ const textCarets = function* (
   }
 };
 
-export const gapCarets = function* (
-  container: HTMLElement,
+/** Carets of a position its paragraph paints no text at, in `paragraphs`. */
+export const paragraphGapCarets = function* (
+  paragraphs: readonly HTMLElement[],
   pmPos: number,
 ): Generator<PaintedCaret> {
-  for (const { span, boundaryPos } of nearestGapBoundaries(container, pmPos)) {
+  for (const { span, boundaryPos } of nearestGapBoundaries(paragraphs, pmPos)) {
     yield { ...getPaintedSpanCaretGeometry(span, boundaryPos), element: span };
   }
 };
+
+export const gapCarets = (
+  container: HTMLElement,
+  pmPos: number,
+): Generator<PaintedCaret> =>
+  paragraphGapCarets(
+    htmlQueryAll(container, ".layout-page-content .layout-paragraph"),
+    pmPos,
+  );
 
 const paragraphCarets = function* (
   container: HTMLElement,

@@ -19,6 +19,7 @@ import type {
   createSequencer,
   SequencerOptions,
 } from "./sequencer";
+import type { BatchAbsorptions } from "./transform";
 
 const SUBMISSION_TYPES = { ACK: "ack", REJECT: "reject" } as const;
 
@@ -40,6 +41,8 @@ export const sequencerOver = (
   const leases = leaseTable.value;
   let current = document;
   const journal: SequencedBatch[] = [];
+  // What each journaled batch joined, which its broadcast does not say.
+  const absorbed: BatchAbsorptions[] = [];
   // A replayed outcome answers only the actor whose batch first claimed the id.
   const results = new Map<
     string,
@@ -101,6 +104,7 @@ export const sequencerOver = (
     const transformed = options.kernel.transformBatch(
       validated.value,
       journal.slice(batch.baseRev),
+      { absorbedRevisions: absorbed.slice(batch.baseRev) },
     );
     if (transformed.isErr()) {
       return reject(transformed.error);
@@ -157,6 +161,7 @@ export const sequencerOver = (
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
     journal.push(wire.value);
+    absorbed.push(applied.value.absorbedRevisions);
     current = applied.value.document;
     leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {

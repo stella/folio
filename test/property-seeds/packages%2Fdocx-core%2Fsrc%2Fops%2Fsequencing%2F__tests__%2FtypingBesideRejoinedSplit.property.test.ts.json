@@ -1,0 +1,12 @@
+{
+  "typing beside a rejoined paragraph split": [
+    {
+      "seed": 2127012773,
+      "path": "13:0:0:0",
+      "digest": "f893e792",
+      "counterexample": "[{\"paragraph\":\"10000001\",\"split\":0,\"half\":\"first\",\"distance\":0,\"kind\":\"type\",\"bold\":false}]",
+      "note": "#4289: text typed at the end of the first half of a split paragraph joins the runs around it in either order.",
+      "date": "2026-12-26"
+    }
+  ]
+}

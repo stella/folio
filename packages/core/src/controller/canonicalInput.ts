@@ -162,6 +162,8 @@ type CanonicalInputOptions = {
   breakUndoGroup?: () => void;
   beginComposition?: () => boolean;
   endComposition?: () => void;
+  /** The composed text is committed or dropped; held edits may follow. */
+  settleComposition?: () => void;
   /** A composition's provisional text changed what the view shows. */
   compositionShown?: () => void;
   pastePlainText?: (view: EditorView) => void;
@@ -239,6 +241,7 @@ export const createCanonicalInputBoundary = (
       nativeKeyView = undefined;
       options.endComposition?.();
     },
+    settled: () => options.settleComposition?.(),
     replace: options.replace,
     refuse: options.refuse,
     shown: () => options.compositionShown?.(),
@@ -697,6 +700,12 @@ export const createCanonicalInputBoundary = (
           )
         ) {
           if (composition.active) {
+            if (
+              event.data !== null &&
+              (event.inputType === "insertCompositionText" ||
+                event.inputType === "insertFromComposition")
+            )
+              composition.updated(event.data);
             composition.authorizeNative(
               view,
               event.inputType === "insertFromComposition"
@@ -752,9 +761,9 @@ export const createCanonicalInputBoundary = (
           // its still-native final may be consumed; subsequent typing is separate.
           if (
             nativeFinal &&
-            ((recovered.type === "refused" && nativeStillComposing) ||
-              ((recovered.type === "committed" ||
-                recovered.type === "refused") &&
+            (recovered.type === "refused" ||
+              (recovered.type === "cancelled" && event.data === "") ||
+              (recovered.type === "committed" &&
                 recovered.text !== null &&
                 recovered.text === event.data))
           ) {

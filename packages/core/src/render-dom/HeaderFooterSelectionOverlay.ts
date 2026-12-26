@@ -1,6 +1,13 @@
-import { findCollapsedLineEdgeCaretTarget } from "../layout-bridge/dom/clickToPositionDom";
+import type { EditorView } from "prosemirror-view";
+
+import {
+  type CollapsedLineEdgeCaretGeometry,
+  findCollapsedLineEdgeCaretTarget,
+  paragraphGapCarets,
+} from "../layout-bridge/dom/clickToPositionDom";
 import {
   findHfCaretSpan,
+  findHfParagraphs,
   findHfPmSpans,
   type HfSlotKind,
   visibleHfPage,
@@ -12,7 +19,12 @@ import {
   spanTextOffset,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
+import type { DisplayMode } from "../managers/EditorModeManager";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import {
+  projectMarkupView,
+  visibleCaretPosition,
+} from "../prosemirror/markupViewProjection";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
 import { paintedScale } from "../utils/paintedScale";
 
@@ -51,18 +63,25 @@ const relativeRect = (
   height: rect.height / scale,
 });
 
-/** A range can remain highlighted while a toolbar owns focus. A caret cannot. */
+/**
+ * The selection as the markup view paints it. A range can remain highlighted
+ * while a toolbar owns focus. A caret cannot, and one in text the view hides
+ * shows at the nearest visible position, as in the body.
+ */
 export function headerFooterSelectionForPaint(
   selection: HeaderFooterSelection | null,
-  view: { editable: boolean; hasFocus: () => boolean } | null,
-) {
-  if (
-    selection &&
-    selection.from === selection.to &&
-    (!view?.editable || !view.hasFocus())
-  )
-    return null;
-  return selection;
+  view: Pick<EditorView, "editable" | "hasFocus" | "state"> | null,
+  markupView: DisplayMode,
+): HeaderFooterSelection | null {
+  if (!selection || selection.from !== selection.to) return selection;
+  if (!view?.editable || !view.hasFocus()) return null;
+  const position = visibleCaretPosition(
+    projectMarkupView(view.state, markupView),
+    selection.from,
+  );
+  return position === selection.from
+    ? selection
+    : { ...selection, from: position, to: position };
 }
 
 /** Resolve a persistent header/footer PM selection against its painted DOM. */
@@ -93,18 +112,20 @@ export const resolveHeaderFooterSelectionGeometry = (
     // A zero-size run shares its boundaries with visible text. Resolve it
     // before exact anchors so its adjacent glyph box owns the caret and IME.
     const spans = findHfPmSpans(pageScope, selection.kind, selection.rId);
+    const caretAt = ({
+      left,
+      top,
+      height,
+    }: CollapsedLineEdgeCaretGeometry): HeaderFooterSelectionGeometry => ({
+      caret: {
+        x: (left - containerRect.left) / scale,
+        y: (top - containerRect.top) / scale,
+        height: height / scale,
+      },
+      ranges: [],
+    });
     const edge = findCollapsedLineEdgeCaretTarget(spans, selection.from);
-    if (edge) {
-      const { left, top, height } = edge.geometry;
-      return {
-        caret: {
-          x: (left - containerRect.left) / scale,
-          y: (top - containerRect.top) / scale,
-          height: height / scale,
-        },
-        ranges: [],
-      };
-    }
+    if (edge) return caretAt(edge.geometry);
     const hit = findHfCaretSpan(
       pageScope,
       selection.kind,
@@ -113,7 +134,11 @@ export const resolveHeaderFooterSelectionGeometry = (
       spans,
     );
     if (!hit) {
-      return { caret: null, ranges: [] };
+      const [gap] = paragraphGapCarets(
+        findHfParagraphs(pageScope, selection.kind, selection.rId),
+        selection.from,
+      );
+      return gap ? caretAt(gap) : { caret: null, ranges: [] };
     }
     const anchorRect = hit.element.getBoundingClientRect();
     let left = hit.edge === "right" ? anchorRect.right : anchorRect.left;
@@ -142,14 +167,7 @@ export const resolveHeaderFooterSelectionGeometry = (
         }
       }
     }
-    return {
-      caret: {
-        x: (left - containerRect.left) / scale,
-        y: (top - containerRect.top) / scale,
-        height: height / scale,
-      },
-      ranges: [],
-    };
+    return caretAt({ left, top, height });
   }
 
   const from = Math.min(selection.from, selection.to);

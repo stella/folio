@@ -21,9 +21,9 @@ import { FolioDocxReviewer } from "../ai-edits/headless";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { referencedHeaderFooters } from "../docx/unreferencedHeaderFooters";
+import { convertNoteStoryToFlowBlocks } from "../layout-bridge/convert/footnoteLayout";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { footnoteToProseDoc } from "../prosemirror/conversion/toProseDoc";
-import { markupViewNotes } from "../prosemirror/markupViewNotes";
 import {
   heldUnreferencedNotes,
   withoutUnreferencedNotes,
@@ -242,18 +242,22 @@ describe("a note goes with its reference", () => {
 
   test("the markup views show the notes as they resolve the body", async () => {
     const document = await open(fixture);
-    const state = createHarnessState(document, "editing");
-    const notesInView = (view: "all-markup" | "original" | "no-markup") =>
-      markupViewNotes(document.package.footnotes, view, state, document);
-    const shown = (view: "all-markup" | "original" | "no-markup") => {
-      const footnotes = notesInView(view);
-      return noteState(
-        {
-          ...document,
-          package: { ...document.package, ...(footnotes && { footnotes }) },
-        },
-        1,
+    const note = document.package.footnotes?.find(({ id }) => id === 1);
+    if (note === undefined) throw new Error("missing the note");
+    const shown = (markupView: "all-markup" | "original" | "no-markup") => {
+      const runs = convertNoteStoryToFlowBlocks(note.content, {
+        markupView,
+      }).flowBlocks.flatMap((block) =>
+        block.kind === "paragraph" ? block.runs : [],
       );
+      const texts = runs.flatMap((run) => (run.kind === "text" ? [run] : []));
+      return {
+        text: texts
+          .map(({ text }) => text)
+          .join("")
+          .trim(),
+        deleted: texts.some(({ isDeletion }) => isDeletion === true),
+      };
     };
     expect(shown("all-markup")).toEqual({
       text: "The note text.",
@@ -264,14 +268,6 @@ describe("a note goes with its reference", () => {
       deleted: false,
     });
     expect(shown("no-markup")).toEqual({ text: "", deleted: false });
-    expect(notesInView("all-markup")).toBe(document.package.footnotes);
-    const original = notesInView("original")?.find(({ id }) => id === 1);
-    if (original === undefined) throw new Error("missing the resolved note");
-    expect(notesInView("original")?.find(({ id }) => id === 1)).toBe(original);
-    const unchanged = [original];
-    expect(markupViewNotes(unchanged, "original", state, document)).toBe(
-      unchanged,
-    );
     expect(noteState(document, 1)?.deleted).toBe(true);
   });
 

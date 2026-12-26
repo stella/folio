@@ -170,6 +170,7 @@ import {
   getStandaloneClipboardImageFiles,
   INTERNAL_CLIPBOARD_TYPE,
 } from "../utils/clipboardFiles";
+import { runEveryStep } from "../utils/runEveryStep";
 import {
   type AfterFirstPaintOptions,
   DEFAULT_AFTER_FIRST_PAINT_FALLBACK_MS,
@@ -237,7 +238,6 @@ import {
   type HiddenEditorViewPhase,
 } from "./hiddenEditorViewPhase";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
-import { runEveryStep } from "./runEveryStep";
 
 /** A view an edit is made in, and the story it shows. */
 type EditTarget = { view: EditorView; story: OpStory };
@@ -1895,10 +1895,16 @@ export const createHiddenEditorManager = (
     endComposition: () => {
       if (editorSession.type !== "canonical") return;
       editorSession.session.endComposition();
-      // A view on its way out has nothing left to lay out, and takes no
-      // peer's edit: refusing one would stop the session following its room.
+      // A view on its way out has nothing left to lay out.
       if (viewPhase.isHeld()) return;
       deps.onCanonicalCompositionLayout();
+    },
+    // Peers' edits waited for the composition. They follow its text, which is
+    // addressed in the document it was composed in.
+    settleComposition: () => {
+      // A view on its way out takes no peer's edit: refusing one would stop
+      // the session following its room.
+      if (editorSession.type !== "canonical" || viewPhase.isHeld()) return;
       room?.flush();
     },
   };
@@ -3505,6 +3511,9 @@ export const createHiddenEditorManager = (
             return canonicalInputLifecycle.beginComposition();
           case "endComposition":
             canonicalInputLifecycle.endComposition();
+            return true;
+          case "settleComposition":
+            canonicalInputLifecycle.settleComposition();
             return true;
           case "breakUndoGroup":
             canonicalInputLifecycle.breakUndoGroup();
