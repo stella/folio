@@ -2,15 +2,17 @@ import { createHash } from "node:crypto";
 /** Seeded public edit operations over the pinned, cache-only DOCX corpus. */
 import path from "node:path";
 
-import type {
-  EditFailure,
-  EditWorkerResult,
+import {
+  editFailure,
+  type EditWorkerResult,
+  parseWorkerOutput,
 } from "../test/corpus-edit-fuzz-contract.ts";
 import {
   baselineOf,
   compareBaseline,
-  type EditBaseline,
+  editBaseline,
   type EditReport,
+  editReport,
 } from "./lib/corpus-edit-fuzz-ratchet.ts";
 import {
   corpusCacheRoot,
@@ -45,8 +47,13 @@ const seedOf = (hash: string): number => Number.parseInt(hash.slice(0, 8), 16);
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const readReport = async (file: string): Promise<EditReport> =>
+  editReport.parse(await Bun.file(file).json());
+const readBaseline = async () =>
+  editBaseline.parse(await Bun.file(BASELINE).json());
+
 const check = async (reports: readonly EditReport[]): Promise<void> => {
-  const baseline = JSON.parse(await Bun.file(BASELINE).text()) as EditBaseline;
+  const baseline = await readBaseline();
   const { introduced, missing, duplicates, crashed } = compareBaseline(
     reports,
     baseline,
@@ -93,7 +100,7 @@ const main = async (): Promise<void> => {
     const reportPath = option("--report");
     if (!reportPath) throw new Error("replay requires --report FILE");
     const index = Number(option("--case") ?? "0");
-    const report = JSON.parse(await Bun.file(reportPath).text()) as EditReport;
+    const report = await readReport(reportPath);
     const selected = report.cases[index];
     if (!selected) throw new Error(`case ${index} does not exist`);
     const lock = selectTiers(await loadCorpusLock(), [1]);
@@ -135,9 +142,9 @@ const main = async (): Promise<void> => {
       throw new Error(
         `replay worker failed: ${new TextDecoder().decode(child.stderr)}`,
       );
-    const observed = JSON.parse(
-      new TextDecoder().decode(child.stdout),
-    ) as EditFailure | null;
+    const observed = editFailure
+      .nullable()
+      .parse(JSON.parse(new TextDecoder().decode(child.stdout)));
     process.stdout.write(`${JSON.stringify(observed, null, 2)}\n`);
     if (observed?.signature !== selected.signature) process.exitCode = 1;
     return;
@@ -145,22 +152,14 @@ const main = async (): Promise<void> => {
   if (process.argv[2] === "baseline") {
     const files = process.argv.slice(3);
     if (files.length === 0) throw new Error("baseline requires report files");
-    const reports = await Promise.all(
-      files.map(
-        async (file) => JSON.parse(await Bun.file(file).text()) as EditReport,
-      ),
-    );
+    const reports = await Promise.all(files.map(readReport));
     await writeJsonFile(BASELINE, baselineOf(reports));
     return;
   }
   if (process.argv[2] === "check") {
     const files = process.argv.slice(3);
     if (files.length === 0) throw new Error("check requires report files");
-    const reports = await Promise.all(
-      files.map(
-        async (file) => JSON.parse(await Bun.file(file).text()) as EditReport,
-      ),
-    );
+    const reports = await Promise.all(files.map(readReport));
     const cases = reports.flatMap(({ cases: reportCases }) => reportCases);
     const counts = new Map<string, number>();
     for (const { class: kind } of cases)
@@ -175,7 +174,7 @@ const main = async (): Promise<void> => {
       ...[...counts]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([kind, count]) => `- ${kind}: ${count}`),
-      `Baseline failure identities: ${(JSON.parse(await Bun.file(BASELINE).text()) as EditBaseline).identities.length}`,
+      `Baseline failure identities: ${(await readBaseline()).identities.length}`,
       ...timeoutLines(reports),
       "### Minimal replay cases",
       ...cases
@@ -308,7 +307,7 @@ const main = async (): Promise<void> => {
       continue;
     } else {
       try {
-        result = JSON.parse(new TextDecoder().decode(child.stdout));
+        result = parseWorkerOutput(new TextDecoder().decode(child.stdout));
       } catch (error) {
         throw new Error(
           `${entry.id}: invalid worker result: ${messageOf(error)}`,

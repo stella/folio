@@ -1,34 +1,37 @@
 /** Stable identities for the failures in a pinned corpus edit-fuzz run. */
 import { createHash } from "node:crypto";
+import { z } from "zod";
 
-import type { EditFailure } from "../../test/corpus-edit-fuzz-contract.ts";
+import { editFailure } from "../../test/corpus-edit-fuzz-contract.ts";
 
-export type EditCase = EditFailure & {
-  document: string;
-  sha256: string;
-  seed: number;
+const count = z.int().nonnegative();
+const documentFields = {
+  document: z.string(),
+  sha256: z.string(),
+  seed: z.uint32(),
 };
-export type Incomplete = {
-  document: string;
-  sha256: string;
-  seed: number;
-  reason: "timeout" | "worker";
-  detail: string;
-  /** Wall-clock time the worker ran before it ended or was stopped. */
-  durationMs: number;
-};
-export type EditReport = {
-  schemaVersion: 2;
-  lockDigest: string;
-  shard: string | null;
-  sample: number | null;
-  documents: number;
-  parsed: number;
-  attempts: number;
-  counts: Record<string, number>;
-  cases: EditCase[];
-  incomplete: Incomplete[];
-};
+const editCase = editFailure.extend(documentFields);
+export type EditCase = z.output<typeof editCase>;
+const incomplete = z.object({
+  ...documentFields,
+  reason: z.enum(["timeout", "worker"]),
+  detail: z.string(),
+  durationMs: count,
+});
+export type Incomplete = z.output<typeof incomplete>;
+export const editReport = z.object({
+  schemaVersion: z.literal(2),
+  lockDigest: z.string(),
+  shard: z.string().nullable(),
+  sample: z.int().positive().nullable(),
+  documents: count,
+  parsed: count,
+  attempts: count,
+  counts: z.record(z.string(), count),
+  cases: z.array(editCase),
+  incomplete: z.array(incomplete),
+});
+export type EditReport = z.output<typeof editReport>;
 
 /**
  * The failure identities a pinned corpus run is expected to find.
@@ -39,11 +42,12 @@ export type EditReport = {
  * out document's own identities are not counted missing. A worker that
  * crashes always fails the ratchet.
  */
-export type EditBaseline = {
-  schemaVersion: 3;
-  lockDigest: string;
-  identities: string[];
-};
+export const editBaseline = z.object({
+  schemaVersion: z.literal(3),
+  lockDigest: z.string(),
+  identities: z.array(z.string()),
+});
+export type EditBaseline = z.output<typeof editBaseline>;
 
 /** Pinned document hash, failure category and reduced request; diagnostics may contain volatile SDK ids. */
 export const caseIdentity = ({

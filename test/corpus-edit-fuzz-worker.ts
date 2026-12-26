@@ -31,10 +31,12 @@ import {
   diffStructure,
 } from "./consumer-scenarios/support/structure-signature.ts";
 import { blocksOfStory } from "./consumer-scenarios/support/targets.ts";
-import type {
-  EditFailure,
-  EditStep,
-  EditWorkerResult,
+import {
+  type EditFailure,
+  editModes,
+  type EditStep,
+  editSteps,
+  type EditWorkerResult,
 } from "./corpus-edit-fuzz-contract.ts";
 
 const TYPES = [
@@ -505,7 +507,7 @@ export const runEditWorker = async (
   }
   let attempts = 0;
   const seen = new Set<string>();
-  for (const mode of ["direct", "tracked-changes"] as const) {
+  for (const mode of editModes) {
     const random = createRandom(
       seed ^ (mode === "direct" ? 0x1234abcd : 0x5678ef01),
     );
@@ -594,7 +596,7 @@ if (import.meta.main) {
       throw new Error("edit worker replay requires operations JSON");
     const result = await replayEditCase(
       document,
-      JSON.parse(operations) as EditStep[],
+      editSteps.parse(JSON.parse(operations)),
       process.argv.includes("--skip-sdk"),
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);
