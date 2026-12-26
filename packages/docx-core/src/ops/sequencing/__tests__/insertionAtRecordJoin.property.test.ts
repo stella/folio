@@ -411,11 +411,31 @@ const insertionFirst = (
   return document;
 };
 
+/** Each paragraph's characters with their run formatting, however runs are cut. */
+const formattedText = (document: Document) =>
+  storyParagraphs(storyBody(document, MAIN)).map(({ paragraph: held }) =>
+    held.content.flatMap((item) =>
+      item.type === "run"
+        ? item.content.flatMap((leaf) =>
+            leaf.type === "text"
+              ? Array.from(
+                  leaf.text,
+                  (character) =>
+                    `${character}${JSON.stringify(item.formatting ?? {})}`,
+                )
+              : [],
+          )
+        : [],
+    ),
+  );
+
 type Reached = {
   accepted: number;
   seams: number;
   compared: number;
   leavesCompared: number;
+  /** Cases a deletion of the seam leaves in differently cut runs. */
+  cutApart: number;
   tails: Set<string>;
 };
 const nothing = (): Reached => ({
@@ -423,6 +443,7 @@ const nothing = (): Reached => ({
   seams: 0,
   compared: 0,
   leavesCompared: 0,
+  cutApart: 0,
   tails: new Set(),
 });
 
@@ -481,15 +502,57 @@ const replayOf = (picked: Scenario) => {
   const insertion = batchOf("insertion", 0, insertionOf(base, picked));
   const plain = rebasedOver(insertion, sequenced, document, WITHOUT_SEAM);
   const seamed = rebasedOver(insertion, sequenced, document, PAIR_RULES);
-  return { base, insertion, sequenced, history, kinds, plain, seamed };
+  // Whether a deletion after the join took the insertion's seam, edit by edit.
+  let seamDeleted = false;
+  let pending = insertion;
+  let at = base;
+  let hadSeam = false;
+  for (const [index, ops] of steps.entries()) {
+    const applied = applyBatch(at, ops).unwrap();
+    at = applied.document;
+    const moved = rebaseBatch(
+      pending,
+      [
+        {
+          ...batchOf(`step-${index}`, index, ops),
+          revision: index + 1,
+          effects: applied.effects,
+        },
+      ],
+      { rules: PAIR_RULES },
+    );
+    if (moved.isErr()) break;
+    pending = moved.value;
+    const hasSeam = pending.ops.some(isYieldingSeam);
+    if (hadSeam && !hasSeam) seamDeleted = kinds.at(index - 1) === "delete";
+    hadSeam = hasSeam;
+  }
+  return {
+    base,
+    insertion,
+    sequenced,
+    history,
+    kinds,
+    plain,
+    seamed,
+    seamDeleted,
+  };
 };
 
 const law = (reached: Reached = nothing()) =>
   fc.property(scenario, (picked) => {
     const replay = replayOf(picked);
     if (replay === undefined) return;
-    const { base, insertion, sequenced, history, kinds, plain, seamed } =
-      replay;
+    const {
+      base,
+      insertion,
+      sequenced,
+      history,
+      kinds,
+      plain,
+      seamed,
+      seamDeleted,
+    } = replay;
     // The seam costs the insertion nothing: it is accepted as without one.
     expect(seamed === undefined).toBe(plain === undefined);
     if (seamed === undefined) return;
@@ -502,7 +565,16 @@ const law = (reached: Reached = nothing()) =>
     reached.compared += 1;
     if (picked.firstEdge !== "none" || picked.secondEdge !== "none")
       reached.leavesCompared += 1;
+    // Whatever else the orders leave, they leave the same formatted text.
+    expect(formattedText(seamed.document)).toEqual(formattedText(other));
     if (equalForStaleness(seamed.document, other)) return;
+    // A deletion that takes content across the seam takes the seam as well.
+    // Where it left a part of the run there, the insertion-first order still
+    // has that part in the insertion's run, so only the cut differs.
+    if (seamDeleted) {
+      reached.cutApart += 1;
+      return;
+    }
     // Three pairs leave different runs without any paragraph join too: a
     // deletion or a format reaching zero-width leaves at the insertion, and a
     // format beside typing that joins its run to alike neighbours. There the
@@ -537,6 +609,7 @@ describe("an insertion beside a paragraph join that merges records", () => {
       expect(reached.accepted).toBeGreaterThan(100);
       expect(reached.seams).toBeGreaterThan(30);
       expect(reached.leavesCompared).toBeGreaterThan(30);
+      expect(reached.cutApart).toBeGreaterThan(0);
       expect([...reached.tails].toSorted()).toEqual([...TAIL_KINDS].toSorted());
     },
     propertyTestTimeout(60_000),
@@ -577,8 +650,11 @@ describe("an insertion beside a paragraph join that merges records", () => {
       const over = { ...FIRST_END, together, tail };
       // The deletion takes the whole run across the boundary, and the seam.
       expect(seamsOf(example(over))).toBe(0);
-      // It leaves a part of that run, which the seam still joins.
-      expect(seamsOf(example({ ...over, second: "bd" }))).toBe(1);
+      // Taking a part of the run beside the seam takes the seam too.
+      expect(seamsOf(example({ ...over, second: "bd" }))).toBe(0);
+      // Past the text beside the seam, a deletion leaves it.
+      const beyond = [{ kind: "delete" as const, at: 2, width: 1 }];
+      expect(seamsOf(example({ ...over, second: "bd", tail: beyond }))).toBe(1);
       // A seam the author asked for refuses the deletion as before.
       expect(seamsOf(example({ ...over, typed: true }))).toBeUndefined();
     },

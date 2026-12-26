@@ -32,7 +32,6 @@ import {
   type InsertContentOp,
   type SetRunPropsOp,
   SPLIT_HALVES,
-  type TextPosition,
 } from "../types";
 import type { ClientBatchOps } from "./clientBatchKinds";
 import {
@@ -177,45 +176,6 @@ const keptMark = (document: Document, op: DeleteRangeOp): Gap | undefined => {
   )?.before;
 };
 
-/** The outermost records a direct deletion cuts at its ends: see the effect. */
-const cutAtEnds = (
-  document: Document,
-  op: DeleteRangeOp,
-): { cutStart?: Gap; cutEnd?: Gap } => {
-  if (
-    op.revision !== undefined ||
-    idKey(op.from.blockId) !== idKey(op.to.blockId)
-  )
-    return {};
-  const paragraph = storyParagraphs(storyBody(document, op.from.story)).find(
-    ({ paragraph: candidate }) =>
-      candidate.paraId !== undefined &&
-      idKey(candidate.paraId) === idKey(op.from.blockId),
-  )?.paragraph;
-  if (paragraph === undefined) return {};
-  const leaves = leafSpans(paragraph.content);
-  const cutAt = (position: TextPosition) => {
-    const record = spanningRecords(
-      paragraph.content,
-      [gapBeforeAll(position)],
-      0,
-      1,
-    ).at(0);
-    return record === undefined
-      ? []
-      : leaves.filter(
-          ({ node, ancestors }) =>
-            node === record || ancestors.includes(record),
-        );
-  };
-  const start = cutAt(op.from).at(-1)?.after;
-  const end = cutAt(op.to).at(0)?.before;
-  return {
-    ...(start === undefined ? {} : { cutStart: start }),
-    ...(end === undefined ? {} : { cutEnd: end }),
-  };
-};
-
 /** Capture position facts before each operation, including within an atomic batch. */
 export const applyBatch = (
   document: Document,
@@ -347,13 +307,14 @@ const batchWith = (
         ({ paragraph: candidate }) => candidate.paraId === op.blockId,
       )?.paragraph;
       if (paragraph !== undefined) {
+        const firstLength = paragraphLength(paragraph);
+        const leaves = op.revision
+          ? 0
+          : zeroWidthLeavesAt(paragraph.content, firstLength).length;
         effect = {
           type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
-          firstLength: paragraphLength(paragraph),
-          firstZeroWidth: zeroWidthLeavesAt(
-            paragraph.content,
-            paragraphLength(paragraph),
-          ).length,
+          firstLength,
+          ...(leaves === 0 ? {} : { firstZeroWidth: leaves }),
         };
       }
     }
@@ -388,7 +349,6 @@ const batchWith = (
       effect = {
         type: DOCUMENT_OP_TYPES.DELETE_RANGE,
         ...(mark === undefined ? {} : { keptMark: mark }),
-        ...cutAtEnds(current, op),
       };
     } else if (op.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS) {
       const cut = cutRecords(current, applied.value.document, op);

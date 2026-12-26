@@ -110,10 +110,8 @@ export type SequencedOpEffect =
       firstLength: number;
       /**
        * The zero-width leaves at the end of the first paragraph, which the
-       * second's content goes after.
-       *
-       * Compatibility: a journal sequenced before this was recorded has none;
-       * content inserted at the boundary then only moves by `firstLength`.
+       * second's content goes after. Left out when there are none, so the
+       * effect of any other join reads as it did before this was recorded.
        */
       firstZeroWidth?: number;
     }
@@ -135,15 +133,6 @@ export type SequencedOpEffect =
        * the deletion closes up to its start lands after the mark.
        */
       keptMark?: Gap;
-      /**
-       * The outermost records a direct deletion cut in two, by where they
-       * reach outside it: the one at its start, by the gap after its last
-       * leaf, and the one at its end, by the gap before its first leaf, both
-       * before the deletion. A record is there afterwards when one of these
-       * names it, or when the deletion does not reach it.
-       */
-      cutStart?: Gap;
-      cutEnd?: Gap;
     }
   | {
       type: "setRunProps";
@@ -1076,12 +1065,6 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("deleteRange"),
               keptMark: optional(
-                object({ offset: natural, zeroWidthBefore: natural }),
-              ),
-              cutStart: optional(
-                object({ offset: natural, zeroWidthBefore: natural }),
-              ),
-              cutEnd: optional(
                 object({ offset: natural, zeroWidthBefore: natural }),
               ),
             })(effect);

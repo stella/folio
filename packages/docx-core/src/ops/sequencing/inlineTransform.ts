@@ -30,7 +30,6 @@ import {
   namesZeroWidthLeaf,
 } from "../gaps";
 import { identityKeysIn } from "../ids";
-import { compareGaps } from "../leaves";
 import {
   type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
@@ -455,8 +454,8 @@ const atJoinedStart = (
  * records apart instead. So content inserted before everything in the second
  * paragraph joins what ends the first, and content inserted after everything
  * in the first, its zero-width leaves too, joins what starts the second.
- * Empty anywhere else, and where the join's effect or the insertion does not
- * say which side of the leaves at the boundary the content stands.
+ * Empty anywhere else, and where the insertion does not say which side of the
+ * leaves at the boundary it stands.
  */
 const seamAcrossRecordJoin = (
   op: InsertContentOp,
@@ -468,8 +467,7 @@ const seamAcrossRecordJoin = (
     over.revision ||
     over.depth === undefined ||
     over.depth === 0 ||
-    effect?.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
-    effect.firstZeroWidth === undefined
+    effect?.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS
   )
     return [];
   const seam = (point: TextPosition): JoinInlineOp => ({
@@ -482,7 +480,7 @@ const seamAcrossRecordJoin = (
   if (
     sameParagraph(op.at, { story: over.story, blockId: over.blockId }) &&
     op.at.offset === effect.firstLength &&
-    op.at.zeroWidthBefore === effect.firstZeroWidth
+    op.at.zeroWidthBefore === (effect.firstZeroWidth ?? 0)
   )
     return [
       seam({
@@ -521,10 +519,10 @@ export const yieldingSeamOver = (
 
 /**
  * A yielding seam over a direct deletion reaching the insertion it stands
- * beside. The record across it is there afterwards when the deletion's effect
- * says it cut that record, or when the deletion stops at the insertion: the
- * seam then stays beside the insertion, now at `moved`. Otherwise the seam
- * has nothing left to join and goes. Undefined for any other operation.
+ * beside. The seam stays beside the insertion, now at `moved`, while the
+ * deletion stops there and takes nothing across the seam. Otherwise it goes:
+ * the operation does not say whether a part of the record across it is left.
+ * Undefined for any other operation.
  */
 export const seamOverDeletion = (
   seam: JoinInlineOp,
@@ -532,12 +530,10 @@ export const seamOverDeletion = (
     insertion,
     moved,
     over,
-    effect,
   }: {
     insertion: InsertContentOp;
     moved: DocumentOp | undefined;
     over: DocumentOp;
-    effect: SequencedOpEffect | undefined;
   },
 ): readonly DocumentOp[] | undefined => {
   if (
@@ -546,23 +542,12 @@ export const seamOverDeletion = (
     !rangeReaches(over, insertion.at)
   )
     return undefined;
-  if (
-    moved?.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT ||
-    effect?.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
-    namesZeroWidth(over)
-  )
+  if (moved?.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT || namesZeroWidth(over))
     return [];
-  const at = gapBeforeAll(insertion.at);
-  if (seam.at.offset === insertion.at.offset) {
-    const kept =
-      over.from.offset === at.offset ||
-      (effect.cutStart !== undefined && compareGaps(effect.cutStart, at) >= 0);
-    return kept ? [{ ...seam, at: moved.at }] : [];
-  }
-  const kept =
-    over.to.offset === at.offset ||
-    (effect.cutEnd !== undefined && compareGaps(effect.cutEnd, at) <= 0);
-  return kept
+  const { offset } = insertion.at;
+  if (seam.at.offset === offset)
+    return over.from.offset === offset ? [{ ...seam, at: moved.at }] : [];
+  return over.to.offset === offset
     ? [
         {
           ...seam,

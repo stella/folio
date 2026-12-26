@@ -350,11 +350,11 @@ there first is merged across it as well: the insertion rebased over such a
 join carries a seam join of that depth to the records on the other side.
 It does so only where it stands past every zero-width leaf between it and the
 boundary, which the join's effect counts at the first paragraph's end
-(`firstZeroWidth`). Its author never asked for that seam, so it is marked
-`yields`: no concurrent edit is refused over it. A direct deletion keeps it
-while its effect shows the record across the seam cut and not taken
-(`cutStart`, `cutEnd`), and the seam goes otherwise. A seam join an author sent
-refuses as any other cut does.
+(`firstZeroWidth`, left out when there are none). Its author never asked for that seam, so it is marked
+`yields`: no concurrent edit is refused over it. A direct deletion that takes content across
+the seam takes the seam too. Where it left a part of that record, the two
+orders leave the same text and formatting in differently cut runs. A seam join
+an author sent refuses as any other cut does.
 
 ## Id leases
 

@@ -967,39 +967,45 @@ type JoinEffect = Extract<SequencedOpEffect, { type: "joinBlocks" }>;
 /**
  * A direct join's effect after a local operation `op` that applies before it:
  * the length of the first paragraph (`blockId`) and the zero-width leaves at
- * its end, left out when the operation does not say how many remain there.
+ * its end. `leavesKnown` is false when the operation does not say how many
+ * remain there.
  */
 const joinEffectAfter = (
-  { firstLength, firstZeroWidth }: JoinEffect,
+  { firstLength, firstZeroWidth = 0 }: JoinEffect,
   op: DocumentOp,
   blockId: string,
-): JoinEffect => {
-  const effect = (length: number, leaves: number | undefined): JoinEffect => ({
-    type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
-    firstLength: length,
-    ...(leaves === undefined ? {} : { firstZeroWidth: leaves }),
+): { effect: JoinEffect; leavesKnown: boolean } => {
+  const after = (length: number, leaves: number | undefined) => ({
+    effect: {
+      type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+      firstLength: length,
+      ...(leaves === undefined || leaves === 0
+        ? {}
+        : { firstZeroWidth: leaves }),
+    },
+    leavesKnown: leaves !== undefined,
   });
   if (op.type === DOCUMENT_OP_TYPES.INSERT_TEXT || isInlineInsertion(op)) {
-    if (op.at.blockId !== blockId) return effect(firstLength, firstZeroWidth);
+    if (op.at.blockId !== blockId) return after(firstLength, firstZeroWidth);
     const width =
       op.type === DOCUMENT_OP_TYPES.INSERT_TEXT
         ? op.text.length
         : insertionWidth(op);
-    if (op.at.offset !== firstLength || firstZeroWidth === undefined)
-      return effect(firstLength + width, firstZeroWidth);
+    if (op.at.offset !== firstLength || firstZeroWidth === 0)
+      return after(firstLength + width, firstZeroWidth);
     // Only the leaves after the insertion's gap still end the paragraph.
     const { zeroWidthBefore } = op.at;
-    if (zeroWidthBefore !== undefined)
-      return effect(firstLength + width, firstZeroWidth - zeroWidthBefore);
-    return effect(firstLength + width, firstZeroWidth === 0 ? 0 : undefined);
+    if (zeroWidthBefore === undefined)
+      return after(firstLength + width, undefined);
+    return after(firstLength + width, firstZeroWidth - zeroWidthBefore);
   }
   // A comment reference occupies one unit of the first paragraph, beside
   // range markers that occupy none.
   if (isAnchoredComment(op)) {
     const points = anchorPoints(op);
     if (points.at(-1)?.blockId === blockId)
-      return effect(firstLength + 1, undefined);
-    return effect(
+      return after(firstLength + 1, undefined);
+    return after(
       firstLength,
       points.some((point) => point.blockId === blockId)
         ? undefined
@@ -1012,11 +1018,11 @@ const joinEffectAfter = (
     op.from.blockId === blockId &&
     op.to.blockId === blockId
   )
-    return effect(
+    return after(
       firstLength - (op.to.offset - op.from.offset),
       op.to.offset < firstLength ? firstZeroWidth : undefined,
     );
-  return effect(firstLength, firstZeroWidth);
+  return after(firstLength, firstZeroWidth);
 };
 
 type RebaseOptions = TransformOptions & { rules: PairRules };
@@ -1064,6 +1070,9 @@ export const rebaseBatch = (
       // Set when the foreign operation cannot be carried to the yielding
       // seams that end the batch, which then go: nothing else follows them.
       let seamsLost = false;
+      // Whether a direct join's effect still counts the zero-width leaves at
+      // its boundary: without them no insertion takes a seam over it.
+      let leavesKnown = true;
       // The insertion the yielding seams after it stand beside, and where the
       // foreign operation leaves it.
       let beside: { insertion: InsertContentOp; moved: DocumentOp } | undefined;
@@ -1073,11 +1082,7 @@ export const rebaseBatch = (
           const kept =
             beside === undefined
               ? undefined
-              : seamOverDeletion(op, {
-                  ...beside,
-                  over: other,
-                  effect: remoteEffect,
-                });
+              : seamOverDeletion(op, { ...beside, over: other });
           if (kept !== undefined || seamsLost) {
             for (const seam of kept ?? [])
               next.push({ op: seam, decisionScope: undefined });
@@ -1136,14 +1141,16 @@ export const rebaseBatch = (
               editEffect: remoteEffect,
               rules,
             });
-            for (const transformedOp of transformed.value)
+            for (const transformedOp of transformed.value) {
+              if (!leavesKnown && isYieldingSeam(transformedOp)) continue;
               mapped.push({ op: transformedOp, decisionScope: retained });
+            }
           }
           local = mapped;
         }
         next.push(...local);
         // Only the batch's first operation is in the coordinates the foreign
-        // operation and its effect were sequenced in.
+        // operation was sequenced in.
         const moved = local.at(0)?.op;
         if (!isYieldingSeam(op))
           beside =
@@ -1213,8 +1220,11 @@ export const rebaseBatch = (
             remoteEffect?.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
             story !== undefined &&
             sameStory(story, remoteOp.story)
-          )
-            remoteEffect = joinEffectAfter(remoteEffect, op, remoteOp.blockId);
+          ) {
+            const after = joinEffectAfter(remoteEffect, op, remoteOp.blockId);
+            remoteEffect = after.effect;
+            leavesKnown &&= after.leavesKnown;
+          }
           if (
             remoteOp.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
             remoteEffect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
