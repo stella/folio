@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -157,7 +157,7 @@ describe("one edited block is one change without authored paragraph ids", () => 
       );
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...Object.values(ID_COVERAGE)),
           fc.constantFrom("editTableCell" as const, "editParagraph" as const),
           fc.string({ minLength: 3, maxLength: 20, unit: "grapheme-ascii" }),

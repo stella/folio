@@ -47,9 +47,10 @@ const readsEffects = (ops: readonly DocumentOp[]): boolean =>
 export const remapSelection = (
   selection: CanonicalSelection,
   over: readonly SequencedBatch[],
+  affinity: "before" | "after" = REMOTE_AFFINITY,
 ): CanonicalSelection | undefined => {
-  const anchor = transformPosition(selection.anchor, over, REMOTE_AFFINITY);
-  const head = transformPosition(selection.head, over, REMOTE_AFFINITY);
+  const anchor = transformPosition(selection.anchor, over, affinity);
+  const head = transformPosition(selection.head, over, affinity);
   if (anchor === undefined || head === undefined) return undefined;
   return { type: selection.type === "all" ? "all" : "text", anchor, head };
 };
@@ -123,6 +124,7 @@ export const remoteSelection = ({
   previous,
   document,
   story,
+  affinity = REMOTE_AFFINITY,
 }: {
   selection: CanonicalSelection | null;
   /** The remote edit's batches, in order. */
@@ -130,14 +132,16 @@ export const remoteSelection = ({
   previous: Document;
   document: Document;
   story: OpStory;
+  /** Which side of content put in at an end's own place the end keeps to. */
+  affinity?: "before" | "after";
 }): CanonicalSelection => {
   const mapped =
-    selection === null ? undefined : remapSelection(selection, over);
+    selection === null ? undefined : remapSelection(selection, over, affinity);
   if (mapped !== undefined) return mapped;
   const move = (position: TextPosition | undefined) =>
     (position === undefined
       ? undefined
-      : transformPosition(position, over, REMOTE_AFFINITY)) ??
+      : transformPosition(position, over, affinity)) ??
     nearestPosition({ position, previous, document, story });
   return {
     type: selection?.type === "all" ? "all" : "text",
@@ -184,6 +188,26 @@ type RebaseHistoryStepsOptions = {
 };
 
 /**
+ * The paragraph lengths a remote batch's splits found, read only where a step
+ * puts content in.
+ */
+const splitLengthsOver = (
+  step: readonly DocumentOp[],
+  { kind, ops }: ClientChangeBatch,
+  base: () => Document | undefined,
+) => {
+  if (
+    !step.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT) ||
+    !ops.some(({ type }) => type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
+  )
+    return undefined;
+  const document = base();
+  if (document === undefined) return undefined;
+  const applied = applyClientBatch(document, { kind, ops });
+  return applied.isErr() ? undefined : applied.value.splitLengths;
+};
+
+/**
  * {@link rebaseHistorySteps} over one batch. Each step's ops are transformed
  * over the batch, then the batch over the step, so the next step down sees
  * it in its own coordinates.
@@ -226,10 +250,14 @@ const rebaseOverBatch = ({
       baseRev: remote.baseRev,
       ops: step.ops,
     };
-    const adjusted = transformBatch(batch, [remote]);
+    const splitLengths = splitLengthsOver(step.ops, remote, settled);
+    const adjusted = transformBatch(batch, [remote], {
+      splitLengths: [splitLengths],
+    });
     if (adjusted.isErr()) break;
     const before = remapped(step.before);
     let effects: SequencedBatch["effects"];
+    let stepSplitLengths: ReturnType<typeof splitLengthsOver>;
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
       if (base === undefined) break;
@@ -239,7 +267,7 @@ const rebaseOverBatch = ({
       });
       if (applied.isErr()) break;
       cursor = applied.value.document;
-      effects = applied.value.effects;
+      ({ effects, splitLengths: stepSplitLengths } = applied.value);
     } else unapplied.push(step.ops);
     const propagated = transformBatch(
       remote,
@@ -250,7 +278,7 @@ const rebaseOverBatch = ({
           ...(effects === undefined ? {} : { effects }),
         },
       ],
-      { order: "before" },
+      { order: "before", splitLengths: [stepSplitLengths] },
     );
     if (propagated.isErr()) {
       rebased.push({ ops: adjusted.value.ops, before, after: undefined });

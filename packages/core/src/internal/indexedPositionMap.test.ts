@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { StepMap } from "prosemirror-transform";
 
 import {
@@ -10,8 +10,8 @@ import { indexedPositionMap } from "./indexedPositionMap";
 
 test(
   "indexed position mapping matches StepMap at every changed boundary",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

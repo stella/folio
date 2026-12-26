@@ -7,7 +7,7 @@
  * it whole, with its own id, direct or tracked and accepted.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -126,8 +126,8 @@ const EDGED = new Set(["hyperlink", "inlineSdt", "inlineWrapper"]);
 
 test(
   "a caret's default gap never cuts into a container at its edge",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(documentArbitrary, (document) => {
         for (const { paragraph } of storyParagraphs(document.package.document))
           for (

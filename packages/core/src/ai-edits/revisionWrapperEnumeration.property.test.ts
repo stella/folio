@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -25,7 +25,7 @@ test(
   "tracked replacements followed by paragraph deletion preserve the revision census across save",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.stringMatching(/^[A-Za-z]{1,12}$/u), {
           minLength: 1,
           maxLength: 4,

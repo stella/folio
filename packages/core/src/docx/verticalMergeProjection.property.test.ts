@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -63,8 +63,8 @@ const cellStarts = ({ gridBefore, cells }: RowSpec): number[] => {
 
 test(
   "a merge covers a row only through a continuation at its column",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
         (rows) => {

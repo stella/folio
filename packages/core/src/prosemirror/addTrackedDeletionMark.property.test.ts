@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -18,8 +18,8 @@ import { schema } from "./schema/index";
 
 test(
   "whole-field deletion retains nested child insertion paths",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 12 }),
         fc.integer({ min: 1, max: 4 }),
@@ -218,7 +218,7 @@ test(
   "deletion ownership matrix resolves alike live and after saving",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 12 }),
         fc.constantFrom("insertion", "deletion"),
         async (length, ancestor) => {

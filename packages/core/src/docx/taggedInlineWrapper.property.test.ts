@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -221,8 +221,8 @@ const authoredShape = (layers: readonly Layer[], inner: string): Shape => {
 describe("a smart tag or a run-level custom-XML wrapper through parse and save", () => {
   test(
     "comes back as the nesting the source wrote",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, contentArbitrary, (layers, inner) => {
           const authored = parseParagraphXml(nest(layers, inner));
           expect(shapesOf(reparse(serializeParagraph(authored)))).toEqual(
@@ -237,8 +237,8 @@ describe("a smart tag or a run-level custom-XML wrapper through parse and save",
 
   test(
     "is a fixed point of a second save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, contentArbitrary, (layers, inner) => {
           const once = serializeParagraph(
             parseParagraphXml(nest(layers, inner)),
@@ -253,8 +253,8 @@ describe("a smart tag or a run-level custom-XML wrapper through parse and save",
 
   test(
     "keeps every layer the source wrote",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, contentArbitrary, (layers, inner) => {
           const saved = serializeParagraph(
             parseParagraphXml(nest(layers, inner)),
@@ -275,8 +275,8 @@ describe("a smart tag or a run-level custom-XML wrapper through parse and save",
 describe("a smart tag or a run-level custom-XML wrapper through the editor", () => {
   test(
     "comes back as the authored nesting",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, contentArbitrary, (layers, inner) => {
           const reopened = throughTheEditor(
             parseParagraphXml(nest(layers, inner)),
@@ -291,8 +291,8 @@ describe("a smart tag or a run-level custom-XML wrapper through the editor", () 
 
   test(
     "is a fixed point of a second round trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, contentArbitrary, (layers, inner) => {
           const once = throughTheEditor(parseParagraphXml(nest(layers, inner)));
           expect(shapesOf(throughTheEditor(once))).toEqual(shapesOf(once));

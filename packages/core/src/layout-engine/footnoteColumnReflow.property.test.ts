@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -129,8 +129,8 @@ const placedGroups = ({ pages }: Layout): string[] =>
 describe("notes under text in columns", () => {
   test(
     "have their room and never meet the text, in a bounded number of layouts",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(groupArb, { minLength: 1, maxLength: 60 }),
           (groups) => {
@@ -166,8 +166,8 @@ describe("notes under text in columns", () => {
 
   test(
     "take no other layout where the text stands in one column",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(groupArb, { minLength: 1, maxLength: 60 }),
           (groups) => {

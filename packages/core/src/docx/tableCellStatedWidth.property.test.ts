@@ -25,7 +25,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -141,8 +141,8 @@ afterEach(() => {
 afterAll(() => GlobalRegistrator.unregister());
 
 describe("a cell's preferred width is the one it states", () => {
-  test("a save writes `w:tcW` on exactly the cells that stated one", () => {
-    fc.assert(
+  test("a save writes `w:tcW` on exactly the cells that stated one", async () => {
+    await fc.assert(
       fc.property(
         fc.array(statedWidth, { minLength: 1, maxLength: 4 }),
         (columns) => {
@@ -157,8 +157,8 @@ describe("a cell's preferred width is the one it states", () => {
     );
   });
 
-  test("a stated width comes back with its own value and unit", () => {
-    fc.assert(
+  test("a stated width comes back with its own value and unit", async () => {
+    await fc.assert(
       fc.property(
         fc.array(statedWidth, { minLength: 1, maxLength: 4 }),
         (columns) => {

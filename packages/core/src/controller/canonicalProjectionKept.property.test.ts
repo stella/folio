@@ -10,7 +10,7 @@
  * every edit and compared through every address the projection answers.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -176,7 +176,7 @@ describe("a projection keeping the blocks of the one before", () => {
     // runs, at the same ratio.
     const RUNS = 50;
     const counts = { kept: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.kept).toBeGreaterThan(RUNS);
   });
 
@@ -223,7 +223,7 @@ describe("a projection keeping the blocks of the one before", () => {
     // As above: a quarter of the runs, at the same ratio.
     const RUNS = 75;
     const counts = { kept: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.kept).toBeGreaterThan(RUNS);
   });
 });

@@ -223,6 +223,7 @@ export type ClientBatchOps = {
 // @public
 export type ClientChangeBatch = SequencedBatch & {
     readonly kind: ClientBatchKind;
+    readonly moved?: string;
 };
 
 // @public
@@ -240,6 +241,7 @@ export type ClientNotice = {
     opId: string;
     reason: BatchRejection;
     ops: readonly DocumentOp[];
+    textReturned?: true;
 };
 
 // @public
@@ -359,14 +361,16 @@ export class CounterRevisionRefusal extends CounterRevisionRefusalBase<{
 
 // @public
 export const createClient: (document: Document_2) => {
-    enqueue: (batch: DocumentBatch) => Result<DocumentBatch, BatchRejection>;
+    enqueue: (batch: DocumentBatch, options?: EnqueueOptions) => Result<DocumentBatch, BatchRejection>;
     nextSubmission: () => DocumentBatch | undefined;
     receiveAck: (ack: BatchAck) => void;
     receiveReject: (rejection: BatchReject) => readonly ClientDocumentChange[];
     receiveBroadcast: (batch: SequencedBatch) => Result<readonly ClientDocumentChange[], BatchRejection>;
+    returnText: (type: (text: ReturningText) => boolean) => void;
     readonly document: Document_2;
     readonly headRev: number;
     readonly pending: readonly DocumentBatch[];
+    readonly waitingTexts: number;
     readonly notices: readonly ClientNotice[];
 };
 
@@ -819,6 +823,11 @@ export const EMPTY_PROPERTY_SETS: Readonly<{
 
 // @public
 export type EmptyPropertySet = (typeof EMPTY_PROPERTY_SETS)[keyof typeof EMPTY_PROPERTY_SETS];
+
+// @public (undocumented)
+export type EnqueueOptions = {
+    typed?: boolean;
+};
 
 // @public
 export const EXCLUSIVE_PARTS: Readonly<{
@@ -1616,6 +1625,19 @@ export const retainsBoundariesOnTableSideDeletion: (input: {
 }) => boolean;
 
 // @public
+export type ReturningRun = {
+    readonly text: string;
+    readonly formatting?: TextFormatting;
+};
+
+// @public
+export type ReturningText = {
+    readonly at: TextPosition;
+    readonly runs: readonly ReturningRun[];
+    readonly author?: string;
+};
+
+// @public
 export const reviewFieldsOf: (paragraph: ParagraphReviewFields) => ParagraphReviewFields;
 
 // @public
@@ -2083,7 +2105,7 @@ export const transferParagraphPropertySnapshot: (input: TransferParagraphPropert
 export const transformBatch: (batch: DocumentBatch, over: readonly SequencedBatch[], options?: TransformOptions) => Result<DocumentBatch, BatchRejection>;
 
 // @public
-export const transformPosition: (position: TextPosition, over: readonly SequencedBatch[], affinity?: "before" | "after") => TextPosition | undefined;
+export const transformPosition: (position: TextPosition, over: readonly MovingBatch[], affinity?: "before" | "after") => TextPosition | undefined;
 
 // @public
 export const trimIdLease: (lease: IdLease, ids: readonly LeasedId[]) => IdLease;

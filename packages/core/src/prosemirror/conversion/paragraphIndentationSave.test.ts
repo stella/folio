@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingFromSlots } from "@stll/docx-core/model";
 
@@ -132,7 +132,7 @@ test(
   "zero numbering defaults stay absent from direct indentation across a style edit and save",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("direct", "tracked-changes"),
         fc.integer({ min: 1, max: 9 }),
         async (mode, numId) => {

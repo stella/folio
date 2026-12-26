@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -101,8 +101,8 @@ const unicodeText = fc
   .map((units) => units.join(""));
 
 describe("diffWordSegments", () => {
-  test("both strings reconstruct from the segments, at either granularity", () => {
-    fc.assert(
+  test("both strings reconstruct from the segments, at either granularity", async () => {
+    await fc.assert(
       fc.property(
         sentence,
         sentence,
@@ -117,8 +117,8 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("arbitrary Unicode reconstructs exactly and aligns deterministically", () => {
-    fc.assert(
+  test("arbitrary Unicode reconstructs exactly and aligns deterministically", async () => {
+    await fc.assert(
       fc.property(
         unicodeText,
         unicodeText,
@@ -135,14 +135,14 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("a token-subsequence edit never invents the opposite change direction", () => {
+  test("a token-subsequence edit never invents the opposite change direction", async () => {
     const tokenSequence = fc.array(
       fc.tuple(fc.constantFrom("a", "b", "c", "."), fc.boolean()),
       {
         maxLength: 9,
       },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(tokenSequence, (entries) => {
         const whole = entries.map(([token]) => token).join("");
         const subsequence = entries
@@ -184,8 +184,8 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("an inserted punctuated word does not delete an existing mark", () => {
-    fc.assert(
+  test("an inserted punctuated word does not delete an existing mark", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(".", ",", ";"),
         fc.constantFrom("x", "y", "word"),
@@ -208,7 +208,7 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("inserting or deleting words at the start, middle or end marks only those words", () => {
+  test("inserting or deleting words at the start, middle or end marks only those words", async () => {
     const words = fc.array(
       fc.constantFrom("(1)", "Závislá", "práce", "the", "§", "15", ","),
       {
@@ -224,7 +224,7 @@ describe("diffWordSegments", () => {
         .filter((segment) => segment.type === type)
         .flatMap(({ text }) => text.split(/\s+/u))
         .filter((word) => word.length > 0);
-    fc.assert(
+    await fc.assert(
       fc.property(
         words,
         words,
@@ -258,7 +258,7 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("changing only punctuation around words marks only the punctuation", () => {
+  test("changing only punctuation around words marks only the punctuation", async () => {
     const mark = fc.constantFrom(...PUNCTUATION_MARKS);
     const marks = fc
       .array(mark, { maxLength: 2 })
@@ -277,7 +277,7 @@ describe("diffWordSegments", () => {
       before: fc.tuple(marks, marks),
       after: fc.tuple(marks, marks),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(punctuatedWord, { minLength: 1, maxLength: 40 }),
         fc.constantFrom(...WORD_SEPARATORS),
@@ -419,8 +419,8 @@ describe("diffWordSegments", () => {
     ]);
   });
 
-  test("identical strings produce one equal segment and no change", () => {
-    fc.assert(
+  test("identical strings produce one equal segment and no change", async () => {
+    await fc.assert(
       fc.property(sentence, (text) => {
         const segments = diffWordSegments(text, text);
         expect(segments).toEqual(
@@ -431,8 +431,8 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("segments are nonempty and coalesced, with deletions before insertions", () => {
-    fc.assert(
+  test("segments are nonempty and coalesced, with deletions before insertions", async () => {
+    await fc.assert(
       fc.property(sentence, sentence, (before, after) => {
         const segments = diffWordSegments(before, after);
         for (const [index, { type, text }] of segments.entries()) {
@@ -892,8 +892,8 @@ const splitsAWord = (segments: readonly WordDiffSegment[]): boolean =>
   });
 
 describe("diffWordSegments change boundaries", () => {
-  test("adding a sentence anywhere marks exactly it, its own mark included; removing it is the mirror image", () => {
-    fc.assert(
+  test("adding a sentence anywhere marks exactly it, its own mark included; removing it is the mirror image", async () => {
+    await fc.assert(
       fc.property(
         distinctSentences(2),
         fc.nat(),
@@ -923,8 +923,8 @@ describe("diffWordSegments change boundaries", () => {
     );
   });
 
-  test("a prepended sentence leaves the old first word unmarked, even when it opens with that word", () => {
-    fc.assert(
+  test("a prepended sentence leaves the old first word unmarked, even when it opens with that word", async () => {
+    await fc.assert(
       fc.property(
         distinctSentences(2),
         fc.boolean(),
@@ -957,8 +957,8 @@ describe("diffWordSegments change boundaries", () => {
     );
   });
 
-  test("never cuts a word the change did not touch", () => {
-    fc.assert(
+  test("never cuts a word the change did not touch", async () => {
+    await fc.assert(
       fc.property(sentence, sentence, (before, after) => {
         const segments = diffWordSegments(before, after);
         expect(splitsAWord(segments)).toBe(false);

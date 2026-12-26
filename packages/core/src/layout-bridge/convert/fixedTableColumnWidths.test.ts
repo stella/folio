@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -69,8 +69,8 @@ const project = ({
 describe("fixed table absolute cell preferences", () => {
   test(
     "resolves each column from its largest stated cell width independently of the authored grid",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(
             fc.tuple(
@@ -185,8 +185,8 @@ describe("fixed table absolute cell preferences", () => {
 
   test(
     "a vertical merge takes the width its first cell states, wherever it stands",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.integer({ min: 60, max: 5000 }), {
             minLength: 1,

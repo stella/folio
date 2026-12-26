@@ -24,7 +24,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -263,8 +263,8 @@ const linkShape = (content: Shape[]): Shape => ({
 describe("a transparent wrapper inside a link, through parse and save", () => {
   test(
     "comes back as the nesting the source wrote, with nothing captured",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const authored = parseParagraphXml(linkOverWrappers(layers));
           expect(holdsCapture(authored.content)).toBe(false);
@@ -283,8 +283,8 @@ describe("a transparent wrapper inside a link, through parse and save", () => {
 
   test(
     "is a fixed point of a second save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const once = serializeParagraph(
             parseParagraphXml(linkOverWrappers(layers)),
@@ -301,8 +301,8 @@ describe("a transparent wrapper inside a link, through parse and save", () => {
 describe("a transparent wrapper inside a simple field, through parse and save", () => {
   test(
     "comes back as the nesting the source wrote, with nothing captured",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const authored = parseParagraphXml(fieldOverWrappers(layers));
           expect(holdsCapture(authored.content)).toBe(false);
@@ -325,8 +325,8 @@ describe("a transparent wrapper inside a simple field, through parse and save", 
 
   test(
     "is a fixed point of a second save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const once = serializeParagraph(
             parseParagraphXml(fieldOverWrappers(layers)),
@@ -343,8 +343,8 @@ describe("a transparent wrapper inside a simple field, through parse and save", 
 describe("a transparent wrapper inside a link, through the editor", () => {
   test(
     "keeps an empty wrapper with no leaf to carry its marks",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const once = throughTheEditor(
             parseParagraphXml(linkOverEmptyWrappers(layers)),
@@ -362,8 +362,8 @@ describe("a transparent wrapper inside a link, through the editor", () => {
 
   test(
     "keeps the wrapper inside the link",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const reopened = throughTheEditor(
             parseParagraphXml(linkOverWrappers(layers)),
@@ -380,9 +380,9 @@ describe("a transparent wrapper inside a link, through the editor", () => {
 
   test(
     "keeps inner and outer wrappers on their respective sides of a link",
-    () => {
+    async () => {
       const outer = bidiLayer("override", "rtl");
-      fc.assert(
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const reopened = throughTheEditor(
             parseParagraphXml(outerWrapperOverLinkOverWrappers(outer, layers)),
@@ -402,8 +402,8 @@ describe("a transparent wrapper inside a link, through the editor", () => {
 
   test(
     "is a fixed point of a second round trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const once = throughTheEditor(
             parseParagraphXml(linkOverWrappers(layers)),
@@ -420,8 +420,8 @@ describe("a transparent wrapper inside a link, through the editor", () => {
 describe("a transparent wrapper inside a simple field, through the editor", () => {
   test(
     "keeps the wrapper inside the field, which is where the field node holds it",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const reopened = throughTheEditor(
             parseParagraphXml(fieldOverWrappers(layers)),
@@ -442,8 +442,8 @@ describe("a transparent wrapper inside a simple field, through the editor", () =
 
   test(
     "is a fixed point of a second round trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const once = throughTheEditor(
             parseParagraphXml(fieldOverWrappers(layers)),
@@ -460,8 +460,8 @@ describe("a transparent wrapper inside a simple field, through the editor", () =
 describe("a wrapped hyperlink inside a simple field, through the editor", () => {
   test(
     "keeps the field display text and structured result",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const reopened = throughTheEditor(
             parseParagraphXml(fieldOverLinkOverWrappers(layers)),
@@ -521,8 +521,8 @@ const editedThroughTheEditor = (paragraph: Paragraph): Paragraph => {
 describe("an edit inside a wrapper inside a link", () => {
   test(
     "keeps the link, the wrapper and the new text",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(layersArbitrary, (layers) => {
           const edited = editedThroughTheEditor(
             parseParagraphXml(linkOverWrappers(layers)),

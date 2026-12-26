@@ -306,6 +306,11 @@ import type {
 import { canonicalTrackedBatchFidelityError } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
 import { controlEdgesAt } from "./controlEdges";
+import {
+  instructionViolationBetween,
+  instructionViolationMessage,
+  outsideFieldInstruction,
+} from "./fieldInstructions";
 import { indentationAsRead, spacingSidesAsRead } from "./paragraphPatchAsRead";
 import { replacementRunSources } from "./replacementRunSources";
 
@@ -1472,6 +1477,8 @@ const stagingRefusalReason = (
   if (reason === "noChange") return "noopOperation";
   if (ground.rule === CANONICAL_RULE.contentControlLock)
     return "contentControlLock";
+  if (ground.rule === CANONICAL_RULE.fieldInstruction)
+    return "insideFieldInstruction";
   if (ground.condition === CANONICAL_CONDITION.stale) return "staleRange";
   return "unsupportedBlock";
 };
@@ -6031,7 +6038,7 @@ const compilePublicIntents = ({
         ? ids.newIds.revision.map((_, index) => firstRevisionId + index + 1)
         : ids.newIds.revision;
     const compiled = compileEditorIntent(document, {
-      intent,
+      intent: outsideFieldInstruction(document, intent),
       ...(intent.type === "replaceText" &&
       intent.formattingSources !== undefined
         ? { replacementFormattingDocument: source }
@@ -8480,6 +8487,17 @@ export class CanonicalPublicOperations {
         return declined({
           reason: CONTENT_CONTROL_LOCK,
           message: `Refused: ${lockedControlMessage(locked)}`,
+        });
+      }
+      const inInstruction = instructionViolationBetween({
+        before: sourceDocument,
+        after: nextDocument,
+        admission: lockAdmission,
+      });
+      if (inInstruction !== null) {
+        return declined({
+          reason: "insideFieldInstruction",
+          message: instructionViolationMessage(inInstruction),
         });
       }
       return {

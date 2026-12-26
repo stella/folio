@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -50,10 +50,10 @@ const lineStarts = (
   );
 };
 
-test("lines end at the same places however the text is cut into runs", () => {
-  withFakeTextMeasure(
-    () => {
-      assertProperty(
+test("lines end at the same places however the text is cut into runs", async () => {
+  await withFakeTextMeasure(
+    async () => {
+      await assertProperty(
         fc.property(
           fc
             .array(fc.constantFrom(...PIECES), { minLength: 2, maxLength: 24 })

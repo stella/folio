@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -22,8 +22,8 @@ import {
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-test("resolving deleted note references restores every removed section through JSON inverses", () => {
-  assertProperty(
+test("resolving deleted note references restores every removed section through JSON inverses", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 1, max: 4 }),
       fc.constantFrom("footnote" as const, "endnote" as const),
@@ -159,8 +159,8 @@ test("resolving deleted note references restores every removed section through J
   );
 });
 
-test("generated narrow story restores preserve differing mounted snapshots and reuse equivalent parts", () => {
-  assertProperty(
+test("generated narrow story restores preserve differing mounted snapshots and reuse equivalent parts", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("default" as const, "first" as const, "even" as const),
       fc.string({ minLength: 1, maxLength: 20 }),

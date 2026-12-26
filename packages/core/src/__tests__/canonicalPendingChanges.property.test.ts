@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createCanonicalEditorHarness } from "../../../../test/canonicalEditorHarness";
 import {
@@ -38,7 +38,7 @@ test(
   "a canonical session reports pending changes exactly when a change was committed since it opened or was last saved",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...EDITOR_MODES),
         fc.integer({ min: 1, max: 8 }),
         fc.array(stepArbitrary, { minLength: 1, maxLength: 14 }),

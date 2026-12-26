@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -97,8 +97,8 @@ const changedText = (
     : "";
 
 describe("content comparison inside a gap that gained or lost blocks", () => {
-  test("new blocks read as inserted and the edited neighbour as its own modification", () => {
-    fc.assert(
+  test("new blocks read as inserted and the edited neighbour as its own modification", async () => {
+    await fc.assert(
       fc.property(editArbitrary, (edit) => {
         const { base, revised } = revise(edit);
         const compared = events(base, revised);
@@ -117,8 +117,8 @@ describe("content comparison inside a gap that gained or lost blocks", () => {
     );
   });
 
-  test("swapping the sides swaps insertions for deletions and keeps the pairing", () => {
-    fc.assert(
+  test("swapping the sides swaps insertions for deletions and keeps the pairing", async () => {
+    await fc.assert(
       fc.property(editArbitrary, (edit) => {
         const { base, revised } = revise(edit);
         const forward = events(base, revised);
@@ -150,8 +150,8 @@ describe("content comparison inside a gap that gained or lost blocks", () => {
     );
   });
 
-  test("a paragraph split or merged at any word reads as one split or merge", () => {
-    fc.assert(
+  test("a paragraph split or merged at any word reads as one split or merge", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 2, max: 12 }), fc.nat(), (length, cut) => {
         const words = Array.from({ length }, (_, word) => `w${String(word)}`);
         const at = 1 + (cut % (length - 1));
@@ -394,8 +394,8 @@ const amendedPairings = (
 
 describe("content comparison pairing inside any gap", () => {
   for (const mode of LABEL_MODES) {
-    test(`neighbouring sections repeating the amended section's wording never change pairings inside it (labels: ${mode})`, () => {
-      fc.assert(
+    test(`neighbouring sections repeating the amended section's wording never change pairings inside it (labels: ${mode})`, async () => {
+      await fc.assert(
         fc.property(
           amendmentArbitrary,
           neighboursArbitrary,
@@ -409,8 +409,8 @@ describe("content comparison pairing inside any gap", () => {
       );
     });
 
-    test(`every kept block pairs with itself, including equal-size gaps (labels: ${mode})`, () => {
-      fc.assert(
+    test(`every kept block pairs with itself, including equal-size gaps (labels: ${mode})`, async () => {
+      await fc.assert(
         fc.property(
           amendmentArbitrary,
           neighboursArbitrary,

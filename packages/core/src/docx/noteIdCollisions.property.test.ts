@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -12,8 +12,8 @@ const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
 
 test(
   "duplicate note edits retain the first owner and deletion cannot revive a later owner",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("footnote", "endnote"),
         fc.integer({ min: 1, max: 16 }),

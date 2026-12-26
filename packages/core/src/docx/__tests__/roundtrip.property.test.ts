@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import {
@@ -311,8 +311,8 @@ function roundTrip(original: PMNode): PMNode {
 describe("DOCX round-trip property tests", () => {
   test(
     "serialization never crashes",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbDocument(), (doc) => {
           const docModel = fromProseDoc(doc, undefined, {
             stylesheetSource: { type: "package" },
@@ -329,8 +329,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "parsing never crashes",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbDocument(), (doc) => {
           const docModel = fromProseDoc(doc, undefined, {
             stylesheetSource: { type: "package" },
@@ -347,8 +347,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "round-trip preserves document structure",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(arbDocument(), (doc) => {
           const result = roundTrip(doc);
           const originalNorm = normalizeDoc(doc);
@@ -363,8 +363,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "round-trip preserves text content exactly",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbDocument(), (doc) => {
           const result = roundTrip(doc);
           // Extract all text from both documents
@@ -380,7 +380,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "multilingual runs retain text and formatting boundaries through repeated saves",
-    () => {
+    async () => {
       const phrase = fc.constantFrom(
         "nájemní smlouva",
         "cafe\u0301",
@@ -410,7 +410,7 @@ describe("DOCX round-trip property tests", () => {
         return offsets;
       };
 
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(fc.tuple(phrase, separator, phrase), {
             minLength: 1,
@@ -444,7 +444,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "round-trip preserves bold marks",
-    () => {
+    async () => {
       // Targeted test: paragraphs with bold text
       const boldDoc = fc
         .array(safeText, { minLength: 1, maxLength: 5 })
@@ -457,7 +457,7 @@ describe("DOCX round-trip property tests", () => {
           ]);
         });
 
-      fc.assert(
+      await fc.assert(
         fc.property(boldDoc, (doc) => {
           const result = roundTrip(doc);
           // Every text node should still be bold
@@ -482,7 +482,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "round-trip preserves italic marks",
-    () => {
+    async () => {
       const italicDoc = fc
         .array(safeText, { minLength: 1, maxLength: 5 })
         .map((texts) => {
@@ -494,7 +494,7 @@ describe("DOCX round-trip property tests", () => {
           ]);
         });
 
-      fc.assert(
+      await fc.assert(
         fc.property(italicDoc, (doc) => {
           const result = roundTrip(doc);
           result.forEach((node) => {
@@ -518,7 +518,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "empty paragraphs survive round-trip",
-    () => {
+    async () => {
       const emptyParaDoc = fc.integer({ min: 1, max: 10 }).map((count) =>
         requireNodeType(schema, "doc").create(
           null,
@@ -528,7 +528,7 @@ describe("DOCX round-trip property tests", () => {
         ),
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(emptyParaDoc, (doc) => {
           const result = roundTrip(doc);
           expect(result.childCount).toBe(doc.childCount);
@@ -541,7 +541,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "alignment attribute survives round-trip",
-    () => {
+    async () => {
       const alignedDoc = fc
         .tuple(safeText, fc.constantFrom("left", "center", "right", "both"))
         .map(([text, alignment]) =>
@@ -552,7 +552,7 @@ describe("DOCX round-trip property tests", () => {
           ]),
         );
 
-      fc.assert(
+      await fc.assert(
         fc.property(alignedDoc, (doc) => {
           const result = roundTrip(doc);
           const originalAlign = doc.firstChild?.attrs["alignment"];
@@ -567,12 +567,12 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "tables survive round-trip",
-    () => {
+    async () => {
       const tableDoc = arbTable().map((table) =>
         requireNodeType(schema, "doc").create(null, [table]),
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(tableDoc, (doc) => {
           const result = roundTrip(doc);
           // The document should contain a table
@@ -592,12 +592,12 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "table text content preserved through round-trip",
-    () => {
+    async () => {
       const tableDoc = arbTable().map((table) =>
         requireNodeType(schema, "doc").create(null, [table]),
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(tableDoc, (doc) => {
           const result = roundTrip(doc);
           expect(result.textContent).toBe(doc.textContent);
@@ -610,8 +610,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "documents with mixed paragraphs and tables round-trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbDocument(), (doc) => {
           const result = roundTrip(doc);
           expect(result.textContent).toBe(doc.textContent);
@@ -624,8 +624,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "tracked change marks survive round-trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbTrackedChangeDocument(), (doc) => {
           const result = roundTrip(doc);
           // Count tracked change marks in original
@@ -669,8 +669,8 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "tracked change author preserved through round-trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbTrackedChangeDocument(), (doc) => {
           const result = roundTrip(doc);
 
@@ -714,7 +714,7 @@ describe("DOCX round-trip property tests", () => {
 
   test(
     "multiple mark combinations survive round-trip",
-    () => {
+    async () => {
       // Generate text with 2-3 marks simultaneously
       const multiMarkDoc = fc
         .tuple(safeText, arbMarks())
@@ -727,7 +727,7 @@ describe("DOCX round-trip property tests", () => {
           ]),
         );
 
-      assertProperty(
+      await assertProperty(
         fc.property(multiMarkDoc, (doc) => {
           const result = roundTrip(doc);
           const originalNorm = normalizeDoc(doc);

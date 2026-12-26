@@ -1209,6 +1209,8 @@ const COMPARE_SKIP_DISPOSITION = {
   // A comparison's session is not held to the locks
   // (`CANONICAL_ADMISSION.comparison`), so a lock refusal here is a defect.
   contentControlLock: "fatal",
+  // Nor to the rule on a field's instruction.
+  insideFieldInstruction: "fatal",
 } as const satisfies Record<FolioAIEditSkipReason, "fatal" | "unwritable">;
 
 export const getCompareSkipDisposition = (

@@ -1,10 +1,14 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { HEALTH_MARKER } from "../test/consumer-scenarios/support/fuzz-health";
 import { classifyFuzzRun } from "../test/fuzz-health";
-import { propertyConfig, propertyTestTimeout } from "../test/property-testing";
+import {
+  propertyConfig,
+  propertyTestTimeout,
+  runDetails,
+} from "../test/property-testing";
 import {
   expectExited,
   runChild,
@@ -44,8 +48,8 @@ describe("fuzz infrastructure health", () => {
     subprocessTestTimeout(),
   );
 
-  test("fast-check 4's actual errorInstance survives reporting", () => {
-    const details = fc.check(
+  test("fast-check 4's actual errorInstance survives reporting", async () => {
+    const details = await runDetails(
       fc.property(fc.constant(1), () => {
         throw new Error("sentinel oracle failure");
       }),
@@ -82,15 +86,16 @@ describe("fuzz infrastructure health", () => {
     }
   });
 
-  test("zero runs, exhausted skips and interrupted runs are infrastructure", () => {
+  test("zero runs, exhausted skips and interrupted runs are infrastructure", async () => {
     const property = fc.property(fc.constant(1), () => true);
     expect(
-      classifyFuzzRun(fc.check(property, propertyConfig({ numRuns: 0 })))
-        .status,
+      classifyFuzzRun(
+        await runDetails(property, propertyConfig({ numRuns: 0 })),
+      ).status,
     ).toBe("infrastructure");
     expect(
       classifyFuzzRun(
-        fc.check(
+        await runDetails(
           fc.property(fc.constant(1), () => {
             fc.pre(false);
           }),
@@ -100,12 +105,11 @@ describe("fuzz infrastructure health", () => {
     ).toBe("infrastructure");
     expect(
       classifyFuzzRun(
-        fc.check(
+        await runDetails(
           property,
           propertyConfig({
             numRuns: 1,
-            interruptAfterTimeLimit: 0,
-            markInterruptAsFailure: true,
+            timeLimitMs: 0,
           }),
         ),
       ).status,

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -168,7 +168,7 @@ describe.each(SESSIONS)("%s session", (session) => {
     "deleting an imported $kind paragraph before $following ($anchors) resolves alike in both modes",
     async ({ kind, following, anchors }) => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom("Moved clause.", "Approved 👍🏽.", "Článek 日本語."),
           async (text) =>
             checkDeletion({ kind, following, anchors, text }, session),

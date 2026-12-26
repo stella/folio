@@ -6,7 +6,7 @@
  * keep how they look.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -283,8 +283,8 @@ const addressFields: fc.Arbitrary<Pick<Hyperlink, "href" | "anchor" | "rId">> =
   );
 
 describe("an address an edit leaves as it is", () => {
-  test("is stored as it was, whatever the edit changes beside it", () => {
-    assertProperty(
+  test("is stored as it was, whatever the edit changes beside it", async () => {
+    await assertProperty(
       fc.property(
         addressFields,
         fc.constantFrom("tooltip", "text"),

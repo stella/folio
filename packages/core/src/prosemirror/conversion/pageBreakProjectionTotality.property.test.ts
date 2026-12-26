@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -254,8 +254,8 @@ const countModelPageBreaks = (blocks: readonly BlockContent[]): number => {
 describe("page-break projection is total", () => {
   test(
     "every placement projects without throwing",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(shapeArbitrary(ALL_SIBLINGS), (shape) => {
           const document = documentFor(shape);
           const projected = toProseDoc(document);
@@ -270,7 +270,7 @@ describe("page-break projection is total", () => {
   test(
     "every placement survives a save",
     async () => {
-      const shapes = fc.sample(shapeArbitrary(SAVEABLE_SIBLINGS), {
+      const shapes = await fc.sample(shapeArbitrary(SAVEABLE_SIBLINGS), {
         numRuns: 60,
         seed: 0x9e3779b9,
       });
@@ -290,7 +290,7 @@ describe("page-break projection is total", () => {
   test(
     "every placement survives the editor round trip",
     async () => {
-      const shapes = fc.sample(shapeArbitrary(SAVEABLE_SIBLINGS), {
+      const shapes = await fc.sample(shapeArbitrary(SAVEABLE_SIBLINGS), {
         numRuns: 60,
         seed: 0x9e3779b9,
       });

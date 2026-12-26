@@ -758,6 +758,9 @@ const explainSkipReason = (reason: string): string => {
   if (reason === "contentControlLock") {
     return "the edit reaches inside a content control whose content is locked, or removes a control that is locked against removal (also by deleting the paragraph or text that holds it); nothing was applied. Leave that control as it is: edit only the text around it, or tell the user the document locks it.";
   }
+  if (reason === "insideFieldInstruction") {
+    return "the place is inside the code of a field that spans several paragraphs, where text shows nothing; nothing was applied. Insert before the field's first paragraph or after its last, which the message names.";
+  }
   if (reason === "protectedReference") {
     return "the edit would change or remove a footnote/endnote reference (a `[^1]` / `[^e1]` marker), or write a marker as text; a reference is not text. Keep every marker your `find` covers in the replacement, in order, or match only the words beside it. To remove a note, use `deleteNote` with its marker.";
   }

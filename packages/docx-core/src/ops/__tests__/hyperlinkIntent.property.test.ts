@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -196,8 +196,8 @@ const expectedTokens = (
   });
 };
 
-test("hyperlink intents have exact inverses and refuse unrepresentable suggestions", () => {
-  assertProperty(
+test("hyperlink intents have exact inverses and refuse unrepresentable suggestions", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...positions),
       fc.constantFrom(...positions),
@@ -302,8 +302,8 @@ test("hyperlink intents have exact inverses and refuse unrepresentable suggestio
   );
 });
 
-test("cross-paragraph hyperlinks preserve formatting and marker identities through exact inverses", () => {
-  assertProperty(
+test("cross-paragraph hyperlinks preserve formatting and marker identities through exact inverses", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...positions),
       fc.constantFrom(...positions),
@@ -394,8 +394,8 @@ test("hyperlink boundaries refuse invalid gaps without changing authored content
   }
 });
 
-test("direct hyperlink intent targets follow the shared external URL policy atomically", () => {
-  assertProperty(
+test("direct hyperlink intent targets follow the shared external URL policy atomically", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("custom+folio:", "ftp://", "file:///"),
       fc.constantFrom("example.org/document", "record42"),

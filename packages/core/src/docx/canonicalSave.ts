@@ -302,9 +302,11 @@ export const serializeCanonicalSave = async ({
     (snapshot.saveBaseline === undefined
       ? bound?.filledParagraphs
       : bound?.reachedParagraphs) ?? [];
+  const editedParagraphs = bound?.editedParagraphs ?? [];
+  const refilledParagraphs = new Set(editedParagraphs.map(idKey));
   const isNoteParagraph = (id: string) =>
     bound?.noteParagraphs.has(id) === true;
-  for (const id of boundParagraphs)
+  for (const id of [...boundParagraphs, ...editedParagraphs])
     if (isNoteParagraph(id)) changedNoteParaIds.add(id);
   const useSelective =
     flags.selectiveSave && options?.mode !== FOLIO_DOCX_SERIALIZATION_MODE.full;
@@ -318,7 +320,9 @@ export const serializeCanonicalSave = async ({
         ...changedBlockIds.filter((id) => !heldBack.has(idKey(id))),
         ...rejectionRewrote,
         ...boundParagraphs,
+        ...editedParagraphs,
       ]),
+      refilledParagraphs,
       structuralChange:
         snapshot.structure === "changed" || bound?.changesBlockControl === true,
       hasUntrackedChanges: false,
@@ -346,6 +350,7 @@ export const serializeCanonicalSave = async ({
             repackDocx(written, {
               onDiagnostic,
               bodyAuthority: "canonical",
+              refilledParagraphs,
               changedNoteParaIds,
               headerFootersAsRead,
             }),
@@ -378,6 +383,7 @@ export const serializeCanonicalSave = async ({
       changedNoteParaIds: new Set([
         ...noteChanges.changedSinceSource,
         ...(bound?.filledParagraphs.filter(isNoteParagraph) ?? []),
+        ...editedParagraphs.filter(isNoteParagraph),
       ]),
     });
   if (bound !== undefined) {
@@ -387,6 +393,7 @@ export const serializeCanonicalSave = async ({
       ["boundControlUnmatched", bound.unmatched],
       ["boundControlUnbound", bound.unbound],
       ["boundControlUnwritten", bound.unwritten],
+      ["boundControlReplaced", bound.replaced],
     ] as const)
       if (count > 0) onDiagnostic({ type, part: "word/document.xml" });
   }

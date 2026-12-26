@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -158,7 +158,7 @@ describe("a w:sectPrChange keeps the section it holds", () => {
 
   test("every declared child comes back inside the snapshot", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...DECLARED_CHILDREN), async (name) => {
+      fc.property(fc.constantFrom(...DECLARED_CHILDREN), async (name) => {
         const snapshot = await savedSnapshot(AUTHORED_CHILD[name]);
         expect({ name, kept: snapshot.includes(`<w:${name}`) }).toEqual({
           name,
@@ -178,16 +178,13 @@ describe("a w:sectPrChange keeps the section it holds", () => {
    */
   test("an element that states nothing is still an element the source had", async () => {
     await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom("lnNumType", "pgBorders"),
-        async (name) => {
-          const snapshot = await savedSnapshot(`<w:${name}/>`);
-          expect({ name, kept: snapshot.includes(`<w:${name}`) }).toEqual({
-            name,
-            kept: true,
-          });
-        },
-      ),
+      fc.property(fc.constantFrom("lnNumType", "pgBorders"), async (name) => {
+        const snapshot = await savedSnapshot(`<w:${name}/>`);
+        expect({ name, kept: snapshot.includes(`<w:${name}`) }).toEqual({
+          name,
+          kept: true,
+        });
+      }),
       propertyConfig({ numRuns: 2 }),
     );
   });

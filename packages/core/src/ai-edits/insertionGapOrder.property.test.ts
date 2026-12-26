@@ -32,7 +32,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -959,7 +959,7 @@ test(
   "blocks put beside one anchor land in requested order in every mode",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
+      fc.property(caseArbitrary, async (setup) => {
         const reviewed = await replay(setup, setup.mode);
         fc.pre(
           readsApart(reviewed.requested) &&
@@ -1043,7 +1043,7 @@ test(
       reviewer.snapshot().blocks.map(({ text }) => text);
 
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: "Numbered clause one".length }),
         fc.constantFrom("Inserted.", "Élément.", "合同条項。", "😀 clause."),
         async (offset, text) => {

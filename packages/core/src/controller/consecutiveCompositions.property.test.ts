@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
@@ -360,7 +360,7 @@ test(
   "every committed composition is in its story once, in every mode",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...STORIES),
         fc.constantFrom(...EDITOR_MODES),
         fc.array(gestureArb, { minLength: 1, maxLength: 7 }),

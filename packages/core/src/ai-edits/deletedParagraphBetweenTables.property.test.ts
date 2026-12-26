@@ -21,7 +21,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -831,7 +831,7 @@ test(
   "a pending whole deletion does not hide the neighbouring table from a divider deletion",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.constantFrom("before", "after"),
         async (length, side) => {
@@ -920,7 +920,7 @@ test(
   "a deleted paragraph beside a table reads the same applied directly and accepted",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
+      fc.property(caseArbitrary, async (setup) => {
         const direct = await replay(setup, "direct");
         const tracked = await replay(setup, "tracked-changes");
         expect(tracked.rejected).toEqual(tracked.original);
@@ -1083,7 +1083,7 @@ test(
   "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted",
   async () => {
     await assertProperty(
-      fc.asyncProperty(addedDeletionArbitrary, async (drawn) => {
+      fc.property(addedDeletionArbitrary, async (drawn) => {
         const later = addedDeletionsOf(drawn);
         const direct = await replay(drawn.setup, "direct", later);
         const tracked = await replay(drawn.setup, "tracked-changes", later);

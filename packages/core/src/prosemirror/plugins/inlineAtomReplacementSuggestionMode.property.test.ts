@@ -6,7 +6,7 @@
  */
 
 import { describe, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, Slice } from "prosemirror-model";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, NodeSelection } from "prosemirror-state";
@@ -165,8 +165,8 @@ describe("suggesting mode replaces a node-selected inline atom as a tracked chan
 
   test(
     "accept-all reads as the direct edit and reject-all restores the original",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.constantFrom(...SELECTABLE_ATOMS),
           letters,

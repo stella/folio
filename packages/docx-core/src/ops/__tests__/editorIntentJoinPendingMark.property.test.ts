@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -353,8 +353,8 @@ describe("a direct join leaves the editing view the editor shows", () => {
 
   test(
     "generated joins beside pending marks leave the view the editor shows",
-    () => {
-      assertProperty(pendingJoins(new Map()), {
+    async () => {
+      await assertProperty(pendingJoins(new Map()), {
         id: "generated joins beside pending marks leave the view the editor shows",
         numRuns: GENERATED_RUNS,
       });
@@ -364,9 +364,9 @@ describe("a direct join leaves the editing view the editor shows", () => {
 
   test(
     "generated joins reach every pending shape with either survivor",
-    () => {
+    async () => {
       const tally: Tally = new Map();
-      checkCoverageSample(pendingJoins(tally), COVERAGE_RUNS);
+      await checkCoverageSample(pendingJoins(tally), COVERAGE_RUNS);
       for (const shape of ["pendingFirst", "pendingNext", "live"])
         for (const survivor of SURVIVORS)
           expect(tally.get(`${shape}:${survivor}:joined`) ?? 0).toBeGreaterThan(

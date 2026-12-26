@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertValidOoxmlNumericIds } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -26,7 +26,7 @@ const invalidId = fc
 
 test("selective saves share imported numeric identities across original and canonical baselines", async () => {
   await assertProperty(
-    fc.asyncProperty(invalidId, async (id) => {
+    fc.property(invalidId, async (id) => {
       const zip = await ZipArchive.read(await createEmptyDocx());
       zip.set(
         "word/document.xml",

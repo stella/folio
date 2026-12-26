@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -104,7 +104,7 @@ test(
   "successive typing follows the replacement caret across comment boundaries",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("x", "é", "👍🏽"),
         fc.integer({ min: 0, max: 3 }),
         async (first, references) => {

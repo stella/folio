@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import type { ParagraphContent } from "../../model/document";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -128,6 +129,54 @@ test("a split or deletion edge at the position's own offset still leaves it unma
       "before",
     ),
   ).toBeUndefined();
+});
+
+describe("a restoration that takes zero-width marks away", () => {
+  const mark = (id: number) =>
+    ({ type: "bookmarkStart", id, name: `m${id}` }) as const;
+  const text: ParagraphContent = {
+    type: "run",
+    content: [{ type: "text", text: "ab" }],
+  };
+  const over = (
+    expected: readonly ParagraphContent[],
+    content: readonly ParagraphContent[],
+  ) => [
+    batch({
+      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+      story,
+      blockId: at(0).blockId,
+      expected,
+      content,
+    }),
+  ];
+
+  test("leaves no place between them", () => {
+    expect(
+      transformPosition(at(0, 1), over([mark(1), mark(2), text], [text])),
+    ).toBeUndefined();
+  });
+
+  test("moves a caret after them to where they were", () => {
+    expect(
+      transformPosition(at(0, 2), over([mark(1), mark(2), text], [text])),
+    ).toEqual(at(0, 0));
+    expect(
+      transformPosition(
+        at(0, 2),
+        over([mark(1), mark(2), text], [mark(1), text]),
+      ),
+    ).toEqual(at(0, 1));
+  });
+
+  test("keeps a caret before them", () => {
+    expect(
+      transformPosition(
+        at(0, 1),
+        over([mark(1), mark(2), text], [mark(1), text]),
+      ),
+    ).toEqual(at(0, 1));
+  });
 });
 
 test("a drawing's image and a control's properties leave a caret in their paragraph where it was", () => {

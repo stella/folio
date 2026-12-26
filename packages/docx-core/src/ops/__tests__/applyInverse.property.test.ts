@@ -1,6 +1,6 @@
 /** Exact inverse and journal sequence laws; fixtures do not register tests. */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import { namedProperty } from "../../../../../test/property-symptoms";
@@ -37,7 +37,7 @@ import {
 setDefaultTimeout(propertyTestTimeout(240_000));
 
 describe("document operations", () => {
-  test("an operation's inverse restores the document exactly", () => {
+  test("an operation's inverse restores the document exactly", async () => {
     const law = (tally: Tally) =>
       fc.property(documentArbitrary, opSeedArbitrary, (document, seed) => {
         const op = opFor(document, seed);
@@ -109,7 +109,7 @@ describe("document operations", () => {
         }
         expectRestores(applied.value, original);
       });
-    assertProperty(
+    await assertProperty(
       namedProperty(
         "inverse.restores-exactly",
         "An operation's inverse restores the document exactly",
@@ -121,7 +121,7 @@ describe("document operations", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
     });
     expectEveryKindApplied(tally);
@@ -129,7 +129,7 @@ describe("document operations", () => {
 
   test(
     "a sequence's inverses in reverse, and a batch's, restore the document exactly",
-    () => {
+    async () => {
       const law = (tally: Tally) =>
         fc.property(
           documentArbitrary,
@@ -181,7 +181,7 @@ describe("document operations", () => {
             expect(wireUndo.value.document).toStrictEqual(original);
           },
         );
-      assertProperty(
+      await assertProperty(
         namedProperty(
           "inverse.sequence-and-batch-restore",
           "A sequence's and a batch's inverses restore the document exactly",
@@ -193,7 +193,7 @@ describe("document operations", () => {
         },
       );
       const tally: Tally = new Map();
-      checkCoverageSample(law(tally), SEQUENCE_COVERAGE_RUNS, {
+      await checkCoverageSample(law(tally), SEQUENCE_COVERAGE_RUNS, {
         map: ([document, seeds], index) => [
           document,
           seeds.map((seed, offset) => inTurn(seed, index + offset)),

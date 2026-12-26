@@ -2942,6 +2942,13 @@ const intentRunFormatting = (
   { from, to, runProps, runPropsPatch }: IntentRunFormattingOptions,
   typed: TypedTextFormatting,
 ) => {
+  // Text stated to have no formatting of its own is written as typed there.
+  if (
+    runProps !== undefined &&
+    runPropsPatch === undefined &&
+    Object.keys(runProps).length === 0
+  )
+    return undefined;
   const authored =
     runProps ?? authoredFormatting(document, { from, to, typed });
   return runPropsPatch === undefined
@@ -7140,13 +7147,21 @@ const finishInStory = ({
         gapBeforeAll(right.at).zeroWidthBefore -
           gapBeforeAll(left.at).zeroWidthBefore,
     )) {
-      const join: JoinInlineOp = {
+      const alike: JoinInlineOp = {
         type: DOCUMENT_OP_TYPES.JOIN_INLINE,
         at,
         depth,
-        ...(seam ? { ifAlike: true } : {}),
+        ifAlike: true,
       };
-      const joined = applyDocumentOp(current, join);
+      const merged = applyDocumentOp(current, alike);
+      if (merged.isErr()) return Result.err(merged.error);
+      // A source cut through a record carrying ids is not a seam: only a
+      // plain join puts it back.
+      const asSeam = seam || merged.value.inverse.length > 0;
+      const join: JoinInlineOp = asSeam
+        ? alike
+        : { type: DOCUMENT_OP_TYPES.JOIN_INLINE, at, depth };
+      const joined = asSeam ? merged : applyDocumentOp(current, join);
       if (joined.isErr()) return Result.err(joined.error);
       compact.push(join);
       steps.push(batchRecord(joined.value));

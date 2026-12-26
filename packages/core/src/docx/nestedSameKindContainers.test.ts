@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -148,8 +148,8 @@ const throughTheEditor = (paragraph: Paragraph): Paragraph => {
 };
 
 describe("a container nested in one of its own kind", () => {
-  test("comes back under the container it was written into", () => {
-    fc.assert(
+  test("comes back under the container it was written into", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...NESTINGS),
         ({ body, parent, child, expected }) => {
@@ -163,8 +163,8 @@ describe("a container nested in one of its own kind", () => {
     );
   });
 
-  test("is a fixed point: the second save writes what the first did", () => {
-    fc.assert(
+  test("is a fixed point: the second save writes what the first did", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...NESTINGS), ({ body }) => {
         const first = serializeParagraph(parseParagraphXml(paragraphXml(body)));
         const second = serializeParagraph(
@@ -181,8 +181,8 @@ describe("a container nested in one of its own kind", () => {
   // Whether modelled or captured, every wrapper here is transparent: the runs
   // it holds print like any other. Losing that text would take a linked clause
   // or a field's result off the page.
-  test("carries the words the wrapper shows", () => {
-    fc.assert(
+  test("carries the words the wrapper shows", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...NESTINGS), ({ body, text }) => {
         expect(
           getParagraphText(parseParagraphXml(paragraphXml(body))),
@@ -192,8 +192,8 @@ describe("a container nested in one of its own kind", () => {
     );
   });
 
-  test("survives the editor under the same container", () => {
-    fc.assert(
+  test("survives the editor under the same container", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...NESTINGS),
         ({ body, parent, child, expected }) => {

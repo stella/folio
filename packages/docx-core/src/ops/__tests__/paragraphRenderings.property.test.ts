@@ -10,7 +10,7 @@
  * agreeing. A replacement that changes any other field is refused.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -84,7 +84,7 @@ const renderedOf = (paragraph: Paragraph, rendering: Rendering): Paragraph => {
 };
 
 describe("normalized list renderings", () => {
-  test("stand in their paragraphs' places and keep the contract", () => {
+  test("stand in their paragraphs' places and keep the contract", async () => {
     const law = (counts: { rendered: number }) =>
       fc.property(
         documentArbitrary,
@@ -133,18 +133,18 @@ describe("normalized list renderings", () => {
           counts.rendered += renderings.size;
         },
       );
-    assertProperty(law({ rendered: 0 }), {
+    await assertProperty(law({ rendered: 0 }), {
       id: "normalized list renderings keep places and the contract",
       numRuns: 300,
     });
     // The property's run count, which the threshold was set for.
     const COVERAGE_RUNS = 300;
     const counts = { rendered: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.rendered).toBeGreaterThan(300);
   });
 
-  test("a replacement that changes any other field is refused", () => {
+  test("a replacement that changes any other field is refused", async () => {
     const law = (counts: { refused: number }) =>
       fc.property(documentArbitrary, fc.nat(), (document, at) => {
         const paragraphs = storyParagraphs(
@@ -180,14 +180,14 @@ describe("normalized list renderings", () => {
         });
         counts.refused += 1;
       });
-    assertProperty(law({ refused: 0 }), {
+    await assertProperty(law({ refused: 0 }), {
       id: "normalized list renderings refuse other changes",
       numRuns: 100,
     });
     // The property's run count, which the threshold was set for.
     const COVERAGE_RUNS = 100;
     const counts = { refused: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.refused).toBeGreaterThan(50);
   });
 

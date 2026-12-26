@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import {
@@ -226,8 +226,8 @@ describe("a numbering definition survives a rebuild from the model", () => {
     ),
   )(
     "any subset of %s's children comes back, in place",
-    (_container, placement) => {
-      fc.assert(
+    async (_container, placement) => {
+      await fc.assert(
         fc.property(
           fc.subarray([...placement.children], {
             minLength: placement.minLength,
@@ -259,8 +259,8 @@ describe("a numbering definition survives a rebuild from the model", () => {
     ),
   )(
     "a rebuilt part is a fixed point of the reader for %s",
-    (_container, placement) => {
-      fc.assert(
+    async (_container, placement) => {
+      await fc.assert(
         fc.property(
           fc.subarray([...placement.children], {
             minLength: placement.minLength,

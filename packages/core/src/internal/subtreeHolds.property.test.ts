@@ -6,7 +6,7 @@
  * REF fields resolve to the same values.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -165,8 +165,8 @@ const sameAnswers = (doc: PMNode): void => {
 };
 
 describe("walks skipping subtrees that hold nothing they need", () => {
-  test("answer what the walks over every node answer", () => {
-    assertProperty(
+  test("answer what the walks over every node answer", async () => {
+    await assertProperty(
       fc.property(
         fc.array(blockOf, { minLength: 1, maxLength: 6 }),
         fc.array(editOf, { minLength: 1, maxLength: 8 }),

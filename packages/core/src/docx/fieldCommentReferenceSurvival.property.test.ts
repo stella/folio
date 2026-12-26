@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -179,7 +179,7 @@ test(
   "nested field wrappers preserve point references through repeated DOCX parsing",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...Object.values(WRAPPERS)), {
           minLength: 1,
           maxLength: 4,

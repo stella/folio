@@ -19,11 +19,17 @@ export type CanonicalGap = (typeof CANONICAL_GAP)[keyof typeof CANONICAL_GAP];
  */
 export const CANONICAL_RULE: {
   readonly contentControlLock: "contentControlLock";
+  readonly fieldInstruction: "fieldInstruction";
   readonly linkSuggestionShape: "linkSuggestionShape";
   readonly revisionContentShape: "revisionContentShape";
   readonly tableSnapshotPresence: "tableSnapshotPresence";
 } = {
   contentControlLock: "contentControlLock",
+  /**
+   * Text, a table or a paragraph cannot go between a field's `begin` and
+   * `separate`: that is its instruction, which shows nothing.
+   */
+  fieldInstruction: "fieldInstruction",
   /**
    * A suggested link change cannot leave a piece of a link holding only
    * bookmark or comment markers, nor copy content that names a record of its
@@ -56,11 +62,13 @@ export type CanonicalRule =
 /** The editor message, in the folio catalog, a host shows for a refusal under each rule. */
 export const CANONICAL_RULE_MESSAGE_KEYS: {
   readonly contentControlLock: "editor.contentLocked";
+  readonly fieldInstruction: "editor.changeNotApplied";
   readonly linkSuggestionShape: "editor.linkSuggestionUnavailable";
   readonly revisionContentShape: "editor.suggestionUnavailable";
   readonly tableSnapshotPresence: "editor.changeNotApplied";
 } = {
   contentControlLock: "editor.contentLocked",
+  fieldInstruction: "editor.changeNotApplied",
   linkSuggestionShape: "editor.linkSuggestionUnavailable",
   revisionContentShape: "editor.suggestionUnavailable",
   tableSnapshotPresence: "editor.changeNotApplied",

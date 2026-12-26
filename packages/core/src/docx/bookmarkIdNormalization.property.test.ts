@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -45,8 +45,8 @@ const semanticProjection = (doc: ReturnType<typeof toProseDoc>) => {
 describe("imported bookmark collisions", () => {
   test(
     "every range survives with unique ids and repair is a fixed point",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.integer({ min: 0, max: 12 }), {
             minLength: 1,
@@ -100,7 +100,7 @@ describe("imported bookmark collisions", () => {
 
   test(
     "a renumbered bookmark takes an id no revision or annotation holds",
-    () => {
+    async () => {
       const HELD = {
         insertion: (id: number) =>
           `<x:ins x:id="${id}" x:author="A"><x:r><x:t>i</x:t></x:r></x:ins>`,
@@ -117,7 +117,7 @@ describe("imported bookmark collisions", () => {
         (kind): kind is keyof typeof HELD => kind in HELD,
       );
       const PARTS = ["word/document.xml", "word/header1.xml"] as const;
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.uniqueArray(fc.integer({ min: 0, max: 6 }), {
             minLength: 1,

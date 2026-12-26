@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FolioDocxReviewer } from "../../packages/core/src/ai-edits/headless";
 import { prepareCanonicalDocxInput } from "../../packages/core/src/docx/canonicalSessionInput";
@@ -188,8 +188,8 @@ const removesContent = (
 
 test(
   "opaque payload survives paragraph-mark resolution independently of logical width",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom(...MARKS),
         fc.constantFrom(...ANCESTRY),

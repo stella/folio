@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -218,7 +218,7 @@ function makeTable(
 describe("table splitting with footnotes (property)", () => {
   test(
     "random tables and footnotes keep positive slices, preserve rows, avoid overlap, and place notes on their reference row's page",
-    () => {
+    async () => {
       const itemArb = fc.oneof(
         fc.record({
           kind: fc.constant("para" as const),
@@ -246,7 +246,7 @@ describe("table splitting with footnotes (property)", () => {
         }),
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.array(itemArb, { minLength: 1, maxLength: 7 }),
           fc.constantFrom(1 as const, 2 as const),

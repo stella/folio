@@ -6,7 +6,7 @@
  * (fonts, languages) keeps the comparison refused.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -116,9 +116,9 @@ describe("default formatting the source lacks", () => {
 
   test(
     "of any resettable kind and value is isolated",
-    () => {
+    async () => {
       const twips = fc.integer({ min: 1, max: 2880 });
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.record(
             {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -104,8 +104,8 @@ test.each([
 
 test(
   "the revision census reserves every grid revision id and detects collisions",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: MAX_REVISION_ID }), (id) => {
         const document = documentOf(id);
         expect(identityKeysIn(document.package.document.content)).toEqual([

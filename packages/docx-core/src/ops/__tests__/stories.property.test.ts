@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 /** Story generators extend the operation oracle beyond the main body. */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -186,8 +186,8 @@ describe("all-story operation laws", () => {
     }
   });
 
-  test("generated text, formatting, split and join operations are exact and local in every story", () => {
-    fc.assert(
+  test("generated text, formatting, split and join operations are exact and local in every story", async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[A-Za-z]{2,12}$/),
         fc.nat(),
@@ -282,7 +282,7 @@ describe("all-story operation laws", () => {
     );
   });
 
-  test("the existing rich operation generator exercises every other story with the same inverse and locality oracle", () => {
+  test("the existing rich operation generator exercises every other story with the same inverse and locality oracle", async () => {
     const law = (counts: { applied: number }) =>
       fc.property(documentArbitrary, opSeedArbitrary, (source, seed) => {
         const stories = [
@@ -383,18 +383,18 @@ describe("all-story operation laws", () => {
           }
         }
       });
-    assertProperty(law({ applied: 0 }), {
+    await assertProperty(law({ applied: 0 }), {
       numRuns: 100,
       id: "the existing rich operation generator exercises every other story with the same inverse and locality oracle",
     });
     // The property's run count, which the threshold was set for.
     const COVERAGE_RUNS = 100;
     const counts = { applied: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.applied).toBeGreaterThan(50);
   });
 
-  test("the rich operation generator acts on a text box's paragraphs, named through the story drawing it, as on a story of its own", () => {
+  test("the rich operation generator acts on a text box's paragraphs, named through the story drawing it, as on a story of its own", async () => {
     const box = {
       kind: "textBox",
       host: OP_STORIES.MAIN,
@@ -475,18 +475,18 @@ describe("all-story operation laws", () => {
           ],
         });
       });
-    assertProperty(law({ applied: 0 }), {
+    await assertProperty(law({ applied: 0 }), {
       numRuns: 100,
       id: "the rich operation generator acts on a text box's paragraphs, named through the story drawing it, as on a story of its own",
     });
     const COVERAGE_RUNS = 100;
     const counts = { applied: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.applied).toBeGreaterThan(20);
   });
 
-  test("generated header/footer variants, note references and section properties have exact inverses", () => {
-    fc.assert(
+  test("generated header/footer variants, note references and section properties have exact inverses", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("header", "footer"),
         fc.constantFrom("default", "first", "even"),

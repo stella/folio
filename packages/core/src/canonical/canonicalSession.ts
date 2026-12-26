@@ -34,6 +34,7 @@ import {
   combineRecordedRevisions,
   commentOpeningAtAcceptedCaret,
   DOCUMENT_OP_REFUSAL_REASONS,
+  DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type DocumentOpRefusal,
@@ -59,7 +60,9 @@ import {
   paragraphsThroughTextBoxes,
   readerCapturesIn,
   type RecordedRevisionIds,
+  type ReturningText,
   sameStory,
+  type SequencedBatch,
   suggestedCommentIds,
   suggestionRevisionIds,
   suggestionRevisionInfos,
@@ -164,7 +167,7 @@ import { canonicalJson } from "../utils/canonicalJson";
 import { itemBefore } from "../utils/listItems";
 import { runEveryStep } from "../utils/runEveryStep";
 import { rehomedIntent, rehomedOp } from "./canonicalContentPlacement";
-import { CanonicalIdLease } from "./canonicalIdLease";
+import { CanonicalIdLease, namedRevisionIds } from "./canonicalIdLease";
 import {
   type CanonicalInlineCommentContext,
   type CanonicalInlineProjectionArgs,
@@ -211,6 +214,11 @@ import {
 } from "./canonicalSourceNormalization";
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
+import {
+  instructionViolationBetween,
+  instructionViolationMessage,
+  outsideFieldInstruction,
+} from "./fieldInstructions";
 import {
   preserveOwnedSources,
   preservePropertySources,
@@ -531,6 +539,8 @@ export type CanonicalCommittedBatch = {
   inverse: readonly DocumentOp[];
   version: number;
   origin: CanonicalOrigin;
+  /** A person typed, composed or pasted what the batches put in. */
+  typed?: true;
 };
 export type CanonicalSessionMode =
   { type: "editing" } | { type: "suggesting"; author: string };
@@ -2029,6 +2039,16 @@ export type CanonicalInputSemantic =
   | "replacement"
   | "structure";
 
+/**
+ * Input whose text a person put in with it. Every other edit is a command's or
+ * a host's, who is told of a refusal and decides whether to repeat the edit.
+ */
+const TYPED_SEMANTICS: ReadonlySet<CanonicalInputSemantic> = new Set([
+  "typing",
+  "composition",
+  "paste",
+]);
+
 const UNDO_GROUP_WINDOW_MS = 500;
 
 const samePosition = (left: TextPosition, right: TextPosition): boolean =>
@@ -2290,6 +2310,8 @@ export type CanonicalSessionAdmission =
 
 type StageOptions = {
   typing?: CanonicalTyping;
+  /** Whether a person typed, composed or pasted what the batches put in. */
+  typed?: boolean;
   /** Defaults to an edit. */
   admission?: CanonicalAdmission;
   state: EditorState;
@@ -2797,11 +2819,12 @@ class CanonicalSession {
   private intentMode(
     document: Document,
     intent: EditorIntent,
+    mode: CanonicalSessionMode = this.mode,
   ): Result<EditorIntentMode, DocumentOpRefusal> {
     const leased =
       this.leased === undefined ? {} : { idLease: this.leased.lease };
     if (
-      this.mode.type === "editing" &&
+      mode.type === "editing" &&
       !this.intentNeedsIdentityIds(document, intent)
     )
       return Result.ok({
@@ -2817,7 +2840,7 @@ class CanonicalSession {
     if (allocated.isErr()) return allocated;
     const ids = allocated.value;
     return Result.ok(
-      this.mode.type === "editing"
+      mode.type === "editing"
         ? {
             type: "editing",
             newIds: ids.newIds,
@@ -2830,7 +2853,7 @@ class CanonicalSession {
             ...leased,
             revision: {
               id: ids.revisionId,
-              author: this.mode.author,
+              author: mode.author,
               date: new Date().toISOString(),
             },
             newIds: ids.newIds,
@@ -3414,7 +3437,10 @@ class CanonicalSession {
     if (mode.isErr()) return refuseOp(mode.error);
     const compiled = this.requireMutationOps().compileEditorIntent(
       this.currentDocument,
-      { intent, mode: mode.value },
+      {
+        intent: outsideFieldInstruction(this.currentDocument, intent),
+        mode: mode.value,
+      },
     );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
@@ -3471,6 +3497,7 @@ class CanonicalSession {
       selection: postSelection,
       origin: "input",
       history: joins ? "joined" : "opened",
+      typed: TYPED_SEMANTICS.has(semantic),
       ...(semantic === "typing" && inputFrom === inputTo && text.length > 0
         ? { typing: { at: start.value, after: caret, text } }
         : {}),
@@ -3699,7 +3726,7 @@ class CanonicalSession {
       const mode = this.intentMode(document, intent);
       if (mode.isErr()) return intentRefusal(mode.error);
       const compiled = this.requireMutationOps().compileEditorIntent(document, {
-        intent,
+        intent: outsideFieldInstruction(document, intent),
         mode: mode.value,
         firstBlockId: this.nextBlockId,
       });
@@ -3936,6 +3963,7 @@ class CanonicalSession {
       selection: postSelection,
       origin: "input",
       history: "opened",
+      typed: TYPED_SEMANTICS.has(semantic),
       ...(stagedApplied === undefined ? {} : { stagedApplied }),
       ...(admission === undefined ? {} : { admission }),
       onPublish: (inverse, version, shown) => {
@@ -4650,6 +4678,120 @@ class CanonicalSession {
     });
   }
 
+  /**
+   * Type again text a refused edit took with it, where the client followed
+   * its place to: as its author typed it, directly or as their suggestion,
+   * in the formatting it had, as a local edit and an undo step of its own.
+   * Every selection moves over it as over text put in before it.
+   */
+  prepareReturnedText(
+    state: EditorState,
+    { at, runs, author }: ReturningText,
+  ): Result<CanonicalCommit, CanonicalSessionError> {
+    const projected = this.projectStory(OP_STORIES.MAIN);
+    if (projected.isErr()) return projected;
+    const checked = this.checkState(state, projected.value);
+    if (checked.isErr()) return checked;
+    const shown = projected.value.selectionAt(state);
+    if (shown.isErr()) return shown;
+    const mode: CanonicalSessionMode =
+      author === undefined
+        ? { type: "editing" }
+        : { type: "suggesting", author };
+    let document = this.currentDocument;
+    let point = at;
+    const batches: (readonly DocumentOp[])[] = [];
+    const over: SequencedBatch[] = [];
+    const edits: (OperationEffect & RecordedRevisionIds)[] = [];
+    for (const { text, formatting = {} } of runs) {
+      const intent = {
+        type: "replaceText",
+        from: point,
+        to: point,
+        text,
+        runProps: formatting,
+      } as const satisfies EditorIntent;
+      const typedAs = this.intentMode(document, intent, mode);
+      if (typedAs.isErr()) return intentRefusal(typedAs.error);
+      const compiled = this.requireMutationOps().compileEditorIntent(document, {
+        intent,
+        mode: typedAs.value,
+      });
+      if (compiled.isErr()) return intentRefusal(compiled.error);
+      const { ops, selection: caret } = compiled.value;
+      const applied =
+        compiled.value.applied === undefined
+          ? this.requireMutationOps().applyDocumentOps(document, ops)
+          : Result.ok(compiled.value.applied);
+      if (applied.isErr()) return intentRefusal(applied.error);
+      const { inverse, touched, revisions, folded } = applied.value;
+      document = applied.value.document;
+      point = caret;
+      batches.push(ops);
+      over.push({
+        schema: DOCUMENT_OP_SCHEMA_VERSION,
+        opId: "returned-text",
+        actor: "returned-text",
+        baseRev: over.length,
+        revision: over.length + 1,
+        ops,
+      });
+      edits.push({ inverse, touched, revisions, folded });
+    }
+    const moved = (selection: CanonicalSelection): CanonicalSelection =>
+      this.requireMutationOps().remoteSelection({
+        selection,
+        over,
+        previous: this.currentDocument,
+        document,
+        story: selection.head.story,
+        affinity: "after",
+      });
+    const selection = moved(shown.value);
+    const storySelections = [...this.storySelections].map(
+      ([key, held]) => [key, moved(held)] as const,
+    );
+    const preDocument = this.currentDocument;
+    return this.stage({
+      state,
+      batches,
+      selection,
+      origin: "input",
+      history: "opened",
+      typed: true,
+      stagedApplied: {
+        ...this.requireMutationOps().combineEditEffects(document, edits),
+        ...combineRecordedRevisions(edits),
+      },
+      onPublish: (inverse, version, postSelection) => {
+        for (const [key, held] of storySelections)
+          this.storySelections.set(key, held);
+        this.breakUndoGroup();
+        const entry = {
+          type: "applied",
+          inverse,
+          preSelection: shown.value,
+          postSelection,
+          preDocument,
+          postDocument: this.currentDocument,
+          version,
+          origin: "input",
+          semantic: "paste",
+          grouping: "isolated",
+          time: Date.now(),
+          boundary: this.groupingBoundary,
+        } as const satisfies AppliedJournalEntry;
+        this.applied.push({
+          entries: [entry],
+          undo: { type: "entries" },
+          preSelection: shown.value,
+          postSelection,
+        });
+        this.undone.length = 0;
+      },
+    });
+  }
+
   /** Both history stacks as they stand after `change`, top steps first rebased. */
   private rebasedHistory(
     change: ClientDocumentChange,
@@ -4785,6 +4927,9 @@ class CanonicalSession {
       selection: undone.group.postSelection,
       origin: "redo",
       history: "redo",
+      typed: undone.group.entries.every(({ semantic }) =>
+        TYPED_SEMANTICS.has(semantic),
+      ),
       // Redo applies again an edit the locks admitted on this document.
       admission: CANONICAL_ADMISSION.restage,
       ...(propertySourceDocument === undefined
@@ -4841,6 +4986,7 @@ class CanonicalSession {
     previousProjection,
     remote,
     typing,
+    typed = false,
     admission = this.lockAdmission,
   }: StageOptions): Result<CanonicalCommit, CanonicalSessionError> {
     if (remote !== undefined && remote.length !== batches.length)
@@ -4869,6 +5015,19 @@ class CanonicalSession {
       admission,
     });
     if (locked !== null) return lockRefusal(locked);
+    // Another author's edit is already part of the document.
+    const inInstruction =
+      origin === "remote"
+        ? null
+        : instructionViolationBetween({
+            before: this.currentDocument,
+            after: applied.value.document,
+            admission,
+          });
+    if (inInstruction !== null)
+      return refuse(instructionViolationMessage(inInstruction), {
+        rule: CANONICAL_RULE.fieldInstruction,
+      });
     if (propertySourceDocument !== undefined)
       applied.value.document = preservePropertySources({
         target: applied.value.document,
@@ -5139,7 +5298,10 @@ class CanonicalSession {
         packageParagraphIdIndex(this.currentDocument.package);
         this.currentProjection = heldBody;
         if (leaseJudgement?.type === "allowed")
-          this.leased?.commit(leaseJudgement.census, leaseJudgement.ids);
+          this.leased?.commit(leaseJudgement.census, [
+            ...leaseJudgement.ids,
+            ...(origin === "remote" ? [] : namedRevisionIds(batches)),
+          ]);
         // Save changes are cumulative against the save baseline, including
         // undo/redo, and against a pending one from its version on. They are
         // published with the model, never with a staged projection.
@@ -5187,6 +5349,7 @@ class CanonicalSession {
           inverse: applied.value.inverse,
           version: this.currentVersion,
           origin,
+          ...(typed ? { typed } : {}),
         };
         if (typing !== undefined) {
           recordCanonicalTyping(committed, transaction, {

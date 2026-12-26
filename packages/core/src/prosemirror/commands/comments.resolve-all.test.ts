@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { history, undoDepth } from "prosemirror-history";
 import type { Node as PMNode } from "prosemirror-model";
 import {
@@ -234,8 +234,8 @@ const expectEquivalent = (state: EditorState) => {
 describe("resolve-all command equivalence", () => {
   test(
     "matches the legacy whole-document range over mixed paragraph and table revisions",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(paragraphCase, { minLength: 2, maxLength: 6 }),
           fc.constantFrom("none", "trIns", "trDel"),

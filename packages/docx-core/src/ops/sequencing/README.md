@@ -72,7 +72,10 @@ sides, and one id then stands for them all; a concurrent decision naming some
 of those pieces and not the others is refused, since it would decide all of
 them or none. `applyBatch` reports what each operation joined
 (`absorbedRevisions`), and the sequencer and each client measure it where they
-apply a batch and hand it to `transformBatch`: no batch carries it. A revision
+apply a batch and hand it to `transformBatch`: no batch carries it. The same
+goes for the paragraph length each split found (`splitLengths`): text typed
+into an empty paragraph someone splits stays with the paragraph's id, and text
+typed at the start of one holding content goes with that content. A revision
 decision names its revisions, not positions: it
 passes a concurrent direct positional edit (typing, an inline insertion, a
 deletion, a format, an inline record split or join, a paragraph split,
@@ -121,7 +124,8 @@ kind retain their existing ordering.
 ## Inline insertions
 
 Typing, an inserted atom and the inverse of a deletion that cut no record
-compile to `insertContent` with a closed slice (`openStart` and `openEnd` 0) of runs, text and atoms, without zero-width leaves, comment references or
+compile to `insertContent` with a closed slice (`openStart` and `openEnd` 0)
+of runs, text and atoms, without zero-width leaves, comment references or
 paragraphs (`isInlineInsertion`). Such an insertion moves every later offset
 of its paragraph by its width. At its own offset the zero-width gaps decide;
 at the same gap the batch sequenced later goes after the one sequenced
@@ -143,13 +147,43 @@ and a range that ends there stays before it: the inserted runs carry the
 formatting they were typed with, so a concurrent format or deletion never
 takes them in, in either order. A range the insertion falls strictly inside
 is split around it: a format into two formats, a direct deletion into two
-deletions. A tracked deletion around the point, a tracked insertion inside a
-direct deletion, and a range with preconditions or joins reaching the point
-refuse. Insertion at the start of a paragraph a concurrent join appends
-refuses, as for text. A paragraph split at the insertion's point refuses,
-unless the insertion is tracked: that is a cut at a tracked change's edge
-(see below), and the one sequenced later goes after the other, as two
-insertions at one gap do.
+deletions. A tracked deletion or a tracked format around content sequenced
+before it refuses: its second piece needs an id nobody supplied. Content
+sequenced after a tracked deletion around its point goes to the end of the
+struck text, and content sequenced after a tracked format goes in at its
+point, where it refuses when it would cut the formatted run. A range with
+preconditions or joins reaching the point refuses. Insertion at the start of
+a paragraph a concurrent join appends refuses, as for text.
+
+A paragraph split at an insertion's point leaves the content in the first
+half, against the text it was typed after, or in the second when nothing
+stands before it, whichever applies first. In an empty paragraph it stays in
+the half that keeps the paragraph's id. An insertion that supplies ids for a
+record it cuts there refuses. A tracked insertion is a cut at a
+tracked change's edge (see below): the one sequenced later goes after the
+other, as two insertions at one gap do.
+
+Text typed into a standing record (a pending insertion, a content control, a
+wrapper, a link) compiles to a slice open into that record: one chain of
+copies of the records it continues, on the sides of the caret that hold them
+(`continuedInsertion.ts`). The records keep their ids and fields whatever
+happens elsewhere in the paragraph, so it is an inline insertion too. At a
+gap shared with another insertion each stays against a record it continues,
+which decides the order whichever was sequenced first; where either order
+serves both, the later one goes after, and where neither does the pair
+refuses. At a split it stays in the half holding its record. A concurrent
+deletion can take the last of the record: the operation cannot say so, so
+the rebased batch is fitted where it applies (`applyRebasedBatch`), by the
+authority and by the client alike. The text then continues the record on the
+other side or, gone from both, stands as an insertion of its own under the
+record's author, date and id. Text inside a tracked record it cannot cut, as
+where a concurrent suggested deletion joined struck text on both sides of its
+gap, goes to the record's end. The authority broadcasts the fitted operation.
+
+A client that takes a pending edit back and puts it again elsewhere tags both
+steps with that edit (`moved`, on its own `ClientChangeBatch` only, never on
+the wire). A later pending edit inside or after the moved text follows it
+(`movedText.ts`), and so does a caret there (`transformPosition`).
 
 Each sequenced `insertContent` records whether it cut a record carrying an
 id (a revision or a content control) in two (`cutIdentified`). Two
@@ -173,14 +207,20 @@ concurrent insertion puts at its gap separates the records it would have
 joined, whichever applies first, so the join is dropped there: two typings
 at one point stay two runs in either order. A concurrent insertion, format
 or seam join at its offset passes, and so does a paragraph split or join
-away from it. A direct deletion reaching its offset refuses: it may remove
-whole records beside the seam, so other records meet there in one order than
-in the other. A tracked deletion reaching it removes nothing and passes, as
-a pair that records other cuts in the two orders (see below). A split at its
-offset, a hard join there and a comment anchor there still refuse.
+away from it. A deletion reaching its offset passes: a direct one may leave
+other records meeting there, which the join merges only when they are alike,
+and a tracked one removes nothing; the two orders may record other cuts (see
+below). The seam joins that end a batch only tidy what its edits left, so
+they never cost those edits: where one cannot be placed, or a concurrent
+operation cannot be carried past the edits to it, it is dropped. Where a
+direct deletion touches directly typed text, the two arrival orders may
+therefore cut the same formatted text into other runs: sequenced after the
+deletion, the typing joins the run now beside it, and sequenced before it,
+the runs stay as the deletion left them. Everyone in one room holds the
+authority's cuts.
 
-A slice with open ends merges with the records at its point, and a slice
-holding zero-width leaves, comment references or paragraphs depends on
+Any other slice with open ends, such as the inverse of a deletion that cut
+runs, merges with the records at its point, and a slice holding zero-width leaves, comment references or paragraphs depends on
 what lies there: such an `insertContent` stays block-scoped.
 
 ## Tracked changes beside concurrent cuts
@@ -270,7 +310,9 @@ their own fields and where they begin and end: a change of a record's own
 fields alone spans that record's leaves, and a change of record boundaries
 alone is an empty span at the boundary. An edit reaching into the span is
 refused with `blockConflict`; a comment's anchor reaches into it when one of
-its ends lies strictly inside it. Any other edit passes: rebased over the
+its ends lies strictly inside it. An insertion inside the span passes when
+the restoration changes only the records around its leaves, as taking a
+suggested deletion back does, and both contents take it. Any other edit passes: rebased over the
 restoration, its positions after the span move by the width the span
 changes; the restoration rebased over the edit states the paragraph the
 edit leaves, before and after it, applying the edit to that paragraph alone,
@@ -363,7 +405,8 @@ boundary, which the join's effect counts at the first paragraph's end
 `yields`: no concurrent edit is refused over it. A direct deletion that takes content across
 the seam takes the seam too. Where it left a part of that record, the two
 orders leave the same text and formatting in differently cut runs. A seam join
-an author sent refuses as any other cut does.
+ending an author's batch goes too where an edit leaves it no place, and the
+author's edits stand (see Inline insertions).
 
 ## Id leases
 
@@ -417,7 +460,17 @@ reports enters the session through `prepareRemote`. Deliveries may repeat or
 arrive out of order: revisions already applied are ignored and later ones
 wait for the gap. A rejected batch, or a pending batch the client dropped, is
 taken back the same way and reported to the host (`localEditRefused`), never
-lost silently. After a disconnection the unanswered batch is submitted again
+lost silently. The text it typed goes back in: the client keeps what still
+stood of it, follows its place over every change, and the controller types it
+again as a new local edit (`returnText`), in its formatting, directly or as a
+suggestion of its author, whichever it was. That edit is an undo step of its
+own. The refusal is reported all the same, with `textReturned`: no typed text
+is missing. Nothing is typed again while a composition is pending, while the
+authority may still sequence the batch, where the place is gone, while the
+editor takes no local edits, or for an actor the authority no longer admits,
+and one text goes back at most three times. Only text a person typed or pasted
+goes back: runs, tabs and line breaks, not a refused deletion, decision or
+pasted structure, nor an edit a host made, which hears of the refusal. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
 a composition is pending. The controller holds no Yjs state. A subscriber or

@@ -6,7 +6,7 @@
  * the effective strike and double strike of every saved run are the source's.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -97,7 +97,7 @@ const effective = (xml: string, style: Stated) =>
 describe("strike under a paragraph style", () => {
   test("an edited run keeps the strike and double strike it showed", async () => {
     await assertProperty(
-      fc.asyncProperty(statedArbitrary, statedArbitrary, async (style, run) => {
+      fc.property(statedArbitrary, statedArbitrary, async (style, run) => {
         const reviewer = await FolioDocxReviewer.fromBuffer(
           await packageOf(style, run),
         );

@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createCanonicalEditorHarness } from "../../../../test/canonicalEditorHarness";
 import {
@@ -11,13 +11,13 @@ import { createEmptyDocument } from "../utils/createDocument";
 
 setDefaultTimeout(propertyTestTimeout(10_000));
 
-test("canonical drivers release owned DOM across overlapping mount and teardown sequences", () => {
+test("canonical drivers release owned DOM across overlapping mount and teardown sequences", async () => {
   // Driver-only tests missed global registration leaking into later test modules.
   const ambient = typeof document !== "undefined";
   const registered = GlobalRegistrator.isRegistered;
   const fetchBefore = globalThis.fetch;
   const urlBefore = globalThis.URL;
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(fc.nat(5), { minLength: 1, maxLength: 20 }),
       (sequence) => {

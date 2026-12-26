@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -276,7 +276,7 @@ const threading = ({
 describe("saving threaded comments is a fixed point after the first save", () => {
   test("co-located reply ranges retain their order through the reviewer", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: 4 }), async (replyCount) => {
+      fc.property(fc.integer({ min: 1, max: 4 }), async (replyCount) => {
         const forest: GeneratedComment[] = [
           {
             parent: null,
@@ -333,7 +333,7 @@ describe("saving threaded comments is a fixed point after the first save", () =>
 
   test("every part is byte-stable from the second save on", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         commentForest,
         fc.constantFrom("separate", "shared"),
         fc.constantFrom("anchored", "missing"),
@@ -419,7 +419,7 @@ const listPlacements = (commentsXml: string): ListPlacement[] => {
 describe("saving an edited comment keeps the comment list's other children", () => {
   test("every child that is no comment survives both writers in place", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         commentForest,
         listChildArbitrary,
         fc.nat(),
@@ -513,7 +513,7 @@ describe("saving an edited comment keeps the comment list's other children", () 
 
   test("a list holding no comment follows the model in both writers", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...LIST_CHILDREN), {
           minLength: 1,
           maxLength: 3,

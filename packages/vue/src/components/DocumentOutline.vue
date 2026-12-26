@@ -26,6 +26,13 @@
     <div v-else class="folio-outline-header">
       <div class="folio-outline-heading-row">
         <span class="folio-outline-title">{{ t("editor.outlineTitle") }}</span>
+        <Select
+          class="folio-outline-depth"
+          :aria-label="t('editor.outlineDepthLabel')"
+          :items="depthItems"
+          :value="String(outlineDepth)"
+          @change="onDepthChange"
+        />
         <button
           v-if="surface === 'expanded'"
           type="button"
@@ -38,18 +45,6 @@
           <MaterialSymbol name="close" :size="16" aria-hidden="true" />
         </button>
       </div>
-      <label class="folio-outline-depth-control">
-        <span>{{ t("editor.outlineDepthLabel") }}</span>
-        <select
-          :aria-label="t('editor.outlineDepthLabel')"
-          :value="outlineDepth"
-          @change="onDepthChange"
-        >
-          <option :value="2">{{ t("editor.outlineDepthTwo") }}</option>
-          <option :value="3">{{ t("editor.outlineDepthThree") }}</option>
-          <option value="all">{{ t("editor.outlineDepthAll") }}</option>
-        </select>
-      </label>
     </div>
     <OutlineRail
       :items="items"
@@ -77,7 +72,7 @@ import {
   useOutlineDrawerFocus,
 } from "../composables/useOutlineDrawerFocus";
 import { useTranslation } from "../i18n";
-import type { OutlineItem } from "../ui/folio-ui";
+import type { FolioSelectItem, OutlineItem } from "../ui/folio-ui";
 import { useFolioUI } from "../ui/folio-ui";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
 
@@ -111,7 +106,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
-const { OutlineRail } = useFolioUI();
+const { OutlineRail, Select } = useFolioUI();
 const navRef = ref<HTMLElement | null>(null);
 const closeDrawer = () => emit("close");
 useOutlineDrawerFocus({
@@ -121,9 +116,13 @@ useOutlineDrawerFocus({
   onClose: closeDrawer,
 });
 const outlineLabel = computed(() => t("editor.showDocumentOutline"));
-const onDepthChange = (event: Event) => {
-  if (!(event.currentTarget instanceof HTMLSelectElement)) return;
-  const value = event.currentTarget.value;
+// The value says what it is by itself; its name is for assistive technology.
+const depthItems = computed<FolioSelectItem[]>(() => [
+  { value: "2", label: t("editor.outlineDepthTwo") },
+  { value: "3", label: t("editor.outlineDepthThree") },
+  { value: "all", label: t("editor.outlineDepthAll") },
+]);
+const onDepthChange = (value: string) => {
   if (value === "all") {
     emit("outlineDepthChange", "all");
     return;
@@ -216,33 +215,8 @@ const handleJump = (id: string) => {
   padding-block: 0.25rem;
   padding-inline: 0.75rem 0.375rem;
 }
-.folio-outline-depth-control {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem;
-  min-height: 2rem;
-  padding-block: 0.125rem;
-  padding-inline: 0.75rem 0.375rem;
-  color: var(--doc-text-muted);
-  font-size: 0.6875rem;
-}
-.folio-outline-depth-control span {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.folio-outline-depth-control select {
-  flex: none;
-  min-width: 32px;
-  max-width: 60%;
-  min-height: 2rem;
-  padding-inline: 0.25rem;
-  border: 1px solid var(--doc-border);
-  border-radius: 0.25rem;
-  background: var(--doc-page);
-  color: var(--doc-text);
-  font: inherit;
+.folio-outline-depth {
+  margin-inline-start: auto;
 }
 .folio-outline-title {
   font-size: 0.75rem;

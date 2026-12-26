@@ -217,6 +217,7 @@ import {
 import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
+import { holdsRefilled, type SourceReplayOptions } from "./sourceBlockMatching";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import { editedStyle } from "./styleEdits";
 import {
@@ -1644,6 +1645,7 @@ async function processNewHyperlinks(
  */
 export type RepackOptions = SaveDiagnosticOptions &
   DocumentBodyAuthorityOptions &
+  SourceReplayOptions &
   HeaderFootersAsReadOptions & {
     /** Compression level (0-9, default: 6) */
     compressionLevel?: number;
@@ -1972,6 +1974,7 @@ const cloneDocxZip = (source: ZipArchive): ZipArchive => source.clone();
 
 type FinishRepackOptions = SaveDiagnosticOptions &
   DocumentBodyAuthorityOptions &
+  SourceReplayOptions &
   HeaderFootersAsReadOptions & {
     document: Document;
     originalZip: ZipArchive;
@@ -2028,6 +2031,7 @@ const finishRepack = async ({
   headerFootersAsRead,
   onDiagnostic,
   bodyAuthority,
+  refilledParagraphs,
   sectionEndpointRemoval,
   sectionReferenceRemovals,
 }: FinishRepackOptions): Promise<ArrayBuffer> => {
@@ -2072,7 +2076,12 @@ const finishRepack = async ({
     originalDocument === undefined
       ? undefined
       : readRootNamespaceBindings(originalDocument.xml),
-    { xml: originalDocument?.xml, onDiagnostic, bodyAuthority },
+    {
+      xml: originalDocument?.xml,
+      onDiagnostic,
+      bodyAuthority,
+      refilledParagraphs,
+    },
   );
   let written: WrittenDocument | undefined;
   if (originalDocument?.xml) {
@@ -2109,6 +2118,7 @@ const finishRepack = async ({
     zip: outputZip,
     compressionLevel,
     onDiagnostic,
+    refilledParagraphs,
     ...(headerFootersAsRead === undefined ? {} : { headerFootersAsRead }),
   });
 
@@ -2228,6 +2238,7 @@ async function repackDocxWithSectionEndpointRemoval({
     updateModifiedDate,
     onDiagnostic: options.onDiagnostic,
     bodyAuthority: options.bodyAuthority,
+    refilledParagraphs: options.refilledParagraphs,
     ...(modifiedBy !== undefined ? { modifiedBy } : {}),
     ...(changedNoteParaIds !== undefined ? { changedNoteParaIds } : {}),
     ...(headerFootersAsRead !== undefined ? { headerFootersAsRead } : {}),
@@ -2329,6 +2340,7 @@ export async function repackDocxFromRaw(
       xml: rawContent.documentXml ?? undefined,
       onDiagnostic: options.onDiagnostic,
       bodyAuthority: options.bodyAuthority,
+      refilledParagraphs: options.refilledParagraphs,
     },
   );
   let written: WrittenDocument | undefined;
@@ -2357,6 +2369,7 @@ export async function repackDocxFromRaw(
     zip: newZip,
     compressionLevel,
     onDiagnostic: options.onDiagnostic,
+    refilledParagraphs: options.refilledParagraphs,
     ...(options.headerFootersAsRead === undefined
       ? {}
       : { headerFootersAsRead: options.headerFootersAsRead }),
@@ -3197,6 +3210,7 @@ async function rebindWatermarkRelIds({
  * root can keep any prefix binding only the source document declared.
  */
 type CollectHeaderFooterUpdatesOptions = SaveDiagnosticOptions &
+  SourceReplayOptions &
   HeaderFootersAsReadOptions & {
     sourceZip: ZipArchive;
   };
@@ -3240,6 +3254,7 @@ export async function collectHeaderFooterUpdates(
     sourceZip,
     onDiagnostic,
     headerFootersAsRead,
+    refilledParagraphs,
   }: CollectHeaderFooterUpdatesOptions,
 ): Promise<Map<string, string>> {
   const updates = new Map<string, string>();
@@ -3271,6 +3286,7 @@ export async function collectHeaderFooterUpdates(
         );
         if (
           sourceFile !== null &&
+          !holdsRefilled(headerFooter.content, refilledParagraphs) &&
           heldAsRead(headerFooter, headerFootersAsRead?.get(rId))
         )
           continue;
@@ -3285,6 +3301,7 @@ export async function collectHeaderFooterUpdates(
             claimed: doc.package.foreignNamespaces,
             onDiagnostic,
             originalBuffer: doc.originalBuffer,
+            refilledParagraphs,
           }),
         );
       }
@@ -3298,6 +3315,7 @@ export async function collectHeaderFooterUpdates(
  * Serialize modified headers and footers into the ZIP
  */
 type SerializeHeadersFootersOptions = SaveDiagnosticOptions &
+  SourceReplayOptions &
   HeaderFootersAsReadOptions & {
     doc: Document;
     zip: ZipArchive;
@@ -3309,11 +3327,13 @@ async function serializeHeadersFootersToZip({
   compressionLevel,
   onDiagnostic,
   headerFootersAsRead,
+  refilledParagraphs,
 }: SerializeHeadersFootersOptions): Promise<void> {
   const compressionOptions = { level: compressionLevel };
   for (const [filename, xml] of await collectHeaderFooterUpdates(doc, {
     sourceZip: zip,
     onDiagnostic,
+    refilledParagraphs,
     ...(headerFootersAsRead === undefined ? {} : { headerFootersAsRead }),
   })) {
     zip.set(filename, xml, compressionOptions);

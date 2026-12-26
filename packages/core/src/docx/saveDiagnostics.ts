@@ -15,6 +15,11 @@ export type SaveDiagnostic =
    * no node folio can write, or the control is of a kind it does not write.
    */
   | { type: "boundControlUnwritten"; part: string }
+  /**
+   * Accepting a suggestion in a bound control replaced the value an edit gave
+   * another control on the same node: the decision is the later edit.
+   */
+  | { type: "boundControlReplaced"; part: string }
   /** A piece split off a bound control that stays was written without the binding. */
   | { type: "boundControlUnbound"; part: string };
 export type SaveDiagnosticOptions = {

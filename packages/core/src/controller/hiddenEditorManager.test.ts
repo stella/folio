@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import {
   AllSelection,
@@ -273,10 +273,10 @@ const assertNotePasteRefusal = ({
 
 test(
   "external note attribution reaches paste refusal in both session modes without mutation",
-  () => {
+  async () => {
     GlobalRegistrator.register();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc
             .stringMatching(/^[a-z]{1,12}$/u)
@@ -303,10 +303,10 @@ test(
 
 test(
   "blank note occurrence identities reach paste refusal without mutation",
-  () => {
+  async () => {
     GlobalRegistrator.register();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(fc.constantFrom(" ", "\t", "\r", "\n", "\u00a0", "\u2028"), {
             maxLength: 16,
@@ -2095,7 +2095,7 @@ test.each(["editing", "suggesting"] as const)(
 
 test(
   "canonical undescribed commands preserve non-document effects and refuse raw mutations",
-  () => {
+  async () => {
     GlobalRegistrator.register();
     type Counts = {
       selection: number;
@@ -2217,7 +2217,7 @@ test(
             }
           },
         );
-      assertProperty(
+      await assertProperty(
         law({ selection: 0, probe: 0, mutation: 0, pluginMutation: 0 }),
         {
           id: "canonical undescribed commands preserve non-document effects and refuse raw mutations",
@@ -2232,7 +2232,7 @@ test(
         mutation: 0,
         pluginMutation: 0,
       };
-      checkCoverageSample(law(counts), RUNS);
+      await checkCoverageSample(law(counts), RUNS);
       for (const count of Object.values(counts))
         expect(count).toBeGreaterThan(0);
     } finally {

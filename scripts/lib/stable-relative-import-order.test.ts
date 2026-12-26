@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import coreManifest from "../../packages/core/package.json";
 import {
@@ -67,8 +67,8 @@ const relativeImportSpans = (lines: readonly string[]) => {
 };
 
 describe("stableRelativeImportOrder", () => {
-  test("canonicalizes every relative-import permutation without moving external imports", () => {
-    fc.assert(
+  test("canonicalizes every relative-import permutation without moving external imports", async () => {
+    await fc.assert(
       fc.property(
         firstGroupPermutation,
         secondGroupPermutation,

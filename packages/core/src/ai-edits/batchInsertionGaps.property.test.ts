@@ -26,7 +26,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -622,7 +622,7 @@ test(
   "a batch puts blocks in the gaps they land in one at a time, in batch order, tracked and direct alike",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
+      fc.property(caseArbitrary, async (setup) => {
         const reviewed = await replay(setup);
         // A deletion made one at a time after the insertions goes in the
         // batch, which must apply it too.

@@ -41,6 +41,9 @@ const WP_NS =
   "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const WPS_NS =
+  "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 const W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml";
 const DOCUMENT_NAMESPACES = `xmlns:wp="${WP_NS}" xmlns:a="${A_NS}" xmlns:pic="${PIC_NS}"`;
 
@@ -128,6 +131,26 @@ const drawing = (ctx: Context, media: number): string => {
   );
 };
 
+type TextBoxSpec = Extract<Inline, { t: "textBox" }>;
+
+/** A text box as a drawing, and as the older picture that restates it. */
+const textBox = (
+  ctx: Context,
+  { id: paragraph, text }: TextBoxSpec,
+): string => {
+  const id = ctx.drawings();
+  const extent = 'cx="1828800" cy="457200"';
+  const content = `<w:txbxContent><w:p w14:paraId="${specParaId(paragraph)}">${textRun(text)}</w:p></w:txbxContent>`;
+  return (
+    `<w:r><mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:wps="${WPS_NS}" Requires="wps">` +
+    `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent ${extent}/>` +
+    `<wp:docPr id="${id}" name="Text Box ${id}"/><a:graphic><a:graphicData uri="${WPS_NS}">` +
+    `<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>` +
+    `<wps:txbx>${content}</wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>` +
+    `<mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="Text Box ${id}" style="width:144pt;height:36pt"><v:textbox>${content}</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r>`
+  );
+};
+
 const markerId = (ctx: Context, name: string): number => {
   let id = ctx.markerIds.get(name);
   if (id === undefined) {
@@ -193,6 +216,8 @@ const renderInline = (ctx: Context, item: Inline, row: RowRevision): string => {
     }
     case "image":
       return ctx.story ? "" : drawing(ctx, Math.max(0, Math.floor(item.media)));
+    case "textBox":
+      return ctx.story ? "" : textBox(ctx, item);
     case "bookmarkStart":
       return ctx.pairedBookmarks.has(item.name)
         ? `<w:bookmarkStart w:id="${markerId(ctx, `bookmark:${item.name}`)}" w:name="${escapeXml(item.name)}"/>`
@@ -611,7 +636,11 @@ export const renderFixtureSpec = async (
   }
 
   const paraIds = new Set<string>();
-  for (const p of bodyParagraphs(spec)) paraIds.add(specParaId(p.id));
+  for (const p of bodyParagraphs(spec)) {
+    paraIds.add(specParaId(p.id));
+    for (const item of inlinesOf(p.content))
+      if (item.t === "textBox") paraIds.add(specParaId(item.id));
+  }
   for (const story of [...spec.headers, ...spec.footers])
     for (const p of story) paraIds.add(specParaId(p.id));
   const bytes = await wordPackage({

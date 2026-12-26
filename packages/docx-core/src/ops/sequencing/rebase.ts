@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { gapBeforeAll } from "../gaps";
 import { idKey } from "../ids";
 import { compareGaps } from "../leaves";
+import { newHalfOfSplit } from "../splitHalf";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -10,6 +11,8 @@ import {
   type InsertContentOp,
   type OpStory,
   type RevisionAbsorption,
+  SPLIT_HALVES,
+  type SplitBlockOp,
   type TextPosition,
 } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
@@ -19,6 +22,7 @@ import {
   isAnchoredComment,
   passCommentAnchor,
 } from "./commentTransform";
+import { continuedInsertion } from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -27,6 +31,7 @@ import {
   type SequencedOpEffect,
 } from "./envelope";
 import {
+  isSeamJoin,
   isYieldingSeam,
   seamOverDeletion,
   yieldingSeamOver,
@@ -166,8 +171,12 @@ const refusal = (op: DocumentOp, over: DocumentOp, message: string) =>
 
 type PairOptions = {
   op: DocumentOp;
+  /** The paragraph length `op` found where it applied, a foreign split. */
+  opSplitLength?: number | undefined;
   over: DocumentOp;
   effect: SequencedOpEffect | undefined;
+  /** The paragraph length `over` found where it applied, a split. */
+  splitLength?: number | undefined;
   order: "before" | "after";
   rules: PairRules;
 };
@@ -343,7 +352,10 @@ const decisionOverEdit = ({
   }
   // A tracked edit records revisions of its own, which may continue a
   // decided one: decided in one order and not in the other.
-  if (editRevision(over) !== undefined)
+  if (
+    editRevision(over) !== undefined ||
+    continuedInsertion(over) !== undefined
+  )
     return refusal(
       op,
       over,
@@ -360,8 +372,10 @@ const decisionOverEdit = ({
 
 const transformRestoredOp = ({
   op,
+  opSplitLength,
   over,
   effect,
+  splitLength,
   order,
   rules,
 }: PairOptions): Result<readonly DocumentOp[], BatchRejection> => {
@@ -414,7 +428,14 @@ const transformRestoredOp = ({
       "Overlapping a potentially fragmented tracked deletion requires source-bound revision identities.",
     );
   // Inline insertions, and inline record splits and joins.
-  const inline = rules.transformInlinePair({ op, over, effect, order });
+  const inline = rules.transformInlinePair({
+    op,
+    opSplitLength,
+    over,
+    effect,
+    splitLength,
+    order,
+  });
   if (inline !== undefined) return inline;
   if (
     op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION &&
@@ -1049,6 +1070,46 @@ const joinEffectAfter = (
   return after(firstLength, firstZeroWidth);
 };
 
+/**
+ * The length of the paragraph a foreign insertion or split addresses once
+ * `op` has applied before it; `moved` is the foreign operation past `op`.
+ */
+const lengthAfter = (
+  length: number,
+  foreign: InsertContentOp | SplitBlockOp,
+  op: DocumentOp,
+  moved: DocumentOp | undefined,
+): number => {
+  const { blockId, offset } = foreign.at;
+  if (op.type === DOCUMENT_OP_TYPES.INSERT_TEXT)
+    return op.at.blockId === blockId ? length + op.text.length : length;
+  if (isInlineInsertion(op))
+    return op.at.blockId === blockId ? length + insertionWidth(op) : length;
+  if (isAnchoredComment(op))
+    return anchorPoints(op).at(-1)?.blockId === blockId ? length + 1 : length;
+  if (op.type === DOCUMENT_OP_TYPES.DELETE_RANGE)
+    return !op.revision &&
+      op.from.blockId === blockId &&
+      op.to.blockId === blockId
+      ? length - (op.to.offset - op.from.offset)
+      : length;
+  if (op.type !== DOCUMENT_OP_TYPES.SPLIT_BLOCK || op.at.blockId !== blockId)
+    return length;
+  const second = length - op.at.offset;
+  if (op.at.offset !== offset)
+    return op.at.offset > offset ? op.at.offset : second;
+  if (moved?.type !== foreign.type) return second;
+  // At the split's own offset the half it went into is told by its id: the
+  // paragraph's own, or the new one, which either half may take.
+  const keepsId = moved.at.blockId === blockId;
+  const newHalf = newHalfOfSplit({
+    newHalf: op.newHalf,
+    offset: op.at.offset,
+    length,
+  });
+  return keepsId === (newHalf === SPLIT_HALVES.SECOND) ? op.at.offset : second;
+};
+
 type RebaseOptions = TransformOptions & { rules: PairRules };
 
 /**
@@ -1091,9 +1152,11 @@ export const rebaseBatch = (
       const next: typeof ops = [];
       let remote: readonly DocumentOp[] = [other];
       let remoteEffect = sequenced.effects?.at(index);
-      const lastEdit = ops.findLastIndex(({ op }) => !isYieldingSeam(op));
-      // Set when the foreign operation cannot be carried to the yielding
-      // seams that end the batch, which then go: nothing else follows them.
+      let splitLength = options.splitLengths?.at(batchIndex)?.at(index);
+      // The seam joins ending the batch only merge runs its edits put side by
+      // side: they go where the foreign operation cannot be carried to them,
+      // or leaves them no place, and the edits stand.
+      const lastEdit = ops.findLastIndex((entry) => !isSeamJoin(entry.op));
       let seamsLost = false;
       // Whether a direct join's effect still counts the zero-width leaves at
       // its boundary: without them no insertion takes a seam over it.
@@ -1113,7 +1176,8 @@ export const rebaseBatch = (
               next.push({ op: seam, decisionScope: undefined });
             continue;
           }
-        }
+        } else if (seamsLost) continue;
+        const endingSeam = lastEdit >= 0 && opIndex > lastEdit;
         if (decidesPartOfJoined(op, other, absorbed?.at(index)))
           return refusal(
             op,
@@ -1161,10 +1225,14 @@ export const rebaseBatch = (
               op: candidate.op,
               over: remoteOp,
               effect: remoteEffect,
+              splitLength,
               order,
               rules,
             });
-            if (transformed.isErr()) return transformed;
+            if (transformed.isErr()) {
+              if (endingSeam) continue;
+              return transformed;
+            }
             const retained = retainedDecisionScope({
               decision: candidate.op,
               edit: remoteOp,
@@ -1190,16 +1258,17 @@ export const rebaseBatch = (
               : undefined;
         // The foreign operation passes a yielding seam as it is.
         if (opIndex === ops.length - 1 || isYieldingSeam(op)) continue;
+        // A seam join moves no offset, so every piece passes it as it is.
+        if (remote.length > 1 && isSeamJoin(op)) continue;
         if (remote.length > 1) {
-          if (opIndex === lastEdit) {
-            seamsLost = true;
-            continue;
-          }
-          return refusal(
-            op,
-            other,
-            "An expanded foreign deletion requires a sequence partition.",
-          );
+          if (opIndex !== lastEdit)
+            return refusal(
+              op,
+              other,
+              "An expanded foreign deletion requires a sequence partition.",
+            );
+          seamsLost = true;
+          continue;
         }
         // The next local operation is addressed after this original local
         // operation. Move the foreign operation into that coordinate space.
@@ -1233,13 +1302,19 @@ export const rebaseBatch = (
               ? Result.ok([remoteOp])
               : transformOp({
                   op: remoteOp,
+                  opSplitLength: splitLength,
                   over: op,
+                  // Both stand in the paragraph the insertion was measured in.
+                  splitLength:
+                    remoteEffect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
+                      ? remoteEffect.paragraphLength
+                      : undefined,
                   effect: undefined,
                   order: reciprocalOrder,
                   rules,
                 });
           if (mapped.isErr()) {
-            if (opIndex !== lastEdit) return mapped;
+            if (opIndex < lastEdit || lastEdit < 0) return mapped;
             seamsLost = true;
             break;
           }
@@ -1263,46 +1338,27 @@ export const rebaseBatch = (
             story !== undefined &&
             sameStory(story, remoteOp.at.story)
           ) {
-            let nextLength = remoteEffect.paragraphLength;
-            if (
-              op.type === DOCUMENT_OP_TYPES.INSERT_TEXT &&
-              op.at.blockId === remoteOp.at.blockId
-            )
-              nextLength += op.text.length;
-            if (isInlineInsertion(op) && op.at.blockId === remoteOp.at.blockId)
-              nextLength += insertionWidth(op);
-            if (
-              isAnchoredComment(op) &&
-              anchorPoints(op).at(-1)?.blockId === remoteOp.at.blockId
-            )
-              nextLength += 1;
-            if (
-              op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
-              !op.revision &&
-              op.from.blockId === remoteOp.at.blockId &&
-              op.to.blockId === remoteOp.at.blockId
-            )
-              nextLength -= op.to.offset - op.from.offset;
-            if (
-              op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
-              op.at.blockId === remoteOp.at.blockId
-            ) {
-              const shifted = mapped.value.at(0);
-              nextLength =
-                op.at.offset > remoteOp.at.offset ||
-                (op.at.offset === remoteOp.at.offset &&
-                  shifted?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
-                  shifted.at.blockId === remoteOp.at.blockId)
-                  ? op.at.offset
-                  : nextLength - op.at.offset;
-            }
-            if (nextLength !== remoteEffect.paragraphLength) {
-              remoteEffect = {
-                ...remoteEffect,
-                paragraphLength: nextLength,
-              };
-            }
+            const paragraphLength = lengthAfter(
+              remoteEffect.paragraphLength,
+              remoteOp,
+              op,
+              mapped.value.at(0),
+            );
+            if (paragraphLength !== remoteEffect.paragraphLength)
+              remoteEffect = { ...remoteEffect, paragraphLength };
           }
+          if (
+            remoteOp.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
+            splitLength !== undefined &&
+            story !== undefined &&
+            sameStory(story, remoteOp.at.story)
+          )
+            splitLength = lengthAfter(
+              splitLength,
+              remoteOp,
+              op,
+              mapped.value.at(0),
+            );
         }
         remote = reciprocal;
       }

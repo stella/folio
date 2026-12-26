@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -193,7 +193,7 @@ describe("nested field-code visibility oracle", () => {
     "every reader shows exactly the result-region sentinels",
     async () => {
       await fc.assert(
-        fc.asyncProperty(generatedCase, async (generated) => {
+        fc.property(generatedCase, async (generated) => {
           const { xml, visibleLevels } = buildNestedFieldXml(generated);
           const expected = visibleLevels
             .map((visible, level) => (visible ? level : null))

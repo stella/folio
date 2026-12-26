@@ -7,7 +7,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -198,8 +198,8 @@ describe("fields in text boxes", () => {
 
   test(
     "show on the page what updating them writes",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(caseArb, (blocks) =>
           withFakeTextMeasure(() => {
             const document = buildDocument(blocks);

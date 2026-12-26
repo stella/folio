@@ -7,7 +7,7 @@
  * its links and its tracked state survive a full save and reopen.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -346,7 +346,7 @@ describe("edits inside links that hold tracked changes", () => {
       expect(trackedInsideLink(paragraphContent(document, id))).toBe(false);
 
     await assertProperty(
-      fc.asyncProperty(stepArbitrary(widths), async (step) => {
+      fc.property(stepArbitrary(widths), async (step) => {
         const { blockId, edit, tracked } = step;
         const before = unitsOf(paragraphContent(document, blockId));
         const left = before[step.from - 1];

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -34,8 +34,8 @@ const paragraphSpec = fc.record({
 });
 
 describe("incremental paragraph measurement", () => {
-  test("remeasures only blocks touched by arbitrary edit ranges", () => {
-    fc.assert(
+  test("remeasures only blocks touched by arbitrary edit ranges", async () => {
+    await fc.assert(
       fc.property(
         fc.array(paragraphSpec, { minLength: 1, maxLength: 200 }),
         fc.integer({ min: 0, max: 20_000 }),
@@ -79,8 +79,8 @@ describe("incremental paragraph measurement", () => {
     );
   });
 
-  test("matches full measurement after a localized paragraph edit shifts later positions", () => {
-    fc.assert(
+  test("matches full measurement after a localized paragraph edit shifts later positions", async () => {
+    await fc.assert(
       fc.property(
         fc.array(paragraphSpec, { minLength: 2, maxLength: 200 }),
         fc.integer({ min: 0, max: 20_000 }),
@@ -140,8 +140,8 @@ const spacedParagraphSpec = fc.record({
 describe("incremental measurement of resolved spacing", () => {
   test(
     "an edit that changes a neighbour's resolved spacing measures as a full pass",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(spacedParagraphSpec, { minLength: 2, maxLength: 40 }),
           fc.nat(),

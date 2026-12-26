@@ -5,7 +5,7 @@
  * §17.6.18): a paragraph still pending deletion holds no break of its own.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -138,7 +138,7 @@ test(
   "a run of deletions before a table leaves the sections it leaves directly",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (drawn) => {
+      fc.property(caseArbitrary, async (drawn) => {
         const bytes = await fixture(drawn);
         const direct = await deleteInTurn(bytes, drawn, "direct");
         const pending = await deleteInTurn(bytes, drawn, drawn.mode);

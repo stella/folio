@@ -823,6 +823,7 @@ export const createHiddenEditorManager = (
       session,
       getState: () => (view === mountedView ? mountedView.state : null),
       publish: (commit) => publishRemote(session, commit),
+      takesLocalEdits: () => !deps.getReadOnly(),
       onEditableChange: () => syncEditable(),
       onRemoteSelections: (selections) =>
         deps.onRemoteSelectionsChange(selections),

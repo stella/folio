@@ -15,7 +15,7 @@
  */
 
 import type React from "react";
-import { type RefObject, useCallback, useMemo, useRef } from "react";
+import { type RefObject, Suspense, useCallback, useMemo, useRef } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -23,7 +23,7 @@ import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import type { HeadingInfo } from "@stll/folio-core/utils/headingCollector";
 import type { OutlineDepth } from "@stll/folio-core/utils/outlineDepth";
 
-import type { OutlineItem } from "../ui/folio-ui";
+import { type OutlineItem, useFolioUI } from "../ui/folio-ui";
 import { FolioOutlineRail } from "../ui/folio-ui-context";
 import { PanelLeftOpenIcon, XIcon } from "./editorIcons";
 import { useDrawerFocus } from "./panelDrawer";
@@ -57,6 +57,62 @@ export type DocumentOutlineProps = {
   /** Close the opened outline (after a jump, Escape, or the close button). */
   onClose?: () => void;
   width?: number;
+};
+
+const DEPTH_TRIGGER_STYLE = { width: "auto", height: 28 } as const;
+
+type OutlineDepthSelectProps = {
+  depth: OutlineDepth;
+  onDepthChange: (depth: OutlineDepth) => void;
+};
+
+/** Which heading levels the outline lists. The value says so by itself, so
+ *  the name is there for assistive technology only. */
+const OutlineDepthSelect = ({
+  depth,
+  onDepthChange,
+}: OutlineDepthSelectProps) => {
+  const t = useTranslations("folio");
+  const {
+    Root: Select,
+    Trigger: SelectTrigger,
+    Value: SelectValue,
+    Popup: SelectPopup,
+    Item: SelectItem,
+  } = useFolioUI().Select;
+  const choices = [
+    { depth: 2, label: t("editor.outlineDepthTwo") },
+    { depth: 3, label: t("editor.outlineDepthThree") },
+    { depth: "all", label: t("editor.outlineDepthAll") },
+  ] as const satisfies readonly { depth: OutlineDepth; label: string }[];
+  const handleValueChange = useCallback(
+    (value: string | null) => {
+      if (value === "all") onDepthChange("all");
+      else if (value !== null) onDepthChange(value === "3" ? 3 : 2);
+    },
+    [onDepthChange],
+  );
+  return (
+    <Select onValueChange={handleValueChange} value={String(depth)}>
+      <SelectTrigger
+        aria-label={t("editor.outlineDepthLabel")}
+        className="ms-auto min-h-0 min-w-0 border-transparent bg-transparent text-xs text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)]"
+        size="sm"
+        style={DEPTH_TRIGGER_STYLE}
+      >
+        <SelectValue>
+          {choices.find((choice) => choice.depth === depth)?.label}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {choices.map((choice) => (
+          <SelectItem key={choice.depth} value={String(choice.depth)}>
+            {choice.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
 };
 
 export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
@@ -197,6 +253,14 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
           <span className="folio-outline-title">
             {t("editor.outlineTitle")}
           </span>
+          {/* The default select loads on first use; the outline, and the
+              editor around it, must not wait for it. */}
+          <Suspense fallback={null}>
+            <OutlineDepthSelect
+              depth={outlineDepth}
+              onDepthChange={onOutlineDepthChange}
+            />
+          </Suspense>
           {surface === "expanded" && onClose && (
             <button
               aria-label={t("common.closeDialog")}
@@ -210,25 +274,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
             </button>
           )}
         </div>
-        <label className="folio-outline-depth-control">
-          <span>{t("editor.outlineDepthLabel")}</span>
-          <select
-            aria-label={t("editor.outlineDepthLabel")}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              if (value === "all") {
-                onOutlineDepthChange("all");
-                return;
-              }
-              onOutlineDepthChange(value === "3" ? 3 : 2);
-            }}
-            value={outlineDepth}
-          >
-            <option value={2}>{t("editor.outlineDepthTwo")}</option>
-            <option value={3}>{t("editor.outlineDepthThree")}</option>
-            <option value="all">{t("editor.outlineDepthAll")}</option>
-          </select>
-        </label>
       </div>
       {rail}
     </nav>

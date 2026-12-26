@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { type Node as ProseMirrorNode, Slice } from "prosemirror-model";
 import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -130,10 +130,10 @@ const minimalDeps = (
 
 test(
   "every listed edit is refused under its kind's ground, the page holds the document, and each refusal is reported once",
-  () => {
+  async () => {
     const releaseDom = acquireHarnessDom();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(fc.constantFrom(...Object.values(LISTED_EDITS)), {
             minLength: 1,
@@ -280,10 +280,10 @@ test("a refusal names the edit and the gate's reason", () => {
 
 test(
   "a header editor refuses every listed edit, read-only or not, and reports each once",
-  () => {
+  async () => {
     const releaseDom = acquireHarnessDom();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(
             fc.tuple(
@@ -389,10 +389,10 @@ test(
 
 test(
   "a note editor refuses every listed edit, read-only or not, and reports each once",
-  () => {
+  async () => {
     const releaseDom = acquireHarnessDom();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(
             fc.tuple(

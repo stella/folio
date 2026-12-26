@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { gridSpanInColumns } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -820,7 +820,11 @@ describe("table geometry round trip", () => {
       columnWidths: [2400],
       rows: [["Nested schedule"]],
     } as const satisfies BodyItem;
-    const paragraph = (text: string) => ({ kind: "paragraph", text }) as const;
+    const paragraph = (text: string) =>
+      ({
+        kind: "paragraph",
+        text,
+      }) as const;
     const baseTable = {
       kind: "table",
       columnWidths: [2400, 2400],
@@ -867,7 +871,7 @@ describe("table geometry round trip", () => {
   test(
     "accepting reproduces the target's table model and rejecting reproduces the base's",
     async () => {
-      const roundTripProperty = fc.asyncProperty(
+      const roundTripProperty = fc.property(
         tableArbitrary(),
         tableArbitrary(),
         async (baseTable, targetTable) => {
