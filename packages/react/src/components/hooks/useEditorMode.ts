@@ -40,8 +40,11 @@ export type UseEditorModeReturn = {
   readOnlyReason: EditorReadOnlyReason | null;
   /** True when the mode is `"suggesting"`. */
   trackChangesOn: boolean;
-  /** Toggle between `"editing"` and `"suggesting"`. */
-  toggleTrackChanges: () => void;
+  /**
+   * Toggle between `"editing"` and `"suggesting"`; null where the host holds
+   * the mode and takes no change of it.
+   */
+  toggleTrackChanges: (() => void) | null;
   /** Display mode for the tracked-changes overlay (`all-markup` by default). */
   displayMode: DisplayMode;
   setDisplayMode: (mode: DisplayMode) => void;
@@ -116,7 +119,10 @@ export function useEditorMode({
     readOnly,
     readOnlyReason,
     trackChangesOn,
-    toggleTrackChanges,
+    toggleTrackChanges:
+      modeProp === undefined || onModeChange !== undefined
+        ? toggleTrackChanges
+        : null,
     displayMode: effectiveDisplayMode,
     setDisplayMode,
   };

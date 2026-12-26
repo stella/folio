@@ -15,6 +15,7 @@
     "bold": "הדגש",
     "boldShortcut": "הדגש (Ctrl+B)",
     "bulletList": "רשימת תבליטים",
+    "changesGroup": "שינויים",
     "checkingDocxEditDescription": "עדיין נבדק אם ניתן לערוך DOCX זה בבטחה. נסה שוב לאחר סיום טעינת המסמך.",
     "checkingDocxEditTitle": "בודק את המסמך",
     "clearDate": "נקה תאריך",
@@ -43,6 +44,7 @@
     "comment": "הערה",
     "comments": {
       "addPlaceholder": "הוסף תגובה...",
+      "authors": "מחברי ההערות",
       "cancel": "ביטול",
       "hideAll": "הסתר הערות",
       "moreReplies": "{count} תשובות נוספות",
@@ -133,6 +135,7 @@
         "displayTextHint": "ברירת המחדל היא הטקסט שנבחר",
         "displayTextLabel": "טקסט לתצוגה",
         "displayTextPlaceholder": "טקסט לתצוגה",
+        "documentChanged": "המסמך השתנה בזמן שהחלון הזה היה פתוח, ולכן הקישור לא נשמר. סגרו את החלון ונסו שוב.",
         "invalidUrl": "הזן URL חוקי",
         "linkTo": "קשר אל",
         "removeLink": "הסר קישור",
@@ -493,10 +496,12 @@
     "lockFile": "נעל קובץ",
     "markupView": {
       "allMarkup": "כל הסימונים",
+      "label": "סימונים מוצגים",
       "noMarkup": "ללא סימונים",
       "original": "מקור",
       "simple": "סימון פשוט"
     },
+    "moreActions": "פעולות נוספות",
     "moreFormatting": "אפשרויות עיצוב נוספות",
     "networkError": "שגיאת רשת. בדוק את החיבור לאינטרנט ונסה שוב.",
     "nextChange": "השינוי הבא",
@@ -556,6 +561,7 @@
     "selectAll": "בחר הכל",
     "showDetails": "הצג פרטים",
     "somethingWentWrong": "משהו השתבש",
+    "styleGroup": "סגנון",
     "styles": {
       "heading1": "כותרת 1",
       "heading2": "כותרת 2",
@@ -563,7 +569,8 @@
       "normalText": "רגיל",
       "selectAriaLabel": "בחר סגנון פיסקה",
       "subtitle": "כותרת משנה",
-      "title": "כותרת"
+      "title": "כותרת",
+      "unnamed": "סגנון ללא שם"
     },
     "synced": "מסונכרן",
     "syncing": "מסנכרן",
@@ -654,12 +661,17 @@
       "tableOfContents": "תוכן עניינים",
       "watermark": "סימן מים"
     },
+    "toolbarLoadFailed": "סרגל הכלים לא נטען.",
     "trackedChanges": {
       "heldByLock": "פקד תוכן נעול מונע קבלה או דחייה של שינוי זה.",
       "mainTextOnly": "אפשר לסקור שינויים רק בטקסט הראשי.",
       "replaced": "הוחלף",
       "unknown": "לא ידוע",
       "with": "ב-"
+    },
+    "trackingMode": {
+      "label": "מצב עריכה",
+      "suggesting": "הצעות"
     },
     "trackingOff": "מעקב: כבוי",
     "trackingOn": "מעקב: מופעל",

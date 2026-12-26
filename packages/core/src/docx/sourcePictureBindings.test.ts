@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { Document, Image } from "../types/document";
 import { parseDocx } from "./parser";
 import { RELATIONSHIP_TYPES } from "./relsParser";
@@ -82,7 +83,7 @@ for (const [name, binding] of Object.entries(BINDINGS)) {
 
 test("a picture an edit binds to nothing or to a file link is refused", async () => {
   const dangling = await open(BINDINGS["a file link"]);
-  pictureOf(dangling.document).rId = "rId991";
+  pictureOf(dangling.document).rId = fixtureRelationshipId("rId991");
   await expect(save(dangling.document)).rejects.toBeInstanceOf(
     CanonicalImageRelationshipRefusalError,
   );

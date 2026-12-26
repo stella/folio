@@ -134,6 +134,7 @@ export type FolioCommandArguments = {
   setFontFamily: [fontName: string];
   clearFontFamily: [];
   setUnderlineStyle: [style: string, color?: TextColorAttrs];
+  /** Without a tooltip a replaced link keeps its own; "" takes it off. */
   setHyperlink: [href: string, tooltip?: string];
   removeHyperlink: [];
   insertHyperlink: [text: string, href: string, tooltip?: string];

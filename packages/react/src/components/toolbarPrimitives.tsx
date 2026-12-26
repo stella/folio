@@ -21,6 +21,7 @@ import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 import { cn } from "../lib/utils";
 import { ControlReasonHint } from "../ui/control-reason-hint";
 import { ChevronDownIcon } from "./editorIcons";
+import { TOOLBAR_SEPARATOR_PX } from "./toolbarFit";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,
@@ -195,6 +196,12 @@ export type ToolbarProps = {
   onInsertTOC?: (() => void) | undefined;
   /** Callback when user wants to insert a symbol/special character */
   onInsertSymbol?: (() => void) | undefined;
+  /** Callback when the user wants to link the selection. */
+  onInsertLink?: (() => void) | undefined;
+  /** Callback when the user wants to comment on the selection. */
+  onAddComment?: (() => void) | undefined;
+  /** Whether there is text to comment on (default: true). */
+  canAddComment?: boolean | undefined;
   /** Callback when user wants to insert a shape */
   onInsertShape?: (data: {
     shapeType: string;
@@ -261,6 +268,8 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
    * toggle exposes `aria-pressed`.
    */
   active?: boolean | undefined;
+  /** `false` where the content already shows the pressed state. */
+  isActiveShown?: boolean | undefined;
   /** Nothing to act on: natively disabled, with no reason to give. */
   disabled?: boolean | undefined;
   /**
@@ -280,7 +289,7 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
   /** The button's name or shortcut ("Bold (Ctrl+B)"); never a reason. */
   title?: string | undefined;
   /** Click handler */
-  onClick?: (() => void) | undefined;
+  onClick?: ((event: React.MouseEvent<HTMLButtonElement>) => void) | undefined;
   /** Double-click handler (e.g. format painter sticky mode) */
   onDoubleClick?: (() => void) | undefined;
   /** Button content */
@@ -308,6 +317,10 @@ export type ToolbarGroupProps = {
   className?: string | undefined;
 };
 
+const SEPARATOR_STYLE = {
+  marginInline: (TOOLBAR_SEPARATOR_PX - 1) / 2,
+} satisfies CSSProperties;
+
 // ============================================================================
 // SUBCOMPONENTS
 // ============================================================================
@@ -318,6 +331,7 @@ export type ToolbarGroupProps = {
  */
 export function ToolbarButton({
   active,
+  isActiveShown = true,
   disabled = false,
   disabledReason,
   readOnlyGate,
@@ -366,8 +380,9 @@ export function ToolbarButton({
         "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
         "transition-colors duration-100",
         "antialiased",
-        "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
+        "text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         active &&
+          isActiveShown &&
           "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         inert && INERT_CONTROL_CLASS,
         className,
@@ -433,7 +448,11 @@ export function ReadOnlyPicker({
       ariaLabel={ariaLabel}
       aria-labelledby={`${purposeId} ${valueId}`}
       testId={testId}
-      className={cn("gap-0.5", width !== undefined && "px-2", className)}
+      className={cn(
+        "folio-toolbar-picker gap-0.5",
+        width !== undefined && "px-2",
+        className,
+      )}
       style={style}
     >
       <span id={purposeId} hidden>
@@ -559,14 +578,14 @@ export function ToolbarGroup({
   );
 }
 
-/**
- * Toolbar separator.
- */
+/** The line between two sections of the bar. Its size is part of what the bar
+ *  counts when it decides which tools fit. */
 export function ToolbarSeparator(): React.JSX.Element {
   return (
     <div
-      className="mx-1 h-6 w-px shrink-0 bg-[var(--doc-border)] sm:mx-2"
+      className="h-5 w-px shrink-0 bg-[var(--doc-border)]"
       role="separator"
+      style={SEPARATOR_STYLE}
     />
   );
 }

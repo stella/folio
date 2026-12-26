@@ -67,9 +67,15 @@ test("in a header the change tools leave the changes of the body alone", async (
   const root = createRoot(container);
   const editor = createRef<DocxEditorRef>();
   const bytes = await docxWithChangesInBodyAndHeader();
-  const button = (name: string) =>
-    document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`) ??
-    panic(`Expected the "${name}" button`);
+  const find = (name: string) =>
+    document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+  /** The button, in the bar or in its "…" popup. */
+  const button = async (name: string) => {
+    if (find(name) === null) {
+      await act(async () => find("More formatting")?.click());
+    }
+    return find(name) ?? panic(`Expected the "${name}" button`);
+  };
   try {
     await act(async () =>
       root.render(
@@ -98,7 +104,8 @@ test("in a header the change tools leave the changes of the body alone", async (
         view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)),
       ),
     );
-    await actUntil(() => !button("Accept Change").disabled);
+    const accept = await button("Accept Change");
+    await actUntil(() => !accept.disabled);
     const body = view.state.doc;
     const { selection } = view.state;
 
@@ -111,8 +118,9 @@ test("in a header the change tools leave the changes of the body alone", async (
       "Accept Change",
       "Reject Change",
     ]) {
-      expect(button(name).getAttribute("aria-disabled"), name).toBe("true");
-      await act(async () => button(name).click());
+      const tool = await button(name);
+      expect(tool.getAttribute("aria-disabled"), name).toBe("true");
+      await act(async () => tool.click());
       expect(view.state.doc.eq(body), name).toBe(true);
       expect(view.state.selection.eq(selection), name).toBe(true);
     }

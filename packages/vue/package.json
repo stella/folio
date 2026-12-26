@@ -72,7 +72,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && vite build && bun scripts/build-css.ts",
+    "build": "rm -rf dist && vite build && bun scripts/prune-declarations.ts && bun scripts/build-css.ts",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "vue-tsc --noEmit -p tsconfig.build.json",

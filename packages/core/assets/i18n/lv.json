@@ -15,6 +15,7 @@
     "bold": "Treknraksts",
     "boldShortcut": "Treknraksts (Ctrl+B)",
     "bulletList": "Aizzīmju saraksts",
+    "changesGroup": "Izmaiņas",
     "checkingDocxEditDescription": "Vēl tiek pārbaudīts, vai šo DOCX var droši rediģēt. Mēģiniet vēlreiz, kad dokuments būs pilnībā ielādēts.",
     "checkingDocxEditTitle": "Pārbauda dokumentu",
     "clearDate": "Notīrīt datumu",
@@ -43,6 +44,7 @@
     "comment": "Komentārs",
     "comments": {
       "addPlaceholder": "Pievienot komentāru…",
+      "authors": "Komentāru autori",
       "cancel": "Atcelt",
       "hideAll": "Slēpt komentārus",
       "moreReplies": "vēl {count} atbildes",
@@ -133,6 +135,7 @@
         "displayTextHint": "Pēc noklusējuma tiek izmantots atlasītais teksts",
         "displayTextLabel": "Parādāmais teksts",
         "displayTextPlaceholder": "Parādāmais teksts",
+        "documentChanged": "Dokuments mainījās, kamēr šis logs bija atvērts, tāpēc saite netika saglabāta. Aizveriet logu un mēģiniet vēlreiz.",
         "invalidUrl": "Ievadiet derīgu URL",
         "linkTo": "Saite uz",
         "removeLink": "Noņemt saiti",
@@ -493,10 +496,12 @@
     "lockFile": "Bloķēt failu",
     "markupView": {
       "allMarkup": "Visas atzīmes",
+      "label": "Rādītās atzīmes",
       "noMarkup": "Bez atzīmēm",
       "original": "Oriģināls",
       "simple": "Vienkāršas atzīmes"
     },
+    "moreActions": "Citas darbības",
     "moreFormatting": "Papildu formatēšana",
     "networkError": "Tīkla kļūda. Lūdzu, pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
     "nextChange": "Nākamā izmaiņa",
@@ -556,6 +561,7 @@
     "selectAll": "Atlasīt visus",
     "showDetails": "Rādīt detaļas",
     "somethingWentWrong": "Kaut kas nogāja greizi",
+    "styleGroup": "Stils",
     "styles": {
       "heading1": "Virsraksts 1",
       "heading2": "Virsraksts 2",
@@ -563,7 +569,8 @@
       "normalText": "Parasts",
       "selectAriaLabel": "Atlasīt rindkopas stilu",
       "subtitle": "Apakšvirsraksts",
-      "title": "Virsraksts"
+      "title": "Virsraksts",
+      "unnamed": "Stils bez nosaukuma"
     },
     "synced": "Sinhronizēts",
     "syncing": "Sinhronizē",
@@ -654,12 +661,17 @@
       "tableOfContents": "Satura rādītājs",
       "watermark": "Ūdenszīme"
     },
+    "toolbarLoadFailed": "Rīkjosla netika ielādēta.",
     "trackedChanges": {
       "heldByLock": "Bloķēta satura vadīkla neļauj pieņemt vai noraidīt šīs izmaiņas.",
       "mainTextOnly": "Izmaiņas var pārskatīt tikai pamattekstā.",
       "replaced": "Aizstāts",
       "unknown": "Nezināms",
       "with": "ar"
+    },
+    "trackingMode": {
+      "label": "Rediģēšanas režīms",
+      "suggesting": "Ieteikumi"
     },
     "trackingOff": "Izsekošana: izslēgta",
     "trackingOn": "Izsekošana: ieslēgta",

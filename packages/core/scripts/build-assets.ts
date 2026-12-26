@@ -6,11 +6,7 @@ await Bun.write(
 );
 
 // wasm-bindgen resolves the Wasm sibling against the glue module's own URL.
-for (const name of [
-  "text_shaper.js",
-  "text_shaper.d.ts",
-  "text_shaper_bg.wasm",
-]) {
+for (const name of ["text_shaper.js", "text_shaper_bg.wasm"]) {
   await Bun.write(`dist/generated/${name}`, Bun.file(`src/generated/${name}`));
 }
 

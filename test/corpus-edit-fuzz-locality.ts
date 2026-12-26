@@ -6,7 +6,7 @@
  * bytes a save without the edit gives it.
  */
 
-import type { Operation } from "./consumer-scenarios/support/operations.ts";
+import type { Operation } from "./consumer-scenarios/support/operations";
 
 type Parts = ReadonlyMap<string, Uint8Array>;
 

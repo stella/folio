@@ -5,6 +5,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { createEmptyDocx } from "../../packages/core/src/docx/rezip";
 import { reactPort, vuePort } from "../parity/canonicalInteractionAssertions";
 import { test } from "../parity/canonicalTest";
+import { chooseMarkupView } from "../support/editorToolbar";
 
 /**
  * A pending formatting change, of a run's properties or of a paragraph's,
@@ -84,13 +85,7 @@ test("a pending formatting change marks its paragraph with the change bar", asyn
       // Simple Markup shows the text as it would be accepted, and marks the
       // same paragraphs.
       if (host.name === "React") {
-        await page
-          .getByRole("combobox")
-          .filter({ hasText: "All Markup" })
-          .click();
-        await page
-          .getByRole("option", { name: "Simple Markup", exact: true })
-          .click();
+        await chooseMarkupView(page, "Simple Markup");
       } else {
         await page.locator(".review-controls__display").click();
         await page

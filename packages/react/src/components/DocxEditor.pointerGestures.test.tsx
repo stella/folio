@@ -69,8 +69,8 @@ const mount = async (source: GestureSource): Promise<GestureEditor> => {
     await act(async () => root.unmount());
     container.remove();
   });
-  await act(async () => editor.current?.ensureEditorView({ focus: false }));
   await actUntil(() => container.querySelector(BODY) !== null);
+  await act(async () => editor.current?.ensureEditorView({ focus: false }));
   const held = editor.current ?? panic("Expected the mounted editor");
   const pages = held.getEditorRef() ?? panic("Expected the pages");
   if (source.header)

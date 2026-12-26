@@ -18,6 +18,7 @@ import type { ImagePositionData } from "./dialogs/ImagePositionDialog";
 import type { ImagePropertiesData } from "./dialogs/ImagePropertiesDialog";
 import type { TableProperties } from "./dialogs/TablePropertiesDialog";
 import type { UseFindReplaceReturn } from "./dialogs/useFindReplace";
+import type { LinkDialogMount } from "./hooks/useHyperlinkHandlers";
 
 const FindReplaceDialog = lazy(() =>
   import("./dialogs/FindReplaceDialog").then((m) => ({
@@ -47,6 +48,11 @@ const FootnotePropertiesDialog = lazy(() =>
 const PageSetupDialog = lazy(() =>
   import("./dialogs/PageSetupDialog").then((m) => ({
     default: m.PageSetupDialog,
+  })),
+);
+const HyperlinkDialog = lazy(() =>
+  import("./dialogs/HyperlinkDialog").then((m) => ({
+    default: m.HyperlinkDialog,
   })),
 );
 const SetNumberingValueDialog = lazy(() =>
@@ -135,6 +141,7 @@ export type DocxEditorDialogsProps = {
   pageSetup: PageSetupMount;
   footnoteProperties: FootnotePropertiesMount;
   insertSymbol: InsertSymbolMount;
+  insertLink: LinkDialogMount | null;
   setNumberingValue: SetNumberingValueMount;
 };
 
@@ -146,6 +153,7 @@ export function DocxEditorDialogs({
   pageSetup,
   footnoteProperties,
   insertSymbol,
+  insertLink,
   setNumberingValue,
 }: DocxEditorDialogsProps): JSX.Element {
   return (
@@ -223,6 +231,7 @@ export function DocxEditorDialogs({
           onInsert={insertSymbol.onInsert}
         />
       )}
+      {insertLink !== null && <HyperlinkDialog isOpen={true} {...insertLink} />}
       {setNumberingValue.isOpen && (
         <SetNumberingValueDialog
           isOpen={setNumberingValue.isOpen}

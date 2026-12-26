@@ -20,6 +20,7 @@ import {
 } from "../parity/parity-fixture";
 import type { AdapterFixture } from "../parity/parity-fixture";
 import { PLAYGROUND_PORTS } from "../parity/playgroundHosts";
+import { chooseMarkupView } from "../support/editorToolbar";
 
 const TRACKED_FIXTURE = "markup-views.docx";
 
@@ -55,8 +56,7 @@ const chooseView = async (
   label: string,
 ): Promise<void> => {
   if (adapter.name === "react") {
-    await page.getByRole("combobox").filter({ hasText: "All Markup" }).click();
-    await page.getByRole("option", { name: label, exact: true }).click();
+    await chooseMarkupView(page, label);
     return;
   }
   await page.locator(".review-controls__display").click();

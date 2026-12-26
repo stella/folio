@@ -20,6 +20,7 @@ export const CATALOG_SHAPE: CatalogShape = {
     "bold": 0,
     "boldShortcut": 0,
     "bulletList": 0,
+    "changesGroup": 0,
     "checkingDocxEditDescription": 0,
     "checkingDocxEditTitle": 0,
     "clearDate": 0,
@@ -48,6 +49,7 @@ export const CATALOG_SHAPE: CatalogShape = {
     "comment": 0,
     "comments": {
       "addPlaceholder": 0,
+      "authors": 0,
       "cancel": 0,
       "hideAll": 0,
       "moreReplies": 0,
@@ -138,6 +140,7 @@ export const CATALOG_SHAPE: CatalogShape = {
         "displayTextHint": 0,
         "displayTextLabel": 0,
         "displayTextPlaceholder": 0,
+        "documentChanged": 0,
         "invalidUrl": 0,
         "linkTo": 0,
         "removeLink": 0,
@@ -498,10 +501,12 @@ export const CATALOG_SHAPE: CatalogShape = {
     "lockFile": 0,
     "markupView": {
       "allMarkup": 0,
+      "label": 0,
       "noMarkup": 0,
       "original": 0,
       "simple": 0
     },
+    "moreActions": 0,
     "moreFormatting": 0,
     "networkError": 0,
     "nextChange": 0,
@@ -561,6 +566,7 @@ export const CATALOG_SHAPE: CatalogShape = {
     "selectAll": 0,
     "showDetails": 0,
     "somethingWentWrong": 0,
+    "styleGroup": 0,
     "styles": {
       "heading1": 0,
       "heading2": 0,
@@ -568,7 +574,8 @@ export const CATALOG_SHAPE: CatalogShape = {
       "normalText": 0,
       "selectAriaLabel": 0,
       "subtitle": 0,
-      "title": 0
+      "title": 0,
+      "unnamed": 0
     },
     "synced": 0,
     "syncing": 0,
@@ -659,12 +666,17 @@ export const CATALOG_SHAPE: CatalogShape = {
       "tableOfContents": 0,
       "watermark": 0
     },
+    "toolbarLoadFailed": 0,
     "trackedChanges": {
       "heldByLock": 0,
       "mainTextOnly": 0,
       "replaced": 0,
       "unknown": 0,
       "with": 0
+    },
+    "trackingMode": {
+      "label": 0,
+      "suggesting": 0
     },
     "trackingOff": 0,
     "trackingOn": 0,

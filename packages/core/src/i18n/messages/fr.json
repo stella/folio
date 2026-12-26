@@ -15,6 +15,7 @@
     "bold": "Gras",
     "boldShortcut": "Gras (Ctrl+B)",
     "bulletList": "Liste à puces",
+    "changesGroup": "Modifications",
     "checkingDocxEditDescription": "Ce DOCX est encore en cours de vérification pour une modification en toute sécurité. Réessayez une fois le document chargé.",
     "checkingDocxEditTitle": "Vérification du document",
     "clearDate": "Effacer la date",
@@ -43,6 +44,7 @@
     "comment": "Commenter",
     "comments": {
       "addPlaceholder": "Ajouter un commentaire...",
+      "authors": "Auteurs des commentaires",
       "cancel": "Annuler",
       "hideAll": "Masquer les commentaires",
       "moreReplies": "{count} réponses de plus",
@@ -133,6 +135,7 @@
         "displayTextHint": "Utilise par défaut le texte sélectionné",
         "displayTextLabel": "Texte à afficher",
         "displayTextPlaceholder": "Texte à afficher",
+        "documentChanged": "Le document a changé pendant que cette fenêtre était ouverte ; le lien n’a donc pas été enregistré. Fermez la fenêtre et réessayez.",
         "invalidUrl": "Saisissez une URL valide",
         "linkTo": "Lier à",
         "removeLink": "Supprimer le lien",
@@ -493,10 +496,12 @@
     "lockFile": "Verrouiller le fichier",
     "markupView": {
       "allMarkup": "Toutes les marques",
+      "label": "Marques affichées",
       "noMarkup": "Aucune marque",
       "original": "Version d'origine",
       "simple": "Marques simples"
     },
+    "moreActions": "Autres actions",
     "moreFormatting": "Plus de mise en forme",
     "networkError": "Erreur réseau. Vérifiez votre connexion Internet et réessayez.",
     "nextChange": "Modification suivante",
@@ -556,6 +561,7 @@
     "selectAll": "Tout sélectionner",
     "showDetails": "Afficher les détails",
     "somethingWentWrong": "Une erreur s’est produite",
+    "styleGroup": "Style",
     "styles": {
       "heading1": "Titre 1",
       "heading2": "Titre 2",
@@ -563,7 +569,8 @@
       "normalText": "Normal",
       "selectAriaLabel": "Sélectionner le style de paragraphe",
       "subtitle": "Sous-titre",
-      "title": "Titre"
+      "title": "Titre",
+      "unnamed": "Style sans nom"
     },
     "synced": "Synchronisé",
     "syncing": "Synchronisation",
@@ -654,12 +661,17 @@
       "tableOfContents": "Table des matières",
       "watermark": "Filigrane"
     },
+    "toolbarLoadFailed": "La barre d’outils n’a pas été chargée.",
     "trackedChanges": {
       "heldByLock": "Un contrôle de contenu verrouillé empêche d’accepter ou de refuser cette modification.",
       "mainTextOnly": "Les modifications ne peuvent être révisées que dans le texte principal.",
       "replaced": "Remplacé",
       "unknown": "Inconnu",
       "with": "par"
+    },
+    "trackingMode": {
+      "label": "Mode d'édition",
+      "suggesting": "Suggestion"
     },
     "trackingOff": "Suivi : désactivé",
     "trackingOn": "Suivi : activé",

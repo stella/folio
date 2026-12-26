@@ -814,18 +814,9 @@ class CanonicalProjection {
     // Addressing the position aligned its paragraph.
     const paragraph = this.paragraph(address.value.blockId);
     if (paragraph === undefined) panic("Input lost its paragraph.");
-    let destination = position;
-    paragraph.node.forEach((node, start) => {
-      if (
-        node.marks.some((mark) => mark.type.name === "deletion") &&
-        destination > paragraph.start + start &&
-        destination < paragraph.start + start + node.nodeSize
-      )
-        destination = paragraph.start + start + node.nodeSize;
-    });
     // Nothing goes between a group drawing and its text boxes, and a range
     // ending on the drawing takes them with it.
-    destination = outsideGroupDrawing(this.doc, destination);
+    const destination = outsideGroupDrawing(this.doc, position);
     return destination === position
       ? address
       : this.addressAt(destination, edge);

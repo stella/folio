@@ -15,6 +15,7 @@
     "bold": "Fett",
     "boldShortcut": "Fett (Strg+B)",
     "bulletList": "Aufzählung",
+    "changesGroup": "Änderungen",
     "checkingDocxEditDescription": "Es wird noch geprüft, ob diese DOCX-Datei sicher bearbeitet werden kann. Versuchen Sie es erneut, sobald das Dokument vollständig geladen ist.",
     "checkingDocxEditTitle": "Dokument wird geprüft",
     "clearDate": "Datum löschen",
@@ -43,6 +44,7 @@
     "comment": "Kommentar",
     "comments": {
       "addPlaceholder": "Kommentar hinzufügen...",
+      "authors": "Kommentarautoren",
       "cancel": "Abbrechen",
       "hideAll": "Kommentare ausblenden",
       "moreReplies": "{count} weitere Antworten",
@@ -133,6 +135,7 @@
         "displayTextHint": "Standardmäßig der ausgewählte Text",
         "displayTextLabel": "Anzuzeigender Text",
         "displayTextPlaceholder": "Anzuzeigender Text",
+        "documentChanged": "Das Dokument wurde geändert, während dieses Fenster geöffnet war; der Link wurde daher nicht gespeichert. Schließen Sie das Fenster und versuchen Sie es erneut.",
         "invalidUrl": "Geben Sie eine gültige URL ein",
         "linkTo": "Link zu",
         "removeLink": "Link entfernen",
@@ -493,10 +496,12 @@
     "lockFile": "Datei sperren",
     "markupView": {
       "allMarkup": "Das gesamte Markup",
+      "label": "Angezeigtes Markup",
       "noMarkup": "Kein Markup",
       "original": "Originalversion",
       "simple": "Einfaches Markup"
     },
+    "moreActions": "Weitere Aktionen",
     "moreFormatting": "Weitere Formatierung",
     "networkError": "Netzwerkfehler. Bitte überprüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
     "nextChange": "Nächste Änderung",
@@ -556,6 +561,7 @@
     "selectAll": "Alle auswählen",
     "showDetails": "Details anzeigen",
     "somethingWentWrong": "Etwas ist schiefgelaufen",
+    "styleGroup": "Formatvorlage",
     "styles": {
       "heading1": "Überschrift 1",
       "heading2": "Überschrift 2",
@@ -563,7 +569,8 @@
       "normalText": "Standard",
       "selectAriaLabel": "Absatzformatvorlage auswählen",
       "subtitle": "Untertitel",
-      "title": "Titel"
+      "title": "Titel",
+      "unnamed": "Unbenannte Formatvorlage"
     },
     "synced": "Synchronisiert",
     "syncing": "Wird synchronisiert",
@@ -654,12 +661,17 @@
       "tableOfContents": "Inhaltsverzeichnis",
       "watermark": "Wasserzeichen"
     },
+    "toolbarLoadFailed": "Die Symbolleiste wurde nicht geladen.",
     "trackedChanges": {
       "heldByLock": "Ein gesperrtes Inhaltssteuerelement verhindert, dass diese Änderung angenommen oder abgelehnt wird.",
       "mainTextOnly": "Änderungen lassen sich nur im Haupttext prüfen.",
       "replaced": "Ersetzt",
       "unknown": "Unbekannt",
       "with": "durch"
+    },
+    "trackingMode": {
+      "label": "Bearbeitungsmodus",
+      "suggesting": "Vorschlagen"
     },
     "trackingOff": "Nachverfolgung: Aus",
     "trackingOn": "Nachverfolgung: Ein",

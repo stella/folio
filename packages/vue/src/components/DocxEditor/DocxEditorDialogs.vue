@@ -88,6 +88,7 @@ import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperati
 import type { Watermark } from "@stll/folio-core/watermark";
 
 import type { UseFindReplaceReturn } from "../../composables/useFindReplace";
+import type { HyperlinkSubmitData } from "../../composables/useHyperlinkManagement";
 
 // Each dialog loads the first time it opens and mounts only while open, as
 // the React editor's dialogs do: opening a document does not pay for them.
@@ -121,13 +122,6 @@ type BookmarkOption = {
   label?: string;
 };
 
-type HyperlinkSubmitPayload = {
-  url?: string;
-  bookmark?: string;
-  displayText: string;
-  tooltip: string;
-};
-
 defineProps<{
   search: UseFindReplaceReturn;
   view: EditorView | null;
@@ -157,7 +151,7 @@ const emit = defineEmits<{
   (e: "update:showWatermark", value: boolean): void;
   (e: "update:showNumberingValue", value: boolean): void;
   (e: "numbering-value-apply", value: number): void;
-  (e: "hyperlink-submit", data: HyperlinkSubmitPayload): void;
+  (e: "hyperlink-submit", data: HyperlinkSubmitData): void;
   (e: "hyperlink-remove"): void;
   (e: "page-setup-apply", props: Partial<SectionProperties>): void;
   (e: "table-properties-apply", props: TablePropertiesCommand): void;

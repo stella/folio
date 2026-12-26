@@ -41,7 +41,7 @@ export const useReadOnlyGate = (
 
 /** Inert look shared by natively disabled and read-only gated controls. */
 export const INERT_CONTROL_CLASS =
-  "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--doc-text-subtle)]";
+  "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.45] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--doc-text-subtle)]";
 
 type GatedButtonProps = {
   "aria-disabled": true;

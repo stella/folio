@@ -8,6 +8,7 @@ import type {
   FolioPopoverRootProps,
   FolioPopoverTriggerProps,
 } from "../folio-ui";
+import { usePopupDirection } from "../popupDirection";
 
 /**
  * Built-in, dependency-light Popover parts used when a consumer does not inject
@@ -34,6 +35,7 @@ function DefaultPopoverPopup({
   alignOffset = 0,
   ...props
 }: FolioPopoverPopupProps): JSX.Element {
+  const direction = usePopupDirection();
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -48,6 +50,7 @@ function DefaultPopoverPopup({
       >
         <PopoverPrimitive.Popup
           className={cn("folio-default-popover-popup", className)}
+          dir={direction}
           {...props}
         >
           {children}

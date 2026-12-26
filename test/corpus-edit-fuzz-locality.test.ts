@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { unrelatedPartChanges } from "./corpus-edit-fuzz-locality.ts";
+import { unrelatedPartChanges } from "./corpus-edit-fuzz-locality";
 
 const encoder = new TextEncoder();
 const partsOf = (texts: Record<string, string>): Map<string, Uint8Array> =>

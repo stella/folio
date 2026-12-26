@@ -151,11 +151,11 @@ export function FontPicker({
   }
 
   return (
-    <Select value={displayName} onValueChange={handleValueChange}>
+    <Select value={displayName ?? null} onValueChange={handleValueChange}>
       <SelectTrigger
         aria-label={t("font.selectAriaLabel")}
         size="sm"
-        className="min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
+        className="folio-toolbar-picker min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)]"
         style={triggerStyle}
       >
         <SelectValue placeholder={placeholder} />
