@@ -13,11 +13,13 @@ import {
 import { MIN_WRAP_SEGMENT_WIDTH } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
 import {
-  collectTableAnchorPageYs,
+  collectTablePlacements,
   isPageAnchoredTable,
-  type TableAnchorPageYs,
+  sameTablePlacements,
   tableAnchorsAgree,
+  type TablePlacements,
 } from "./pageAnchoredTable";
+import { settleTablePageEnds } from "./tablePageEnds";
 import { settleTextBoxClearance } from "./textBoxClearancePages";
 
 export type RaisedTableWrapInputs = ReadonlyMap<
@@ -139,7 +141,7 @@ const sameNumbers = (
 
 type TableWrapInputs = {
   raisedTableWrap: RaisedTableWrapInputs;
-  tableAnchorPageYs: TableAnchorPageYs;
+  tablePlacements: TablePlacements;
   facingTableOffsets: FacingTableOffsets;
 };
 
@@ -186,13 +188,13 @@ function settleTableWrap({
       facingTableIds.size > 0
         ? collectFacingTableOffsets(current.layout, facingTableIds)
         : new Map<FlowBlock["id"], number>();
-    const tableAnchorPageYs: TableAnchorPageYs = pageAnchored
-      ? collectTableAnchorPageYs(current.layout)
+    const tablePlacements: TablePlacements = pageAnchored
+      ? collectTablePlacements(current.layout)
       : new Map();
     if (!raised) {
       return {
         facingTableOffsets,
-        tableAnchorPageYs,
+        tablePlacements,
         raisedTableWrap: new Map(),
       };
     }
@@ -209,17 +211,17 @@ function settleTableWrap({
     const raisedTableWrap = collectInputs(current.layout, entries);
     return raisedTableWrap === undefined
       ? undefined
-      : { raisedTableWrap, facingTableOffsets, tableAnchorPageYs };
+      : { raisedTableWrap, facingTableOffsets, tablePlacements };
   };
 
   const anchorsAgree = (
     { measures: measured }: typeof original,
-    { tableAnchorPageYs }: TableWrapInputs,
+    { tablePlacements }: TableWrapInputs,
   ): boolean =>
     tableAnchorsAgree({
       blocks,
       measures: measured,
-      anchorPageYs: tableAnchorPageYs,
+      placements: tablePlacements,
     });
 
   let inputs = collect(original);
@@ -234,7 +236,7 @@ function settleTableWrap({
     inputs !== undefined &&
     (inputs.raisedTableWrap.size > 0 ||
       inputs.facingTableOffsets.size > 0 ||
-      inputs.tableAnchorPageYs.size > 0);
+      inputs.tablePlacements.size > 0);
     pass += 1
   ) {
     const measured = measure(inputs);
@@ -244,6 +246,7 @@ function settleTableWrap({
     if (
       sameInputs(inputs.raisedTableWrap, nextInputs.raisedTableWrap) &&
       sameNumbers(inputs.facingTableOffsets, nextInputs.facingTableOffsets) &&
+      sameTablePlacements(inputs.tablePlacements, nextInputs.tablePlacements) &&
       anchorsAgree(current, nextInputs)
     ) {
       for (const [index, block] of blocks.entries()) {
@@ -274,7 +277,8 @@ export type FloatingWrapInputs = Pick<
   | "raisedTableWrap"
   | "textBoxClearancePageStarts"
   | "facingTableOffsets"
-  | "tableAnchorPageYs"
+  | "tablePlacements"
+  | "tablePageEnds"
 >;
 
 type SettleBodyFloatingWrapOptions = Omit<SettleTableWrapOptions, "measure"> & {
@@ -290,15 +294,25 @@ export function settleBodyFloatingWrap({
   return settleTextBoxClearance({
     blocks,
     settle: (pageStarts) => {
-      const inputs =
-        pageStarts === undefined
-          ? {}
-          : { textBoxClearancePageStarts: pageStarts };
-      return settleTableWrap({
+      return settleTablePageEnds({
         blocks,
-        measures: pageStarts === undefined ? measures : measure(inputs),
-        layout,
-        measure: (wrap) => measure({ ...inputs, ...wrap }),
+        settle: (tablePageEnds) => {
+          const inputs = {
+            ...(pageStarts === undefined
+              ? {}
+              : { textBoxClearancePageStarts: pageStarts }),
+            ...(tablePageEnds === undefined ? {} : { tablePageEnds }),
+          };
+          return settleTableWrap({
+            blocks,
+            measures:
+              pageStarts === undefined && tablePageEnds === undefined
+                ? measures
+                : measure(inputs),
+            layout,
+            measure: (wrap) => measure({ ...inputs, ...wrap }),
+          });
+        },
       });
     },
   });

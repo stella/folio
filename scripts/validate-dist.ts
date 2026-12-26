@@ -83,6 +83,7 @@ import { createLiteralChecklist } from "./lib/literal-checklist";
 import { moduleReferences, parseSourceModule } from "./lib/oxc-ast";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import { runtimePackages, specifierPackage } from "./lib/runtime-packages";
+import { scopeEditorCss } from "./lib/scoped-editor-css";
 import {
   assertStandaloneInstall,
   buildAndPack,
@@ -100,7 +101,11 @@ const scanReactRules = createLiteralChecklist([
   ".folio-ai-host",
   ".folio-default-button",
 ]);
-const scanVueRules = createLiteralChecklist([".ep-root", ".basic-toolbar"]);
+const scanVueRules = createLiteralChecklist([
+  ".ep-root",
+  ".basic-toolbar",
+  ".ProseMirror",
+]);
 const scanReactSentinels = createLiteralChecklist([
   "react-stack-bottom-frame",
   "react-stack-top-frame",
@@ -1157,7 +1162,11 @@ if (target === "vue") {
       parseDetail = error instanceof Error ? error.message : String(error);
     }
 
-    const ok = css.length > 5_000 && parses && missingRules.length === 0;
+    // A generic editor rule reaches this editor alone.
+    const scoped = parses && scopeEditorCss(css) === css;
+
+    const ok =
+      css.length > 5_000 && parses && scoped && missingRules.length === 0;
     const detail = ok
       ? `${(css.length / 1024).toFixed(1)} kB, editor rules present`
       : [
@@ -1165,6 +1174,7 @@ if (target === "vue") {
           !parses && `invalid CSS: ${parseDetail}`,
           missingRules.length > 0 &&
             `missing rules: ${missingRules.join(", ")}`,
+          parses && !scoped && "generic editor rules reach the host's page",
         ]
           .filter(Boolean)
           .join("; ");
@@ -1185,6 +1195,12 @@ const jsContents = await Promise.all(
   })),
 );
 const allJs = jsContents.map((c) => c.code).join("\n");
+if (target === "vue")
+  record(
+    "css: the editor's root carries the scope of its rules",
+    allJs.includes("docx-editor-vue folio-root "),
+    "the built component names the scope class",
+  );
 // Tell-tale internals that only exist if React's source were bundled.
 const { present: leaked } = scanReactSentinels(allJs);
 // Runtime externals used by each built package must appear as import

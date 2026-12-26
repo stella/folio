@@ -34,13 +34,14 @@ export function sanitizeImageSrc(
   return undefined;
 }
 
-const PLACEHOLDER_SRC = svgPreviewDataUrl(PICTURE_PLACEHOLDER_SVG);
+/** Stands in for a picture that cannot be shown. */
+export const PLACEHOLDER_IMAGE_SRC = svgPreviewDataUrl(PICTURE_PLACEHOLDER_SVG);
 
 /** What a browser paints for a source: the placeholder for a format it cannot draw. */
 export const paintedImageSrc = (safeSrc: string): string => {
   const mimeType = /^data:(image\/[^;,]+)/iu.exec(safeSrc)?.at(1) ?? "";
   return isTiffMimeType(mimeType) || isMetafileMimeType(mimeType)
-    ? PLACEHOLDER_SRC
+    ? PLACEHOLDER_IMAGE_SRC
     : safeSrc;
 };
 

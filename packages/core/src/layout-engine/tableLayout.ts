@@ -20,7 +20,7 @@ import type {
   TableFragmentOpening,
   TableRowAbove,
 } from "./measure/measureTypes";
-import { recordTableAnchorPageY } from "./measure/pageAnchoredTable";
+import { recordTablePlacement } from "./measure/pageAnchoredTable";
 import {
   NO_NESTED_OPENINGS,
   openedTableMeasure,
@@ -1549,11 +1549,12 @@ export function layoutFloatingTable(
     ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
   };
 
-  if (vertical?.frame === "page") {
-    recordTableAnchorPageY(
-      fragment,
-      anchorState.cursorY + anchorState.trailingSpacing,
-    );
-  }
+  recordTablePlacement(fragment, {
+    column: state.columnIndex,
+    flowPageY:
+      vertical?.frame === "page"
+        ? anchorState.cursorY + anchorState.trailingSpacing
+        : undefined,
+  });
   paginator.addUnflowedFragment(fragment);
 }

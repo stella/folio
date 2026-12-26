@@ -57,6 +57,17 @@ const loadFace = async (url: URL): Promise<Uint8Array | null> => {
     : null;
 };
 
+/** A floating picture at the right margin that text wraps around. */
+const WRAPPED_PICTURE =
+  '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+  '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>' +
+  '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+  '<wp:extent cx="914400" cy="457200"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture"/>' +
+  '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
+  '<pic:nvPicPr><pic:cNvPr id="1" name="Picture"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdPicture"/></pic:blipFill>' +
+  '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr>' +
+  "</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>";
+
 const arimo = await loadFace(ARIMO_REGULAR);
 
 describe.skipIf(arimo === null)(
@@ -198,6 +209,102 @@ describe("layoutDocxHeadless", () => {
         (fragment) => fragment.kind === "table" && fragment.isFloating,
       );
       expect(table?.x).toBe((page?.margins.left ?? 0) - inset);
+    },
+  );
+
+  test("text after spaced paragraphs keeps clear of both floating tables beside it", async () => {
+    installFixedWidthProvider();
+    const table = (position: string, text: string): string =>
+      `<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" ${position}/><w:tblW w:type="dxa" w:w="1800"/></w:tblPr>` +
+      '<w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="9000" w:hRule="exact"/></w:trPr>' +
+      `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const paragraph = (text: string): string =>
+      '<w:p><w:pPr><w:spacing w:before="180" w:after="150"/></w:pPr>' +
+      `<w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const bytes = await buildRawPackage({
+      styles: null,
+      body:
+        table('w:vertAnchor="text" w:tblpXSpec="left" w:tblpY="1"', "Left") +
+        paragraph("Between") +
+        paragraph("Between") +
+        table(
+          'w:vertAnchor="page" w:tblpXSpec="right" w:tblpY="1800"',
+          "Right",
+        ) +
+        paragraph("beside ".repeat(30).trim()) +
+        SECTION(),
+    });
+
+    const result = await layoutDocxHeadless(bytes);
+    if (result.isErr()) throw result.error;
+
+    const lines = [...result.value.blockLookup.values()].flatMap(
+      ({ block, measure }) =>
+        block.kind === "paragraph" &&
+        measure.kind === "paragraph" &&
+        block.runs.some(
+          (run) => run.kind === "text" && run.text.includes("beside"),
+        )
+          ? measure.lines
+          : [],
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.leftOffset ?? 0).toBeGreaterThanOrEqual(110);
+      expect(line.rightOffset ?? 0).toBeGreaterThanOrEqual(110);
+    }
+  });
+
+  test.each([
+    { name: "plain", picture: "" },
+    { name: "with a wrapped picture", picture: WRAPPED_PICTURE },
+  ])(
+    "a kept paragraph $name that moves to the next page leaves the table's width behind",
+    async ({ picture }) => {
+      installFixedWidthProvider();
+      const paragraph = (
+        word: string,
+        count: number,
+        properties = "",
+      ): string =>
+        `<w:p><w:pPr>${properties}<w:spacing w:before="0" w:after="0"/></w:pPr>` +
+        `${word === "host" ? picture : ""}<w:r><w:t>${`${word} `.repeat(count).trim()}</w:t></w:r></w:p>`;
+      const bytes = await buildRawPackage({
+        styles: null,
+        body:
+          '<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" w:vertAnchor="text" w:tblpXSpec="left" w:tblpY="1"/><w:tblW w:type="dxa" w:w="1800"/></w:tblPr>' +
+          '<w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="12800" w:hRule="exact"/></w:trPr>' +
+          "<w:tc><w:p><w:r><w:t>Table</w:t></w:r></w:p></w:tc></w:tr></w:tbl>" +
+          paragraph("lead", 520) +
+          paragraph("host", 250, "<w:keepLines/>") +
+          SECTION(),
+      });
+
+      const result = await layoutDocxHeadless(bytes);
+      if (result.isErr()) throw result.error;
+
+      const { layout, blockLookup } = result.value;
+      const placed = layout.pages.flatMap(({ fragments }, page) =>
+        fragments.flatMap((fragment) => {
+          const entry = blockLookup.get(String(fragment.blockId));
+          return entry?.block.kind === "paragraph" &&
+            entry.measure.kind === "paragraph" &&
+            entry.block.runs.some(
+              (run) => run.kind === "text" && run.text.includes("host"),
+            )
+            ? [{ page, lines: entry.measure.lines }]
+            : [];
+        }),
+      );
+      expect(placed.map(({ page }) => page)).toEqual([1]);
+      const lines = placed.flatMap((entry) => entry.lines);
+      expect(lines.length).toBeGreaterThan(5);
+      expect(lines.map((line) => line.leftOffset ?? 0)).toEqual(
+        lines.map(() => 0),
+      );
+      expect(lines.some((line) => (line.rightOffset ?? 0) > 0)).toBe(
+        picture !== "",
+      );
     },
   );
 

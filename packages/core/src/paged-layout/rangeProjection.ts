@@ -32,7 +32,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../utils/paintedPositions";
-import { paintedScale } from "../utils/paintedScale";
+import { paintedScale, paintedTextScale } from "../utils/paintedScale";
 
 /**
  * An editor range to paint. `story` names the editor document `from` and `to`
@@ -255,6 +255,12 @@ export type ProjectedRunFont = {
   color: string;
 };
 
+/** A computed length of a run in page pixels; `normal` stays as it is. */
+const atPageScale = (length: string, scale: number): string =>
+  scale === 1 || !length.endsWith("px")
+    ? length
+    : `${Number.parseFloat(length) / scale}px`;
+
 /**
  * Sample the painted-run text style at each position in a single walk
  * over the rendered run spans. Positions outside the rendered buffer
@@ -288,12 +294,13 @@ export const collectRunFontsAtPmPositions = (
         continue;
       }
       const style = win.getComputedStyle(spanEl);
+      const scale = paintedTextScale(spanEl);
       fonts.set(pos, {
         fontFamily: style.fontFamily,
-        fontSize: style.fontSize,
+        fontSize: atPageScale(style.fontSize, scale),
         fontWeight: style.fontWeight,
         fontStyle: style.fontStyle,
-        letterSpacing: style.letterSpacing,
+        letterSpacing: atPageScale(style.letterSpacing, scale),
         color: style.color,
       });
       remaining.delete(pos);
