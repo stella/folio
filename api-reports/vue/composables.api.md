@@ -168,6 +168,10 @@ export type UseDocxEditorOptions = {
     onSlashMenuKeyAction?: (action: TemplateSlashMenuKeyAction) => boolean;
     onAutocompleteChange?: (state: FolioAutocompleteState) => void;
     onChange?: (doc: Document_2) => void;
+    onUnreportedChange?: ((change: {
+        document: Document_2;
+        source: DocxInput | Document_2;
+    }) => void) | undefined;
     onError?: (error: Error) => void;
     onSelectionUpdate?: (state: EditorState) => void;
     onEditorViewReady?: (view: EditorView | null) => void;

@@ -65,7 +65,10 @@ import {
 } from "@stll/folio-core/controller/canonicalReview";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { createControlledComments } from "@stll/folio-core/controller/controlledComments";
-import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
+import {
+  callHost,
+  createDocumentChangeNotifiers,
+} from "@stll/folio-core/controller/documentChangeNotification";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
   type FolioGetDocxOptions,
@@ -287,7 +290,10 @@ import { SquarePenIcon } from "./editorIcons";
 import { ErrorBoundary, ErrorProvider } from "./ErrorBoundary";
 import { useActiveHeading } from "./hooks/useActiveHeading";
 import { useContextMenu } from "./hooks/useContextMenu";
-import type { DocumentLoadState } from "./hooks/useDocumentLoader";
+import type {
+  DocumentLoadState,
+  DocumentSource,
+} from "./hooks/useDocumentLoader";
 import { useDocumentLoader } from "./hooks/useDocumentLoader";
 import type { DisplayMode } from "./hooks/useEditorMode";
 import { DISPLAY_MODES, useEditorMode } from "./hooks/useEditorMode";
@@ -592,6 +598,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       onSave,
       author = "User",
       onChange,
+      onUnreportedChange,
       onFindResultChange,
       onSelectionChange,
       onSelectionTextChange,
@@ -1694,6 +1701,26 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     }, [onChange]);
     useEffect(() => () => builtChangeNotifier.cancel(), [builtChangeNotifier]);
 
+    const takeUnreportedRef = useRef<() => ReadonlyDocument | null>(null);
+    const unreportedRef = useRef({ onUnreportedChange, onError });
+    useLayoutEffect(() => {
+      unreportedRef.current = { onUnreportedChange, onError };
+    }, [onUnreportedChange, onError]);
+    const tellUnreported = useCallback(
+      (model: ReadonlyDocument, source: DocumentSource) => {
+        const latest = unreportedRef.current;
+        callHost(
+          () =>
+            latest.onUnreportedChange?.({
+              document: cloneDocumentWithParagraphPropertySources(model),
+              source,
+            }),
+          (error) => latest.onError?.(error),
+        );
+      },
+      [],
+    );
+
     // Document loading (parse buffer, reset UI, keep original buffer for save)
     const documentLoader = useDocumentLoader({
       documentBuffer: documentBuffer ?? null,
@@ -1702,6 +1729,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       history,
       onError,
       onCompatibilityChange,
+      onLeaveDocument: useCallback(
+        (source: DocumentSource) => {
+          if (!unreportedRef.current.onUnreportedChange) return;
+          const model = takeUnreportedRef.current?.();
+          if (model) tellUnreported(model, source);
+        },
+        [tellUnreported],
+      ),
       onReset: useCallback(() => {
         const initialScroll = initialScrollRef.current;
         if (initialScroll.status === "scheduled") initialScroll.cancel();
@@ -1758,8 +1793,22 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       isReopenedWhenShown:
         canonicalRoom !== undefined || state.documentLoad.status === "error",
     });
-    const { loadBuffer, loadParsedDocument, loadedDocumentIdentity } =
-      documentLoader;
+    const {
+      loadBuffer,
+      loadParsedDocument,
+      openedSource,
+      loadedDocumentIdentity,
+    } = documentLoader;
+    const handleUnreportedChange = useCallback(
+      (model: ReadonlyDocument) => {
+        const source = openedSource();
+        if (!unreportedRef.current.onUnreportedChange || source === null)
+          return false;
+        tellUnreported(model, source);
+        return true;
+      },
+      [openedSource, tellUnreported],
+    );
 
     // Extract tracked changes once PM view is ready (after loading completes).
     // They do not open the review sidebar: it lists comments only (tracked
@@ -5541,6 +5590,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                               : {})}
                             readOnly={readOnly}
                             onDocumentChange={applyDocumentChange}
+                            onUnreportedChange={handleUnreportedChange}
+                            takeUnreportedRef={takeUnreportedRef}
                             extensionManager={extensionManager}
                             suggestionModeActive={editingMode === "suggesting"}
                             suggestionAuthor={author}

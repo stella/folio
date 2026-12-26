@@ -159,10 +159,27 @@ export type DocxEditorProps = {
    */
   plugins?: readonly Plugin[] | undefined;
   /**
-   * Callback when document changes. A change not yet reported when another
-   * document opens is not reported: read the document first if it matters.
+   * Callback when document changes. A change not yet reported when the editor
+   * closes or another document opens goes to `onUnreportedChange` instead.
+   * While another document loads, changes to the shown one still come here.
    */
   onChange?: (document: Document) => void;
+  /**
+   * Callback for a change `onChange` has not reported when the editor closes
+   * or another document opens in it, called at most once each time, before the
+   * document goes. `document` is the host's own copy, text still being
+   * composed included; `source` is the value it was opened from: the
+   * `documentBuffer` or `document` given, or the ref's load argument.
+   * An editor deactivated in `<KeepAlive>` stays open and uses `onChange`.
+   * After a failed load the document stays open, and `onChange` reports.
+   * In a room, `document` may hold edits the room has not received.
+   * An error it throws goes to the app's error handler, as from any listener;
+   * the editor closes all the same.
+   */
+  onUnreportedChange?: (change: {
+    document: Document;
+    source: DocxInput | Document;
+  }) => void;
   /** Callback when selection changes */
   onSelectionChange?: (state: SelectionState | null) => void;
   /**

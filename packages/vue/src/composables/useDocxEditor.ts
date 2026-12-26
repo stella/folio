@@ -43,7 +43,10 @@ import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/can
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
-import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
+import {
+  callHost,
+  createDocumentChangeNotifiers,
+} from "@stll/folio-core/controller/documentChangeNotification";
 import {
   createFolioEditor,
   FOLIO_DOCX_SERIALIZATION_MODE,
@@ -439,10 +442,17 @@ export type UseDocxEditorOptions = {
   onAutocompleteChange?: (state: FolioAutocompleteState) => void;
   /**
    * Callback on document change (debounced PM → Document model conversion).
-   * A change not yet reported when another document opens is not reported:
-   * read the document first if it matters.
+   * A change not yet reported when the editor closes or another document
+   * opens goes to `onUnreportedChange` instead.
    */
   onChange?: (doc: Document) => void;
+  /**
+   * Callback for such a change, before the document goes. `source` is what the
+   * document was loaded from. An error it throws goes to `onError`.
+   */
+  onUnreportedChange?:
+    | ((change: { document: Document; source: DocxInput | Document }) => void)
+    | undefined;
   /** Callback on parse / layout / lifecycle error. */
   onError?: (error: Error) => void;
   /** Callback on every selection-bearing transaction. */
@@ -644,6 +654,8 @@ export function useDocxEditor(
   // swap, unchanged across internal edits (not reactive; read at sync time).
   let loadSequence = 0;
   let destroyed = false;
+  /** What the open document was loaded from; null before the first. */
+  let openedSource: DocxInput | Document | null = null;
   /** The opened document's first layout, until its pages are painted. */
   const openingLayout = createOpeningLayout();
   const editorView = shallowRef<EditorView | null>(null);
@@ -1068,6 +1080,22 @@ export function useDocxEditor(
     });
   }
 
+  /** The document is about to go: hand the host what it was not told. */
+  function reportUnreportedChange(): void {
+    // Read now: a host may start or stop listening.
+    const report = options.onUnreportedChange;
+    const source = openedSource;
+    if (!report || source === null) return;
+    changeNotifiers.finishComposition();
+    if (!changeNotifiers.takePending()) return;
+    const model = manager.readCanonicalDocument() ?? docModel.value;
+    if (!model) return;
+    callHost(
+      () => report({ document: cloneForHost(model), source }),
+      (error) => onError?.(error),
+    );
+  }
+
   // ---- Hidden-editor manager ----------------------------------------------
   // The off-screen EditorView lifecycle (create/destroy, editorProps, external-
   // document sync) lives in the framework-agnostic manager. This composable
@@ -1350,8 +1378,8 @@ export function useDocxEditor(
     scheduler.dispose();
     manager.destroyView();
     // An edit still unreported is dropped: the host has already chosen the
-    // next document, and its `v-model` would take this one back in. A host that
-    // wants it reads the document before it opens another.
+    // next document, and its `v-model` would take this one back in.
+    // `onUnreportedChange` has had it before.
     changeNotifiers.cancelAll();
     const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
     if (eager) {
@@ -1438,6 +1466,7 @@ export function useDocxEditor(
 
   // A load started later supersedes one still preparing its document.
   let loadGeneration = 0;
+  type DocumentLoad = { generation: number; source: DocxInput | Document };
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
@@ -1451,7 +1480,10 @@ export function useDocxEditor(
       });
       if (generation !== loadGeneration) return;
       if (opened.isErr()) throw opened.error;
-      commitLoadedDocument(opened.value.document);
+      commitLoadedDocument(opened.value.document, {
+        generation,
+        source: buffer,
+      });
     } catch (err) {
       if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
@@ -1470,29 +1502,36 @@ export function useDocxEditor(
     const generation = (loadGeneration += 1);
     parseError.value = null;
     if (hasIds) {
-      commitLoadedDocument(raw);
+      commitLoadedDocument(raw, { generation, source: doc });
       return;
     }
     // A canonical session opens the model with the paragraph ids the byte
     // path establishes for it.
-    void loadCanonicalDocument(raw, generation);
+    void loadCanonicalDocument(raw, { generation, source: doc });
   }
 
   async function loadCanonicalDocument(
     doc: Document,
-    generation: number,
+    load: DocumentLoad,
   ): Promise<void> {
     const prepared = await prepareCanonicalDocumentInput(doc);
-    if (generation !== loadGeneration) return;
+    if (load.generation !== loadGeneration) return;
     if (prepared.isErr()) {
       parseError.value = prepared.error.message;
       onError?.(prepared.error);
       return;
     }
-    commitLoadedDocument(prepared.value);
+    commitLoadedDocument(prepared.value, load);
   }
 
-  function commitLoadedDocument(doc: Document): void {
+  function commitLoadedDocument(
+    doc: Document,
+    { generation, source }: DocumentLoad,
+  ): void {
+    reportUnreportedChange();
+    // The host may have opened yet another document from there, or closed.
+    if (generation !== loadGeneration) return;
+    openedSource = source;
     docModel.value = doc;
     remountForNewDocument();
   }
@@ -1662,6 +1701,7 @@ export function useDocxEditor(
   function destroy(): void {
     destroyed = true;
     loadGeneration += 1;
+    reportUnreportedChange();
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }

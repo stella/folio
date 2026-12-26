@@ -17,7 +17,10 @@ import {
 
 import type { DocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import { DocumentLoaderManager } from "@stll/folio-core/managers/DocumentLoaderManager";
-import type { DocumentLoadState } from "@stll/folio-core/managers/DocumentLoaderManager";
+import type {
+  DocumentLoadState,
+  DocumentSource,
+} from "@stll/folio-core/managers/DocumentLoaderManager";
 import type { Document } from "@stll/folio-core/types/document";
 import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 import { getDocumentLoadSource } from "@stll/folio-core/utils/documentLoaderBehavior";
@@ -25,7 +28,10 @@ import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 
 import type { UseHistoryReturn } from "../../hooks/useHistory";
 
-export type { DocumentLoadState } from "@stll/folio-core/managers/DocumentLoaderManager";
+export type {
+  DocumentLoadState,
+  DocumentSource,
+} from "@stll/folio-core/managers/DocumentLoaderManager";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -45,6 +51,8 @@ type UseDocumentLoaderParams = {
   /** Called after parsing to report whether editing can preserve fidelity. */
   onCompatibilityChange:
     ((compatibility: DocxCompatibility) => void) | undefined;
+  /** Called when a load lands over a document, which can still be read. */
+  onLeaveDocument: (source: DocumentSource) => void;
   /**
    * Callback invoked at the start of every load to let the host component
    * clear UI state that is coupled to the previous document (comments,
@@ -65,6 +73,8 @@ type UseDocumentLoaderReturn = {
   ) => Promise<void>;
   /** Load a pre-parsed Document. */
   loadParsedDocument: (doc: Document) => void;
+  /** What the shown document was opened from; null before the first. */
+  openedSource: () => DocumentSource | null;
   /** The notes the loaded document held without a reference, which a save keeps. */
   heldUnreferencedNotes: () => ReadonlySet<string>;
   /** Reset internal + UI state for a fresh document. */
@@ -92,6 +102,7 @@ export const useDocumentLoader = ({
   history,
   onError,
   onCompatibilityChange,
+  onLeaveDocument,
   onReset,
   setDocumentLoadState,
   isReopenedWhenShown,
@@ -108,6 +119,7 @@ export const useDocumentLoader = ({
       history,
       onError,
       onCompatibilityChange,
+      onLeaveDocument,
       onReset,
       setDocumentLoadState,
       setLoadedDocumentIdentity,
@@ -117,6 +129,7 @@ export const useDocumentLoader = ({
       api: {
         loadBuffer: instance.loadBuffer.bind(instance),
         loadParsedDocument: instance.loadParsedDocument.bind(instance),
+        openedSource: instance.openedSource.bind(instance),
         heldUnreferencedNotes: instance.heldUnreferencedNotes.bind(instance),
         resetForNewDocument: instance.resetForNewDocument.bind(instance),
       },
@@ -129,6 +142,7 @@ export const useDocumentLoader = ({
       history,
       onError,
       onCompatibilityChange,
+      onLeaveDocument,
       onReset,
       setDocumentLoadState,
       setLoadedDocumentIdentity,
@@ -138,6 +152,7 @@ export const useDocumentLoader = ({
     history,
     onError,
     onCompatibilityChange,
+    onLeaveDocument,
     onReset,
     setDocumentLoadState,
   ]);
@@ -152,6 +167,7 @@ export const useDocumentLoader = ({
         history,
         onError,
         onCompatibilityChange,
+        onLeaveDocument,
         onReset,
         setDocumentLoadState,
         setLoadedDocumentIdentity,
@@ -207,6 +223,7 @@ export const useDocumentLoader = ({
   return {
     loadBuffer: api.loadBuffer,
     loadParsedDocument: api.loadParsedDocument,
+    openedSource: api.openedSource,
     heldUnreferencedNotes: api.heldUnreferencedNotes,
     resetForNewDocument: api.resetForNewDocument,
     originalBufferRef,
