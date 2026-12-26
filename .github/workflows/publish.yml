@@ -164,7 +164,7 @@ jobs:
       contents: write # Create immutable package tags and GitHub releases.
       id-token: write # npm trusted publishing; build scripts ran without this permission.
     # The repository owner publishes this versioned shared contract.
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@3696140ee165bd795c038c15e48d33806a8856ac # exact-version npm visibility wait
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@724f422bad9cbb595e626fb848af79596dd1bf1e # exact-version npm visibility wait
     with:
       artifact-pattern: npm-tarball-*
       artifact-run-id: ${{ inputs.artifact-run-id }}

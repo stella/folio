@@ -1383,7 +1383,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Check declared imports
-        uses: stella/.github/.github/actions/npm-declared-imports@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/.github/actions/npm-declared-imports@724f422bad9cbb595e626fb848af79596dd1bf1e
         with:
           packages: ${{ steps.tarballs.outputs.paths }}
 
