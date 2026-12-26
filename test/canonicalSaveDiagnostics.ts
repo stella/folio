@@ -34,6 +34,11 @@ export const CANONICAL_SAVE_DIAGNOSTIC_DISPOSITIONS = {
     status: "permitted",
     diagnostic: { type: "boundControlUnmatched", part: "word/document.xml" },
   },
+  // The controls agree in the file, on the value accepted last.
+  boundControlReplaced: {
+    status: "permitted",
+    diagnostic: { type: "boundControlReplaced", part: "word/document.xml" },
+  },
   // The saved control lost its binding, so it is not the one the session holds.
   boundControlUnbound: { status: "failure" },
 } as const satisfies {

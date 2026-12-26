@@ -27,7 +27,10 @@ import type {
   TableRow,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
-import type { BoundControlRecord } from "./boundControlChanges";
+import type {
+  BoundControlJudgment,
+  BoundControlRecord,
+} from "./boundControlChanges";
 
 export const DATA_BINDING = "dataBinding";
 
@@ -89,6 +92,17 @@ const SUGGESTIONS: Partial<
   tableRowDeletion: "deletion",
   tableCellDeletion: "deletion",
 };
+
+/** What each tracked change makes of the paragraph break it marks. */
+const BREAK_SUGGESTIONS = {
+  ins: "insertion",
+  moveTo: "insertion",
+  del: "deletion",
+  moveFrom: "deletion",
+} as const satisfies Record<
+  NonNullable<Paragraph["pPrMark"]>["kind"],
+  ControlSuggestion
+>;
 
 /** The change around something, given those around it: a deletion wins. */
 const suggestionOf = (
@@ -330,6 +344,27 @@ const shownRuns = (content: readonly ParagraphContent[]): Run[] =>
     }
   });
 
+/** The runs that stand with every tracked change rejected. */
+const settledRuns = (content: readonly ParagraphContent[]): Run[] =>
+  content.flatMap((item): Run[] => {
+    switch (item.type) {
+      case "insertion":
+      case "moveTo":
+        return [];
+      case "deletion":
+      case "moveFrom":
+      case "hyperlink":
+      case "simpleField":
+      case "inlineSdt":
+      case "inlineWrapper":
+        return settledRuns(
+          item.type === "hyperlink" ? item.children : item.content,
+        );
+      default:
+        return shownRuns([item]);
+    }
+  });
+
 /** The character a plain value holds for an item of a run that is not text. */
 const CHARACTERS: Partial<Record<RunContent["type"], string>> = {
   tab: "\t",
@@ -353,15 +388,73 @@ export const linesOf = ({
 export const shownRunsOf = (control: Pick<BoundControl, "content">): Run[][] =>
   linesOf(control).map(shownRuns);
 
-/** What a control shows, a prompt included. */
-export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
-  shownRunsOf(control)
-    .map((runs) =>
-      runs
+/** What is suggested of a break: one can be added and then taken out again. */
+const suggestionsOfBreak = ({
+  kind,
+  deletion,
+}: NonNullable<Paragraph["pPrMark"]>): ControlSuggestion[] => [
+  BREAK_SUGGESTIONS[kind],
+  ...(deletion === undefined ? [] : (["deletion"] as const)),
+];
+
+/**
+ * What tracked changes make of the break after each paragraph of a control.
+ * The last break of a list of blocks joins nothing in it, so it has none.
+ */
+const suggestedBreaksIn = (
+  blocks: readonly BlockContent[],
+): ControlSuggestion[][] =>
+  blocks.flatMap((block, index): ControlSuggestion[][] => {
+    switch (block.type) {
+      case "paragraph":
+        return [
+          block.pPrMark !== undefined && blocks[index + 1]?.type === "paragraph"
+            ? suggestionsOfBreak(block.pPrMark)
+            : [],
+        ];
+      case "table":
+        return block.rows.flatMap(({ cells }) =>
+          cells.flatMap(({ content }) => suggestedBreaksIn(content)),
+        );
+      case "blockSdt":
+      case "blockCustomXml":
+        return suggestedBreaksIn(block.content);
+      default:
+        return [];
+    }
+  });
+
+const suggestedBreaksOf = ({
+  content,
+}: Pick<BoundControl, "content">): ControlSuggestion[][] =>
+  content.type === "inline" ? [] : suggestedBreaksIn(content.blocks);
+
+/** The text of `lines`, without the breaks that `gone` changes suggest. */
+const textOfLines = (
+  control: Pick<BoundControl, "content">,
+  lines: readonly (readonly Run[])[],
+  gone: ControlSuggestion,
+): string => {
+  const breaks = suggestedBreaksOf(control);
+  return lines
+    .map((runs, index) => {
+      const text = runs
         .flatMap(({ content }) => content.map((item) => characterOf(item)))
-        .join(""),
-    )
-    .join("\n");
+        .join("");
+      return index === lines.length - 1 || breaks[index]?.includes(gone)
+        ? text
+        : `${text}\n`;
+    })
+    .join("");
+};
+
+/** What a control shows, tracked changes shown as made and a prompt included. */
+export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
+  textOfLines(control, shownRunsOf(control), "deletion");
+
+/** What a control holds while no one has judged its tracked changes. */
+const settledTextOf = (control: Pick<BoundControl, "content">): string =>
+  textOfLines(control, linesOf(control).map(settledRuns), "insertion");
 
 /**
  * Whether a control still shows a prompt (`w:showingPlcHdr`). An edit leaves
@@ -374,14 +467,29 @@ export const showsPrompt = (
   control.properties[0].showingPlaceholder === true &&
   shownTextOf(control) === prompt;
 
+/** Whether a control holds its prompt while no one has judged its changes. */
+export const statesNothing = (
+  control: Pick<BoundControl, "content" | "properties">,
+  prompt: string | undefined,
+): boolean =>
+  control.properties[0].showingPlaceholder === true &&
+  settledTextOf(control) === prompt;
+
 /**
- * The value a control states: its text with tracked changes shown as made, as
- * a reader sees it. A prompt is not a value.
+ * The value a control states: its text with every tracked change rejected. A
+ * suggestion is no edit of a value other controls share until it is accepted.
+ * A prompt is not a value.
  */
 export const boundControlText = (
   control: Pick<BoundControl, "content" | "properties">,
   prompt: string | undefined,
-): string => (showsPrompt(control, prompt) ? "" : shownTextOf(control));
+): string => (statesNothing(control, prompt) ? "" : settledTextOf(control));
+
+/** The value a control states, or the one a suggested one stands in for. */
+export const statedTextOf = (
+  control: Pick<BoundControl, "content" | "properties">,
+  { prompt, standing }: BoundControlRecord,
+): string => standing ?? boundControlText(control, prompt);
 
 /** The record of a control as it came. */
 export const recordOfUntouched = (
@@ -389,22 +497,57 @@ export const recordOfUntouched = (
 ): BoundControlRecord => {
   const prompt =
     control.properties[0].showingPlaceholder === true
-      ? shownTextOf(control)
+      ? settledTextOf(control)
       : undefined;
   return {
     base: boundControlText(control, prompt),
     at: 0,
     prompt,
     isTouched: false,
-    ...(holdsSuggestedText(control) && { isSuggested: true }),
+    ...(holdsSuggestedText(control) && { suggested: shownTextOf(control) }),
   };
 };
 
-/** Whether a control holds tracked text no one has judged. */
+/** Whether opening fills the control from its store when the two disagree. */
+const isFilledOnOpen = ({
+  content,
+}: Pick<BoundControl, "content">): boolean => {
+  const [block, ...others] = content.type === "block" ? content.blocks : [];
+  const own = content.type === "inline" ? content.items : [];
+  const items =
+    others.length === 0 && block?.type === "paragraph" ? block.content : own;
+  return (
+    items.length > 0 &&
+    items.every(
+      (item) =>
+        item.type === "run" &&
+        item.content.every(({ type }) => type === "text"),
+    )
+  );
+};
+
+/**
+ * Whether what is left of a control that came with suggestions states its
+ * value although its text is the one it came with, given what the store holds.
+ * It does once every suggestion is judged, where the store came with the
+ * suggested text or the next open would fill the control with another one.
+ */
+export const judgmentOf = (
+  control: BoundControl,
+  { added, suggested }: BoundControlRecord,
+): BoundControlJudgment | undefined =>
+  suggested === undefined ||
+  added !== undefined ||
+  control.suggestion !== undefined ||
+  holdsSuggestedText(control)
+    ? undefined
+    : { suggested, isFilledOnOpen: isFilledOnOpen(control) };
+
+/** Whether a control holds tracked text or a break no one has judged. */
 export const holdsSuggestedText = (
   control: Pick<BoundControl, "content">,
 ): boolean => {
-  let isFound = false;
+  let isFound = suggestedBreaksOf(control).some(({ length }) => length > 0);
   visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
     if (
       (item.type === "insertion" ||

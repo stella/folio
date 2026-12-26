@@ -40,6 +40,10 @@ const DIAGNOSTICS = {
     type: "boundControlUnmatched",
     part: "word/document.xml",
   },
+  boundControlReplaced: {
+    type: "boundControlReplaced",
+    part: "word/document.xml",
+  },
   boundControlUnbound: {
     type: "boundControlUnbound",
     part: "word/document.xml",
@@ -87,6 +91,7 @@ test(
                 expect(isCanonicalSaveFallback(recorded)).toBe(
                   (diagnostic.type === "selectiveSaveRefused" ||
                     diagnostic.type === "boundControlUnwritten" ||
+                    diagnostic.type === "boundControlReplaced" ||
                     diagnostic.type === "boundControlUnmatched") &&
                     (phase.type === "save" || phase.type === "finalSave"),
                 );
