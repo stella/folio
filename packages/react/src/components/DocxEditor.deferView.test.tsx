@@ -639,7 +639,7 @@ const mountRecordingHost = async (
         : { document: first, ...firstProps },
     ),
   );
-  await waitFor(() => editorRef.current?.getEditor()?.getView() !== null);
+  await waitFor(() => Boolean(editorRef.current?.getEditor()?.getView()));
   const view = editorRef.current?.getEditor()?.getView();
   if (!view) throw new Error("Expected the first document's view");
   // Whatever opening it schedules has settled.
