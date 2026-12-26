@@ -14,6 +14,7 @@ import {
 import * as documentFontFacts from "@stll/folio-core/fonts/documentFontFacts";
 import type { Document } from "@stll/folio-core/types/document";
 
+import { scopeEditorCss } from "../../../../scripts/lib/scoped-editor-css";
 import {
   assertRefProbeCoverage,
   createHeaderFooterProofDocument,
@@ -1354,5 +1355,37 @@ test("Vue: embedded and host fonts arriving in the pre-mount gap re-layout befor
     holdFallback.mockRestore();
     app.unmount();
     container.remove();
+  }
+});
+
+test("the base rules of the editable reach the rendered editor and no other", async () => {
+  const sheet = document.createElement("style");
+  sheet.textContent = scopeEditorCss(
+    await Bun.file(
+      Bun.resolveSync(
+        "prosemirror-view/style/prosemirror.css",
+        import.meta.dir,
+      ),
+    ).text(),
+  );
+  document.head.append(sheet);
+  const other = document.createElement("div");
+  other.className = "ProseMirror";
+  document.body.append(other);
+  const { document: doc } = await createProofDocument();
+  const editor = await mountVueEditor({
+    document: doc,
+    mode: "mounted",
+  });
+  try {
+    const editable =
+      editor.container.querySelector(".ProseMirror") ??
+      panic("The editor has an editable.");
+    expect(getComputedStyle(editable).whiteSpace).toBe("break-spaces");
+    expect(getComputedStyle(other).whiteSpace).not.toBe("break-spaces");
+  } finally {
+    await editor.cleanup();
+    other.remove();
+    sheet.remove();
   }
 });

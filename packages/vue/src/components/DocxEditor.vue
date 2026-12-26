@@ -27,7 +27,7 @@
   <div
     ref="rootRef"
     :class="[
-      'docx-editor-vue ep-root paged-editor',
+      'docx-editor-vue folio-root ep-root paged-editor',
       className,
       displayModeClass,
       { dark: isDark, 'paged-editor--readonly': readOnly },
