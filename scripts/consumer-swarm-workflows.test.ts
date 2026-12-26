@@ -80,7 +80,7 @@ test("nightly swarm findings use a separate serialized main-only write token", (
   expect(report["with"]).toEqual({
     "artifact-pattern": "swarm-fuzz",
     lane: "nightly-swarm-fuzz",
-    result: "${{ needs.swarm.result }}",
+    result: "${{ needs.swarm.outputs.swarm_outcome }}",
   });
   const shared = readWorkflow("fuzz-failure-report.yml");
   const sharedReport = job(shared.jobs, "report");

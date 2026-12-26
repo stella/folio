@@ -366,6 +366,63 @@ test("every reporter names a distinct lane, passes its fuzz result, and reports 
   }
 });
 
+test("a fuzz step that cannot fail its job hands its outcome to a reporter", () => {
+  const judged = readdirSync(WORKFLOWS)
+    .filter((file) => file.endsWith(".yml"))
+    .flatMap((file) => {
+      const source = readFileSync(path.join(WORKFLOWS, file), "utf8");
+      const { jobs } = parseWorkflow(source, file);
+      return Object.entries(jobs).flatMap(([name, value]) => {
+        const { steps, outputs } = record(value, name);
+        const isJudged =
+          Array.isArray(steps) &&
+          steps.some(
+            (step) =>
+              isRecord(step) &&
+              step["id"] === "fuzz" &&
+              step["continue-on-error"] ===
+                "${{ github.event_name == 'schedule' }}",
+          );
+        return isJudged
+          ? [
+              {
+                job: `${file} ${name}`,
+                source,
+                outputs: isRecord(outputs) ? outputs : {},
+              },
+            ]
+          : [];
+      });
+    });
+  expect(judged.map(({ job }) => job).toSorted()).toEqual([
+    "continuous-fuzz.yml consumer-fuzz",
+    "continuous-fuzz.yml property-fuzz",
+    "nightly-property-test.yml consumer-fuzz",
+    "nightly-public-corpus-flows.yml corpus-flows",
+    "nightly-swarm-fuzz.yml swarm",
+  ]);
+  for (const { job, source, outputs } of judged) {
+    // A matrix has no one outcome: a failed shard keeps its log instead, which
+    // the reporter must find or fail.
+    if (job.endsWith("property-fuzz")) {
+      expect(source).toContain(
+        "if compgen -G 'fuzz-results/continuous-fuzz-property-*/property-fuzz.log'",
+      );
+      expect(source).toMatch(
+        /steps\.fuzz\.outcome != 'skipped'\n(?:.*\n){5}\s+if-no-files-found: error/u,
+      );
+      expect(source).not.toContain("continue-on-error: true");
+      continue;
+    }
+    const [name, ...rest] = Object.keys(outputs);
+    expect(rest).toEqual([]);
+    expect(outputs[name ?? ""]).toBe(
+      "${{ steps.fuzz.outcome == 'success' && 'success' || 'failure' }}",
+    );
+    expect(source).toContain(`.outputs.${name ?? ""}`);
+  }
+});
+
 const ISSUE_FILER =
   /scripts\/(?:fuzz-failure-issues|fuzz-file-buckets)\.ts|scripts\/fuzz-ejection\.ts report/u;
 

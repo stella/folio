@@ -93,6 +93,7 @@ jobs:
           health_status=success
           FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log || health_status=failure
           echo 'health_reported=true' >> "$GITHUB_OUTPUT"
+          echo "health=$health_status" >> "$GITHUB_OUTPUT"
           test "$fuzz_status" = success && test "$health_status" = success
         env:
           CI: "true"
@@ -153,8 +154,10 @@ jobs:
             fuzz-playwright/browser
           retention-days: 14
 
+      # On a schedule the reporters judge the findings: red unless an open
+      # issue tracks every one. Poor health is no finding, so it fails here.
       - name: Preserve nightly failure status
-        if: always() && (steps.canonical.outcome == 'failure' || steps.fuzz.outcome == 'failure')
+        if: always() && (steps.fuzz.outputs.health == 'failure' || (github.event_name != 'schedule' && (steps.canonical.outcome == 'failure' || steps.fuzz.outcome == 'failure')))
         run: exit 1
 
   report:

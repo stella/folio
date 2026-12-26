@@ -1094,7 +1094,7 @@ describe("continuous property shards", () => {
         "test-results/property-timings-${{ matrix.shard }}.json",
       ],
       [
-        "failure()",
+        "always() && steps.fuzz.outcome != 'success' && steps.fuzz.outcome != 'skipped'",
         "continuous-fuzz-property-${{ matrix.shard }}",
         "test-results/property-fuzz.log",
       ],
