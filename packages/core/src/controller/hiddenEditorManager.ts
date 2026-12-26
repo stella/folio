@@ -134,21 +134,22 @@ import {
 } from "../prosemirror/noteReferenceOccurrences";
 import { fieldsByParagraph } from "../prosemirror/numberedRefFields";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
-import { aiCitationDecorationsKey } from "../prosemirror/plugins/aiCitationDecorations";
-import { aiSuggestionDecorationsKey } from "../prosemirror/plugins/aiSuggestionDecorations";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import {
   createDocumentStyleContextPlugin,
   createDocumentStylesPlugin,
 } from "../prosemirror/plugins/documentStyles";
 import { createHiddenEditorLayoutWindowPlugin } from "../prosemirror/plugins/hiddenEditorLayoutWindow";
-import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
-import { templatePreviewValuesKey } from "../prosemirror/plugins/templatePreviewValues";
 import {
   getTemplateSlashMenu,
   markTemplateSlashInput,
   templateSlashMenuKey,
 } from "../prosemirror/plugins/templateSlashMenu";
+import {
+  isViewStatePlugin,
+  VIEW_STATE_PLUGIN_FAMILIES,
+  withOnePluginPerFamily,
+} from "../prosemirror/plugins/viewStatePlugins";
 import { schema } from "../prosemirror/schema";
 import { registerViewOwners } from "../prosemirror/viewOwners";
 import {
@@ -368,7 +369,7 @@ export function createHiddenEditorState(
   const plugins: Plugin[] = [
     numberingPlugin,
     createCommentRecordsPlugin(document?.package.document.comments ?? []),
-    ...externalPlugins,
+    ...withOnePluginPerFamily(externalPlugins),
     styleResolverPlugin,
     createHiddenEditorLayoutWindowPlugin(),
   ];
@@ -622,21 +623,6 @@ const samePreparedSessionInputs = (
   left.extensionManager === right.extensionManager &&
   samePluginList(left.externalPlugins, right.externalPlugins);
 
-/**
- * Host plugins whose state the pages, overlays and menus read. The live editor
- * keeps them whole, so what a host pushes into them is shown.
- */
-const VIEW_STATE_PLUGINS = [
-  aiCitationDecorationsKey,
-  aiSuggestionDecorationsKey,
-  templateDirectivesKey,
-  templatePreviewValuesKey,
-  templateSlashMenuKey,
-] as const;
-
-const isViewStatePlugin = (plugin: Plugin) =>
-  VIEW_STATE_PLUGINS.some((family) => family.owns(plugin));
-
 /** What mounts a deferred view when no input or call needs it first. */
 type DeferredMountTrigger =
   | { type: "unset" }
@@ -739,6 +725,8 @@ export const createHiddenEditorManager = (
   // publish regardless (`publishRemote`).
   const deps: HiddenEditorManagerDeps = {
     ...hostDeps,
+    getExternalPlugins: () =>
+      withOnePluginPerFamily(hostDeps.getExternalPlugins()),
     getReadOnly: () =>
       hostDeps.getReadOnly() ||
       (hostDeps.getCanonicalRoom?.() !== undefined &&
@@ -2854,7 +2842,7 @@ export const createHiddenEditorManager = (
     const { state } = view;
     const external = deps.getExternalPlugins();
     if (
-      VIEW_STATE_PLUGINS.every(
+      VIEW_STATE_PLUGIN_FAMILIES.every(
         (family) => family.get(state) === external.find(family.owns),
       )
     )
@@ -2864,6 +2852,12 @@ export const createHiddenEditorManager = (
     );
     plugins.push(...external.filter(isViewStatePlugin));
     view.updateState(state.reconfigure({ plugins }));
+    // The pages follow what these plugins hold through the state's updates.
+    deps.onTransaction({
+      transactions: [],
+      newState: view.state,
+      docChanged: false,
+    });
   };
 
   // Update state when document changes externally (e.g., loading a new file).

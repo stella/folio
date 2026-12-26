@@ -117,6 +117,7 @@ import {
   convertHeaderFooterPmDocToContent,
   convertHeaderFooterToContent,
 } from "@stll/folio-core/layout-bridge/convert/headerFooterLayout";
+import { templatePreviewDirtyRange } from "@stll/folio-core/layout-bridge/convert/templatePreviewFlow";
 import {
   type ColumnLayout,
   resolveSectionHeaderFooterRefs,
@@ -145,7 +146,10 @@ import { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/Extens
 import { createStarterKit } from "@stll/folio-core/prosemirror/extensions/StarterKit";
 import type { CommandMap } from "@stll/folio-core/prosemirror/extensions/types";
 import { createTemplateDirectivesPlugin } from "@stll/folio-core/prosemirror/plugins/templateDirectives";
-import { createTemplatePreviewValuesPlugin } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
+import {
+  createTemplatePreviewValuesPlugin,
+  templatePreviewValuesKey,
+} from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import type {
   TemplatePreviewEntry,
   TemplatePreviewHiddenRange,
@@ -1151,6 +1155,22 @@ export function useDocxEditor(
     { immediate: true },
   );
 
+  /**
+   * Whether the state's template preview differs from the one on the pages: its
+   * values and hidden blocks are laid out as text, so a new one is a new layout.
+   */
+  function showsOtherPreview(state: EditorState): boolean {
+    const next = templatePreviewValuesKey.getState(state);
+    const painted = session.lastTemplatePreview;
+    return (
+      (next?.preview?.mode ?? "plain") !== painted.mode ||
+      templatePreviewDirtyRange(painted, {
+        entries: next?.entries ?? EMPTY_TEMPLATE_PREVIEW_ENTRIES,
+        hidden: next?.hidden ?? EMPTY_TEMPLATE_PREVIEW_HIDDEN,
+      }) !== null
+    );
+  }
+
   function handleTransaction(update: HiddenEditorTransactionUpdate): void {
     const { newState, docChanged } = update;
     editorState.value = newState;
@@ -1171,6 +1191,8 @@ export function useDocxEditor(
           : undefined,
       );
       documentChangeNotifier.schedule(notifyDocumentChange);
+    } else if (showsOtherPreview(newState)) {
+      scheduler.schedule();
     }
     syncCoordinator.requestRender();
   }

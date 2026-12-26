@@ -39,15 +39,19 @@ type PaintedTextOffsetOptions = {
   textLength: number;
 };
 
+/**
+ * Where a position stands in a span's painted text. The span's ends are the
+ * text's ends whatever its length: a template value or a field result has more
+ * or fewer characters than the positions it stands for.
+ */
 export const paintedTextOffset = ({
   pmStart,
   pmEnd,
   pmPosition,
   textLength,
 }: PaintedTextOffsetOptions): number => {
-  if (pmEnd - pmStart === 1) {
-    return pmPosition >= pmEnd ? textLength : 0;
-  }
+  if (pmPosition >= pmEnd) return textLength;
+  if (pmEnd - pmStart === 1) return 0;
   return Math.max(0, Math.min(textLength, pmPosition - pmStart));
 };
 

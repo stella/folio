@@ -38,6 +38,31 @@ test("one-unit model ranges expose only the complete painted text's endpoints", 
   );
 });
 
+test("a span's ends are its text's ends, however long the text", () => {
+  fc.assert(
+    fc.property(
+      fc.nat({ max: 1000 }),
+      fc.integer({ min: 1, max: 60 }),
+      fc.integer({ min: 1, max: 60 }),
+      (pmStart, positions, textLength) => {
+        const pmEnd = pmStart + positions;
+        const offsets = Array.from({ length: positions + 1 }, (_, index) =>
+          paintedTextOffset({
+            pmStart,
+            pmEnd,
+            pmPosition: pmStart + index,
+            textLength,
+          }),
+        );
+        expect(offsets.at(0)).toBe(0);
+        expect(offsets.at(-1)).toBe(textLength);
+        expect(offsets).toEqual(offsets.toSorted((a, b) => a - b));
+      },
+    ),
+    propertyConfig({ numRuns: 100 }),
+  );
+});
+
 test("literal model ranges retain their exact UTF-16 offsets", () => {
   fc.assert(
     fc.property(

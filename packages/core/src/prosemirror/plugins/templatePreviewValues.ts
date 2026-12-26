@@ -472,7 +472,14 @@ function pushHiddenDecorations(
     if (
       templatePreviewHidesWholeBlock(range, { pmStart: pos, pmEnd: nodeEnd })
     ) {
-      out.push(Decoration.node(pos, nodeEnd, { class: HIDDEN_CLASS }));
+      out.push(
+        Decoration.node(
+          pos,
+          nodeEnd,
+          { class: HIDDEN_CLASS },
+          { noOverlay: true },
+        ),
+      );
       return false;
     }
     const contentFrom = pos + 1;
@@ -488,7 +495,7 @@ function pushHiddenDecorations(
           spanFrom,
           spanTo,
           { class: HIDDEN_CLASS },
-          { inclusiveStart: false, inclusiveEnd: false },
+          { inclusiveStart: false, inclusiveEnd: false, noOverlay: true },
         ),
       );
     }
@@ -496,6 +503,10 @@ function pushHiddenDecorations(
   });
 }
 
+/**
+ * The editing view's own copy of the preview. The pages paint theirs from the
+ * flow, so an overlay drawing host decorations over them skips these.
+ */
 function buildDecorationSet(
   doc: PMNode,
   { entries, hidden }: TemplatePreviewProjection,
@@ -515,12 +526,13 @@ function buildDecorationSet(
         entry.from,
         entry.to,
         { class: ORIGINAL_CLASS },
-        { inclusiveStart: false, inclusiveEnd: false },
+        { inclusiveStart: false, inclusiveEnd: false, noOverlay: true },
       ),
       Decoration.widget(entry.from, buildValueWidget(entry.value, mode), {
         side: 1,
         marks: [],
         ignoreSelection: true,
+        noOverlay: true,
         key: `folio-template-preview-${entry.expr}-${entry.from}-${mode}-${templatePreviewValueFingerprint(entry.value)}`,
       }),
     );

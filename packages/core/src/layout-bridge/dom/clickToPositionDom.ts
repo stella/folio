@@ -32,6 +32,7 @@ import {
   readPaintedStart,
 } from "../../utils/paintedPositions";
 import { paintedPageScale } from "../../utils/paintedScale";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../utils/templatePreviewRunClass";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
@@ -169,7 +170,12 @@ export function findPositionInSpan(
     return pmStart;
   }
 
-  if (pmEnd - pmStart === 1 && textLength > 1) {
+  // One piece to the reader: a field result, or a value painted in place of its
+  // marker, whose characters are none of the marker's.
+  if (
+    (pmEnd - pmStart === 1 && textLength > 1) ||
+    spanEl.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS)
+  ) {
     const ownerDoc = spanEl.ownerDocument;
     const range = ownerDoc.createRange();
     const distanceToBoundary = (offset: number): number => {

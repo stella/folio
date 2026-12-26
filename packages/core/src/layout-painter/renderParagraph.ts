@@ -127,6 +127,7 @@ import {
   type ScriptClass,
   segmentByScript,
 } from "../utils/scriptSegments";
+import { TEMPLATE_PREVIEW_RUN_CLASS } from "../utils/templatePreviewRunClass";
 import { applyTextAdvanceGaps } from "../utils/textAdvanceGapsDom";
 import { trailingSpaceStart } from "../utils/trailingText";
 import { anchorTargetAttrs, sanitizeExternalUrl } from "../utils/urlSecurity";
@@ -920,9 +921,9 @@ function renderTextRun(
   // already laid out in place of its {{marker}}, so only a class is needed —
   // `highlighted` paints the accent chip without altering the flowed width.
   if (run.templatePreview) {
-    span.classList.add("folio-template-preview-run");
+    span.classList.add(TEMPLATE_PREVIEW_RUN_CLASS);
     if (run.templatePreview === "highlighted") {
-      span.classList.add("folio-template-preview-run--highlighted");
+      span.classList.add(`${TEMPLATE_PREVIEW_RUN_CLASS}--highlighted`);
     }
   }
 
@@ -2031,16 +2032,24 @@ export function sliceRunsForLine(
         // source marker's PM range while carrying longer text, so a naive
         // char-offset projection would claim PM positions past the marker
         // and overlap the following runs' data-pm spans. A no-op for normal
-        // runs, where pmStart + text.length === pmEnd.
+        // runs, where pmStart + text.length === pmEnd. The marker's end belongs
+        // to the value's last line alone, so the caret after it stands there.
+        const isValue = run.templatePreview !== undefined;
+        const isLastSlice = endChar === run.text.length;
         const clampPm = (position: number): number =>
-          run.pmEnd === undefined ? position : Math.min(position, run.pmEnd);
+          run.pmEnd === undefined
+            ? position
+            : Math.min(position, isValue ? run.pmEnd - 1 : run.pmEnd);
         result.push({
           ...run,
           text: slicedText,
           ...(run.pmStart !== undefined
             ? {
                 pmStart: clampPm(run.pmStart + startChar),
-                pmEnd: clampPm(run.pmStart + endChar),
+                pmEnd:
+                  isValue && isLastSlice && run.pmEnd !== undefined
+                    ? run.pmEnd
+                    : clampPm(run.pmStart + endChar),
               }
             : {}),
         });

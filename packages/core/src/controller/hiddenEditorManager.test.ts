@@ -51,6 +51,7 @@ import {
 import {
   createTemplateDirectivesPlugin,
   getTemplateDirectives,
+  templateDirectivesKey,
 } from "../prosemirror/plugins/templateDirectives";
 import {
   createTemplatePreviewValuesPlugin,
@@ -59,9 +60,11 @@ import {
 } from "../prosemirror/plugins/templatePreviewValues";
 import {
   getTemplateSlashMenu,
+  templateSlashMenuKey,
   templateSlashMenuPlugin,
   type TemplateSlashMenuState,
 } from "../prosemirror/plugins/templateSlashMenu";
+import { VIEW_STATE_PLUGIN_FAMILIES } from "../prosemirror/plugins/viewStatePlugins";
 import { singletonManager } from "../prosemirror/schema";
 import {
   CANONICAL_CONDITION,
@@ -76,6 +79,7 @@ import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
 import {
   createHiddenEditorClipboardHandlers,
   createHiddenEditorManager,
+  createHiddenEditorState,
   type HiddenEditorManagerDeps,
   type HiddenProseMirrorRemoteSelection,
 } from "./hiddenEditorManager";
@@ -589,6 +593,96 @@ test.each(["at mount", "added later"] as const)(
       expect(shown()).toEqual(expected);
       manager.syncExternalDocument();
       expect(shown()).toEqual(expected);
+    } finally {
+      manager.destroyView();
+      host.remove();
+      releaseDom();
+    }
+  },
+);
+
+const VIEW_STATE_PLUGIN_FACTORIES = [
+  {
+    name: "AI citations",
+    family: aiCitationDecorationsKey,
+    create: createAICitationDecorationsPlugin,
+  },
+  {
+    name: "AI suggestions",
+    family: aiSuggestionDecorationsKey,
+    create: createAISuggestionDecorationsPlugin,
+  },
+  {
+    name: "template markers",
+    family: templateDirectivesKey,
+    create: createTemplateDirectivesPlugin,
+  },
+  {
+    name: "the template preview",
+    family: templatePreviewValuesKey,
+    create: createTemplatePreviewValuesPlugin,
+  },
+  {
+    name: "the template slash menu",
+    family: templateSlashMenuKey,
+    create: () =>
+      templateSlashMenuPlugin({ onChange: () => {}, onKeyAction: () => false }),
+  },
+] as const;
+
+test("every kept plugin family has a factory under test", () => {
+  expect(
+    VIEW_STATE_PLUGIN_FACTORIES.map(({ family }) => family.key).toSorted(),
+  ).toEqual(VIEW_STATE_PLUGIN_FAMILIES.map(({ key }) => key).toSorted());
+});
+
+test.each(VIEW_STATE_PLUGIN_FACTORIES)(
+  "one plugin for $name stands, the host's before the editor's own, and a change reaches the pages",
+  ({ family, create }) => {
+    const releaseDom = acquireHarnessDom();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const source = createEmptyDocument({ initialText: "Dear {{ client }}" });
+    const [first, second, own]: Plugin[] = [create(), create(), create()];
+    if (!first || !second || !own) panic("Expected three plugins");
+    let plugins = [first, own];
+    const told: (Plugin | undefined)[] = [];
+    const { deps } = makeDeps({
+      getHost: () => host,
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getExternalPlugins: () => plugins,
+      onTransaction: ({ newState, docChanged }) => {
+        expect(docChanged).toBe(false);
+        told.push(newState.plugins.find(family.owns));
+      },
+    });
+    const prepared = createHiddenEditorState({
+      document: source,
+      externalPlugins: plugins,
+    });
+    expect(prepared.plugins.filter(family.owns)).toEqual([first]);
+    const manager = createHiddenEditorManager(deps);
+    try {
+      manager.ensureView();
+      const view = manager.getView() ?? panic("Expected a body view");
+      const held = () => view.state.plugins.filter(family.owns);
+      expect(held()).toEqual([first]);
+      expect(() => family.get(view.state)).not.toThrow();
+
+      manager.syncExternalDocument();
+      expect(told).toEqual([]);
+      for (const { next, standing } of [
+        { next: [second, own], standing: second },
+        { next: [own], standing: own },
+        { next: [], standing: undefined },
+      ]) {
+        plugins = next;
+        told.length = 0;
+        manager.syncExternalDocument();
+        expect(held()).toEqual(standing === undefined ? [] : [standing]);
+        expect(told).toEqual([standing]);
+      }
     } finally {
       manager.destroyView();
       host.remove();
