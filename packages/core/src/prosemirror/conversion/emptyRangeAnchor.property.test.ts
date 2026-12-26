@@ -272,9 +272,10 @@ describe("a range that spans no content", () => {
     expect(
       planEmptyRanges(markers, [owner, owner, owner, owner]).anchorAt.size,
     ).toBe(1);
-    expect(
-      planEmptyRanges(markers, [owner, other, owner, other]).anchorAt.size,
-    ).toBe(2);
+    // Crossing pairs of two containers keep every marker where it stands.
+    const crossed = planEmptyRanges(markers, [owner, other, owner, other]);
+    expect(crossed.anchorAt.size).toBe(0);
+    expect([...crossed.boundaryAt].toSorted()).toEqual([0, 1, 2, 3]);
     const opaque = {
       type: "preservedInline",
       text: "",

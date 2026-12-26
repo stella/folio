@@ -1721,7 +1721,7 @@ function convertParagraph(
     switch (content.type) {
       case "commentRangeStart":
         openCommentIds.add(content.id);
-        if (paragraphKeepsBoundaryNodes) {
+        if (paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
@@ -1734,7 +1734,7 @@ function convertParagraph(
         break;
       case "commentRangeEnd":
         openCommentIds.delete(content.id);
-        if (paragraphKeepsBoundaryNodes) {
+        if (paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
@@ -2172,7 +2172,7 @@ function convertTrackedChange(
       continue;
     } else if (item.type === "commentRangeStart") {
       openCommentIds.add(item.id);
-      if (preserveBoundaryOccurrences) {
+      if (preserveBoundaryOccurrences || emptyRanges.boundaryAt.has(index)) {
         itemNodes.push(
           schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, { marker: item }),
         );
@@ -2182,7 +2182,7 @@ function convertTrackedChange(
       }
     } else if (item.type === "commentRangeEnd") {
       openCommentIds.delete(item.id);
-      if (preserveBoundaryOccurrences) {
+      if (preserveBoundaryOccurrences || emptyRanges.boundaryAt.has(index)) {
         itemNodes.push(
           schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, { marker: item }),
         );

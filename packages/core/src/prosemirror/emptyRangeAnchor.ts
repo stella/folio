@@ -100,11 +100,18 @@ export type EmptyRangePlan = {
   anchorAt: ReadonlyMap<number, RangeAnchorAttrs>;
   /** An index whose marker an anchor at an earlier index already holds. */
   closedAt: ReadonlySet<number>;
+  /**
+   * The markers of an empty range that another marker stands inside. One atom
+   * would move that marker past the range's end, so each of these is written
+   * as a boundary of its own, in the order of the source.
+   */
+  boundaryAt: ReadonlySet<number>;
 };
 
 const NO_EMPTY_RANGES: EmptyRangePlan = {
   anchorAt: new Map(),
   closedAt: new Set(),
+  boundaryAt: new Set(),
 };
 
 /**
@@ -114,8 +121,10 @@ const NO_EMPTY_RANGES: EmptyRangePlan = {
  * The window a pair may close within is a maximal run of range markers and
  * nothing else, which is what "spans no content" means once the transparent
  * wrappers are lifted. Overlapping comment pairs share an atom in source
- * order; an independent adjacent pair stays at its own start's index. A start
- * whose end is outside the run keeps the mark path, as does an unpaired end.
+ * order; an independent adjacent pair stays at its own start's index. A pair
+ * another marker stands inside, a move's inside a comment or another move's,
+ * is no atom (`boundaryAt`). A start whose end is outside the run keeps the
+ * mark path, as does an unpaired end.
  */
 export const planEmptyRanges = (
   content: readonly ParagraphContent[],
@@ -123,7 +132,7 @@ export const planEmptyRanges = (
 ): EmptyRangePlan => {
   if (ownership !== undefined && ownership.length !== content.length)
     panic("A point-range plan must name every source container occurrence.");
-  const pairs = new Map<number, RangeAnchorPair>();
+  const pairs = new Map<number, PairedRange>();
   const closedAt = new Set<number>();
 
   let index = 0;
@@ -155,42 +164,38 @@ export const planEmptyRanges = (
     return NO_EMPTY_RANGES;
   }
   const anchorAt = new Map<number, RangeAnchorAttrs>();
+  const boundaryAt = new Set<number>();
+  const placePair = (start: number, { anchor, end }: PairedRange): void => {
+    if (end === start + 1) {
+      anchorAt.set(start, { markers: [anchor.start, anchor.end] });
+      return;
+    }
+    for (const position of [start, end]) {
+      closedAt.delete(position);
+      boundaryAt.add(position);
+    }
+  };
   // Merge overlapping comment pairs only when every occurrence belongs to the
   // same source container. Separate adjacent points remain separate atoms.
-  const endAt = new Map<number, number>();
-  const pending = new Map<number, { starts: number[]; next: number }>();
-  for (let position = 0; position < content.length; position += 1) {
-    const marker = content[position];
-    if (marker?.type === "commentRangeStart" && pairs.has(position)) {
-      const queue = pending.get(marker.id) ?? { starts: [], next: 0 };
-      queue.starts.push(position);
-      pending.set(marker.id, queue);
-    } else if (marker?.type === "commentRangeEnd" && closedAt.has(position)) {
-      const queue = pending.get(marker.id);
-      const start = queue?.starts.at(queue.next);
-      if (start !== undefined && queue !== undefined) {
-        queue.next += 1;
-        endAt.set(start, position);
-      }
-    }
-  }
   let coveredThrough = -1;
   for (const [start, pair] of pairs) {
     if (start <= coveredThrough) continue;
-    let end = endAt.get(start);
-    if (end === undefined || pair.start.type !== "commentRangeStart") {
-      anchorAt.set(start, { markers: [pair.start, pair.end] });
+    if (pair.anchor.start.type !== "commentRangeStart") {
+      placePair(start, pair);
       continue;
     }
+    let { end } = pair;
     const markers: RangeMarker[] = [];
     const componentPairs = [start];
     let complete = true;
     for (let position = start; position <= end; position += 1) {
       const marker = content[position];
-      const closesAt = endAt.get(position);
-      if (closesAt !== undefined) end = Math.max(end, closesAt);
-      if (position !== start && pairs.has(position))
+      const inner = pairs.get(position);
+      if (inner !== undefined && position !== start) {
         componentPairs.push(position);
+        if (inner.anchor.start.type === "commentRangeStart")
+          end = Math.max(end, inner.end);
+      }
       if (
         (marker?.type !== "commentRangeStart" &&
           marker?.type !== "commentRangeEnd") ||
@@ -204,17 +209,20 @@ export const planEmptyRanges = (
     }
     coveredThrough = end;
     if (!complete) {
-      for (const position of componentPairs) {
-        const original =
-          pairs.get(position) ?? panic("Missing collapsed range pair.");
-        anchorAt.set(position, { markers: [original.start, original.end] });
-      }
+      for (const position of componentPairs)
+        placePair(
+          position,
+          pairs.get(position) ?? panic("Missing collapsed range pair."),
+        );
       continue;
     }
     anchorAt.set(start, { markers });
   }
-  return { anchorAt, closedAt };
+  return { anchorAt, closedAt, boundaryAt };
 };
+
+/** A range's two markers, and the index its end sits at. */
+type PairedRange = { anchor: RangeAnchorPair; end: number };
 
 /**
  * The two markers as one anchor, or `null` when the closer does not close this
@@ -253,7 +261,7 @@ type PairWithinRunOptions = {
   content: readonly ParagraphContent[];
   from: number;
   to: number;
-  anchorAt: Map<number, RangeAnchorPair>;
+  anchorAt: Map<number, PairedRange>;
   closedAt: Set<number>;
 };
 
@@ -308,7 +316,7 @@ const pairWithinRun = ({
     if (anchor === null) {
       continue;
     }
-    anchorAt.set(start, anchor);
+    anchorAt.set(start, { anchor, end });
     closedAt.add(start);
     closedAt.add(end);
   }
