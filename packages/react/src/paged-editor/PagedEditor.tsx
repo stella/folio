@@ -989,9 +989,11 @@ type HfCaretSelection = {
 function HfCaretOverlay({
   selection,
   getSurface,
+  markupView,
   zoom,
 }: {
   selection: HfCaretSelection;
+  markupView: DisplayMode;
   getSurface: (rId: string) => {
     pagesContainer: HTMLDivElement | null;
     hiddenHost: HTMLElement | null;
@@ -1028,6 +1030,7 @@ function HfCaretOverlay({
           ...(pageNumber === undefined ? {} : { pageNumber }),
         },
         currentSurface.editorView,
+        markupView,
       );
       const geometry = active
         ? resolveHeaderFooterSelectionGeometry(pagesContainer, active)
@@ -1090,6 +1093,7 @@ function HfCaretOverlay({
     to,
     pageNumber,
     getSurface,
+    markupView,
     zoom,
     setCaretProjection,
     setRangeRects,
@@ -7206,6 +7210,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 <HfCaretOverlay
                   selection={hfCaretSelection}
                   getSurface={getHeaderFooterSurface}
+                  markupView={markupView}
                   zoom={zoom}
                 />
               )}

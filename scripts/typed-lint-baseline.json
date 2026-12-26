@@ -1693,9 +1693,6 @@
     "typescript(prefer-nullish-coalescing) b20c4243e121fa2d": 1,
     "typescript(strict-boolean-expressions) c5fdbb841fd9488d": 1
   },
-  "packages/core/src/prosemirror/markupViewNotes.ts": {
-    "typescript(no-unnecessary-condition) ee606cfd7c95881f": 1
-  },
   "packages/core/src/prosemirror/markupViewPositionMap.ts": {
     "typescript(no-unsafe-assignment) 2b0b3d10c8910ae8": 1,
     "typescript(no-unsafe-assignment) afdf27224f110c98": 1
