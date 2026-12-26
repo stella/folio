@@ -175,7 +175,8 @@ const within = (
  * point while the insertion supplies new ids: the insertion may cut an
  * identified record there, and a deletion reaching back from the cut to the
  * record's start leaves the rest of the record its own id in one order and
- * the second half's new id in the other.
+ * the second half's new id in the other. The deletion sequenced later refuses;
+ * the insertion sequenced later cuts what the deletion left.
  */
 const deletesBeforeIdentifiedCut = (
   deletion: DeleteRangeOp | SetRunPropsOp,
@@ -478,6 +479,7 @@ const pointOverInsertion = (
 const insertionOverRange = (
   op: InsertContentOp,
   over: DeleteRangeOp | SetRunPropsOp,
+  order: "before" | "after",
 ): BatchRejection | undefined => {
   if (!sameParagraph(op.at, over.from)) return undefined;
   const place = within(op.at, over);
@@ -501,7 +503,7 @@ const insertionOverRange = (
     return refuse(
       "Structural inverse preconditions require an unchanged range.",
     );
-  if (deletesBeforeIdentifiedCut(over, op, place))
+  if (order === "before" && deletesBeforeIdentifiedCut(over, op, place))
     return refuse(IDENTIFIED_CUT_DELETION);
   if (over.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS)
     return inside && op.at.zeroWidthBefore === undefined
@@ -751,7 +753,7 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
         return Result.ok([op]);
       case DOCUMENT_OP_TYPES.DELETE_RANGE:
       case DOCUMENT_OP_TYPES.SET_RUN_PROPS: {
-        const refused = insertionOverRange(op, over);
+        const refused = insertionOverRange(op, over, order);
         if (refused !== undefined) return Result.err(refused);
         const beside = besideTrackedDeletion(op, over);
         if (beside !== undefined) return Result.ok([{ ...op, at: beside }]);

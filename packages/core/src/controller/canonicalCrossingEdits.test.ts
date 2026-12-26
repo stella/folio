@@ -323,6 +323,22 @@ describe("a letter typed into an empty paragraph the peer splits", () => {
 });
 
 describe("a letter typed inside text the peer removes first", () => {
+  test("it stays beside what is left of a suggestion the peer shortens", async () => {
+    expect(
+      await cross({
+        modes: { writer: "direct", peer: "suggesting" },
+        first: "peer",
+        before: { peer: [select(5), type("123")] },
+        writer: [select(7), type("p")],
+        peer: [select(5, 7), BACKSPACE],
+      }),
+    ).toEqual({
+      texts: shown("Some p3text here"),
+      refused: [],
+      carets: { writer: 6, peer: 5 },
+    });
+  });
+
   for (const writer of MODES) {
     test(`${writer}: it stands where deleted text was`, async () => {
       expect(
