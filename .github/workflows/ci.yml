@@ -1424,8 +1424,10 @@ jobs:
         env:
           FOLIO_PACKED_TARBALLS: test-results/package-tarballs
 
+      # A pull request runs the smoke when its paths select the VS Code bundle's
+      # specs: both drive the editor's chrome inside another host.
       - name: Install Playwright Chromium
-        if: needs.ci-plan.outputs.suite_depth == 'full'
+        if: needs.ci-plan.outputs.suite_depth == 'full' || needs.ci-plan.outputs.interaction_webview_specs != ''
         uses: ./.github/actions/playwright-deps
 
       # Runtime half of the same gate: serve the built consumer and drive it in a
@@ -1433,7 +1435,7 @@ jobs:
       # build time but fails to spawn/execute, and UI strings missing from the
       # shipped runtime catalog (IntlError: MISSING_MESSAGE).
       - name: Runtime smoke over packed tarballs
-        if: needs.ci-plan.outputs.suite_depth == 'full'
+        if: needs.ci-plan.outputs.suite_depth == 'full' || needs.ci-plan.outputs.interaction_webview_specs != ''
         run: bun run test:packaged-consumer-smoke
         env:
           FOLIO_PACKED_TARBALLS: test-results/package-tarballs

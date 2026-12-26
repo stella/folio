@@ -33,6 +33,18 @@ const paragraphAlignment = (page: Page) =>
         ?.state.selection.$from.parent.attrs["alignment"],
   );
 
+const isSelectionBold = (page: Page) =>
+  page.evaluate(() => {
+    const state = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView()?.state;
+    const bold = state?.schema.marks["bold"];
+    if (!state || !bold) return null;
+    const { from, to } = state.selection;
+    return from < to && state.doc.rangeHasMark(from, to, bold);
+  });
+
 test("before the toolbar arrives the keys format, and its arrival moves nothing", async ({
   page,
 }) => {
@@ -54,15 +66,11 @@ test("before the toolbar arrives the keys format, and its arrival moves nothing"
   for (const route of held) await route.continue();
   await expect(toolbar(page)).toBeVisible();
   expect(await documentTop(page)).toBe(top);
-  // One owner of the keys: with the bar there, one press is still one edit.
-  await page.keyboard.press(`${MOD}+]`);
-  const indent = () =>
-    page.evaluate(
-      () =>
-        globalThis.__folioPlayground?.getEditorRef()?.getEditorRef()?.getView()
-          ?.state.selection.$from.parent.attrs["indentLeft"],
-    );
-  await expect.poll(indent).toBe(720);
+  // One owner of the keys: with the bar there, one press is still one edit. A
+  // second owner would take the bold away again.
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press(`${MOD}+b`);
+  await expect.poll(() => isSelectionBold(page)).toBe(true);
 });
 
 for (const width of [320, 1280]) {

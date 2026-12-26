@@ -156,6 +156,12 @@ export const useToolbarFit = ({
     const settle = () => {
       const barStyle = getComputedStyle(bar);
       setDirection(barStyle.direction === "rtl" ? "rtl" : "ltr");
+      // A page without folio's utility styles, or not yet with them, stacks the
+      // tools: each is as wide as the bar, which says nothing about its room.
+      if (!barStyle.display.includes("flex")) {
+        hide([]);
+        return;
+      }
       const probe = widthOf(refs.probe.current);
       if (probed.current !== probe) {
         probed.current = probe;

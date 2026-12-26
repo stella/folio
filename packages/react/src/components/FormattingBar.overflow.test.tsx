@@ -46,6 +46,8 @@ const CHANGE_TOOLS = {
 
 /** The layout a browser would give: a bar's width, and one width per tool. */
 const layout = { bar: 0, tool: 80, text: 1 };
+const rowStyles = document.createElement("style");
+rowStyles.textContent = ".flex { display: flex }";
 const observers = new Set<() => void>();
 class LayoutObserver implements ResizeObserver {
   private readonly notify: () => void;
@@ -78,6 +80,7 @@ beforeAll(async () => {
   // The bar mounts here without the editor, which loads its default selects
   // and popovers alongside the toolbar.
   await loadDefaultPrimitives();
+  document.head.append(rowStyles);
   globalThis.ResizeObserver = LayoutObserver;
   Object.defineProperty(HTMLElement.prototype, "clientWidth", {
     configurable: true,
@@ -88,7 +91,9 @@ beforeAll(async () => {
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      if (this.hasAttribute(TOOL)) return layout.tool * layout.text;
+      // Without the row's styles the tools are stacked, each as wide as the bar.
+      if (this.hasAttribute(TOOL))
+        return rowStyles.isConnected ? layout.tool * layout.text : layout.bar;
       if (this.classList.contains("w-8")) return 32 * layout.text;
       if (this.classList.contains("inline-grid")) return 70 * layout.text;
       if (this.classList.contains("inline-block")) return 500 * layout.text;
@@ -115,6 +120,7 @@ const mounted: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of mounted.splice(0)) await unmount();
   Object.assign(layout, { bar: 0, tool: 80, text: 1 });
+  document.head.append(rowStyles);
 });
 
 type MountBarOptions = Pick<
@@ -224,6 +230,18 @@ test("a wider bar never loses a tool, and the same width always shows the same t
     });
   }
   expect(more()).not.toBe(null);
+});
+
+test("a page without the row's styles shows the tools, and they fit once it has them", async () => {
+  const { tools } = await mountBar(420);
+  const fitting = tools();
+  rowStyles.remove();
+  const unstyled = await mountBar(420);
+  const standing = unstyled.tools();
+  expect(standing.length).toBeGreaterThan(fitting.length);
+  document.head.append(rowStyles);
+  await relayout({});
+  expect(unstyled.tools()).toEqual(fitting);
 });
 
 test("larger text moves tools out at once, and one pass settles it", async () => {
