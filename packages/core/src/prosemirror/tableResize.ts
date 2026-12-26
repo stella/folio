@@ -15,7 +15,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { TableMap } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
-import { pixelsToTwips, twipsToPixels } from "../utils/units";
+import { clamp, pixelsToTwips, twipsToPixels } from "../utils/units";
 import {
   expectTableAttrs,
   expectTableCellAttrs,
@@ -37,50 +37,87 @@ export const MIN_ROW_HEIGHT_TWIPS = 200;
 export const screenPixelsToTwips = (pixels: number, zoom: number): number =>
   Math.round(pixelsToTwips(pixels / zoom));
 
-type TableDragStepOptions = {
+/** One pointer move of a dragged table border. */
+export type TableDragMove = {
   /** The screen coordinate the last step reached. */
   anchor: number;
   /** The pointer's screen coordinate now. */
   pointer: number;
+  /** The scale the page is painted at. */
   zoom: number;
 };
 
-type TableDragStep = {
-  /** How far the border moves in the document. */
+type TableDragStepOptions = TableDragMove & {
+  /** The furthest the border may move back and forward, in twips. */
+  least: number;
+  most: number;
+};
+
+export type TableDragStep = {
+  /** How far the border moves in the document, within its limits. */
   twips: number;
   /** How far the handle moves on its unscaled page, in CSS pixels. */
   offset: number;
   /**
    * The anchor of the next step: the screen coordinate of the moved border,
-   * not of the pointer, so what rounding left over is part of the next step.
+   * not of the pointer, so what rounding left over is part of the next step
+   * and a border held at a limit waits there for the pointer to come back.
    */
   nextAnchor: number;
 };
 
-/** One pointer move of a dragged table border. */
+/**
+ * The part of a move a border's limits allow. A border outside its limits
+ * already (a column narrower than the minimum) stays until the pointer brings
+ * it within them, and never moves further than, or against, the pointer.
+ */
+const allowedMove = (asked: number, least: number, most: number): number => {
+  if (least > most) return 0;
+  const nearest = clamp(asked, least, most);
+  const followsPointer =
+    Math.sign(nearest) === Math.sign(asked) &&
+    Math.abs(nearest) <= Math.abs(asked);
+  return followsPointer ? nearest : 0;
+};
+
+/** How far one pointer move takes a border that has limits. */
 export const tableDragStep = ({
   anchor,
   pointer,
   zoom,
+  least,
+  most,
 }: TableDragStepOptions): TableDragStep => {
-  const twips = screenPixelsToTwips(pointer - anchor, zoom);
+  const twips = allowedMove(
+    screenPixelsToTwips(pointer - anchor, zoom),
+    least,
+    most,
+  );
   const offset = twipsToPixels(twips);
   return { twips, offset, nextAnchor: anchor + offset * zoom };
 };
 
-type RowResizeDeltaOptions = {
-  currentHeight: number;
-  delta: number;
-  minimumHeight: number;
+type ExtentDragStepOptions = TableDragMove & {
+  /** The row's height or the last column's width now, in twips. */
+  extent: number;
+  minimum: number;
 };
 
-export function clampRowResizeDelta({
-  currentHeight,
-  delta,
-  minimumHeight,
-}: RowResizeDeltaOptions): number {
-  return Math.max(minimumHeight - currentHeight, delta);
-}
+type ExtentDragStep = Omit<TableDragStep, "twips"> & { extent: number };
+
+/** One pointer move of a row's bottom border or of the table's right edge. */
+export const extentDragStep = ({
+  extent,
+  minimum,
+  ...move
+}: ExtentDragStepOptions): ExtentDragStep => {
+  const { twips, offset, nextAnchor } = tableDragStep({
+    ...move,
+    least: minimum - extent,
+    most: Infinity,
+  });
+  return { extent: extent + twips, offset, nextAnchor };
+};
 
 type FoundTable = {
   node: PMNode;

@@ -1229,7 +1229,6 @@ const {
 // The body runs a resize through the editor, which applies it in the
 // session that owns the document; a header or footer view runs it directly.
 const tableResize = useTableResize({
-  zoom,
   runCommand: (view, command) => {
     if (view === editorView.value) editor.executeCommand(command);
     else executeEditorCommand(view, command);

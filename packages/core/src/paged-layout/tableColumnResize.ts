@@ -1,3 +1,10 @@
+import {
+  MIN_CELL_WIDTH_TWIPS,
+  type TableDragMove,
+  type TableDragStep,
+  tableDragStep,
+} from "../prosemirror/tableResize";
+
 /**
  * Resize a pair of adjacent column widths (in twips) as the boundary handle
  * between them is dragged by `deltaTwips`.
@@ -24,4 +31,35 @@ export const resizeColumnPair = (
     return { left: newLeft, right: newRight };
   }
   return { left, right };
+};
+
+type ColumnDragStepOptions = TableDragMove & {
+  /** The widths either side of the boundary now, in twips. */
+  widths: { left: number; right: number };
+  bidi: boolean;
+};
+
+type ColumnDragStep = Omit<TableDragStep, "twips"> & {
+  widths: { left: number; right: number };
+};
+
+/** One pointer move of the boundary between two columns. */
+export const columnDragStep = ({
+  widths: { left, right },
+  bidi,
+  ...move
+}: ColumnDragStepOptions): ColumnDragStep => {
+  // The columns painted on either side, mirrored in an RTL table.
+  const before = bidi ? right : left;
+  const after = bidi ? left : right;
+  const { twips, offset, nextAnchor } = tableDragStep({
+    ...move,
+    least: MIN_CELL_WIDTH_TWIPS - before,
+    most: after - MIN_CELL_WIDTH_TWIPS,
+  });
+  return {
+    widths: resizeColumnPair(left, right, twips, bidi, MIN_CELL_WIDTH_TWIPS),
+    offset,
+    nextAnchor,
+  };
 };

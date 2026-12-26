@@ -329,7 +329,6 @@ export function useTableResize(input: UseTableResizeOptions): UseTableResizeRetu
 
 // @public (undocumented)
 export type UseTableResizeOptions = {
-    zoom: Readonly<Ref<number>>;
     runCommand: (view: EditorView, command: Command) => void;
 };
 

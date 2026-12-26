@@ -5,7 +5,8 @@
  * Ports the mouseDown branch, the mouseMove delta tracking, and the mouseUp
  * commit, which runs the shared resize command through `runCommand` in the
  * view the resize started in. Same constants (300 twips column
- * min, 200 twips row min) and the same pixel conversion at the current zoom.
+ * min, 200 twips row min) and the same drag steps, at the scale the handle's
+ * page is painted at.
  *
  * Returns:
  *   - tryStartResize(e, view): returns true if the click started a
@@ -15,11 +16,11 @@
  */
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import type { Ref } from "vue";
 
+import { columnDragStep } from "@stll/folio-core/paged-layout/tableColumnResize";
 import {
-  clampRowResizeDelta,
   columnResizeCommand,
+  extentDragStep,
   MIN_CELL_WIDTH_TWIPS,
   MIN_ROW_HEIGHT_TWIPS,
   readColumnWidthAt,
@@ -28,10 +29,9 @@ import {
   rightEdgeResizeCommand,
   rowResizeCommand,
   screenPixelsToTwips,
-  tableDragStep,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { readPaintedTableStart } from "@stll/folio-core/utils/paintedPositions";
-import { twipsToPixels } from "@stll/folio-core/utils/units";
+import { paintedPageScale } from "@stll/folio-core/utils/paintedScale";
 
 type ColumnResizeState = {
   active: boolean;
@@ -39,6 +39,8 @@ type ColumnResizeState = {
   handle: HTMLElement | null;
   columnIndex: number;
   tablePmStart: number;
+  /** An RTL table paints the columns mirrored. */
+  bidi: boolean;
   origWidths: { left: number; right: number };
 };
 
@@ -69,14 +71,11 @@ export type UseTableResizeReturn = {
 };
 
 export type UseTableResizeOptions = {
-  /** The scale the pages are painted at: 1 is 100%. */
-  zoom: Readonly<Ref<number>>;
   /** Run a resize command in the view the resize started in. */
   runCommand: (view: EditorView, command: Command) => void;
 };
 
 export function useTableResize({
-  zoom,
   runCommand,
 }: UseTableResizeOptions): UseTableResizeReturn {
   const col: ColumnResizeState = {
@@ -85,6 +84,7 @@ export function useTableResize({
     handle: null,
     columnIndex: 0,
     tablePmStart: 0,
+    bidi: false,
     origWidths: { left: 0, right: 0 },
   };
   const row: RowResizeState = {
@@ -107,6 +107,17 @@ export function useTableResize({
   };
 
   let viewRef: EditorView | null = null;
+  let paintedZoom = 1;
+
+  /**
+   * The scale on screen now, which a zoom still animating has not reached. A
+   * repaint during a drag can take the handle's page away; the last scale
+   * then stands.
+   */
+  function readPaintedZoom(handle: HTMLElement): number {
+    paintedZoom = paintedPageScale(handle) ?? paintedZoom;
+    return paintedZoom;
+  }
 
   function isResizing(): boolean {
     return col.active || row.active || edge.active;
@@ -126,6 +137,7 @@ export function useTableResize({
       target.classList.add("dragging");
       col.columnIndex = parseInt(target.dataset["columnIndex"] ?? "0", 10);
       col.tablePmStart = readPaintedTableStart(target) ?? 0;
+      col.bidi = target.dataset["bidi"] === "true";
       seedColumnWidths(view, col);
       return true;
     }
@@ -144,7 +156,7 @@ export function useTableResize({
       target.classList.add("dragging");
       row.rowIndex = parseInt(target.dataset["rowIndex"] ?? "0", 10);
       row.tablePmStart = readPaintedTableStart(target) ?? 0;
-      seedRowHeight({ view, row, target, zoom: zoom.value });
+      seedRowHeight({ view, row, target, zoom: readPaintedZoom(target) });
       return true;
     }
 
@@ -168,55 +180,49 @@ export function useTableResize({
   function handleMove(e: MouseEvent) {
     if (col.active && col.handle) {
       e.preventDefault();
-      const { twips, offset, nextAnchor } = tableDragStep({
+      const { widths, offset, nextAnchor } = columnDragStep({
         anchor: col.startX,
         pointer: e.clientX,
-        zoom: zoom.value,
+        zoom: readPaintedZoom(col.handle),
+        widths: col.origWidths,
+        bidi: col.bidi,
       });
       const origLeft = parseFloat(col.handle.style.left);
       col.handle.style.left = `${origLeft + offset}px`;
       col.startX = nextAnchor;
-      const newLeft = col.origWidths.left + twips;
-      const newRight = col.origWidths.right - twips;
-      if (newLeft >= MIN_CELL_WIDTH_TWIPS && newRight >= MIN_CELL_WIDTH_TWIPS) {
-        col.origWidths = { left: newLeft, right: newRight };
-      }
+      col.origWidths = widths;
       return;
     }
 
     if (row.active && row.handle) {
       e.preventDefault();
-      const { twips, nextAnchor } = tableDragStep({
+      const { extent, offset, nextAnchor } = extentDragStep({
         anchor: row.startY,
         pointer: e.clientY,
-        zoom: zoom.value,
+        zoom: readPaintedZoom(row.handle),
+        extent: row.origHeight,
+        minimum: row.minimumHeight,
       });
       const origTop = parseFloat(row.handle.style.top);
+      row.handle.style.top = `${origTop + offset}px`;
       row.startY = nextAnchor;
-      const clampedDelta = clampRowResizeDelta({
-        currentHeight: row.origHeight,
-        delta: twips,
-        minimumHeight: row.minimumHeight,
-      });
-      row.handle.style.top = `${origTop + twipsToPixels(clampedDelta)}px`;
-      row.origHeight += clampedDelta;
+      row.origHeight = extent;
       return;
     }
 
     if (edge.active && edge.handle) {
       e.preventDefault();
-      const { twips, offset, nextAnchor } = tableDragStep({
+      const { extent, offset, nextAnchor } = extentDragStep({
         anchor: edge.startX,
         pointer: e.clientX,
-        zoom: zoom.value,
+        zoom: readPaintedZoom(edge.handle),
+        extent: edge.origWidth,
+        minimum: MIN_CELL_WIDTH_TWIPS,
       });
       const origLeft = parseFloat(edge.handle.style.left);
       edge.handle.style.left = `${origLeft + offset}px`;
       edge.startX = nextAnchor;
-      const newWidth = edge.origWidth + twips;
-      if (newWidth >= MIN_CELL_WIDTH_TWIPS) {
-        edge.origWidth = newWidth;
-      }
+      edge.origWidth = extent;
     }
   }
 
