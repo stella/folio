@@ -214,6 +214,7 @@ test(
         {
           numRuns: 36,
           id: "native final text is committed exactly once or refused without a journal change",
+          examples: [["alpha", "refused"]],
         },
       );
     } finally {

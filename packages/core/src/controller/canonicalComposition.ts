@@ -595,7 +595,13 @@ export const createCanonicalComposition = (
     }
     // Nothing was left in the composition whose DOM was taken apart.
     if (!native && input.text === "") return { type: "cancelled" };
-    if (input.from !== input.to || input.text !== "") options.replace(input);
+    // Composing the selected text again is no edit. The size tells text from a
+    // selection that also holds an object or a paragraph boundary.
+    const unchanged =
+      input.to - input.from === input.text.length &&
+      pending.baseline.doc.textBetween(input.from, input.to, "", "") ===
+        input.text;
+    if (!unchanged) options.replace(input);
     if (
       committedText !== null &&
       !view.isDestroyed &&
