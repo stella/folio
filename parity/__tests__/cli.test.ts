@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { isFullyClean, parseArgs } from "../cli";
 import { parseAnalysisReport, versionedReport } from "../reportContract";
-import type { CorpusReport, Divergence, FeatureAttributedResult } from "../types";
+import type {
+  CorpusReport,
+  Divergence,
+  FeatureAttributedResult,
+} from "../types";
 
 describe("parity CLI args", () => {
   test("parses --help and -h without treating them as input documents", () => {
@@ -143,7 +147,12 @@ describe("parity analysis report", () => {
   const divergences: Divergence[] = [
     { kind: "page-count", reference: 1, folio: 2 },
     { kind: "pagination", referencePage: 1, folioPage: 2, text: "Title" },
-    { kind: "line-break", page: 1, referenceTexts: ["A B"], folioTexts: ["A", "B"] },
+    {
+      kind: "line-break",
+      page: 1,
+      referenceTexts: ["A B"],
+      folioTexts: ["A", "B"],
+    },
     { kind: "missing-line", ...line },
     { kind: "extra-line", ...line },
     { kind: "x-drift", ...line, deltaPt: -2 },
@@ -158,16 +167,32 @@ describe("parity analysis report", () => {
     const parsed = parseAnalysisReport(JSON.parse(JSON.stringify(report)));
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.results[0]?.divergences).toEqual(divergences);
-    expect(parsed.results[0]?.rasterComparison).toEqual({ status: "empty", pages: [] });
+    expect(parsed.results[0]?.rasterComparison).toEqual({
+      status: "empty",
+      pages: [],
+    });
   });
 
   test("defaults missing metadata only for unversioned input", () => {
-    const legacy = { results: [{ ...result, reviewView: undefined, attributed: undefined, docFeatures: undefined }] };
+    const legacy = {
+      results: [
+        {
+          ...result,
+          reviewView: undefined,
+          attributed: undefined,
+          docFeatures: undefined,
+        },
+      ],
+    };
     expect(parseAnalysisReport(legacy).results[0]).toMatchObject({
-      reviewView: "default", attributed: [], docFeatures: [],
+      reviewView: "default",
+      attributed: [],
+      docFeatures: [],
     });
-    expect(() => parseAnalysisReport({ ...legacy, schemaVersion: 1 })).toThrow();
-    expect(() => parseAnalysisReport({ ...report, schemaVersion: 2 })).toThrow();
+    const incomplete = { ...legacy, schemaVersion: 1 };
+    const future = { ...report, schemaVersion: 2 };
+    expect(() => parseAnalysisReport(incomplete)).toThrow();
+    expect(() => parseAnalysisReport(future)).toThrow();
   });
 
   test("rejects incomplete or unfamiliar variants", () => {
@@ -177,10 +202,15 @@ describe("parity analysis report", () => {
       { kind: "y-drift", ...line },
       { kind: "future", ...line },
     ]) {
-      expect(() => parseAnalysisReport({ ...report, results: [{ ...result, divergences: [invalid] }] })).toThrow();
+      const bad = { ...result, divergences: [invalid] };
+      expect(() => parseAnalysisReport({ results: [bad] })).toThrow();
     }
-    for (const rasterComparison of [{ status: "compared" }, { status: "empty", pages: [], score: 0 }]) {
-      expect(() => parseAnalysisReport({ ...report, results: [{ ...result, rasterComparison }] })).toThrow();
+    for (const rasterComparison of [
+      { status: "compared" },
+      { status: "empty", pages: [], score: 0 },
+    ]) {
+      const bad = { ...result, rasterComparison };
+      expect(() => parseAnalysisReport({ results: [bad] })).toThrow();
     }
   });
 });

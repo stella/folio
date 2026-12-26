@@ -22,7 +22,6 @@ import { TaggedError } from "better-result";
  */
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { versionedReport } from "./reportContract";
 
 import { compareGeoms } from "./compare";
 import { CACHE_DIR, DEFAULT_CORPUS_DIRS } from "./config";
@@ -46,6 +45,7 @@ import {
 import type { ReferenceRenderer } from "./referenceRenderer";
 import { comparisonAssetKey, writeHtmlReport } from "./report";
 import type { DocAssets } from "./report";
+import { versionedReport } from "./reportContract";
 import type {
   CorpusReport,
   Divergence,
@@ -594,7 +594,8 @@ const writeJsonReport = async (
 ): Promise<string> => {
   const resolved = path.resolve(outputPath);
   await mkdir(path.dirname(resolved), { recursive: true });
-  await Bun.write(resolved, `${JSON.stringify(versionedReport(report), null, 2)}\n`);
+  const json = JSON.stringify(versionedReport(report), null, 2);
+  await Bun.write(resolved, `${json}\n`);
   return resolved;
 };
 

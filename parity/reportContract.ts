@@ -53,23 +53,32 @@ const result = z.object({
   attributed: attributes,
   docFeatures: features,
   reviewView: view,
-  fontEnvironment: z.object({
-    status: z.string(),
-    comparedLines: count,
-    matchingLines: count,
-  }).optional(),
-  rasterComparison: z.discriminatedUnion("status", [
-    z.object({ status: z.literal("empty"), pages: z.tuple([]), score: z.never().optional() }),
-    z.object({ status: z.literal("compared"), score }),
-  ]).optional(),
+  fontEnvironment: z
+    .object({
+      status: z.string(),
+      comparedLines: count,
+      matchingLines: count,
+    })
+    .optional(),
+  rasterComparison: z
+    .discriminatedUnion("status", [
+      z.object({
+        status: z.literal("empty"),
+        pages: z.tuple([]),
+        score: z.never().optional(),
+      }),
+      z.object({ status: z.literal("compared"), score }),
+    ])
+    .optional(),
 });
 
-const failures = z.array(z.object({
+const failure = z.object({
   file: z.string(),
   reviewView: view,
   errorName: z.string(),
   errorMessage: z.string(),
-})).optional();
+});
+const failures = z.array(failure).optional();
 
 const VERSION = 1;
 const current = z.object({
@@ -78,13 +87,14 @@ const current = z.object({
   failures,
 });
 
+const legacyResult = result.extend({
+  attributed: attributes.default([]),
+  docFeatures: features.default([]),
+  reviewView: view.default("default"),
+});
 const legacy = z.object({
   schemaVersion: z.undefined(),
-  results: z.array(result.extend({
-    attributed: attributes.default([]),
-    docFeatures: features.default([]),
-    reviewView: view.default("default"),
-  })),
+  results: z.array(legacyResult),
   failures,
 });
 
@@ -98,6 +108,10 @@ export const parseAnalysisReport = (input: unknown): AnalysisReport => {
   return { schemaVersion: VERSION, results, failures: errors };
 };
 
-/** Check producer compatibility statically without cloning the corpus at runtime. */
-export const versionedReport = (report: CorpusReport) =>
-  ({ ...report, schemaVersion: VERSION } satisfies CorpusReport & z.input<typeof current>);
+/** Check compatibility without cloning the corpus at runtime. */
+type VersionedReport = CorpusReport & z.input<typeof current>;
+
+export const versionedReport = (report: CorpusReport): VersionedReport => ({
+  ...report,
+  schemaVersion: VERSION,
+});
