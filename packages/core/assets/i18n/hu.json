@@ -15,6 +15,7 @@
     "bold": "Félkövér",
     "boldShortcut": "Félkövér (Ctrl+B)",
     "bulletList": "Felsorolás",
+    "changesGroup": "Módosítások",
     "checkingDocxEditDescription": "Még folyamatban van annak ellenőrzése, hogy ez a DOCX biztonságosan szerkeszthető-e. Próbálja újra, amikor a dokumentum betöltődött.",
     "checkingDocxEditTitle": "Dokumentum ellenőrzése",
     "clearDate": "Dátum törlése",
@@ -43,6 +44,7 @@
     "comment": "Megjegyzés",
     "comments": {
       "addPlaceholder": "Megjegyzés hozzáadása…",
+      "authors": "Megjegyzések szerzői",
       "cancel": "Mégse",
       "hideAll": "Megjegyzések elrejtése",
       "moreReplies": "még {count} válasz",
@@ -493,10 +495,12 @@
     "lockFile": "Fájl zárolása",
     "markupView": {
       "allMarkup": "Az összes korrektúra",
+      "label": "Megjelenített korrektúra",
       "noMarkup": "Nincs korrektúra",
       "original": "Az eredeti",
       "simple": "Az egyszerű korrektúra"
     },
+    "moreActions": "További műveletek",
     "moreFormatting": "További formázás",
     "networkError": "Hálózati hiba. Ellenőrizze az internetkapcsolatát, és próbálja újra.",
     "nextChange": "Következő módosítás",
@@ -556,6 +560,7 @@
     "selectAll": "Összes kijelölése",
     "showDetails": "Részletek megjelenítése",
     "somethingWentWrong": "Hiba történt",
+    "styleGroup": "Stílus",
     "styles": {
       "heading1": "Címsor 1",
       "heading2": "Címsor 2",
@@ -660,6 +665,10 @@
       "replaced": "Lecserélve",
       "unknown": "Ismeretlen",
       "with": "erre:"
+    },
+    "trackingMode": {
+      "label": "Szerkesztési mód",
+      "suggesting": "Javaslattétel"
     },
     "trackingOff": "Korrektúra: ki",
     "trackingOn": "Korrektúra: be",

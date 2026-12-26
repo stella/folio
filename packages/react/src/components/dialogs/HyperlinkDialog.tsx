@@ -88,7 +88,9 @@ function HyperlinkDialogForm({
   const [tooltip, setTooltip] = useState(currentData?.tooltip ?? "");
   const [touched, setTouched] = useState(false);
 
-  const urlError = targetType === "url" ? getUrlError(url) : "";
+  const urlProblem = targetType === "url" ? getUrlProblem(url) : null;
+  const urlError =
+    urlProblem === null ? "" : t(`dialogs.hyperlink.${urlProblem}`);
   const canSubmit =
     targetType === "bookmark"
       ? bookmark.trim().length > 0
@@ -128,7 +130,9 @@ function HyperlinkDialogForm({
         <DialogBackdrop className={DIALOG_BACKDROP_CLASS} />
         <DialogPopup className={DIALOG_POPUP_CLASS}>
           <DialogTitle className={DIALOG_TITLE_CLASS}>
-            {isEditing ? "Edit Hyperlink" : "Insert Hyperlink"}
+            {isEditing
+              ? t("dialogs.hyperlink.titleEdit")
+              : t("dialogs.hyperlink.titleInsert")}
           </DialogTitle>
 
           <div className={DIALOG_BODY_CLASS}>
@@ -262,28 +266,30 @@ function toTargetType(value: string): HyperlinkTargetType {
   return value === "bookmark" ? "bookmark" : "url";
 }
 
-function getUrlError(value: string): string {
+type UrlProblem = "urlRequired" | "invalidUrl";
+
+function getUrlProblem(value: string): UrlProblem | null {
   const trimmed = value.trim();
   if (!trimmed) {
-    return "Enter an address.";
+    return "urlRequired";
   }
   if (/^(mailto:|tel:)/iu.test(trimmed)) {
     return trimmed.replace(/^(mailto:|tel:)/iu, "").length > 0
-      ? ""
-      : "Enter an address.";
+      ? null
+      : "urlRequired";
   }
   if (/^ftp:\/\//iu.test(trimmed)) {
-    return trimmed.length > "ftp://".length ? "" : "Enter an address.";
+    return trimmed.length > "ftp://".length ? null : "urlRequired";
   }
   try {
     const parsed = new URL(
       /^https?:\/\//iu.test(trimmed) ? trimmed : `https://${trimmed}`,
     );
     return parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? ""
-      : "Use a web address.";
+      ? null
+      : "invalidUrl";
   } catch {
-    return "Enter a valid address.";
+    return "invalidUrl";
   }
 }
 

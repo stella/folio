@@ -151,6 +151,20 @@ export const linkTextAtCursor = (
   return link === undefined ? undefined : linkText(state, link);
 };
 
+/** The link at the cursor, as a dialog shows it before an edit. */
+export const linkAtCursor = (
+  state: EditorState,
+): { displayText: string; href: string; tooltip: string } | undefined => {
+  const link = linkRangeAtCursor(state, undefined);
+  return link === undefined
+    ? undefined
+    : {
+        displayText: linkText(state, link),
+        href: hyperlinkHref(link.mark),
+        tooltip: expectHyperlinkMarkAttrs(link.mark).tooltip ?? "",
+      };
+};
+
 /** The hyperlink commands of the editor's command registry. */
 const hyperlinkCommand = <
   Name extends "setHyperlink" | "insertHyperlink" | "removeHyperlink",
@@ -194,11 +208,47 @@ const runOverLink = (
   return outcome;
 };
 
+export type InsertHyperlinkInput = {
+  displayText: string;
+  href: string;
+  tooltip: string | undefined;
+  /** The editor's command registry, whose hyperlink commands make the edit. */
+  commands: FolioCommandMap;
+};
+
+/**
+ * Link the selected text, or insert linked text at the caret. A selection whose
+ * text was left as it was keeps its content and formatting; one without text
+ * (a picture) is named by the address, and is kept as well.
+ */
+export const insertHyperlinkAtSelection = (
+  view: EditorView,
+  { displayText, href, tooltip, commands }: InsertHyperlinkInput,
+): DocumentEditOutcome => {
+  const { doc, selection } = view.state;
+  const selectedText = doc.textBetween(selection.from, selection.to).trim();
+  const keepsText =
+    !selection.empty && displayText.trim() === (selectedText || href);
+  return executeDocumentEdit(
+    view,
+    DOCUMENT_EDIT_KIND.hyperlink,
+    keepsText
+      ? hyperlinkCommand(commands, "setHyperlink")(href, tooltip)
+      : hyperlinkCommand(commands, "insertHyperlink")(
+          displayText,
+          href,
+          tooltip,
+        ),
+  );
+};
+
 export type EditHyperlinkInput = {
   displayText: string;
   href: string;
   /** href from the popup, which picks the link at the seam of two. */
   popupHref: string | undefined;
+  /** The screen tip; omit it to keep the link's own. */
+  tooltip?: string | undefined;
   /** The editor's command registry, whose hyperlink commands make the edit. */
   commands: FolioCommandMap;
 };
@@ -211,16 +261,18 @@ export type EditHyperlinkInput = {
  */
 export const editHyperlinkAtCursor = (
   view: EditorView,
-  { displayText, href, popupHref, commands }: EditHyperlinkInput,
+  { displayText, href, popupHref, tooltip, commands }: EditHyperlinkInput,
 ): DocumentEditOutcome => {
   const link = linkRangeAtCursor(view.state, popupHref);
   if (!link) return refuseLostLink(view);
-  const tooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
+  const ownTooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
+  const nextTooltip = tooltip === undefined ? ownTooltip : tooltip || undefined;
   const unchangedText = linkText(view.state, link) === displayText;
   // An address read back as the popup showed it is unchanged, also where
   // the document stores it in a form the popup's input would normalize.
   if (
     unchangedText &&
+    (nextTooltip ?? "") === (ownTooltip ?? "") &&
     normalizeHyperlinkInput(hyperlinkHref(link.mark)) ===
       normalizeHyperlinkInput(href)
   )
@@ -229,11 +281,11 @@ export const editHyperlinkAtCursor = (
     view,
     link,
     unchangedText
-      ? hyperlinkCommand(commands, "setHyperlink")(href, tooltip)
+      ? hyperlinkCommand(commands, "setHyperlink")(href, nextTooltip)
       : hyperlinkCommand(commands, "insertHyperlink")(
           displayText,
           href,
-          tooltip,
+          nextTooltip,
         ),
   );
 };

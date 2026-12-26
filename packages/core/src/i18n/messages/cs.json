@@ -15,6 +15,7 @@
     "bold": "Tučné",
     "boldShortcut": "Tučné (Ctrl+B)",
     "bulletList": "Odrážkový seznam",
+    "changesGroup": "Změny",
     "checkingDocxEditDescription": "Ještě se ověřuje, jestli lze tento DOCX bezpečně upravovat. Zkuste to znovu, až se dokument načte.",
     "checkingDocxEditTitle": "Kontrola dokumentu",
     "clearDate": "Vymazat datum",
@@ -43,6 +44,7 @@
     "comment": "Komentář",
     "comments": {
       "addPlaceholder": "Přidat komentář...",
+      "authors": "Autoři komentářů",
       "cancel": "Zrušit",
       "hideAll": "Skrýt komentáře",
       "moreReplies": "{count} dalších odpovědí",
@@ -493,10 +495,12 @@
     "lockFile": "Zamknout soubor",
     "markupView": {
       "allMarkup": "Všechny revize",
+      "label": "Zobrazené revize",
       "noMarkup": "Žádná revize",
       "original": "Původní",
       "simple": "Jednoduché revize"
     },
+    "moreActions": "Další akce",
     "moreFormatting": "Další formátování",
     "networkError": "Chyba sítě. Zkontrolujte připojení k internetu a zkuste to znovu.",
     "nextChange": "Následující změna",
@@ -556,6 +560,7 @@
     "selectAll": "Vybrat vše",
     "showDetails": "Zobrazit podrobnosti",
     "somethingWentWrong": "Něco se pokazilo",
+    "styleGroup": "Styl",
     "styles": {
       "heading1": "Nadpis 1",
       "heading2": "Nadpis 2",
@@ -660,6 +665,10 @@
       "replaced": "Nahrazeno",
       "unknown": "Neznámý",
       "with": "za"
+    },
+    "trackingMode": {
+      "label": "Režim úprav",
+      "suggesting": "Návrhy"
     },
     "trackingOff": "Sledování: Vypnuto",
     "trackingOn": "Sledování: Zapnuto",

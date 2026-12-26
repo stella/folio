@@ -287,6 +287,7 @@ import {
   DefaultPlaceholder,
   ParseError,
 } from "./DocxEditorHelpers";
+import type { DocxEditorToolbarProps } from "./DocxEditorToolbar";
 import { SquarePenIcon } from "./editorIcons";
 import { ErrorBoundary, ErrorProvider } from "./ErrorBoundary";
 import { useActiveHeading } from "./hooks/useActiveHeading";
@@ -305,7 +306,6 @@ import { useZoomAndPageInfo } from "./hooks/useZoomAndPageInfo";
 import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
-import type { OutlineToggleState } from "./PanelToggles";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -377,7 +377,7 @@ const DocxEditorToolbar = lazy(() =>
 const toolbarPlaceholder = (
   <div
     aria-hidden="true"
-    className="h-12 w-full border-b border-[var(--doc-border)] bg-[var(--doc-page)]"
+    className="h-11 w-full rounded-xl border border-[var(--doc-border)] bg-[var(--doc-page)]"
   />
 );
 
@@ -1650,6 +1650,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       handleHyperlinkPopupEdit,
       handleHyperlinkPopupRemove,
       handleHyperlinkPopupClose,
+      openLinkDialog,
+      linkDialog,
     } = useHyperlinkHandlers({
       getActiveEditorView,
       focusActiveEditor,
@@ -4545,6 +4547,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         pagedEditorRef.current?.scrollToPosition(change.from);
       });
     }, [getReviewView]);
+    const handleToolbarComment = useCallback(() => {
+      composer.invoke();
+    }, [composer]);
     const handleOpenInsertSymbol = useCallback(
       () => setShowInsertSymbol(true),
       [],
@@ -4825,7 +4830,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       () => countOpenCommentThreads(comments),
       [comments],
     );
-    const outlineToggle = ((): OutlineToggleState => {
+    const outlineToggle = ((): DocxEditorToolbarProps["outlineToggle"] => {
       if (
         panelLayout.outline !== "drawer" &&
         panelLayout.outline !== "expanded"
@@ -5261,7 +5266,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {/* Toolbar - above the scroll container so scrollbar doesn't extend behind it */}
                   {/* Hide toolbar only when readOnly prop is explicitly set (not from viewing mode) */}
                   {showToolbar && !readOnlyProp && (
-                    <div className="z-50 flex flex-shrink-0 flex-col gap-0 bg-[var(--doc-page)]">
+                    <div className="z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]">
                       <Suspense fallback={toolbarPlaceholder}>
                         <DocxEditorToolbar
                           currentFormatting={state.selectionFormatting}
@@ -5291,6 +5296,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           onInsertPageBreak={onInsertPageBreak}
                           onInsertTOC={onInsertTOC}
                           onInsertSymbol={handleOpenInsertSymbol}
+                          onInsertLink={openLinkDialog}
+                          onAddComment={handleToolbarComment}
+                          canAddComment={floatingCommentBtn !== null}
                           outlineToggle={outlineToggle}
                           onToggleOutline={toggleOutlineOverlay}
                           commentsShown={commentsSurface !== null}
@@ -5305,7 +5313,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           handleDisplayModeChange={handleDisplayModeChange}
                           commentsCount={comments.length}
                           showCommentsSidebar={showCommentsSidebar}
-                          visibleCommentAuthorCount={visibleCommentAuthorCount}
                           commentVisibilityLabel={commentVisibilityLabel}
                           allCommentAuthorsVisible={allCommentAuthorsVisible}
                           handleAllCommentAuthorsCheckedChange={
@@ -5835,6 +5842,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                 pageSetup={pageSetupDialog}
                 footnoteProperties={footnotePropertiesDialog}
                 insertSymbol={insertSymbolDialog}
+                insertLink={linkDialog}
                 setNumberingValue={numberingValueDialog}
               />
               {/* InlineHeaderFooterEditor is rendered inside the editor content area (position:relative div) */}

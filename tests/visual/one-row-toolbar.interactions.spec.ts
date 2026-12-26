@@ -1,0 +1,295 @@
+/**
+ * The React toolbar is one row at every width: what has no room stands in the
+ * "…" popup, the tracking mode stays at the end, and nothing is cut off,
+ * scrolled sideways or drawn twice.
+ */
+
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import {
+  chooseTrackingMode,
+  expectTrackingMode,
+  revealTool,
+} from "../support/editorToolbar";
+
+const WIDTHS = [320, 390, 512, 768, 1280] as const;
+const LOCALES = ["en", "de", "ar"] as const;
+const VIEWPORT_HEIGHT = 900;
+/** A tap target on a phone. */
+const MINIMUM_TARGET_PX = 28;
+
+const toolbar = (page: Page): Locator =>
+  page.locator('[role="toolbar"][data-folio-toolbar="true"]');
+
+const open = async (page: Page, width: number) => {
+  await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+  await page.goto("/?session=canonical");
+  await expect(toolbar(page)).toBeVisible();
+  await expect(page.locator(".layout-page").first()).toBeVisible();
+};
+
+const barTools = (page: Page): Promise<(string | null)[]> =>
+  toolbar(page).evaluate((bar) =>
+    Array.from(bar.querySelectorAll("[data-folio-tool]"), (tool) =>
+      tool.getAttribute("data-folio-tool"),
+    ),
+  );
+
+/** One row inside the bar: every control whole, and none over another. */
+const expectOneRow = async (page: Page, label: string) => {
+  const found = await toolbar(page).evaluate((bar) => {
+    const box = bar.getBoundingClientRect();
+    const controls = Array.from(
+      bar.querySelectorAll<HTMLElement>('button, [role="combobox"]'),
+      (control) => ({
+        name: control.getAttribute("aria-label") ?? control.textContent,
+        box: control.getBoundingClientRect(),
+      }),
+    ).toSorted((a, b) => a.box.left - b.box.left);
+    return {
+      height: box.height,
+      scrolls: bar.scrollWidth > bar.clientWidth,
+      pageScrolls: document.documentElement.scrollWidth > window.innerWidth,
+      outside: controls
+        .filter(
+          (control) =>
+            control.box.left < box.left - 0.5 ||
+            control.box.right > box.right + 0.5 ||
+            control.box.top < box.top ||
+            control.box.bottom > box.bottom,
+        )
+        .map(({ name }) => name),
+      overlapping: controls
+        .filter((control, index) => {
+          const next = controls[index + 1];
+          return next !== undefined && control.box.right > next.box.left + 0.5;
+        })
+        .map(({ name }) => name),
+      smallest: Math.min(...controls.map((control) => control.box.width)),
+    };
+  });
+  expect(found, label).toEqual({
+    height: 44,
+    scrolls: false,
+    pageScrolls: false,
+    outside: [],
+    overlapping: [],
+    smallest: expect.any(Number),
+  });
+  expect(found.smallest, label).toBeGreaterThanOrEqual(MINIMUM_TARGET_PX);
+};
+
+/** The number of changes to the bar's children over ten frames. */
+const changesAtRest = (page: Page): Promise<number> =>
+  toolbar(page).evaluate(async (bar) => {
+    let changes = 0;
+    const observer = new MutationObserver((records) => {
+      changes += records.length;
+    });
+    observer.observe(bar, { childList: true });
+    for (let frame = 0; frame < 10; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    observer.disconnect();
+    return changes;
+  });
+
+for (const width of WIDTHS) {
+  test(`one row at ${width}px in every language, with the mode at its end`, async ({
+    page,
+  }) => {
+    await open(page, width);
+    for (const locale of LOCALES) {
+      await page.getByTestId("language-select").selectOption(locale);
+      const mode = toolbar(page).locator(".folio-tracking-mode");
+      await expect(mode).toBeVisible();
+      await expect.poll(() => changesAtRest(page)).toBe(0);
+      await expectOneRow(page, `${locale} at ${width}px`);
+      const ends = await toolbar(page).evaluate((bar) => {
+        const last = bar.querySelector(".folio-tracking-mode");
+        if (last === null) return null;
+        const box = bar.getBoundingClientRect();
+        const own = last.getBoundingClientRect();
+        return getComputedStyle(bar).direction === "rtl"
+          ? own.left - box.left
+          : box.right - own.right;
+      });
+      expect(ends, `${locale}: the mode stands at the end`).toBeLessThan(12);
+    }
+  });
+}
+
+test("a phone keeps undo, emphasis and the comment in the bar", async ({
+  page,
+}) => {
+  await open(page, 390);
+  expect(await barTools(page)).toEqual(["history", "emphasis", "comment"]);
+  await expect(page.getByTestId("toolbar-more")).toBeVisible();
+});
+
+test("a wider bar never loses a tool, and the way back shows the same", async ({
+  page,
+}) => {
+  await open(page, 320);
+  const widths = Array.from({ length: 13 }, (_, index) => 320 + index * 80);
+  const seen: (string | null)[][] = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+    await expect.poll(() => changesAtRest(page)).toBe(0);
+    const tools = await barTools(page);
+    expect((seen.at(-1) ?? []).filter((tool) => !tools.includes(tool))).toEqual(
+      [],
+    );
+    seen.push(tools);
+  }
+  for (const [index, width] of [...widths.entries()].toReversed()) {
+    await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+    await expect.poll(() => barTools(page)).toEqual(seen[index]);
+  }
+});
+
+test("larger text still gives one row, settled at once", async ({ page }) => {
+  await open(page, 768);
+  const normal = await barTools(page);
+  await page.addStyleTag({ content: "html { font-size: 20px; }" });
+  await expect
+    .poll(async () => (await barTools(page)).length)
+    .toBeLessThan(normal.length);
+  expect(await changesAtRest(page)).toBe(0);
+  const cut = await toolbar(page).evaluate(
+    (bar) => bar.scrollWidth > bar.clientWidth,
+  );
+  expect(cut).toBe(false);
+});
+
+test("a tool in the popup formats the text and leaves the popup open", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await page.locator(".layout-page-content .layout-paragraph").first().click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  const numbered = page.getByRole("button", { name: /Numbered/u });
+  await revealTool(page, numbered);
+  await numbered.click();
+  await expect(numbered).toHaveAttribute("aria-pressed", "true");
+  await numbered.click();
+  await expect(numbered).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(numbered).toBeHidden();
+});
+
+test("the keyboard reaches every tool, in the bar and in the popup", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await page.getByRole("button", { name: "Bold" }).focus();
+  const visited: (string | null)[] = [];
+  for (let step = 0; step < 8; step += 1) {
+    visited.push(
+      await page.evaluate(
+        () => document.activeElement?.getAttribute("aria-label") ?? null,
+      ),
+    );
+    await page.keyboard.press("Tab");
+  }
+  expect(visited).toEqual(
+    expect.arrayContaining([
+      "Bold",
+      "Italic",
+      "Underline",
+      "More formatting",
+      "Editing mode: Editing",
+    ]),
+  );
+  await page.getByTestId("toolbar-more").focus();
+  await page.keyboard.press("Enter");
+  const link = page.getByTestId("toolbar-insert-link");
+  await expect(link).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(link).toBeHidden();
+  await expect(page.getByTestId("toolbar-more")).toBeFocused();
+});
+
+test("the mode switches between editing and suggesting on a phone", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await expectTrackingMode(page, "Editing");
+  await chooseTrackingMode(page, "Suggesting");
+  await chooseTrackingMode(page, "Editing");
+});
+
+test("the keyboard chooses the mode, hears it and types in it", async ({
+  page,
+}) => {
+  await open(page, 1280);
+  const mode = page.getByRole("combobox", { name: /^Editing mode/u });
+  await mode.focus();
+  for (const name of ["Suggesting", "Editing"] as const) {
+    await page.keyboard.press("Enter");
+    const options = page.getByRole("option");
+    await expect(options).toHaveCount(2);
+    // The mode in force is the one the list says is chosen.
+    await expect(
+      page.getByRole("option", { selected: true }),
+    ).not.toHaveAccessibleName(name);
+    await page.keyboard.press(name === "Suggesting" ? "ArrowDown" : "ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect(options).toHaveCount(0);
+    // Focus is back on the control, whose name now says the new mode.
+    await expect(mode).toBeFocused();
+    await expect(mode).toHaveAccessibleName(`Editing mode: ${name}`);
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("Z");
+    const tracked = await page.evaluate(() => {
+      const state = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView()?.state;
+      return state?.selection.$from.nodeBefore?.marks.some(
+        ({ type }) => type.name === "insertion",
+      );
+    });
+    expect(tracked, name).toBe(name === "Suggesting");
+    await mode.focus();
+  }
+});
+
+test("the link button links the selected words", async ({ page }) => {
+  await open(page, 390);
+  const text = page.locator(".layout-page-content .layout-paragraph").first();
+  await text.click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  const link = page.getByTestId("toolbar-insert-link");
+  await revealTool(page, link);
+  await link.click();
+  const address = page.getByRole("textbox", { name: "Address" });
+  await expect(address).toBeVisible();
+  await address.fill("example.com/terms");
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await expect(
+    page
+      .locator('.layout-page-content a[href="https://example.com/terms"]')
+      .first(),
+  ).toBeVisible();
+});
+
+test("the comment button opens a comment on the selected words", async ({
+  page,
+}) => {
+  await open(page, 390);
+  const comment = page.getByTestId("toolbar-add-comment");
+  await expect(comment).toBeDisabled();
+  await page.locator(".layout-page-content .layout-paragraph").first().click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await expect(comment).toBeEnabled();
+  await comment.click();
+  await expect(page.getByPlaceholder("Add a comment...")).toBeFocused();
+});

@@ -27,6 +27,7 @@ import { PLAYGROUND_ERROR_STATUS_SELECTOR } from "../../packages/playground/src/
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
 import { readEditorReadinessState } from "../../parity/editorReadiness";
 import { canonicalLoadFixture } from "../parity/canonicalLoadFixture";
+import { revealTool } from "../support/editorToolbar";
 
 declare global {
   var __folioPlayground:
@@ -809,7 +810,7 @@ test.describe("insert toolbar", () => {
     // The Insert group renders only because the playground passes the opt-in
     // `onInsert*` handlers; clicking it runs the real `insertTableInView` op.
     const insertTable = page.locator('[data-testid="toolbar-insert-table"]');
-    await expect(insertTable).toBeVisible();
+    await revealTool(page, insertTable);
     await insertTable.click();
     await page.waitForTimeout(250);
 
@@ -831,6 +832,7 @@ test.describe("insert toolbar", () => {
     // activation must refocus the editor itself, or typing is swallowed by the
     // still-focused toolbar button.
     const insertTable = page.locator('[data-testid="toolbar-insert-table"]');
+    await revealTool(page, insertTable);
     await insertTable.focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(250);

@@ -15,6 +15,7 @@
     "bold": "Treknraksts",
     "boldShortcut": "Treknraksts (Ctrl+B)",
     "bulletList": "Aizzīmju saraksts",
+    "changesGroup": "Izmaiņas",
     "checkingDocxEditDescription": "Vēl tiek pārbaudīts, vai šo DOCX var droši rediģēt. Mēģiniet vēlreiz, kad dokuments būs pilnībā ielādēts.",
     "checkingDocxEditTitle": "Pārbauda dokumentu",
     "clearDate": "Notīrīt datumu",
@@ -43,6 +44,7 @@
     "comment": "Komentārs",
     "comments": {
       "addPlaceholder": "Pievienot komentāru…",
+      "authors": "Komentāru autori",
       "cancel": "Atcelt",
       "hideAll": "Slēpt komentārus",
       "moreReplies": "vēl {count} atbildes",
@@ -493,10 +495,12 @@
     "lockFile": "Bloķēt failu",
     "markupView": {
       "allMarkup": "Visas atzīmes",
+      "label": "Rādītās atzīmes",
       "noMarkup": "Bez atzīmēm",
       "original": "Oriģināls",
       "simple": "Vienkāršas atzīmes"
     },
+    "moreActions": "Citas darbības",
     "moreFormatting": "Papildu formatēšana",
     "networkError": "Tīkla kļūda. Lūdzu, pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
     "nextChange": "Nākamā izmaiņa",
@@ -556,6 +560,7 @@
     "selectAll": "Atlasīt visus",
     "showDetails": "Rādīt detaļas",
     "somethingWentWrong": "Kaut kas nogāja greizi",
+    "styleGroup": "Stils",
     "styles": {
       "heading1": "Virsraksts 1",
       "heading2": "Virsraksts 2",
@@ -660,6 +665,10 @@
       "replaced": "Aizstāts",
       "unknown": "Nezināms",
       "with": "ar"
+    },
+    "trackingMode": {
+      "label": "Rediģēšanas režīms",
+      "suggesting": "Ieteikumi"
     },
     "trackingOff": "Izsekošana: izslēgta",
     "trackingOn": "Izsekošana: ieslēgta",

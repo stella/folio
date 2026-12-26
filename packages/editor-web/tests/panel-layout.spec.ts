@@ -7,6 +7,7 @@
 
 import { expect, test } from "@playwright/test";
 
+import { revealTool } from "../../../tests/support/editorToolbar";
 import {
   afterPanelDrawersDismissed,
   expectPanelDrawers,
@@ -147,14 +148,18 @@ for (const { width, expected } of ZOOMED_WIDTHS) {
 
       if (review === "changes-only") {
         expect((await readPanelState(page))?.comments).toBe("hidden");
-        await page.getByTestId("toolbar-comments-toggle").click();
+        const toggle = page.getByTestId("toolbar-comments-toggle");
+        await revealTool(page, toggle);
+        await toggle.click();
       }
       await expect.poll(() => readPanelState(page)).toEqual(expected);
       if (expected.comments === "column") {
         await page.locator('[data-folio-comments-surface="column"]').waitFor();
       }
       await expectPanelsDoNotOverlap(page, expected);
-      await page.getByTestId("toolbar-toggle-ruler").click();
+      const rulerToggle = page.getByTestId("toolbar-toggle-ruler");
+      await revealTool(page, rulerToggle);
+      await rulerToggle.click();
       const rulerAndViewport = await page.evaluate(() => {
         const ruler = document.querySelector<HTMLElement>(
           '[data-testid="folio-horizontal-ruler"]',

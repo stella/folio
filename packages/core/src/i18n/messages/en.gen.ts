@@ -19,6 +19,7 @@ export const messages: FolioMessages = {
     "bold": "Bold",
     "boldShortcut": "Bold (Ctrl+B)",
     "bulletList": "Bullet List",
+    "changesGroup": "Changes",
     "checkingDocxEditDescription": "This DOCX is still being checked for safe editing. Try again when the document finishes loading.",
     "checkingDocxEditTitle": "Checking document",
     "clearDate": "Clear date",
@@ -47,6 +48,7 @@ export const messages: FolioMessages = {
     "comment": "Comment",
     "comments": {
       "addPlaceholder": "Add a comment...",
+      "authors": "Comment authors",
       "cancel": "Cancel",
       "hideAll": "Hide comments",
       "moreReplies": "{count} more replies",
@@ -497,10 +499,12 @@ export const messages: FolioMessages = {
     "lockFile": "Lock file",
     "markupView": {
       "allMarkup": "All Markup",
+      "label": "Shown markup",
       "noMarkup": "No Markup",
       "original": "Original",
       "simple": "Simple Markup"
     },
+    "moreActions": "More actions",
     "moreFormatting": "More formatting",
     "networkError": "Network error. Please check your internet connection and try again.",
     "nextChange": "Next Change",
@@ -560,6 +564,7 @@ export const messages: FolioMessages = {
     "selectAll": "Select all",
     "showDetails": "Show details",
     "somethingWentWrong": "Something went wrong",
+    "styleGroup": "Style",
     "styles": {
       "heading1": "Heading 1",
       "heading2": "Heading 2",
@@ -664,6 +669,10 @@ export const messages: FolioMessages = {
       "replaced": "Replaced",
       "unknown": "Unknown",
       "with": "with"
+    },
+    "trackingMode": {
+      "label": "Editing mode",
+      "suggesting": "Suggesting"
     },
     "trackingOff": "Tracking: Off",
     "trackingOn": "Tracking: On",

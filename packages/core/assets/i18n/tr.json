@@ -15,6 +15,7 @@
     "bold": "Kalın",
     "boldShortcut": "Kalın (Ctrl+B)",
     "bulletList": "Madde işaretli liste",
+    "changesGroup": "Değişiklikler",
     "checkingDocxEditDescription": "Bu DOCX dosyasının güvenle düzenlenip düzenlenemeyeceği hâlâ denetleniyor. Belgenin yüklenmesi tamamlandığında yeniden deneyin.",
     "checkingDocxEditTitle": "Belge denetleniyor",
     "clearDate": "Tarihi temizle",
@@ -43,6 +44,7 @@
     "comment": "Açıklama",
     "comments": {
       "addPlaceholder": "Açıklama ekle...",
+      "authors": "Açıklama yazarları",
       "cancel": "İptal",
       "hideAll": "Açıklamaları gizle",
       "moreReplies": "{count} yanıt daha",
@@ -493,10 +495,12 @@
     "lockFile": "Dosyayı kilitle",
     "markupView": {
       "allMarkup": "Tüm İşaretlemeler",
+      "label": "Gösterilen işaretleme",
       "noMarkup": "İşaretleme Yok",
       "original": "Özgün",
       "simple": "Basit İşaretleme"
     },
+    "moreActions": "Diğer işlemler",
     "moreFormatting": "Diğer biçimlendirme seçenekleri",
     "networkError": "Ağ hatası. İnternet bağlantınızı denetleyip yeniden deneyin.",
     "nextChange": "Sonraki Değişiklik",
@@ -556,6 +560,7 @@
     "selectAll": "Tümünü seç",
     "showDetails": "Ayrıntıları göster",
     "somethingWentWrong": "Bir şeyler ters gitti",
+    "styleGroup": "Stil",
     "styles": {
       "heading1": "Başlık 1",
       "heading2": "Başlık 2",
@@ -660,6 +665,10 @@
       "replaced": "Değiştirildi",
       "unknown": "Bilinmiyor",
       "with": "yerine"
+    },
+    "trackingMode": {
+      "label": "Düzenleme modu",
+      "suggesting": "Öneri"
     },
     "trackingOff": "İzleme: Kapalı",
     "trackingOn": "İzleme: Açık",

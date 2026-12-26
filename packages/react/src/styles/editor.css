@@ -52,6 +52,17 @@
   --doc-success: var(--success);
 
   --doc-link: #2563eb;
+  /* The toolbar's tracking mode while changes are suggested. */
+  --doc-suggesting-surface: color-mix(
+    in srgb,
+    var(--doc-link) 14%,
+    var(--doc-page)
+  );
+  --doc-suggesting-text: color-mix(
+    in srgb,
+    var(--doc-link) 70%,
+    var(--doc-text)
+  );
 
   --doc-selection: rgba(37, 99, 235, 0.25);
   --doc-selection-dark-bg: rgba(96, 165, 250, 0.4);

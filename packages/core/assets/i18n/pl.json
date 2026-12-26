@@ -15,6 +15,7 @@
     "bold": "Pogrubienie",
     "boldShortcut": "Pogrubienie (Ctrl+B)",
     "bulletList": "Lista punktowana",
+    "changesGroup": "Zmiany",
     "checkingDocxEditDescription": "Nadal trwa sprawdzanie, czy ten DOCX można bezpiecznie edytować. Spróbuj ponownie, gdy dokument się załaduje.",
     "checkingDocxEditTitle": "Sprawdzanie dokumentu",
     "clearDate": "Wyczyść datę",
@@ -43,6 +44,7 @@
     "comment": "Komentarz",
     "comments": {
       "addPlaceholder": "Dodaj komentarz...",
+      "authors": "Autorzy komentarzy",
       "cancel": "Anuluj",
       "hideAll": "Ukryj komentarze",
       "moreReplies": "{count} więcej odpowiedzi",
@@ -493,10 +495,12 @@
     "lockFile": "Zablokuj plik",
     "markupView": {
       "allMarkup": "Cała adiustacja",
+      "label": "Widoczna adiustacja",
       "noMarkup": "Bez adiustacji",
       "original": "Oryginał",
       "simple": "Prosta adiustacja"
     },
+    "moreActions": "Więcej działań",
     "moreFormatting": "Więcej formatowania",
     "networkError": "Błąd sieci. Sprawdź połączenie z internetem i spróbuj ponownie.",
     "nextChange": "Następna zmiana",
@@ -556,6 +560,7 @@
     "selectAll": "Zaznacz wszystkie",
     "showDetails": "Pokaż szczegóły",
     "somethingWentWrong": "Coś poszło nie tak",
+    "styleGroup": "Styl",
     "styles": {
       "heading1": "Nagłówek 1",
       "heading2": "Nagłówek 2",
@@ -660,6 +665,10 @@
       "replaced": "Zamieniono",
       "unknown": "Nieznane",
       "with": "na"
+    },
+    "trackingMode": {
+      "label": "Tryb edycji",
+      "suggesting": "Sugerowanie"
     },
     "trackingOff": "Śledzenie: wyłączone",
     "trackingOn": "Śledzenie: włączone",

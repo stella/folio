@@ -24,12 +24,6 @@ import {
   READ_ONLY_REASON_MESSAGE_KEY,
 } from "@stll/folio-core/managers/EditorModeManager";
 
-import { DefaultButton } from "../ui/defaults/button";
-import {
-  type FolioButtonProps,
-  type FolioUIComponents,
-  FolioUIProvider,
-} from "../ui/folio-ui";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { DocxEditorToolbar } from "./DocxEditorToolbar";
 
@@ -121,16 +115,16 @@ const POPUP_SELECTOR = '[role="listbox"], [role="dialog"], [role="menu"]';
 // panel controls stay usable. The rendered set must equal this list exactly,
 // so a new toolbar control has to be gated or listed here.
 const NON_EDIT_CONTROLS = new Set([
-  "All Markup", // review display mode: how changes render
-  "Comments", // comment visibility menu
-  "toolbar-comments-toggle", // comments panel
+  "Shown markup", // review display mode: how changes render
+  "Comments", // comments panel
   "Document outline", // outline panel
   "Ruler",
   "100%", // zoom
 ]);
 
-// Outdent needs an indent to act on; accept/reject need an active change.
-const CURRENT_FORMATTING = { indentLeft: 720, color: "c00000" };
+// Outdent needs an indent to act on, the size steps a size; accept/reject need
+// an active change.
+const CURRENT_FORMATTING = { indentLeft: 720, color: "c00000", fontSize: 24 };
 const ACTIVE_TRACKED_CHANGE = {
   type: "insertion",
   author: "Reviewer",
@@ -157,6 +151,8 @@ type HostProps = {
   /** Host content rendered inside the bar, as a host's own fields would be. */
   hostContent: ReactNode;
   activeTrackedChange: typeof ACTIVE_TRACKED_CHANGE | typeof HELD_CHANGE;
+  /** False where the host turned tracking and its views off. */
+  showReviewControls: boolean;
   recorder: Recorder;
   ref: Ref<HostHandle>;
 };
@@ -170,6 +166,7 @@ function Host({
   canUndo,
   hostContent,
   activeTrackedChange,
+  showReviewControls,
   recorder,
   ref,
 }: HostProps) {
@@ -206,7 +203,7 @@ function Host({
       zoom={1}
       onZoomChange={record("zoom")}
       onToggleRuler={record("ruler")}
-      showReviewControls
+      showReviewControls={showReviewControls}
       trackChangesOn={false}
       toggleTrackChanges={record("toggleTrackChanges")}
       displayMode="all-markup"
@@ -214,7 +211,6 @@ function Host({
       handleDisplayModeChange={record("displayMode")}
       commentsCount={0}
       showCommentsSidebar={false}
-      visibleCommentAuthorCount={0}
       commentVisibilityLabel="Comments"
       allCommentAuthorsVisible
       handleAllCommentAuthorsCheckedChange={record("commentAuthors")}
@@ -241,7 +237,7 @@ function Host({
 
 type RenderOptions = Partial<
   Omit<HostProps, "initialReason" | "recorder" | "ref">
-> & { components?: Partial<FolioUIComponents> | undefined };
+>;
 
 const renderToolbar = async (
   reason: EditorReadOnlyReason | null,
@@ -251,7 +247,7 @@ const renderToolbar = async (
     canUndo = true,
     hostContent = null,
     activeTrackedChange = ACTIVE_TRACKED_CHANGE,
-    components,
+    showReviewControls = true,
   }: RenderOptions = {},
 ): Promise<{
   toolbar: HTMLElement;
@@ -267,18 +263,17 @@ const renderToolbar = async (
   await act(async () =>
     root.render(
       <IntlProvider locale="en" timeZone="UTC" messages={MESSAGES}>
-        <FolioUIProvider components={components}>
-          <Host
-            ref={handle}
-            initialReason={reason}
-            unlockOnAttempt={unlockOnAttempt}
-            enableShortcuts={enableShortcuts}
-            canUndo={canUndo}
-            hostContent={hostContent}
-            activeTrackedChange={activeTrackedChange}
-            recorder={recorder}
-          />
-        </FolioUIProvider>
+        <Host
+          ref={handle}
+          initialReason={reason}
+          unlockOnAttempt={unlockOnAttempt}
+          enableShortcuts={enableShortcuts}
+          canUndo={canUndo}
+          hostContent={hostContent}
+          activeTrackedChange={activeTrackedChange}
+          showReviewControls={showReviewControls}
+          recorder={recorder}
+        />
       </IntlProvider>,
     ),
   );
@@ -383,7 +378,7 @@ test.each(REASONS)(
     const gated = gatedControls(toolbar);
 
     expect(gated.map(controlName)).toEqual(
-      expect.arrayContaining(["Toggle Track Changes", "Undo", "Bold"]),
+      expect.arrayContaining(["Undo", "Bold"]),
     );
     // Every control is either gated or a known non-edit control, so a new
     // edit control that skips the gate fails here.
@@ -481,16 +476,15 @@ test("read-only picker stand-ins name their current value and are not toggles", 
   );
 });
 
-test("a gated Track changes control explains itself on hover, focus and touch, stays focusable, and does not toggle", async () => {
+test("a gated control explains itself on hover, focus and touch, stays focusable, and does not toggle", async () => {
   const description =
     REASON_DESCRIPTION.get("viewing-mode") ??
     panic("Expected the viewing reason");
   const { toolbar, recorder } = await renderToolbar("viewing-mode");
   const toggle =
     gatedControls(toolbar).find(
-      (control) =>
-        control.getAttribute("aria-label") === "Toggle Track Changes",
-    ) ?? panic("Expected the Track changes toggle");
+      (control) => control.getAttribute("aria-label") === "Bold",
+    ) ?? panic("Expected Bold");
   const hint = reasonHint(toggle);
 
   expect({
@@ -604,27 +598,24 @@ test("accept and reject of a change a lock holds explain why and do nothing", as
   }).toEqual({ actions: [], editAttempts: 0 });
 });
 
-test("an injected Button gets the reason as disabledReason, never as title", async () => {
-  const seen: FolioButtonProps[] = [];
-  const RecordingButton = (props: FolioButtonProps) => {
-    seen.push(props);
-    return <DefaultButton {...props} />;
-  };
-  await renderToolbar("viewing-mode", {
-    components: { Button: RecordingButton },
-  });
-  const toggle =
-    seen.findLast((props) => props["aria-label"] === "Toggle Track Changes") ??
-    panic("Expected the Track changes toggle to render the injected Button");
-  expect({
-    "aria-disabled": toggle["aria-disabled"],
-    disabledReason: toggle.disabledReason,
-    title: toggle.title,
-  }).toEqual({
-    "aria-disabled": true,
-    disabledReason: REASON_DESCRIPTION.get("viewing-mode"),
-    title: undefined,
-  });
+test("the tracking mode stands only where a press changes it", async () => {
+  const modeIn = (toolbar: HTMLElement) =>
+    allControls(toolbar).filter((control) =>
+      controlName(control).startsWith("Editing mode"),
+    );
+  const editable = await renderToolbar(null);
+  expect(modeIn(editable.toolbar).map(controlName)).toEqual([
+    "Editing mode: Editing",
+  ]);
+  for (const reason of REASONS) {
+    const { toolbar } = await renderToolbar(reason);
+    expect({ reason, modes: modeIn(toolbar).length }).toEqual({
+      reason,
+      modes: 0,
+    });
+  }
+  const untracked = await renderToolbar(null, { showReviewControls: false });
+  expect(modeIn(untracked.toolbar)).toEqual([]);
 });
 
 test("unlocking from a read-only control keeps keyboard focus on that control", async () => {

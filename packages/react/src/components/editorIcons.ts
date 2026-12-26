@@ -252,6 +252,19 @@ export const Grid3x3 = /* @__PURE__ */ icon(
   ],
 );
 
+export const HighlighterIcon = /* @__PURE__ */ icon(
+  "lucide lucide-highlighter",
+  [
+    ["path", { d: "m9 11-6 6v3h9l3-3" }],
+    [
+      "path",
+      {
+        d: "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
+      },
+    ],
+  ],
+);
+
 export const ImageIcon = /* @__PURE__ */ icon("lucide lucide-image", [
   ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", ry: "2" }],
   ["circle", { cx: "9", cy: "9", r: "2" }],
@@ -331,7 +344,7 @@ export const ListTreeIcon = /* @__PURE__ */ icon("lucide lucide-list-tree", [
   ["path", { d: "M3 5v12a2 2 0 0 0 2 2h3" }],
 ]);
 
-export const MessageSquarePlus = /* @__PURE__ */ icon(
+export const MessageSquarePlusIcon = /* @__PURE__ */ icon(
   "lucide lucide-message-square-plus",
   [
     [
@@ -359,6 +372,10 @@ export const MessageSquareTextIcon = /* @__PURE__ */ icon(
     ["path", { d: "M7 7h8" }],
   ],
 );
+
+export const MinusIcon = /* @__PURE__ */ icon("lucide lucide-minus", [
+  ["path", { d: "M5 12h14" }],
+]);
 
 export const MoreHorizontalIcon = /* @__PURE__ */ icon(
   "lucide lucide-ellipsis lucide-more-horizontal",
@@ -439,6 +456,11 @@ export const PilcrowIcon = /* @__PURE__ */ icon("lucide lucide-pilcrow", [
   ["path", { d: "M13 4v16" }],
   ["path", { d: "M17 4v16" }],
   ["path", { d: "M19 4H9.5a4.5 4.5 0 0 0 0 9H13" }],
+]);
+
+export const PlusIcon = /* @__PURE__ */ icon("lucide lucide-plus", [
+  ["path", { d: "M5 12h14" }],
+  ["path", { d: "M12 5v14" }],
 ]);
 
 export const Redo2Icon = /* @__PURE__ */ icon("lucide lucide-redo-2", [
@@ -616,4 +638,11 @@ export const UnlinkIcon = /* @__PURE__ */ icon(
 export const XIcon = /* @__PURE__ */ icon("lucide lucide-x", [
   ["path", { d: "M18 6 6 18" }],
   ["path", { d: "m6 6 12 12" }],
+]);
+
+export const ZoomInIcon = /* @__PURE__ */ icon("lucide lucide-zoom-in", [
+  ["circle", { cx: "11", cy: "11", r: "8" }],
+  ["line", { x1: "21", x2: "16.65", y1: "21", y2: "16.65" }],
+  ["line", { x1: "11", x2: "11", y1: "8", y2: "14" }],
+  ["line", { x1: "8", x2: "14", y1: "11", y2: "11" }],
 ]);

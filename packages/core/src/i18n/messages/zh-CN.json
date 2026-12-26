@@ -15,6 +15,7 @@
     "bold": "加粗",
     "boldShortcut": "加粗(Ctrl+B)",
     "bulletList": "项目符号",
+    "changesGroup": "修订",
     "checkingDocxEditDescription": "仍在检查此 DOCX 是否可以安全编辑。请在文档加载完成后重试。",
     "checkingDocxEditTitle": "正在检查文档",
     "clearDate": "清除日期",
@@ -43,6 +44,7 @@
     "comment": "批注",
     "comments": {
       "addPlaceholder": "添加批注",
+      "authors": "批注作者",
       "cancel": "取消",
       "hideAll": "隐藏批注",
       "moreReplies": "另有 {count} 条回复",
@@ -493,10 +495,12 @@
     "lockFile": "锁定文件",
     "markupView": {
       "allMarkup": "所有标记",
+      "label": "显示的标记",
       "noMarkup": "无标记",
       "original": "原始状态",
       "simple": "简单标记"
     },
+    "moreActions": "更多操作",
     "moreFormatting": "更多格式设置",
     "networkError": "网络错误。请检查互联网连接后重试。",
     "nextChange": "下一处修订",
@@ -556,6 +560,7 @@
     "selectAll": "全选",
     "showDetails": "显示详情",
     "somethingWentWrong": "发生错误",
+    "styleGroup": "样式",
     "styles": {
       "heading1": "标题 1",
       "heading2": "标题 2",
@@ -660,6 +665,10 @@
       "replaced": "已替换",
       "unknown": "未知",
       "with": "替换为"
+    },
+    "trackingMode": {
+      "label": "编辑模式",
+      "suggesting": "建议"
     },
     "trackingOff": "修订：关闭",
     "trackingOn": "修订：开启",

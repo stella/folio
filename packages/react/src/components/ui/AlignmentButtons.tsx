@@ -105,7 +105,7 @@ export function AlignmentButtons({
       <PopoverTrigger
         className={cn(
           "flex h-8 w-8 items-center justify-center rounded-md transition-colors",
-          "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
+          "text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         )}
         aria-label={t("alignmentGroup")}
         data-testid="toolbar-alignment"

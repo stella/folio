@@ -15,6 +15,7 @@
     "bold": "Fett",
     "boldShortcut": "Fett (Strg+B)",
     "bulletList": "Aufzählung",
+    "changesGroup": "Änderungen",
     "checkingDocxEditDescription": "Es wird noch geprüft, ob diese DOCX-Datei sicher bearbeitet werden kann. Versuchen Sie es erneut, sobald das Dokument vollständig geladen ist.",
     "checkingDocxEditTitle": "Dokument wird geprüft",
     "clearDate": "Datum löschen",
@@ -43,6 +44,7 @@
     "comment": "Kommentar",
     "comments": {
       "addPlaceholder": "Kommentar hinzufügen...",
+      "authors": "Kommentarautoren",
       "cancel": "Abbrechen",
       "hideAll": "Kommentare ausblenden",
       "moreReplies": "{count} weitere Antworten",
@@ -493,10 +495,12 @@
     "lockFile": "Datei sperren",
     "markupView": {
       "allMarkup": "Das gesamte Markup",
+      "label": "Angezeigtes Markup",
       "noMarkup": "Kein Markup",
       "original": "Originalversion",
       "simple": "Einfaches Markup"
     },
+    "moreActions": "Weitere Aktionen",
     "moreFormatting": "Weitere Formatierung",
     "networkError": "Netzwerkfehler. Bitte überprüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
     "nextChange": "Nächste Änderung",
@@ -556,6 +560,7 @@
     "selectAll": "Alle auswählen",
     "showDetails": "Details anzeigen",
     "somethingWentWrong": "Etwas ist schiefgelaufen",
+    "styleGroup": "Formatvorlage",
     "styles": {
       "heading1": "Überschrift 1",
       "heading2": "Überschrift 2",
@@ -660,6 +665,10 @@
       "replaced": "Ersetzt",
       "unknown": "Unbekannt",
       "with": "durch"
+    },
+    "trackingMode": {
+      "label": "Bearbeitungsmodus",
+      "suggesting": "Vorschlagen"
     },
     "trackingOff": "Nachverfolgung: Aus",
     "trackingOn": "Nachverfolgung: Ein",

@@ -39,8 +39,8 @@ export type ListButtonsProps = {
   onIndent?: () => void;
   onOutdent?: () => void;
   readOnlyGate?: ReadOnlyGate | null | undefined;
-  showIndentButtons?: boolean;
-  compact?: boolean;
+  /** Which of the two groups to draw. */
+  part: "lists" | "indents";
   hasIndent?: boolean;
 };
 
@@ -48,13 +48,12 @@ export const createDefaultListState = (): ListState => NO_LIST_STATE;
 
 const ICON_SIZE = 16;
 
-const btnCls = (active: boolean, inert: boolean, compact: boolean) =>
+const btnCls = (active: boolean, inert: boolean) =>
   cn(
-    "flex items-center justify-center rounded transition-colors",
-    compact ? "size-7" : "size-8",
+    "flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--doc-text)] transition-colors duration-100",
     active
-      ? "bg-[var(--doc-primary-light)] text-[var(--doc-text)]"
-      : "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)]",
+      ? "bg-[var(--doc-primary-light)]"
+      : "hover:bg-[var(--doc-primary-light)]",
     inert && INERT_CONTROL_CLASS,
   );
 
@@ -63,7 +62,6 @@ type ListButtonProps = {
   /** Pressed state of a toggle; omit for a plain action. */
   pressed?: boolean | undefined;
   active: boolean;
-  compact: boolean;
   onClick: (() => void) | undefined;
   /** Nothing to act on, editable or not: stays natively disabled. */
   unavailable: boolean;
@@ -77,7 +75,6 @@ function ListButton({
   label,
   pressed,
   active,
-  compact,
   onClick,
   unavailable,
   readOnlyGate,
@@ -100,7 +97,7 @@ function ListButton({
       type="button"
       aria-label={label}
       aria-pressed={pressed}
-      className={btnCls(active, gated !== null || unavailable, compact)}
+      className={btnCls(active, gated !== null || unavailable)}
       onMouseDown={preventMouseDownDefault}
       {...stateProps}
     >
@@ -119,8 +116,7 @@ export function ListButtons({
   onIndent,
   onOutdent,
   readOnlyGate,
-  showIndentButtons = true,
-  compact = false,
+  part,
   hasIndent = false,
 }: ListButtonsProps): JSX.Element {
   const t = useTranslations("folio");
@@ -130,42 +126,38 @@ export function ListButtons({
 
   return (
     <div
-      className="inline-flex items-center gap-1"
+      className="flex shrink-0 items-center gap-0.5"
       role="group"
-      aria-label={t("listFormatting")}
+      aria-label={part === "lists" ? t("listFormatting") : t("listsGroup")}
     >
-      <ListButton
-        label={t("bulletList")}
-        pressed={isBullet}
-        active={isBullet}
-        compact={compact}
-        onClick={onBulletList}
-        unavailable={false}
-        readOnlyGate={readOnlyGate}
-      >
-        <ListIcon size={ICON_SIZE} />
-      </ListButton>
-      <ListButton
-        label={t("numberedList")}
-        pressed={isNumbered}
-        active={isNumbered}
-        compact={compact}
-        onClick={onNumberedList}
-        unavailable={false}
-        readOnlyGate={readOnlyGate}
-      >
-        <ListOrderedIcon size={ICON_SIZE} />
-      </ListButton>
-      {showIndentButtons && (
+      {part === "lists" ? (
         <>
-          <span
-            className="mx-1.5 h-5 w-px bg-[var(--doc-border)]"
-            role="separator"
-          />
+          <ListButton
+            label={t("bulletList")}
+            pressed={isBullet}
+            active={isBullet}
+            onClick={onBulletList}
+            unavailable={false}
+            readOnlyGate={readOnlyGate}
+          >
+            <ListIcon size={ICON_SIZE} />
+          </ListButton>
+          <ListButton
+            label={t("numberedList")}
+            pressed={isNumbered}
+            active={isNumbered}
+            onClick={onNumberedList}
+            unavailable={false}
+            readOnlyGate={readOnlyGate}
+          >
+            <ListOrderedIcon size={ICON_SIZE} />
+          </ListButton>
+        </>
+      ) : (
+        <>
           <ListButton
             label={t("decreaseIndent")}
             active={false}
-            compact={compact}
             onClick={onOutdent}
             unavailable={!canOutdent}
             readOnlyGate={readOnlyGate}
@@ -175,7 +167,6 @@ export function ListButtons({
           <ListButton
             label={t("increaseIndent")}
             active={false}
-            compact={compact}
             onClick={onIndent}
             unavailable={false}
             readOnlyGate={readOnlyGate}

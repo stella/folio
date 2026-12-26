@@ -15,6 +15,7 @@
     "bold": "Negrito",
     "boldShortcut": "Negrito (Ctrl+B)",
     "bulletList": "Lista com marcadores",
+    "changesGroup": "Alterações",
     "checkingDocxEditDescription": "Ainda está sendo verificado se este DOCX pode ser editado com segurança. Tente novamente quando o documento terminar de carregar.",
     "checkingDocxEditTitle": "Verificando documento",
     "clearDate": "Limpar data",
@@ -43,6 +44,7 @@
     "comment": "Comentário",
     "comments": {
       "addPlaceholder": "Adicione um comentário...",
+      "authors": "Autores dos comentários",
       "cancel": "Cancelar",
       "hideAll": "Ocultar comentários",
       "moreReplies": "{count} mais respostas",
@@ -493,10 +495,12 @@
     "lockFile": "Bloquear arquivo",
     "markupView": {
       "allMarkup": "Toda Marcação",
+      "label": "Marcação exibida",
       "noMarkup": "Nenhuma Marcação",
       "original": "Versão original",
       "simple": "Marcação Simples"
     },
+    "moreActions": "Mais ações",
     "moreFormatting": "Mais formatação",
     "networkError": "Erro de rede. Verifique sua conexão com a Internet e tente novamente.",
     "nextChange": "Próxima alteração",
@@ -556,6 +560,7 @@
     "selectAll": "Selecionar tudo",
     "showDetails": "Mostrar detalhes",
     "somethingWentWrong": "Algo deu errado",
+    "styleGroup": "Estilo",
     "styles": {
       "heading1": "Título 1",
       "heading2": "Título 2",
@@ -660,6 +665,10 @@
       "replaced": "Substituído",
       "unknown": "Desconhecido",
       "with": "por"
+    },
+    "trackingMode": {
+      "label": "Modo de edição",
+      "suggesting": "Sugestões"
     },
     "trackingOff": "Controle: desativado",
     "trackingOn": "Controle: ativado",

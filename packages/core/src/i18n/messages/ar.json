@@ -15,6 +15,7 @@
     "bold": "عريض",
     "boldShortcut": "عريض (Ctrl+B)",
     "bulletList": "قائمة نقطية",
+    "changesGroup": "التغييرات",
     "checkingDocxEditDescription": "لا يزال ملف DOCX هذا قيد الفحص للتأكد من إمكانية تعديله بأمان. حاول مرة أخرى عند انتهاء تحميل المستند.",
     "checkingDocxEditTitle": "جارٍ فحص المستند",
     "clearDate": "مسح التاريخ",
@@ -43,6 +44,7 @@
     "comment": "تعليق",
     "comments": {
       "addPlaceholder": "أضف تعليقًا...",
+      "authors": "كتّاب التعليقات",
       "cancel": "إلغاء",
       "hideAll": "إخفاء التعليقات",
       "moreReplies": "{count} ردود إضافية",
@@ -493,10 +495,12 @@
     "lockFile": "قفل الملف",
     "markupView": {
       "allMarkup": "جميع التعديلات",
+      "label": "التعديلات المعروضة",
       "noMarkup": "بدون تعديلات",
       "original": "الأصلي",
       "simple": "تعديلات مبسّطة"
     },
+    "moreActions": "إجراءات أخرى",
     "moreFormatting": "المزيد من التنسيق",
     "networkError": "خطأ في الشبكة. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.",
     "nextChange": "التغيير التالي",
@@ -556,6 +560,7 @@
     "selectAll": "تحديد الكل",
     "showDetails": "إظهار التفاصيل",
     "somethingWentWrong": "حدث خطأ ما",
+    "styleGroup": "النمط",
     "styles": {
       "heading1": "العنوان 1",
       "heading2": "العنوان 2",
@@ -660,6 +665,10 @@
       "replaced": "تم الاستبدال",
       "unknown": "غير معروف",
       "with": "بـ"
+    },
+    "trackingMode": {
+      "label": "وضع التحرير",
+      "suggesting": "اقتراح"
     },
     "trackingOff": "التعقّب: مُعطّل",
     "trackingOn": "التعقّب: مُفعّل",

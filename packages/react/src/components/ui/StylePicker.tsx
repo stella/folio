@@ -230,7 +230,7 @@ export function StylePicker({
       <SelectTrigger
         aria-label={t("styles.selectAriaLabel")}
         size="sm"
-        className={`folio-style-picker h-8 min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)] ${className ?? ""}`}
+        className={`folio-style-picker h-8 min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text)] shadow-none hover:bg-[var(--doc-primary-light)] data-[pressed]:bg-[var(--doc-primary-light)] ${className ?? ""}`}
         style={triggerStyle}
       >
         {triggerLabel !== undefined ? (

@@ -15,6 +15,7 @@
     "bold": "Paks",
     "boldShortcut": "Paks (Ctrl+B)",
     "bulletList": "Täpploend",
+    "changesGroup": "Muudatused",
     "checkingDocxEditDescription": "Veel kontrollitakse, kas seda DOCX-i saab turvaliselt muuta. Proovige uuesti, kui dokument on laadimise lõpetanud.",
     "checkingDocxEditTitle": "Dokumendi kontrollimine",
     "clearDate": "Tühjenda kuupäev",
@@ -43,6 +44,7 @@
     "comment": "Kommenteeri",
     "comments": {
       "addPlaceholder": "Lisa kommentaar…",
+      "authors": "Kommentaaride autorid",
       "cancel": "Tühista",
       "hideAll": "Peida kommentaarid",
       "moreReplies": "veel {count} vastust",
@@ -493,10 +495,12 @@
     "lockFile": "Lukusta fail",
     "markupView": {
       "allMarkup": "Kogu märgistus",
+      "label": "Kuvatav märgistus",
       "noMarkup": "Märgistust pole",
       "original": "Algne",
       "simple": "Lihtmärgistus"
     },
+    "moreActions": "Rohkem toiminguid",
     "moreFormatting": "Veel vormindust",
     "networkError": "Võrguviga. Kontrolli internetiühendust ja proovi uuesti.",
     "nextChange": "Järgmine muudatus",
@@ -556,6 +560,7 @@
     "selectAll": "Vali kõik",
     "showDetails": "Näita üksikasju",
     "somethingWentWrong": "Midagi läks valesti",
+    "styleGroup": "Laad",
     "styles": {
       "heading1": "Pealkiri 1",
       "heading2": "Pealkiri 2",
@@ -660,6 +665,10 @@
       "replaced": "Asendatud",
       "unknown": "Tundmatu",
       "with": "väärtusega"
+    },
+    "trackingMode": {
+      "label": "Redigeerimisrežiim",
+      "suggesting": "Soovitamine"
     },
     "trackingOff": "Jälgimine: väljas",
     "trackingOn": "Jälgimine: sees",

@@ -21,6 +21,7 @@ import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 import { cn } from "../lib/utils";
 import { ControlReasonHint } from "../ui/control-reason-hint";
 import { ChevronDownIcon } from "./editorIcons";
+import { TOOLBAR_SEPARATOR_PX } from "./toolbarFit";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,
@@ -195,6 +196,12 @@ export type ToolbarProps = {
   onInsertTOC?: (() => void) | undefined;
   /** Callback when user wants to insert a symbol/special character */
   onInsertSymbol?: (() => void) | undefined;
+  /** Callback when the user wants to link the selection. */
+  onInsertLink?: (() => void) | undefined;
+  /** Callback when the user wants to comment on the selection. */
+  onAddComment?: (() => void) | undefined;
+  /** Whether there is text to comment on (default: true). */
+  canAddComment?: boolean | undefined;
   /** Callback when user wants to insert a shape */
   onInsertShape?: (data: {
     shapeType: string;
@@ -308,6 +315,10 @@ export type ToolbarGroupProps = {
   className?: string | undefined;
 };
 
+const SEPARATOR_STYLE = {
+  marginInline: (TOOLBAR_SEPARATOR_PX - 1) / 2,
+} satisfies CSSProperties;
+
 // ============================================================================
 // SUBCOMPONENTS
 // ============================================================================
@@ -366,7 +377,7 @@ export function ToolbarButton({
         "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
         "transition-colors duration-100",
         "antialiased",
-        "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
+        "text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         active &&
           "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
         inert && INERT_CONTROL_CLASS,
@@ -559,14 +570,14 @@ export function ToolbarGroup({
   );
 }
 
-/**
- * Toolbar separator.
- */
+/** The line between two sections of the bar. Its size is part of what the bar
+ *  counts when it decides which tools fit. */
 export function ToolbarSeparator(): React.JSX.Element {
   return (
     <div
-      className="mx-1 h-6 w-px shrink-0 bg-[var(--doc-border)] sm:mx-2"
+      className="h-5 w-px shrink-0 bg-[var(--doc-border)]"
       role="separator"
+      style={SEPARATOR_STYLE}
     />
   );
 }

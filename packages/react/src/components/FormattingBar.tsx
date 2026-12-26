@@ -1,21 +1,14 @@
 /**
- * FormattingBar — clean, minimal toolbar for legal document editing.
+ * FormattingBar: the toolbar of a document, one row at every width.
  *
- * Controls (left to right):
- * Undo Redo | Style ▾ | [host priorityExtra] | B I U [Format Painter] | Insert |
- * Font A▾ size Color | Alignment ¶ | Lists ◁ ▷ | ⋯ More (when collapsed) |
- * [host extras: ruler, zoom, ...]
- *
- * The font/color/alignment/list group collapses behind a "⋯ More" popover
- * whenever the bar is too narrow to show it inline (measured live, not a
- * fixed breakpoint); everything not shown here is still reachable via
- * keyboard shortcuts or host app chrome.
+ * Tools stand in the bar by importance (`RANKING`) for as long as they fit;
+ * the others are rows of the "…" popup. The tracking mode stands at the end of
+ * the bar at every width.
  */
 
 import React, {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,30 +20,44 @@ import { useTranslations } from "use-intl";
 import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
 import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
+import { resolveHighlightColor } from "@stll/folio-core/utils/colorResolver";
 
 import { cn } from "../lib/utils";
 import { useFolioUI } from "../ui/folio-ui";
 import type { ColorPreset } from "../ui/folio-ui";
 import { containedHandler } from "../utils/contained-handler";
 import {
+  AlignLeftIcon,
   BaselineIcon,
   BoldIcon,
-  ChevronDownIcon,
+  HighlighterIcon,
   ImageIcon,
+  IndentIncreaseIcon,
   ItalicIcon,
+  LinkIcon,
+  ListIcon,
+  MessageSquarePlusIcon,
+  MinusIcon,
   MoreHorizontalIcon,
+  MoreVerticalIcon,
   OmegaIcon,
   PaintbrushIcon,
   PilcrowIcon,
+  PlusIcon,
   Redo2Icon,
   RulerIcon,
   SeparatorHorizontalIcon,
   TableIcon,
   TableOfContentsIcon,
+  TypeIcon,
   UnderlineIcon,
   Undo2Icon,
+  ZoomInIcon,
 } from "./editorIcons";
 import { shouldClaimRightAlignmentShortcut } from "./formattingShortcutPolicy";
+import { HIGHLIGHT_PRESETS, nearestHighlightName } from "./highlightColors";
+import { MORE_TOOLS_TEST_ID } from "./panelDrawer";
+import { TOOLBAR_GAP_PX } from "./toolbarFit";
 import {
   KeepFocusAcrossSwap,
   ReadOnlyPicker,
@@ -60,6 +67,16 @@ import {
 } from "./toolbarPrimitives";
 import type { FormattingAction, ToolbarProps } from "./toolbarPrimitives";
 import { useReadOnlyGate } from "./toolbarReadOnly";
+import {
+  BarTool,
+  type ToolbarAction,
+  ToolbarRow,
+  type ToolbarTool,
+} from "./toolbarTools";
+import {
+  type TrackingModeControl,
+  TrackingModePicker,
+} from "./TrackingModePicker";
 import { AlignmentButtons } from "./ui/AlignmentButtons";
 import { FontPicker } from "./ui/FontPicker";
 import { FontSizePicker } from "./ui/FontSizePicker";
@@ -67,11 +84,14 @@ import { createDefaultListState, ListButtons } from "./ui/ListButtons";
 import { normalizeFontFamilies } from "./ui/normalizeFontFamilies";
 import { StylePicker } from "./ui/StylePicker";
 import { ZoomControl } from "./ui/ZoomControl";
+import { TOOLBAR_TOOL_ATTRIBUTE, useToolbarFit } from "./useToolbarFit";
 
 const ICON_SIZE = 16;
-/** Buffer added to the measured content width before deciding it overflows,
- * absorbing sub-pixel rounding so the collapse decision does not flap. */
-const OVERFLOW_EPSILON_PX = 1;
+/** The sizes Word accepts, in points. */
+const MIN_FONT_SIZE_PT = 1;
+const MAX_FONT_SIZE_PT = 1638;
+
+const stopPropagation = (event: React.MouseEvent) => event.stopPropagation();
 
 /** Default grid the Insert Table button requests (the toolbar has no size picker). */
 const DEFAULT_TABLE_ROWS = 2;
@@ -97,138 +117,135 @@ const DOCUMENT_COLOR_PRESETS: ColorPreset[] = [
   { label: "Light Gray", value: "C0C0C0" },
 ];
 
+/** Every tool the bar can hold, the one that stays longest first. `label` is
+ *  the tracking mode's name: before it only its icon stands. */
+const RANKING = [
+  "history",
+  "emphasis",
+  "comment",
+  "style",
+  "lists",
+  "label",
+  "font",
+  "fontSize",
+  "color",
+  "highlight",
+  "alignment",
+  "link",
+  "insert",
+  "outline",
+  "comments",
+  "host",
+  "painter",
+  "indents",
+  "direction",
+  "zoom",
+  "ruler",
+  "changes",
+  "markup",
+  "commentAuthors",
+] as const;
+
+type ToolId = Exclude<(typeof RANKING)[number], "label">;
+
+type RankedTool =
+  { type: "label" } | { type: "tool"; id: ToolId; section: string };
+
+/** The order the tools stand in, in the bar. */
+const BAR_ORDER = [
+  "history",
+  "style",
+  "font",
+  "fontSize",
+  "emphasis",
+  "color",
+  "highlight",
+  "painter",
+  "lists",
+  "indents",
+  "alignment",
+  "direction",
+  "comment",
+  "link",
+  "insert",
+  "changes",
+  "markup",
+  "outline",
+  "comments",
+  "commentAuthors",
+  "ruler",
+  "zoom",
+  "host",
+] as const satisfies readonly ToolId[];
+
+/** Tools of one section stand side by side, with a line around them. */
+const SECTION = {
+  history: "history",
+  style: "font",
+  font: "font",
+  fontSize: "font",
+  emphasis: "text",
+  color: "text",
+  highlight: "text",
+  painter: "text",
+  lists: "paragraph",
+  indents: "paragraph",
+  alignment: "paragraph",
+  direction: "paragraph",
+  comment: "insert",
+  link: "insert",
+  insert: "insert",
+  changes: "review",
+  markup: "review",
+  outline: "view",
+  comments: "view",
+  commentAuthors: "view",
+  ruler: "view",
+  zoom: "view",
+  host: "host",
+} as const satisfies Record<ToolId, string>;
+
+/** The rows of the "…" popup, in blocks. Tools of one row share its name. */
+const OVERFLOW_BLOCKS = [
+  [["history"], ["emphasis"], ["comment"]],
+  [["style"], ["font", "fontSize"], ["color", "highlight"], ["painter"]],
+  [["lists", "indents"], ["alignment", "direction"], ["link"], ["insert"]],
+  [["changes"], ["markup"]],
+  [["zoom"], ["ruler"], ["outline"], ["comments", "commentAuthors"]],
+  [["host"]],
+] as const satisfies readonly (readonly (readonly [ToolId, ...ToolId[]])[])[];
+
+type OverflowRow = readonly [ToolbarTool, ...ToolbarTool[]];
+
+/** Tools a host component of folio adds to the bar's own. */
+export type ExtraToolbarTools = Partial<
+  Record<
+    "changes" | "markup" | "outline" | "comments" | "commentAuthors",
+    Omit<ToolbarTool, "id" | "section">
+  >
+>;
+
 export type FormattingBarProps = {
+  /** Host tools. Without room they stand in the "…" popup like any other. */
   children?: ReactNode;
-  /** Host controls that should stay in the primary row before text formatting */
-  priorityExtra?: ReactNode;
-  /** Side-panel toggles (outline, comments), pinned at the end so they never overflow. */
-  panelToggles?: ReactNode;
-  /** Extra controls rendered inline in the center column (after formatting buttons) */
-  inlineExtra?: ReactNode;
+  /** The switch between editing and suggesting. Omit it where the reader may
+   *  not change how edits are recorded. */
+  trackingMode?: TrackingModeControl | undefined;
   /** Display label for the style picker when the backing document is hydrating. */
   stylePickerLabel?: string | undefined;
   /** Computed preview style for the hydrating style picker label. */
   stylePickerLabelStyle?: CSSProperties | undefined;
-  inline?: boolean;
 } & ToolbarProps;
 
 export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
-  const {
-    currentFormatting = {},
-    onFormat,
-    onUndo,
-    onRedo,
-    canUndo = false,
-    canRedo = false,
-    readOnly,
-    className,
-    style,
-    enableShortcuts = true,
-    editorRef,
-    children,
-    showStylePicker = true,
-    showFormatPainter = true,
-    formatPainterActive = false,
-    onFormatPainter,
-    showFontPicker = true,
-    fontFamilies,
-    showFontSizePicker = true,
-    showTextColorPicker = true,
-    showAlignmentButtons = true,
-    showListButtons = true,
-    showZoomControl,
-    zoom,
-    onZoomChange,
-    rulerVisible = false,
-    onToggleRuler,
-    documentStyles,
-    theme,
-    onRefocusEditor,
-    onInsertImage,
-    onInsertTable,
-    showTableInsert = true,
-    onInsertPageBreak,
-    onInsertTOC,
-    onInsertSymbol,
-    priorityExtra,
-    inlineExtra,
-    panelToggles,
-    stylePickerLabel,
-    stylePickerLabelStyle,
-    inline = false,
-  } = props;
+  return <EditorBar {...props} />;
+}
 
-  const folioUI = useFolioUI();
-  const { Root: Menu, Trigger: MenuTrigger, Popup: MenuPopup } = folioUI.Menu;
-  const ColorPicker = folioUI.ColorPicker;
-  const t = useTranslations("folio");
-  const readOnlyGate = useReadOnlyGate(readOnly);
-  const gated = readOnlyGate !== null;
-  const barRef = useRef<HTMLDivElement>(null);
-  // `scrollRef` is the horizontally-scrollable region holding the primary
-  // controls (and the secondary group when it fits inline); `primaryRef`
-  // wraps only the always-visible primary controls so its natural width can
-  // be measured independent of whether the secondary group is shown.
-  // `secondaryRef` wraps the inline separator plus secondary group while it is
-  // rendered inline. Its last-measured width is cached in `secondaryWidthRef`,
-  // so the collapse decision still has a number to compare against once the
-  // group moves into the overflow popover (its width is effectively constant:
-  // the group is all fixed-size icon controls, no localized text driving it).
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const primaryRef = useRef<HTMLDivElement>(null);
-  const secondaryRef = useRef<HTMLDivElement>(null);
-  const secondaryWidthRef = useRef(0);
-  const overflowObserverRef = useRef<ResizeObserver | null>(null);
-  const measureOverflowRef = useRef<(() => void) | null>(null);
-  const attachSecondary = useCallback((node: HTMLDivElement | null) => {
-    const previous = secondaryRef.current;
-    if (previous) overflowObserverRef.current?.unobserve(previous);
-    secondaryRef.current = node;
-    if (node) {
-      overflowObserverRef.current?.observe(node);
-      measureOverflowRef.current?.();
-    }
-  }, []);
-  // Start optimistic (assume the secondary group fits): the layout effect
-  // below measures and corrects this before the first paint, so a narrow
-  // initial width never flashes overflowing content.
-  const [secondaryFits, setShowSecondaryInline] = useState(true);
-  const showSecondaryInline = inline || secondaryFits;
+type FormatPainterPress = { onClick: () => void; onDoubleClick: () => void };
 
-  // Every formatting path, shortcuts included, ends here: while read-only it
-  // reports the attempt instead. Controls never reach it then (they are gated).
-  const handleFormat = useCallback(
-    (action: FormattingAction) => {
-      if (readOnlyGate) {
-        readOnlyGate.onEditAttempt();
-        return;
-      }
-      onFormat?.(action);
-    },
-    [readOnlyGate, onFormat],
-  );
-  const handleBold = useCallback(() => handleFormat("bold"), [handleFormat]);
-  const handleItalic = useCallback(
-    () => handleFormat("italic"),
-    [handleFormat],
-  );
-  const handleUnderline = useCallback(
-    () => handleFormat("underline"),
-    [handleFormat],
-  );
-
-  const handleUndo = useCallback(() => {
-    if (canUndo && onUndo) {
-      onUndo();
-    }
-  }, [canUndo, onUndo]);
-
-  const handleRedo = useCallback(() => {
-    if (canRedo && onRedo) {
-      onRedo();
-    }
-  }, [canRedo, onRedo]);
-
+const useFormatPainterPress = (
+  onFormatPainter: ToolbarProps["onFormatPainter"],
+): FormatPainterPress => {
   // Format painter: a single click arms a one-shot paint, a double-click arms
   // the sticky (keep-on) mode. A real double-click also fires `click` first, so
   // native `click`/`dblclick` race on one button (arm → toggle-off → sticky) and
@@ -268,6 +285,112 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     onFormatPainter(true);
   }, [onFormatPainter]);
 
+  return {
+    onClick: handleFormatPainterClick,
+    onDoubleClick: handleFormatPainterDoubleClick,
+  };
+};
+
+type EditorBarProps = FormattingBarProps & {
+  extraTools?: ExtraToolbarTools | undefined;
+};
+
+/** The bar with the tools only folio's own editor can fill. */
+export function EditorBar(props: EditorBarProps): React.JSX.Element {
+  const {
+    currentFormatting = {},
+    onFormat,
+    onUndo,
+    onRedo,
+    canUndo = false,
+    canRedo = false,
+    readOnly,
+    className,
+    style,
+    enableShortcuts = true,
+    editorRef,
+    children,
+    showStylePicker = true,
+    showFormatPainter = true,
+    formatPainterActive = false,
+    onFormatPainter,
+    showFontPicker = true,
+    fontFamilies,
+    showFontSizePicker = true,
+    showTextColorPicker = true,
+    showAlignmentButtons = true,
+    showListButtons = true,
+    showZoomControl,
+    zoom,
+    onZoomChange,
+    rulerVisible = false,
+    onToggleRuler,
+    documentStyles,
+    theme,
+    onRefocusEditor,
+    onInsertImage,
+    onInsertTable,
+    showTableInsert = true,
+    onInsertPageBreak,
+    onInsertTOC,
+    onInsertSymbol,
+    onInsertLink,
+    onAddComment,
+    canAddComment = true,
+    showHighlightColorPicker = true,
+    trackingMode,
+    extraTools,
+    stylePickerLabel,
+    stylePickerLabelStyle,
+  } = props;
+
+  const folioUI = useFolioUI();
+  const {
+    Root: Popover,
+    Trigger: PopoverTrigger,
+    Popup: PopoverPopup,
+  } = folioUI.Popover;
+  const ColorPicker = folioUI.ColorPicker;
+  const t = useTranslations("folio");
+  const readOnlyGate = useReadOnlyGate(readOnly);
+  const gated = readOnlyGate !== null;
+  const barRef = useRef<HTMLDivElement>(null);
+  // Every formatting path, shortcuts included, ends here: while read-only it
+  // reports the attempt instead. Controls never reach it then (they are gated).
+  const handleFormat = useCallback(
+    (action: FormattingAction) => {
+      if (readOnlyGate) {
+        readOnlyGate.onEditAttempt();
+        return;
+      }
+      onFormat?.(action);
+    },
+    [readOnlyGate, onFormat],
+  );
+  const handleBold = useCallback(() => handleFormat("bold"), [handleFormat]);
+  const handleItalic = useCallback(
+    () => handleFormat("italic"),
+    [handleFormat],
+  );
+  const handleUnderline = useCallback(
+    () => handleFormat("underline"),
+    [handleFormat],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (canUndo && onUndo) {
+      onUndo();
+    }
+  }, [canUndo, onUndo]);
+
+  const handleRedo = useCallback(() => {
+    if (canRedo && onRedo) {
+      onRedo();
+    }
+  }, [canRedo, onRedo]);
+
+  const painter = useFormatPainterPress(onFormatPainter);
+
   // FormattingBar is a guarded React Compiler bailout, so this memo remains
   // load-bearing: it keeps a stable list reference across renders (undefined
   // falls back to defaults).
@@ -302,6 +425,22 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
 
   const handleTextColorClear = useCallback(() => {
     handleFormat({ type: "textColor", value: { auto: true } });
+    requestAnimationFrame(() => onRefocusEditor?.());
+  }, [handleFormat, onRefocusEditor]);
+
+  const handleHighlightSelect = useCallback(
+    (hex: string) => {
+      handleFormat({
+        type: "highlightColor",
+        value: nearestHighlightName(hex),
+      });
+      requestAnimationFrame(() => onRefocusEditor?.());
+    },
+    [handleFormat, onRefocusEditor],
+  );
+
+  const handleHighlightClear = useCallback(() => {
+    handleFormat({ type: "highlightColor", value: "none" });
     requestAnimationFrame(() => onRefocusEditor?.());
   }, [handleFormat, onRefocusEditor]);
 
@@ -377,14 +516,6 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       requestAnimationFrame(() => onRefocusEditor?.());
     }
   }, [onInsertSymbol, onRefocusEditor]);
-
-  const showTableButton = showTableInsert && Boolean(onInsertTable);
-  const hasInsertControls =
-    Boolean(onInsertImage) ||
-    showTableButton ||
-    Boolean(onInsertPageBreak) ||
-    Boolean(onInsertTOC) ||
-    Boolean(onInsertSymbol);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -534,60 +665,6 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     editorRef,
   ]);
 
-  // Decide whether the secondary group (font, color, alignment, lists) fits
-  // inline by comparing the scroll container's real available width
-  // (`clientWidth`, which already accounts for host `priorityExtra` and the
-  // right-side host extras taking their share of the bar) against the
-  // measured natural width of the primary controls plus the secondary
-  // group. This replaces a fixed bar-width breakpoint, which ignored
-  // however much room `priorityExtra` actually consumed and left a gap
-  // between "too narrow to fit inline" and "narrow enough to show the ⋯
-  // fallback" with no affordance in between.
-  //
-  // `useLayoutEffect` (not `useEffect`) so the very first measurement, and
-  // any correction it makes to the optimistic initial state, happens
-  // before the browser paints, avoiding a flash of overflowing content.
-  useLayoutEffect(() => {
-    if (inline) return undefined;
-
-    const scrollEl = scrollRef.current;
-    const primaryEl = primaryRef.current;
-    if (!scrollEl || !primaryEl) {
-      return undefined;
-    }
-
-    const update = () => {
-      const secondaryEl = secondaryRef.current;
-      if (secondaryEl) {
-        secondaryWidthRef.current = secondaryEl.offsetWidth;
-      }
-      const available = scrollEl.clientWidth;
-      const scrollGap = Number.parseFloat(getComputedStyle(scrollEl).columnGap);
-      const required =
-        primaryEl.offsetWidth +
-        secondaryWidthRef.current +
-        (Number.isFinite(scrollGap) ? scrollGap : 0);
-      const fits = required <= available + OVERFLOW_EPSILON_PX;
-      setShowSecondaryInline((current) => (current === fits ? current : fits));
-    };
-
-    const observer = new ResizeObserver(update);
-    overflowObserverRef.current = observer;
-    measureOverflowRef.current = update;
-    update();
-    observer.observe(scrollEl);
-    observer.observe(primaryEl);
-    if (secondaryRef.current) {
-      observer.observe(secondaryRef.current);
-    }
-
-    return () => {
-      observer.disconnect();
-      overflowObserverRef.current = null;
-      measureOverflowRef.current = null;
-    };
-  }, [inline]);
-
   const handleBarMouseDown = useCallback((e: React.MouseEvent) => {
     if (!(e.target instanceof HTMLElement)) {
       e.preventDefault();
@@ -627,15 +704,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     ? fontColorSwatch.toUpperCase()
     : t("colorPicker.automatic");
   const fontColorIcon = useMemo(
-    () => (
-      <div className="flex flex-col items-center gap-0">
-        <BaselineIcon size={ICON_SIZE} />
-        <span
-          className="mt-[-2px] h-1 w-4 rounded-sm"
-          style={{ backgroundColor: fontColorSwatch }}
-        />
-      </div>
-    ),
+    () => <SwatchIcon color={fontColorSwatch} Icon={BaselineIcon} />,
     [fontColorSwatch],
   );
   // The picker renders this button as its own popover trigger.
@@ -643,177 +712,134 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     () => (
       <ToolbarButton title={fontColorLabel} ariaLabel={fontColorLabel}>
         {fontColorIcon}
-        <ChevronDownIcon size={10} />
       </ToolbarButton>
     ),
     [fontColorLabel, fontColorIcon],
   );
-
-  const moreFormattingLabel = t("moreFormatting");
-  const overflowTrigger = useMemo(
+  const highlightLabel = t("formattingBar.highlightColor");
+  const highlightHex = resolveHighlightColor(currentFormatting.highlight);
+  const highlightIcon = useMemo(
     () => (
-      <button
-        type="button"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--doc-text-muted)] transition-colors duration-100 hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]"
-        aria-label={moreFormattingLabel}
-        title={moreFormattingLabel}
+      <SwatchIcon
+        color={highlightHex || "transparent"}
+        Icon={HighlighterIcon}
       />
     ),
-    [moreFormattingLabel],
+    [highlightHex],
+  );
+  const highlightTrigger = useMemo(
+    () => (
+      <ToolbarButton title={highlightLabel} ariaLabel={highlightLabel}>
+        {highlightIcon}
+      </ToolbarButton>
+    ),
+    [highlightLabel, highlightIcon],
   );
 
-  const secondaryControls = (
-    <>
-      <ToolbarGroup label={t("fontGroup")}>
-        {showFontPicker && (
-          <KeepFocusAcrossSwap swapped={gated}>
-            <FontPicker
-              value={currentFormatting.fontFamily || "Arial"}
-              onChange={handleFontFamilyChange}
-              fonts={fontPickerOptions}
-              readOnlyGate={readOnlyGate}
-              width={108}
-              placeholder="Arial"
-            />
-          </KeepFocusAcrossSwap>
-        )}
-        {showFontSizePicker && (
-          <KeepFocusAcrossSwap swapped={gated}>
-            <FontSizePicker
-              value={
-                currentFormatting.fontSize !== undefined
-                  ? currentFormatting.fontSize / 2
-                  : undefined
-              }
-              onChange={handleFontSizeChange}
-              readOnlyGate={readOnlyGate}
-              ariaLabel={t("fontSize")}
-            />
-          </KeepFocusAcrossSwap>
-        )}
-        {showTextColorPicker && (
-          <KeepFocusAcrossSwap swapped={gated}>
-            {readOnlyGate ? (
-              <ReadOnlyPicker
-                gate={readOnlyGate}
-                ariaLabel={fontColorLabel}
-                valueLabel={fontColorValueLabel}
-              >
-                {fontColorIcon}
-              </ReadOnlyPicker>
-            ) : (
-              <ColorPicker
-                presets={DOCUMENT_COLOR_PRESETS}
-                columns={8}
-                value={currentFormatting.color
-                  ?.replace(/^#/u, "")
-                  .toUpperCase()}
-                onSelect={handleTextColorSelect}
-                onClear={handleTextColorClear}
-                trigger={fontColorTrigger}
-              />
-            )}
-          </KeepFocusAcrossSwap>
-        )}
-      </ToolbarGroup>
+  const fontSizePt =
+    currentFormatting.fontSize === undefined
+      ? undefined
+      : currentFormatting.fontSize / 2;
+  const decreaseFontSize = useCallback(() => {
+    if (fontSizePt === undefined) return;
+    handleFontSizeChange(Math.max(MIN_FONT_SIZE_PT, fontSizePt - 1));
+  }, [fontSizePt, handleFontSizeChange]);
+  const increaseFontSize = useCallback(() => {
+    if (fontSizePt === undefined) return;
+    handleFontSizeChange(Math.min(MAX_FONT_SIZE_PT, fontSizePt + 1));
+  }, [fontSizePt, handleFontSizeChange]);
 
-      {showAlignmentButtons && (
-        <ToolbarGroup label={t("alignmentGroup")}>
-          <KeepFocusAcrossSwap swapped={gated}>
-            <AlignmentButtons
-              value={currentFormatting.alignment || "left"}
-              onChange={handleAlignmentChange}
-              readOnlyGate={readOnlyGate}
-            />
-          </KeepFocusAcrossSwap>
-          <ToolbarButton
-            onClick={handleToggleDirection}
-            active={currentFormatting.bidi === true}
-            readOnlyGate={readOnlyGate}
-            title={t("textDirection")}
-            ariaLabel={t("textDirection")}
-          >
-            <PilcrowIcon size={ICON_SIZE} />
-          </ToolbarButton>
-        </ToolbarGroup>
-      )}
+  const insertActions: ToolbarAction[] = [];
+  const addInsert = (
+    label: string,
+    icon: ReactNode,
+    onSelect: () => void,
+    testId?: string,
+  ) =>
+    insertActions.push({
+      label,
+      icon,
+      onSelect,
+      readOnlyGate,
+      after: "editor",
+      testId,
+    });
+  // Each insert is opt-in: it stands only when the host handles it.
+  if (onInsertImage) {
+    addInsert(
+      t("insertImage"),
+      <ImageIcon size={ICON_SIZE} />,
+      handleInsertImage,
+    );
+  }
+  if (showTableInsert && onInsertTable) {
+    addInsert(
+      t("insertTable"),
+      <TableIcon size={ICON_SIZE} />,
+      handleInsertTable,
+      "toolbar-insert-table",
+    );
+  }
+  if (onInsertPageBreak) {
+    addInsert(
+      t("insertPageBreak"),
+      <SeparatorHorizontalIcon size={ICON_SIZE} />,
+      handleInsertPageBreak,
+    );
+  }
+  if (onInsertTOC) {
+    addInsert(
+      t("insertTableOfContents"),
+      <TableOfContentsIcon size={ICON_SIZE} />,
+      handleInsertTOC,
+    );
+  }
+  if (onInsertSymbol) {
+    addInsert(
+      t("dialogs.insertSymbol.title"),
+      <OmegaIcon size={ICON_SIZE} />,
+      handleInsertSymbol,
+    );
+  }
 
-      {showListButtons && (
-        <ToolbarGroup label={t("listsGroup")}>
-          <ListButtons
-            listState={currentFormatting.listState || createDefaultListState()}
-            onBulletList={handleBulletList}
-            onNumberedList={handleNumberedList}
-            onIndent={handleIndent}
-            onOutdent={handleOutdent}
-            readOnlyGate={readOnlyGate}
-            showIndentButtons={true}
-            compact
-            hasIndent={(currentFormatting.indentLeft ?? 0) > 0}
-          />
-        </ToolbarGroup>
-      )}
-
-      {inlineExtra}
-    </>
-  );
-
-  return (
-    <div
-      ref={barRef}
-      className={cn(
-        !inline &&
-          "flex h-12 w-full items-center gap-0.5 overflow-hidden border-b border-[var(--doc-border)] bg-[var(--doc-page)] px-2 sm:px-4",
-        className,
-      )}
-      style={inline ? { display: "contents", ...style } : style}
-      role="toolbar"
-      aria-label={t("formattingToolbar")}
-      tabIndex={-1}
-      data-folio-toolbar="true"
-      onMouseDown={inline ? undefined : containedHandler(handleBarMouseDown)}
-      onMouseUp={inline ? undefined : containedHandler(handleBarMouseUp)}
-    >
-      {/* Formatting controls: horizontally scrollable when the primary
-          controls alone still overflow (the secondary group never scrolls —
-          it either shows inline here or collapses into the ⋯ popover below). */}
-      <div
-        ref={scrollRef}
-        className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [&::-webkit-scrollbar]:hidden"
-      >
-        {/* Primary controls: always visible; wrapped so their combined
-            natural width can be measured independent of the secondary
-            group (see the layout effect above). */}
-        <div ref={primaryRef} className="flex shrink-0 items-center gap-0.5">
-          {/* Undo / Redo */}
-          <ToolbarGroup className="gap-0" label={t("historyGroup")}>
-            <ToolbarButton
-              className="h-8 w-7 rounded-e-none disabled:opacity-[0.35] aria-disabled:opacity-[0.35]"
-              onClick={handleUndo}
-              disabled={!canUndo}
-              readOnlyGate={readOnlyGate}
-              title={t("undoShortcut")}
-              ariaLabel={t("undo")}
-            >
-              <Undo2Icon size={ICON_SIZE} />
-            </ToolbarButton>
-            <ToolbarButton
-              className="h-8 w-7 rounded-s-none disabled:opacity-[0.35] aria-disabled:opacity-[0.35]"
-              onClick={handleRedo}
-              disabled={!canRedo}
-              readOnlyGate={readOnlyGate}
-              title={t("redoShortcut")}
-              ariaLabel={t("redo")}
-            >
-              <Redo2Icon size={ICON_SIZE} />
-            </ToolbarButton>
-          </ToolbarGroup>
-
-          <ToolbarSeparator />
-
-          {/* Paragraph style gallery */}
-          {showStylePicker && (
-            <>
+  const toolContents: Record<
+    ToolId,
+    Omit<ToolbarTool, "id" | "section"> | null
+  > = {
+    history: {
+      label: t("historyGroup"),
+      icon: <Undo2Icon size={ICON_SIZE} />,
+      content: {
+        type: "actions",
+        actions: [
+          {
+            label: t("undo"),
+            title: t("undoShortcut"),
+            icon: <Undo2Icon size={ICON_SIZE} />,
+            onSelect: handleUndo,
+            disabled: !canUndo,
+            readOnlyGate,
+            after: "stay",
+          },
+          {
+            label: t("redo"),
+            title: t("redoShortcut"),
+            icon: <Redo2Icon size={ICON_SIZE} />,
+            onSelect: handleRedo,
+            disabled: !canRedo,
+            readOnlyGate,
+            after: "stay",
+          },
+        ],
+      },
+    },
+    style: showStylePicker
+      ? {
+          label: t("styleGroup"),
+          icon: <TypeIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
               <KeepFocusAcrossSwap swapped={gated}>
                 <StylePicker
                   value={currentFormatting.styleId || "Normal"}
@@ -824,187 +850,549 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                   displayLabel={stylePickerLabel}
                   displayLabelStyle={stylePickerLabelStyle}
                   className="shrink-0"
-                  width="clamp(112px, 15vw, 140px)"
+                  width={132}
                 />
               </KeepFocusAcrossSwap>
-              <ToolbarSeparator />
-            </>
-          )}
-
-          {priorityExtra && (
-            <>
-              {priorityExtra}
-              <ToolbarSeparator />
-            </>
-          )}
-
-          {/* Bold, Italic, Underline */}
-          <ToolbarGroup label={t("textFormattingGroup")}>
-            <ToolbarButton
-              onClick={handleBold}
-              active={currentFormatting.bold === true}
-              readOnlyGate={readOnlyGate}
-              title={t("boldShortcut")}
-              ariaLabel={t("bold")}
-            >
-              <BoldIcon size={ICON_SIZE} />
-            </ToolbarButton>
-            <ToolbarButton
-              onClick={handleItalic}
-              active={currentFormatting.italic === true}
-              readOnlyGate={readOnlyGate}
-              title={t("italicShortcut")}
-              ariaLabel={t("italic")}
-            >
-              <ItalicIcon size={ICON_SIZE} />
-            </ToolbarButton>
-            <ToolbarButton
-              onClick={handleUnderline}
-              active={currentFormatting.underline === true}
-              readOnlyGate={readOnlyGate}
-              title={t("underlineShortcut")}
-              ariaLabel={t("underline")}
-            >
-              <UnderlineIcon size={ICON_SIZE} />
-            </ToolbarButton>
-            {showFormatPainter && onFormatPainter && (
-              <ToolbarButton
-                onClick={handleFormatPainterClick}
-                onDoubleClick={handleFormatPainterDoubleClick}
-                active={formatPainterActive}
-                readOnlyGate={readOnlyGate}
-                title={t("formatPainterShortcut")}
-                ariaLabel={t("formatPainter")}
-                testId="toolbar-format-painter"
-              >
-                <PaintbrushIcon size={ICON_SIZE} />
-              </ToolbarButton>
-            )}
-          </ToolbarGroup>
-
-          {/* Insert group — each control is opt-in: it renders only when its
-            handler (and flag, for tables) is provided by the consumer. */}
-          {hasInsertControls && (
-            <>
-              <ToolbarSeparator />
-              <ToolbarGroup label={t("insertGroup")}>
-                {onInsertImage && (
-                  <ToolbarButton
-                    onClick={handleInsertImage}
+            ),
+          },
+        }
+      : null,
+    font: showFontPicker
+      ? {
+          label: t("fontGroup"),
+          icon: <BaselineIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <KeepFocusAcrossSwap swapped={gated}>
+                <FontPicker
+                  value={currentFormatting.fontFamily || "Arial"}
+                  onChange={handleFontFamilyChange}
+                  fonts={fontPickerOptions}
+                  readOnlyGate={readOnlyGate}
+                  width={132}
+                  placeholder="Arial"
+                />
+              </KeepFocusAcrossSwap>
+            ),
+          },
+        }
+      : null,
+    fontSize: showFontSizePicker
+      ? {
+          label: t("fontSize"),
+          icon: <BaselineIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <ToolbarGroup label={t("fontSize")}>
+                <ToolbarButton
+                  ariaLabel={t("decreaseFontSize")}
+                  className="w-7"
+                  disabled={
+                    fontSizePt === undefined || fontSizePt <= MIN_FONT_SIZE_PT
+                  }
+                  onClick={decreaseFontSize}
+                  readOnlyGate={readOnlyGate}
+                  title={t("decreaseFontSize")}
+                >
+                  <MinusIcon size={14} />
+                </ToolbarButton>
+                <KeepFocusAcrossSwap swapped={gated}>
+                  <FontSizePicker
+                    value={fontSizePt}
+                    onChange={handleFontSizeChange}
                     readOnlyGate={readOnlyGate}
-                    title={t("insertImage")}
-                    ariaLabel={t("insertImage")}
-                  >
-                    <ImageIcon size={ICON_SIZE} />
-                  </ToolbarButton>
-                )}
-                {showTableButton && (
-                  <ToolbarButton
-                    onClick={handleInsertTable}
-                    readOnlyGate={readOnlyGate}
-                    title={t("insertTable")}
-                    ariaLabel={t("insertTable")}
-                    testId="toolbar-insert-table"
-                  >
-                    <TableIcon size={ICON_SIZE} />
-                  </ToolbarButton>
-                )}
-                {onInsertPageBreak && (
-                  <ToolbarButton
-                    onClick={handleInsertPageBreak}
-                    readOnlyGate={readOnlyGate}
-                    title={t("insertPageBreak")}
-                    ariaLabel={t("insertPageBreak")}
-                  >
-                    <SeparatorHorizontalIcon size={ICON_SIZE} />
-                  </ToolbarButton>
-                )}
-                {onInsertTOC && (
-                  <ToolbarButton
-                    onClick={handleInsertTOC}
-                    readOnlyGate={readOnlyGate}
-                    title={t("insertTableOfContents")}
-                    ariaLabel={t("insertTableOfContents")}
-                  >
-                    <TableOfContentsIcon size={ICON_SIZE} />
-                  </ToolbarButton>
-                )}
-                {onInsertSymbol && (
-                  <ToolbarButton
-                    onClick={handleInsertSymbol}
-                    readOnlyGate={readOnlyGate}
-                    title={t("dialogs.insertSymbol.title")}
-                    ariaLabel={t("dialogs.insertSymbol.title")}
-                  >
-                    <OmegaIcon size={ICON_SIZE} />
-                  </ToolbarButton>
-                )}
+                    ariaLabel={t("fontSize")}
+                    width={36}
+                  />
+                </KeepFocusAcrossSwap>
+                <ToolbarButton
+                  ariaLabel={t("increaseFontSize")}
+                  className="w-7"
+                  disabled={
+                    fontSizePt === undefined || fontSizePt >= MAX_FONT_SIZE_PT
+                  }
+                  onClick={increaseFontSize}
+                  readOnlyGate={readOnlyGate}
+                  title={t("increaseFontSize")}
+                >
+                  <PlusIcon size={14} />
+                </ToolbarButton>
               </ToolbarGroup>
-            </>
-          )}
-        </div>
+            ),
+          },
+        }
+      : null,
+    emphasis: {
+      label: t("textFormattingGroup"),
+      icon: <BoldIcon size={ICON_SIZE} />,
+      content: {
+        type: "actions",
+        actions: [
+          {
+            label: t("bold"),
+            title: t("boldShortcut"),
+            icon: <BoldIcon size={ICON_SIZE} />,
+            onSelect: handleBold,
+            active: currentFormatting.bold === true,
+            readOnlyGate,
+            after: "stay",
+          },
+          {
+            label: t("italic"),
+            title: t("italicShortcut"),
+            icon: <ItalicIcon size={ICON_SIZE} />,
+            onSelect: handleItalic,
+            active: currentFormatting.italic === true,
+            readOnlyGate,
+            after: "stay",
+          },
+          {
+            label: t("underline"),
+            title: t("underlineShortcut"),
+            icon: <UnderlineIcon size={ICON_SIZE} />,
+            onSelect: handleUnderline,
+            active: currentFormatting.underline === true,
+            readOnlyGate,
+            after: "stay",
+          },
+        ],
+      },
+    },
+    color: showTextColorPicker
+      ? {
+          label: fontColorLabel,
+          icon: <BaselineIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <KeepFocusAcrossSwap swapped={gated}>
+                {readOnlyGate ? (
+                  <ReadOnlyPicker
+                    gate={readOnlyGate}
+                    ariaLabel={fontColorLabel}
+                    valueLabel={fontColorValueLabel}
+                  >
+                    {fontColorIcon}
+                  </ReadOnlyPicker>
+                ) : (
+                  <ColorPicker
+                    presets={DOCUMENT_COLOR_PRESETS}
+                    columns={8}
+                    value={currentFormatting.color
+                      ?.replace(/^#/u, "")
+                      .toUpperCase()}
+                    onSelect={handleTextColorSelect}
+                    onClear={handleTextColorClear}
+                    trigger={fontColorTrigger}
+                  />
+                )}
+              </KeepFocusAcrossSwap>
+            ),
+          },
+        }
+      : null,
+    highlight: showHighlightColorPicker
+      ? {
+          label: highlightLabel,
+          icon: <HighlighterIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <KeepFocusAcrossSwap swapped={gated}>
+                {readOnlyGate ? (
+                  <ReadOnlyPicker
+                    gate={readOnlyGate}
+                    ariaLabel={highlightLabel}
+                    valueLabel={highlightHex || t("colorPicker.noColor")}
+                  >
+                    {highlightIcon}
+                  </ReadOnlyPicker>
+                ) : (
+                  <ColorPicker
+                    presets={HIGHLIGHT_PRESETS}
+                    columns={8}
+                    value={highlightHex.replace(/^#/u, "")}
+                    onSelect={handleHighlightSelect}
+                    onClear={handleHighlightClear}
+                    trigger={highlightTrigger}
+                  />
+                )}
+              </KeepFocusAcrossSwap>
+            ),
+          },
+        }
+      : null,
+    painter:
+      showFormatPainter && onFormatPainter
+        ? {
+            label: t("formatPainter"),
+            icon: <PaintbrushIcon size={ICON_SIZE} />,
+            content: {
+              type: "actions",
+              actions: [
+                {
+                  label: t("formatPainter"),
+                  title: t("formatPainterShortcut"),
+                  icon: <PaintbrushIcon size={ICON_SIZE} />,
+                  onSelect: painter.onClick,
+                  onDoubleClick: painter.onDoubleClick,
+                  active: formatPainterActive,
+                  readOnlyGate,
+                  testId: "toolbar-format-painter",
+                  after: "stay",
+                },
+              ],
+            },
+          }
+        : null,
+    lists: showListButtons
+      ? {
+          label: t("listsGroup"),
+          icon: <ListIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <ListButtons
+                part="lists"
+                listState={
+                  currentFormatting.listState || createDefaultListState()
+                }
+                onBulletList={handleBulletList}
+                onNumberedList={handleNumberedList}
+                readOnlyGate={readOnlyGate}
+              />
+            ),
+          },
+        }
+      : null,
+    indents: showListButtons
+      ? {
+          label: t("listsGroup"),
+          icon: <IndentIncreaseIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <ListButtons
+                part="indents"
+                listState={
+                  currentFormatting.listState || createDefaultListState()
+                }
+                onIndent={handleIndent}
+                onOutdent={handleOutdent}
+                readOnlyGate={readOnlyGate}
+                hasIndent={(currentFormatting.indentLeft ?? 0) > 0}
+              />
+            ),
+          },
+        }
+      : null,
+    alignment: showAlignmentButtons
+      ? {
+          label: t("alignmentGroup"),
+          icon: <AlignLeftIcon size={ICON_SIZE} />,
+          content: {
+            type: "control",
+            control: (
+              <KeepFocusAcrossSwap swapped={gated}>
+                <AlignmentButtons
+                  value={currentFormatting.alignment || "left"}
+                  onChange={handleAlignmentChange}
+                  readOnlyGate={readOnlyGate}
+                />
+              </KeepFocusAcrossSwap>
+            ),
+          },
+        }
+      : null,
+    direction: showAlignmentButtons
+      ? {
+          label: t("textDirection"),
+          icon: <PilcrowIcon size={ICON_SIZE} />,
+          content: {
+            type: "actions",
+            actions: [
+              {
+                label: t("textDirection"),
+                icon: <PilcrowIcon size={ICON_SIZE} />,
+                onSelect: handleToggleDirection,
+                active: currentFormatting.bidi === true,
+                readOnlyGate,
+                after: "stay",
+              },
+            ],
+          },
+        }
+      : null,
+    comment: onAddComment
+      ? {
+          label: t("comment"),
+          icon: <MessageSquarePlusIcon size={ICON_SIZE} />,
+          content: {
+            type: "actions",
+            actions: [
+              {
+                label: t("comment"),
+                icon: <MessageSquarePlusIcon size={ICON_SIZE} />,
+                onSelect: onAddComment,
+                disabled: !gated && !canAddComment,
+                readOnlyGate,
+                testId: "toolbar-add-comment",
+                after: "elsewhere",
+              },
+            ],
+          },
+        }
+      : null,
+    link: onInsertLink
+      ? {
+          label: t("formattingBar.insertLink"),
+          icon: <LinkIcon size={ICON_SIZE} />,
+          content: {
+            type: "actions",
+            actions: [
+              {
+                label: t("formattingBar.insertLink"),
+                icon: <LinkIcon size={ICON_SIZE} />,
+                onSelect: onInsertLink,
+                readOnlyGate,
+                testId: "toolbar-insert-link",
+                after: "elsewhere",
+              },
+            ],
+          },
+        }
+      : null,
+    insert:
+      insertActions.length > 0
+        ? {
+            label: t("insertGroup"),
+            icon: <TableIcon size={ICON_SIZE} />,
+            content: { type: "actions", actions: insertActions },
+          }
+        : null,
+    changes: extraTools?.changes ?? null,
+    markup: extraTools?.markup ?? null,
+    outline: extraTools?.outline ?? null,
+    comments: extraTools?.comments ?? null,
+    commentAuthors: extraTools?.commentAuthors ?? null,
+    ruler: onToggleRuler
+      ? {
+          label: t("ruler.toggle"),
+          icon: <RulerIcon size={ICON_SIZE} />,
+          content: {
+            type: "actions",
+            actions: [
+              {
+                label: t("ruler.toggle"),
+                icon: <RulerIcon size={ICON_SIZE} />,
+                onSelect: onToggleRuler,
+                active: rulerVisible,
+                testId: "toolbar-toggle-ruler",
+                after: "stay",
+              },
+            ],
+          },
+        }
+      : null,
+    zoom:
+      showZoomControl !== false &&
+      zoom !== undefined &&
+      onZoomChange !== undefined
+        ? {
+            label: t("zoomGroup"),
+            icon: <ZoomInIcon size={ICON_SIZE} />,
+            content: {
+              type: "control",
+              control: (
+                <ZoomControl value={zoom} onChange={onZoomChange} compact />
+              ),
+            },
+          }
+        : null,
+    host:
+      React.Children.count(children) > 0
+        ? {
+            label: t("moreActions"),
+            icon: <MoreVerticalIcon size={ICON_SIZE} />,
+            content: { type: "control", control: children },
+          }
+        : null,
+  };
 
-        {showSecondaryInline && (
-          <div
-            ref={attachSecondary}
-            className="flex shrink-0 items-center gap-0.5"
-          >
-            <ToolbarSeparator />
-            <div className="flex shrink-0 items-center gap-0.5">
-              {secondaryControls}
-            </div>
-          </div>
-        )}
-      </div>
+  const tools = new Map<ToolId, ToolbarTool>();
+  for (const id of BAR_ORDER) {
+    const content = toolContents[id];
+    if (content !== null)
+      tools.set(id, { ...content, id, section: SECTION[id] });
+  }
+  const ranked: RankedTool[] = [];
+  for (const id of RANKING) {
+    if (id === "label") {
+      if (trackingMode) ranked.push({ type: "label" });
+    } else if (tools.has(id)) {
+      ranked.push({ type: "tool", id, section: SECTION[id] });
+    }
+  }
 
-      {/* Overflow trigger for the secondary (font, color, alignment, lists)
-          group: a sibling of the scrollable region above, not a child of it,
-          so it is pinned in place and can never be scrolled out of view.
-          Rendered only when that group has been measured to not fit inline. */}
-      {!showSecondaryInline && (
-        <>
-          <ToolbarSeparator />
-          <Menu>
-            <MenuTrigger render={overflowTrigger}>
-              <MoreHorizontalIcon size={ICON_SIZE} />
-            </MenuTrigger>
-            <MenuPopup
-              align="end"
-              className="max-w-[min(520px,calc(100vw-24px))]"
-            >
-              <div className="flex w-[min(480px,calc(100vw-48px))] flex-wrap items-center gap-1 p-1">
-                {secondaryControls}
-              </div>
-            </MenuPopup>
-          </Menu>
-        </>
+  const pinnedRef = useRef<HTMLDivElement>(null);
+  const pinnedLabelRef = useRef<HTMLSpanElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const probeButtonRef = useRef<HTMLSpanElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [fitRefs] = useState(() => ({
+    bar: barRef,
+    pinned: pinnedRef,
+    pinnedLabel: pinnedLabelRef,
+    probe: probeRef,
+    probeButton: probeButtonRef,
+    more: moreRef,
+  }));
+  const { fitting, onFocusCapture, onBlurCapture } = useToolbarFit({
+    refs: fitRefs,
+    ranked,
+  });
+  const standing = new Set<ToolId>();
+  let isLabelled = false;
+  for (const entry of ranked.slice(0, fitting)) {
+    if (entry.type === "label") isLabelled = true;
+    else standing.add(entry.id);
+  }
+
+  const barTools = BAR_ORDER.flatMap((id) => {
+    const tool = tools.get(id);
+    return tool !== undefined && standing.has(id) ? [tool] : [];
+  });
+  const overflowBlocks: OverflowRow[][] = [];
+  for (const block of OVERFLOW_BLOCKS) {
+    const rows: OverflowRow[] = [];
+    for (const row of block) {
+      const hidden: ToolbarTool[] = [];
+      for (const id of row) {
+        const tool = tools.get(id);
+        if (tool !== undefined && !standing.has(id)) hidden.push(tool);
+      }
+      const [first, ...rest] = hidden;
+      if (first !== undefined) rows.push([first, ...rest]);
+    }
+    if (rows.length > 0) overflowBlocks.push(rows);
+  }
+
+  const moreFormattingLabel = t("moreFormatting");
+  const overflowTrigger = useMemo(
+    () => (
+      <ToolbarButton
+        ariaLabel={moreFormattingLabel}
+        onMouseUp={stopPropagation}
+        ref={moreRef}
+        testId={MORE_TOOLS_TEST_ID}
+        title={moreFormattingLabel}
+      >
+        <MoreHorizontalIcon size={ICON_SIZE} />
+      </ToolbarButton>
+    ),
+    [moreFormattingLabel],
+  );
+
+  return (
+    <div
+      ref={barRef}
+      className={cn(
+        "relative flex h-11 w-full min-w-0 items-center rounded-xl border border-[var(--doc-border)] bg-[var(--doc-page)] px-1.5 shadow-[0_1px_3px_rgb(20_40_80/0.07)]",
+        className,
       )}
-
-      {/* Host extras (zoom, track changes, etc.) */}
-      <div className="ms-auto flex shrink-0 items-center gap-1">
-        {panelToggles}
-        {onToggleRuler && (
-          <ToolbarGroup label={t("viewGroup")}>
-            <ToolbarButton
-              active={rulerVisible}
-              onClick={onToggleRuler}
-              title={t("ruler.toggle")}
-              ariaLabel={t("ruler.toggle")}
-              testId="toolbar-toggle-ruler"
-            >
-              <RulerIcon size={ICON_SIZE} />
-            </ToolbarButton>
-          </ToolbarGroup>
-        )}
-        {showZoomControl !== false &&
-          zoom !== undefined &&
-          onZoomChange !== undefined && (
-            <ToolbarGroup label={t("zoomGroup")}>
-              <ZoomControl value={zoom} onChange={onZoomChange} compact />
-            </ToolbarGroup>
+      style={{ gap: TOOLBAR_GAP_PX, ...style }}
+      role="toolbar"
+      aria-label={t("formattingToolbar")}
+      tabIndex={-1}
+      data-folio-toolbar="true"
+      onBlurCapture={onBlurCapture}
+      onFocusCapture={onFocusCapture}
+      onMouseDown={containedHandler(handleBarMouseDown)}
+      onMouseUp={containedHandler(handleBarMouseUp)}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute size-0 overflow-hidden text-sm"
+      >
+        <span className="inline-block whitespace-nowrap" ref={probeRef}>
+          {[...tools.values()].map(({ label }) => label).join(" ")}
+        </span>
+        <span className="inline-block w-8" ref={probeButtonRef} />
+      </span>
+      {barTools.map((tool, index) => (
+        <React.Fragment key={tool.id}>
+          {index > 0 && barTools[index - 1]?.section !== tool.section && (
+            <ToolbarSeparator />
           )}
-        {children}
-      </div>
+          <div
+            className="flex shrink-0 items-center"
+            {...{ [TOOLBAR_TOOL_ATTRIBUTE]: tool.id }}
+          >
+            <BarTool tool={tool} />
+          </div>
+        </React.Fragment>
+      ))}
+      {overflowBlocks.length > 0 && (
+        <Popover>
+          <PopoverTrigger render={overflowTrigger} />
+          <PopoverPopup
+            align="end"
+            className="flex max-h-[min(36rem,calc(100dvh-7rem))] w-[min(21rem,calc(100vw-24px))] flex-col overflow-y-auto p-1"
+          >
+            {/* The bar hands the focus back to the text after a press; in the
+                popup it stays for the next one. */}
+            {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- stops the bar's refocus; the controls inside are the controls */}
+            <div data-folio-toolbar="true" onMouseUp={stopPropagation}>
+              {overflowBlocks.map((block, index) => (
+                <div
+                  className={cn(
+                    "flex flex-col",
+                    index > 0 &&
+                      "mt-1 border-t border-[var(--doc-border)] pt-1",
+                  )}
+                  key={block.map(([{ id }]) => id).join(" ")}
+                >
+                  {block.map((row) => (
+                    <ToolbarRow
+                      key={row[0].id}
+                      label={row[0].label}
+                      tools={row}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </PopoverPopup>
+        </Popover>
+      )}
+      {trackingMode && (
+        <div
+          className="ms-auto flex shrink-0 items-center"
+          data-labelled={isLabelled}
+          ref={pinnedRef}
+        >
+          <TrackingModePicker
+            control={trackingMode}
+            isLabelled={isLabelled}
+            labelRef={pinnedLabelRef}
+          />
+        </div>
+      )}
     </div>
   );
 }
+
+type SwatchIconProps = { color: string; Icon: typeof BaselineIcon };
+
+/** An icon over the colour it sets now. */
+const SwatchIcon = ({ color, Icon }: SwatchIconProps) => {
+  const style = useMemo(() => ({ backgroundColor: color }), [color]);
+  return (
+    <span className="flex flex-col items-center gap-0.5">
+      <Icon size={14} />
+      <span className="h-[3px] w-3.5 rounded-sm" style={style} />
+    </span>
+  );
+};

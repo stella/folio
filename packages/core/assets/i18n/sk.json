@@ -15,6 +15,7 @@
     "bold": "Tučné",
     "boldShortcut": "Tučné (Ctrl+B)",
     "bulletList": "Odrážkový zoznam",
+    "changesGroup": "Zmeny",
     "checkingDocxEditDescription": "Ešte sa kontroluje, či možno tento DOCX bezpečne upravovať. Skúste to znova, keď sa dokument načíta.",
     "checkingDocxEditTitle": "Kontrola dokumentu",
     "clearDate": "Vymazať dátum",
@@ -43,6 +44,7 @@
     "comment": "Komentár",
     "comments": {
       "addPlaceholder": "Pridať komentár...",
+      "authors": "Autori komentárov",
       "cancel": "Zrušiť",
       "hideAll": "Skryť komentáre",
       "moreReplies": "{count} ďalších odpovedí",
@@ -493,10 +495,12 @@
     "lockFile": "Zamknúť súbor",
     "markupView": {
       "allMarkup": "Všetky revízie",
+      "label": "Zobrazené revízie",
       "noMarkup": "Bez revízií",
       "original": "Pôvodný",
       "simple": "Jednoduché revízie"
     },
+    "moreActions": "Ďalšie akcie",
     "moreFormatting": "Ďalšie formátovanie",
     "networkError": "Chyba siete. Skontrolujte internetové pripojenie a skúste znova.",
     "nextChange": "Ďalšia zmena",
@@ -556,6 +560,7 @@
     "selectAll": "Vybrať všetko",
     "showDetails": "Zobraziť detaily",
     "somethingWentWrong": "Niečo sa pokazilo",
+    "styleGroup": "Štýl",
     "styles": {
       "heading1": "Nadpis 1",
       "heading2": "Nadpis 2",
@@ -660,6 +665,10 @@
       "replaced": "Nahradené",
       "unknown": "Neznáme",
       "with": "za"
+    },
+    "trackingMode": {
+      "label": "Režim úprav",
+      "suggesting": "Návrhy"
     },
     "trackingOff": "Sledovanie: vypnuté",
     "trackingOn": "Sledovanie: zapnuté",

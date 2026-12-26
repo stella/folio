@@ -4,7 +4,7 @@ import { itemAt } from "../../../../test/itemAt";
 
 GlobalRegistrator.register();
 
-import { act, createRef } from "react";
+import { act, createContext, createRef, useContext } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
@@ -46,6 +46,7 @@ import {
   SERIALIZATION_PATH_CASES,
   serializationPathSource,
 } from "../../../../test/serializationPaths";
+import type { FolioSelect, FolioSelectRootProps } from "../ui/folio-ui";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 import * as editorDialogs from "./DocxEditorDialogs";
@@ -61,6 +62,36 @@ afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();
 });
+
+/** A host's select whose options are plain buttons: this DOM has no layout,
+ *  which the default one needs to open. */
+const PlainSelectContext =
+  createContext<FolioSelectRootProps["onValueChange"]>(undefined);
+const PLAIN_SELECT: FolioSelect = {
+  Root: ({ children, onValueChange }) => (
+    <PlainSelectContext value={onValueChange}>{children}</PlainSelectContext>
+  ),
+  Trigger: ({ children, size: _size, ...props }) => (
+    <button type="button" {...props}>
+      {children}
+    </button>
+  ),
+  Value: () => null,
+  Popup: ({ children }) => children,
+  Item: ({ children, value }) => {
+    const onValueChange = useContext(PlainSelectContext);
+    return (
+      <button
+        data-option={value}
+        onClick={() => onValueChange?.(value)}
+        type="button"
+      >
+        {children}
+      </button>
+    );
+  },
+};
+const PLAIN_COMPONENTS = { Select: PLAIN_SELECT };
 
 const createHostMutationObserver = () => {
   let count = 0;
@@ -984,6 +1015,7 @@ test.each(["uncontrolled", "controlled"] as const)(
           readOnly={readOnly}
           onModeChange={onModeChange}
           onError={onError}
+          components={PLAIN_COMPONENTS}
           showReviewControls
         />
       </IntlProvider>
@@ -1027,15 +1059,22 @@ test.each(["uncontrolled", "controlled"] as const)(
         });
         expect(view.state.doc.textContent).toBe("Start");
       }
-      const getToggle = () =>
-        container.querySelector<HTMLButtonElement>(
-          'button[aria-label="Toggle Track Changes"]',
-        ) ?? panic("Expected actual track-changes control");
-      await act(async () => getToggle().click());
+      const shownMode = () =>
+        container
+          .querySelector(".folio-tracking-mode")
+          ?.getAttribute("aria-label");
+      expect(shownMode()).toBe("Editing mode: Editing");
+      await act(async () =>
+        (
+          container.querySelector<HTMLButtonElement>(
+            '[data-option="suggesting"]',
+          ) ?? panic("Expected the Suggesting option")
+        ).click(),
+      );
       expect(modes).toEqual(["suggesting"]);
       if (control === "controlled") {
         // An unacknowledged host request must not change the authoritative mode.
-        expect(getToggle().getAttribute("aria-pressed")).toBe("false");
+        expect(shownMode()).toBe("Editing mode: Editing");
         await act(async () => {
           view.dispatch(
             view.state.tr.setSelection(TextSelection.create(view.state.doc, 6)),
@@ -1056,7 +1095,7 @@ test.each(["uncontrolled", "controlled"] as const)(
         ).toBe(false);
         await act(async () => root.render(render("suggesting")));
       }
-      expect(getToggle().getAttribute("aria-pressed")).toBe("true");
+      expect(shownMode()).toBe("Editing mode: Suggesting");
       const end = view.state.doc.content.size - 1;
       await act(async () => {
         view.dispatch(
@@ -1103,9 +1142,7 @@ test.each(["uncontrolled", "controlled"] as const)(
       });
       expect(errors).toEqual([]);
       await act(async () => root.render(render("suggesting", true)));
-      expect(
-        container.querySelector('button[aria-label="Toggle Track Changes"]'),
-      ).toBeNull();
+      expect(container.querySelector(".folio-tracking-mode")).toBeNull();
       await act(async () => {
         view.dom.dispatchEvent(
           new InputEvent("beforeinput", {
