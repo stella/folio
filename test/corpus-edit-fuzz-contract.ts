@@ -40,6 +40,8 @@ export const editFailure = z.object({
   signature: z.string(),
   expected: z.string(),
   observed: z.string(),
+  /** What the check could not model, one sentence each. */
+  gaps: z.array(z.string()),
   operations: editSteps,
 });
 export type EditFailure = z.output<typeof editFailure>;

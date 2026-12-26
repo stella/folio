@@ -10,9 +10,12 @@ import {
 import {
   baselineOf,
   compareBaseline,
+  type CountChange,
   editBaseline,
   type EditReport,
   editReport,
+  gapCounts,
+  isMatch,
 } from "./lib/corpus-edit-fuzz-ratchet";
 import {
   corpusCacheRoot,
@@ -44,6 +47,8 @@ const positive = (value: string | undefined, fallback: number): number => {
 };
 
 const seedOf = (hash: string): number => Number.parseInt(hash.slice(0, 8), 16);
+const oneLine = (text: string): string =>
+  text.replaceAll(/\s+/gu, " ").trim().slice(0, 400);
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -52,33 +57,51 @@ const readReport = async (file: string): Promise<EditReport> =>
 const readBaseline = async () =>
   editBaseline.parse(await Bun.file(BASELINE).json());
 
-const check = async (reports: readonly EditReport[]): Promise<void> => {
-  const baseline = await readBaseline();
-  const { introduced, missing, duplicates, crashed } = compareBaseline(
-    reports,
-    baseline,
-  );
-  if (
-    introduced.length ||
-    missing.length ||
-    duplicates.length ||
-    crashed.length
-  ) {
-    const describe = (name: string, values: readonly unknown[]): string =>
-      `${name} ${values.length}: ${JSON.stringify(values.slice(0, 5))}`;
-    process.stderr.write(
-      `edit fuzz baseline mismatch: ${[
-        describe("introduced", introduced),
-        describe("missing", missing),
-        describe("duplicates", duplicates),
-        describe("crashed", crashed),
-      ].join("; ")}\n`,
-    );
-    process.exitCode = 1;
-  }
+const countLine = ({ name, was, now }: CountChange): string =>
+  `${name}: ${now}, recorded ${was}`;
+
+/** What differs from the baseline, one line each; false when that fails. */
+const compared = async (
+  reports: readonly EditReport[],
+): Promise<{ lines: string[]; passed: boolean }> => {
+  const comparison = compareBaseline(reports, await readBaseline());
+  const { introduced, missing, crashed, grown, shrunk } = comparison;
+  const section = (title: string, items: readonly string[]): string[] =>
+    items.length === 0 ? [] : [`### ${title} (${items.length})`, ...items];
+  return {
+    passed: isMatch(comparison),
+    lines: [
+      ...section(
+        "New findings",
+        introduced.map(
+          ({ document, signature, observed }) =>
+            `- ${signature} in ${document}: ${oneLine(observed)}`,
+        ),
+      ),
+      ...section(
+        "Recorded findings that are gone: remove them from the baseline",
+        missing.map(
+          ({ document, signature, cause }) =>
+            `- ${signature} in ${document} (${cause})`,
+        ),
+      ),
+      ...section(
+        "Crashed workers",
+        crashed.map(({ document, detail }) => `- ${document}: ${detail}`),
+      ),
+      ...section(
+        "Counts above the recorded ones",
+        grown.map((change) => `- ${countLine(change)}`),
+      ),
+      ...section(
+        "Counts that fell: record them",
+        shrunk.map((change) => `- ${countLine(change)}`),
+      ),
+    ],
+  };
 };
 
-/** Timed-out documents, slowest first: the run reports them, the ratchet does not. */
+/** Timed-out documents, slowest first: the ratchet counts them. */
 const timeoutLines = (reports: readonly EditReport[]): string[] => {
   const timeouts = reports
     .flatMap(({ incomplete }) => incomplete)
@@ -87,7 +110,7 @@ const timeoutLines = (reports: readonly EditReport[]): string[] => {
   return timeouts.length === 0
     ? []
     : [
-        "### Timed out",
+        `### Timed out (${timeouts.length})`,
         ...timeouts.map(
           ({ document, durationMs }) =>
             `- ${document}: ${(durationMs / 1000).toFixed(1)} s`,
@@ -150,10 +173,22 @@ const main = async (): Promise<void> => {
     return;
   }
   if (process.argv[2] === "baseline") {
-    const files = process.argv.slice(3);
+    const files = process.argv
+      .slice(3)
+      .filter(
+        (value, index, all) => ![value, all[index - 1]].includes("--out"),
+      );
     if (files.length === 0) throw new Error("baseline requires report files");
     const reports = await Promise.all(files.map(readReport));
-    await writeJsonFile(BASELINE, baselineOf(reports));
+    // A baseline of another version has no causes to keep.
+    const known = editBaseline.safeParse(await Bun.file(BASELINE).json());
+    const written = baselineOf(reports, known.data?.findings ?? []);
+    await writeJsonFile(option("--out") ?? BASELINE, written);
+    const open = written.findings.filter(({ cause }) => cause === "").length;
+    if (open > 0)
+      process.stdout.write(
+        `${open} findings have no cause yet; the check refuses the baseline until each has one\n`,
+      );
     return;
   }
   if (process.argv[2] === "check") {
@@ -164,6 +199,7 @@ const main = async (): Promise<void> => {
     const counts = new Map<string, number>();
     for (const { class: kind } of cases)
       counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    const difference = await compared(reports);
     const lines = [
       "## Corpus edit fuzz",
       `Documents: ${reports.reduce((sum, report) => sum + report.documents, 0)}; parsed: ${reports.reduce((sum, report) => sum + report.parsed, 0)}; attempted edits: ${reports.reduce((sum, report) => sum + report.attempts, 0)}`,
@@ -174,7 +210,12 @@ const main = async (): Promise<void> => {
       ...[...counts]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([kind, count]) => `- ${kind}: ${count}`),
-      `Baseline failure identities: ${(await readBaseline()).identities.length}`,
+      `Recorded findings: ${(await readBaseline()).findings.length}`,
+      ...difference.lines,
+      "### Not modelled by the check",
+      ...Object.entries(gapCounts(reports)).map(
+        ([kind, count]) => `- ${kind}: ${count}`,
+      ),
       ...timeoutLines(reports),
       "### Minimal replay cases",
       ...cases
@@ -189,14 +230,14 @@ const main = async (): Promise<void> => {
             expected,
             observed,
           }) =>
-            `- ${signature} in ${document} (SHA-256 ${sha256}, seed ${seed}); ops ${JSON.stringify(operations)}; expected ${expected}; observed ${observed}`,
+            `- ${signature} in ${document} (SHA-256 ${sha256}, seed ${seed}); ops ${JSON.stringify(operations)}; expected ${expected}; observed ${oneLine(observed)}`,
         ),
     ];
     const summary = lines.join("\n");
     process.stdout.write(`${summary}\n`);
     if (process.env["GITHUB_STEP_SUMMARY"])
       await Bun.write(process.env["GITHUB_STEP_SUMMARY"], `${summary}\n`);
-    await check(reports);
+    if (!difference.passed) process.exitCode = 1;
     return;
   }
   if (process.argv[2] !== "run")
@@ -257,7 +298,7 @@ const main = async (): Promise<void> => {
     );
   }
   const report: EditReport = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     lockDigest: tierScopedLockDigest(fullLock, [1]),
     shard,
     sample: limit ?? null,
@@ -355,13 +396,17 @@ const main = async (): Promise<void> => {
           expected,
           observed,
         }) =>
-          `- ${signature} in ${document} (SHA-256 ${sha256}, seed ${seed}); ops ${JSON.stringify(operations)}; expected ${expected}; observed ${observed.replaceAll("\n", " ")}`,
+          `- ${signature} in ${document} (SHA-256 ${sha256}, seed ${seed}); ops ${JSON.stringify(operations)}; expected ${expected}; observed ${oneLine(observed)}`,
       ),
   ].join("\n");
   process.stdout.write(`${summary}\n`);
   if (process.env["GITHUB_STEP_SUMMARY"])
     await Bun.write(process.env["GITHUB_STEP_SUMMARY"], `${summary}\n`);
-  if (!shard) await check([report]);
+  if (!shard) {
+    const { lines, passed } = await compared([report]);
+    if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
+    if (!passed) process.exitCode = 1;
+  }
 };
 
 await main();

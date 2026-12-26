@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -253,6 +252,7 @@ export const runSteps = async (
               "requested outcome is modelled",
               gaps.join("; "),
               steps.slice(0, index + 1),
+              gaps,
             ),
           );
         }
@@ -385,12 +385,16 @@ export const rejectedStructureProblems = async (
   return resolved.length > 0 ? `rejected: ${describeMismatches(resolved)}` : "";
 };
 
+/** Enough to read a mismatch by; a diagnostic can list every block. */
+const MAX_OBSERVED = 2_000;
+
 const failure = (
   kind: string,
   type: string,
   expected: string,
   observed: string,
   operations: readonly EditStep[],
+  gaps: readonly string[] = [],
 ): EditFailure => {
   let category = "result";
   if (kind === "outcome") {
@@ -402,12 +406,15 @@ const failure = (
   } else if (kind === "structure") {
     category = observed.startsWith("edited") ? "edited" : "rejected";
   }
-  const digest = createHash("sha256").update(observed).digest("hex");
   return {
     class: kind,
     signature: `${kind}:${type}:${category}`,
     expected,
-    observed: `${category} mismatch (diagnostic SHA-256 ${digest})`,
+    observed:
+      observed.length > MAX_OBSERVED
+        ? `${observed.slice(0, MAX_OBSERVED)}…`
+        : observed,
+    gaps: [...gaps],
     operations: [...operations],
   };
 };

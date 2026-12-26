@@ -11,6 +11,7 @@ const failure = {
   signature: "0123456789abcdef",
   expected: "before",
   observed: "after",
+  gaps: [],
   operations: [
     {
       mode: "direct",

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  type BaselineFinding,
   baselineOf,
   caseIdentity,
   compareBaseline,
@@ -9,6 +10,9 @@ import {
   type EditCase,
   type EditReport,
   editReport,
+  gapCounts,
+  type Incomplete,
+  isMatch,
 } from "./corpus-edit-fuzz-ratchet";
 
 const original: EditCase = {
@@ -18,8 +22,8 @@ const original: EditCase = {
   class: "outcome",
   signature: "outcome:commentOnRange:comment",
   expected: "requested outcome after save and reopen",
-  observed:
-    "comment mismatch (diagnostic SHA-256 47295dfba12e0c86429afd2b446ba8c087d3d44e3a3bb37eb03d6400bcec7310)",
+  observed: "no comment among []",
+  gaps: [],
   operations: [
     {
       mode: "tracked-changes",
@@ -43,7 +47,7 @@ const report = (
   cases: EditCase[],
   incomplete: EditReport["incomplete"] = [],
 ): EditReport => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   lockDigest: "pinned-lock",
   shard: null,
   sample: null,
@@ -55,76 +59,139 @@ const report = (
   incomplete,
 });
 
-const baseline = (cases: EditCase[]): EditBaseline => ({
-  schemaVersion: 3,
+const recorded = ({
+  document,
+  sha256,
+  signature,
+  observed,
+}: EditCase): BaselineFinding => ({
+  document,
+  sha256,
+  signature,
+  cause: "The comment covers less than was asked.",
+  verdict: "defect",
+  observed,
+});
+
+const baseline = (
+  cases: EditCase[],
+  counts: Partial<Pick<EditBaseline, "gaps" | "timeouts">> = {},
+): EditBaseline => ({
+  schemaVersion: 4,
   lockDigest: "pinned-lock",
-  identities: cases.map(caseIdentity),
+  timeouts: 0,
+  gaps: {},
+  findings: cases.map(recorded),
+  ...counts,
 });
 
-test("a new failure cannot replace an old one under the same class and count", () => {
-  const changed = {
+const incomplete = (reason: Incomplete["reason"]): Incomplete => ({
+  document: original.document,
+  sha256: original.sha256,
+  seed: original.seed,
+  reason,
+  detail: "",
+  durationMs: 120_004,
+});
+
+const gap = (...gaps: string[]): EditCase => ({
+  ...original,
+  class: "oracle-gap",
+  signature: "oracle-gap:splitBlock:result",
+  gaps,
+});
+
+test("a new finding does not stand in for a recorded one", () => {
+  for (const change of [
+    { sha256: "a".repeat(64) },
+    { signature: "outcome:commentOnRange:text" },
+  ]) {
+    const changed = { ...original, ...change };
+    const result = compareBaseline([report([changed])], baseline([original]));
+    expect(result.introduced).toEqual([changed]);
+    expect(result.missing).toEqual([recorded(original)]);
+    expect(isMatch(result)).toBe(false);
+  }
+});
+
+test("a finding stays the same under other block ids and diagnostics", () => {
+  const [step] = original.operations;
+  if (!step) throw new Error("The example has no step");
+  const renamed: EditCase = {
     ...original,
-    sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    observed: "another diagnostic",
+    operations: [
+      { ...step, operation: { type: "commentOnRange", blockId: "7F3E8288" } },
+    ],
   };
-  const result = compareBaseline([report([changed])], baseline([original]));
-  expect(result.introduced).toEqual([caseIdentity(changed)]);
-  expect(result.missing).toEqual([caseIdentity(original)]);
-});
-
-test("volatile SDK diagnostic hashes do not change a failure identity", () => {
+  expect(caseIdentity(renamed)).toBe(caseIdentity(original));
   expect(
-    caseIdentity({ ...original, observed: "another diagnostic SHA-256" }),
-  ).toBe(caseIdentity(original));
+    isMatch(compareBaseline([report([renamed])], baseline([original]))),
+  ).toBe(true);
 });
 
-test("a duplicate case is not hidden by the identity set", () => {
-  const result = compareBaseline(
-    [report([original, original])],
-    baseline([original]),
+test("a gap is counted by kind and may not grow", () => {
+  const pending = (id: string) => gap(`splitBlock: block ${id} has a join`);
+  const run = report([pending("7F3E8288"), pending("2FC9069E")]);
+  const gaps = { "block has a join": 2 };
+  expect(gapCounts([run])).toEqual(gaps);
+  expect(isMatch(compareBaseline([run], baseline([], { gaps })))).toBe(true);
+
+  const more = compareBaseline(
+    [run],
+    baseline([], { gaps: { "block has a join": 1, "merged cells": 9 } }),
   );
-  expect(result.duplicates).toEqual([caseIdentity(original)]);
+  expect(more.grown).toEqual([
+    { name: "gap: block has a join", was: 1, now: 2 },
+  ]);
+  expect(more.shrunk).toEqual([{ name: "gap: merged cells", was: 9, now: 0 }]);
+  expect(isMatch(more)).toBe(false);
 });
 
-test("a timeout is no failure, and its document's cases are not missing", () => {
-  const timeout = {
-    document: original.document,
-    sha256: original.sha256,
-    seed: original.seed,
-    reason: "timeout" as const,
-    detail: "120000ms deadline",
-    durationMs: 120_004,
-  };
-  const result = compareBaseline([report([], [timeout])], baseline([original]));
-  expect(result.missing).toEqual([]);
-  expect(result.crashed).toEqual([]);
-  expect(result.introduced).toEqual([]);
+test("a gap of a new kind fails, and a fall does not", () => {
+  const run = report([gap("splitBlock: a new kind")]);
+  expect(isMatch(compareBaseline([run], baseline([])))).toBe(false);
+  expect(
+    isMatch(
+      compareBaseline([report([])], baseline([], { gaps: { "a kind": 3 } })),
+    ),
+  ).toBe(true);
+});
+
+test("a file that timed out has no missing findings, and the count may not grow", () => {
+  const run = report([], [incomplete("timeout")]);
+  const same = compareBaseline([run], baseline([original], { timeouts: 1 }));
+  expect(same.missing).toEqual([]);
+  expect(isMatch(same)).toBe(true);
+  const more = compareBaseline([run], baseline([original]));
+  expect(more.grown).toEqual([{ name: "timeouts", was: 0, now: 1 }]);
+  expect(isMatch(more)).toBe(false);
 });
 
 test("a crashed worker always fails", () => {
-  const crash = {
-    document: original.document,
-    sha256: original.sha256,
-    seed: original.seed,
-    reason: "worker" as const,
-    detail: "stderr SHA-256 0",
-    durationMs: 900,
-  };
-  expect(
-    compareBaseline([report([original], [crash])], baseline([original]))
-      .crashed,
-  ).toEqual([crash]);
+  const crash = incomplete("worker");
+  const result = compareBaseline(
+    [report([original], [crash])],
+    baseline([original]),
+  );
+  expect(result.crashed).toEqual([crash]);
+  expect(isMatch(result)).toBe(false);
 });
 
-test("a recorded baseline matches the run it came from", () => {
-  const run = report([original]);
-  const recorded = baselineOf([run]);
-  expect(recorded.identities).toEqual([caseIdentity(original)]);
-  expect(compareBaseline([run], recorded)).toEqual({
-    introduced: [],
-    missing: [],
-    duplicates: [],
-    crashed: [],
+test("a recorded baseline keeps known causes and wants one for each new finding", () => {
+  const added = { ...original, sha256: "a".repeat(64) };
+  const run = report([original, added, gap("a kind")], [incomplete("timeout")]);
+  const written = baselineOf([run], [recorded(original)]);
+  expect(written.timeouts).toBe(1);
+  expect(written.gaps).toEqual({ "a kind": 1 });
+  expect(written.findings).toContainEqual(recorded(original));
+  expect(written.findings).toContainEqual({
+    ...recorded(added),
+    cause: "",
+    verdict: "unjudged",
   });
+  expect(isMatch(compareBaseline([run], written))).toBe(true);
+  expect(() => editBaseline.parse(written)).toThrow("needs a cause");
 });
 
 test("a partial shard set cannot claim a full corpus result", () => {
@@ -135,20 +202,15 @@ test("a partial shard set cannot claim a full corpus result", () => {
   );
 });
 
-test("decoding preserves the serialized operation used for failure identities", () => {
-  const entry = {
-    ...original,
-    operations: [
-      { mode: "direct", operation: { text: "A", type: "insertText" } },
-    ],
-  } satisfies EditCase;
-  const decoded = editReport.parse(report([entry]));
-  expect(decoded.cases.map(caseIdentity)).toEqual([caseIdentity(entry)]);
-  expect(editBaseline.parse(baseline([entry]))).toEqual(baseline([entry]));
+test("a baseline names each finding once", () => {
+  expect(() =>
+    compareBaseline([report([original])], baseline([original, original])),
+  ).toThrow("twice");
 });
 
-test("rejects malformed saved reports and baseline identities", () => {
+test("rejects malformed saved reports and baselines", () => {
   const data = report([original]);
+  expect(editReport.parse(data)).toEqual(data);
   for (const change of [
     { attempts: -1 },
     { counts: { outcome: "1" } },
@@ -157,7 +219,13 @@ test("rejects malformed saved reports and baseline identities", () => {
   ]) {
     expect(() => editReport.parse({ ...data, ...change })).toThrow();
   }
-  expect(() =>
-    editBaseline.parse({ ...baseline([]), identities: [42] }),
-  ).toThrow();
+  const valid = baseline([original]);
+  expect(editBaseline.parse(valid)).toEqual(valid);
+  for (const change of [
+    { findings: [42] },
+    { findings: [{ ...recorded(original), verdict: "accepted" }] },
+    { timeouts: -1 },
+  ]) {
+    expect(() => editBaseline.parse({ ...valid, ...change })).toThrow();
+  }
 });

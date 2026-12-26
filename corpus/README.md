@@ -93,11 +93,17 @@ tier-1 corpus. It tries three seeded public edits in direct and tracked modes
 per parsable document, then checks the consumer requested-outcome oracle,
 save/reopen, reject-all, package-part locality and Open XML SDK validity against
 the original. A child process has a two-minute document deadline. Findings are
-reduced to replay cases. The baseline ratchets each document and reduced
-failure identity by pinned document SHA-256 and reduced edit request; a new, missing or
-duplicate identity fails, and so does a worker that crashes. A document past the
-deadline is listed without failing the run: a watchdog cannot tell a hung worker
-from a slow machine, and that document stays unchecked. The workflow
+reduced to replay cases.
+
+`edit-fuzz-baseline.json` names each finding by pinned document SHA-256 and
+signature, with its cause, a readable diagnostic and a verdict: `defect` in
+folio, `check` when the check is wrong, or `unjudged` when no one has said yet.
+A new finding fails the run, and so does a recorded one that is gone or a worker
+that crashes. Two things are counted instead, and the run fails when a count
+rises: what the check cannot model, by kind, and the documents past the
+deadline. Those are listed in the summary, and nothing they were recorded for
+counts as gone. `bun scripts/corpus-edit-fuzz.ts baseline <reports>` keeps the
+causes already written; the check refuses a finding that has none. The workflow
 publishes a summary and JSON artifact. Replay a case with
 `bun scripts/corpus-edit-fuzz.ts replay --report edit-fuzz.json --case 0`.
 For a local sample, add `--sample 12`; `--skip-sdk` is available when .NET 8 is
