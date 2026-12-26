@@ -752,6 +752,7 @@ export const createCanonicalInputBoundary = (
           // even when its text equals the preceding composition payload.
           // Before it, one that names its target is the final only where it
           // replaces the composed text: at a caret it is the next letter.
+          // With no target the two look alike, so both texts stay.
           const target = getEditorInputTargetRange(view, event);
           const nativeFinal =
             nativeStillComposing &&
