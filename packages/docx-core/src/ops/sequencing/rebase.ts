@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { gapBeforeAll } from "../gaps";
 import { idKey } from "../ids";
 import { compareGaps } from "../leaves";
+import { newHalfOfSplit } from "../splitHalf";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -1101,9 +1102,12 @@ const lengthAfter = (
   // At the split's own offset the half it went into is told by its id: the
   // paragraph's own, or the new one, which either half may take.
   const keepsId = moved.at.blockId === blockId;
-  return keepsId === (op.newHalf !== SPLIT_HALVES.FIRST)
-    ? op.at.offset
-    : second;
+  const newHalf = newHalfOfSplit({
+    newHalf: op.newHalf,
+    offset: op.at.offset,
+    length,
+  });
+  return keepsId === (newHalf === SPLIT_HALVES.SECOND) ? op.at.offset : second;
 };
 
 type RebaseOptions = TransformOptions & { rules: PairRules };

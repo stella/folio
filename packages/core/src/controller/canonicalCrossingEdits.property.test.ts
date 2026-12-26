@@ -119,6 +119,7 @@ const typesAcross = async (
   for (const [index, mode] of modes.entries())
     people.push(await room.join(`person-${index}`, mode));
   const typed: string[] = [];
+  const typedBy = new Map<string, string>();
   const taken = new Set<string>();
   /** Letters typed one right after another, by the one before. */
   const typedAfter = new Map<string, string>();
@@ -189,6 +190,7 @@ const typesAcross = async (
         room.input(person, { type: "select", from: step.at % (length + 1) });
       room.input(person, { type: "text", text: letter });
       typed.push(letter);
+      typedBy.set(letter, person.actor);
       const previous = lastTyped.get(person);
       if (step.at === "caret" && previous !== undefined)
         typedAfter.set(letter, previous);
@@ -215,6 +217,7 @@ const typesAcross = async (
       for (const other of typed)
         if (before.includes(other) && !after.includes(other)) taken.add(other);
       typed.push(letter);
+      typedBy.set(letter, person.actor);
       lastTyped.set(person, letter);
     } else if (step.type === "backspace") {
       const { offset, blockId } = room.selectionOf(person).head;
@@ -242,17 +245,21 @@ const typesAcross = async (
   const count = (letter: string) => text.split(letter).length - 1;
   // Splitting a paragraph, or typing over a selection, may be refused beside
   // another person's edit; its author is told what typed text went with it.
-  const reported = steps.some(
+  const mayBeRefused = steps.some(
     ({ type }) => type === "enter" || type === "replace",
-  )
-    ? JSON.stringify(room.refusals().map(({ ops }) => ops))
-    : "";
+  );
+  const refusals = room.refusals();
+  const isReported = (letter: string) =>
+    mayBeRefused &&
+    refusals.some(
+      ({ actor, ops }) =>
+        actor === typedBy.get(letter) &&
+        JSON.stringify(ops).includes(`"text":"${letter}"`),
+    );
   expect(
     typed.filter(
       (letter) =>
-        !taken.has(letter) &&
-        count(letter) !== 1 &&
-        !reported.includes(`"text":"${letter}"`),
+        !taken.has(letter) && count(letter) !== 1 && !isReported(letter),
     ),
   ).toEqual([]);
   expect(typed.filter((letter) => count(letter) > 1)).toEqual([]);

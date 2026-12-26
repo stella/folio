@@ -24,6 +24,7 @@ import {
 import { itemBefore } from "../listItems";
 import { paragraphLength } from "../offsets";
 import type { DocumentOpRefusal } from "../refusal";
+import { newHalfOfSplit } from "../splitHalf";
 import {
   type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
@@ -32,7 +33,6 @@ import {
   type InsertContentOp,
   type RevisionAbsorption,
   type SetRunPropsOp,
-  SPLIT_HALVES,
 } from "../types";
 import type { ClientBatchOps } from "./clientBatchKinds";
 import {
@@ -313,11 +313,11 @@ const batchWith = (
         splitLength = paragraphLength(paragraph);
         effect = {
           type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-          newHalf:
-            op.newHalf ??
-            (op.at.offset === splitLength
-              ? SPLIT_HALVES.SECOND
-              : SPLIT_HALVES.FIRST),
+          newHalf: newHalfOfSplit({
+            newHalf: op.newHalf,
+            offset: op.at.offset,
+            length: splitLength,
+          }),
         };
       }
     }

@@ -30,6 +30,7 @@ import {
   namesZeroWidthLeaf,
 } from "../gaps";
 import { identityKeysIn } from "../ids";
+import { newHalfOfSplit } from "../splitHalf";
 import {
   type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
@@ -324,15 +325,14 @@ const halfAtSplit = (
 
 /**
  * The half of an empty paragraph that keeps its id when it splits, `length`
- * being the paragraph's; undefined where the paragraph holds content. A split
- * that states no half ends the paragraph, so the second is new.
+ * being the paragraph's; undefined where the paragraph holds content.
  */
 const halfKeptOfEmpty = (
-  { newHalf }: SplitBlockOp,
+  { newHalf, at: { offset } }: SplitBlockOp,
   length: number | undefined,
 ): SplitHalf | undefined => {
   if (length !== 0) return undefined;
-  return newHalf === SPLIT_HALVES.FIRST
+  return newHalfOfSplit({ newHalf, offset, length }) === SPLIT_HALVES.FIRST
     ? SPLIT_HALVES.SECOND
     : SPLIT_HALVES.FIRST;
 };

@@ -5,7 +5,8 @@
  * before its own answer arrives. Two operations sent as one batch also land
  * as the same two sent one after the other.
  *
- * Either half of a split may take the new id here; the editor's Enter gives
+ * Either half of a split may take the new id here, or the split says nothing
+ * of it and the place in the paragraph decides; the editor's Enter gives
  * it to the first, so a room of editors reaches only that one.
  */
 
@@ -30,11 +31,13 @@ import {
   type DocumentOp,
   OP_STORIES,
   SPLIT_HALVES,
+  type SplitHalf,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
 import { createClient } from "../client";
 import type { DocumentBatch } from "../envelope";
 import { createSequencer } from "../sequencer";
+import { transformBatch } from "../transform";
 
 const PARAGRAPH = "10000001";
 const story = OP_STORIES.MAIN;
@@ -86,12 +89,18 @@ const editsOf = (
       },
     }));
     const breaks = offsets.flatMap((offset) =>
-      Object.values(SPLIT_HALVES).map((newHalf): DocumentOp => ({
-        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-        at: at(blockId, offset),
-        newBlockId,
-        newHalf,
-      })),
+      [{}, ...Object.values(SPLIT_HALVES).map((newHalf) => ({ newHalf }))].map(
+        ({ newHalf }: { newHalf?: SplitHalf }): DocumentOp => {
+          const split = {
+            type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+            at: at(blockId, offset),
+            newBlockId,
+          };
+          return newHalf === undefined
+            ? split
+            : Object.assign(split, { newHalf });
+        },
+      ),
     );
     const deletions = offsets.flatMap((offset) =>
       offsets.slice(offset + 1).map((end): DocumentOp => ({
@@ -283,6 +292,90 @@ for (const text of ["", "a", "ab"])
             ...sequencedApart(text, [edit, other]),
           );
     expect(found).toEqual([]);
+  }, 30_000);
+
+/** The half the split of `edit` makes in `document`. */
+const madeHalf = (document: Document, edit: Edit): SplitHalf => {
+  const effect = applyBatch(document, edit)
+    .unwrap()
+    .effects.find(({ type }) => type === DOCUMENT_OP_TYPES.SPLIT_BLOCK);
+  return effect?.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
+    ? effect.newHalf
+    : panic("The edit splits a paragraph.");
+};
+
+const statingHalf = (edit: Edit, newHalf: SplitHalf): Edit =>
+  edit.map((op) =>
+    op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
+      ? { type: op.type, at: op.at, newBlockId: op.newBlockId, newHalf }
+      : op,
+  );
+
+/**
+ * Where `edit` lands when rebased over `other`, or undefined if refused. A
+ * split that states no half keeps the one it made where it was written: read
+ * again where it lands, it could mean the other. So the sequencer refuses a
+ * late one, and a client states the half before it keeps an edit pending.
+ */
+const landing = (
+  document: Document,
+  edit: Edit,
+  other: Edit,
+  half: SplitHalf,
+) => {
+  const applied = applyBatch(document, other).unwrap();
+  const batch = (actor: string, ops: Edit) => ({
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    opId: actor,
+    actor,
+    baseRev: 0,
+    ops,
+  });
+  const moved = transformBatch(
+    batch("person-0", edit),
+    [{ ...batch("person-1", other), revision: 1, effects: applied.effects }],
+    { splitLengths: [applied.splitLengths] },
+  );
+  if (moved.isErr()) return undefined;
+  const landed = applyBatch(
+    applied.document,
+    statingHalf(moved.value.ops, half),
+  );
+  return landed.isOk() ? shown(landed.value.document) : undefined;
+};
+
+for (const text of ["", "a", "ab"])
+  test(`a split naming no half lands as one that states it from ${JSON.stringify(text)}`, () => {
+    const document = base(text);
+    const [mine, theirs] = alphabets(document);
+    const found: unknown[] = [];
+    let landed = 0;
+    for (const edit of twoOperations(document, mine)) {
+      if (
+        !edit.some(
+          (op) =>
+            op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
+            op.newHalf === undefined,
+        )
+      )
+        continue;
+      const half = madeHalf(document, edit);
+      for (const other of oneOperation(document, theirs)) {
+        const lands = landing(document, edit, other, half);
+        const expected = landing(
+          document,
+          statingHalf(edit, half),
+          other,
+          half,
+        );
+        if (lands === undefined) continue;
+        landed += 1;
+        if (!Bun.deepEquals(lands, expected))
+          found.push({ edit, other, lands, expected });
+      }
+    }
+    expect(found).toEqual([]);
+    expect(landed).toBeGreaterThan(0);
   }, 30_000);
 
 /** An edit of as many operations as `choices` holds, each made in turn. */
