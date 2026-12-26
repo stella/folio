@@ -372,7 +372,7 @@ const isAnchoredPictureRun = (
  * without the pictures it anchors, so its lines count runs with those left out:
  * read against the whole run list, the text after a picture is off by one.
  */
-const asMeasured = (block: ParagraphBlock): ParagraphBlock => {
+export const asMeasured = (block: ParagraphBlock): ParagraphBlock => {
   const runs = block.runs.filter((run) => !isAnchoredPictureRun(run));
   return runs.length === block.runs.length || runs.length === 0
     ? block
