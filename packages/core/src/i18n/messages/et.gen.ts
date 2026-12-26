@@ -552,6 +552,7 @@ export const messages: FolioMessages = localeMessages([
   "Tabel",
   "Sisukord",
   "Vesimärk",
+  "Tööriistariba ei laaditud.",
   "Lukustatud sisujuhtelement ei luba seda muudatust vastu võtta ega tagasi lükata.",
   "Muudatusi saab läbi vaadata ainult põhitekstis.",
   "Asendatud",

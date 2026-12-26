@@ -661,6 +661,7 @@
       "tableOfContents": "Tabla de contenido",
       "watermark": "Marca de agua"
     },
+    "toolbarLoadFailed": "La barra de herramientas no se cargó.",
     "trackedChanges": {
       "heldByLock": "Un control de contenido bloqueado impide aceptar o rechazar este cambio.",
       "mainTextOnly": "Los cambios solo se pueden revisar en el texto principal.",

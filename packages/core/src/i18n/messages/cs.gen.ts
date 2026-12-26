@@ -552,6 +552,7 @@ export const messages: FolioMessages = localeMessages([
   "Tabulka",
   "Obsah",
   "Vodoznak",
+  "Panel nástrojů se nenačetl.",
   "Uzamčený ovládací prvek obsahu brání přijetí nebo odmítnutí této změny.",
   "Změny lze procházet a vyřizovat jen v hlavním textu.",
   "Nahrazeno",

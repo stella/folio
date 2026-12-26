@@ -664,6 +664,7 @@ type Messages = {
       "tableOfContents": "Table of Contents";
       "watermark": "Watermark";
     };
+    "toolbarLoadFailed": "The toolbar did not load.";
     "trackedChanges": {
       "heldByLock": "A locked content control prevents accepting or rejecting this change.";
       "mainTextOnly": "Changes can be reviewed in the main text only.";

@@ -661,6 +661,7 @@
       "tableOfContents": "Sisukord",
       "watermark": "Vesimärk"
     },
+    "toolbarLoadFailed": "Tööriistariba ei laaditud.",
     "trackedChanges": {
       "heldByLock": "Lukustatud sisujuhtelement ei luba seda muudatust vastu võtta ega tagasi lükata.",
       "mainTextOnly": "Muudatusi saab läbi vaadata ainult põhitekstis.",

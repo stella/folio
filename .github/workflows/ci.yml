@@ -138,9 +138,10 @@ jobs:
       interactions_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).interactions) }}
       # Full depth runs every spec in the interactions job; a pull request runs
       # the specs its changed paths select (scripts/interaction-spec-owners.ts).
-      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && (steps.interaction-specs.outputs.specs != '' || steps.interaction-specs.outputs.parity_specs != ''))) }}
+      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && (steps.interaction-specs.outputs.specs != '' || steps.interaction-specs.outputs.parity_specs != '' || steps.interaction-specs.outputs.webview_specs != ''))) }}
       interaction_specs: ${{ steps.interaction-specs.outputs.specs }}
       interaction_parity_specs: ${{ steps.interaction-specs.outputs.parity_specs }}
+      interaction_webview_specs: ${{ steps.interaction-specs.outputs.webview_specs }}
       differential_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).differential) }}
       test_shards: ${{ steps.test-shards.outputs.test_shards }}
       packaged_consumer_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || steps.api-plan.outputs.packaged_consumer_required == 'true' || fromJSON(steps.plan.outputs.areas).packaged_consumer) }}
@@ -1153,6 +1154,14 @@ jobs:
         run: |
           read -ra specs <<< "$PARITY_SPECS"
           bunx playwright test --project=parity "${specs[@]}" --workers=1 --output=test-results/parity
+
+      - name: Run the selected VS Code bundle specs
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' && needs.ci-plan.outputs.interaction_webview_specs != '' }}
+        env:
+          WEBVIEW_SPECS: ${{ needs.ci-plan.outputs.interaction_webview_specs }}
+        run: |
+          read -ra specs <<< "$WEBVIEW_SPECS"
+          bun run --cwd packages/editor-web test:e2e "${specs[@]}"
 
       - name: Upload failed interaction artifacts
         if: failure()

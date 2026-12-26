@@ -661,6 +661,7 @@
       "tableOfContents": "جدول المحتويات",
       "watermark": "علامة مائية"
     },
+    "toolbarLoadFailed": "لم يُحمَّل شريط الأدوات.",
     "trackedChanges": {
       "heldByLock": "يمنع عنصر تحكم محتوى مقفل قبول هذا التغيير أو رفضه.",
       "mainTextOnly": "لا يمكن مراجعة التغييرات إلا في النص الرئيسي.",

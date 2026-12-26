@@ -270,6 +270,7 @@ import {
   getFallbackCommentYPosition,
 } from "./commentsHelpers";
 import type { TrackedChangeEntry } from "./CommentsSidebar";
+import { DeferredToolbar } from "./DeferredToolbar";
 // Dialog hooks and utilities (static imports — lightweight, no UI)
 import { readFindSelectionSeed } from "./dialogs/findReplaceSelectionSeed";
 import type { FindMatch } from "./dialogs/findReplaceUtils";
@@ -320,6 +321,7 @@ import {
 } from "./toolbarUtils";
 import { Tooltip } from "./ui/Tooltip";
 import { useFolioComments } from "./useFolioComments";
+import { useFormattingShortcuts } from "./useFormattingShortcuts";
 
 /** No headings to track while the outline is not shown. */
 const NO_HEADINGS: readonly HeadingInfo[] = [];
@@ -367,18 +369,6 @@ const TextContextMenu = lazy(() =>
   import("./TextContextMenu").then((m) => ({
     default: m.TextContextMenu,
   })),
-);
-
-const DocxEditorToolbar = lazy(() =>
-  import("./DocxEditorToolbar").then((m) => ({
-    default: m.DocxEditorToolbar,
-  })),
-);
-const toolbarPlaceholder = (
-  <div
-    aria-hidden="true"
-    className="h-11 w-full rounded-xl border border-[var(--doc-border)] bg-[var(--doc-page)]"
-  />
 );
 
 const ContentControlWidgetsOverlay = lazy(() =>
@@ -1158,6 +1148,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       useEqualState<TextSelection | null>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const editorContentRef = useRef<HTMLDivElement>(null);
+    const toolbarFrameRef = useRef<HTMLDivElement>(null);
     const [editorContentElement, setEditorContentElement] =
       useState<HTMLDivElement | null>(null);
     const attachEditorContent = useCallback(
@@ -2965,6 +2956,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       document.addEventListener("mouseup", handleMouseUp);
       return () => document.removeEventListener("mouseup", handleMouseUp);
     }, [paintFormatToSelection, setFormatPainterMode]);
+
+    useFormattingShortcuts({
+      isEnabled: showToolbar && !readOnlyProp,
+      editorRef: editorContentRef,
+      barRef: toolbarFrameRef,
+      readOnly: toolbarReadOnly,
+      onFormat: handleFormat,
+    });
 
     // Keyboard: Ctrl/Cmd+Shift+C copies formatting, Ctrl/Cmd+Shift+V paints it,
     // Esc disarms. Both chords belong to the format painter (the word-processor
@@ -5271,85 +5270,88 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {/* Toolbar - above the scroll container so scrollbar doesn't extend behind it */}
                   {/* Hide toolbar only when readOnly prop is explicitly set (not from viewing mode) */}
                   {showToolbar && !readOnlyProp && (
-                    <div className="z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]">
-                      <Suspense fallback={toolbarPlaceholder}>
-                        <DocxEditorToolbar
-                          currentFormatting={state.selectionFormatting}
-                          onFormat={handleFormat}
-                          onUndo={undoActiveEditor}
-                          onRedo={redoActiveEditor}
-                          canUndo={activeHistoryAvailability.canUndo}
-                          canRedo={activeHistoryAvailability.canRedo}
-                          theme={history.state.package.theme || theme || null}
-                          fontFamilies={fontFamilies}
-                          showZoomControl={showZoomControl}
-                          zoom={zoom}
-                          onZoomChange={setZoomWithViewportAnchor}
-                          rulerVisible={rulerVisible}
-                          onToggleRuler={toggleRuler}
-                          editorRef={editorContentRef}
-                          onRefocusEditor={focusActiveEditor}
-                          formatPainterActive={formatPainterMode !== "off"}
-                          onFormatPainter={handleFormatPainter}
-                          onImageWrapType={handleImageWrapType}
-                          onImageTransform={handleImageTransform}
-                          onOpenImageProperties={handleOpenImageProperties}
-                          onTableAction={handleTableAction}
-                          onInsertImage={onInsertImage}
-                          onInsertTable={onInsertTable}
-                          showTableInsert={showTableInsert}
-                          onInsertPageBreak={onInsertPageBreak}
-                          onInsertTOC={onInsertTOC}
-                          onInsertSymbol={handleOpenInsertSymbol}
-                          onInsertLink={openLinkDialog}
-                          onAddComment={handleToolbarComment}
-                          canAddComment={floatingCommentBtn !== null}
-                          outlineToggle={outlineToggle}
-                          onToggleOutline={toggleOutlineOverlay}
-                          commentsShown={commentsSurface !== null}
-                          commentCount={openCommentThreadCount}
-                          onToggleComments={toggleComments}
-                          showReviewControls={showReviewControls}
-                          readOnly={toolbarReadOnly}
-                          trackChangesOn={trackChangesOn}
-                          toggleTrackChanges={toggleTrackChanges}
-                          displayMode={displayMode}
-                          displayModeItems={displayModeItems}
-                          handleDisplayModeChange={handleDisplayModeChange}
-                          commentsCount={comments.length}
-                          showCommentsSidebar={showCommentsSidebar}
-                          commentVisibilityLabel={commentVisibilityLabel}
-                          allCommentAuthorsVisible={allCommentAuthorsVisible}
-                          handleAllCommentAuthorsCheckedChange={
-                            handleAllCommentAuthorsCheckedChange
-                          }
-                          hideAllCommentAuthors={hideAllCommentAuthors}
-                          commentAuthors={commentAuthors}
-                          visibleCommentAuthorSet={visibleCommentAuthorSet}
-                          setCommentAuthorVisible={setCommentAuthorVisible}
-                          hasTrackedChanges={hasTrackedChanges}
-                          activeTrackedChange={state.activeTrackedChange}
-                          isInMainText={isInMainText}
-                          handleAcceptActiveChange={handleAcceptActiveChange}
-                          handleRejectActiveChange={handleRejectActiveChange}
-                          handlePreviousChange={handlePreviousChange}
-                          handleNextChange={handleNextChange}
-                          {...(history.state.package.styles?.styles
-                            ? {
-                                documentStyles:
-                                  history.state.package.styles.styles,
-                              }
-                            : {})}
-                          {...(state.pmImageContext
-                            ? { imageContext: state.pmImageContext }
-                            : {})}
-                          {...(state.pmTableContext
-                            ? { tableContext: state.pmTableContext }
-                            : {})}
-                        >
-                          {toolbarChildren}
-                        </DocxEditorToolbar>
-                      </Suspense>
+                    <div
+                      ref={toolbarFrameRef}
+                      className="z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
+                    >
+                      <DeferredToolbar
+                        components={components}
+                        enableShortcuts={false}
+                        currentFormatting={state.selectionFormatting}
+                        onFormat={handleFormat}
+                        onUndo={undoActiveEditor}
+                        onRedo={redoActiveEditor}
+                        canUndo={activeHistoryAvailability.canUndo}
+                        canRedo={activeHistoryAvailability.canRedo}
+                        theme={history.state.package.theme || theme || null}
+                        fontFamilies={fontFamilies}
+                        showZoomControl={showZoomControl}
+                        zoom={zoom}
+                        onZoomChange={setZoomWithViewportAnchor}
+                        rulerVisible={rulerVisible}
+                        onToggleRuler={toggleRuler}
+                        editorRef={editorContentRef}
+                        onRefocusEditor={focusActiveEditor}
+                        formatPainterActive={formatPainterMode !== "off"}
+                        onFormatPainter={handleFormatPainter}
+                        onImageWrapType={handleImageWrapType}
+                        onImageTransform={handleImageTransform}
+                        onOpenImageProperties={handleOpenImageProperties}
+                        onTableAction={handleTableAction}
+                        onInsertImage={onInsertImage}
+                        onInsertTable={onInsertTable}
+                        showTableInsert={showTableInsert}
+                        onInsertPageBreak={onInsertPageBreak}
+                        onInsertTOC={onInsertTOC}
+                        onInsertSymbol={handleOpenInsertSymbol}
+                        onInsertLink={openLinkDialog}
+                        onAddComment={handleToolbarComment}
+                        canAddComment={floatingCommentBtn !== null}
+                        outlineToggle={outlineToggle}
+                        onToggleOutline={toggleOutlineOverlay}
+                        commentsShown={commentsSurface !== null}
+                        commentCount={openCommentThreadCount}
+                        onToggleComments={toggleComments}
+                        showReviewControls={showReviewControls}
+                        readOnly={toolbarReadOnly}
+                        trackChangesOn={trackChangesOn}
+                        toggleTrackChanges={toggleTrackChanges}
+                        displayMode={displayMode}
+                        displayModeItems={displayModeItems}
+                        handleDisplayModeChange={handleDisplayModeChange}
+                        commentsCount={comments.length}
+                        showCommentsSidebar={showCommentsSidebar}
+                        commentVisibilityLabel={commentVisibilityLabel}
+                        allCommentAuthorsVisible={allCommentAuthorsVisible}
+                        handleAllCommentAuthorsCheckedChange={
+                          handleAllCommentAuthorsCheckedChange
+                        }
+                        hideAllCommentAuthors={hideAllCommentAuthors}
+                        commentAuthors={commentAuthors}
+                        visibleCommentAuthorSet={visibleCommentAuthorSet}
+                        setCommentAuthorVisible={setCommentAuthorVisible}
+                        hasTrackedChanges={hasTrackedChanges}
+                        activeTrackedChange={state.activeTrackedChange}
+                        isInMainText={isInMainText}
+                        handleAcceptActiveChange={handleAcceptActiveChange}
+                        handleRejectActiveChange={handleRejectActiveChange}
+                        handlePreviousChange={handlePreviousChange}
+                        handleNextChange={handleNextChange}
+                        {...(history.state.package.styles?.styles
+                          ? {
+                              documentStyles:
+                                history.state.package.styles.styles,
+                            }
+                          : {})}
+                        {...(state.pmImageContext
+                          ? { imageContext: state.pmImageContext }
+                          : {})}
+                        {...(state.pmTableContext
+                          ? { tableContext: state.pmTableContext }
+                          : {})}
+                      >
+                        {toolbarChildren}
+                      </DeferredToolbar>
                     </div>
                   )}
 

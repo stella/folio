@@ -18,7 +18,6 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
-import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 import { resolveHighlightColor } from "@stll/folio-core/utils/colorResolver";
 
@@ -57,7 +56,6 @@ import {
   ZoomInIcon,
 } from "./editorIcons";
 import type { FormattingBarProps } from "./FormattingBar";
-import { shouldClaimRightAlignmentShortcut } from "./formattingShortcutPolicy";
 import { HIGHLIGHT_PRESETS, nearestHighlightName } from "./highlightColors";
 import { MORE_TOOLS_TEST_ID } from "./panelDrawer";
 import { TOOLBAR_GAP_PX } from "./toolbarFit";
@@ -85,6 +83,7 @@ import { createDefaultListState, ListButtons } from "./ui/ListButtons";
 import { normalizeFontFamilies } from "./ui/normalizeFontFamilies";
 import { StylePicker } from "./ui/StylePicker";
 import { ZoomControl } from "./ui/ZoomControl";
+import { useFormattingShortcuts } from "./useFormattingShortcuts";
 import {
   TOOLBAR_LABEL_ID,
   TOOLBAR_TOOL_ATTRIBUTE,
@@ -507,153 +506,13 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
     }
   }, [onInsertSymbol, onRefocusEditor]);
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    if (!enableShortcuts) {
-      return undefined;
-    }
-
-    const claimShortcut = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.target instanceof HTMLElement)) {
-        return;
-      }
-      const target = event.target;
-      const editorContainer = editorRef?.current;
-      const barContainer = barRef.current;
-      if (
-        !editorContainer?.contains(target) &&
-        !barContainer?.contains(target)
-      ) {
-        return;
-      }
-      // Host content in the bar (a search box, a name field) keeps its own
-      // keys. The bar's own pickers are buttons, never text entry.
-      if (barContainer?.contains(target) && isFocusInInputLike(target, null)) {
-        return;
-      }
-
-      const isCtrl = event.ctrlKey || event.metaKey;
-      // Claim the shortcut; while read-only, refuse it instead.
-      const claim = () => {
-        claimShortcut(event);
-        if (readOnlyGate === null) return true;
-        refuseReadOnlyKey(event, readOnlyGate.onEditAttempt);
-        return false;
-      };
-
-      // Cmd+Enter — page break
-      if (isCtrl && event.key === "Enter") {
-        if (claim()) {
-          handleFormat("insertPageBreak");
-        }
-        return;
-      }
-
-      // Cmd+Shift shortcuts
-      if (isCtrl && event.shiftKey) {
-        switch (event.key) {
-          case "=":
-          case "+":
-            if (claim()) {
-              handleFormat("superscript");
-            }
-            return;
-          case "8":
-            if (claim()) {
-              handleBulletList();
-            }
-            return;
-          default:
-            break;
-        }
-      }
-
-      if (!isCtrl || event.altKey) {
-        return;
-      }
-
-      switch (event.key.toLowerCase()) {
-        case "b":
-          if (claim()) {
-            handleFormat("bold");
-          }
-          break;
-        case "i":
-          if (claim()) {
-            handleFormat("italic");
-          }
-          break;
-        case "u":
-          if (claim()) {
-            handleFormat("underline");
-          }
-          break;
-        case "d":
-          if (claim()) {
-            handleFormat("strikethrough");
-          }
-          break;
-        case "l":
-          if (claim()) {
-            handleAlignmentChange("left");
-          }
-          break;
-        case "e":
-          if (claim()) {
-            handleAlignmentChange("center");
-          }
-          break;
-        case "r":
-          if (!shouldClaimRightAlignmentShortcut(event)) {
-            break;
-          }
-          if (claim()) {
-            handleAlignmentChange("right");
-          }
-          break;
-        case "j":
-          if (claim()) {
-            handleAlignmentChange("both");
-          }
-          break;
-        case "=":
-          if (claim()) {
-            handleFormat("subscript");
-          }
-          break;
-        case "]":
-          if (claim()) {
-            handleIndent();
-          }
-          break;
-        case "[":
-          if (claim()) {
-            handleOutdent();
-          }
-          break;
-        default:
-          break;
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [
-    enableShortcuts,
-    readOnlyGate,
-    handleFormat,
-    handleAlignmentChange,
-    handleBulletList,
-    handleIndent,
-    handleOutdent,
+  useFormattingShortcuts({
+    isEnabled: enableShortcuts,
     editorRef,
-  ]);
+    barRef,
+    readOnly,
+    onFormat: handleFormat,
+  });
 
   const handleBarMouseDown = useCallback((e: React.MouseEvent) => {
     if (!(e.target instanceof HTMLElement)) {

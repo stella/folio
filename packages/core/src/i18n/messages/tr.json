@@ -661,6 +661,7 @@
       "tableOfContents": "İçindekiler Tablosu",
       "watermark": "Filigran"
     },
+    "toolbarLoadFailed": "Araç çubuğu yüklenemedi.",
     "trackedChanges": {
       "heldByLock": "Kilitli bir içerik denetimi bu değişikliğin kabul edilmesini veya reddedilmesini engelliyor.",
       "mainTextOnly": "Değişiklikler yalnızca ana metinde incelenebilir.",

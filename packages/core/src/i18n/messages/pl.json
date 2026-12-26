@@ -661,6 +661,7 @@
       "tableOfContents": "Spis treści",
       "watermark": "Znak wodny"
     },
+    "toolbarLoadFailed": "Pasek narzędzi nie został wczytany.",
     "trackedChanges": {
       "heldByLock": "Zablokowana kontrolka zawartości uniemożliwia zaakceptowanie lub odrzucenie tej zmiany.",
       "mainTextOnly": "Zmiany można przeglądać tylko w tekście głównym.",

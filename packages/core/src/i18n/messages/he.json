@@ -661,6 +661,7 @@
       "tableOfContents": "תוכן עניינים",
       "watermark": "סימן מים"
     },
+    "toolbarLoadFailed": "סרגל הכלים לא נטען.",
     "trackedChanges": {
       "heldByLock": "פקד תוכן נעול מונע קבלה או דחייה של שינוי זה.",
       "mainTextOnly": "אפשר לסקור שינויים רק בטקסט הראשי.",

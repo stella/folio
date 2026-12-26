@@ -666,6 +666,7 @@ export const CATALOG_SHAPE: CatalogShape = {
       "tableOfContents": 0,
       "watermark": 0
     },
+    "toolbarLoadFailed": 0,
     "trackedChanges": {
       "heldByLock": 0,
       "mainTextOnly": 0,

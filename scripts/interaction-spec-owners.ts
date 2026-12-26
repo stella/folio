@@ -178,12 +178,26 @@ export const INTERACTION_SPEC_OWNERS = {
       "packages/vue/src/ui/**",
     ],
     specs: [
+      "tests/visual/deferred-toolbar.interactions.spec.ts",
       "tests/visual/i18n-interactions.spec.ts",
       "tests/visual/locale-first-render.interactions.spec.ts",
       "tests/visual/one-row-toolbar.interactions.spec.ts",
       "tests/visual/panel-layout.interactions.spec.ts",
       "tests/visual/playground-*.interactions.spec.ts",
     ],
+  },
+  // The built VS Code bundle, driven by its own Playwright configuration.
+  webview: {
+    sources: [
+      "packages/editor-web/src/**",
+      "packages/editor-web/scripts/build.ts",
+      "packages/editor-web/playwright.config.ts",
+      "packages/core/src/panel-layout.ts",
+      "packages/react/src/components/**",
+      "packages/react/src/styles/**",
+      "packages/react/src/ui/**",
+    ],
+    specs: ["packages/editor-web/tests/*.spec.ts"],
   },
 } as const satisfies Record<string, InteractionSpecOwner>;
 
@@ -214,15 +228,23 @@ const matchesAny = (globs: readonly string[], file: string) =>
 /** Parity specs run in the parity project, which holds every host's page. */
 export const isParitySpec = (spec: string) => spec.startsWith("tests/parity/");
 
+/** Specs of the VS Code bundle run in its package, which builds it first. */
+export const isWebviewSpec = (spec: string) =>
+  spec.startsWith("packages/editor-web/tests/");
+
 const ownedSpec = (file: string) =>
   Object.values(INTERACTION_SPEC_OWNERS).some((owner) =>
     matchesAny(owner.specs, file),
   );
 
-/** The interaction project's specs, and the parity specs an owner names. */
+/** The interaction project's specs, the parity specs an owner names, and the
+ *  specs of the VS Code bundle. */
 export const interactionSpecs = (repoRoot = REPO_ROOT): string[] =>
   [
     ...new Bun.Glob("tests/{visual,parity}/**/*.spec.ts").scanSync({
+      cwd: repoRoot,
+    }),
+    ...new Bun.Glob("packages/editor-web/tests/**/*.spec.ts").scanSync({
       cwd: repoRoot,
     }),
   ]
@@ -230,8 +252,9 @@ export const interactionSpecs = (repoRoot = REPO_ROOT): string[] =>
     .filter((file) =>
       isParitySpec(file)
         ? ownedSpec(file)
-        : INTERACTION_SPEC_MATCH.test(file) &&
-          !INTERACTION_SPEC_IGNORE.test(file),
+        : isWebviewSpec(file) ||
+          (INTERACTION_SPEC_MATCH.test(file) &&
+            !INTERACTION_SPEC_IGNORE.test(file)),
     )
     .toSorted();
 
@@ -294,7 +317,8 @@ const USAGE =
 
 // `--parity-specs` prints the parity specs the merge queue runs. `--base`
 // prints a workflow step's output lines, space-separated paths:
-// `specs=` for the interaction project and `parity_specs=` for the parity one.
+// `specs=` for the interaction project, `parity_specs=` for the parity one and
+// `webview_specs=` for the VS Code bundle, relative to its package.
 if (import.meta.main) {
   const specs = interactionSpecs();
   if (process.argv.includes("--parity-specs")) {
@@ -314,8 +338,14 @@ if (import.meta.main) {
       `Interaction specs: changed=${changedFiles.length} selected=${selected.length}/${specs.length}`,
     );
     console.log(
-      `specs=${selected.filter((spec) => !isParitySpec(spec)).join(" ")}`,
+      `specs=${selected.filter((spec) => !isParitySpec(spec) && !isWebviewSpec(spec)).join(" ")}`,
     );
     console.log(`parity_specs=${selected.filter(isParitySpec).join(" ")}`);
+    console.log(
+      `webview_specs=${selected
+        .filter(isWebviewSpec)
+        .map((spec) => path.posix.relative("packages/editor-web", spec))
+        .join(" ")}`,
+    );
   }
 }

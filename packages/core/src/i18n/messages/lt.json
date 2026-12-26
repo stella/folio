@@ -661,6 +661,7 @@
       "tableOfContents": "Turinys",
       "watermark": "Vandens ženklas"
     },
+    "toolbarLoadFailed": "Įrankių juosta neįkelta.",
     "trackedChanges": {
       "heldByLock": "Užrakintas turinio valdiklis neleidžia priimti ar atmesti šio pakeitimo.",
       "mainTextOnly": "Pakeitimus galima peržiūrėti tik pagrindiniame tekste.",

@@ -552,6 +552,7 @@ export const messages: FolioMessages = localeMessages([
   "Tablo",
   "İçindekiler Tablosu",
   "Filigran",
+  "Araç çubuğu yüklenemedi.",
   "Kilitli bir içerik denetimi bu değişikliğin kabul edilmesini veya reddedilmesini engelliyor.",
   "Değişiklikler yalnızca ana metinde incelenebilir.",
   "Değiştirildi",

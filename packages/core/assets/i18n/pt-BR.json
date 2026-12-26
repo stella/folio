@@ -661,6 +661,7 @@
       "tableOfContents": "Sumário",
       "watermark": "Marca-d'água"
     },
+    "toolbarLoadFailed": "A barra de ferramentas não foi carregada.",
     "trackedChanges": {
       "heldByLock": "Um controle de conteúdo bloqueado impede que esta alteração seja aceita ou rejeitada.",
       "mainTextOnly": "As alterações só podem ser revisadas no texto principal.",

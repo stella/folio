@@ -661,6 +661,7 @@
       "tableOfContents": "Obsah",
       "watermark": "Vodotlač"
     },
+    "toolbarLoadFailed": "Panel nástrojov sa nenačítal.",
     "trackedChanges": {
       "heldByLock": "Uzamknutý ovládací prvok obsahu bráni prijatiu alebo odmietnutiu tejto zmeny.",
       "mainTextOnly": "Zmeny možno prechádzať a vybavovať len v hlavnom texte.",

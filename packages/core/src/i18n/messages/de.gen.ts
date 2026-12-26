@@ -552,6 +552,7 @@ export const messages: FolioMessages = localeMessages([
   "Tabelle",
   "Inhaltsverzeichnis",
   "Wasserzeichen",
+  "Die Symbolleiste wurde nicht geladen.",
   "Ein gesperrtes Inhaltssteuerelement verhindert, dass diese Änderung angenommen oder abgelehnt wird.",
   "Änderungen lassen sich nur im Haupttext prüfen.",
   "Ersetzt",

@@ -661,6 +661,7 @@
       "tableOfContents": "目录",
       "watermark": "水印"
     },
+    "toolbarLoadFailed": "工具栏未能加载。",
     "trackedChanges": {
       "heldByLock": "已锁定的内容控件阻止接受或拒绝此修订。",
       "mainTextOnly": "只能在正文中审阅修订。",
