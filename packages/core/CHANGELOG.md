@@ -1,5 +1,24 @@
 # @stll/folio-core
 
+## 0.109.0
+
+### Minor Changes
+
+- [#5084](https://github.com/stella/folio/pull/5084) [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When the text of a suggested replacement goes back into a room's document, the text it replaced is struck again with it, in one step to undo.
+
+- [#5066](https://github.com/stella/folio/pull/5066) [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text a person typed or pasted in an edit the room cannot merge goes back into the document where its place is now, as its author typed it. `localEditRefused` then carries `textReturned`.
+
+### Patch Changes
+
+- [#5080](https://github.com/stella/folio/pull/5080) [`204cb5a`](https://github.com/stella/folio/commit/204cb5ad92fad3114ee81c7ef6a414a1b955ae32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A content control bound to a document property shows the property's value when a file opens, also where the file holds an older text. Splitting the control's paragraph, or pasting paragraphs before it, now saves the value that was shown.
+
+- [#5087](https://github.com/stella/folio/pull/5087) [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the document and its edits when a React editor is hidden and shown again, and report an edit made just before to `onChange` once the editor is shown. In a room, or after a failed load, the editor opens the host's source again. An opened document has one wait for its first layout, also when its view mounts during that wait. A malformed model given to `loadDocument` leaves a running load alone.
+
+- [#5081](https://github.com/stella/folio/pull/5081) [`04d364b`](https://github.com/stella/folio/commit/04d364bfb448072c16842f19968997c3cee0594e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked change in a text box is listed once. A file holds a text box twice, as a drawing and as a picture for older readers, and the change in the second copy was listed as another, unsupported one, after a save and in files other editors wrote. A change only one of the copies states is still listed.
+- Updated dependencies [[`c516636`](https://github.com/stella/folio/commit/c516636fc9a557319d25702536be329fae1db8ab), [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c), [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6)]:
+  - @stll/utf8-boundaries@0.3.0
+  - @stll/docx-core@0.66.0
+
 ## 0.108.0
 
 ### Minor Changes
