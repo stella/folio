@@ -179,6 +179,7 @@ export const INTERACTION_SPEC_OWNERS = {
     specs: [
       "tests/visual/i18n-interactions.spec.ts",
       "tests/visual/locale-first-render.interactions.spec.ts",
+      "tests/visual/one-row-toolbar.interactions.spec.ts",
       "tests/visual/panel-layout.interactions.spec.ts",
       "tests/visual/playground-*.interactions.spec.ts",
     ],

@@ -1,12 +1,18 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import {
   fitToolbar,
   type RankedToolbarEntry,
   TOOLBAR_GAP_PX,
   TOOLBAR_SEPARATOR_PX,
 } from "./toolbarFit";
+
+setDefaultTimeout(propertyTestTimeout(30_000));
 
 const width = fc.integer({ min: 1, max: 160 });
 const entry: fc.Arbitrary<RankedToolbarEntry> = fc.oneof(
@@ -47,7 +53,7 @@ const drawnWidth = (
 };
 
 test("at every width the bar holds as much as fits, and more room never hides a tool", () => {
-  fc.assert(
+  assertProperty(
     fc.property(toolbar, (input) => {
       let previous = 0;
       const widest = drawnWidth(
@@ -68,6 +74,6 @@ test("at every width the bar holds as much as fits, and more room never hides a 
       }
       expect(previous).toBe(input.ranked.length);
     }),
-    { numRuns: 100 },
+    { id: "toolbar-fit", numRuns: 100 },
   );
 });

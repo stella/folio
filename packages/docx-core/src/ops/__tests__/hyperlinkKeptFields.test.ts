@@ -5,10 +5,13 @@
  * goes once the link points to an anchor in this one, and the link's runs
  * keep how they look.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import type {
   Document,
   Hyperlink,
@@ -20,6 +23,8 @@ import { contractViolation } from "../contract";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import type { HyperlinkEditorIntent } from "../hyperlinkIntent";
 import { OP_STORIES } from "../types";
+
+setDefaultTimeout(propertyTestTimeout(30_000));
 
 const FIELDS = {
   rId: "rIdLink",
