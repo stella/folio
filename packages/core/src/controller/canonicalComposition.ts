@@ -306,6 +306,7 @@ export const createCanonicalComposition = (
     completion: CompositionCompletionEvidence,
     finalText?: string | null,
   ) => void;
+  updated: (text: string) => void;
   flushed: (view: EditorView) => void;
   recover: (view: EditorView) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
