@@ -1,0 +1,5 @@
+{
+  "reason": "Reading a straight line's outline from its own markup, its style and the theme, and painting it on the page and in the display list, run whenever a document opens. Pasting a drawing kept as markup is part of the editor's own paste handling.",
+  "react": { "minified": 5450, "gzip": 2050 },
+  "vue": { "minified": 5450, "gzip": 1850 }
+}
