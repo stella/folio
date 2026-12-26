@@ -37,6 +37,7 @@ import {
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
 import { closestHtmlElement, findHtmlElement } from "../../utils/domGuards";
 import { readPaintedStart } from "../../utils/paintedPositions";
+import { expectParagraphAttrs } from "../attrs";
 import { isNavigationKey } from "../nativeSelection";
 import { directionIsRtl } from "../paragraphDirection";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
@@ -610,9 +611,10 @@ export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState
         // Cmd with an arrow goes to the line's end, wherever markers stand.
         if (event.metaKey || !isNavigationKey(event)) return false;
         const { state } = view;
-        const rtl = directionIsRtl(
-          state.selection.$head.parent.attrs["direction"],
-        );
+        const { parent } = state.selection.$head;
+        const rtl =
+          parent.type.name === "paragraph" &&
+          directionIsRtl(expectParagraphAttrs(parent).direction);
         const next = selectionAcrossAtomicRange(
           state.selection,
           {
@@ -635,7 +637,7 @@ export function createTemplatePreviewValuesPlugin(): Plugin<TemplatePreviewState
 /** The marker whose value is painted at a point of the body's pages. */
 export const shownTemplateMarkerAt = (
   state: EditorState,
-  { clientX, clientY }: { clientX: number; clientY: number },
+  { clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">,
 ): AtomicRange | undefined => {
   const run = findHtmlElement(
     document.elementsFromPoint(clientX, clientY),

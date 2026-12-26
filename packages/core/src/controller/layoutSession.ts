@@ -70,10 +70,7 @@ export const templatePreviewOf = (
     : { entries, hidden, mode };
 };
 
-/**
- * Whether a preview needs other pages than the painted one: values and hidden
- * blocks are laid out as text.
- */
+/** Whether a preview needs other pages than the painted one. */
 export const needsTemplatePreviewLayout = (
   painted: LayoutTemplatePreview,
   next: LayoutTemplatePreview,

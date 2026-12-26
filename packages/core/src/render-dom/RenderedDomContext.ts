@@ -4,6 +4,7 @@
  * chrome, and plugin surfaces without duplicating range geometry.
  */
 
+import { spanHoldsCaret, spanTextOffset } from "../internal/paintedSpan";
 import {
   collapsedCarets,
   gapCarets,
@@ -18,8 +19,6 @@ import {
   createTextStreamRange,
   descendantTextNodes,
   measurePaintedSpanRange,
-  spanHoldsCaret,
-  spanTextOffset,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
 import type { CaretLookup } from "../layout-bridge/engine/selectionRects";

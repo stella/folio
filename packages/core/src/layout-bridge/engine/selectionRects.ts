@@ -8,6 +8,7 @@
  * of rectangles that cover the selected text across all pages and fragments.
  */
 
+import { lineHoldsCaret } from "../../internal/lineCaret";
 import { textRunPositionAt } from "../../internal/textRunSlice";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
@@ -42,7 +43,7 @@ import {
 import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
 import { indexBlocksById } from "./blockIndex";
 import { getPageTop } from "./hitTest";
-import { computeLinePmRange, lineHoldsCaret } from "./linePmRange";
+import { computeLinePmRange } from "./linePmRange";
 import {
   type PlacedCellParagraph,
   type PlacedTableCell,

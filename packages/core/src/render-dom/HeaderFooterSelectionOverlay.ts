@@ -1,5 +1,6 @@
 import type { EditorView } from "prosemirror-view";
 
+import { spanTextOffset } from "../internal/paintedSpan";
 import {
   type CollapsedLineEdgeCaretGeometry,
   findCollapsedLineEdgeCaretTarget,
@@ -16,7 +17,6 @@ import {
   createTextStreamRange,
   descendantTextNodes,
   measurePaintedSpanRange,
-  spanTextOffset,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
 import type { DisplayMode } from "../managers/EditorModeManager";

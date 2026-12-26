@@ -16,9 +16,14 @@ import { type Plugin, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import {
+  isPaintedAsOnePiece,
+  positionBesideSpan,
+  spanHoldsCaret,
+  spanTextOffset,
+} from "../../internal/paintedSpan";
+import {
   findCollapsedLineEdgeCaretTarget,
   findPositionInSpan,
-  positionBesideSpan,
 } from "../../layout-bridge/dom/clickToPositionDom";
 import {
   findBodyEmptyRuns,
@@ -27,9 +32,6 @@ import {
 import {
   createTextStreamRange,
   descendantTextNodes,
-  isPaintedAsOnePiece,
-  spanHoldsCaret,
-  spanTextOffset,
   totalTextLength,
 } from "../../layout-bridge/dom/textStreamDom";
 import { scrollEditorElementIntoView } from "../../paged-layout/editorScrollRoot";

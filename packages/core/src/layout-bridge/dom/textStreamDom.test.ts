@@ -1,11 +1,39 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { acquireHarnessDom } from "../../../../../test/harnessDom";
 import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import { paintedTextOffset } from "./textStreamDom";
+import { spanTextOffset } from "../../internal/paintedSpan";
+
+let releaseDom: (() => void) | undefined;
+beforeAll(() => {
+  releaseDom = acquireHarnessDom();
+});
+afterAll(() => {
+  releaseDom?.();
+});
+
+type PaintedOffset = {
+  pmStart: number;
+  pmEnd: number;
+  pmPosition: number;
+  textLength: number;
+};
+
+const paintedTextOffset = ({
+  pmStart,
+  pmEnd,
+  pmPosition,
+  textLength,
+}: PaintedOffset): number => {
+  const span = document.createElement("span");
+  span.dataset["pmStart"] = String(pmStart);
+  span.dataset["pmEnd"] = String(pmEnd);
+  return spanTextOffset(span, pmPosition, textLength);
+};
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 

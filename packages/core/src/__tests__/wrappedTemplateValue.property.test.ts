@@ -14,16 +14,14 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { lineHoldsCaret } from "../internal/lineCaret";
 import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templatePreviewFlow";
 import { findPositionInSpan } from "../layout-bridge/dom/clickToPositionDom";
 import {
   descendantTextNodes,
   measurePaintedSpanRange,
 } from "../layout-bridge/dom/textStreamDom";
-import {
-  computeLinePmRange,
-  lineHoldsCaret,
-} from "../layout-bridge/engine/linePmRange";
+import { computeLinePmRange } from "../layout-bridge/engine/linePmRange";
 import type {
   MeasuredLine,
   ParagraphBlock,

@@ -1,4 +1,7 @@
-import { TEMPLATE_PREVIEW_RUN_CLASS } from "../../internal/templatePreviewRunClass";
+import {
+  isPaintedAsOnePiece,
+  spanTextOffset,
+} from "../../internal/paintedSpan";
 import { readPaintedEnd, readPaintedStart } from "../../utils/paintedPositions";
 
 export type TextBoundary = { node: Text; offset: number };
@@ -31,97 +34,6 @@ export const totalTextLength = (nodes: readonly Text[]): number => {
   let length = 0;
   for (const node of nodes) length += node.length;
   return length;
-};
-
-type PaintedTextOffsetOptions = {
-  pmStart: number;
-  pmEnd: number;
-  pmPosition: number;
-  textLength: number;
-};
-
-/**
- * Where a position stands in a span's painted text. The span's ends are the
- * text's ends whatever its length: a template value or a field result has more
- * or fewer characters than the positions it stands for.
- */
-export const paintedTextOffset = ({
-  pmStart,
-  pmEnd,
-  pmPosition,
-  textLength,
-}: PaintedTextOffsetOptions): number => {
-  if (pmPosition >= pmEnd) return textLength;
-  if (pmEnd - pmStart === 1) return 0;
-  return Math.max(0, Math.min(textLength, pmPosition - pmStart));
-};
-
-/**
- * Whether the reader meets a painted span as one piece: a field result, or a
- * value painted in place of its marker, whose characters are none of the
- * document's. A place inside one is one of its ends.
- */
-export const isPaintedAsOnePiece = (
-  span: HTMLElement,
-  textLength: number,
-): boolean => {
-  if (span.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS)) return true;
-  const start = readPaintedStart(span);
-  const end = readPaintedEnd(span);
-  return (
-    textLength > 1 &&
-    start !== undefined &&
-    end !== undefined &&
-    end - start === 1
-  );
-};
-
-/**
- * Whether the caret at a position stands in a span. A value painted in more
- * than one span gives each its marker's range: the caret before it is in the
- * first, the one after it in the last.
- */
-export const spanHoldsCaret = (
-  span: HTMLElement,
-  pmPosition: number,
-): boolean => {
-  const start = readPaintedStart(span) ?? Number.NaN;
-  const end = readPaintedEnd(span) ?? Number.NaN;
-  if (!(pmPosition >= start && pmPosition <= end)) return false;
-  const shown = span.dataset["templatePreviewEnd"];
-  if (shown === undefined) return true;
-  return shown === (pmPosition === start ? "start" : "end");
-};
-
-/**
- * The end of the marker a pointer over or beside a span of a value resolves
- * to. A span that shows one of them is that end, wherever in it the pointer
- * is; any other leaves it to the nearer side.
- */
-export const shownPreviewEndPosition = (
-  span: HTMLElement,
-): number | undefined => {
-  switch (span.dataset["templatePreviewEnd"]) {
-    case "start":
-      return readPaintedStart(span);
-    case "end":
-      return readPaintedEnd(span);
-    default:
-      return undefined;
-  }
-};
-
-/** Where a position stands in the text a span paints. */
-export const spanTextOffset = (
-  span: HTMLElement,
-  pmPosition: number,
-  textLength: number,
-): number => {
-  const pmStart = readPaintedStart(span) ?? Number.NaN;
-  const pmEnd = readPaintedEnd(span) ?? Number.NaN;
-  if (pmPosition > pmStart && isPaintedAsOnePiece(span, textLength))
-    return textLength;
-  return paintedTextOffset({ pmStart, pmEnd, pmPosition, textLength });
 };
 
 export const textBoundaryAt = (

@@ -1,5 +1,12 @@
 import { panic } from "better-result";
 
+import {
+  isPaintedAsOnePiece,
+  positionBesideSpan,
+  shownPreviewEndPosition,
+  spanHoldsCaret,
+  spanTextOffset,
+} from "../../internal/paintedSpan";
 import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 /**
  * DOM-based Click-to-Position Mapping
@@ -36,12 +43,8 @@ import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
   descendantTextNodes,
-  isPaintedAsOnePiece,
   logicalTextOffset,
   measurePaintedSpanRange,
-  shownPreviewEndPosition,
-  spanHoldsCaret,
-  spanTextOffset,
   textBoundaryAt,
   totalTextLength,
 } from "./textStreamDom";
@@ -129,20 +132,6 @@ export function clickToPositionDom(
   // Fallback: Find nearest text span on the page
   return findNearestSpan(container, pageEl, clientX, clientY, zoom);
 }
-
-/** The end of a span on the side of it the pointer is. */
-export const positionBesideSpan = (
-  span: HTMLElement,
-  clientX: number,
-): number => {
-  const shownEnd = shownPreviewEndPosition(span);
-  if (shownEnd !== undefined) return shownEnd;
-  const end =
-    clientX < span.getBoundingClientRect().left
-      ? readPaintedStart(span)
-      : readPaintedEnd(span);
-  return end ?? Number.NaN;
-};
 
 /** Keeps a queried height clear of the pixel a run's box shares with its edge. */
 const GLYPH_BOX_INSET_PX = 1;

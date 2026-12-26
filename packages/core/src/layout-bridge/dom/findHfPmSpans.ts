@@ -9,6 +9,7 @@
  * share a header by rId share both the painted spans and the EditorView).
  */
 
+import { positionBesideSpan } from "../../internal/paintedSpan";
 import {
   hasPaintedRange,
   PAINTED_RANGE_SELECTOR,
@@ -17,7 +18,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
-import { findPositionInSpan, positionBesideSpan } from "./clickToPositionDom";
+import { findPositionInSpan } from "./clickToPositionDom";
 
 export type HfSlotKind = "header" | "footer";
 
