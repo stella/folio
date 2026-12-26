@@ -1,0 +1,5 @@
+{
+  "reason": "Removing a table row hands its vertical merges and their words to the next row; operations are applied synchronously, so this cannot load later.",
+  "react": { "docxOps": 3080 },
+  "vue": { "docxOps": 3080 }
+}

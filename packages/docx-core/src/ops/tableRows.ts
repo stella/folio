@@ -55,6 +55,8 @@ import {
   removalOrphansAMerge,
   rowsWithoutRow,
   rowsWithRow,
+  STRANDED_MERGE_MESSAGE,
+  strandsAPendingMerge,
 } from "./tableRowRemoval";
 import { applyTableOp } from "./tables";
 import { permitsRestoredFinalMark, trackTableRows } from "./tableTracking";
@@ -167,6 +169,16 @@ const commitRows = ({
       reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
       message:
         "A row edit keeps every vertical merge under the cell that starts it.",
+    });
+  }
+  if (
+    op.type !== DOCUMENT_OP_TYPES.SET_TABLE_ROWS &&
+    strandsAPendingMerge(location.table, rows)
+  ) {
+    return refused({
+      op,
+      reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
+      message: STRANDED_MERGE_MESSAGE,
     });
   }
   if (

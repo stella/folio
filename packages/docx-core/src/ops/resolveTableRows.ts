@@ -70,9 +70,12 @@ import {
 } from "./tableRevisionRecords";
 import {
   mergesRejoinAbove,
+  pendingMergeOwner,
   removalOrphansAMerge,
   rowsWithoutInsertedRow,
   rowsWithoutRow,
+  STRANDED_MERGE_MESSAGE,
+  strandsAPendingMerge,
   withVerticalMerge,
 } from "./tableRowRemoval";
 import {
@@ -1380,6 +1383,25 @@ const removesEveryCell = ({ table, ids, reject }: RemovesEveryCellOptions) =>
     }),
   ) && table.rows.some((row) => row.cells.length > 0);
 
+/**
+ * The inserted row as its rejection takes it out: a merge the same decision
+ * rejects, stated in its record alone, never joined the row below.
+ */
+const withoutRejectedMerges = (
+  row: TableRow,
+  ids: ReadonlySet<number>,
+): TableRow => ({
+  ...row,
+  cells: row.cells.map((cell) => {
+    const { structuralChange, ...plain } = cell;
+    return structuralChange?.type === "tableCellMerge" &&
+      ids.has(structuralChange.info.id) &&
+      cell.formatting?.vMerge === undefined
+      ? plain
+      : cell;
+  }),
+});
+
 type ResolveTableRowsOptions = {
   document: Document;
   op: ResolveRevisionOp;
@@ -1426,6 +1448,8 @@ const marksInRemovedStructure = (
     for (const [rowIndex, slots] of grid.value.rows.entries()) {
       if (removes(table.rows[rowIndex]?.structuralChange)) continue;
       for (const slot of slots) {
+        const pending = pendingMergeOwner(grid.value.rows, rowIndex, slot);
+        if (pending !== undefined) kept.add(pending);
         if (
           slot.ownerRow === rowIndex ||
           (reject && mergesRejoinAbove(table, slot.ownerRow))
@@ -1609,7 +1633,13 @@ export const resolveTableRows = ({
       const added = change.type === "tableRowInsertion";
       if (added !== (op.decision === REVISION_DECISIONS.ACCEPT)) {
         const remaining = added
-          ? rowsWithoutInsertedRow({ ...table, rows }, rowIndex)
+          ? rowsWithoutInsertedRow(
+              {
+                ...table,
+                rows: rows.with(rowIndex, withoutRejectedMerges(row, ids)),
+              },
+              rowIndex,
+            )
           : rowsWithoutRow({ ...table, rows }, rowIndex);
         rows.splice(0, rows.length, ...remaining);
         continue;
@@ -1619,6 +1649,31 @@ export const resolveTableRows = ({
       rows[rowIndex] = next;
       rowIndex += 1;
     }
+    // The decision settles the merge records it names once the rows are done.
+    const decided = (list: readonly TableRow[]): TableRow[] =>
+      list.map((row) => ({
+        ...row,
+        cells: row.cells.map((cell) =>
+          cell.structuralChange?.type === "tableCellMerge" &&
+          ids.has(cell.structuralChange.info.id)
+            ? withMergeDecided({ cell, change: cell.structuralChange, reject })
+            : cell,
+        ),
+      }));
+    if (
+      grid === undefined &&
+      strandsAPendingMerge(
+        { ...table, rows: decided(table.rows) },
+        decided(rows),
+      )
+    )
+      return Result.err(
+        new DocumentOpRefusal({
+          opType: op.type,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
+          message: STRANDED_MERGE_MESSAGE,
+        }),
+      );
     if (removalOrphansAMerge(table, rows)) {
       if (grid?.geometryChange?.type !== "deleteColumn")
         return Result.err(

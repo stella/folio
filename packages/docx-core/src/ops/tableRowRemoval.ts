@@ -22,8 +22,60 @@ import {
 } from "../model/tableCellVerticalMerge";
 import { gridSpanInColumns } from "../model/tableGridLimits";
 import { rangeBoundaryDefinitions } from "./rangeBoundaries";
-import { tableGrid } from "./tableGrid";
-import { DOCUMENT_OP_TYPES } from "./types";
+import { type GridCell, tableGrid } from "./tableGrid";
+import {
+  DOCUMENT_OP_TYPES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "./types";
+
+type SlotSpan = { start: number; end: number };
+const inSpan =
+  ({ start, end }: SlotSpan) =>
+  (slot: GridCell): boolean =>
+    slot.start === start && slot.end === end;
+
+/**
+ * Every row's cells with the merge each belongs to. A table whose rows do not
+ * all cover one grid still states merges between rows that line up: those are
+ * read cell by cell, so a row beside the irregular one loses no words.
+ */
+const mergeSlots = (table: Table): readonly (readonly GridCell[])[] => {
+  const grid = tableGrid(table, DOCUMENT_OP_TYPES.DELETE_ROW);
+  if (grid.isOk()) return grid.value.rows;
+  if (table.formatting?.gridChange !== undefined) return [];
+  const rows: GridCell[][] = [];
+  for (const [rowIndex, row] of table.rows.entries()) {
+    let position = row.formatting?.gridBefore ?? 0;
+    rows.push(
+      row.cells.map((cell, index) => {
+        const start = position;
+        position += gridSpanInColumns(cell.formatting?.gridSpan);
+        const above =
+          tableCellVerticalMerge(cell.formatting?.vMerge) ===
+          TABLE_CELL_VERTICAL_MERGES.CONTINUE
+            ? rows[rowIndex - 1]?.find(inSpan({ start, end: position }))
+            : undefined;
+        const continued =
+          above !== undefined &&
+          tableCellVerticalMerge(above.cell.formatting?.vMerge) !==
+            TABLE_CELL_VERTICAL_MERGES.NONE
+            ? above
+            : undefined;
+        return {
+          cell,
+          row: rowIndex,
+          index,
+          start,
+          end: position,
+          ownerRow: continued?.ownerRow ?? rowIndex,
+          ownerIndex: continued?.ownerIndex ?? index,
+        };
+      }),
+    );
+  }
+  return rows;
+};
 
 /**
  * The cells of row `rowIndex` that own a vertical merge the next row
@@ -35,11 +87,12 @@ export const mergeOwnersContinuedBelow = (
   table: Table,
   rowIndex: number,
 ): ReadonlySet<TableCell> => {
-  const grid = tableGrid(table, DOCUMENT_OP_TYPES.DELETE_ROW);
-  if (grid.isErr()) return new Set();
-  const removed = grid.value.rows[rowIndex] ?? [];
+  const slots = mergeSlots(table);
+  const removed = slots[rowIndex] ?? [];
   const owners = new Set<TableCell>();
-  for (const slot of grid.value.rows[rowIndex + 1] ?? []) {
+  for (const slot of slots[rowIndex + 1] ?? []) {
+    const pending = pendingOwnerAbove(slot, removed);
+    if (pending !== undefined) owners.add(pending);
     if (slot.ownerRow !== rowIndex) continue;
     const owner = removed.find((entry) => entry.index === slot.ownerIndex);
     if (owner !== undefined) owners.add(owner.cell);
@@ -51,30 +104,216 @@ type CellMergeRecord = Extract<
   TableCellStructuralChange,
   { type: "tableCellMerge" }
 >;
-/** Whether the record says the cell continued a vertical merge before it. */
-const recordsContinuation = (
+const isMergeRecord = (
   record: TableCellStructuralChange | undefined,
-): record is CellMergeRecord =>
-  record?.type === "tableCellMerge" &&
-  record.verticalMergeOriginal === TABLE_CELL_VERTICAL_MERGES.CONTINUE;
+): record is CellMergeRecord => record?.type === "tableCellMerge";
+
+type VerticalMerge = ReturnType<typeof tableCellVerticalMerge>;
+const recordedMerge = (
+  merge: CellMergeRecord["verticalMerge"],
+): VerticalMerge => {
+  switch (merge) {
+    case "rest":
+      return TABLE_CELL_VERTICAL_MERGES.RESTART;
+    case "continue":
+      return TABLE_CELL_VERTICAL_MERGES.CONTINUE;
+    case undefined:
+      return TABLE_CELL_VERTICAL_MERGES.NONE;
+    default: {
+      const unreachable: never = merge;
+      return unreachable;
+    }
+  }
+};
+
+/** The cell's vertical merge once its pending merge record is decided. */
+const decidedMerge = (
+  cell: TableCell,
+  view: RevisionDecision,
+): VerticalMerge => {
+  const record = cell.structuralChange;
+  const stated = cell.formatting?.vMerge;
+  if (!isMergeRecord(record)) return tableCellVerticalMerge(stated);
+  if (view === REVISION_DECISIONS.REJECT)
+    return recordedMerge(record.verticalMergeOriginal);
+  return stated ?? recordedMerge(record.verticalMerge);
+};
+
+/**
+ * Whether `cell` merges only once its pending record is accepted. A file can
+ * state a suggested merge in the record alone, with no `vMerge` beside it.
+ */
+const mergesOnAccept = (cell: TableCell): boolean =>
+  tableCellVerticalMerge(cell.formatting?.vMerge) ===
+    TABLE_CELL_VERTICAL_MERGES.NONE &&
+  decidedMerge(cell, REVISION_DECISIONS.ACCEPT) !==
+    TABLE_CELL_VERTICAL_MERGES.NONE;
+
+/** Whether the cell continues a merge under either decision. */
+const canContinue = (cell: TableCell): boolean =>
+  Object.values(REVISION_DECISIONS).some(
+    (view) => decidedMerge(cell, view) === TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+  );
+
+/** The cell whose pending merge, once accepted, `slot` below continues. */
+const pendingOwnerAbove = (
+  slot: GridCell,
+  above: readonly GridCell[],
+): TableCell | undefined => {
+  if (
+    !mergesOnAccept(slot.cell) ||
+    decidedMerge(slot.cell, REVISION_DECISIONS.ACCEPT) !==
+      TABLE_CELL_VERTICAL_MERGES.CONTINUE
+  )
+    return undefined;
+  const owner = above.find(inSpan(slot))?.cell;
+  return owner !== undefined &&
+    decidedMerge(owner, REVISION_DECISIONS.ACCEPT) ===
+      TABLE_CELL_VERTICAL_MERGES.RESTART
+    ? owner
+    : undefined;
+};
+
+/**
+ * The cell starting the merge that `slot` of row `rowIndex` continues once
+ * the pending records are accepted, however many rows above it stands.
+ */
+export const pendingMergeOwner = (
+  rows: readonly (readonly GridCell[])[],
+  rowIndex: number,
+  slot: GridCell,
+): TableCell | undefined => {
+  let below = slot;
+  for (let index = rowIndex - 1; index >= 0; index -= 1) {
+    const above = rows[index] ?? [];
+    const owner = pendingOwnerAbove(below, above);
+    if (owner !== undefined) return owner;
+    const next = above.find(inSpan(below));
+    if (next === undefined || !mergesOnAccept(next.cell)) return undefined;
+    below = next;
+  }
+  return undefined;
+};
+
+type AnchoredRecordsOptions = {
+  cell: TableCell;
+  /** The decisions under which the cell now starts the merge it continued. */
+  starts: Record<RevisionDecision, boolean>;
+  /** Whether the row below continues the cell's merge under the decision. */
+  continues: (view: RevisionDecision) => boolean;
+};
+/**
+ * The cell with the merge its records continue started in the cell itself, or
+ * no merge where no later row continues it. A record left stating no merge at
+ * all goes. The same cell where nothing changes.
+ */
+const withRecordsAnchored = ({
+  cell,
+  starts,
+  continues,
+}: AnchoredRecordsOptions): TableCell => {
+  const anchored = (
+    record: TableCellStructuralChange | undefined,
+  ): TableCellStructuralChange | undefined => {
+    if (!isMergeRecord(record)) return record;
+    const { verticalMerge, verticalMergeOriginal, ...rest } = record;
+    const restarted = (
+      merge: CellMergeRecord["verticalMerge"],
+      view: RevisionDecision,
+    ) => {
+      if (merge !== "continue" || !starts[view]) return merge;
+      return continues(view) ? "rest" : undefined;
+    };
+    const next = restarted(verticalMerge, REVISION_DECISIONS.ACCEPT);
+    const original = restarted(
+      verticalMergeOriginal,
+      REVISION_DECISIONS.REJECT,
+    );
+    if (next === verticalMerge && original === verticalMergeOriginal)
+      return record;
+    if (starts.accept && next === undefined && original === undefined)
+      return undefined;
+    return {
+      ...rest,
+      ...(next === undefined ? {} : { verticalMerge: next }),
+      ...(original === undefined ? {} : { verticalMergeOriginal: original }),
+    };
+  };
+  const structuralChange = anchored(cell.structuralChange);
+  const propertyChanges = cell.propertyChanges?.map((property) => {
+    const { previousStructuralChange, ...plain } = property;
+    const previous = anchored(previousStructuralChange);
+    if (previous === previousStructuralChange) return property;
+    return previous === undefined
+      ? plain
+      : { ...plain, previousStructuralChange: previous };
+  });
+  if (
+    structuralChange === cell.structuralChange &&
+    (propertyChanges ?? []).every(
+      (property, index) => property === cell.propertyChanges?.[index],
+    )
+  )
+    return cell;
+  const { structuralChange: _record, ...plain } = cell;
+  return {
+    ...plain,
+    ...(structuralChange === undefined ? {} : { structuralChange }),
+    ...(propertyChanges === undefined ? {} : { propertyChanges }),
+  };
+};
+
+/**
+ * `owner` as it stands in place of `continuation`, the cell it hands its merge
+ * to. Rejecting the merge gives the continuation the merge its own record
+ * names, unless that one ran on from the owner's.
+ */
+const withOwnEarlierMerge = (
+  owner: TableCell,
+  { structuralChange: record }: TableCell,
+): TableCell => {
+  const own = owner.structuralChange;
+  if (
+    !isMergeRecord(own) ||
+    !isMergeRecord(record) ||
+    recordedMerge(record.verticalMergeOriginal) ===
+      TABLE_CELL_VERTICAL_MERGES.CONTINUE ||
+    record.verticalMergeOriginal === own.verticalMergeOriginal
+  )
+    return owner;
+  const { verticalMergeOriginal: _owners, ...kept } = own;
+  return {
+    ...owner,
+    structuralChange:
+      record.verticalMergeOriginal === undefined
+        ? kept
+        : { ...kept, verticalMergeOriginal: record.verticalMergeOriginal },
+  };
+};
+
+/** The blocks a continuation holds besides empty paragraphs. */
+const wordsHeld = (cell: TableCell): TableCell["content"] =>
+  cell.content.filter(
+    (block) => block.type !== "paragraph" || block.content.length > 0,
+  );
 
 /**
  * The row after `rowIndex` once that row is removed, when the removed row
  * starts a vertical merge the next row continues: the merge then starts in
  * the next row, with the removed cell's properties and content; it is no
  * merge at all when no later row continues it. Content the continuation held
- * stays after the moved content. `undefined` when the removed row starts no
- * merge that continues.
+ * stays after the moved content. A merge that is only suggested, or that a
+ * suggestion takes away, moves the same way, in its records. `undefined` when
+ * the removed row starts no merge that continues.
  */
 const withMergesHandedOn = (
   table: Table,
   rowIndex: number,
 ): TableRow | undefined => {
-  const grid = tableGrid(table, DOCUMENT_OP_TYPES.DELETE_ROW);
-  if (grid.isErr()) return undefined;
-  const removed = grid.value.rows[rowIndex] ?? [];
-  const following = grid.value.rows[rowIndex + 1] ?? [];
-  const later = grid.value.rows[rowIndex + 2] ?? [];
+  const slots = mergeSlots(table);
+  const removed = slots[rowIndex] ?? [];
+  const following = slots[rowIndex + 1] ?? [];
+  const later = slots[rowIndex + 2] ?? [];
   const nextRow = table.rows[rowIndex + 1];
   if (nextRow === undefined) return undefined;
   let handed = false;
@@ -82,55 +321,43 @@ const withMergesHandedOn = (
     const slot = following.find((entry) => entry.index === index);
     if (slot === undefined) return cell;
     const merge = tableCellVerticalMerge(cell.formatting?.vMerge);
-    const change = cell.structuralChange;
-    if (
-      table.formatting?.gridChange?.geometryChange === undefined &&
-      merge !== TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
-      [
-        change,
-        ...(cell.propertyChanges ?? []).map(
-          ({ previousStructuralChange }) => previousStructuralChange,
-        ),
-      ].some(recordsContinuation) &&
-      removed.some(
-        (entry) =>
-          entry.start === slot.start &&
-          entry.end === slot.end &&
-          tableCellVerticalMerge(entry.cell.formatting?.vMerge) ===
-            TABLE_CELL_VERTICAL_MERGES.RESTART,
-      )
-    ) {
-      // Its earlier continuation used the row we just removed as its owner.
-      // A later rejection must keep the surviving merge anchored here.
-      handed = true;
-      const keepsContinuations = later.some(
-        ({ ownerRow, ownerIndex }) =>
-          ownerRow === rowIndex + 1 && ownerIndex === index,
-      );
-      const anchored = (
-        record: TableCellStructuralChange,
-      ): TableCellStructuralChange => {
-        if (!recordsContinuation(record)) return record;
-        const { verticalMergeOriginal: _removed, ...kept } = record;
-        return keepsContinuations
-          ? { ...kept, verticalMergeOriginal: "rest" }
-          : kept;
-      };
-      const propertyChanges = cell.propertyChanges?.map((property) =>
-        property.previousStructuralChange === undefined
-          ? property
-          : {
-              ...property,
-              previousStructuralChange: anchored(
-                property.previousStructuralChange,
-              ),
+    const pendingOwner = pendingOwnerAbove(slot, removed);
+    const reanchored =
+      merge === TABLE_CELL_VERTICAL_MERGES.CONTINUE
+        ? cell
+        : withRecordsAnchored({
+            cell,
+            starts: {
+              accept: pendingOwner !== undefined,
+              // Its earlier continuation used the row we just removed as its
+              // owner. A later rejection must keep the merge anchored here.
+              reject:
+                table.formatting?.gridChange?.geometryChange === undefined &&
+                removed.some(
+                  (entry) =>
+                    inSpan(slot)(entry) &&
+                    decidedMerge(entry.cell, REVISION_DECISIONS.REJECT) ===
+                      TABLE_CELL_VERTICAL_MERGES.RESTART,
+                ),
             },
-      );
+            continues: (view) =>
+              later.some(
+                (entry) =>
+                  inSpan(slot)(entry) &&
+                  decidedMerge(entry.cell, view) ===
+                    TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+              ),
+          });
+    if (pendingOwner !== undefined) {
+      handed = true;
       return {
-        ...cell,
-        ...(change === undefined ? {} : { structuralChange: anchored(change) }),
-        ...(propertyChanges === undefined ? {} : { propertyChanges }),
+        ...reanchored,
+        content: [...pendingOwner.content, ...wordsHeld(cell)],
       };
+    }
+    if (reanchored !== cell) {
+      handed = true;
+      return reanchored;
     }
     if (
       slot.ownerRow !== rowIndex ||
@@ -140,14 +367,18 @@ const withMergesHandedOn = (
     const owner = removed.find((entry) => entry.index === slot.ownerIndex);
     if (owner === undefined) return cell;
     handed = true;
+    // A pending record below may continue the merge under one decision only.
     const continues = later.some(
-      (entry) => entry.start === slot.start && entry.ownerRow === rowIndex,
+      (entry) =>
+        entry.start === slot.start &&
+        (entry.ownerRow === rowIndex ||
+          (inSpan(slot)(entry) && canContinue(entry.cell))),
     );
     const { vMerge: _vMerge, ...formatting } = owner.cell.formatting ?? {};
-    const held = cell.content.filter(
-      (block) => block.type !== "paragraph" || block.content.length > 0,
-    );
-    const moved = { ...owner.cell, content: [...owner.cell.content, ...held] };
+    const moved = {
+      ...withOwnEarlierMerge(owner.cell, cell),
+      content: [...owner.cell.content, ...wordsHeld(cell)],
+    };
     if (continues)
       return {
         ...moved,
@@ -188,8 +419,9 @@ const withMergesEnded = (
           slot.ownerRow === rowIndex - 1 &&
           !following.some(
             (entry) =>
-              entry.ownerRow === slot.ownerRow &&
-              entry.ownerIndex === slot.ownerIndex,
+              (entry.ownerRow === slot.ownerRow &&
+                entry.ownerIndex === slot.ownerIndex) ||
+              (inSpan(slot)(entry) && canContinue(entry.cell)),
           ),
       )
       .map((slot) => slot.ownerIndex),
@@ -446,3 +678,48 @@ export const removalOrphansAMerge = (
     { ...before, rows: [...rows] },
     DOCUMENT_OP_TYPES.DELETE_ROW,
   ).isErr();
+
+/** The table with every pending merge record read as decided. */
+const withMergesRead = (table: Table, view: RevisionDecision): Table => ({
+  ...table,
+  rows: table.rows.map((row) => ({
+    ...row,
+    cells: row.cells.map((cell) => {
+      if (!isMergeRecord(cell.structuralChange)) return cell;
+      const merge = decidedMerge(cell, view);
+      return withVerticalMerge(
+        cell,
+        merge === TABLE_CELL_VERTICAL_MERGES.NONE ? undefined : merge,
+      );
+    }),
+  })),
+});
+
+/**
+ * Whether an edit leaves a pending merge that one decision could no longer
+ * resolve: accepting or rejecting it would continue a merge no cell starts.
+ * A cell without a record of its own has nowhere to state that it starts the
+ * merge under that decision alone.
+ */
+export const strandsAPendingMerge = (
+  before: Table,
+  rows: readonly TableRow[],
+): boolean =>
+  rows.length > 0 &&
+  before.rows.some((row) =>
+    row.cells.some((cell) => isMergeRecord(cell.structuralChange)),
+  ) &&
+  Object.values(REVISION_DECISIONS).some(
+    (view) =>
+      tableGrid(
+        withMergesRead(before, view),
+        DOCUMENT_OP_TYPES.DELETE_ROW,
+      ).isOk() &&
+      tableGrid(
+        withMergesRead({ ...before, rows: [...rows] }, view),
+        DOCUMENT_OP_TYPES.DELETE_ROW,
+      ).isErr(),
+  );
+
+export const STRANDED_MERGE_MESSAGE =
+  "A pending merge needs the cells this edit takes or parts; resolve it first.";
