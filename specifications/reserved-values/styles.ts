@@ -176,6 +176,7 @@ export type ExhaustiveThemeReserved = ExhaustiveFields<
 
 export const THEME_FORMAT_SCHEME_RESERVED = {
   name: NO_RESERVED_VALUE,
+  lines: NO_RESERVED_VALUE,
 } satisfies Record<
   RecordField<NonNullable<Theme["formatScheme"]>>,
   ReservedValueDisposition

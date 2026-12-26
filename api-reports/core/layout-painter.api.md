@@ -13,6 +13,7 @@ import type { InlineWrapper } from '@stll/docx-core/model';
 import { NumberFormat } from '@stll/docx-core/model';
 import type { OutlineLevel } from '@stll/docx-core/model';
 import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { PresetLineDashVal } from '@stll/docx-core/model';
 import type { PreviewDescriptor } from '@stll/docx-core/model';
 import type { SdtProperties } from '@stll/docx-core/model';
 import type { SdtType } from '@stll/docx-core/model';

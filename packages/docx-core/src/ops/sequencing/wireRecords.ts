@@ -55,6 +55,7 @@ import {
   type LevelOverride,
   type LevelSuffix,
   type LiftedGroupTextBox,
+  type LinePreview,
   type LineSpacingRule,
   type ListLevel,
   type NonVisualDrawingNames,
@@ -85,6 +86,7 @@ import {
   type SectionProperties,
   type ShadingProperties,
   type ShapeOutline,
+  type ShapeStyleLine,
   type SpacingExplicit,
   type StyleDefinitions,
   type Table,
@@ -1062,7 +1064,18 @@ const shapeOutline = object({
 
 const previewPoints = readonlyArray(point);
 
-const preview = object({
+const linePreview = object({
+  kind: literal("line"),
+  outline: optional(shapeOutline),
+  styleLine: optional(
+    object({
+      index: number,
+      color: optional(drawingColorValue),
+    } satisfies ModelFields<ShapeStyleLine>),
+  ),
+} satisfies ModelFields<LinePreview>);
+
+const drawnPreview = object({
   kind: literal("chart", "diagram"),
   extent: object({ width: number, height: number }),
   shapes: readonlyArray(
@@ -1096,7 +1109,7 @@ export const image = object({
   id: optional(string),
   rId: optional(relationshipId),
   src: optional(string),
-  preview: optional(preview),
+  preview: optional(oneOf(drawnPreview, linePreview)),
   mimeType: optional(string),
   filename: optional(string),
   docPrName: optional(string),

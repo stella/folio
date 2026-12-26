@@ -1071,7 +1071,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
               <ListButtons
                 part="lists"
                 listState={
-                  currentFormatting.listState || createDefaultListState()
+                  currentFormatting.listState ?? createDefaultListState()
                 }
                 onBulletList={handleBulletList}
                 onNumberedList={handleNumberedList}
@@ -1091,7 +1091,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
               <ListButtons
                 part="indents"
                 listState={
-                  currentFormatting.listState || createDefaultListState()
+                  currentFormatting.listState ?? createDefaultListState()
                 }
                 onIndent={handleIndent}
                 onOutdent={handleOutdent}
@@ -1111,7 +1111,7 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
             control: (
               <KeepFocusAcrossSwap swapped={gated}>
                 <AlignmentButtons
-                  value={currentFormatting.alignment || "left"}
+                  value={currentFormatting.alignment ?? "left"}
                   onChange={handleAlignmentChange}
                   readOnlyGate={readOnlyGate}
                 />

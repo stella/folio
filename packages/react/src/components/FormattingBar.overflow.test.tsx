@@ -186,7 +186,7 @@ const WIDTHS = Array.from({ length: 140 }, (_, index) => 200 + index * 10);
 
 test("a wider bar never loses a tool, and the same width always shows the same tools", async () => {
   const { tools, more, mode } = await mountBar(200);
-  const seen = new Map<number, readonly (string | null)[]>();
+  const seen = new Map<number, (string | null)[]>();
   let last: readonly (string | null)[] = [];
   for (const bar of WIDTHS) {
     await relayout({ bar });

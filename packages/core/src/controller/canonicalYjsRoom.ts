@@ -283,31 +283,28 @@ export const serveCanonicalYjsRoom = ({
       journal.push(added.map((record) => toWireJson(record)));
   };
 
-  const take = (value: unknown): void => {
+  /** Answers one request, or returns why it was refused. */
+  const take = (value: unknown): CanonicalYjsRoomError | undefined => {
     const parsed = v.safeParse(INBOX_ENTRY, value);
-    if (!parsed.success) {
-      onError(
-        yjsRoomError("invalidInboxEntry", "An inbox entry is malformed."),
-      );
-      return;
-    }
+    if (!parsed.success)
+      return yjsRoomError("invalidInboxEntry", "An inbox entry is malformed.");
     const entry: InboxEntry = parsed.output;
     switch (entry.type) {
       case "submit": {
         const batch = validateDocumentBatch(entry.batch);
-        if (batch.isErr()) {
-          onError(
-            yjsRoomError("invalidInboxEntry", batch.error.message, batch.error),
+        if (batch.isErr())
+          return yjsRoomError(
+            "invalidInboxEntry",
+            batch.error.message,
+            batch.error,
           );
-          return;
-        }
         const { answer, records: added } = sequencer.submit(batch.value);
         append(added);
         answers.set(
           submitKey(batch.value.actor, batch.value.opId),
           toWireJson(encodeRoomSubmission(answer)),
         );
-        return;
+        return undefined;
       }
       case "lease": {
         const { actor, request, kind } = entry;
@@ -318,7 +315,7 @@ export const serveCanonicalYjsRoom = ({
             leaseKey(actor, request),
             toWireJson(encodeLeaseGrant(granted.answer)),
           );
-          return;
+          return undefined;
         }
         const renewed = sequencer.renewIdLease({ actor, kind, request });
         append(renewed.records);
@@ -326,7 +323,7 @@ export const serveCanonicalYjsRoom = ({
           leaseKey(actor, request),
           toWireJson(encodeLeaseRenewal(renewed.answer)),
         );
-        return;
+        return undefined;
       }
       default: {
         const exhaustive: never = entry;
@@ -335,19 +332,28 @@ export const serveCanonicalYjsRoom = ({
     }
   };
 
-  let taking = false;
-  let stopped = false;
+  let status: "idle" | "taking" | "stopped" = "idle";
   const takeInbox = (): void => {
-    if (taking || stopped) return;
-    taking = true;
+    if (status !== "idle") return;
+    // A throw below leaves this at `taking` on purpose: the sequencer may then
+    // be ahead of the journal, so only an authority restored from the journal
+    // may answer the rest.
+    status = "taking";
+    const refused: CanonicalYjsRoomError[] = [];
     while (inbox.length > 0) {
       const entries = inbox.toArray();
       write(() => {
-        for (const entry of entries) take(entry);
+        for (const entry of entries) {
+          const error = take(entry);
+          if (error !== undefined) refused.push(error);
+        }
         inbox.delete(0, entries.length);
       });
     }
-    taking = false;
+    status = "idle";
+    // The host hears of refusals last, so its callback cannot interrupt a
+    // request.
+    for (const error of refused) onError(error);
   };
   const watchJournal = (event: Y.YArrayEvent<unknown>): void => {
     for (const item of event.changes.added) {
@@ -378,7 +384,7 @@ export const serveCanonicalYjsRoom = ({
       return sequencer.journal;
     },
     stop: () => {
-      stopped = true;
+      status = "stopped";
       inbox.unobserve(takeInbox);
       journal.unobserve(watchJournal);
     },

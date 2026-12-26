@@ -15,9 +15,12 @@
 
 import { panic } from "better-result";
 
+import type { DrawnPreview } from "../../layout-engine/types";
 import type { PreviewDescriptor, PreviewShape } from "../../types/document";
+import { paintedStrokeWidth } from "../../utils/borderCss";
 import type { DisplayColor, DisplayPrimitive, DisplayRect } from "../types";
 import { parseDisplayColor } from "./colors";
+import { resolveOutlineStroke } from "./strokes";
 
 /** The flat backdrop a preview is drawn on, behind every shape. */
 export const PREVIEW_BACKGROUND: DisplayColor = {
@@ -66,14 +69,39 @@ const shapeRect = ({
 };
 
 /**
- * The marks a descriptor makes inside `box`, back to front: the backdrop, then
- * each shape in the order the drawing lists them.
+ * How far, in pixels, what a preview paints can reach past each side of its
+ * box: half a line's thickness, which is most of a line whose box is flat.
+ */
+export const previewBleedPx = (preview: DrawnPreview | undefined): number =>
+  preview?.kind === "line" && preview.stroke !== undefined
+    ? Math.ceil(paintedStrokeWidth(preview.stroke.width) / 2)
+    : 0;
+
+/**
+ * The marks a descriptor makes inside `box`, back to front. A chart or diagram
+ * is a backdrop, then each shape in the order the drawing lists them.
  */
 export const paintPreview = (
-  descriptor: PreviewDescriptor,
+  descriptor: DrawnPreview,
   box: DisplayRect,
 ): readonly DisplayPrimitive[] => {
   switch (descriptor.kind) {
+    case "line": {
+      const stroke =
+        descriptor.stroke && resolveOutlineStroke(descriptor.stroke).stroke;
+      return stroke === undefined
+        ? []
+        : [
+            {
+              kind: "line",
+              x1Px: box.xPx,
+              y1Px: box.yPx,
+              x2Px: box.xPx + box.widthPx,
+              y2Px: box.yPx + box.heightPx,
+              stroke,
+            },
+          ];
+    }
     case "chart":
     case "diagram": {
       const primitives: DisplayPrimitive[] = [
@@ -130,8 +158,8 @@ export const paintPreview = (
       return primitives;
     }
     default: {
-      const unreachable: never = descriptor.kind;
-      return panic(`unhandled preview kind: ${String(unreachable)}`);
+      const unreachable: never = descriptor;
+      return panic(`unhandled preview: ${String(unreachable)}`);
     }
   }
 };

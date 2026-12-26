@@ -273,9 +273,7 @@ const DELETED = { editing: 0, pending: 1, accept: 0, reject: 1 } as const;
 const KEPT = { editing: 1, pending: 1, accept: 1, reject: 1 } as const;
 /**
  * What each gesture does to the first group, or, for a paragraph, to both.
- * `copyDrawingAcross` and `pasteParagraph` copy from another document; the
- * clipboard carries no picture's markup across, so a group copied through it
- * does not paste. A gesture `AfterPicture` takes a range that starts past the
+ * `copyDrawingAcross` and `pasteParagraph` copy from another document. A gesture `AfterPicture` takes a range that starts past the
  * picture, among its text box anchors, and so leaves the group alone.
  */
 const GESTURES = [
@@ -283,7 +281,7 @@ const GESTURES = [
   { name: "dragCopyDrawing", takes: "drawing", groups: PLACED },
   { name: "dragCopyUnselected", takes: "drawing", groups: PLACED },
   { name: "dragMoveUnselected", takes: "drawing", groups: MOVED },
-  { name: "copyDrawingAcross", takes: "drawing", groups: KEPT },
+  { name: "copyDrawingAcross", takes: "drawing", groups: PLACED },
   { name: "replaceAfterPicture", takes: "drawing", groups: KEPT },
   { name: "deleteAfterPicture", takes: "drawing", groups: KEPT },
   { name: "copyAfterPicture", takes: "drawing", groups: KEPT },
@@ -610,19 +608,17 @@ const perform = async ({
           ),
         ),
       );
-      // The clipboard carries the group's preview, not its markup: a picture
-      // the paste cannot import.
-      const refused = await preparePasteCopy({
-        session,
-        state,
-        copy,
-        from: readModel(other.document),
-        target: besideOrTail(doc),
-      });
-      expect(refused.isErr() && refused.error.message).toBe(
-        "Clipboard images require image bytes or an HTTP image URL.",
-      );
-      return { state, commits: 0 };
+      // The group crosses with its markup, as within its document.
+      return {
+        state: await pasteCopy({
+          session,
+          state,
+          copy,
+          from: readModel(other.document),
+          target: besideOrTail(doc),
+        }),
+        commits: 1,
+      };
     }
     case "moveDrawing": {
       // A move ahead of the anchors of the group it leaves: the drop lands

@@ -1008,6 +1008,7 @@ export const canonicalCopyContent = ({
   slice.content.append(Fragment.from([...textBoxes.values()]));
 
 /** A picture's data URL a paste imports: its image type and base64 payload. */
+const CLIPBOARD_IMAGE_TYPE = /^image\/(?:png|jpeg|gif|webp)$/u;
 const CLIPBOARD_IMAGE_DATA_URL =
   /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/u;
 
@@ -1667,6 +1668,26 @@ export const prepareCanonicalPaste = ({
     moveTarget === undefined
       ? undefined
       : rangeHoldings(state.doc, moveSource ?? selectionRange);
+  /** The relationship and media of a picture this package already holds. */
+  const ownedPicture = ({ rId }: DrawingContent["image"]) => {
+    const relationship = rId === undefined ? undefined : relationships.get(rId);
+    if (relationship === undefined || sourceRelationships === undefined)
+      return undefined;
+    const path = relationship.target.startsWith("/")
+      ? relationship.target.slice(1)
+      : `word/${relationship.target}`;
+    const picture = media.get(path);
+    return picture === undefined ? undefined : { relationship, picture };
+  };
+  /** Whether a picture pastes by naming the media this package holds. */
+  const ownsPicture = (image: DrawingContent["image"]): boolean => {
+    const owned = ownedPicture(image);
+    return (
+      owned !== undefined &&
+      (moveTarget !== undefined ||
+        (image.src !== undefined && owned.picture.dataUrl === image.src))
+    );
+  };
   // New inline images have no opaque XML dependencies. Existing package images
   // retain their relationship only when its resolved source belongs to this package.
   const importResources = (
@@ -1732,7 +1753,23 @@ export const prepareCanonicalPaste = ({
           warn(CANONICAL_PASTE_WARNING_CODES.keptMarkupAsPicture, xml);
           child = { type: "drawing", image: original.image };
           item.content[index] = child;
-        } else child = original;
+        } else {
+          // A picture without bytes or a URL the paste can import cannot come
+          // with the text around it. A move takes nothing from its document.
+          if (
+            moveTarget === undefined &&
+            !ownsPicture(original.image) &&
+            !hasPictureBytes(original.image)
+          ) {
+            warn(
+              CANONICAL_PASTE_WARNING_CODES.keptMarkupDropped,
+              "<w:drawing>",
+            );
+            dropped.push(index);
+            continue;
+          }
+          child = original;
+        }
         if (withinDocument) withoutUnresolvedLinks(child.image);
         delete child.rawXml;
         delete child.rawImageFingerprint;
@@ -1780,21 +1817,8 @@ export const prepareCanonicalPaste = ({
           moved.relationshipIds.has(image.rId)
         )
           continue;
-        const relationship =
-          image.rId === undefined ? undefined : relationships.get(image.rId);
-        const ownedPath = relationship?.target.startsWith("/")
-          ? relationship.target.slice(1)
-          : `word/${relationship?.target ?? ""}`;
-        const ownedMedia =
-          relationship === undefined || sourceRelationships === undefined
-            ? undefined
-            : media.get(ownedPath);
-        if (
-          relationship !== undefined &&
-          ownedMedia !== undefined &&
-          (moveTarget !== undefined ||
-            (image.src !== undefined && ownedMedia.dataUrl === image.src))
-        ) {
+        const owned = ownsPicture(image) ? ownedPicture(image) : undefined;
+        if (owned !== undefined) {
           // The body's id names the picture in the body. A note's, a
           // comment's, a header's or a footer's part resolves the id against
           // its own relationships, where it names something else or nothing:
@@ -1805,7 +1829,7 @@ export const prepareCanonicalPaste = ({
           const relationshipId =
             relationshipIdOf(id) ??
             panic("A fresh relationship id names nothing.");
-          relationships.set(id, { ...relationship, id });
+          relationships.set(id, { ...owned.relationship, id });
           image.rId = relationshipId;
           importedResource = true;
           continue;
@@ -2154,6 +2178,7 @@ export const prepareCanonicalPaste = ({
     const picture = sourceDocument?.package.media?.get(path);
     return (
       picture !== undefined &&
+      CLIPBOARD_IMAGE_TYPE.test(picture.mimeType) &&
       picture.data.byteLength <= MAX_CLIPBOARD_IMAGE_BYTES
     );
   };

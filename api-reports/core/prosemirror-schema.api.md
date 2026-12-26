@@ -23,6 +23,7 @@ import { FieldType } from '@stll/docx-core/model';
 import { FloatingTableProperties } from '@stll/docx-core/model';
 import { FoldedListNumber } from '@stll/docx-core/model';
 import { Hyperlink } from '@stll/docx-core/model';
+import { Image as Image_2 } from '@stll/docx-core/model';
 import { ImageDocPrLink } from '@stll/docx-core/model';
 import { ImageFrameLocks } from '@stll/docx-core/model';
 import { ImagePosition } from '@stll/docx-core/model';
@@ -53,7 +54,6 @@ import { PositionedBookmarkMarker } from '@stll/docx-core/model';
 import { PositionedMoveRangeMarker } from '@stll/docx-core/model';
 import { PreservedAttribute } from '@stll/docx-core/model';
 import { PreservedMarkup } from '@stll/docx-core/model';
-import { PreviewDescriptor } from '@stll/docx-core/model';
 import { Run } from '@stll/docx-core/model';
 import { RunPropertyChange } from '@stll/docx-core/model';
 import { Schema } from 'prosemirror-model';
@@ -244,7 +244,7 @@ export type HyperlinkAttrs = Omit<Hyperlink, "type" | "children" | "href"> & {
 // @public
 export type ImageAttrs = {
     src: string;
-    preview?: PreviewDescriptor;
+    preview?: NonNullable<Image_2["preview"]>;
     docPrName?: string;
     pictureNames?: NonVisualDrawingNames;
     alt?: string;

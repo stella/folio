@@ -9,7 +9,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { IntlProvider } from "use-intl";
+import { createTranslator, IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { schema, singletonManager } from "@stll/folio-core/prosemirror/schema";
@@ -30,6 +30,9 @@ afterAll(() => {
 });
 
 const messages = getFolioMessages("en");
+const DOCUMENT_CHANGED = createTranslator({ locale: "en", messages })(
+  "folio.dialogs.hyperlink.documentChanged",
+);
 const HREF = "https://example.com";
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -225,7 +228,7 @@ test("the dialog refuses a document that changed under it", async () => {
     () => dialog.onRemove?.(),
   ]) {
     expect(run()).toEqual({
-      refused: messages.folio.dialogs.hyperlink.documentChanged,
+      refused: DOCUMENT_CHANGED,
     });
     expect(view.state.doc).toBe(changed);
   }

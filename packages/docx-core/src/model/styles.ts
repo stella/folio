@@ -4,6 +4,7 @@
  * Types for document-level definitions that don't form the content tree.
  */
 
+import type { ShapeOutline } from "./content";
 import type { WritableRecord } from "./deepReadonly";
 import type {
   ParagraphFormatting,
@@ -169,6 +170,10 @@ export type ThemeFontScheme = WritableRecord & {
   minorFont?: ThemeFont;
 };
 
+/** One `a:ln` of the theme's `a:lnStyleLst`, as far as it is painted. */
+export type ThemeLineStyle = WritableRecord &
+  Pick<ShapeOutline, "width" | "dash">;
+
 /**
  * Theme (from theme1.xml)
  */
@@ -182,6 +187,8 @@ export type Theme = WritableRecord & {
   /** Format scheme (fills, lines, effects) - simplified */
   formatScheme?: WritableRecord & {
     name?: string;
+    /** `a:lnStyleLst`, in order: the lines a shape's `a:lnRef@idx` names from 1. */
+    lines?: ThemeLineStyle[];
   };
 };
 
