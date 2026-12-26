@@ -1,0 +1,5 @@
+{
+  "reason": "Text that continues a suggestion, a content control or a link now merges with concurrent typing, deletions, formats and splits in its paragraph instead of being returned to its author. The rules for that, and for carets and unsent edits in text that moves, are part of rebasing operations, which every shared edit runs and which loads with the operations.",
+  "react": { "minified": 8400, "gzip": 2750, "docxOps": 8200 },
+  "vue": { "minified": 8400, "gzip": 2850, "docxOps": 8200 }
+}
