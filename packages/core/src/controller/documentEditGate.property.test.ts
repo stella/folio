@@ -13,6 +13,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { INTENDED_EDIT_REFUSALS } from "../__tests__/intendedEditRefusals";
+import type { ViewStatePlugin } from "../internal/viewStatePlugins";
 import {
   removeContentControlEdit,
   setContentControlContentEdit,
@@ -208,9 +209,12 @@ test("an edit whose own steps change nothing owns the change a plugin appends to
   try {
     const host = document.createElement("div");
     document.body.append(host);
-    // A template plugin is the kind a body editor lets append transactions.
+    // A view-state plugin is the kind a body editor lets append transactions.
     const appending = new Plugin({
       key: templateDirectivesKey.createKey(),
+      viewState: {
+        key: templateDirectivesKey.key,
+      } satisfies ViewStatePlugin,
       appendTransaction: (transactions, _old, state) =>
         transactions.some((transaction) => transaction.getMeta("append"))
           ? state.tr.insertText("appended", 1)
