@@ -1727,7 +1727,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // when parent passes unstable callback references
     const onSelectionChangeRef = useRef(onSelectionChange);
     const onSelectionTextChangeRef = useRef(onSelectionTextChange);
-    const cancelViewOpening = useRef<(() => void) | undefined>(undefined);
     const openingRef = useRef(onOpeningPreview);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
@@ -5619,17 +5618,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // =========================================================================
 
     // Keep initial state creation passive so the hidden view can reuse the
-    // seed. Only cancellation needs to precede a replacement's first paint.
-    const pendingOpening = useRef<
-      { identity: string; cancel: () => void } | undefined
-    >(undefined);
+    // seed. Only the end of a replaced document's wait needs to precede its
+    // successor's first paint.
+    const hasDocument = Boolean(document);
     useLayoutEffect(() => {
-      if (!document || shouldCreateHiddenEditorView) return undefined;
-      return () => {
-        const opening = pendingOpening.current;
-        if (opening?.identity === documentIdentity) opening.cancel();
-      };
-    }, [document, documentIdentity, shouldCreateHiddenEditorView]);
+      if (!hasDocument) return undefined;
+      return () => openingLayout.close(documentIdentity);
+    }, [hasDocument, documentIdentity, openingLayout]);
 
     useEffect(() => {
       if (
@@ -5663,8 +5658,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ) {
         return undefined;
       }
-      // A view that stays across the replacement still waits for the old one.
-      cancelViewOpening.current?.();
       const preparedState = view
         ? null
         : (hiddenPMRef.current?.prepareSession() ?? null);
@@ -5680,19 +5673,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const markLaidOut = () => {
         preHiddenInitialLayoutDoneRef.current = true;
       };
-      // A view mounted meanwhile has its own wait.
-      const viewTookOver = () =>
-        !view && Boolean(hiddenPMRef.current?.getView());
       const fontWaitStartedAt = performance.now();
-      const cancel = openingLayout.open({
+      openingLayout.open({
         documentIdentity,
         fonts: waitForInitialLayoutFonts(document, initialState.doc),
         preview: (finish) => {
           const show = openingRef.current;
           if (
             !show ||
-            view ||
-            viewTookOver() ||
+            hiddenPMRef.current?.getView() ||
             initialState.doc.childCount < 2
           )
             return null;
@@ -5704,7 +5693,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           });
         },
         layout: (stage) => {
-          if (viewTookOver()) return;
           markLaidOut();
           recordLayoutPhase(
             "initial",
@@ -5713,12 +5701,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           );
           resetCanvasContext();
           clearAllCaches();
-          runLayoutPipeline(initialState, {
+          const current = hiddenPMRef.current?.getView()?.state ?? initialState;
+          runLayoutPipelineRef.current(current, {
             reason: "initial",
             firstPaintStage: stage,
           });
           if (!hiddenPMRef.current?.getState()) {
-            updateSelectionOverlay(initialState);
+            updateSelectionOverlay(current);
           }
           runLayoutInputDeferredByFontWait();
         },
@@ -5727,15 +5716,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           queueMicrotask(runLayoutInputDeferredByFontWait);
         },
       });
-      pendingOpening.current = { identity: documentIdentity, cancel };
-
-      return () => {
-        cancel();
-        pendingOpening.current = undefined;
-        // A wait started again (or the body view's) takes the held change
-        // over; with none in flight it runs now.
-        queueMicrotask(runLayoutInputDeferredByFontWait);
-      };
+      return undefined;
     }, [
       document,
       documentIdentity,
@@ -5804,6 +5785,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               markupView !== "no-markup" &&
               markupView !== "original")
         ) {
+          // A wait begun again for these pages has nothing left to lay out.
+          openingLayout.settle();
           // The doc is already laid out, but the painted pages may carry a
           // fill preview the fresh view's plugin no longer holds (or vice
           // versa) — the substituted values live in the flow blocks, so a
@@ -5828,14 +5811,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         const fontWaitStartedAt = performance.now();
-        const isCurrent = () => hiddenPMRef.current?.getView() === view;
-        cancelViewOpening.current?.();
-        cancelViewOpening.current = openingLayout.open({
+        openingLayout.open({
           documentIdentity: documentIdentityRef.current,
           fonts: waitForInitialLayoutFonts(document, view.state.doc),
           preview: (finish) => {
             const show = openingRef.current;
-            if (!show || !isCurrent() || view.state.doc.childCount < 2)
+            if (
+              !show ||
+              hiddenPMRef.current?.getView() !== view ||
+              view.state.doc.childCount < 2
+            )
               return null;
             return stageOpening({
               show,
@@ -5846,10 +5831,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             });
           },
           layout: () => {
-            if (!isCurrent()) {
-              runLayoutInputDeferredByFontWait();
-              return;
-            }
+            // The view may be gone again, its document still open.
+            const state = readLayoutState();
+            if (!state) return;
             recordLayoutPhase(
               "initial",
               "initial-fonts",
@@ -5860,7 +5844,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             // Read the latest committed inputs after the font wait. This pass
             // includes any change the layout-input effect deferred meanwhile.
             layoutInputDeferredByFontWaitRef.current = false;
-            runLayoutPipelineRef.current(view.state, { reason: "initial" });
+            runLayoutPipelineRef.current(state, { reason: "initial" });
             runLayoutInputDeferredByFontWait();
           },
           onSettled: () => queueMicrotask(runLayoutInputDeferredByFontWait),
@@ -5880,6 +5864,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         document,
         folioEditor,
         openingLayout,
+        readLayoutState,
         updateAutocompleteOverlay,
         notifyAutocompleteChange,
         readOnly,
@@ -5890,15 +5875,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
-      cancelViewOpening.current?.();
-      cancelViewOpening.current = undefined;
-      queueMicrotask(runLayoutInputDeferredByFontWait);
       // Focus, selection and input asked of this view are not the next one's.
       shouldFocusHiddenEditorOnReadyRef.current = false;
       pendingHiddenEditorSelectionRef.current = null;
       queuedInputBeforeHiddenEditorRef.current = [];
       onEditorViewReadyRef.current?.(null);
-    }, [runLayoutInputDeferredByFontWait]);
+    }, []);
 
     // Re-paint anonymization overlay whenever a fresh layout lands;
     // selectionToRects needs the latest layout/blocks/measures to
