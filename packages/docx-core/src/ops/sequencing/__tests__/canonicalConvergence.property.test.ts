@@ -1770,17 +1770,17 @@ const trackedPending: Scenario = [
 
 /**
  * Peer 1 suggests erasing 5..8 of the first paragraph, sequenced first,
- * while peer 0 types at 6, inside it (refused: an insertion inside
- * tracked-deleted content), and then in the third paragraph. Peer 0 hears
- * of the erase with both batches pending: the typing inside it is dropped,
- * the other is not.
+ * while peer 0 splits the paragraph at 6, inside it (refused: each half
+ * would need a deletion of its own), and then types in the third paragraph.
+ * Peer 0 hears of the erase with both batches pending: the split is dropped,
+ * the typing is not.
  */
 const independentAfterDropped: Scenario = [
   3,
   [
     suggestedErase(1, { a: 5, b: 2 }),
     { type: "submit", peer: 1 },
-    focused(0, { kind: "type", a: 6, b: 0 }),
+    focused(0, { kind: "split", a: 6, b: 0 }),
     edit(0, { kind: "type", a: 2, b: 0 }),
     { type: "deliver", seed: 1 },
     ...drain(24),
@@ -1790,7 +1790,7 @@ const independentAfterDropped: Scenario = [
 /**
  * A peer splits the paragraph at 10000005 as a suggestion, undoes the split
  * and then accepts a revision of another paragraph. The undo does not
- * rebase over a concurrent replacement and is dropped, so the decision
+ * rebase over a concurrent split and is dropped, so the decision
  * crosses the undo's inverse, the tracked split again: it decides nothing
  * in the split paragraph and is kept.
  */
@@ -1800,7 +1800,7 @@ const decisionAfterDroppedSplit: Scenario = [
     edit(1, { kind: "type", a: 0, b: 0 }),
     edit(0, { kind: "insertColumn", a: 0, b: 0 }),
     { type: "deliver", seed: 0 },
-    edit(0, { kind: "replace", a: 37_071, b: 0 }),
+    edit(0, { kind: "split", a: 37_071, b: 0 }),
     {
       type: "edit",
       peer: 1,
@@ -2915,7 +2915,7 @@ describe("canonical sequencing", () => {
 
   test("a pending batch dropped while rebasing takes only the batches that depend on it", () => {
     const outcome = simulate(...independentAfterDropped);
-    // The typing inside the suggested erase is dropped; the typing in
+    // The split inside the suggested erase is dropped; the typing in
     // another paragraph after it is rebased as if it had never been made.
     expect(outcome.dropped).toEqual(["edit-11"]);
     expect(outcome.sequenced).toContain("edit-12");

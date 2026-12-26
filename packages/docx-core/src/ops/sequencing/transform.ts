@@ -8,6 +8,12 @@ import { rebaseBatch } from "./rebase";
 /** The revisions each operation of a batch joined into another, by operation. */
 export type BatchAbsorptions = readonly (readonly RevisionAbsorption[])[];
 
+/**
+ * The length of the paragraph each split of a batch found, by operation;
+ * undefined for every other operation.
+ */
+export type BatchSplitLengths = readonly (number | undefined)[];
+
 export type TransformOptions = {
   order?: "before" | "after";
   /** Effects measured by the caller in the local batch's original document. */
@@ -19,6 +25,12 @@ export type TransformOptions = {
    * decision passes.
    */
   absorbedRevisions?: readonly (BatchAbsorptions | undefined)[];
+  /**
+   * The paragraph lengths the splits of each batch of `over` found, as
+   * `applyBatch` reports them: text typed into an empty paragraph stays with
+   * the paragraph's id. Without them a split counts as finding content.
+   */
+  splitLengths?: readonly (BatchSplitLengths | undefined)[];
 };
 
 /** Rebase an atomic batch over an ordered journal tail. */

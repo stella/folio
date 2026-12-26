@@ -247,6 +247,7 @@ import {
   type ClientBatchKind,
   type ClientBatchOps,
 } from "./sequencing/clientBatchKinds";
+import { newHalfOfSplit } from "./splitHalf";
 import {
   blocksEnding,
   documentStories,
@@ -2253,11 +2254,11 @@ const splitBlock = (document: Document, op: SplitBlockOp): Applied => {
   }
   const { location, gap } = located.value;
   const { paragraph } = location;
-  const newHalf =
-    op.newHalf ??
-    (gap.offset === paragraphLength(paragraph)
-      ? SPLIT_HALVES.SECOND
-      : SPLIT_HALVES.FIRST);
+  const newHalf = newHalfOfSplit({
+    newHalf: op.newHalf,
+    offset: gap.offset,
+    length: paragraphLength(paragraph),
+  });
   if (
     newHalf === SPLIT_HALVES.SECOND &&
     ((op.newParagraph?.propertyChanges?.length ?? 0) > 0 ||

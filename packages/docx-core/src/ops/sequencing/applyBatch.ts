@@ -24,6 +24,7 @@ import {
 import { itemBefore } from "../listItems";
 import { paragraphLength } from "../offsets";
 import type { DocumentOpRefusal } from "../refusal";
+import { newHalfOfSplit } from "../splitHalf";
 import {
   type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
@@ -32,7 +33,6 @@ import {
   type InsertContentOp,
   type RevisionAbsorption,
   type SetRunPropsOp,
-  SPLIT_HALVES,
 } from "../types";
 import type { ClientBatchOps } from "./clientBatchKinds";
 import {
@@ -41,7 +41,7 @@ import {
   sequencedEffectType,
 } from "./envelope";
 import { blockScopedEffect, TOUCHED_BLOCKS_EFFECT } from "./scope";
-import type { BatchAbsorptions } from "./transform";
+import type { BatchAbsorptions, BatchSplitLengths } from "./transform";
 
 type AppliedBatch = {
   document: Document;
@@ -53,6 +53,8 @@ type AppliedBatch = {
    * them to `transformBatch`; no batch carries them.
    */
   absorbedRevisions: BatchAbsorptions;
+  /** The paragraph lengths the batch's splits found, measured the same way. */
+  splitLengths: BatchSplitLengths;
 };
 
 // The ids held in the paragraph an insertion addresses.
@@ -211,10 +213,11 @@ export const applyClientBatch = (
         document,
         ops,
       )
-  ).map(({ document: left, effects, absorbedRevisions }) => ({
+  ).map(({ document: left, effects, absorbedRevisions, splitLengths }) => ({
     document: left,
     effects,
     absorbedRevisions,
+    splitLengths,
   }));
 
 /** The revisions a paragraph's mark records: the mark, its deletion, the one it took over. */
@@ -296,22 +299,25 @@ const batchWith = (
   const inverses: (readonly DocumentOp[])[] = [];
   const effects: NonNullable<SequencedBatch["effects"]>[number][] = [];
   const absorbedRevisions: (readonly RevisionAbsorption[])[] = [];
+  const splitLengths: (number | undefined)[] = [];
   for (const op of ops) {
     let effect: NonNullable<SequencedBatch["effects"]>[number] = {
       type: NO_SEQUENCED_EFFECT,
     };
+    let splitLength: number | undefined;
     if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK) {
       const paragraph = storyParagraphs(storyBody(current, op.at.story)).find(
         ({ paragraph: candidate }) => candidate.paraId === op.at.blockId,
       )?.paragraph;
       if (paragraph !== undefined) {
+        splitLength = paragraphLength(paragraph);
         effect = {
           type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-          newHalf:
-            op.newHalf ??
-            (op.at.offset === paragraphLength(paragraph)
-              ? SPLIT_HALVES.SECOND
-              : SPLIT_HALVES.FIRST),
+          newHalf: newHalfOfSplit({
+            newHalf: op.newHalf,
+            offset: op.at.offset,
+            length: splitLength,
+          }),
         };
       }
     }
@@ -390,11 +396,13 @@ const batchWith = (
     inverses.push(applied.value.inverse);
     effects.push(effect);
     absorbedRevisions.push(applied.value.touched.absorbedRevisions ?? []);
+    splitLengths.push(splitLength);
   }
   return Result.ok({
     document: current,
     inverse: inverses.reverse().flat(),
     effects,
     absorbedRevisions,
+    splitLengths,
   });
 };

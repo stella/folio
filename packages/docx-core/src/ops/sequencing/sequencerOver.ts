@@ -2,6 +2,7 @@ import type { Document } from "../../model/document";
 import { validateOpsDocument } from "../contract";
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
+import { applyRebasedBatch } from "./continuedInsertion";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -19,7 +20,7 @@ import type {
   createSequencer,
   SequencerOptions,
 } from "./sequencer";
-import type { BatchAbsorptions } from "./transform";
+import type { BatchAbsorptions, BatchSplitLengths } from "./transform";
 
 const SUBMISSION_TYPES = { ACK: "ack", REJECT: "reject" } as const;
 
@@ -43,6 +44,8 @@ export const sequencerOver = (
   const journal: SequencedBatch[] = [];
   // What each journaled batch joined, which its broadcast does not say.
   const absorbed: BatchAbsorptions[] = [];
+  // The paragraph lengths its splits found, which it does not say either.
+  const splitLengths: BatchSplitLengths[] = [];
   // A replayed outcome answers only the actor whose batch first claimed the id.
   const results = new Map<
     string,
@@ -104,21 +107,29 @@ export const sequencerOver = (
     const transformed = options.kernel.transformBatch(
       validated.value,
       journal.slice(batch.baseRev),
-      { absorbedRevisions: absorbed.slice(batch.baseRev) },
+      {
+        absorbedRevisions: absorbed.slice(batch.baseRev),
+        splitLengths: splitLengths.slice(batch.baseRev),
+      },
     );
     if (transformed.isErr()) {
       return reject(transformed.error);
     }
-    const applied = options.kernel.applyBatch(current, transformed.value.ops);
-    if (applied.isErr()) {
+    const settled = applyRebasedBatch(
+      current,
+      transformed.value.ops,
+      options.kernel.applyBatch,
+    );
+    if (settled.isErr()) {
       return reject(
         new BatchRejection({
           reason: BATCH_REJECTION_REASONS.INVALID_OPERATION,
-          message: applied.error.message,
+          message: settled.error.message,
         }),
       );
     }
-    const leased = leases.check(batch.actor, applied.value.document);
+    const { ops: settledOps, applied } = settled.value;
+    const leased = leases.check(batch.actor, applied.document);
     if (leased.isErr()) {
       return reject(
         new BatchRejection({
@@ -130,7 +141,7 @@ export const sequencerOver = (
     }
     const revision = journal.length + 1;
     const normalizedOps: DocumentOp[] = [];
-    for (const [index, op] of transformed.value.ops.entries()) {
+    for (const [index, op] of settledOps.entries()) {
       const restored = restoreDocumentOp(op);
       if (restored.isErr()) {
         return reject(
@@ -141,7 +152,7 @@ export const sequencerOver = (
         );
       }
       const admitted = restored.value;
-      const effect = applied.value.effects.at(index);
+      const effect = applied.effects.at(index);
       normalizedOps.push(
         captureDocumentOp(
           admitted.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
@@ -156,13 +167,14 @@ export const sequencerOver = (
       ops: normalizedOps,
       baseRev: journal.length,
       revision,
-      effects: applied.value.effects,
+      effects: applied.effects,
     };
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
     journal.push(wire.value);
-    absorbed.push(applied.value.absorbedRevisions);
-    current = applied.value.document;
+    absorbed.push(applied.absorbedRevisions);
+    splitLengths.push(applied.splitLengths);
+    current = applied.document;
     leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {
       type: SUBMISSION_TYPES.ACK,

@@ -12,7 +12,7 @@ import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import { storyBody, storyParagraphs } from "../../blocks";
 import { equalForStaleness } from "../../equality";
 import { zeroWidthLeavesAt } from "../../leaves";
-import { paragraphLength } from "../../offsets";
+import { paragraphLength, paragraphLogicalText } from "../../offsets";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -29,6 +29,7 @@ import {
 import { isYieldingSeam } from "../inlineTransform";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { rebaseBatch } from "../rebase";
+import type { BatchSplitLengths } from "../transform";
 
 /*
  * Content inserted beside a paragraph join that merges records, with
@@ -354,16 +355,22 @@ const WITHOUT_SEAM: PairRules = {
     ),
 };
 
+/** A batch with the paragraph lengths its splits found, as its receivers measure them. */
+type MeasuredBatch = SequencedBatch & { splitLengths: BatchSplitLengths };
+
 /** The insertion after everything the authority sequenced, or undefined when refused. */
 const rebasedOver = (
   insertion: DocumentBatch,
-  sequenced: readonly SequencedBatch[],
+  sequenced: readonly MeasuredBatch[],
   document: Document,
   rules: PairRules,
 ): { ops: readonly DocumentOp[]; document: Document } | undefined => {
   let pending = insertion;
   for (const remote of sequenced) {
-    const moved = rebaseBatch(pending, [remote], { rules });
+    const moved = rebaseBatch(pending, [remote], {
+      rules,
+      splitLengths: [remote.splitLengths],
+    });
     if (moved.isErr()) return undefined;
     // A pending batch crosses the wire between any two broadcasts.
     pending = parseDocumentBatch(JSON.stringify(moved.value)).unwrap();
@@ -378,7 +385,7 @@ const rebasedOver = (
 const insertionFirst = (
   base: Document,
   insertion: DocumentBatch,
-  sequenced: readonly SequencedBatch[],
+  sequenced: readonly MeasuredBatch[],
   history: readonly Document[],
 ): Document | undefined => {
   const first = applyBatch(base, insertion.ops).unwrap();
@@ -397,7 +404,10 @@ const insertionFirst = (
     const applied = applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     ({ document } = applied.value);
-    const next = rebaseBatch(mine, [remote], { rules: PAIR_RULES });
+    const next = rebaseBatch(mine, [remote], {
+      rules: PAIR_RULES,
+      splitLengths: [remote.splitLengths],
+    });
     const at = history.at(index + 1);
     if (next.isErr() || at === undefined) return undefined;
     const placed = applyBatch(at, next.value.ops);
@@ -428,6 +438,169 @@ const formattedText = (document: Document) =>
         : [],
     ),
   );
+
+const textsOf = (document: Document): string[] =>
+  storyParagraphs(storyBody(document, MAIN)).map(({ paragraph: held }) =>
+    paragraphLogicalText(held),
+  );
+
+/** A paragraph's content with neighbouring runs of one formatting made one. */
+const withRunsJoined = (
+  content: readonly ParagraphContent[],
+): ParagraphContent[] => {
+  const joined: ParagraphContent[] = [];
+  for (const item of content) {
+    const last = joined.at(-1);
+    if (item.type !== "run" || last?.type !== "run") {
+      joined.push(
+        item.type === "run"
+          ? { ...item, content: withTextsJoined(item.content) }
+          : item,
+      );
+      continue;
+    }
+    const { content: before, ...lastFields } = last;
+    const { content: after, ...fields } = item;
+    if (!equalForStaleness(lastFields, fields)) {
+      joined.push({ ...item, content: withTextsJoined(after) });
+      continue;
+    }
+    joined[joined.length - 1] = {
+      ...last,
+      content: withTextsJoined([...before, ...after]),
+    };
+  }
+  return joined;
+};
+
+const withTextsJoined = (leaves: Run["content"]): Run["content"] => {
+  const joined: Run["content"] = [];
+  for (const leaf of leaves) {
+    const last = joined.at(-1);
+    if (leaf.type === "text" && last?.type === "text")
+      joined[joined.length - 1] = { ...last, text: last.text + leaf.text };
+    else joined.push(leaf);
+  }
+  return joined;
+};
+
+/** Everything a body holds but where its runs are cut. */
+const withoutCuts = (document: Document) =>
+  document.package.document.content.map((block) => {
+    if (block.type !== "paragraph") return block;
+    const { content, ...fields } = block;
+    return { fields, content: withRunsJoined(content) };
+  });
+
+/**
+ * One edit at every place of a paragraph: typing with a run of its own and
+ * typing into the run beside it, a deletion, a format and a comment.
+ */
+const followUps = (document: Document): readonly DocumentOp[] => {
+  const held = paragraphIn(document, SECOND);
+  if (held === undefined) return [];
+  const length = paragraphLength(held);
+  const at = (offset: number): TextPosition => ({
+    story: MAIN,
+    blockId: SECOND,
+    offset,
+  });
+  const edits: DocumentOp[] = [];
+  for (let offset = 0; offset <= length; offset += 1) {
+    const gap = { ...at(offset), zeroWidthBefore: 0 };
+    edits.push(contentAt(gap, "n", false), {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: gap,
+      text: "n",
+      runProps: "inherit",
+    });
+    for (let end = offset + 1; end <= length; end += 1) {
+      const range = { from: at(offset), to: at(end) };
+      edits.push(
+        { type: DOCUMENT_OP_TYPES.DELETE_RANGE, ...range },
+        {
+          type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+          ...range,
+          patch: { italic: true },
+        },
+        {
+          type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
+          comment: {
+            id: 990,
+            author: "Reviewer",
+            content: [paragraph("20000001", [run(text("Note"))])],
+          },
+          anchor: { kind: "range", ...range },
+        },
+      );
+    }
+  }
+  return edits;
+};
+
+/**
+ * The same later edit leaves the same in both, wherever their runs are cut.
+ * Returns how many applied.
+ */
+const expectSameFollowUps = (left: Document, right: Document): number => {
+  let appliedEdits = 0;
+  for (const edit of followUps(left)) {
+    const [first, second] = [left, right].map((document) => {
+      const applied = applyBatch(document, [edit]);
+      return applied.isErr()
+        ? applied.error.message
+        : withoutCuts(applied.value.document);
+    });
+    expect(first).toEqual(second);
+    if (typeof first !== "string") appliedEdits += 1;
+  }
+  return appliedEdits;
+};
+
+const bothOrders = (picked: Scenario) => {
+  const replay = replayOf(picked);
+  if (replay?.seamed === undefined) return undefined;
+  const { base, insertion, sequenced, history, seamed } = replay;
+  const first = insertionFirst(base, insertion, sequenced, history);
+  return first === undefined
+    ? undefined
+    : { deletionFirst: seamed, typedFirst: first, replay };
+};
+
+/**
+ * Whether the two orders first part at a direct deletion touching the typed
+ * letter. The deletion leaves the letter beside text it was not typed beside:
+ * sequenced after the deletion, its seam joins it there, and before it, the
+ * runs stay as the deletion left them. Nothing else may cut runs otherwise.
+ */
+const partAtDeletionBesideTyping = (picked: Scenario): boolean => {
+  if (!picked.typed || picked.together) return false;
+  for (const [index, edit] of picked.tail.entries()) {
+    const before = bothOrders({ ...picked, tail: picked.tail.slice(0, index) });
+    const after = bothOrders({
+      ...picked,
+      tail: picked.tail.slice(0, index + 1),
+    });
+    if (before === undefined || after === undefined) return false;
+    if (equalForStaleness(after.deletionFirst.document, after.typedFirst))
+      continue;
+    if (
+      edit.kind !== "delete" ||
+      !equalForStaleness(before.deletionFirst.document, before.typedFirst)
+    )
+      return false;
+    const letter = before.deletionFirst.ops.at(0);
+    const deletion = after.replay.sequenced.at(-1)?.ops.at(0);
+    return (
+      letter?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+      deletion?.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+      letter.at.blockId === deletion.from.blockId &&
+      letter.at.offset >= deletion.from.offset &&
+      letter.at.offset <= deletion.to.offset
+    );
+  }
+  return false;
+};
 
 type Reached = {
   accepted: number;
@@ -489,7 +662,7 @@ const replayOf = (picked: Scenario) => {
   }
   const batches = picked.together ? [steps.flat()] : steps;
   const history = [base];
-  const sequenced: SequencedBatch[] = [];
+  const sequenced: MeasuredBatch[] = [];
   for (const [index, ops] of batches.entries()) {
     const applied = applyBatch(history.at(-1) ?? base, ops).unwrap();
     history.push(applied.document);
@@ -497,6 +670,7 @@ const replayOf = (picked: Scenario) => {
       ...batchOf(`remote-${index}`, index, ops),
       revision: index + 1,
       effects: applied.effects,
+      splitLengths: applied.splitLengths,
     });
   }
   const insertion = batchOf("insertion", 0, insertionOf(base, picked));
@@ -519,7 +693,7 @@ const replayOf = (picked: Scenario) => {
           effects: applied.effects,
         },
       ],
-      { rules: PAIR_RULES },
+      { rules: PAIR_RULES, splitLengths: [applied.splitLengths] },
     );
     if (moved.isErr()) break;
     pending = moved.value;
@@ -588,6 +762,11 @@ const law = (reached: Reached = nothing()) =>
       (plain === undefined || !equalForStaleness(plain.document, other))
     )
       return;
+    if (partAtDeletionBesideTyping(picked)) {
+      expect(withoutCuts(seamed.document)).toEqual(withoutCuts(other));
+      expectSameFollowUps(seamed.document, other);
+      return;
+    }
     expect(seamed.document.package.document.content).toEqual(
       other.package.document.content,
     );
@@ -655,8 +834,87 @@ describe("an insertion beside a paragraph join that merges records", () => {
       // Past the text beside the seam, a deletion leaves it.
       const beyond = [{ kind: "delete" as const, at: 2, width: 1 }];
       expect(seamsOf(example({ ...over, second: "bd", tail: beyond }))).toBe(1);
-      // A seam the author asked for refuses the deletion as before.
-      expect(seamsOf(example({ ...over, typed: true }))).toBeUndefined();
+      // The seam typing brings along goes too, and the typed text stands.
+      const typed = replayOf(example({ ...over, typed: true }));
+      expect(typed?.seamed?.document).toBeDefined();
+      if (typed?.seamed === undefined) return;
+      const typedFirst = insertionFirst(
+        typed.base,
+        typed.insertion,
+        typed.sequenced,
+        typed.history,
+      );
+      expect(textsOf(typed.seamed.document)).toEqual(["ax", "next"]);
+      // One batch joining and deleting refuses over typing sequenced first.
+      expect(typedFirst && textsOf(typedFirst)).toEqual(
+        together ? undefined : ["ax", "next"],
+      );
+      expect(typed.seamed.ops.some(isYieldingSeam)).toBe(false);
     },
   );
+
+  test("leaves other cuts, and nothing else, beside a deletion", () => {
+    const orders = bothOrders(
+      example({
+        ...FIRST_END,
+        distance: 1,
+        typed: true,
+        tail: [{ kind: "delete", at: 0, width: 1 }],
+      }),
+    );
+    expect(orders).toBeDefined();
+    if (orders === undefined) return;
+    const { deletionFirst, typedFirst } = orders;
+    const contentOf = (document: Document) =>
+      paragraphIn(document, SECOND)?.content;
+    expect(contentOf(deletionFirst.document)).toEqual([run(text("xb"))]);
+    expect(contentOf(typedFirst)).toEqual([run(text("x"), text("b"))]);
+    expect(withoutCuts(deletionFirst.document)).toEqual(
+      withoutCuts(typedFirst),
+    );
+    // Three places for each typing, three ranges for each other edit.
+    expect(expectSameFollowUps(deletionFirst.document, typedFirst)).toBe(15);
+  });
+
+  const EMPTIED = [
+    { kind: "delete", at: 0, width: 2 },
+    { kind: "split", at: 0, width: 1 },
+  ] as const;
+
+  test.each([
+    ["", { distance: 1, tail: [...EMPTIED] }, ["x", "", "next"]],
+    [
+      " and typed into",
+      {
+        distance: 0,
+        tail: [...EMPTIED, { kind: "insert" as const, at: 0, width: 1 }],
+      },
+      ["yx", "", "next"],
+    ],
+  ])(
+    "keeps its paragraph when that is emptied, split%s",
+    (_, picked, texts) => {
+      const replay = replayOf(example({ ...FIRST_END, ...picked }));
+      const other =
+        replay &&
+        insertionFirst(
+          replay.base,
+          replay.insertion,
+          replay.sequenced,
+          replay.history,
+        );
+      expect(replay?.seamed && textsOf(replay.seamed.document)).toEqual(texts);
+      expect(replay?.seamed?.document).toEqual(other);
+    },
+  );
+
+  test("is refused in either order beside text inheriting its run", () => {
+    const tail = [...EMPTIED, { kind: "insertText" as const, at: 0, width: 1 }];
+    const replay = replayOf(example({ ...FIRST_END, tail }));
+    expect(replay).toBeDefined();
+    if (replay === undefined) return;
+    const { base, insertion, sequenced, history } = replay;
+    expect(replay.seamed).toBeUndefined();
+    expect(insertionFirst(base, insertion, sequenced, history)).toBeUndefined();
+  });
 });
