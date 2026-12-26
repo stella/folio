@@ -203,7 +203,7 @@ export default {
         type: "problem",
         messages: {
           rawCommand:
-            "Execute commands through executeEditorCommand (or executeFirstEditorCommand), so the owning view classifies canonical intents before mutation. A file not migrated yet holds to its count in `.oxlint-plugins/folio-editor-commands.baseline.json`, which only shrinks.",
+            "Execute commands through executeEditorCommand, so the owning view classifies canonical intents before mutation. A file not migrated yet holds to its count in `.oxlint-plugins/folio-editor-commands.baseline.json`, which only shrinks.",
           staleBaseline:
             "This file runs fewer raw commands than `.oxlint-plugins/folio-editor-commands.baseline.json` allows: lower its count to what remains.",
           foreignOwner:
