@@ -17,10 +17,10 @@ import {
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { parseImage, resolveImageData } from "./imageParser";
 import type { PreviewLedger } from "./previewBudget";
+import { shapePaths } from "./shapeGeometry";
 import {
   findAllDeep,
   findChildByLocalName,
-  findChildrenByLocalName,
   getAttribute,
   getChildElements,
   getLocalName,
@@ -37,7 +37,6 @@ const HALF_POINT_TO_EMU = 6_350;
 const MAX_GROUP_SHAPES = 256;
 const MAX_GROUP_DEPTH = 16;
 const CROP_SCALE = 100_000;
-const MAX_PATH_COMMANDS = 10_000;
 const MAX_TEXT_CHARACTERS = 20_000;
 /** What one drawing's shapes and text may draw, apart from its pictures. */
 const MAX_SVG_CHARACTERS = 1_000_000;
@@ -127,44 +126,6 @@ const wrapLine = (line: string, maxCharacters: number): string[] => {
   return lines;
 };
 
-const pathData = (path: XmlElement): string => {
-  const commands: string[] = [];
-  for (const command of path.elements ?? []) {
-    if (commands.length >= MAX_PATH_COMMANDS) {
-      break;
-    }
-    if (command.type !== "element") {
-      continue;
-    }
-    const point = findChildByLocalName(command, "pt");
-    const x = numericAttr(point, "x");
-    const y = numericAttr(point, "y");
-    const name = command.name?.split(":").at(-1);
-    if (name === "moveTo") {
-      commands.push(`M ${x} ${y}`);
-    } else if (name === "lnTo") {
-      commands.push(`L ${x} ${y}`);
-    } else if (name === "quadBezTo") {
-      const points = findChildrenByLocalName(command, "pt");
-      if (points.length >= 2) {
-        commands.push(
-          `Q ${numericAttr(points[0] ?? null, "x")} ${numericAttr(points[0] ?? null, "y")} ${numericAttr(points[1] ?? null, "x")} ${numericAttr(points[1] ?? null, "y")}`,
-        );
-      }
-    } else if (name === "cubicBezTo") {
-      const points = findChildrenByLocalName(command, "pt");
-      if (points.length >= 3) {
-        commands.push(
-          `C ${numericAttr(points[0] ?? null, "x")} ${numericAttr(points[0] ?? null, "y")} ${numericAttr(points[1] ?? null, "x")} ${numericAttr(points[1] ?? null, "y")} ${numericAttr(points[2] ?? null, "x")} ${numericAttr(points[2] ?? null, "y")}`,
-        );
-      }
-    } else if (name === "close") {
-      commands.push("Z");
-    }
-  }
-  return commands.join(" ");
-};
-
 /**
  * A child's own `a:xfrm` rotation and flips, applied about its centre in the
  * coordinate space it is drawn in (ECMA-376 §20.1.7.6).
@@ -233,24 +194,16 @@ const renderGeometry = (wsp: XmlElement, unitScale: number): string => {
     }
     return `<line x1="${x}" y1="${y}" x2="${x + width}" y2="${y + height}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
   }
-  const paths = findAllDeep(
-    findChildByLocalName(spPr, "custGeom"),
-    "a",
-    "path",
-  );
-  if (paths.length === 0) {
-    return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill === "none" ? "none" : `#${fill}`}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
+  const fillColor = fill === "none" ? "none" : `#${fill}`;
+  const paths = shapePaths(spPr, { x, y, width, height });
+  if (paths === undefined) {
+    return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fillColor}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
   }
   return paths
-    .map((path) => {
-      const viewWidth = numericAttr(path, "w") || width;
-      const viewHeight = numericAttr(path, "h") || height;
-      const d = pathData(path);
-      if (!d) {
-        return "";
-      }
-      return `<path d="${d}" transform="translate(${x} ${y}) scale(${width / viewWidth} ${height / viewHeight})" fill="${fill === "none" ? "none" : `#${fill}`}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
-    })
+    .map(
+      ({ d, fills, strokes }) =>
+        `<path d="${d}" fill="${fills ? fillColor : "none"}" stroke="${strokes ? strokeColor : "none"}" stroke-width="${strokeWidth}"/>`,
+    )
     .join("");
 };
 

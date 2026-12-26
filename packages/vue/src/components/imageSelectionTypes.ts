@@ -8,6 +8,7 @@
 import type { EditorView } from "prosemirror-view";
 
 import { editableImageAt } from "@stll/folio-core/prosemirror/imageCommit";
+import { paintedTextScale } from "@stll/folio-core/utils/paintedScale";
 
 export type ImageSelectionInfo = {
   element: HTMLElement;
@@ -28,8 +29,8 @@ export const imageSelectionInfo = (
 ): ImageSelectionInfo => ({
   element,
   pmPos,
-  width: element.offsetWidth,
-  height: element.offsetHeight,
+  width: element.offsetWidth / paintedTextScale(element),
+  height: element.offsetHeight / paintedTextScale(element),
   allowsDirectEdit: editableImageAt(view, pmPos) !== null,
 });
 
