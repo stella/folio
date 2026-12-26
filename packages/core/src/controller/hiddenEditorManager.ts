@@ -3510,6 +3510,8 @@ export const createHiddenEditorManager = (
           case "breakUndoGroup":
             canonicalInputLifecycle.breakUndoGroup();
             return true;
+          default:
+            return action satisfies never;
         }
       },
       getCanonicalStorySelection: (story) => {
