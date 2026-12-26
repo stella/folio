@@ -17,6 +17,11 @@
  */
 
 import type { CensusSignature, CorpusCensus } from "./corpus-census";
+import {
+  CORPUS_INVARIANTS,
+  failureFromError,
+  failureSignature,
+} from "./corpus-signature";
 
 export type ExpectedRefusalEntry = {
   signature: string;
@@ -53,6 +58,20 @@ export const partitionExpectedRefusals = (
     defects: { ...census, signatures: defectSignatures },
     refusals: refusalSignatures,
   };
+};
+
+/**
+ * Whether an error is a refusal the list names, by the signature the gate gives
+ * it: for an audit that parses packages itself.
+ */
+export const isExpectedRefusal = (
+  refusals: ExpectedRefusals,
+  parseError: unknown,
+): boolean => {
+  const signature = failureSignature(
+    failureFromError(CORPUS_INVARIANTS.parse, parseError),
+  );
+  return refusals.entries.some((entry) => entry.signature === signature);
 };
 
 /**
