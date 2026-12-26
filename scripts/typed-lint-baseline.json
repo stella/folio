@@ -339,9 +339,6 @@
   "packages/core/src/compare/inline-provenance.ts": {
     "typescript(no-unnecessary-condition) c9c70b7426113ed0": 1
   },
-  "packages/core/src/compare/plan.ts": {
-    "typescript(strict-boolean-expressions) 237b9988259514e9": 1
-  },
   "packages/core/src/compare/section-boundary-properties.ts": {
     "typescript(no-unnecessary-condition) 8412421501c1ce4c": 1
   },
