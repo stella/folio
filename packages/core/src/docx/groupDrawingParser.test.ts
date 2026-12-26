@@ -20,10 +20,83 @@ import {
   canReplayEditableImageRawXml,
   classifyDrawingSafety,
 } from "./imageRawXml";
-import { standalonePreviewLedger } from "./previewBudget";
+import {
+  createPackagePreviewBudget,
+  standalonePreviewLedger,
+} from "./previewBudget";
 import { parseXmlDocument } from "./xmlParser";
 
 describe("parseGroupDrawing", () => {
+  test.each([
+    { fill: "A", sizes: [900_000, 4_000_000, 4_000_000], shown: 2 },
+    // A slash takes three characters in the preview's own URL.
+    { fill: "/", sizes: [900_000, 900_000, 4_000_000], shown: 2 },
+  ])(
+    "a canvas keeps its shapes whatever its pictures of $fill weigh",
+    ({ fill, sizes, shown }) => {
+      const pictures = sizes.map(
+        (_size, index) => `<pic:pic>
+        <pic:blipFill><a:blip r:embed="rId${index}"/></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="${index * 1_000_000}" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm></pic:spPr>
+      </pic:pic>`,
+      );
+      const drawing = parseXmlDocument(`
+      <w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
+        xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
+        xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+        <wp:inline>
+          <wp:extent cx="3000000" cy="1000000"/>
+          <a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas">
+            <wpc:wpc>
+              ${pictures.join("")}
+              <wps:wsp><wps:spPr>
+                <a:xfrm><a:off x="0" y="900000"/><a:ext cx="3000000" cy="100000"/></a:xfrm>
+                <a:solidFill><a:srgbClr val="DBEDF3"/></a:solidFill>
+              </wps:spPr></wps:wsp>
+            </wpc:wpc>
+          </a:graphicData></a:graphic>
+        </wp:inline>
+      </w:drawing>
+    `);
+      if (!drawing) {
+        throw new Error("Expected drawing fixture");
+      }
+      const rels: RelationshipMap = new Map();
+      const media = new Map<string, MediaFile>();
+      for (const [index, size] of sizes.entries()) {
+        const target = `media/image${index}.png`;
+        rels.set(`rId${index}`, {
+          id: `rId${index}`,
+          type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target,
+        });
+        const path = `word/${target}`;
+        media.set(path, {
+          path,
+          mimeType: "image/png",
+          data: new ArrayBuffer(0),
+          dataUrl: `data:image/png;base64,${fill.repeat(size)}`,
+        });
+      }
+      const budget = createPackagePreviewBudget();
+      const image = parseGroupDrawing(drawing, budget.ledger, rels, media);
+      budget.enforce();
+      const svg = decodeURIComponent(image?.src?.split(",").at(1) ?? "");
+      const hrefs = [...svg.matchAll(/href="(?<source>[^"]*)"/gu)].map(
+        (match) => match.groups?.["source"]?.length ?? 0,
+      );
+      // The last picture does not fit beside the others: it shows a placeholder.
+      expect(hrefs.map((length) => length > 10_000)).toEqual(
+        sizes.map((_size, index) => index < shown),
+      );
+      expect(svg).toContain("#DBEDF3");
+    },
+  );
+
   test("renders grouped geometry and text as an anchored SVG image", () => {
     const drawing = parseXmlDocument(`
       <w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"

@@ -406,7 +406,6 @@
     "typescript(no-deprecated) 29b34e42b0698d03": 1,
     "typescript(no-deprecated) 91b4e7d6e656b50f": 1,
     "typescript(no-unnecessary-condition) 2b42cd153e3b743e": 1,
-    "typescript(no-unnecessary-condition) 2c92bcff091bf54e": 1,
     "typescript(no-unnecessary-condition) 3a8a591189d9f7e5": 1,
     "typescript(no-unnecessary-condition) 81daf8e80ba1655d": 1
   },
@@ -1693,9 +1692,6 @@
     "typescript(prefer-nullish-coalescing) b20c4243e121fa2d": 1,
     "typescript(strict-boolean-expressions) c5fdbb841fd9488d": 1
   },
-  "packages/core/src/prosemirror/markupViewNotes.ts": {
-    "typescript(no-unnecessary-condition) ee606cfd7c95881f": 1
-  },
   "packages/core/src/prosemirror/markupViewPositionMap.ts": {
     "typescript(no-unsafe-assignment) 2b0b3d10c8910ae8": 1,
     "typescript(no-unsafe-assignment) afdf27224f110c98": 1
@@ -2346,10 +2342,8 @@
     "typescript(no-unnecessary-condition) a34ef95f0fe50653": 1,
     "typescript(no-unnecessary-type-assertion) 4ca6c12324fa5924": 1,
     "typescript(no-unnecessary-type-assertion) 9dcf32258230d123": 1,
-    "typescript(no-unnecessary-type-assertion) d6f38a28c87bd3db": 1,
     "typescript(prefer-nullish-coalescing) 0f92ada581d954e3": 1,
     "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
-    "typescript(strict-boolean-expressions) 236a4c8b96fc9989": 1,
     "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1,
     "typescript(strict-boolean-expressions) e68ca9ceeb9f05e8": 1
   },

@@ -9,6 +9,7 @@ import {
   syncImeCaretAnchor,
 } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
+import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
 import {
   headerFooterSelectionForPaint,
   HeaderFooterSelectionOverlay,
@@ -20,6 +21,7 @@ const props = defineProps<{
   hiddenContainer: HTMLElement | null;
   editorView: EditorView | null;
   selection: HeaderFooterSelection | null;
+  markupView: DisplayMode;
   zoom: number;
 }>();
 
@@ -28,7 +30,11 @@ const sync = (): void => {
   if (!props.pagesContainer) return;
   overlay.sync(
     props.pagesContainer,
-    headerFooterSelectionForPaint(props.selection, props.editorView),
+    headerFooterSelectionForPaint(
+      props.selection,
+      props.editorView,
+      props.markupView,
+    ),
   );
   const paintedCaret = props.pagesContainer.querySelector<HTMLElement>(
     "[data-testid='hf-caret']",
@@ -66,6 +72,7 @@ watch(
     props.selection?.pageNumber,
     props.hiddenContainer,
     props.editorView,
+    props.markupView,
     props.zoom,
   ],
   sync,

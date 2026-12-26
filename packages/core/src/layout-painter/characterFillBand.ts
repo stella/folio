@@ -1,5 +1,6 @@
 import type { MeasuredLine } from "../layout-engine/types";
 import { COMMENT_ANCHOR_SELECTOR } from "../render-dom/commentAnchorAttributes";
+import { paintedTextScale } from "../utils/paintedScale";
 import {
   AUTHORED_BACKGROUND_COLOR_VAR,
   setAuthoredBackgroundColor,
@@ -42,6 +43,7 @@ function paintPendingFills(): void {
   }));
   for (const { fill, runs } of measured) {
     const { line, band, layer } = fill;
+    const scale = paintedTextScale(line);
     if (!runs) {
       // A standalone paint may never attach the line to a document.
       for (const { element, color } of fill.runs)
@@ -54,8 +56,8 @@ function paintPendingFills(): void {
         backing.style.position = "absolute";
         backing.style.left = `${leftPercent}%`;
         backing.style.width = `${widthPercent}%`;
-        backing.style.top = `${band.topPx}px`;
-        backing.style.height = `${band.heightPx}px`;
+        backing.style.top = `${band.topPx * scale}px`;
+        backing.style.height = `${band.heightPx * scale}px`;
         backing.style.opacity = element.style.opacity;
         setAuthoredBackgroundColor(backing.style, color);
         layer.append(backing);

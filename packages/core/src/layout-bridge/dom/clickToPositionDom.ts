@@ -31,7 +31,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
-import { paintedPageScale } from "../../utils/paintedScale";
+import { paintedPageScale, paintedTextScale } from "../../utils/paintedScale";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
@@ -651,7 +651,7 @@ export function getCollapsedLineEdgeCaretGeometry(
   const lineRect = line?.getBoundingClientRect();
   const lineScale =
     line && line.offsetWidth > 0 && lineRect
-      ? lineRect.width / line.offsetWidth
+      ? (lineRect.width / line.offsetWidth) * paintedTextScale(line)
       : 1;
   const inlineDirection = spanRect.left <= anchorRect.left ? -1 : 1;
   const trailingAdvance =
@@ -750,15 +750,12 @@ type GapBoundary = { span: HTMLElement; boundaryPos: number };
  * paints its paragraphs on each, so every nearest boundary counts.
  */
 const nearestGapBoundaries = (
-  container: ParentNode,
+  paragraphs: readonly HTMLElement[],
   pmPos: number,
 ): GapBoundary[] => {
   let nearest: GapBoundary[] = [];
   let shortest = Number.POSITIVE_INFINITY;
-  for (const paragraph of htmlQueryAll(
-    container,
-    ".layout-page-content .layout-paragraph",
-  )) {
+  for (const paragraph of paragraphs) {
     const paragraphStart = readPaintedStart(paragraph) ?? Number.NaN;
     const paragraphEnd = readPaintedEnd(paragraph) ?? Number.NaN;
     if (!(pmPos > paragraphStart && pmPos < paragraphEnd)) continue;
@@ -816,7 +813,8 @@ export const resolvePaintedCaret = (
 
 /** An element's own height as the zoomed page shows it, turned or not. */
 const paintedHeightOf = (element: HTMLElement): number =>
-  element.offsetHeight * (paintedPageScale(element) ?? 0);
+  (element.offsetHeight / paintedTextScale(element)) *
+  (paintedPageScale(element) ?? 0);
 
 const lineHeightAt = (element: Element): number => {
   const line = closestHtmlElement(element, ".layout-line");
@@ -870,14 +868,24 @@ const textCarets = function* (
   }
 };
 
-export const gapCarets = function* (
-  container: HTMLElement,
+/** Carets of a position its paragraph paints no text at, in `paragraphs`. */
+export const paragraphGapCarets = function* (
+  paragraphs: readonly HTMLElement[],
   pmPos: number,
 ): Generator<PaintedCaret> {
-  for (const { span, boundaryPos } of nearestGapBoundaries(container, pmPos)) {
+  for (const { span, boundaryPos } of nearestGapBoundaries(paragraphs, pmPos)) {
     yield { ...getPaintedSpanCaretGeometry(span, boundaryPos), element: span };
   }
 };
+
+export const gapCarets = (
+  container: HTMLElement,
+  pmPos: number,
+): Generator<PaintedCaret> =>
+  paragraphGapCarets(
+    htmlQueryAll(container, ".layout-page-content .layout-paragraph"),
+    pmPos,
+  );
 
 const paragraphCarets = function* (
   container: HTMLElement,

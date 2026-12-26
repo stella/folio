@@ -47,3 +47,18 @@ export const paintedPageScale = (element: Element): number | undefined => {
   const page = closestHtmlElement(element, PAGE_SELECTOR);
   return page ? pageScale(page) : 1;
 };
+
+/** On a line painted magnified: how many of its own pixels make one page pixel. */
+export const TEXT_SCALE_ATTRIBUTE = "data-text-scale";
+
+/**
+ * How many pixels of `element`'s own layout make one page pixel: 1 unless its
+ * line is painted magnified to stay above the browser's minimum font size.
+ * `offsetWidth`, `offsetHeight` and computed font sizes are in those pixels.
+ */
+export const paintedTextScale = (element: Element): number =>
+  Number(
+    element
+      .closest(`[${TEXT_SCALE_ATTRIBUTE}]`)
+      ?.getAttribute(TEXT_SCALE_ATTRIBUTE) ?? 1,
+  );

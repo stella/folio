@@ -127,6 +127,15 @@ export function findHfPmSpans(
   );
 }
 
+/** The painted paragraphs of one header or footer part. */
+export function findHfParagraphs(
+  container: ParentNode,
+  kind: HfSlotKind,
+  rId: string,
+): HTMLElement[] {
+  return querySlotAnchors(container, kind, rId, ".layout-paragraph");
+}
+
 export function findHfPmAnchors(
   container: ParentNode,
   kind: HfSlotKind,

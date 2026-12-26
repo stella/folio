@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { TextSelection } from "prosemirror-state";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -239,6 +240,73 @@ describe("hiddenEditorManager room lifecycle with deferred / late host", () => {
       roomA.destroy();
     }
   });
+
+  for (const rewritten of [false, true])
+    for (const exit of ["commit", "cancel"] as const)
+      test(`a peer's edit waits for a composition and follows its ${exit}${rewritten ? " in a rewritten paragraph" : ""}`, async () => {
+        const room = createRoomHarness("room-ime", "Start", "44444444");
+        const host = document.body.appendChild(document.createElement("div"));
+        const refusals: string[] = [];
+        const collab = room.makeCollaboration("local");
+        const manager = createHiddenEditorManager({
+          getHost: () => host,
+          getDocument: () => room.source,
+          getStyles: () => null,
+          getExtensionManager: () => undefined,
+          getExternalPlugins: () => [],
+          getCanonicalRoom: () => collab,
+          getReadOnly: () => false,
+          getDocumentIdentity: () => "room-ime",
+          getDocumentContext: () => room.source,
+          onTransaction: () => {},
+          onCanonicalCompositionLayout: () => {},
+          onSessionRefusal: (message) => refusals.push(message),
+          getEmbeddedFontFamilyMap: () => undefined,
+          onSelectionChange: () => {},
+          onKeyDown: () => false,
+          onReadOnlyEditAttempt: () => {},
+          onEditorViewReady: () => {},
+          onEditorViewDestroy: () => {},
+          onRemoteSelectionsChange: () => {},
+        });
+        try {
+          manager.ensureView();
+          await settle();
+          const view = manager.getView() ?? panic("Local view missing");
+          const caret = 1 + "Start".length;
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.create(view.state.doc, caret),
+            ),
+          );
+          view.dom.dispatchEvent(
+            new CompositionEvent("compositionstart", { bubbles: true }),
+          );
+          const update = view.state.tr.insertText("漢字", caret);
+          if (rewritten) update.split(caret);
+          view.dispatch(update.setMeta("composition", 1));
+          room.peerType("abc");
+          await settle();
+          expect(view.state.doc.textContent).not.toContain("abc");
+
+          const end = new CompositionEvent("compositionend", { bubbles: true });
+          // The DOM fixture drops the event's data.
+          Object.defineProperty(end, "data", {
+            value: exit === "commit" ? "漢字" : "",
+          });
+          view.dom.dispatchEvent(end);
+          await new Promise<void>((resolve) => setTimeout(resolve, 40));
+          await settle();
+          const expected = exit === "commit" ? "abcStart漢字" : "abcStart";
+          expect(view.state.doc.textContent).toBe(expected);
+          expect(room.peerView.state.doc.textContent).toBe(expected);
+          expect(refusals).toEqual([]);
+        } finally {
+          manager.destroyView();
+          host.remove();
+          room.destroy();
+        }
+      });
 
   test(
     "generated lifecycle orderings keep the mounted room text equal to peer and editable",
