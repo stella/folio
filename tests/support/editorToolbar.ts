@@ -46,6 +46,10 @@ export const chooseTrackingMode = async (
 
 /** Open the "…" popup where `tool` stands in it instead of in React's bar. */
 export const revealTool = async (page: Page, tool: Locator): Promise<void> => {
+  // A press in the popup closes it; until it is gone its tools still show.
+  await expect(page.locator("[data-closed]").filter({ has: tool })).toHaveCount(
+    0,
+  );
   if (await tool.isVisible()) return;
   await page.getByRole("button", { name: "More formatting" }).click();
   await expect(tool).toBeVisible();

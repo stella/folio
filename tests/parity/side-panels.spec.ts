@@ -219,6 +219,7 @@ forEachAdapter(
     const before = await position();
     expect(before).toBeGreaterThan(0);
 
+    await revealTool(page, toggle);
     await toggle.click();
     await revealTool(page, toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
