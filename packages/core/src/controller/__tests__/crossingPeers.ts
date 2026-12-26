@@ -13,6 +13,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
   type DocumentOp,
+  leasedIdCensus,
   OP_STORIES,
   type OpStory,
   paragraphLogicalText,
@@ -41,7 +42,11 @@ import {
   type CanonicalCollaborationEvent,
   joinCanonicalRoom,
 } from "../canonicalCollaboration";
-import { createCanonicalMemoryRoom } from "../canonicalRoomTransport";
+import {
+  type CanonicalMemoryConnection,
+  type CanonicalRoomTransport,
+  createCanonicalMemoryRoom,
+} from "../canonicalRoomTransport";
 import { settle } from "./canonicalRoomPeers";
 
 export type PeerMode = "direct" | "suggesting";
@@ -60,12 +65,17 @@ export type PeerInput =
   | { type: "text"; text: string }
   | { type: "backspace" }
   | { type: "enter" }
-  | { type: "bold" };
+  | { type: "bold" }
+  | { type: "undo" }
+  | { type: "redo" }
+  /** Accept or reject the tracked change at `index` of those standing. */
+  | { type: "decide"; resolution: "accept" | "reject"; index: number };
 
 export type CrossingPeer = {
   actor: string;
   session: CanonicalSession;
   collaboration: CanonicalCollaboration;
+  connection: CanonicalMemoryConnection;
   /** The body's editor. */
   state: EditorState;
   events: CanonicalCollaborationEvent[];
@@ -114,7 +124,24 @@ export const openCrossingRoom = async ({
     while (hops.length > 0) await each(0);
   };
 
-  const join = async (actor: string, mode: PeerMode): Promise<CrossingPeer> => {
+  let joins = 0;
+  const join = async (
+    actor: string,
+    mode: PeerMode,
+    {
+      author = actor,
+      through = (connection) => connection,
+    }: {
+      /** Whose suggestions the peer makes. */
+      author?: string;
+      /** The transport the peer uses, over its connection to the room. */
+      through?: (
+        connection: CanonicalMemoryConnection,
+      ) => CanonicalRoomTransport;
+    } = {},
+  ): Promise<CrossingPeer> => {
+    joins += 1;
+    const incarnation = `${actor}.${joins}`;
     const parsed = await parseDocx(bytes, {
       preloadFonts: false,
       detectVariables: false,
@@ -122,18 +149,19 @@ export const openCrossingRoom = async ({
     const events: CanonicalCollaborationEvent[] = [];
     const self: { peer?: CrossingPeer; state?: EditorState } = {};
     let ops = 0;
+    const connection = room.connect();
     const joined = await joinCanonicalRoom({
-      transport: room.connect(),
+      transport: through(connection),
       actor,
       snapshot,
       onEvent: (event) => events.push(event),
       open: (idLease) =>
         createCanonicalSession(parsed, undefined, {
           idLease,
-          newOpId: () => `${actor}-${ops++}`,
+          newOpId: () => `${incarnation}-${ops++}`,
         }).map((session) => {
           if (mode === "suggesting")
-            session.setMode({ type: "suggesting", author: actor });
+            session.setMode({ type: "suggesting", author });
           self.state = EditorState.create({ doc: session.projection.doc });
           return {
             session,
@@ -160,6 +188,7 @@ export const openCrossingRoom = async ({
       actor,
       session: collaboration.session,
       collaboration,
+      connection,
       state: self.state ?? panic("The peer opened its session."),
       events,
     };
@@ -310,6 +339,29 @@ export const openCrossingRoom = async ({
           }),
         );
       }
+      case "undo":
+        return peer.session.canUndo
+          ? publish(peer, peer.session.prepareUndo(state, story))
+          : [];
+      case "redo":
+        return peer.session.canRedo
+          ? publish(peer, peer.session.prepareRedo(state, story))
+          : [];
+      case "decide": {
+        const standing = [
+          ...leasedIdCensus(readModel(peer.session.document)).revision,
+        ].toSorted((left, right) => left - right);
+        const revisionId = standing[edit.index % Math.max(1, standing.length)];
+        return revisionId === undefined
+          ? []
+          : publish(
+              peer,
+              peer.session.prepareResolve(state, {
+                revisionIds: [revisionId],
+                resolution: edit.resolution,
+              }),
+            );
+      }
       default: {
         const exhaustive: never = edit;
         return exhaustive;
@@ -380,7 +432,14 @@ export const openCrossingRoom = async ({
       peers.flatMap(({ actor, events }) =>
         events.flatMap((event) =>
           event.type === "localEditRefused"
-            ? [{ actor, reason: event.reason, ops: event.ops }]
+            ? [
+                {
+                  actor,
+                  reason: event.reason,
+                  ops: event.ops,
+                  textReturned: event.textReturned === true,
+                },
+              ]
             : [],
         ),
       ),

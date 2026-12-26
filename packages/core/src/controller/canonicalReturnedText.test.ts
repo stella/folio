@@ -1,0 +1,505 @@
+/**
+ * Text a refused edit typed is typed again where its place is now: once, in
+ * its order, as its author typed it, as one step to undo.
+ *
+ * The room refuses some edits by itself. Where a test needs one particular
+ * edit refused, the writer's transport answers for the room.
+ */
+
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+
+import {
+  BATCH_REJECTION_REASONS,
+  BatchRejection,
+  type BatchRejectionReason,
+  type DocumentBatch,
+  OP_STORIES,
+  storyBody,
+  storyParagraphs,
+} from "@stll/docx-core/ops";
+
+import { itemAt } from "../../../../test/itemAt";
+import {
+  type CrossingPeer,
+  type CrossingRoomOptions,
+  openCrossingRoom,
+  paragraphDocument,
+  type PeerMode,
+} from "./__tests__/crossingPeers";
+import { crossingPlaces } from "./__tests__/crossingPlaces";
+import type {
+  CanonicalMemoryConnection,
+  CanonicalRoomSubmission,
+  CanonicalRoomTransport,
+} from "./canonicalRoomTransport";
+
+const holds = (letter: string) => (batch: DocumentBatch) =>
+  JSON.stringify(batch.ops).includes(`"text":"${letter}"`);
+
+/**
+ * A transport refusing the batches `refuses` names, once `answer` is called.
+ * They never reach the room.
+ */
+const refusingTransport = (
+  refuses: (batch: DocumentBatch, sent: number) => boolean,
+  reason: BatchRejectionReason = BATCH_REJECTION_REASONS.CONFLICT,
+) => {
+  const waiting: (() => void)[] = [];
+  const sent: DocumentBatch[] = [];
+  let refused = 0;
+  return {
+    sent,
+    get waiting() {
+      return waiting.length;
+    },
+    get refused() {
+      return refused;
+    },
+    answer: () => {
+      for (const reply of waiting.splice(0)) reply();
+    },
+    through: (
+      connection: CanonicalMemoryConnection,
+    ): CanonicalRoomTransport => ({
+      snapshot: connection.snapshot,
+      get headRev() {
+        return connection.headRev;
+      },
+      get connected() {
+        return connection.connected;
+      },
+      submit: (batch) => {
+        sent.push(batch);
+        if (!refuses(batch, refused)) return connection.submit(batch);
+        refused += 1;
+        return new Promise<CanonicalRoomSubmission>((resolve) => {
+          waiting.push(() =>
+            resolve({
+              type: "reject",
+              opId: batch.opId,
+              reason: new BatchRejection({ reason, message: "Refused." }),
+              headRev: connection.headRev,
+            }),
+          );
+        });
+      },
+      subscribe: (after, onSequenced) =>
+        connection.subscribe(after, onSequenced),
+      onConnection: (listener) => connection.onConnection(listener),
+      grantIdLease: (actor) => connection.grantIdLease(actor),
+      renewIdLease: (actor, kind) => connection.renewIdLease(actor, kind),
+    }),
+  };
+};
+
+const TEXT = "....";
+
+/** A writer whose edits holding one of `letters` are refused the first time. */
+const openRefused = async ({
+  letters,
+  mode = "direct",
+  times = 1,
+  reason,
+  options = { document: paragraphDocument(TEXT) },
+}: {
+  letters: string;
+  options?: CrossingRoomOptions;
+  mode?: PeerMode;
+  times?: number;
+  reason?: BatchRejectionReason;
+}) => {
+  const room = await openCrossingRoom(options);
+  const refusing = refusingTransport(
+    (batch, refused) =>
+      refused < times && [...letters].some((letter) => holds(letter)(batch)),
+    reason,
+  );
+  const writer = await room.join("writer", mode, { through: refusing.through });
+  const other = await room.join("other", "direct");
+  /** Deliver and answer until nothing is left to send. */
+  const settleAll = async (): Promise<void> => {
+    await room.deliver();
+    while (refusing.waiting > 0) {
+      refusing.answer();
+      await room.deliver();
+    }
+  };
+  const type = (person: CrossingPeer, text: string, at?: number) => {
+    if (at !== undefined) room.input(person, { type: "select", from: at });
+    for (const letter of text)
+      room.input(person, { type: "text", text: letter });
+  };
+  return { room, refusing, writer, other, settleAll, type };
+};
+
+type Opened = Awaited<ReturnType<typeof openRefused>>;
+
+const expectText = ({ room }: Pick<Opened, "room">, text: string): void => {
+  expect(room.texts()).toEqual(room.texts().map(() => text));
+  const [held, ...shown] = room.contents();
+  for (const content of shown) expect(content).toEqual(held ?? []);
+};
+
+const reports = ({ room }: Pick<Opened, "room">) =>
+  room.refusals().map(({ actor, textReturned }) => ({ actor, textReturned }));
+
+/** The tracked insertions and runs a room holds in its first paragraph. */
+const contentOf = ({ room }: Pick<Opened, "room">) =>
+  itemAt(storyParagraphs(storyBody(room.room.document, OP_STORIES.MAIN)), 0)
+    .paragraph.content;
+
+describe("text of a refused edit", () => {
+  test("typed over a selection someone types in", async () => {
+    const room = await openCrossingRoom({ document: paragraphDocument(TEXT) });
+    const typist = await room.join("typist", "direct");
+    const writer = await room.join("writer", "suggesting");
+    room.input(typist, { type: "select", from: 2 });
+    room.input(typist, { type: "text", text: "A" });
+    room.input(writer, { type: "select", from: 0, to: 4 });
+    room.input(writer, { type: "text", text: "B" });
+    await room.deliver();
+    expect(reports({ room })).toEqual([
+      { actor: "writer", textReturned: true },
+    ]);
+    const text = itemAt(room.texts(), 0);
+    expect([...text].toSorted().join("")).toBe("....AB");
+    expectText({ room }, text);
+  });
+
+  test("stands where its place is now", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { writer, other, type, settleAll, refusing, room } = opened;
+    type(writer, "b", 2);
+    type(other, "X", 0);
+    await room.deliver();
+    expect(refusing.waiting).toBe(1);
+    await settleAll();
+    expectText(opened, "X..b..");
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
+    expect(writer.collaboration.pending).toEqual([]);
+  });
+});
+
+describe("text comes back where it was typed", () => {
+  for (const [place, options] of Object.entries(crossingPlaces(TEXT)))
+    for (const mode of ["direct", "suggesting"] as const)
+      test(`${mode}, in ${place}`, async () => {
+        const opened = await openRefused({ letters: "b", mode, options });
+        const { room, writer, other, type, settleAll } = opened;
+        type(writer, "b", 2);
+        type(other, "X", 0);
+        await settleAll();
+        expect(room.homeTextOf(writer)).toBe("X..b..");
+        expectText(opened, itemAt(room.texts(), 0));
+        expect(reports(opened)).toEqual([
+          { actor: "writer", textReturned: true },
+        ]);
+        room.input(writer, { type: "undo" });
+        await settleAll();
+        expect(room.homeTextOf(writer)).toBe("X....");
+        expectText(opened, itemAt(room.texts(), 0));
+      });
+});
+
+describe("one person's letters keep their order", () => {
+  test.each(["a", "b", "c", "ab", "bc", "ac", "abc"])(
+    "typing abc with %s refused",
+    async (letters) => {
+      const opened = await openRefused({ letters, times: letters.length });
+      opened.type(opened.writer, "abc", 2);
+      await opened.settleAll();
+      expectText(opened, "..abc..");
+      expect(opened.writer.collaboration.pending).toEqual([]);
+    },
+  );
+
+  test("typed after the answer, before the text is back in the room", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { writer, type, settleAll, room, refusing } = opened;
+    type(writer, "ab", 2);
+    await room.deliver();
+    type(writer, "c");
+    refusing.answer();
+    await room.deliverAt(0);
+    type(writer, "d");
+    await settleAll();
+    expectText(opened, "..abcd..");
+  });
+
+  test("with someone else typing at the same place", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { writer, other, type, settleAll } = opened;
+    type(writer, "abc", 2);
+    type(other, "X", 2);
+    await settleAll();
+    const text = itemAt(opened.room.texts(), 0);
+    expectText(opened, text);
+    expect(text.replace("X", "")).toBe("..abc..");
+  });
+});
+
+describe("the text stands once", () => {
+  test("when the refusal is lost and the writer reconnects", async () => {
+    const room = await openCrossingRoom({ document: paragraphDocument(TEXT) });
+    const typist = await room.join("typist", "direct");
+    const writer = await room.join("writer", "suggesting");
+    room.input(typist, { type: "select", from: 2 });
+    room.input(typist, { type: "text", text: "A" });
+    room.input(writer, { type: "select", from: 0, to: 4 });
+    room.input(writer, { type: "text", text: "B" });
+    // Both reach the room, which refuses the second.
+    await room.deliverAt(0);
+    await room.deliverAt(0);
+    expect(room.room.headRev).toBe(1);
+    writer.connection.disconnect();
+    expect(room.refusals()).toEqual([]);
+    writer.connection.reconnect();
+    await room.deliver();
+    expect(reports({ room })).toEqual([
+      { actor: "writer", textReturned: true },
+    ]);
+    const text = itemAt(room.texts(), 0);
+    expect([...text].toSorted().join("")).toBe("....AB");
+    expectText({ room }, text);
+  });
+
+  test("when the acceptance is lost and the writer reconnects", async () => {
+    const opened = await openRefused({ letters: "" });
+    const { room, writer, type } = opened;
+    type(writer, "b", 2);
+    await room.deliverAt(0);
+    expect(room.room.headRev).toBe(1);
+    writer.connection.disconnect();
+    writer.connection.reconnect();
+    await room.deliver();
+    expectText(opened, "..b..");
+    expect(reports(opened)).toEqual([]);
+  });
+
+  test("when the writer reloads after the text went back", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, refusing } = opened;
+    type(writer, "b", 2);
+    await room.deliver();
+    refusing.answer();
+    await room.deliverAt(0);
+    writer.collaboration.leave();
+    room.peers.splice(room.peers.indexOf(writer), 1);
+    await room.deliver();
+    await room.join("writer", "direct");
+    await room.deliver();
+    expectText(opened, "..b..");
+  });
+
+  test("when the writer reloads with the text unsent", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, refusing } = opened;
+    type(writer, "b", 2);
+    await room.deliver();
+    writer.connection.disconnect();
+    refusing.answer();
+    await room.deliver();
+    expect(room.homeTextOf(writer)).toBe("..b..");
+    writer.collaboration.leave();
+    room.peers.splice(room.peers.indexOf(writer), 1);
+    await room.join("writer", "direct");
+    await room.deliver();
+    // Like any edit not sent yet, it goes with the page.
+    expectText(opened, TEXT);
+  });
+
+  test("for one person with two tabs open", async () => {
+    const opened = await openRefused({ letters: "b", mode: "suggesting" });
+    const { room, writer, type, settleAll } = opened;
+    const second = await room.join("writer", "suggesting");
+    await room.deliver();
+    type(writer, "b", 1);
+    type(second, "c", 3);
+    await settleAll();
+    expectText(opened, ".b..c.");
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
+  });
+});
+
+describe("undo", () => {
+  test("takes the returned text away in one step, and nobody else's", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, other, type, settleAll } = opened;
+    type(writer, "b", 2);
+    type(other, "X", 2);
+    await settleAll();
+    type(other, "Y", 0);
+    await settleAll();
+    expect(writer.session.canUndo).toBe(true);
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expectText(opened, "Y..X..");
+    expect(writer.session.canUndo).toBe(false);
+    room.input(writer, { type: "redo" });
+    await settleAll();
+    const text = itemAt(room.texts(), 0);
+    expectText(opened, text);
+    expect(text.replace("b", "")).toBe("Y..X..");
+    expect(text).toContain("b");
+  });
+
+  test("leaves no step of the refused edit", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "a", 0);
+    type(writer, "b", 3);
+    await settleAll();
+    expectText(opened, "a..b..");
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expectText(opened, "a....");
+    // A refusal drops the steps made before the refused edit.
+    expect(writer.session.canUndo).toBe(false);
+  });
+
+  test("before the refusal is known leaves nothing to return", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "b", 2);
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expectText(opened, TEXT);
+  });
+});
+
+describe("the text comes back as it was typed", () => {
+  test("a suggestion as a suggestion of its author, edited directly since", async () => {
+    const opened = await openRefused({ letters: "b", mode: "suggesting" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "b", 2);
+    await room.deliver();
+    writer.session.setMode({ type: "editing" });
+    await settleAll();
+    expectText(opened, "..b..");
+    expect(contentOf(opened)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "insertion",
+          info: expect.objectContaining({ author: "writer" }),
+        }),
+      ]),
+    );
+  });
+
+  test("direct text as direct text, suggested since", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "b", 2);
+    await room.deliver();
+    writer.session.setMode({ type: "suggesting", author: "writer" });
+    await settleAll();
+    expectText(opened, "..b..");
+    expect(contentOf(opened).map((item) => item.type)).not.toContain(
+      "insertion",
+    );
+    expect(writer.session.canUndo).toBe(true);
+  });
+
+  test("in the formatting it had", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, other, type, settleAll } = opened;
+    room.input(writer, { type: "select", from: 1, to: 3 });
+    room.input(writer, { type: "bold" });
+    await settleAll();
+    type(writer, "b", 2);
+    room.input(other, { type: "select", from: 0, to: 1 });
+    room.input(other, { type: "bold" });
+    await settleAll();
+    expectText(opened, "..b..");
+    const typed = contentOf(opened).find((item) =>
+      JSON.stringify(item).includes("b."),
+    );
+    expect(typed).toMatchObject({ type: "run", formatting: { bold: true } });
+  });
+
+  test("keeps the caret behind it", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "b", 2);
+    await settleAll();
+    expect(room.textBeforeCaret(writer)).toBe("..b");
+  });
+});
+
+describe("text refused again and again", () => {
+  test("is typed again three times, then reported", async () => {
+    const opened = await openRefused({ letters: "b", times: Infinity });
+    const { writer, type, settleAll, refusing } = opened;
+    type(writer, "b", 2);
+    await settleAll();
+    expect(refusing.sent.filter(holds("b"))).toHaveLength(4);
+    expectText(opened, TEXT);
+    expect(reports(opened).at(-1)).toEqual({
+      actor: "writer",
+      textReturned: false,
+    });
+    expect(writer.collaboration.pending).toEqual([]);
+  });
+
+  test("ends with two people refused in turn", async () => {
+    const opened = await openRefused({ letters: "b", times: Infinity });
+    const { room, writer, type, settleAll, refusing } = opened;
+    const second = refusingTransport(holds("c"));
+    const rival = await room.join("rival", "suggesting", {
+      through: second.through,
+    });
+    type(writer, "b", 2);
+    type(rival, "c", 2);
+    for (let round = 0; round < 6; round += 1) {
+      await settleAll();
+      second.answer();
+    }
+    await settleAll();
+    expect([refusing.waiting, second.waiting]).toEqual([0, 0]);
+    expect(refusing.refused).toBe(4);
+    expect(second.refused).toBe(4);
+    expectText(opened, TEXT);
+  });
+});
+
+describe("the text is not typed again", () => {
+  test("while its writer composes, only after", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, refusing, settleAll } = opened;
+    type(writer, "b", 2);
+    await room.deliver();
+    expect(writer.session.beginComposition()).toEqual(Result.ok(undefined));
+    refusing.answer();
+    await room.deliver();
+    expect(refusing.sent).toHaveLength(1);
+    expect(room.refusals()).toEqual([]);
+    writer.session.endComposition();
+    writer.collaboration.flush();
+    await settleAll();
+    expectText(opened, "..b..");
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
+  });
+
+  test("for a person the room no longer admits", async () => {
+    const opened = await openRefused({
+      letters: "b",
+      reason: BATCH_REJECTION_REASONS.NOT_ADMITTED,
+    });
+    const { writer, type, settleAll, refusing } = opened;
+    type(writer, "b", 2);
+    await settleAll();
+    expect(refusing.sent).toHaveLength(1);
+    expectText(opened, TEXT);
+    expect(reports(opened)).toEqual([{ actor: "writer", textReturned: false }]);
+  });
+
+  test("when what it stood in was deleted by its writer", async () => {
+    const opened = await openRefused({ letters: "b" });
+    const { room, writer, type, settleAll } = opened;
+    type(writer, "b", 2);
+    room.input(writer, { type: "backspace" });
+    await settleAll();
+    expectText(opened, TEXT);
+  });
+});

@@ -2942,6 +2942,13 @@ const intentRunFormatting = (
   { from, to, runProps, runPropsPatch }: IntentRunFormattingOptions,
   typed: TypedTextFormatting,
 ) => {
+  // Text stated to have no formatting of its own is written as typed there.
+  if (
+    runProps !== undefined &&
+    runPropsPatch === undefined &&
+    Object.keys(runProps).length === 0
+  )
+    return undefined;
   const authored =
     runProps ?? authoredFormatting(document, { from, to, typed });
   return runPropsPatch === undefined

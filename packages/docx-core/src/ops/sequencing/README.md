@@ -460,7 +460,16 @@ reports enters the session through `prepareRemote`. Deliveries may repeat or
 arrive out of order: revisions already applied are ignored and later ones
 wait for the gap. A rejected batch, or a pending batch the client dropped, is
 taken back the same way and reported to the host (`localEditRefused`), never
-lost silently. After a disconnection the unanswered batch is submitted again
+lost silently. The text it typed goes back in: the client keeps what still
+stood of it, follows its place over every change, and the controller types it
+again as a new local edit (`returnText`), in its formatting, directly or as a
+suggestion of its author, whichever it was. That edit is an undo step of its
+own. The refusal is reported all the same, with `textReturned`: no typed text
+is missing. Nothing is typed again while a composition is pending, while the
+authority may still sequence the batch, where the place is gone, or for an
+actor the authority no longer admits, and one text goes back at most three
+times. Only text goes back: runs, tabs and line breaks, not a refused
+deletion, decision or pasted structure. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
 a composition is pending. The controller holds no Yjs state. A subscriber or

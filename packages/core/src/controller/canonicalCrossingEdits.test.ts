@@ -12,7 +12,7 @@ import {
   storyParagraphs,
 } from "@stll/docx-core/ops";
 
-import type { Document, Paragraph } from "../types/document";
+import type { Document } from "../types/document";
 import {
   type CrossingRoomOptions,
   openCrossingRoom,
@@ -20,6 +20,7 @@ import {
   type PeerInput,
   type PeerMode,
 } from "./__tests__/crossingPeers";
+import { crossingPlaces } from "./__tests__/crossingPlaces";
 
 const TEXT = "Some text here";
 const MODES: readonly PeerMode[] = ["direct", "suggesting"];
@@ -394,88 +395,8 @@ describe("a letter typed inside text the peer removes first", () => {
   });
 });
 
-const paragraph = (text: string): Paragraph => ({
-  type: "paragraph",
-  content: [{ type: "run", content: [{ type: "text", text }] }],
-});
-
-const HEADER = { kind: "header", rId: "rIdHeader" } as const;
-const NOTE = { kind: "footnote", id: 12 } as const;
-
-const PLACES: Record<string, CrossingRoomOptions> = {
-  "a table cell": {
-    document: {
-      package: {
-        document: {
-          content: [
-            {
-              type: "table",
-              rows: [
-                {
-                  type: "tableRow",
-                  cells: [{ type: "tableCell", content: [paragraph(TEXT)] }],
-                },
-              ],
-            },
-            paragraph("After"),
-          ],
-        },
-      },
-    },
-  },
-  "a header": {
-    target: { story: HEADER, paragraph: 0 },
-    document: {
-      package: {
-        document: {
-          content: [paragraph("Body")],
-          finalSectionProperties: {
-            headerReferences: [{ type: "default", rId: HEADER.rId }],
-          },
-        },
-        headers: new Map([
-          [
-            HEADER.rId,
-            {
-              type: "header",
-              hdrFtrType: "default",
-              content: [paragraph(TEXT)],
-            },
-          ],
-        ]),
-      },
-    } satisfies Document,
-  },
-  "a footnote": {
-    target: { story: NOTE, paragraph: 0 },
-    document: {
-      package: {
-        document: {
-          content: [
-            {
-              type: "paragraph",
-              content: [
-                {
-                  type: "run",
-                  content: [
-                    { type: "text", text: "Ref" },
-                    { type: "footnoteRef", id: NOTE.id },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-        footnotes: [
-          { type: "footnote", id: NOTE.id, content: [paragraph(TEXT)] },
-        ],
-      },
-    } satisfies Document,
-  },
-};
-
 describe("a continued suggestion crosses typing", () => {
-  for (const [place, room] of Object.entries(PLACES))
+  for (const [place, room] of Object.entries(crossingPlaces(TEXT)))
     test(`in ${place}`, async () => {
       for (const first of ["writer", "peer"] as const) {
         const { texts, refused } = await cross({

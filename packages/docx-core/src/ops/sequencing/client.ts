@@ -7,6 +7,7 @@ import type { ClientBatchKind } from "./clientBatchKinds";
 import { clientOver } from "./clientOver";
 import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import { SEQUENCING_KERNEL } from "./kernel";
+import type { ReturningText } from "./returningText";
 import type { BatchAck, BatchReject } from "./sequencer";
 
 /**
@@ -23,6 +24,19 @@ export type ClientNotice = {
   opId: string;
   reason: BatchRejection;
   ops: readonly DocumentOp[];
+  /**
+   * The text the edit typed was typed again as an edit of its own
+   * (`returnText`): nothing typed is missing from the document.
+   */
+  textReturned?: true;
+};
+
+export type EnqueueOptions = {
+  /**
+   * Its author typed or pasted what the batch inserts: should the batch be
+   * refused, that text is kept for `returnText`.
+   */
+  typed?: boolean;
 };
 
 /**
@@ -60,16 +74,31 @@ export type ClientDocumentChange =
 export const createClient = (
   document: Document,
 ): {
-  enqueue: (batch: DocumentBatch) => Result<DocumentBatch, BatchRejection>;
+  enqueue: (
+    batch: DocumentBatch,
+    options?: EnqueueOptions,
+  ) => Result<DocumentBatch, BatchRejection>;
   nextSubmission: () => DocumentBatch | undefined;
   receiveAck: (ack: BatchAck) => void;
   receiveReject: (rejection: BatchReject) => readonly ClientDocumentChange[];
   receiveBroadcast: (
     batch: SequencedBatch,
   ) => Result<readonly ClientDocumentChange[], BatchRejection>;
+  /**
+   * Type again the text of `typed` batches that no longer stand, in document
+   * order. `type` enqueues it as new edits, with ids of its own, and says
+   * whether it did; the notices of the refused batches then carry
+   * `textReturned`. It waits while the authority may still sequence a batch
+   * the document stopped showing, and stops offering text that was refused
+   * several times.
+   */
+  returnText: (type: (text: ReturningText) => boolean) => void;
   readonly document: Document;
   readonly headRev: number;
   readonly pending: readonly DocumentBatch[];
+  /** How many batches wait for `returnText`, none of them in `pending`. */
+  readonly waitingTexts: number;
+  /** Those a batch waiting for `returnText` does not hold back. */
   readonly notices: readonly ClientNotice[];
 } => {
   readerCapturesIn(document);

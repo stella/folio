@@ -15,6 +15,7 @@ import {
   type IdLeaseKind,
   type IdLeaseRefusal,
   idLeaseRemaining,
+  type ReturningText,
   type SequencedBatch,
 } from "@stll/docx-core/ops";
 
@@ -71,7 +72,9 @@ export type CanonicalCollaborationEditor = {
 
 /**
  * What the host is told. `localEditRefused`: a local edit the room could not
- * merge, taken back from the document. `synced`: the session caught up with
+ * merge, taken back from the document; with `textReturned` the text it typed
+ * was typed again where its place is now, as another local edit, so the
+ * document misses none of it. `synced`: the session caught up with
  * the revision the room had when it joined. `leaseRefused`: no more ids of a
  * kind; edits minting them are refused until the room is compacted.
  * `pending`: how many local batches the room has not sequenced yet, each
@@ -85,6 +88,7 @@ export type CanonicalCollaborationEvent =
       opId: string;
       reason: BatchRejection;
       ops: readonly DocumentOp[];
+      textReturned?: true;
     }
   | { type: "synced"; rev: number }
   | { type: "pending"; batches: number }
@@ -272,7 +276,7 @@ export const connectCanonicalRoom = async (
 
   let reportedPending = 0;
   const reportPending = (): void => {
-    const batches = client.pending.length;
+    const batches = client.pending.length + client.waitingTexts;
     if (stopped || batches === reportedPending) return;
     reportedPending = batches;
     onEvent({ type: "pending", batches });
@@ -286,8 +290,16 @@ export const connectCanonicalRoom = async (
         opId: notice.opId,
         reason: notice.reason,
         ops: notice.ops,
+        ...(notice.textReturned === true ? { textReturned: true } : {}),
       });
     reported = notices.length;
+  };
+
+  /** Whether the session typed again text a refused edit took with it. */
+  const typeAgain = (text: ReturningText): boolean => {
+    if (stopped || session.isComposing) return false;
+    const prepared = session.prepareReturnedText(editor.state(), text);
+    return prepared.isOk() && editor.publish(prepared.value).isOk();
   };
 
   const show = (change: ClientDocumentChange): boolean => {
@@ -378,6 +390,7 @@ export const connectCanonicalRoom = async (
       while (inbox.length > 0 && !session.isComposing) {
         const item = inbox.shift();
         if (item === undefined || !receive(item)) break;
+        client.returnText(typeAgain);
         reportRefusals();
       }
     } finally {
@@ -418,13 +431,17 @@ export const connectCanonicalRoom = async (
     if (stopped || committed.origin === "remote") return;
     // Each batch settles at its own end, so each is sequenced on its own.
     for (const { opId, ops } of committed.batches) {
-      const enqueued = client.enqueue({
-        schema: DOCUMENT_OP_SCHEMA_VERSION,
-        opId,
-        actor,
-        baseRev: client.headRev,
-        ops,
-      });
+      const enqueued = client.enqueue(
+        {
+          schema: DOCUMENT_OP_SCHEMA_VERSION,
+          opId,
+          actor,
+          baseRev: client.headRev,
+          ops,
+        },
+        // What an undo puts back was not typed.
+        { typed: committed.origin !== "undo" },
+      );
       if (enqueued.isErr()) {
         diverge(enqueued.error.message, enqueued.error);
         return;

@@ -45,6 +45,7 @@ import {
   type LocalKind,
   paragraphs,
   peerSeed,
+  returnedEdit,
 } from "./canonicalPeerEdits";
 
 export type RoomPeer = EditingPeer & {
@@ -187,12 +188,20 @@ export const createRoomPeers = async (coverage: RoomCoverage, joins = 0) => {
               publish: (commit: CanonicalCommit) => {
                 const state = self.peer?.state ?? self.state;
                 if (state === undefined) return panic("No state.");
+                const returned =
+                  commit.origin === "remote"
+                    ? undefined
+                    : returnedEdit(index, commit);
+                nextMeta = returned?.meta;
                 const published = publishCanonicalProjection({
                   state,
                   commit,
                   session,
                 });
+                nextMeta = undefined;
                 if (published.isErr()) return published;
+                if (returned !== undefined)
+                  self.peer?.history.push(returned.step);
                 if (self.peer === undefined) self.state = published.value.state;
                 else self.peer.state = published.value.state;
                 if (commit.origin === "remote") coverage.remoteApplied += 1;
