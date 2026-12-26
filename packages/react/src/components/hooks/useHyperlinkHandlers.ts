@@ -204,7 +204,7 @@ export const useHyperlinkHandlers = ({
     const { link } = linkTarget;
     return {
       onClose,
-      onSubmit: ({ displayText, href, tooltip = "" }) => {
+      onSubmit: ({ displayText, href, tooltip }) => {
         const view = getActiveEditorView();
         if (!view) {
           return;
@@ -218,7 +218,7 @@ export const useHyperlinkHandlers = ({
               : displayText,
           href,
           popupHref: link.href,
-          tooltip,
+          tooltip: tooltip ?? "",
         });
         focusActiveEditor();
       },
