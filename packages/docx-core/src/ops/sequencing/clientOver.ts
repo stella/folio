@@ -7,6 +7,7 @@ import { validateOpsDocument } from "../contract";
 import { equalForStaleness, structurallyEqual } from "../equality";
 import { IDENTITY_SPACES, packageIdentityKeys, slotKey } from "../ids";
 import { paragraphLength } from "../offsets";
+import { isSameAuthorRecord } from "../revisionOwner";
 import { documentStories, findStoryBody } from "../stories";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -754,8 +755,9 @@ export const clientOver = (
       if (first === undefined) break;
       // Texts standing together are typed as one.
       const others = held.findIndex(
-        ({ at, author }) =>
-          author !== first.author || !equalForStaleness(at, first.at),
+        (text) =>
+          !isSameAuthorRecord(text, first) ||
+          !equalForStaleness(text.at, first.at),
       );
       const texts = held.slice(0, others < 0 ? held.length : others);
       const { at, author } = first;
