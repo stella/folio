@@ -1,0 +1,280 @@
+/**
+ * Two or three editors in one room type, suggest, delete, press Enter, accept,
+ * reject, undo and lose the connection, in any order, while what they send
+ * crosses. Every character typed is one of a kind.
+ *
+ * At the end every editor and the room hold the same document. A typed
+ * character stands in it once, unless somebody took it away or its author was
+ * told, and no refusal that says the text was typed again leaves it missing.
+ */
+
+import { expect, setDefaultTimeout, test } from "bun:test";
+import fc from "fast-check";
+
+import { DOCUMENT_OP_TYPES, type DocumentOp } from "@stll/docx-core/ops";
+
+import { itemAt } from "../../../../test/itemAt";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import {
+  type CrossingPeer,
+  openCrossingRoom,
+  paragraphDocument,
+  type PeerInput,
+  type PeerMode,
+} from "./__tests__/crossingPeers";
+
+setDefaultTimeout(propertyTestTimeout(60_000));
+
+const SEED = "............";
+/** Typed characters, each used once. */
+const LETTERS = Array.from({ length: 52 }, (_, index) =>
+  String.fromCodePoint((index < 26 ? 65 : 97 - 26) + index),
+);
+
+type Step =
+  | { type: "type"; peer: number; at: number | "caret" }
+  | { type: "replace"; peer: number; at: number; length: number }
+  | { type: "delete"; peer: number; at: number; length: number }
+  | { type: "bold"; peer: number; at: number; length: number }
+  | {
+      type: "decide";
+      peer: number;
+      resolution: "accept" | "reject";
+      index: number;
+    }
+  | {
+      type: "backspace" | "enter" | "undo" | "redo" | "disconnect";
+      peer: number;
+    }
+  | { type: "deliver"; hop: number }
+  | { type: "deliverAll" };
+
+const peer = fc.nat(2);
+const at = fc.nat(40);
+const length = fc.integer({ min: 1, max: 5 });
+
+const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      type: fc.constant("type" as const),
+      peer,
+      at: fc.constant("caret" as const),
+    }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({ type: fc.constant("type" as const), peer, at }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      type: fc.constantFrom("replace" as const, "delete", "bold"),
+      peer,
+      at,
+      length,
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      type: fc.constant("decide" as const),
+      peer,
+      resolution: fc.constantFrom("accept" as const, "reject"),
+      index: fc.nat(8),
+    }),
+  },
+  {
+    weight: 5,
+    arbitrary: fc.record({
+      type: fc.constantFrom(
+        "backspace" as const,
+        "enter",
+        "undo",
+        "redo",
+        "disconnect",
+      ),
+      peer,
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      type: fc.constant("deliver" as const),
+      hop: fc.nat(8),
+    }),
+  },
+  { weight: 1, arbitrary: fc.constant({ type: "deliverAll" as const }) },
+);
+
+/** Every text a model value holds. */
+const textsOf = (value: unknown): string => {
+  if (typeof value !== "object" || value === null) return "";
+  if (Array.isArray(value)) return value.map(textsOf).join("");
+  return Object.entries(value)
+    .map(([key, held]) =>
+      key === "text" && typeof held === "string" ? held : textsOf(held),
+    )
+    .join("");
+};
+
+/** The text operations put in. */
+const textPutIn = (ops: readonly DocumentOp[]): string =>
+  ops
+    .map((op) => {
+      switch (op.type) {
+        case DOCUMENT_OP_TYPES.INSERT_TEXT:
+          return op.text;
+        case DOCUMENT_OP_TYPES.INSERT_CONTENT:
+          return textsOf(op.slice);
+        case DOCUMENT_OP_TYPES.REPLACE_INLINE:
+          return textsOf(op.content);
+        default:
+          return "";
+      }
+    })
+    .join("");
+
+const editsTogether = async (
+  modes: readonly PeerMode[],
+  steps: readonly Step[],
+): Promise<void> => {
+  const room = await openCrossingRoom({ document: paragraphDocument(SEED) });
+  const people: CrossingPeer[] = [];
+  for (const [index, mode] of modes.entries())
+    people.push(await room.join(`person-${index}`, mode));
+  const typed: string[] = [];
+  const taken = new Set<string>();
+  const shownTo = (person: CrossingPeer): string =>
+    itemAt(room.texts(), people.indexOf(person) + 1);
+  /** An edit that may take letters away from the person making it. */
+  const change = (person: CrossingPeer, edits: readonly PeerInput[]) => {
+    const before = shownTo(person);
+    for (const edit of edits) room.input(person, edit);
+    const after = shownTo(person);
+    for (const letter of typed)
+      if (before.includes(letter) && !after.includes(letter)) taken.add(letter);
+  };
+  const select = (person: CrossingPeer, from: number, width = 0): PeerInput => {
+    const { length: end } = room.homeTextOf(person);
+    const start = from % (end + 1);
+    return { type: "select", from: start, to: Math.min(end, start + width) };
+  };
+  for (const step of steps) {
+    if (step.type === "deliver") {
+      if (room.queued > 0) await room.deliverAt(step.hop);
+      continue;
+    }
+    if (step.type === "deliverAll") {
+      await room.deliver();
+      continue;
+    }
+    const person = itemAt(people, step.peer % people.length);
+    switch (step.type) {
+      case "type": {
+        const letter = itemAt(LETTERS, typed.length);
+        typed.push(letter);
+        change(person, [
+          ...(step.at === "caret" ? [] : [select(person, step.at)]),
+          { type: "text", text: letter },
+        ]);
+        break;
+      }
+      case "replace": {
+        const letter = itemAt(LETTERS, typed.length);
+        typed.push(letter);
+        change(person, [
+          select(person, step.at, step.length),
+          { type: "text", text: letter },
+        ]);
+        break;
+      }
+      case "delete":
+      case "bold": {
+        const range = select(person, step.at, step.length);
+        if (range.type !== "select" || range.from === range.to) break;
+        change(person, [
+          range,
+          { type: step.type === "bold" ? "bold" : "backspace" },
+        ]);
+        break;
+      }
+      case "decide":
+        change(person, [
+          { type: "decide", resolution: step.resolution, index: step.index },
+        ]);
+        break;
+      case "backspace": {
+        const { anchor, head } = room.selectionOf(person);
+        if (anchor.offset === head.offset && head.offset === 0) break;
+        change(person, [{ type: "backspace" }]);
+        break;
+      }
+      case "enter":
+      case "undo":
+      case "redo":
+        change(person, [{ type: step.type }]);
+        break;
+      case "disconnect":
+        if (person.connection.connected) person.connection.disconnect();
+        else person.connection.reconnect();
+        break;
+      default: {
+        const exhaustive: never = step;
+        return exhaustive;
+      }
+    }
+  }
+  for (const { connection } of people) connection.reconnect();
+  await room.deliver();
+  await room.join("late", "direct");
+  await room.deliver();
+
+  const [held, ...shownBy] = room.contents();
+  for (const content of shownBy) expect(content).toEqual(held ?? []);
+  expect(
+    room.peers.flatMap(({ events }) =>
+      events.filter((event) => event.type === "stopped"),
+    ),
+  ).toEqual([]);
+  expect(room.peers.map(({ collaboration }) => collaboration.pending)).toEqual(
+    room.peers.map(() => []),
+  );
+  const text = itemAt(room.texts(), 0);
+  const count = (letter: string) => text.split(letter).length - 1;
+  expect(typed.filter((letter) => count(letter) > 1)).toEqual([]);
+  const reported = room
+    .refusals()
+    .filter(({ textReturned }) => !textReturned)
+    .map(({ ops }) => textPutIn(ops))
+    .join("");
+  expect(
+    typed.filter(
+      (letter) =>
+        count(letter) === 0 && !taken.has(letter) && !reported.includes(letter),
+    ),
+  ).toEqual([]);
+};
+
+const law = fc.asyncProperty(
+  fc.array(fc.constantFrom<PeerMode>("direct", "suggesting"), {
+    minLength: 2,
+    maxLength: 3,
+  }),
+  fc.array(stepArbitrary, { minLength: 4, maxLength: 24 }),
+  editsTogether,
+);
+
+test(
+  "nothing typed in a room with suggestions goes missing unreported",
+  async () => {
+    await assertProperty(law, {
+      id: "nothing typed in a room with suggestions goes missing unreported",
+      numRuns: 100,
+    });
+  },
+  propertyTestTimeout(60_000),
+);
