@@ -581,6 +581,56 @@ describe("HiddenEditorManager deferView and prepareSession reuse", () => {
     }
   });
 
+  test.each([
+    { source: "plugin view", deferView: false },
+    { source: "plugin view", deferView: true },
+    { source: "host callback", deferView: false },
+    { source: "host callback", deferView: true },
+  ])(
+    "a $source that throws while the view closes leaves the next document free to open (deferView: $deferView)",
+    async ({ source, deferView }) => {
+      const failure = new TypeError("The teardown failed.");
+      let failing = true;
+      const fail = (from: string): void => {
+        if (!failing || source !== from) return;
+        failing = false;
+        throw failure;
+      };
+      let laterDestroyed = 0;
+      const plugins = [
+        new Plugin({ view: () => ({ destroy: () => (laterDestroyed += 1) }) }),
+        new Plugin({ view: () => ({ destroy: () => fail("plugin view") }) }),
+      ];
+      const { host, manager, shown } = openEditor(await buildDoc(), plugins, {
+        deferView,
+        onEditorViewDestroy: () => fail("host callback"),
+      });
+      try {
+        const first = manager.getView();
+        if (!first) throw new Error("Expected the editor's view.");
+        let thrown: unknown;
+        try {
+          manager.destroyView();
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBe(failure);
+
+        shown.document = createEmptyDocument({ initialText: "Second" });
+        shown.identity = "second";
+        manager.syncExternalDocument();
+        manager.ensureView();
+        expect(manager.getView()?.state.doc.textContent).toBe("Second");
+        expect(manager.getView()).not.toBe(first);
+        expect(first.isDestroyed).toBe(true);
+        expect(laterDestroyed).toBe(1);
+        expect(host.childElementCount).toBe(1);
+      } finally {
+        host.remove();
+      }
+    },
+  );
+
   test("a header composition open during the swap reaches no text of the new document", async () => {
     const first = await createHeaderFooterProofDocument("First header");
     const second = await createHeaderFooterProofDocument("Second header");
