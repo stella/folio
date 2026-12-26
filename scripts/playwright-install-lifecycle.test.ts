@@ -160,6 +160,67 @@ test.each([
   },
 );
 
+const nameCaches = async (image: Record<string, string>) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "playwright-names-"));
+  const output = path.join(directory, "output");
+  await writeFile(output, "");
+  // The runner that runs this test may name its own image.
+  const { ImageOS: _os, ImageVersion: _version, ...inherited } = process.env;
+  try {
+    const { exitCode, stdout } = expectExited(
+      runChild(
+        [
+          "bash",
+          "-e",
+          "-o",
+          "pipefail",
+          "-c",
+          actionScript("Name the browser caches"),
+        ],
+        {
+          env: {
+            ...inherited,
+            BROWSERS: "webkit chromium",
+            RUNNER_OS_NAME: "Linux",
+            GITHUB_OUTPUT: output,
+            ...image,
+          },
+        },
+      ),
+    );
+    return { exitCode, stdout, output: await readFile(output, "utf8") };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+};
+
+test("the cache names carry the runner image", async () => {
+  const named = await nameCaches({
+    ImageOS: "ubuntu24",
+    ImageVersion: "20261129.29.1",
+  });
+  expect(named.exitCode).toBe(0);
+  expect(named.output.split("\n")).toEqual(
+    expect.arrayContaining([
+      "browsers=chromium-webkit",
+      "image-os=ubuntu24",
+      "image-version=20261129.29.1",
+    ]),
+  );
+});
+
+test.each([
+  {},
+  { ImageOS: "ubuntu24" },
+  { ImageVersion: "20261129.29.1" },
+  { ImageOS: "ubuntu24", ImageVersion: "" },
+  { BROWSERS: " ", ImageOS: "ubuntu24", ImageVersion: "20261129.29.1" },
+])("an empty cache key part fails the setup (%j)", async (image) => {
+  const named = await nameCaches(image);
+  expect(named.exitCode).not.toBe(0);
+  expect(named.stdout).toContain("::error::");
+});
+
 test("the APT setup emits bounded HTTP/HTTPS waits and a finite retry count", async () => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "playwright-apt-config-"),

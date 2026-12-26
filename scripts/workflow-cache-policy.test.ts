@@ -658,3 +658,132 @@ test("every job that installs Playwright has room for both attempts", () => {
   }
   expect(tight).toEqual([]);
 });
+
+const MAIN_REF = "github.ref == 'refs/heads/main'";
+
+// Actions caches saved by a pull request or merge queue run are readable by
+// that ref alone and push the shared copies on main out of the repository's
+// quota. These small ones have no copy on main to restore instead.
+const BRANCH_SAVED_CACHES: Readonly<Record<string, string>> = {
+  "cargo-hawk": "built from source, and no job on main builds it",
+  "stella-source-lint": "built from source once per pinned revision",
+  "bun-binary": "only after a Bun version change, before main has the copy",
+};
+
+const branchSaveProblems = (
+  label: string,
+  steps: readonly unknown[],
+): string[] =>
+  steps.flatMap((step) => {
+    if (!isRecord(step) || typeof step["uses"] !== "string") return [];
+    const inputs = isRecord(step["with"]) ? step["with"] : {};
+    if (step["uses"].includes("/setup-bun-cached@")) {
+      return inputs["save"] === false ||
+        inputs["save"] === `\${{ ${MAIN_REF} }}`
+        ? []
+        : [`${label}: save the Bun install cache on main only`];
+    }
+    if (!/^actions\/cache(?:\/save)?@/u.test(step["uses"])) return [];
+    const key = String(inputs["key"]);
+    if (Object.keys(BRANCH_SAVED_CACHES).some((name) => key.includes(name)))
+      return [];
+    const condition = String(step["if"] ?? "");
+    return condition.split(" && ").includes(MAIN_REF) &&
+      !condition.includes("||")
+      ? []
+      : [`${label}: save ${key} on main only`];
+  });
+
+const isBranchTriggered = (workflow: unknown) =>
+  isRecord(workflow) &&
+  events(workflow["on"]).some((event) =>
+    ["pull_request", "merge_group"].includes(event),
+  );
+
+test("a cache save outside main is rejected", () => {
+  const save = (condition?: string) => ({
+    uses: "actions/cache/save@fixture",
+    ...(condition === undefined ? {} : { if: condition }),
+    with: { key: "browsers" },
+  });
+  for (const step of [
+    save(),
+    save("steps.cache.outputs.cache-hit != 'true'"),
+    save(`${MAIN_REF} || github.event_name == 'merge_group'`),
+    { uses: "actions/cache@fixture", with: { key: "browsers" } },
+    cached,
+    { ...cached, with: { save: "true" } },
+  ])
+    expect(branchSaveProblems("fixture", [step])).toHaveLength(1);
+  for (const step of [
+    save(`${MAIN_REF} && steps.cache.outputs.cache-hit != 'true'`),
+    { uses: "actions/cache/restore@fixture", with: { key: "browsers" } },
+    { ...cached, with: { save: `\${{ ${MAIN_REF} }}` } },
+  ])
+    expect(branchSaveProblems("fixture", [step])).toEqual([]);
+});
+
+test("pull request and merge queue runs save no cache that belongs on main", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const read = (file: string): unknown =>
+    Bun.YAML.parse(readFileSync(`${root}/${file}`, "utf8"));
+  const problems: string[] = [];
+  for (const file of new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({
+    cwd: root,
+  })) {
+    const workflow = read(file);
+    if (!isBranchTriggered(workflow)) continue;
+    for (const [name, steps] of jobSteps(workflow))
+      problems.push(...branchSaveProblems(`${file}: ${name}`, steps));
+  }
+  for (const file of new Bun.Glob(
+    ".github/actions/**/action.{yml,yaml}",
+  ).scanSync({ cwd: root })) {
+    const action = read(file);
+    if (!isRecord(action) || !isRecord(action["runs"]))
+      panic(`Invalid action ${file}`);
+    const steps = action["runs"]["steps"];
+    if (Array.isArray(steps)) problems.push(...branchSaveProblems(file, steps));
+  }
+  expect(problems).toEqual([]);
+});
+
+test("the Playwright caches on main are filled from main's own code", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const read = (file: string): unknown =>
+    Bun.YAML.parse(readFileSync(`${root}/${file}`, "utf8"));
+  // These events run on main's ref for a pull request, so a save would count
+  // as main's.
+  for (const file of new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({
+    cwd: root,
+  })) {
+    const workflow = read(file);
+    if (
+      !isRecord(workflow) ||
+      !events(workflow["on"]).some((event) =>
+        ["workflow_run", "pull_request_target", "issue_comment"].includes(
+          event,
+        ),
+      )
+    )
+      continue;
+    for (const [name, steps] of jobSteps(workflow))
+      expect([
+        `${file}: ${name}`,
+        steps.some(
+          (step) => isRecord(step) && step["uses"] === PLAYWRIGHT_ACTION,
+        ),
+      ]).toEqual([`${file}: ${name}`, false]);
+  }
+  const fill = read(".github/workflows/playwright-cache.yml");
+  if (!isRecord(fill) || !isRecord(fill["on"]) || !isRecord(fill["jobs"]))
+    panic("Invalid Playwright cache workflow");
+  expect(Object.keys(fill["on"]).toSorted()).toEqual([
+    "push",
+    "workflow_dispatch",
+  ]);
+  expect(fill["on"]["push"]).toMatchObject({ branches: ["main"] });
+  expect(fill["permissions"]).toEqual({ contents: "read" });
+  for (const job of Object.values(fill["jobs"]))
+    expect(job).toMatchObject({ if: MAIN_REF });
+});

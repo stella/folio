@@ -52,6 +52,7 @@ jobs:
       - uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           bun-version-file: "package.json"
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - run: bun install --frozen-lockfile
 
@@ -119,6 +120,7 @@ jobs:
       - uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           bun-version-file: "package.json"
+          save: ${{ github.ref == 'refs/heads/main' }}
 
       - run: bun install --frozen-lockfile
 

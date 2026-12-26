@@ -1,9 +1,9 @@
 name: Playwright browsers
 description: >-
   Installs Playwright browsers, and on Linux the system packages they need,
-  from caches keyed by runner and Playwright version. A cold fetch is saved
-  as soon as it lands, so a job that later fails or times out still leaves
-  the next run warm.
+  from caches keyed by runner and Playwright version. Runs on main save the
+  caches, where every pull request and merge queue run can read them; other
+  runs only restore, because nobody else could read their copies.
 
 inputs:
   browsers:
@@ -17,7 +17,13 @@ runs:
     - name: Read the Playwright version
       id: playwright
       shell: bash
-      run: echo "version=$(bunx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      run: |
+        version=$(bunx playwright --version | cut -d' ' -f2)
+        if [ -z "$version" ]; then
+          echo "::error::Playwright reports no version to key its caches on"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
 
     - name: Name the browser caches
       id: names
@@ -27,7 +33,22 @@ runs:
         RUNNER_OS_NAME: ${{ runner.os }}
       run: |
         browsers=$(printf '%s\n' $BROWSERS | sort | paste -sd- -)
+        if [ -z "$browsers" ]; then
+          echo "::error::browsers names no browser to key the caches on"
+          exit 1
+        fi
         echo "browsers=$browsers" >> "$GITHUB_OUTPUT"
+        # The packages apt downloads depend on what the runner image already
+        # holds. The runner sets these two variables for its processes only;
+        # expressions such as env.ImageOS do not see them.
+        if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+          if [ -z "${ImageOS:-}" ] || [ -z "${ImageVersion:-}" ]; then
+            echo "::error::The runner names no image: ImageOS='${ImageOS:-}', ImageVersion='${ImageVersion:-}'"
+            exit 1
+          fi
+          echo "image-os=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "image-version=$ImageVersion" >> "$GITHUB_OUTPUT"
+        fi
         if [ "$RUNNER_OS_NAME" = "macOS" ]; then
           echo "path=$HOME/Library/Caches/ms-playwright" >> "$GITHUB_OUTPUT"
         else
@@ -47,7 +68,11 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/playwright-apt
-        key: ${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-playwright-apt-${{ steps.names.outputs.browsers }}-${{ steps.playwright.outputs.version }}
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.names.outputs.image-os }}-playwright-apt-${{ steps.names.outputs.browsers }}-${{ steps.playwright.outputs.version }}-${{ steps.names.outputs.image-version }}
+        # A new image starts from the previous image's packages. apt checks
+        # each one against its index and downloads only those that changed.
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-${{ steps.names.outputs.image-os }}-playwright-apt-${{ steps.names.outputs.browsers }}-${{ steps.playwright.outputs.version }}-
 
     - name: Prepare Playwright system packages
       if: runner.os == 'Linux'
@@ -144,14 +169,14 @@ runs:
         fi
 
     - name: Save Playwright browsers
-      if: steps.browser-cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.names.outputs.path }}
         key: ${{ steps.browser-cache.outputs.cache-primary-key }}
 
     - name: Save Playwright system packages
-      if: runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/playwright-apt

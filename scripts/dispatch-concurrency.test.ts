@@ -26,6 +26,7 @@ const SERIALIZED: Readonly<Record<string, string>> = {
   "benchmarks.yml": "runs on one ref queue so two never measure side by side",
   "bun-binary-cache.yml": "one writer for the shared Bun binary cache",
   "canonical-wasm.yml": "projection artifacts follow the newest commit",
+  "playwright-cache.yml": "one writer for the shared Playwright caches",
   "publish-crate.yml": "one crate release at a time",
   "publish-vscode.yml": "one extension release at a time",
   "publish.yml": "one package release at a time",
