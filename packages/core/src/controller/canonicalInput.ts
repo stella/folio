@@ -201,6 +201,7 @@ export const createCanonicalInputBoundary = (
   reset: () => void;
   readonly isComposing: boolean;
   acceptComposition: (view: EditorView, transaction: Transaction) => boolean;
+  followHost: (change: (state: EditorState) => EditorState) => void;
   handleTextInput: (
     view: EditorView,
     from: number,
@@ -342,6 +343,7 @@ export const createCanonicalInputBoundary = (
       return composition.active;
     },
     acceptComposition: composition.accept,
+    followHost: composition.follow,
     handleTextInput: (
       view: EditorView,
       from: number,

@@ -76,6 +76,7 @@ import {
   isViewStatePlugin,
   VIEW_STATE_PLUGIN_FAMILIES,
   withOnePluginPerFamily,
+  withViewStateOf,
 } from "../internal/viewStatePlugins";
 import {
   type EditingFontContext,
@@ -2333,6 +2334,7 @@ export const createHiddenEditorManager = (
         );
         retainMarkupViewSource(view.state, applied.state);
         view.updateState(applied.state);
+        input.followHost((state) => withViewStateOf(state, transaction));
 
         const docChanged = documentEdits.length > 0;
         const selectionChanged = applied.transactions.some(
@@ -2858,6 +2860,7 @@ export const createHiddenEditorManager = (
     );
     plugins.push(...external.filter(isViewStatePlugin));
     view.updateState(state.reconfigure({ plugins }));
+    input.followHost((started) => started.reconfigure({ plugins }));
     // The pages follow what these plugins hold through the state's updates.
     deps.onTransaction({
       transactions: [],

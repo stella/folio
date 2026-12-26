@@ -3,7 +3,7 @@
  * these whole, so what a host pushes into them is shown.
  */
 
-import type { EditorState, Plugin } from "prosemirror-state";
+import type { EditorState, Plugin, Transaction } from "prosemirror-state";
 
 import { aiCitationDecorationsKey } from "../prosemirror/plugins/aiCitationDecorations";
 import { aiSuggestionDecorationsKey } from "../prosemirror/plugins/aiSuggestionDecorations";
@@ -39,3 +39,17 @@ export const withOnePluginPerFamily = (plugins: readonly Plugin[]): Plugin[] =>
     const family = VIEW_STATE_PLUGIN_FAMILIES.find((each) => each.owns(plugin));
     return family === undefined || plugins.findIndex(family.owns) === index;
   });
+
+/** A state with what a transaction tells these plugins, and nothing else of it. */
+export const withViewStateOf = (
+  state: EditorState,
+  transaction: Transaction,
+): EditorState => {
+  const told = VIEW_STATE_PLUGIN_FAMILIES.filter(
+    ({ key }) => transaction.getMeta(key) !== undefined,
+  );
+  if (told.length === 0) return state;
+  const { tr } = state;
+  for (const { key } of told) tr.setMeta(key, transaction.getMeta(key));
+  return state.apply(tr);
+};

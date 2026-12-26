@@ -313,6 +313,7 @@ export const createCanonicalComposition = (
   ) => void;
   updated: (text: string) => void;
   flushed: (view: EditorView) => void;
+  follow: (change: (state: EditorState) => EditorState) => void;
   settle: (view: EditorView) => void;
   recover: (view: EditorView, unplaced?: string | null) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
@@ -816,6 +817,14 @@ export const createCanonicalComposition = (
         schedule(view);
     },
     settle,
+    /**
+     * The host changed what the view shows. A composition ends in the state it
+     * started from, so that one takes the change too.
+     */
+    follow: (change: (state: EditorState) => EditorState) => {
+      if (state.type !== "committed")
+        state = { ...state, baseline: change(state.baseline) };
+    },
     /** An input that names no target says what was composed if nothing else did. */
     recover: (view: EditorView, unplaced: string | null = null) => {
       lastUpdate ??= unplaced;
