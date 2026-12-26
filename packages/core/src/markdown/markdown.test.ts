@@ -1176,6 +1176,29 @@ describe("toMarkdown — clean preset for skills", () => {
     expect(out).toBe("text[^1]\n\n[^1]: note");
   });
 
+  test.each([" ", "  ", "\t"])(
+    "the blank %j between a note's number and its text is not written",
+    (blank) => {
+      const content: Paragraph["content"] = [
+        run("text"),
+        { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+      ];
+      const out = toMarkdown({
+        package: {
+          document: { content: [{ type: "paragraph", content }] },
+          footnotes: [
+            {
+              type: "footnote",
+              id: 1,
+              content: [para([run(`${blank}first`)]), para([run(" second")])],
+            },
+          ],
+        },
+      });
+      expect(out).toBe("text[^1]\n\n[^1]: first second");
+    },
+  );
+
   test("a point comment (commentReference) is preserved in sidecar mode", () => {
     const content: Paragraph["content"] = [
       run("text"),

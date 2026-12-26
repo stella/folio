@@ -52,6 +52,10 @@ const BLANK_REFERENCES: Record<string, string> = { " ": "&#32;", "\t": "&#9;" };
 const blankReferences = (blanks: string): string =>
   blanks.replace(/[ \t]/gu, (blank) => BLANK_REFERENCES[blank] ?? blank);
 
+/** Drops the encoded blanks each line starts with, where they carry no layout. */
+export const dropLeadingBlankReferences = (text: string): string =>
+  text.replace(/^(?:&#32;|&#9;)+/gmu, "");
+
 /** A blank line in a paragraph's text, which ends a Markdown block. */
 const PARAGRAPH_BREAK = "\n\n";
 
