@@ -243,9 +243,9 @@ test("a subscriber's change of leader ends the old leader's delivery", async () 
     heard.push(`old ${revision}`);
     client.receive({ type: "leader", term: 2, headRev: 0 });
   });
-  client.receive({ type: "sequenced", term: 1, batches: journal });
+  client.receive({ type: "sequenced", term: 1, batches: [...journal] });
   expect(heard).toEqual(["old 1"]);
-  client.receive({ type: "sequenced", term: 2, batches: journal });
+  client.receive({ type: "sequenced", term: 2, batches: [...journal] });
   expect(heard).toEqual(["old 1", "new 1", "new 2"]);
   client.close();
 });
