@@ -108,10 +108,10 @@ export const openCrossingRoom = async ({
     hops.splice(index % Math.max(1, hops.length), 1)[0]?.();
     await settle();
   };
-  /** Deliver everything, oldest first. */
-  const deliver = async (): Promise<void> => {
+  /** Deliver everything, oldest first, each hop through `each`. */
+  const deliver = async (each = deliverAt): Promise<void> => {
     await settle();
-    while (hops.length > 0) await deliverAt(0);
+    while (hops.length > 0) await each(0);
   };
 
   const join = async (actor: string, mode: PeerMode): Promise<CrossingPeer> => {
@@ -317,10 +317,13 @@ export const openCrossingRoom = async ({
     }
   };
 
-  const paragraphOf = (model: Document) =>
-    storyParagraphs(storyBody(model, story)).find(
-      ({ paragraph }) => paragraph.paraId === home,
-    )?.paragraph ?? panic("The shared paragraph stands.");
+  /** The shared paragraph, or the story's first once an edit removed it. */
+  const paragraphOf = (model: Document) => {
+    const held = storyParagraphs(storyBody(model, story));
+    return (
+      held.find(({ paragraph }) => paragraph.paraId === home) ?? itemAt(held, 0)
+    ).paragraph;
+  };
   const aboveOf = (model: Document) => {
     const held = storyParagraphs(storyBody(model, story));
     const index = held.findIndex(({ paragraph }) => paragraph.paraId === home);
@@ -359,6 +362,19 @@ export const openCrossingRoom = async ({
           ({ paragraph: { paraId, content } }) => ({ paraId, content }),
         ),
       ),
+    /** The text a peer shows for the shared paragraph. */
+    homeTextOf: ({ session }: CrossingPeer): string =>
+      paragraphLogicalText(paragraphOf(readModel(session.document))),
+    /** The text a peer shows in its caret's paragraph before the caret. */
+    textBeforeCaret: (peer: CrossingPeer): string => {
+      const { blockId, offset } = selectionOf(peer).head;
+      const held = storyParagraphs(
+        storyBody(readModel(peer.session.document), story),
+      ).find(({ paragraph }) => paragraph.paraId === blockId);
+      return held === undefined
+        ? ""
+        : paragraphLogicalText(held.paragraph).slice(0, offset);
+    },
     selectionOf,
     refusals: () =>
       peers.flatMap(({ actor, events }) =>

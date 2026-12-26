@@ -3,6 +3,8 @@
  * suggestions, while what they send crosses in any order. Every character
  * typed is one of a kind, so a lost or doubled one shows by itself.
  *
+ * They also split it and type over a selection as one edit.
+ *
  * What nobody took away again stands once in every editor and in the room,
  * every editor shows the same text, letters typed one after another keep
  * their order, and the caret of a person whose last edit
@@ -34,7 +36,10 @@ const LETTERS = Array.from({ length: 52 }, (_, index) =>
 
 type Step =
   | { type: "type"; peer: number; at: number | "caret" }
+  /** Type over a selection, as one edit. */
+  | { type: "replace"; peer: number; at: number; length: number }
   | { type: "backspace"; peer: number }
+  | { type: "enter"; peer: number; at: "caret" | "end" }
   | { type: "delete"; peer: number; at: number; length: number }
   | { type: "deliver"; hop: number }
   | { type: "deliverAll" };
@@ -66,6 +71,24 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 1,
     arbitrary: fc.record({
+      type: fc.constant("enter" as const),
+      peer: fc.nat(2),
+      at: fc.constantFrom("caret" as const, "end"),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      type: fc.constant("replace" as const),
+      peer: fc.nat(2),
+      // Often everything, as "select all" does.
+      at: fc.oneof(fc.constant(0), fc.nat(40)),
+      length: fc.oneof(fc.constant(40), fc.integer({ min: 1, max: 40 })),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
       type: fc.constant("delete" as const),
       peer: fc.nat(2),
       at: fc.nat(40),
@@ -89,8 +112,9 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
 const typesAcross = async (
   modes: readonly PeerMode[],
   steps: readonly Step[],
+  seed = SEED,
 ): Promise<void> => {
-  const room = await openCrossingRoom({ document: paragraphDocument(SEED) });
+  const room = await openCrossingRoom({ document: paragraphDocument(seed) });
   const people: CrossingPeer[] = [];
   for (const [index, mode] of modes.entries())
     people.push(await room.join(`person-${index}`, mode));
@@ -117,17 +141,48 @@ const typesAcross = async (
       if (before.includes(letter) && !after.includes(letter)) taken.add(letter);
     lastTyped.delete(person);
   };
+  /**
+   * Deliver one hop. Where everybody types directly, a person's own edit
+   * coming back sequenced moves nothing they see: their editor already showed
+   * it where the room put it. Beside a suggestion the room may settle a
+   * letter elsewhere than each editor on the way did.
+   */
+  const isDirect = modes.every((mode) => mode === "direct");
+  const deliverHop = async (hop: number): Promise<void> => {
+    if (!isDirect) {
+      await room.deliverAt(hop);
+      return;
+    }
+    const before = people.map((person) => ({
+      person,
+      shown: shownTo(person),
+      rev: person.collaboration.headRev,
+      refused: room.refusals().length,
+    }));
+    await room.deliverAt(hop);
+    for (const { person, shown, rev, refused } of before) {
+      const { headRev } = person.collaboration;
+      const own = room.room.journal
+        .slice(rev, headRev)
+        .every(({ actor }) => actor === person.actor);
+      if (headRev > rev && own && room.refusals().length === refused)
+        expect(shownTo(person)).toBe(shown);
+    }
+  };
+  const deliverEvery = async (): Promise<void> => {
+    await room.deliver(deliverHop);
+  };
   for (const step of steps) {
     if (step.type === "deliver") {
-      if (room.queued > 0) await room.deliverAt(step.hop);
+      if (room.queued > 0) await deliverHop(step.hop);
       continue;
     }
     if (step.type === "deliverAll") {
-      await room.deliver();
+      await deliverEvery();
       continue;
     }
     const person = itemAt(people, step.peer % people.length);
-    const { length } = shownTo(person);
+    const { length } = room.homeTextOf(person);
     if (step.type === "type") {
       const letter = itemAt(LETTERS, typed.length);
       if (step.at !== "caret")
@@ -138,15 +193,39 @@ const typesAcross = async (
       if (step.at === "caret" && previous !== undefined)
         typedAfter.set(letter, previous);
       lastTyped.set(person, letter);
+    } else if (step.type === "enter") {
+      if (step.at === "end")
+        room.input(person, { type: "select", from: length });
+      room.input(person, { type: "enter" });
+      lastTyped.delete(person);
+    } else if (step.type === "replace") {
+      // A suggested replacement strikes the selection, and one that another
+      // person's letter parts needs an id only its author can give.
+      if (modes[people.indexOf(person)] === "suggesting") continue;
+      const before = shownTo(person);
+      const letter = itemAt(LETTERS, typed.length);
+      const from = step.at % (length + 1);
+      room.input(person, {
+        type: "select",
+        from,
+        to: Math.min(length, from + step.length),
+      });
+      room.input(person, { type: "text", text: letter });
+      const after = shownTo(person);
+      for (const other of typed)
+        if (before.includes(other) && !after.includes(other)) taken.add(other);
+      typed.push(letter);
+      lastTyped.set(person, letter);
     } else if (step.type === "backspace") {
-      const { offset } = room.selectionOf(person).head;
-      if (offset > 0) removeRange(person, offset - 1, offset);
+      const { offset, blockId } = room.selectionOf(person).head;
+      if (offset > 0 && blockId === room.home)
+        removeRange(person, offset - 1, offset);
     } else if (length > 0) {
       const from = step.at % length;
       removeRange(person, from, Math.min(length, from + step.length));
     }
   }
-  await room.deliver();
+  await deliverEvery();
   const late = await room.join("late", "direct");
   await room.deliver();
 
@@ -161,8 +240,20 @@ const typesAcross = async (
     ),
   ).toEqual([]);
   const count = (letter: string) => text.split(letter).length - 1;
+  // Splitting a paragraph, or typing over a selection, may be refused beside
+  // another person's edit; its author is told what typed text went with it.
+  const reported = steps.some(
+    ({ type }) => type === "enter" || type === "replace",
+  )
+    ? JSON.stringify(room.refusals().map(({ ops }) => ops))
+    : "";
   expect(
-    typed.filter((letter) => !taken.has(letter) && count(letter) !== 1),
+    typed.filter(
+      (letter) =>
+        !taken.has(letter) &&
+        count(letter) !== 1 &&
+        !reported.includes(`"text":"${letter}"`),
+    ),
   ).toEqual([]);
   expect(typed.filter((letter) => count(letter) > 1)).toEqual([]);
   expect(
@@ -175,10 +266,7 @@ const typesAcross = async (
   ).toEqual([]);
   for (const [person, letter] of lastTyped)
     if (text.includes(letter))
-      expect({
-        letter,
-        caret: room.selectionOf(person).head.offset,
-      }).toEqual({ letter, caret: text.indexOf(letter) + 1 });
+      expect(room.textBeforeCaret(person).at(-1)).toBe(letter);
 };
 
 const law = fc.asyncProperty(
@@ -187,6 +275,7 @@ const law = fc.asyncProperty(
     maxLength: 3,
   }),
   fc.array(stepArbitrary, { minLength: 4, maxLength: 24 }),
+  fc.constantFrom(SEED, "..", ""),
   typesAcross,
 );
 
@@ -204,7 +293,29 @@ const remove = (peer: number, at: number, length: number): Step => ({
 const deliver = (hop: number): Step => ({ type: "deliver", hop });
 const DELIVER_ALL: Step = { type: "deliverAll" };
 
+const replace = (peer: number, at: number, length: number): Step => ({
+  type: "replace",
+  peer,
+  at,
+  length,
+});
+const enter = (peer: number, at: "caret" | "end" = "caret"): Step => ({
+  type: "enter",
+  peer,
+  at,
+});
+
 const PINNED: readonly [string, readonly PeerMode[], readonly Step[]][] = [
+  [
+    "typing over a whole paragraph the other splits in the middle",
+    ["direct", "direct"],
+    [typeAt(1, 6), DELIVER_ALL, enter(1), replace(0, 0, 40), typeAt(0)],
+  ],
+  [
+    "typing over a whole paragraph the other ends with Enter",
+    ["direct", "direct"],
+    [enter(1, "end"), replace(0, 0, 40), typeAt(0)],
+  ],
   [
     "typing after one's own unsent deletion of a suggestion the other continues",
     ["direct", "direct", "suggesting"],

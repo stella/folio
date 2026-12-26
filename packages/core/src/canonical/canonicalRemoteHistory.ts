@@ -185,7 +185,7 @@ type RebaseHistoryStepsOptions = {
 
 /**
  * The paragraph lengths a remote batch's splits found, read only where a step
- * puts content in and the batch splits a paragraph at its start.
+ * puts content in.
  */
 const splitLengthsOver = (
   step: readonly DocumentOp[],
@@ -194,9 +194,7 @@ const splitLengthsOver = (
 ) => {
   if (
     !step.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT) ||
-    !ops.some(
-      (op) => op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && op.at.offset === 0,
-    )
+    !ops.some(({ type }) => type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
   )
     return undefined;
   const document = base();
@@ -255,6 +253,7 @@ const rebaseOverBatch = ({
     if (adjusted.isErr()) break;
     const before = remapped(step.before);
     let effects: SequencedBatch["effects"];
+    let stepSplitLengths: ReturnType<typeof splitLengthsOver>;
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
       if (base === undefined) break;
@@ -264,7 +263,7 @@ const rebaseOverBatch = ({
       });
       if (applied.isErr()) break;
       cursor = applied.value.document;
-      effects = applied.value.effects;
+      ({ effects, splitLengths: stepSplitLengths } = applied.value);
     } else unapplied.push(step.ops);
     const propagated = transformBatch(
       remote,
@@ -275,7 +274,7 @@ const rebaseOverBatch = ({
           ...(effects === undefined ? {} : { effects }),
         },
       ],
-      { order: "before" },
+      { order: "before", splitLengths: [stepSplitLengths] },
     );
     if (propagated.isErr()) {
       rebased.push({ ops: adjusted.value.ops, before, after: undefined });

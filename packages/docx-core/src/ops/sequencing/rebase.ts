@@ -10,6 +10,7 @@ import {
   type InsertContentOp,
   type OpStory,
   type RevisionAbsorption,
+  SPLIT_HALVES,
   type SplitBlockOp,
   type TextPosition,
 } from "../types";
@@ -1093,12 +1094,16 @@ const lengthAfter = (
       : length;
   if (op.type !== DOCUMENT_OP_TYPES.SPLIT_BLOCK || op.at.blockId !== blockId)
     return length;
-  return op.at.offset > offset ||
-    (op.at.offset === offset &&
-      moved?.type === foreign.type &&
-      moved.at.blockId === blockId)
+  const second = length - op.at.offset;
+  if (op.at.offset !== offset)
+    return op.at.offset > offset ? op.at.offset : second;
+  if (moved?.type !== foreign.type) return second;
+  // At the split's own offset the half it went into is told by its id: the
+  // paragraph's own, or the new one, which either half may take.
+  const keepsId = moved.at.blockId === blockId;
+  return keepsId === (op.newHalf !== SPLIT_HALVES.FIRST)
     ? op.at.offset
-    : length - op.at.offset;
+    : second;
 };
 
 type RebaseOptions = TransformOptions & { rules: PairRules };
@@ -1295,6 +1300,11 @@ export const rebaseBatch = (
                   op: remoteOp,
                   opSplitLength: splitLength,
                   over: op,
+                  // Both stand in the paragraph the insertion was measured in.
+                  splitLength:
+                    remoteEffect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
+                      ? remoteEffect.paragraphLength
+                      : undefined,
                   effect: undefined,
                   order: reciprocalOrder,
                   rules,

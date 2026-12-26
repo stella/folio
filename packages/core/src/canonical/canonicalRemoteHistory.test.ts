@@ -19,6 +19,8 @@ import {
   type DocumentOp,
   INHERIT_RUN_PROPS,
   OP_STORIES,
+  paragraphLogicalText,
+  SPLIT_HALVES,
 } from "@stll/docx-core/ops";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -401,3 +403,99 @@ test.each([
     expect(rebased?.ops).toMatchObject([{ at: { blockId: kept, offset: 0 } }]);
   },
 );
+
+/** What each step leaves once a remote batch, then the steps, applied in turn. */
+const stepped = (
+  start: Document,
+  over: ClientChangeBatch,
+  steps: readonly HistoryStep[],
+): string[] => {
+  const { document: sequenced, effects } = applyBatch(start, over.ops).unwrap();
+  const rebased = rebaseHistorySteps({
+    document: start,
+    over: [{ ...over, effects }],
+    steps,
+    fallback: caret(FIRST, 0),
+  });
+  expect(rebased).toHaveLength(steps.length);
+  let reached = sequenced;
+  return rebased.map(({ ops }) => {
+    reached = applyBatch(reached, ops).unwrap().document;
+    return reached.package.document.content
+      .map((block) =>
+        block.type === "paragraph"
+          ? `${block.paraId}:${paragraphLogicalText(block)}`
+          : panic("The body holds paragraphs."),
+      )
+      .join(" ");
+  });
+};
+
+const inserted = (text: string): DocumentOp => ({
+  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+  at: { story, blockId: FIRST, offset: 0, zeroWidthBefore: 0 },
+  slice: {
+    content: [{ type: "run", content: [{ type: "text", text }] }],
+    openStart: 0,
+    openEnd: 0,
+  },
+});
+
+const step = (...ops: DocumentOp[]): HistoryStep => ({
+  ops,
+  before: caret(FIRST, 0),
+  after: caret(FIRST, 0),
+});
+
+const oneParagraph = (text: string): Document => ({
+  package: {
+    readerCaptures: NO_READER_CAPTURES,
+    document: {
+      content: [text === "" ? empty(FIRST) : paragraph(FIRST, text)],
+    },
+  },
+});
+
+const empty = (paraId: string): Paragraph => ({
+  type: "paragraph",
+  paraId,
+  content: [],
+});
+
+test("a step replacing a paragraph's text keeps it there over a split inside the old text", () => {
+  expect(
+    stepped(
+      oneParagraph("ab"),
+      remote(1, {
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        at: { story, blockId: FIRST, offset: 1, zeroWidthBefore: 0 },
+        newBlockId: SECOND,
+        newHalf: SPLIT_HALVES.SECOND,
+      }),
+      [
+        step(
+          {
+            type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+            from: { story, blockId: FIRST, offset: 0, zeroWidthBefore: 0 },
+            to: { story, blockId: FIRST, offset: 2, zeroWidthBefore: 0 },
+          },
+          inserted("X"),
+        ),
+      ],
+    ),
+  ).toEqual([`${FIRST}:X ${SECOND}:`]);
+});
+
+test("a step beneath one splitting an empty paragraph meets remote text where it stands", () => {
+  expect(
+    stepped(oneParagraph(""), remote(1, inserted("Y")), [
+      step({
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        at: { story, blockId: FIRST, offset: 0, zeroWidthBefore: 0 },
+        newBlockId: SECOND,
+        newHalf: SPLIT_HALVES.SECOND,
+      }),
+      step(inserted("X")),
+    ]),
+  ).toEqual([`${FIRST}:Y ${SECOND}:`, `${FIRST}:YX ${SECOND}:`]);
+});

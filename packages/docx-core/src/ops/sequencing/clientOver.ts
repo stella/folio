@@ -77,11 +77,8 @@ const decides = ({ ops }: DocumentBatch): boolean =>
 const inserts = ({ ops }: DocumentBatch): boolean =>
   ops.some(({ type }) => type === DOCUMENT_OP_TYPES.INSERT_CONTENT);
 
-/** Whether a batch splits a paragraph at its start: that one may be empty. */
-const splitsAtStart = ({ ops }: DocumentBatch): boolean =>
-  ops.some(
-    (op) => op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && op.at.offset === 0,
-  );
+const splits = ({ ops }: DocumentBatch): boolean =>
+  ops.some(({ type }) => type === DOCUMENT_OP_TYPES.SPLIT_BLOCK);
 
 type Measured = Pick<TransformOptions, "absorbedRevisions" | "splitLengths">;
 
@@ -227,7 +224,7 @@ export const clientOver = (
 
   // What each batch of `over` joined and the lengths its splits found,
   // applied in turn from `start`: only a decision rebased over a decision and
-  // an insertion rebased over a split at a paragraph's start ask.
+  // an insertion rebased over a split ask.
   const measuredIn = (
     batch: DocumentBatch,
     over: readonly ClientChangeBatch[],
@@ -235,7 +232,7 @@ export const clientOver = (
   ): Measured => {
     if (
       !(decides(batch) && over.some(decides)) &&
-      !(inserts(batch) && over.some(splitsAtStart))
+      !(inserts(batch) && over.some(splits))
     )
       return {};
     const absorbedRevisions: BatchAbsorptions[] = [];
