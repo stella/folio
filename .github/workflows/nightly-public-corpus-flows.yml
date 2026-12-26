@@ -29,6 +29,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs:
+      # A setup that broke leaves the step skipped: a failure too.
+      corpus_flows_outcome: ${{ steps.fuzz.outcome == 'success' && 'success' || 'failure' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +54,10 @@ jobs:
       - name: Stage eight bounded tier-one flow starts
         run: bun scripts/stage-public-corpus-flows.ts
       - name: Run full consumer flows and shrink failures
+        id: fuzz
+        # A scheduled run is judged by its reporter: red unless an open issue
+        # tracks every finding.
+        continue-on-error: ${{ github.event_name == 'schedule' }}
         env:
           REPLAY_SEED: ${{ inputs.seed }}
           REQUESTED_STEPS: ${{ inputs.steps }}
@@ -82,4 +89,4 @@ jobs:
     with:
       artifact-pattern: public-corpus-full-flows
       lane: nightly-public-corpus-flows
-      result: ${{ needs.corpus-flows.result }}
+      result: ${{ needs.corpus-flows.outputs.corpus_flows_outcome }}

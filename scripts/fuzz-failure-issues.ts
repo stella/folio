@@ -31,6 +31,7 @@ import {
   fileClasses,
   type Issue,
   type IssueStore,
+  type JudgedFinding,
   NEW_ISSUE_BRAKE,
   QUIET_LABEL,
 } from "./fuzz-issue-classes";
@@ -574,6 +575,78 @@ export const writeSummary = (markdown: string): void => {
   if (file === undefined || file === "") console.log(markdown);
   else appendFileSync(file, `${markdown}\n`);
 };
+
+const STANDING_TEXT = {
+  open: "known, its issue is open",
+  opened: "new, its issue was opened now",
+  reopened: "failed again after a fix, its issue was reopened",
+  closed: "failed again although its issue is closed",
+  awaiting: "new, waits for an issue of its own",
+} as const satisfies Record<JudgedFinding["standing"], string>;
+
+/** Every finding of a failed run and where it stood, for the run's summary. */
+export const findingsSummary = (findings: readonly JudgedFinding[]): string => {
+  const isKnown = ({ standing }: JudgedFinding) => standing === "open";
+  const lineOf = ({ fingerprint, issue, standing, isListed }: JudgedFinding) =>
+    `- ${issue} \`${fingerprint}\`: ${STANDING_TEXT[standing]}${standing === "open" && !isListed ? "; this signature is new there" : ""}`;
+  const known = findings.filter(isKnown);
+  const others = findings.filter((finding) => !isKnown(finding));
+  return [
+    `### Fuzz findings: ${known.length} known, ${others.length} not`,
+    "",
+    ...others.map(lineOf),
+    ...known.map(lineOf),
+    "",
+    "A run with findings is not a clean run, known or not.",
+    "",
+  ].join("\n");
+};
+
+class UnknownFindingsError extends TaggedError("UnknownFindingsError")<{
+  message: string;
+}> {}
+
+/** A failed run passes only when an open issue tracks everything it found. */
+export const requireKnown = (findings: readonly JudgedFinding[]): void => {
+  const unknown = findings.filter(({ standing }) => standing !== "open");
+  if (unknown.length > 0)
+    throw new UnknownFindingsError({
+      message: `${unknown.length} of ${findings.length} findings are not tracked by an issue that was open: ${unknown.map(({ issue, fingerprint }) => `${issue} ${fingerprint}`).join(", ")}`,
+    });
+};
+
+/** The totals a runner prints last: of `node --test`, `bun test` and Playwright. */
+const TOTALS_LINE =
+  /^(?:ℹ cancelled 0$|Ran \d+ tests? across |\s+\d+ (?:failed|passed)\b)/mu;
+const FAILING_TESTS = /^✖ failing tests:$/mu;
+/** A scenario run's failures beside its tests, such as its coverage check. */
+const RUNNER_FAILURE = /^✗ consumer-scenarios: (?!scenarios failed\b).*$/gmu;
+
+/**
+ * What a failed run's logs hold besides the findings read from them, which an
+ * open issue therefore cannot answer for: a runner that stopped before its
+ * totals, a `node --test` failure no marker recorded, a failed runner check.
+ * Every `bun test` and Playwright failure is a finding already.
+ */
+export const unexplainedFailures = (logs: readonly string[]): string[] =>
+  logs.flatMap((raw) => {
+    const log = Bun.stripANSI(raw);
+    const failing = log.split(FAILING_TESTS).at(1) ?? "";
+    const seeds = extractFailureMarkers(log).map(({ seed }) => `seed ${seed} `);
+    return [
+      ...(TOTALS_LINE.test(log) ? [] : ["a runner stopped before its totals"]),
+      ...failing
+        .split(/^test at /mu)
+        .slice(1)
+        .filter(
+          (section) =>
+            !/^\s+(?:Error: )?Replay: /mu.test(section) &&
+            !seeds.some((seed) => section.includes(seed)),
+        )
+        .map((section) => line(section.split("\n").at(1) ?? "", 200)),
+      ...[...log.matchAll(RUNNER_FAILURE)].map(([text]) => line(text, 200)),
+    ];
+  });
 
 class MissingFailuresError extends TaggedError("MissingFailuresError")<{
   message: string;
@@ -1305,6 +1378,7 @@ const main = async (): Promise<void> => {
     lane: options.lane,
     trigger: options.trigger,
   };
+  let judged: readonly JudgedFinding[] = [];
   const filed = await fileClasses({
     findings: broken
       ? brokenRunFindings(options.lane, options.runUrl)
@@ -1333,12 +1407,25 @@ const main = async (): Promise<void> => {
     // Only a run that finished says anything about what it did not see.
     countsClean: options.result === RUN_RESULT.success,
     awaiting: (families) => writeSummary(awaitingSummary(families)),
+    judged: (standings) => {
+      judged = standings;
+    },
   });
   for (const { fingerprint, issue } of filed) {
     console.log(`${fingerprint}: ${issue}`);
   }
   // Filed, and still red: the lane did not do its job.
   if (broken) requireFindings(findings);
+  // A merge group decides by its own rules (fuzz-ejection.ts).
+  if (!failed || options.dryRun || options.trigger === RUN_TRIGGER.mergeGroup)
+    return;
+  writeSummary(findingsSummary(judged));
+  const unexplained = unexplainedFailures(readable);
+  if (unexplained.length > 0)
+    throw new UnknownFindingsError({
+      message: `The run failed beyond its findings: ${unexplained.join("; ")}`,
+    });
+  requireKnown(judged);
 };
 
 if (import.meta.main) {
