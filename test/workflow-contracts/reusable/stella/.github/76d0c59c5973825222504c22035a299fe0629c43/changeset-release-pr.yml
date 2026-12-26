@@ -89,7 +89,7 @@ jobs:
 
       - name: Inspect release lifecycle
         id: lifecycle
-        uses: stella/.github/.github/actions/changeset-release-lifecycle@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/.github/actions/changeset-release-lifecycle@3696140ee165bd795c038c15e48d33806a8856ac
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -138,7 +138,7 @@ jobs:
       - if: steps.lifecycle.outputs.may-update == 'true' && inputs.sync-cargo-inherited-lock
         name: Validate inherited Cargo lock versions
         id: cargo-sync
-        uses: stella/.github/.github/actions/sync-cargo-workspace-lock@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/.github/actions/sync-cargo-workspace-lock@3696140ee165bd795c038c15e48d33806a8856ac
         with:
           mode: check
           manifest: ${{ inputs.cargo-manifest }}
