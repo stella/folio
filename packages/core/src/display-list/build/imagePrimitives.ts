@@ -510,7 +510,7 @@ export const paintImage = ({
     if (degrees === 0 && !flipH && !flipV) {
       primitives.push(...drawn);
     } else {
-      // Word turns a picture about its geometric centre, and so does the CSS
+      // A picture turns about its geometric centre, and so does the CSS
       // the painter emits (`transform-origin: center center`).
       primitives.push({
         kind: "rotateGroup",
