@@ -121,6 +121,13 @@ const run = (
 const contentOf = (session: CanonicalSession) =>
   readModel(session.document).package.document;
 
+/**
+ * What the document states. A paragraph read from a package also holds a
+ * handle to its source `w:pPr`, which a clone leaves behind.
+ */
+const statedContentOf = (session: CanonicalSession) =>
+  structuredClone(contentOf(session));
+
 const sectionsOf = (session: CanonicalSession) =>
   contentOf(session).content.map((block) =>
     block.type === "paragraph" ? block.sectionProperties : undefined,
@@ -230,7 +237,10 @@ test("suggested section breaks accept to the edited document and reject to the o
         resolveAll(session, decision);
         expect(contentOf(session)).toEqual(contentOf(resolved));
         resolveAll(saved, decision);
-        expect(contentOf(saved)).toEqual(contentOf(await reopen(resolved)));
+        const expected = statedContentOf(await reopen(resolved));
+        expect(statedContentOf(saved)).toEqual(expected);
+        // Nor does the settled change come back with the next save.
+        expect(statedContentOf(await reopen(saved))).toEqual(expected);
       }
 
       while (suggested.canUndo)

@@ -4,7 +4,6 @@ import type {
   EditorMode,
   SelectionPlacement,
 } from "../packages/core/src/__tests__/editorHarness";
-import { CANONICAL_RULE } from "../packages/core/src/types/canonicalCapabilities";
 import type { HarnessRefusalRow } from "./canonical-refusal-rows";
 
 type RefusalCase = {
@@ -34,7 +33,7 @@ export const TOC_HEADING_SHAPES = [
  */
 const REMOVED_SECTION_BREAK = {
   id: "suggested-section-break-removal",
-  rule: CANONICAL_RULE.revisionContentShape,
+  rule: "revisionContentShape",
   message: "No revision records a removed section break.",
 } as const satisfies HarnessRefusalRow;
 
