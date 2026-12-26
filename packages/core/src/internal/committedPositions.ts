@@ -9,17 +9,7 @@ import type { Transaction } from "prosemirror-state";
 import { Mapping, StepMap } from "prosemirror-transform";
 
 import { CANONICAL_PROJECTION_META } from "./canonicalProjectionMeta";
-
-/** One character for each position, whatever marks and attributes are there. */
-const positionText = (nodes: readonly PMNode[]): string => {
-  let text = "";
-  for (const node of nodes) {
-    if (node.isText) text += node.text ?? "";
-    else if (node.isLeaf) text += "\uFFFC".repeat(node.nodeSize);
-    else text += `\uE000${positionText(node.children)}\uE001`;
-  }
-  return text;
-};
+import { positionText } from "./positionText";
 
 type Changed = {
   before: readonly PMNode[];

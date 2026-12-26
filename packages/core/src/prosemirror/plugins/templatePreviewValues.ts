@@ -585,6 +585,9 @@ function movedDecorationSet(
     });
   if (!isMoved(prev.entries, entries) || !isMoved(prev.hidden, hidden))
     return null;
+  // A marker written anew takes its value along, whatever it reads.
+  if (prev.entries.some(({ from }) => positions.mapResult(from, 1).deleted))
+    return null;
   // What hides a span follows the blocks inside it.
   const edited: AtomicRange[] = [];
   map.forEach((from, to) => {

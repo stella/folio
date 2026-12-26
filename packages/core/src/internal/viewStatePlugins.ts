@@ -19,6 +19,7 @@ import {
   repeatTemplateSlashMenu,
   templateSlashMenuKey,
 } from "../prosemirror/plugins/templateSlashMenu";
+import { HOLD_SELECTION_META } from "./atomicRanges";
 import type { PlaceRange, RepeatMessage } from "./placeRange";
 
 /** A plugin key owner, whatever state its plugins hold. */
@@ -76,7 +77,10 @@ type RepeatHostMessagesOptions = {
   place: PlaceRange;
 };
 
-/** A state told the same again; a plugin that was replaced since hears nothing. */
+/**
+ * A state told the same again, its selection held; a plugin that was replaced
+ * since hears nothing.
+ */
 export const repeatHostMessages = ({
   state,
   messages,
@@ -86,7 +90,7 @@ export const repeatHostMessages = ({
     ({ family, plugin }) => family.get(state) === plugin,
   );
   if (heard.length === 0) return state;
-  const { tr } = state;
+  const tr = state.tr.setMeta(HOLD_SELECTION_META, true);
   for (const { family, told } of heard)
     if (family.repeat) family.repeat({ told, tr, place });
     else tr.setMeta(family.key, told.getMeta(family.key));

@@ -19,6 +19,7 @@ import type { EditorView } from "prosemirror-view";
 import { splitsSurrogatePair } from "../ai-edits/character-boundaries";
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import { placeAcross } from "../internal/placeRange";
+import { positionText } from "../internal/positionText";
 import {
   hostMessagesOf,
   repeatHostMessages,
@@ -180,21 +181,6 @@ const childAround = (
       found = { node, offset };
   });
   return found;
-};
-
-/**
- * One character for each position of `fragment`: a text node's own, the
- * object replacement character for an inline atom, and a private-use
- * character for each edge of an inline node holding content.
- */
-const positionText = (fragment: Fragment): string => {
-  let text = "";
-  fragment.forEach((node) => {
-    if (node.isText) text += node.text ?? "";
-    else if (node.isLeaf) text += "\uFFFC".repeat(node.nodeSize);
-    else text += `\uE000${positionText(node.content)}\uE001`;
-  });
-  return text;
 };
 
 type NativeReplacementComparisonOptions = {
@@ -365,28 +351,24 @@ export const createCanonicalComposition = (
     view.updateState(shown);
     options.shown?.();
   };
-  /** A state of the composition with what the host has shown since its start. */
+  /**
+   * A state of the composition with what the host has shown since its start.
+   * The caret stays where it is held: what was shown for a while moves nothing.
+   */
   const withHostMessages = (
     baseline: EditorState,
     held: EditorState,
   ): EditorState => {
-    const { from, to } = baseline.selection;
-    const composedSize = (doc: PMNode) =>
-      doc.content.size - baseline.doc.content.size + to - from;
     let next = held;
     for (const { messages, doc } of hostMessages)
       next = repeatHostMessages({
         state: next,
         messages,
         place: placeAcross({
-          start: from,
-          named: composedSize(doc),
-          held: composedSize(held.doc),
-          // Both hold the text from before it, or both hold composed text.
-          relation:
-            doc.eq(baseline.doc) === held.doc.eq(baseline.doc)
-              ? "same"
-              : "other",
+          baseline: baseline.doc,
+          selection: baseline.selection,
+          named: doc,
+          held: held.doc,
         }),
       });
     return next;
@@ -512,8 +494,8 @@ export const createCanonicalComposition = (
     // One character per position keeps text offsets aligned with PM
     // positions: untouched inline atoms and the edges of inline containers
     // remain part of the exact reconstruction below.
-    const before = positionText(previous);
-    const after = positionText(next);
+    const before = positionText(previous.content);
+    const after = positionText(next.content);
     // Node diffs also report mark-only changes (a native rewrite can drop run
     // identity). Narrow to the text change; reconstruction still checks every
     // semantic mark instead of committing a same-text replacement.
@@ -721,7 +703,9 @@ export const createCanonicalComposition = (
     }
     if (hostMessages.length > 0 && !view.isDestroyed) {
       const held = view.state;
-      show(view, withHostMessages(baseline, held));
+      const told = withHostMessages(baseline, held);
+      // Nothing holds the caret any more: it leaves what is shown by now.
+      show(view, told.apply(told.tr));
       followView(held, view.state);
     }
     hostMessages = [];

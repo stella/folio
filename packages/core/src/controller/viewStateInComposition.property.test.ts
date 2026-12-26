@@ -45,7 +45,7 @@ const CARETS = {
   end: SOURCE.length,
 } as const;
 
-const openEditor = () => {
+const openEditor = (mode: "editing" | "suggesting" = "editing") => {
   const host = document.body.appendChild(document.createElement("div"));
   const source = createEmptyDocument({ initialText: SOURCE });
   const refusals: string[] = [];
@@ -63,6 +63,8 @@ const openEditor = () => {
     getExternalPlugins: () => [...ranged, ...preview],
     getReadOnly: () => false,
     getDocumentIdentity: () => "view-state",
+    getEditingMode: () => mode,
+    getSuggestionAuthor: () => "writer",
     getDocumentContext: () => source,
     onTransaction: () => {},
     onCanonicalCompositionLayout: () => {},
@@ -252,7 +254,7 @@ test(
               propose(text, "insertCompositionText", 0);
               change("shown");
               const corrected = `${text}済`;
-              let final = text;
+              let final: string = text;
               switch (ending) {
                 case "kept":
                   send("compositionend", text);
@@ -368,3 +370,279 @@ test(
   },
   propertyTestTimeout(30_000),
 );
+
+/** What a host may tell the view, and before which step of a composition. */
+const messageArb = fc.record({
+  before: fc.nat(3),
+  message: fc.oneof(
+    fc.record({
+      type: fc.constant("preview" as const),
+      value: fc.constantFrom<string | null>(null, "Beta", "Gamma"),
+    }),
+    fc.record({
+      type: fc.constantFrom("suggestion" as const, "citation" as const),
+      target: fc.constantFrom(...TARGETS),
+    }),
+  ),
+});
+type HostMessage =
+  typeof messageArb extends fc.Arbitrary<infer Value>
+    ? Value extends { message: infer Message }
+      ? Message
+      : never
+    : never;
+
+const compositionArb = fc.record({
+  mode: fc.constantFrom("editing" as const, "suggesting" as const),
+  anchor: fc.nat(SOURCE.length),
+  /** The text selected when it starts. */
+  selected: fc.integer({ min: 0, max: 3 }),
+  /** Letters before the caret that the input method takes into its text. */
+  taken: fc.integer({ min: 0, max: 2 }),
+  updates: fc.uniqueArray(fc.constantFrom("漢", "漢字", "漢字仮"), {
+    minLength: 1,
+    maxLength: 3,
+  }),
+  isCancelled: fc.boolean(),
+  isPreviewOn: fc.boolean(),
+  messages: fc.array(messageArb, { minLength: 1, maxLength: 5 }),
+});
+type Composition =
+  typeof compositionArb extends fc.Arbitrary<infer Value> ? Value : never;
+
+/** The document a composition leaves, with the messages in it or after it. */
+const composeWithMessages = (
+  {
+    mode,
+    anchor,
+    selected,
+    taken,
+    updates,
+    isCancelled,
+    isPreviewOn,
+    messages,
+  }: Composition,
+  delivery: "during" | "after",
+) => {
+  const editor = openEditor(mode);
+  const { view } = editor;
+  /** A word the composition writes into reads another way during it. */
+  let isWrittenInto = (_target: (typeof TARGETS)[number]) => false;
+  const tell = (message: HostMessage, composed: string) => {
+    if (message.type === "preview") {
+      setTemplatePreviewValues(
+        view(),
+        message.value === null
+          ? null
+          : { mode: "plain", values: { client: message.value } },
+      );
+      return;
+    }
+    const word = message.target === "composed" ? composed : message.target;
+    const at = view().state.doc.textContent.indexOf(word);
+    const range = { from: 1 + at, to: 1 + at + word.length };
+    const isShown = word !== "" && at >= 0 && !isWrittenInto(message.target);
+    const { key, payload } =
+      message.type === "suggestion"
+        ? setAISuggestionsMeta(
+            isShown ? [suggestionOn(range.from, range.to)] : [],
+          )
+        : setAICitationsMeta(isShown ? [{ id: "citation", ...range }] : []);
+    view().dispatch(view().state.tr.setMeta(key, payload));
+  };
+  const send = (type: string, data: string) => {
+    const event = new CompositionEvent(type, { bubbles: true });
+    // The test DOM keeps no text on this event.
+    Object.defineProperty(event, "data", { value: data });
+    view().dom.dispatchEvent(event);
+  };
+  try {
+    const { doc } = view().state;
+    const from = 1 + anchor;
+    const to = Math.min(1 + SOURCE.length, from + selected);
+    if (isPreviewOn) tell({ type: "preview", value: "Alpha" }, "");
+    view().dispatch(
+      view().state.tr.setSelection(TextSelection.create(doc, from, to)),
+    );
+    const { selection } = view().state;
+    const start = Math.max(1, selection.from - (selection.empty ? taken : 0));
+    const tail = doc.content.size - selection.to;
+    isWrittenInto = (target) => {
+      const at = 1 + SOURCE.indexOf(target);
+      return at > 0 && start < at + target.length && selection.to > at;
+    };
+    send("compositionstart", "");
+    let shown = "";
+    const stepOf = ({ before }: (typeof messages)[number]) =>
+      Math.min(before, updates.length);
+    const deliver = (step: number) => {
+      if (delivery === "after") return;
+      for (const each of messages)
+        if (stepOf(each) === step) tell(each.message, shown);
+    };
+    deliver(0);
+    for (const [index, text] of updates.entries()) {
+      send("compositionupdate", text);
+      view().dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          inputType: "insertCompositionText",
+          data: text,
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+      const { tr } = view().state;
+      tr.insertText(text, start, tr.doc.content.size - tail);
+      view().dispatch(tr.setMeta("composition", 1));
+      shown = text;
+      deliver(index + 1);
+    }
+    send("compositionend", isCancelled ? "" : shown);
+    jest.runAllTimers();
+    if (delivery === "after") {
+      // Only what each was told last counts.
+      const last = new Map(
+        messages
+          .toSorted((one, other) => stepOf(one) - stepOf(other))
+          .map((each) => [each.message.type, each] as const),
+      );
+      for (const each of last.values())
+        tell(each.message, isCancelled || stepOf(each) === 0 ? "" : shown);
+    }
+    const { state } = view();
+    return {
+      refusals: editor.refusals,
+      text: state.doc.textContent,
+      caret: [state.selection.anchor, state.selection.head],
+      preview: templatePreviewValuesKey.getState(state)?.entries,
+      suggested: aiSuggestionDecorationsKey
+        .getState(state)
+        ?.suggestions.map(({ range }) => range)
+        .filter((range) => range.from < range.to),
+      cited: aiCitationDecorationsKey
+        .getState(state)
+        ?.decorationSet.find()
+        .map((range) => ({ from: range.from, to: range.to })),
+    };
+  } finally {
+    editor.close();
+  }
+};
+
+test(
+  "what a host shows during a composition leaves what the same shown after it leaves",
+  () => {
+    jest.useFakeTimers();
+    try {
+      assertProperty(
+        fc.property(compositionArb, (composition) => {
+          const during = composeWithMessages(composition, "during");
+          const after = composeWithMessages(composition, "after");
+          expect(during.refusals).toEqual([]);
+          expect(during).toEqual(after);
+        }),
+        { id: "view-state-during-and-after-a-composition", numRuns: 400 },
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+  propertyTestTimeout(30_000),
+);
+
+/** Compose over the text from `from` to `to`, telling the host's part in it. */
+const composeOnce = (
+  view: () => EditorView,
+  { from, to, text }: { from: number; to: number; text: string },
+  { shown, end }: { shown: () => void; end: string },
+) => {
+  const send = (type: string, data: string) => {
+    const event = new CompositionEvent(type, { bubbles: true });
+    Object.defineProperty(event, "data", { value: data });
+    view().dom.dispatchEvent(event);
+  };
+  send("compositionstart", "");
+  view().dispatch(
+    view().state.tr.insertText(text, from, to).setMeta("composition", 1),
+  );
+  shown();
+  send("compositionend", end);
+  jest.runAllTimers();
+};
+const caretAt = (view: EditorView, anchor: number, head = anchor) =>
+  view.dispatch(
+    view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, anchor, head),
+    ),
+  );
+const suggest = (view: EditorView, from: number, to: number) => {
+  const { key, payload } = setAISuggestionsMeta([suggestionOn(from, to)]);
+  view.dispatch(view.state.tr.setMeta(key, payload));
+};
+const suggestedText = ({ state }: EditorView) =>
+  (aiSuggestionDecorationsKey.getState(state)?.suggestions ?? []).map(
+    ({ range }) => state.doc.textBetween(range.from, range.to),
+  );
+
+test("a value shown and cleared during a composition leaves the caret in the marker", () => {
+  jest.useFakeTimers();
+  const { view, close } = openEditor();
+  try {
+    const caret = 1 + CARETS.marker;
+    caretAt(view(), caret);
+    composeOnce(
+      view,
+      { from: caret, to: caret, text: "i" },
+      {
+        shown: () => {
+          setTemplatePreviewValues(view(), {
+            mode: "plain",
+            values: { cliient: "Beta" },
+          });
+          setTemplatePreviewValues(view(), null);
+        },
+        end: "i",
+      },
+    );
+    expect(view().state.selection.head).toBe(caret + 1);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+test("a suggestion on composed text leaves with it, not onto the letter it replaced", () => {
+  jest.useFakeTimers();
+  const { view, close } = openEditor();
+  try {
+    caretAt(view(), 3);
+    composeOnce(
+      view,
+      { from: 2, to: 3, text: "漢" },
+      { shown: () => suggest(view(), 2, 3), end: "" },
+    );
+    expect(view().state.doc.textContent).toBe(SOURCE);
+    expect(suggestedText(view())).toEqual([""]);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});
+
+test("a suggestion on suggested text leaves out the struck text beside it", () => {
+  jest.useFakeTimers();
+  const { view, close } = openEditor("suggesting");
+  try {
+    caretAt(view(), 2, 5);
+    composeOnce(
+      view,
+      { from: 2, to: 5, text: "漢" },
+      { shown: () => suggest(view(), 2, 3), end: "漢" },
+    );
+    expect(view().state.doc.textContent).toBe(`Alph漢${SOURCE.slice(4)}`);
+    expect(suggestedText(view())).toEqual(["漢"]);
+  } finally {
+    close();
+    jest.useRealTimers();
+  }
+});

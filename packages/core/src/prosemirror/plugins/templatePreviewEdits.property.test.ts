@@ -117,3 +117,30 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+test("a marker replaced in one step by another spelling of it keeps its value", () => {
+  const plugins = [createTemplatePreviewValuesPlugin()];
+  const show = (state: EditorState) =>
+    state.apply(
+      state.tr.setMeta(templatePreviewValuesKey, { preview: PREVIEW }),
+    );
+  for (const [marker, spelling] of [
+    ["{{client}}", "{{ client }}"],
+    ["{{ client }}", "{{client}}"],
+  ] as const) {
+    const opened = show(
+      EditorState.create({ doc: documentOf([`To ${marker}.`]), plugins }),
+    );
+    const from = 1 + "To ".length;
+    const edited = opened.apply(
+      opened.tr.replaceWith(from, from + marker.length, schema.text(spelling)),
+    );
+    expect(shownIn(edited)).toEqual(
+      shownIn(
+        show(
+          EditorState.create({ doc: documentOf([`To ${spelling}.`]), plugins }),
+        ),
+      ),
+    );
+  }
+});
