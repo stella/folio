@@ -208,10 +208,22 @@ export const caretPastRestoration = (
   op: ReplaceInlineOp,
 ): TextPosition | undefined => {
   const { from, to, restoredTo } = restoredText(op);
-  if (point.offset <= from.offset) return point;
-  return point.offset < to.offset
-    ? undefined
-    : { ...point, offset: point.offset + restoredTo.offset - to.offset };
+  const gap = gapBeforeAll(point);
+  if (compareGaps(gap, from) <= 0) return point;
+  if (compareGaps(gap, to) < 0) return undefined;
+  const offset = point.offset + restoredTo.offset - to.offset;
+  // At the end of the changed text the zero-width leaves before the caret are
+  // the ones the restoration leaves there.
+  return point.offset === to.offset && point.zeroWidthBefore !== undefined
+    ? {
+        ...point,
+        offset,
+        zeroWidthBefore:
+          point.zeroWidthBefore -
+          to.zeroWidthBefore +
+          restoredTo.zeroWidthBefore,
+      }
+    : { ...point, offset };
 };
 
 type RestoreMapping = {
