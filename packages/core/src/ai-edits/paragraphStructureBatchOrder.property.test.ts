@@ -18,7 +18,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { orderAddressingBeforeRemoval } from "@stll/docx-core/ops";
@@ -805,7 +805,7 @@ describe("a batch of paragraph-structure operations", () => {
     "leaves what its applied operations leave one at a time",
     async () => {
       await assertProperty(
-        fc.asyncProperty(caseArbitrary.filter(placeable), checkCase),
+        fc.property(caseArbitrary.filter(placeable), checkCase),
         {
           id: "a batch of paragraph-structure operations equals its applied operations one at a time",
           numRuns: 60,

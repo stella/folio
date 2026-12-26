@@ -30,7 +30,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Mark, type Node as PMNode } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 
@@ -609,7 +609,7 @@ describe.each(SESSIONS)(
     test(
       "over generated paragraphs and edits",
       async () => {
-        const directReplacementProperty = fc.asyncProperty(
+        const directReplacementProperty = fc.property(
           fc.array(item, { minLength: 1, maxLength: 8 }),
           editArbitrary,
           operationType,
@@ -983,7 +983,7 @@ describe.each(SESSIONS)(
       "over generated paragraphs and edits, accepted and rejected",
       async () => {
         await assertProperty(
-          fc.asyncProperty(
+          fc.property(
             fc.array(itemOf(highlightedRunProperties), {
               minLength: 1,
               maxLength: 8,

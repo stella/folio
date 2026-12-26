@@ -29,8 +29,10 @@ import {
 } from "./serializer/partNamespaces";
 import {
   type BlockMatch,
+  holdsRefilled,
   isContainerBlock,
   matchBlocks,
+  type SourceReplayOptions,
 } from "./sourceBlockMatching";
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import {
@@ -879,7 +881,7 @@ type ReplayScopeOptions = {
   generatedRoot: GeneratedRoot | undefined;
 };
 
-type StoryBlockReplayOptions = {
+type StoryBlockReplayOptions = SourceReplayOptions & {
   sourceXml: string;
   baselineContent: readonly BlockContent[];
   currentContent: readonly BlockContent[];
@@ -897,6 +899,7 @@ type SourceStory = {
   readonly rootName: string | undefined;
   readonly namespace: string;
   readonly range: XmlRange;
+  readonly scope: XmlNamespaceScope | undefined;
   readonly blocks: readonly {
     readonly start: number;
     readonly end: number;
@@ -935,6 +938,7 @@ const readSourceStory = (
     rootName: story.root.name,
     namespace: getNamespaceUri(story.root) ?? "",
     range: story.range,
+    scope: story.root.namespaceScope,
     blocks: story.blocks.map(({ element, start, end }, index) => ({
       start,
       end,
@@ -944,12 +948,74 @@ const readSourceStory = (
   };
 };
 
+/** The text of a model or source value, in order, whatever change holds it. */
+const modelText = (value: unknown): string => {
+  if (typeof value !== "object" || value === null) return "";
+  if (
+    "type" in value &&
+    value.type === "text" &&
+    "text" in value &&
+    typeof value.text === "string"
+  )
+    return value.text;
+  return Object.values(value).map(modelText).join("");
+};
+const sourceText = (element: XmlElement): string =>
+  getChildElements(element)
+    .map((child) =>
+      ["t", "delText"].includes(getLocalName(child.name)) &&
+      WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? "")
+        ? (child.elements ?? []).map(({ text }) => String(text ?? "")).join("")
+        : sourceText(child),
+    )
+    .join("");
+
+type MatchSourceBlocksOptions = SourceReplayOptions & {
+  sourceXml: string;
+  source: SourceStory;
+  baseline: readonly BlockContent[];
+  current: readonly BlockContent[];
+};
+
+/** The blocks a replay copies from the source: unchanged, and shown there. */
+const matchSourceBlocks = ({
+  sourceXml,
+  source,
+  baseline,
+  current,
+  refilledParagraphs: refilled,
+}: MatchSourceBlocksOptions): BlockMatch[] => {
+  const matches = matchBlocks(baseline, current);
+  if (!holdsRefilled(current, refilled)) return matches;
+  for (const [index, match] of matches.entries()) {
+    const block = current[index];
+    const original =
+      match.originalIndex === undefined
+        ? undefined
+        : source.blocks[match.originalIndex];
+    if (!match.unchanged || !block || !original) continue;
+    if (!holdsRefilled([block], refilled)) continue;
+    // A container is replayed block by block, which asks this of each.
+    if (block.type !== "paragraph") {
+      match.unchanged = false;
+      continue;
+    }
+    const story = readStory(
+      sourceXml.slice(original.start, original.end),
+      source.scope,
+    );
+    match.unchanged =
+      story !== null && sourceText(story.root) === modelText(block.content);
+  }
+  return matches;
+};
+
 type BlockPlan = {
   matches: BlockMatch[];
   partial?: { generated: number[]; blocks: BlockContent[] };
 };
 
-type PlanDocumentBlocksOptions = {
+type PlanDocumentBlocksOptions = SourceReplayOptions & {
   sourceXml: string;
   baseline: DocumentBody;
   current: DocumentBody;
@@ -966,6 +1032,7 @@ export const planDocumentBlocks = ({
   current,
   written,
   requiresGeneration,
+  refilledParagraphs,
 }: PlanDocumentBlocksOptions): BlockPlan | null => {
   const source = readSourceDocument(sourceXml, baseline);
   if (
@@ -976,7 +1043,13 @@ export const planDocumentBlocks = ({
       canonicalJson(current.finalSectionProperties)
   )
     return null;
-  const matches = matchBlocks(baseline.content, current.content);
+  const matches = matchSourceBlocks({
+    sourceXml,
+    source: source.story,
+    baseline: baseline.content,
+    current: current.content,
+    refilledParagraphs,
+  });
   const generated: number[] = [];
   const blocks: BlockContent[] = [];
   for (const [index, match] of matches.entries()) {
@@ -992,7 +1065,7 @@ export const planDocumentBlocks = ({
     : { matches };
 };
 
-type StoryReplayOptions = {
+type StoryReplayOptions = SourceReplayOptions & {
   plan?: BlockPlan | undefined;
   /** The XML the source story's offsets index. */
   sourceXml: string;
@@ -1026,6 +1099,7 @@ const replayStoryBlocks = ({
   validation,
   destination,
   placement,
+  refilledParagraphs,
 }: StoryReplayOptions): XmlSplice[] | null => {
   if (
     getLocalName(source.rootName) !== getLocalName(generated.root.name) ||
@@ -1041,7 +1115,15 @@ const replayStoryBlocks = ({
     )
   )
     return null;
-  const matches = plan?.matches ?? matchBlocks(baselineContent, currentContent);
+  const matches =
+    plan?.matches ??
+    matchSourceBlocks({
+      sourceXml,
+      source,
+      baseline: baselineContent,
+      current: currentContent,
+      refilledParagraphs,
+    });
   const fragments: string[] = [];
   let generatedIndex = 0;
   for (const [index, block] of currentContent.entries()) {
@@ -1069,6 +1151,7 @@ const replayStoryBlocks = ({
         baseline: baselineContent[originalIndex],
         current: block,
         generatedRoot,
+        refilledParagraphs,
       });
       if (nested !== null) {
         fragments.push(nested);
@@ -1125,6 +1208,7 @@ const replayBlocks = (
     currentContent,
     serializedXml,
     ignoredChild,
+    refilledParagraphs,
   }: StoryBlockReplayOptions,
   scope?: ReplayScopeOptions,
 ): string | null => {
@@ -1144,6 +1228,7 @@ const replayBlocks = (
     generatedRoot: scope?.generatedRoot ?? generated.root,
     destination: replayDestinationOf(sourceStory.root),
     placement,
+    refilledParagraphs,
   });
   const rootStart = getXmlSourceRange(sourceStory.root)?.start;
   if (splices === null || rootStart === undefined) return null;
@@ -1166,7 +1251,7 @@ const wordChildren = (element: XmlElement, name: string) =>
       WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? ""),
   );
 
-type NestedBlockOptions = {
+type NestedBlockOptions = SourceReplayOptions & {
   sourceXml: string;
   serializedXml: string;
   sourceElement: XmlElement;
@@ -1183,6 +1268,7 @@ const replayNestedBlock = ({
   baseline,
   current,
   generatedRoot,
+  refilledParagraphs,
 }: NestedBlockOptions): string | null => {
   if (baseline === undefined || baseline.type !== current.type) return null;
   const sourceRange = getXmlSourceRange(sourceElement);
@@ -1209,6 +1295,7 @@ const replayNestedBlock = ({
         ),
         baselineContent: before,
         currentContent: after,
+        refilledParagraphs,
       },
       {
         source: sourceContainer.namespaceScope,
@@ -1323,6 +1410,7 @@ const replayNestedBlock = ({
               sourceRangeStart: sourceRange.start,
               splices,
               generatedRoot,
+              refilledParagraphs,
             })
           )
             return null;
@@ -1352,7 +1440,7 @@ const replayNestedBlock = ({
   );
 };
 
-type CellContentOptions = {
+type CellContentOptions = SourceReplayOptions & {
   sourceXml: string;
   serializedXml: string;
   sourceCell: XmlElement;
@@ -1373,6 +1461,7 @@ const replayCellContent = ({
   sourceRangeStart,
   splices,
   generatedRoot,
+  refilledParagraphs,
 }: CellContentOptions): boolean => {
   const sourceRange = getXmlSourceRange(sourceCell);
   const generatedRange = getXmlSourceRange(generatedCell);
@@ -1432,6 +1521,7 @@ const replayCellContent = ({
       serializedXml: generatedView,
       baselineContent,
       currentContent,
+      refilledParagraphs,
     },
     {
       source: sourceCell.namespaceScope,
@@ -1517,7 +1607,7 @@ export const canReplayDocumentSource = (
   baseline: DocumentBody,
 ): boolean => readSourceDocument(sourceXml, baseline) !== null;
 
-type DocumentBlockReplayOptions = {
+type DocumentBlockReplayOptions = SourceReplayOptions & {
   plan?: BlockPlan | undefined;
   sourceXml: string;
   serializedXml: string;
@@ -1541,6 +1631,7 @@ export const buildDocumentBlockReplay = ({
   baseline,
   current,
   validation,
+  refilledParagraphs,
 }: DocumentBlockReplayOptions): SerializedPart | null => {
   const source = readSourceDocument(sourceXml, baseline);
   const generatedStory = readDocumentStory(serializedXml);
@@ -1566,6 +1657,7 @@ export const buildDocumentBlockReplay = ({
     validation,
     destination: source.destination,
     placement,
+    refilledParagraphs,
   });
   if (bodySplices === null) return null;
   const rootSplices = keptRootSplices({

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import {
@@ -52,8 +52,8 @@ const replayCommand: fc.Arbitrary<ReplayCommand> = fc
   )
   .map(([run, replay, where]) => Object.assign({}, run, replay, where));
 
-test("a replay line reads back as the replay it was written from", () => {
-  assertProperty(
+test("a replay line reads back as the replay it was written from", async () => {
+  await assertProperty(
     fc.property(replayCommand, (command) => {
       expect(parseReplayCommand(formatReplayCommand(command))).toEqual(command);
     }),

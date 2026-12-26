@@ -14,7 +14,7 @@ import { panic } from "better-result";
  * - tracked or direct, a save and a reopen give back every story's text.
  */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { packageDocumentArbitrary } from "../../../../test/generators/packageOperationArbitraries";
 import {
@@ -202,7 +202,7 @@ const packaged = async (document: Document): Promise<ArrayBuffer | null> => {
 };
 
 const generatedStoryEdits = (tally: Map<StoryOutcome, number>) =>
-  fc.asyncProperty(
+  fc.property(
     packageDocumentArbitrary,
     fc.nat(),
     operationDrawArbitrary,

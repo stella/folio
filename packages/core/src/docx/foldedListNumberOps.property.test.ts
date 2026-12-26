@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -235,8 +235,8 @@ const expectSavedForm = (
 };
 
 describe("the fold's rule after document operations", () => {
-  test("no split, join or typed text leaves a field hidden where its marker does not show it", () => {
-    assertProperty(
+  test("no split, join or typed text leaves a field hidden where its marker does not show it", async () => {
+    await assertProperty(
       fc.property(
         shapesArbitrary,
         fc.array(stepArbitrary, { minLength: 1, maxLength: 10 }),

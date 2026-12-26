@@ -8,7 +8,7 @@
  * its source bytes.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type Document,
@@ -136,7 +136,7 @@ const checkPaste = async ({
 describe("pasting a foreign namespace under a prefix the destination writes", () => {
   test("both namespaces survive the save, the same on every replica", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           pastedNamespace: fc
             .stringMatching(/^[a-z]{1,8}$/u)
@@ -258,7 +258,7 @@ const stories = ["header", "footer", "footnote", "endnote"] as const;
 
 test("each story respells a conflicting pasted attribute only in its own part", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...stories),
       fc.integer({ min: 1, max: 999 }),
       async (kind, n) => {

@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { isDeepStrictEqual } from "node:util";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -212,7 +212,7 @@ const generatedSuggestions = (
   tally: Map<SuggestionOutcome, number>,
   documents: fc.Arbitrary<Document> = reviewerDocumentArbitrary,
 ) =>
-  fc.asyncProperty(documents, stagingDrawArbitrary, async (document, draw) => {
+  fc.property(documents, stagingDrawArbitrary, async (document, draw) => {
     const buffer = await packaged(document);
     const outcome =
       buffer === null ? "notAPackage" : await suggestionLaws(buffer, draw);

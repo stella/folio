@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -14,7 +14,7 @@ test.each(["canonical"] as const)(
   "aligned comment coverage agrees between direct and accepted tracked replacements in %s",
   async (session) => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 22 }),
         fc.integer({ min: 1, max: 24 }),
         fc.constantFrom(
@@ -38,14 +38,26 @@ test.each(["canonical"] as const)(
                     content: [
                       textRun(source.slice(0, start)),
                       ...ids.map(
-                        (id) => ({ type: "commentRangeStart", id }) as const,
+                        (id) =>
+                          ({
+                            type: "commentRangeStart",
+                            id,
+                          }) as const,
                       ),
                       textRun(source.slice(start, end)),
                       ...ids.map(
-                        (id) => ({ type: "commentRangeEnd", id }) as const,
+                        (id) =>
+                          ({
+                            type: "commentRangeEnd",
+                            id,
+                          }) as const,
                       ),
                       ...ids.map(
-                        (id) => ({ type: "commentReference", id }) as const,
+                        (id) =>
+                          ({
+                            type: "commentReference",
+                            id,
+                          }) as const,
                       ),
                       textRun(source.slice(end)),
                     ],

@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -50,8 +50,8 @@ const slots = fc.record({
 const statedArbitrary = slots.map(paragraphNumberingFromSlots);
 
 describe("the five spellings of the reserved w:numId", () => {
-  test("all of them agree with the union's reading", () => {
-    fc.assert(
+  test("all of them agree with the union's reading", async () => {
+    await fc.assert(
       fc.property(slots, ({ numId, ilvl }) => {
         const stated = paragraphNumberingFromSlots({ numId, ilvl });
         const namesADefinition =
@@ -84,8 +84,8 @@ describe("the five spellings of the reserved w:numId", () => {
     );
   });
 
-  test("the reserved id never reaches a reference arm", () => {
-    fc.assert(
+  test("the reserved id never reaches a reference arm", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (stated) => {
         expect(paragraphNumberingReferenceId(stated)).not.toBe(
           NO_NUMBERING_NUM_ID,
@@ -165,8 +165,8 @@ describe("w:numId and w:ilvl inherit independently", () => {
     });
   }
 
-  test("the fold is closed and idempotent under a repeated tier", () => {
-    fc.assert(
+  test("the fold is closed and idempotent under a repeated tier", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, statedArbitrary, (inherited, stated) => {
         const merged = mergeParagraphNumbering(inherited, stated);
         // Closed: the result is a member of the same union, so a third tier
@@ -179,8 +179,8 @@ describe("w:numId and w:ilvl inherit independently", () => {
     );
   });
 
-  test("a cancellation is a boundary for a later id-only reference", () => {
-    fc.assert(
+  test("a cancellation is a boundary for a later id-only reference", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (inherited) => {
         const cancelled = mergeParagraphNumbering(inherited, { kind: "none" });
         expect(
@@ -194,8 +194,8 @@ describe("w:numId and w:ilvl inherit independently", () => {
     );
   });
 
-  test("a merged level never contradicts the tier that stated it", () => {
-    fc.assert(
+  test("a merged level never contradicts the tier that stated it", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, statedArbitrary, (inherited, stated) => {
         const merged = mergeParagraphNumbering(inherited, stated);
         if (stated?.kind === "levelOnly" && merged?.kind === "reference") {
@@ -208,8 +208,8 @@ describe("w:numId and w:ilvl inherit independently", () => {
 });
 
 describe("an authored w:ilvl absence survives the round trip", () => {
-  test("the slots a stated override writes back parse to the same override", () => {
-    fc.assert(
+  test("the slots a stated override writes back parse to the same override", async () => {
+    await fc.assert(
       fc.property(statedArbitrary, (stated) => {
         if (stated === undefined) {
           return;

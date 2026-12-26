@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -164,8 +164,8 @@ describe("element serialization", () => {
     }
   });
 
-  test("reads back as the tree it was written from, on arbitrary trees", () => {
-    fc.assert(
+  test("reads back as the tree it was written from, on arbitrary trees", async () => {
+    await fc.assert(
       fc.property(elementNode, (element) => {
         expect(readBack(elementToXml(element))).toEqual(asRead(element));
       }),

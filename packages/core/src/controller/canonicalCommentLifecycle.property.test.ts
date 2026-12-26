@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -229,7 +229,7 @@ const run = async ({
 
 test("insertion at a comment's opening collapsed by deletion stays outside it", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...VOCABULARY),
       fc.constantFrom(...VOCABULARY),
       fc.boolean(),
@@ -333,7 +333,7 @@ test("a whole-block replacement retires a range anchored on the replaced split h
       }),
     );
   await assertProperty(
-    fc.asyncProperty(splitCases, async ({ words, splitAfter }) => {
+    fc.property(splitCases, async ({ words, splitAfter }) => {
       const text = words.join(" ");
       const spans = wordSpans(words);
       const splitOffset =
@@ -425,7 +425,7 @@ test("a whole-block replacement retires a range anchored on the replaced split h
 
 test("a comment goes with its words whatever the batch and mode", async () => {
   await assertProperty(
-    fc.asyncProperty(cases, async (input) => {
+    fc.property(cases, async (input) => {
       const text = input.words.join(" ");
       const buffer = await sourceBuffer(text);
       const outcomes = new Map<string, Outcome>();

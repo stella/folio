@@ -3,7 +3,7 @@
  * the grid fields a column edit or merge compares treat them as one value.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

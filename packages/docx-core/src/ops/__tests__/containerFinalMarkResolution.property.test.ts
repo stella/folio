@@ -10,7 +10,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { coverageSample } from "../../../../../test/property-coverage";
@@ -310,8 +310,8 @@ const decide = (container: Container, picked: Scenario) => {
 describe("a decided mark on a container's last paragraph", () => {
   test(
     "comes out as it does in a cell",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.constantFrom(...CONTAINERS),
           scenario,
@@ -330,8 +330,8 @@ describe("a decided mark on a container's last paragraph", () => {
     propertyTestTimeout(30_000),
   );
 
-  test("is drawn after every kind of block, and an empty one often goes", () => {
-    const sample = coverageSample(scenario, 300);
+  test("is drawn after every kind of block, and an empty one often goes", async () => {
+    const sample = await coverageSample(scenario, 300);
     expect(new Set(sample.map(({ leads }) => leads.at(-1))).size).toBe(
       LEADS.length + 1,
     );

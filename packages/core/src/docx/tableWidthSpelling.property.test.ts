@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -135,7 +135,7 @@ const throughSave = async (
 describe("a table width survives every spelling of its own unit", () => {
   test("every declared type and both spellings keep one effective width", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...DECLARED_TYPES),
         fc.constantFrom(...SPELLINGS),
         fc.integer({ min: 1, max: 100 }),

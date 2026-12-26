@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   applyAwarenessUpdate,
   Awareness,
@@ -491,7 +491,7 @@ const simulate = async (options: SimulateOptions): Promise<void> => {
 };
 
 const law = (coverage: YjsCoverage) =>
-  fc.asyncProperty(
+  fc.property(
     fc.integer({ min: 3, max: MAX_PEERS }),
     fc.boolean(),
     fc.array(commandArbitrary, { minLength: 10, maxLength: 40 }),

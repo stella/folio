@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   PARSE_WARNING_CODES,
@@ -164,7 +164,7 @@ describe("parse warnings (property)", () => {
     "every seeded normalisation reports its own code, and nothing else does",
     async () => {
       await fc.assert(
-        fc.asyncProperty(seedArbitrary, async (seed) => {
+        fc.property(seedArbitrary, async (seed) => {
           const document = await parseDocx(await docxFor(seed), {
             preloadFonts: false,
           });
@@ -287,7 +287,7 @@ describe("parse warnings (property)", () => {
     "the same bytes produce the same ordered warnings",
     async () => {
       await fc.assert(
-        fc.asyncProperty(seedArbitrary, async (seed) => {
+        fc.property(seedArbitrary, async (seed) => {
           const bytes = await docxFor(seed);
           const first = await parseDocx(bytes.slice(0), {
             preloadFonts: false,

@@ -122,7 +122,7 @@ test(
   "a character deletion passes over a comment reference, and accepting it equals the direct edit",
   async () => {
     await assertProperty(
-      fc.asyncProperty(cases, async (drawn) => {
+      fc.property(cases, async (drawn) => {
         const source = await parseShapeDocument(
           new Uint8Array(await shapeArrayBuffer(drawn.shape)),
         );

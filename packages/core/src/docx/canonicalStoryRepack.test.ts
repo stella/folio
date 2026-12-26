@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -69,7 +69,7 @@ test(
   "section preflight matches a full story check after paragraph and reference edits",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.stringMatching(/^[a-zA-Z0-9 ]{1,32}$/),
         fc.boolean(),
         fc.boolean(),

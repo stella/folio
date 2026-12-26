@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -300,7 +300,7 @@ describe("a w:pict is modelled or preserved, never neither", () => {
     "the artwork and the relationship it names both survive a forced save",
     async () => {
       await fc.assert(
-        fc.asyncProperty(pictCase, async (pict) => {
+        fc.property(pictCase, async (pict) => {
           const source = await buildDocx(pict);
           const partPath = PART_PATHS[pict.container];
 

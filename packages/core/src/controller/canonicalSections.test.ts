@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -152,9 +152,9 @@ const assertNotePatch = ({
   }
 };
 
-test("generated final-section patches preserve earlier endpoints and exact note-property undo/redo", () => {
+test("generated final-section patches preserve earlier endpoints and exact note-property undo/redo", async () => {
   const observed = new Set<PatchKind>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 3 }),
       fc.constantFrom(...PRESENCE),
@@ -261,10 +261,10 @@ const managerDeps = ({
     onSessionRefusal: onRefusal,
   }) satisfies HiddenEditorManagerDeps;
 
-test("manager section patches refuse read-only and composition without changing model or journal", () => {
+test("manager section patches refuse read-only and composition without changing model or journal", async () => {
   const release = acquireHarnessDom();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.integer({ min: 0, max: 3 }),
         fc.constantFrom(...PATCH_KINDS),

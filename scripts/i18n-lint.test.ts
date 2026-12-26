@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { propertyConfig, propertyTestTimeout } from "../test/property-testing";
 import {
@@ -588,7 +588,7 @@ describe("terminology search semantics", () => {
     ).toEqual([]);
   });
 
-  test("matches substring-list oracles for configured key and source searches", () => {
+  test("matches substring-list oracles for configured key and source searches", async () => {
     const fragment = fc.constantFrom(
       "",
       "a",
@@ -604,7 +604,7 @@ describe("terminology search semantics", () => {
       "a\ud800-b",
       "�",
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fragment, { maxLength: 5 }),
         fc.array(fragment, { maxLength: 5 }),
@@ -680,10 +680,10 @@ describe("terminology search semantics", () => {
     ]);
   });
 
-  test("matches the normalized Unicode regex oracle over generated boundaries and locales", () => {
+  test("matches the normalized Unicode regex oracle over generated boundaries and locales", async () => {
     const escape = (value: string) =>
       value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom("cs", "ar", "en"),
         fc.constantFrom(

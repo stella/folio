@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -476,7 +476,7 @@ test(
   "tracked property records and resolution preserve style numbering provenance",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 20 }),
         fc.integer({ min: 0, max: 8 }),
         async (numId, level) => {
@@ -549,7 +549,7 @@ test(
   "pending style-numbering counter streams equal resolved documents",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 20 }),
         fc.integer({ min: 0, max: 8 }),
         async (numId, level) => {

@@ -12,7 +12,7 @@
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -276,7 +276,7 @@ const typesAcross = async (
       expect(room.textBeforeCaret(person).at(-1)).toBe(letter);
 };
 
-const law = fc.asyncProperty(
+const law = fc.property(
   fc.array(fc.constantFrom<PeerMode>("direct", "suggesting"), {
     minLength: 2,
     maxLength: 3,

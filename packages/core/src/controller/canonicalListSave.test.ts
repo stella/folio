@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -55,7 +55,7 @@ test(
   "generated LISTNUM level edits preserve child counters, history and save/reopen",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 6 }),
         fc.integer({ min: 1, max: 3 }),
         fc.constantFrom("leading", "inside"),
@@ -200,7 +200,7 @@ test(
   "generated numbering sources survive edits, save/reopen and later style reference changes",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 4 }),
         fc.integer({ min: 0, max: 4 }),
         fc.constantFrom("bullet" as const, "numbered" as const),
@@ -381,7 +381,7 @@ test(
   "generated pasted lists preserve save/reopen fidelity through full-save fallbacks and history",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom("Alpha", "é", "😀", "東京"), {
           minLength: 2,
           maxLength: 4,
@@ -536,7 +536,7 @@ test(
   "generated list edits normalize rendering and preserve exact history and save fixed points",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("bullet", "numbered"),
         fc.integer({ min: 1, max: 7 }),
         fc.constantFrom("Alpha", "é", "😀", "東京"),
@@ -820,7 +820,7 @@ test(
   "activation validates identities before normalizing inherited list overrides",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: 2 }), {
           minLength: 1,
           maxLength: 4,
@@ -964,7 +964,7 @@ test(
   "generated headless style changes keep resolved list models stable before saving",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 9 }),
         fc.integer({ min: 1, max: 4 }),
         async (start, count) => {

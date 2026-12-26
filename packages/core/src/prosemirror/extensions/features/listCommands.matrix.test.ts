@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   type Command,
   EditorState,
@@ -966,144 +966,135 @@ describe("list changes while suggesting", () => {
     "toggle-on then toggle-off preserves authored indentation without tracking a net change",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
-          fc.integer({ min: 100, max: 10_000 }),
-          async (base) => {
-            for (const kind of TOGGLE_BACK_KINDS) {
-              for (const formatting of TOGGLE_BACK_FORMATTING) {
-                const model = hostPreparedLists(
-                  "Intro paragraph.\n\nTarget paragraph\n\nTail.",
-                );
-                const numbering = model.package.numbering;
-                if (!numbering)
-                  throw new Error("host list definitions must be present");
-                const abstractNumId = kind === "bullet" ? 901 : 900;
-                const abstract = numbering.abstractNums.find(
-                  ({ abstractNumId: id }) => id === abstractNumId,
-                );
-                const level = abstract?.levels.find(({ ilvl }) => ilvl === 0);
-                if (!level)
-                  throw new Error("host list level zero must be present");
-                level.pPr = {
-                  indentLeft: base + 100,
-                  indentFirstLine: -(base + 110),
-                  hangingIndent: true,
+        fc.property(fc.integer({ min: 100, max: 10_000 }), async (base) => {
+          for (const kind of TOGGLE_BACK_KINDS) {
+            for (const formatting of TOGGLE_BACK_FORMATTING) {
+              const model = hostPreparedLists(
+                "Intro paragraph.\n\nTarget paragraph\n\nTail.",
+              );
+              const numbering = model.package.numbering;
+              if (!numbering)
+                throw new Error("host list definitions must be present");
+              const abstractNumId = kind === "bullet" ? 901 : 900;
+              const abstract = numbering.abstractNums.find(
+                ({ abstractNumId: id }) => id === abstractNumId,
+              );
+              const level = abstract?.levels.find(({ ilvl }) => ilvl === 0);
+              if (!level)
+                throw new Error("host list level zero must be present");
+              level.pPr = {
+                indentLeft: base + 100,
+                indentFirstLine: -(base + 110),
+                hangingIndent: true,
+              };
+
+              const target = targetParagraph(model);
+              if (formatting === "direct-zero") {
+                target.formatting = {
+                  ...target.formatting,
+                  indentLeft: 0,
+                  indentFirstLine: 0,
                 };
-
-                const target = targetParagraph(model);
-                if (formatting === "direct-zero") {
-                  target.formatting = {
-                    ...target.formatting,
-                    indentLeft: 0,
-                    indentFirstLine: 0,
-                  };
-                } else if (formatting === "direct") {
-                  target.formatting = {
-                    ...target.formatting,
-                    indentLeft: base + 200,
-                    indentFirstLine: base + 210,
-                  };
-                } else if (formatting === "styled") {
-                  const styles = model.package.styles;
-                  if (!styles)
-                    throw new Error("Markdown styles must be present");
-                  model.package.styles = {
-                    ...styles,
-                    styles: [
-                      ...styles.styles,
-                      {
-                        type: "paragraph",
-                        styleId: "ToggleIndent",
-                        pPr: {
-                          indentLeft: base + 300,
-                          indentFirstLine: base + 310,
-                        },
+              } else if (formatting === "direct") {
+                target.formatting = {
+                  ...target.formatting,
+                  indentLeft: base + 200,
+                  indentFirstLine: base + 210,
+                };
+              } else if (formatting === "styled") {
+                const styles = model.package.styles;
+                if (!styles) throw new Error("Markdown styles must be present");
+                model.package.styles = {
+                  ...styles,
+                  styles: [
+                    ...styles.styles,
+                    {
+                      type: "paragraph",
+                      styleId: "ToggleIndent",
+                      pPr: {
+                        indentLeft: base + 300,
+                        indentFirstLine: base + 310,
                       },
-                    ],
-                  };
-                  target.formatting = {
-                    ...target.formatting,
-                    styleId: "ToggleIndent",
-                  };
-                }
-
-                const session = await sessionOf(model, "suggesting");
-                const { editor } = session;
-                const beforeAttrs = paragraphAttrsOf(
-                  editor,
-                  "Target paragraph",
-                );
-                const toggle =
-                  kind === "bullet" ? toggleBulletList : toggleNumberedList;
-                expect(run(editor, "Target paragraph", toggle)).toBe(true);
-                expect(run(editor, "Target paragraph", toggle)).toBe(true);
-
-                expect(
-                  paragraphAttrsOf(editor, "Target paragraph")["numPr"],
-                ).toBeNull();
-                if (formatting === "direct-zero") {
-                  // Toggling a plain list on clears explicit margin-zero w:ind
-                  // so the list level's indentation applies rather than being
-                  // overridden by left=0/firstLine=0.
-                  expect(
-                    paragraphAttrsOf(editor, "Target paragraph")["indentLeft"],
-                  ).toBeNull();
-                  expect(
-                    paragraphAttrsOf(editor, "Target paragraph")[
-                      "indentFirstLine"
-                    ],
-                  ).toBeNull();
-                  continue;
-                }
-                expect(
-                  paragraphAttrsOf(editor, "Target paragraph")[
-                    "_propertyChanges"
+                    },
                   ],
-                ).toBeNull();
+                };
+                target.formatting = {
+                  ...target.formatting,
+                  styleId: "ToggleIndent",
+                };
+              }
+
+              const session = await sessionOf(model, "suggesting");
+              const { editor } = session;
+              const beforeAttrs = paragraphAttrsOf(editor, "Target paragraph");
+              const toggle =
+                kind === "bullet" ? toggleBulletList : toggleNumberedList;
+              expect(run(editor, "Target paragraph", toggle)).toBe(true);
+              expect(run(editor, "Target paragraph", toggle)).toBe(true);
+
+              expect(
+                paragraphAttrsOf(editor, "Target paragraph")["numPr"],
+              ).toBeNull();
+              if (formatting === "direct-zero") {
+                // Toggling a plain list on clears explicit margin-zero w:ind
+                // so the list level's indentation applies rather than being
+                // overridden by left=0/firstLine=0.
                 expect(
                   paragraphAttrsOf(editor, "Target paragraph")["indentLeft"],
-                ).toBe(beforeAttrs["indentLeft"]);
-
-                const saved = fromProseDoc(editor.state.doc, session.document, {
-                  stylesheetSource: { type: "package" },
-                });
-                const reopened = await parseDocx(await repackDocx(saved), {
-                  preloadFonts: false,
-                  detectVariables: false,
-                });
-                const paragraph = targetParagraph(reopened);
-                expect(paragraph.propertyChanges).toBeUndefined();
+                ).toBeNull();
                 expect(
-                  paragraphNumberingReferenceId(paragraph.formatting?.numPr),
-                ).toBeUndefined();
-                const authored =
-                  paragraphFormattingWithAuthoredIndentation(paragraph);
-                expect(authored?.indentLeft).toBe(
-                  target.formatting?.indentLeft,
-                );
-                expect(authored?.indentFirstLine).toBe(
-                  target.formatting?.indentFirstLine,
-                );
-                const reopenedAttrs = expectParagraphAttrs(
-                  toProseDoc(reopened, {
-                    styles: reopened.package.styles,
-                    theme: reopened.package.theme,
-                  }).child(1),
-                );
-                // Node schemas use null or undefined for an absent effective value.
-                expect(reopenedAttrs.indentLeft ?? undefined).toBe(
-                  beforeAttrs["indentLeft"] ?? undefined,
-                );
-                expect(reopenedAttrs.indentFirstLine ?? undefined).toBe(
-                  beforeAttrs["indentFirstLine"] ?? undefined,
-                );
-                expect(reopenedAttrs.hangingIndent ?? false).toBe(
-                  beforeAttrs["hangingIndent"] ?? false,
-                );
+                  paragraphAttrsOf(editor, "Target paragraph")[
+                    "indentFirstLine"
+                  ],
+                ).toBeNull();
+                continue;
               }
+              expect(
+                paragraphAttrsOf(editor, "Target paragraph")[
+                  "_propertyChanges"
+                ],
+              ).toBeNull();
+              expect(
+                paragraphAttrsOf(editor, "Target paragraph")["indentLeft"],
+              ).toBe(beforeAttrs["indentLeft"]);
+
+              const saved = fromProseDoc(editor.state.doc, session.document, {
+                stylesheetSource: { type: "package" },
+              });
+              const reopened = await parseDocx(await repackDocx(saved), {
+                preloadFonts: false,
+                detectVariables: false,
+              });
+              const paragraph = targetParagraph(reopened);
+              expect(paragraph.propertyChanges).toBeUndefined();
+              expect(
+                paragraphNumberingReferenceId(paragraph.formatting?.numPr),
+              ).toBeUndefined();
+              const authored =
+                paragraphFormattingWithAuthoredIndentation(paragraph);
+              expect(authored?.indentLeft).toBe(target.formatting?.indentLeft);
+              expect(authored?.indentFirstLine).toBe(
+                target.formatting?.indentFirstLine,
+              );
+              const reopenedAttrs = expectParagraphAttrs(
+                toProseDoc(reopened, {
+                  styles: reopened.package.styles,
+                  theme: reopened.package.theme,
+                }).child(1),
+              );
+              // Node schemas use null or undefined for an absent effective value.
+              expect(reopenedAttrs.indentLeft ?? undefined).toBe(
+                beforeAttrs["indentLeft"] ?? undefined,
+              );
+              expect(reopenedAttrs.indentFirstLine ?? undefined).toBe(
+                beforeAttrs["indentFirstLine"] ?? undefined,
+              );
+              expect(reopenedAttrs.hangingIndent ?? false).toBe(
+                beforeAttrs["hangingIndent"] ?? false,
+              );
             }
-          },
-        ),
+          }
+        }),
         {
           numRuns: 8,
           id: "toggle-on then toggle-off preserves authored indentation without tracking a net change",

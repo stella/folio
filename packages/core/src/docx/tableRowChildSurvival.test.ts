@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -72,8 +72,8 @@ describe("a table row keeps the children folio does not model", () => {
     expect(marker).toBeLessThan(lastCell);
   });
 
-  test("every kind survives a save and the save after it", () => {
-    fc.assert(
+  test("every kind survives a save and the save after it", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...UNMODELLED_CHILDREN), (child) => {
         const saved = roundTrip(`${CELL}${child}${CELL}`);
         expect(saved).toContain(child);
@@ -90,14 +90,14 @@ describe("a table row keeps the children folio does not model", () => {
     );
   });
 
-  test("empty customXml wrappers retain their cell position across saves", () => {
+  test("empty customXml wrappers retain their cell position across saves", async () => {
     const wrappers = [
       '<w:customXml w:element="empty"/>',
       '<w:customXml w:element="empty"></w:customXml>',
       '<w:customXml w:element="empty"><w:customXmlPr/></w:customXml>',
       '<w:customXml w:element="empty"><w:proofErr w:type="spellStart"/></w:customXml>',
     ] as const;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...wrappers),
         fc.integer({ min: 0, max: 2 }),

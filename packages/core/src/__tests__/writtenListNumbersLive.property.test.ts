@@ -6,7 +6,7 @@
  * language beside the paragraph it belongs to.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { closeHistory, redo, undo } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
 
@@ -196,7 +196,7 @@ const shown = (view: HeadlessEditorView, base: Document) => {
 
 test("a list number a language writes follows a list command, its mark and its style at once", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         format: fc.constantFrom<Format>("cardinalText", "ordinalText"),
         defaults: language,
@@ -267,7 +267,7 @@ test("a list number a language writes follows a list command, its mark and its s
 
 test("an empty list paragraph keeps the number its style's language writes when its formatting is cleared", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         format: fc.constantFrom<Format>("cardinalText", "ordinalText"),
         defaults: language,

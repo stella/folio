@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
@@ -368,8 +368,8 @@ const protocol = ({
 
 test(
   "overlapping erasures cannot silently retarget a pending fragment decision",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         shapes,
         fc.constantFrom(...Object.values(REVISION_DECISIONS)),

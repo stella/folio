@@ -10,7 +10,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 import { packageParagraphIds } from "@stll/docx-core/ops";
@@ -510,10 +510,10 @@ describe("comment reply threads — create-reply API", () => {
 
   test(
     "reply batches against loaded snapshots reserve the whole comment ID range",
-    () => {
+    async () => {
       // Previous reply fixtures only used IDs 1–3 and checked threading, so max+1
       // overflow and repeated creation against an unchanged snapshot were invisible.
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.uniqueArray(
             fc.oneof(

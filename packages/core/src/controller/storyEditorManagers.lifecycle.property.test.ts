@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   AllSelection,
   EditorState,
@@ -218,7 +218,7 @@ test("generated canonical story lifecycle follows the owner while host props sta
   GlobalRegistrator.register();
   try {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           variant: fc.constantFrom("default", "first", "even"),
           id: fc.integer({ min: 2, max: 99 }),

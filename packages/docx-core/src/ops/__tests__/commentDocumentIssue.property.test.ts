@@ -8,7 +8,7 @@
  * before its end.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
@@ -85,8 +85,8 @@ const expectedIssue = (
   return undefined;
 };
 
-test("the comment check gives the verdict the anchors' order gives", () => {
-  assertProperty(
+test("the comment check gives the verdict the anchors' order gives", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.array(anchorOf, { maxLength: 3 }), {
         minLength: 1,

@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
@@ -562,7 +562,7 @@ const replacedSpan = (
 
 describe("an edit applied directly and the same edit accepted", () => {
   test("allocates several new-list insertions alike in both modes", async () => {
-    const property = fc.asyncProperty(
+    const property = fc.property(
       fc.integer({ min: 2, max: 6 }),
       async (count) => {
         const buffer = await paragraphsDocx(
@@ -722,7 +722,7 @@ describe("an edit applied directly and the same edit accepted", () => {
   test(
     "leave the same text, formatting, links and comments",
     async () => {
-      const equivalenceProperty = fc.asyncProperty(
+      const equivalenceProperty = fc.property(
         fc.array(itemArbitrary, { minLength: 1, maxLength: 7 }),
         editArbitrary,
         fc.constantFrom("first", "last"),

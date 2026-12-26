@@ -5,7 +5,7 @@
  * identity, and undo restores the document exactly.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as ProseNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -303,7 +303,7 @@ const place = ({ source, gesture, mode }: PlaceOptions) => {
 
 test("a picture placed within its document keeps its markup, relationships and parts", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       picture,
       fc.constantFrom("move" as const, "copy" as const),
       fc.constantFrom("editing" as const, "suggesting" as const),

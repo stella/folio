@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Fragment } from "prosemirror-model";
@@ -395,7 +395,7 @@ test(
   "all numbering readers preserve labels and complete counter streams",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           numId: fc.integer({ min: 1, max: 500 }),
           abstractNumId: fc.integer({ min: 1, max: 500 }),

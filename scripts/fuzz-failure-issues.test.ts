@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -770,8 +770,8 @@ const signatureState = fc
 
 test(
   "a signature issue body round-trips its state",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(signatureState, (state) => {
         const { body } = renderSignatureIssue(state);
         expect(parseSignatureState({ number: 1, body })).toEqual(state);
@@ -1025,8 +1025,8 @@ test("legacy replay conversion preserves unsupported shell commands", () => {
 
 test(
   "scenario shell quoting decodes every generated word",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(fc.array(fc.string(), { maxLength: 20 }), (values) => {
         expect(
           shellWords(values.map(shellQuote).join(" "))?.map(
@@ -1077,7 +1077,7 @@ test("legacy environment-only and flags-only replays resolve through the shared 
 
 test(
   "converted legacy replays resolve to the runner's merged inputs",
-  () => {
+  async () => {
     const replayInputs = CONSUMER_SCENARIO_REPLAY_INPUTS.map(
       ({ env, flag }) => ({
         env,
@@ -1094,7 +1094,7 @@ test(
       fc.constantFrom(...options),
       fc.stringMatching(/^\/[a-zA-Z0-9_-]{1,20}$/u),
     );
-    assertProperty(
+    await assertProperty(
       fc.property(
         generatedInputs,
         generatedInputs,

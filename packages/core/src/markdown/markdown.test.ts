@@ -6,7 +6,7 @@
 // skills bridge fixtures.
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compileMarkdownToContent } from "@stll/docx-core";
 import { paragraphNumberingReference } from "@stll/docx-core/model";

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "@stll/docx-core/ops";
@@ -96,8 +96,8 @@ const fixture = () => {
   return { destination, source, paragraphs };
 };
 
-test("generated source order preserves deterministic style identities and transitive numbering aliases", () => {
-  assertProperty(
+test("generated source order preserves deterministic style identities and transitive numbering aliases", async () => {
+  await assertProperty(
     fc.property(
       fc.shuffledSubarray([0, 1, 2, 3, 4], { minLength: 5, maxLength: 5 }),
       (order) => {
@@ -544,8 +544,8 @@ test("normalized foreign style hints flatten every mark and review reference whi
 });
 
 // Modifiers span all byte values; tint and shade retain opposite channel contributions.
-test("every theme modifier byte imports independent grayscale tint and shade values", () => {
-  assertProperty(
+test("every theme modifier byte imports independent grayscale tint and shade values", async () => {
+  await assertProperty(
     fc.property(fc.integer({ min: 0, max: 255 }), (gray) => {
       const channels = [gray, gray, gray];
       const hex = (values: readonly number[]) =>

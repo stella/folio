@@ -4,7 +4,7 @@
  * and payloads; saved content must match the reader across repeated saves.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -256,7 +256,7 @@ test(
   "resolved vertical merges match the reader across content and row shapes",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({ continuation: fc.boolean(), text: fc.boolean() }),
           {

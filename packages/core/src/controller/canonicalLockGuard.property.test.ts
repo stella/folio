@@ -6,7 +6,7 @@
  * verdict on fresh copies, which share no object with anything read before.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { BlockContent, Paragraph } from "@stll/docx-core/model";
 
@@ -153,12 +153,12 @@ const breaksALock = ([body, note, edits]: [
 };
 
 describe("canonical lock guard", () => {
-  test("the generated chains reach edits a lock refuses", () => {
-    expect(coverageSample(chains, 100).some(breaksALock)).toBe(true);
+  test("the generated chains reach edits a lock refuses", async () => {
+    expect((await coverageSample(chains, 100)).some(breaksALock)).toBe(true);
   });
 
-  test("reads the controls of shared blocks as the whole-document walk does, and judges edits as on fresh copies", () => {
-    fc.assert(
+  test("reads the controls of shared blocks as the whole-document walk does, and judges edits as on fresh copies", async () => {
+    await fc.assert(
       fc.property(chains, ([body, note, edits]) => {
         let before = documentOf(body, note);
         expect(controlsOf(before)).toEqual(controlsOfWholeDocument(before));

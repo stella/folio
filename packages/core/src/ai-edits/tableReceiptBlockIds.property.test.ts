@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -23,7 +23,7 @@ test(
   "table receipts name exactly the new snapshot blocks, including in previews",
   async () => {
     await assertProperty(
-      fc.asyncProperty(mergedTable, async ({ columns, rows, reverse }) => {
+      fc.property(mergedTable, async ({ columns, rows, reverse }) => {
         const merged = reverse ? columns - 1 : 0;
         const cells = [];
         for (let row = 0; row < rows; row += 1) {

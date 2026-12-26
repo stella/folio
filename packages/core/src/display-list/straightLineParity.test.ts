@@ -6,7 +6,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -581,7 +581,7 @@ describe("a straight line on both painters", () => {
     async () => {
       const size = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 200 }));
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             widthPx: size,
             heightPx: size,

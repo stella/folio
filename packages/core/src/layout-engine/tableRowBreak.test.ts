@@ -6,7 +6,7 @@ import { panic } from "better-result";
  * eigenpal/docx-editor#698 (their #570).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -2976,8 +2976,8 @@ describe("a row without a nested table", () => {
 
   test(
     "offers exactly the line bottoms that clear every line of both cells",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.record({
             leftLines: fc.integer({ min: 1, max: 30 }),

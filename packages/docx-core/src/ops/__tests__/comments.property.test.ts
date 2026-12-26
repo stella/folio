@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   GENERATED_PACKAGE_STORIES,
@@ -180,8 +180,8 @@ test("thread closure removes descendants in order without mutating definitions",
   ).toBe(true);
 });
 
-test("thread closure preserves every unrelated generated reply tree", () => {
-  assertProperty(
+test("thread closure preserves every unrelated generated reply tree", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.nat({ max: 1_000 }), { maxLength: 16 }),
       (parentChoices) => {
@@ -268,9 +268,9 @@ test("surviving comment roots preserve covered ranges, points and projected root
   );
 });
 
-test("generated comment histories preserve exact state, declaration order, opaque markup and owned anchors", () => {
+test("generated comment histories preserve exact state, declaration order, opaque markup and owned anchors", async () => {
   const seen = new Set<string>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom(
         "absent" as const,
@@ -425,8 +425,8 @@ test("revision-associated comments on empty paragraph marks preserve undo and re
 
 test.each([...PARAGRAPH_MARK_CHANGE_KINDS, "properties" as const])(
   "generated paragraph revision comments preserve exact history for %s",
-  (revisionKind) => {
-    assertProperty(
+  async (revisionKind) => {
+    await assertProperty(
       fc.property(
         fc.constantFrom(
           "main" as const,
@@ -512,9 +512,9 @@ test("comment inverses refuse changed owned text and preserve unrelated package 
   expect(toOpEnvelope(op).schema).toBe(DOCUMENT_OP_SCHEMA_VERSION);
 });
 
-test("every comment package-operation generator exercises its exact inverse in every story", () => {
+test("every comment package-operation generator exercises its exact inverse in every story", async () => {
   const observed = new Set<string>();
-  assertProperty(
+  await assertProperty(
     fc.property(
       packageDocumentArbitrary,
       opSeedArbitrary,
@@ -543,8 +543,8 @@ test("every comment package-operation generator exercises its exact inverse in e
   expect([...observed].toSorted()).toEqual(Object.keys(COMMANDS).toSorted());
 });
 
-test("generated text and revision histories retain live comment ownership and exact reversible state", () => {
-  assertProperty(
+test("generated text and revision histories retain live comment ownership and exact reversible state", async () => {
+  await assertProperty(
     fc.property(
       fc.array(
         fc.constantFrom(
@@ -711,8 +711,8 @@ test("generated text and revision histories retain live comment ownership and ex
   );
 });
 
-test("generated interior source-shaped comment histories undo and redo the complete journal", () => {
-  assertProperty(
+test("generated interior source-shaped comment histories undo and redo the complete journal", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(0, 1, 3, 4, 5, 6),
       fc.constantFrom("point" as const, "range" as const),
@@ -811,7 +811,6 @@ test("generated interior source-shaped comment histories undo and redo the compl
       },
     ),
     {
-      testFile: import.meta.path,
       seed: 20261007,
       numRuns: 60,
       id: "generated interior source-shaped comment histories undo and redo the complete journal",
@@ -819,8 +818,8 @@ test("generated interior source-shaped comment histories undo and redo the compl
   );
 });
 
-test("generated comment inverses refuse changes to unowned run fields", () => {
-  assertProperty(
+test("generated comment inverses refuse changes to unowned run fields", async () => {
+  await assertProperty(
     fc.property(fc.string(), fc.boolean(), (attribute, bold) => {
       const document = seed("absent");
       const created = applyDocumentOp(document, {
@@ -870,7 +869,6 @@ test("generated comment inverses refuse changes to unowned run fields", () => {
       );
     }),
     {
-      testFile: import.meta.path,
       seed: 20261008,
       numRuns: 40,
       id: "generated comment inverses refuse changes to unowned run fields",
@@ -878,8 +876,8 @@ test("generated comment inverses refuse changes to unowned run fields", () => {
   );
 });
 
-test("generated tracked and controlled comment anchors allocate exact package-owned cut pools", () => {
-  assertProperty(
+test("generated tracked and controlled comment anchors allocate exact package-owned cut pools", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 1, max: 4 }),
       fc.constantFrom("point" as const, "range" as const),
@@ -970,7 +968,6 @@ test("generated tracked and controlled comment anchors allocate exact package-ow
       },
     ),
     {
-      testFile: import.meta.path,
       seed: 20261009,
       numRuns: 24,
       id: "generated tracked and controlled comment anchors allocate exact package-owned cut pools",
@@ -1141,9 +1138,9 @@ test("a comment whose range opens between blocks is read, removed, replied to an
   ).toBe(true);
 });
 
-test("a fresh comment id wraps to the lowest free id once the highest is taken", () => {
+test("a fresh comment id wraps to the lowest free id once the highest is taken", async () => {
   expect(freshCommentId(seed("absent")).unwrap()).toBe(0);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.uniqueArray(fc.integer({ min: 0, max: 40 }), { maxLength: 8 }),
       (low) => {

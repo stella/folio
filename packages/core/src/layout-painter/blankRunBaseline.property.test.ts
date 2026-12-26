@@ -5,7 +5,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -103,10 +103,10 @@ const riseOf = ({ style }: HTMLElement): number => {
 };
 
 describe("baseline beside tabs and spaces", () => {
-  test("only content seats a painted line", () => {
+  test("only content seats a painted line", async () => {
     const releaseDom = acquireHarnessDom();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(lineRuns, lineEnd, (parts, end) => {
           const block = blockOf([
             ...parts.map(({ run }) => run),

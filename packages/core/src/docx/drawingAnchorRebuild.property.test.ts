@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -185,7 +185,7 @@ describe("a resized drawing is rebuilt with the anchor it was authored with", ()
       anchorXml(ANCHOR_ATTRIBUTE_XML, HLINK_CLICK),
     );
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...ANCHOR_ATTRIBUTE_NAMES), (name) => {
+      fc.property(fc.constantFrom(...ANCHOR_ATTRIBUTE_NAMES), (name) => {
         const written = `${name}="${ANCHOR_ATTRIBUTES[name as keyof typeof ANCHOR_ATTRIBUTES]}"`;
         expect({ name, present: saved.includes(written) }).toEqual({
           name,
@@ -354,7 +354,7 @@ describe("every drawing kind is rebuilt with the anchor it was authored with", (
     "an authored subset survives under a picture, a shape and a text box",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...DRAWING_KINDS),
           fc.subarray(AUTHORED_ANCHOR_NAMES),
           fc.boolean(),

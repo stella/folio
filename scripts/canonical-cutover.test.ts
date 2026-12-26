@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CANONICAL_GAP } from "../packages/core/src/types/canonicalCapabilities";
 import { CANONICAL_CAPABILITIES } from "../packages/core/src/types/canonicalCapabilityRegistry";
@@ -50,8 +50,8 @@ describe("canonical cutover guard", () => {
       expect(failuresOf(fixture).length).toBeGreaterThan(0);
   });
 
-  test("gap-aware error relays cannot discard or replace an error's capability", () => {
-    assertProperty(
+  test("gap-aware error relays cannot discard or replace an error's capability", async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("prepared", "result", "address"),
         fc.boolean(),

@@ -9,7 +9,7 @@
  * cells and text boxes.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   BlockContent,
@@ -349,8 +349,8 @@ const editChainOf = (blocks: fc.Arbitrary<BlockContent>) =>
   );
 
 describe("canonical seed check", () => {
-  test("judges shared blocks as one walk of every story does", () => {
-    fc.assert(
+  test("judges shared blocks as one walk of every story does", async () => {
+    await fc.assert(
       fc.property(
         fc.array(blockOf, { maxLength: 5 }),
         fc.array(blockOf, { maxLength: 2 }),
@@ -380,7 +380,7 @@ describe("canonical seed check", () => {
       unsupportedSeedReasonWholeDocument(document, stories),
     );
 
-  test("judges an edit's result as one walk of every story does", () => {
+  test("judges an edit's result as one walk of every story does", async () => {
     const law = (counts: { judged: number }) =>
       fc.property(
         fc.array(blockOf, { maxLength: 5 }),
@@ -396,18 +396,18 @@ describe("canonical seed check", () => {
             counts.judged += 1;
           }),
       );
-    assertProperty(law({ judged: 0 }), {
+    await assertProperty(law({ judged: 0 }), {
       id: "judges an edit's result as one walk of every story does",
       numRuns: 600,
     });
     // A fixed sample of half the runs judges edits at the same ratio.
     const RUNS = 300;
     const counts = { judged: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.judged).toBeGreaterThan(RUNS / 2);
   });
 
-  test("judges an edit's result as one walk does with anchors in content controls, cells and text boxes", () => {
+  test("judges an edit's result as one walk does with anchors in content controls, cells and text boxes", async () => {
     const law = (counts: { judged: number; commentIssues: number }) =>
       fc.property(editChainOf(nestedBlockOf), (chain) =>
         eachEdit(chain, (step) => {
@@ -420,7 +420,7 @@ describe("canonical seed check", () => {
           if (verdict?.kind === "comments") counts.commentIssues += 1;
         }),
       );
-    assertProperty(law({ judged: 0, commentIssues: 0 }), {
+    await assertProperty(law({ judged: 0, commentIssues: 0 }), {
       id: "judges an edit's result as one walk with nested anchors",
       numRuns: 400,
     });
@@ -428,7 +428,7 @@ describe("canonical seed check", () => {
     // verdicts, not only accepted edits, at the same ratios.
     const RUNS = 200;
     const counts = { judged: 0, commentIssues: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.judged).toBeGreaterThan(RUNS * 0.75);
     expect(counts.commentIssues).toBeGreaterThan(RUNS / 20);
   });

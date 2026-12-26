@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
@@ -193,8 +193,8 @@ const compare = (picked: Scenario): { seam: boolean; outcome: Compared } => {
 describe("typing beside the undo of a paragraph split", () => {
   test(
     "leaves the same runs in either order",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(scenario, (picked) => {
           const { seam, outcome } = compare(picked);
           if (outcome === "commutes") return;

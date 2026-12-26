@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import {
@@ -271,8 +271,8 @@ describe("replacement source-run ownership", () => {
     });
   });
 
-  test("preserves source ownership across cached-break placements, selected units and authored run edges", () => {
-    assertProperty(
+  test("preserves source ownership across cached-break placements, selected units and authored run edges", async () => {
+    await assertProperty(
       fc.property(
         fc.record({
           leadingBreaks: fc.integer({ min: 0, max: 3 }),

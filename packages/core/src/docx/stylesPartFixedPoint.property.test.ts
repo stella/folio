@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -175,45 +175,41 @@ const editorAdditions = fc.array(fc.constantFrom(...STYLE_IDS), {
 describe("the styles part is a fixed point across saves", () => {
   test("no style id is written twice, and the second save changes nothing", async () => {
     await fc.assert(
-      fc.asyncProperty(
-        styleTable,
-        editorAdditions,
-        async (spellings, additions) => {
-          const parsed = await parseDocx(await buildDocx(spellings), {
-            preloadFonts: false,
+      fc.property(styleTable, editorAdditions, async (spellings, additions) => {
+        const parsed = await parseDocx(await buildDocx(spellings), {
+          preloadFonts: false,
+        });
+        addStyles(parsed, additions);
+
+        const first = await repackDocx(parsed, { updateModifiedDate: false });
+        const reparsed = await parseDocx(first, { preloadFonts: false });
+        const second = await repackDocx(reparsed, {
+          updateModifiedDate: false,
+        });
+
+        const ids = await writtenStyleIds(first);
+        expect(ids).toEqual([...new Set(ids)]);
+        // Every id the model holds is defined, so convergence is not achieved
+        // by dropping a style.
+        for (const { id } of spellings) {
+          expect(ids).toContain(id);
+        }
+        for (const id of additions) {
+          expect(ids).toContain(id);
+        }
+
+        const firstParts = await packageParts(first);
+        const secondParts = await packageParts(second);
+        expect([...secondParts.keys()].sort()).toEqual(
+          [...firstParts.keys()].sort(),
+        );
+        for (const [path, content] of firstParts) {
+          expect({ path, content }).toEqual({
+            path,
+            content: secondParts.get(path),
           });
-          addStyles(parsed, additions);
-
-          const first = await repackDocx(parsed, { updateModifiedDate: false });
-          const reparsed = await parseDocx(first, { preloadFonts: false });
-          const second = await repackDocx(reparsed, {
-            updateModifiedDate: false,
-          });
-
-          const ids = await writtenStyleIds(first);
-          expect(ids).toEqual([...new Set(ids)]);
-          // Every id the model holds is defined, so convergence is not achieved
-          // by dropping a style.
-          for (const { id } of spellings) {
-            expect(ids).toContain(id);
-          }
-          for (const id of additions) {
-            expect(ids).toContain(id);
-          }
-
-          const firstParts = await packageParts(first);
-          const secondParts = await packageParts(second);
-          expect([...secondParts.keys()].sort()).toEqual(
-            [...firstParts.keys()].sort(),
-          );
-          for (const [path, content] of firstParts) {
-            expect({ path, content }).toEqual({
-              path,
-              content: secondParts.get(path),
-            });
-          }
-        },
-      ),
+        }
+      }),
       propertyConfig({ numRuns: 40 }),
     );
   });

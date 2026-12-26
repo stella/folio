@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   getXmlSourceRange,
@@ -120,8 +120,8 @@ const expectNamespacesResolved = (
 };
 
 describe("parseStreamingXml", () => {
-  test("source ranges are opt-in and exact across namespace profiles and nested containers", () => {
-    fc.assert(
+  test("source ranges are opt-in and exact across namespace profiles and nested containers", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("w", "alias", ""),
         fc.constantFrom(
@@ -190,8 +190,8 @@ describe("parseStreamingXml", () => {
       propertyConfig(),
     );
   });
-  test("identity scans preserve namespace and source spans without retaining content", () => {
-    fc.assert(
+  test("identity scans preserve namespace and source spans without retaining content", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2_147_483_647 }),
         fc.array(fc.constantFrom("text", "&amp;", "&#65;", "日本語"), {
@@ -345,7 +345,7 @@ describe("parseStreamingXml", () => {
     );
   });
 
-  test("decodes references and line endings in generated values", () => {
+  test("decodes references and line endings in generated values", async () => {
     const encodedToken = fc.constantFrom(
       "text",
       " ",
@@ -363,7 +363,7 @@ describe("parseStreamingXml", () => {
       "&#x1F642;",
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(encodedToken, { maxLength: 40 }),
         fc.array(encodedToken, { maxLength: 20 }),
@@ -388,7 +388,7 @@ describe("parseStreamingXml", () => {
     );
   });
 
-  test("generated trees resolve namespaces and survive a write and a re-read", () => {
+  test("generated trees resolve namespaces and survive a write and a re-read", async () => {
     const text = fc
       .array(
         fc.constantFrom(
@@ -458,7 +458,7 @@ describe("parseStreamingXml", () => {
         scope,
       }));
 
-    fc.assert(
+    await fc.assert(
       fc.property(document, ({ xml, scope }) => {
         const parsed = parseStreamingXml(xml, scope);
         expect(parsed.status, xml).toBe("parsed");

@@ -15,7 +15,7 @@
  * laws use.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -186,8 +186,8 @@ const caseArbitrary = fc
   });
 
 describe("a tracked deletion over records holding comment anchors", () => {
-  test("is tracked, accepts to the direct deletion and rejects to the document", () => {
-    assertProperty(
+  test("is tracked, accepts to the direct deletion and rejects to the document", async () => {
+    await assertProperty(
       fc.property(caseArbitrary, ({ document, range }) => {
         const direct = applyDocumentOp(document, directDeletion(range));
         if (direct.isErr()) return;

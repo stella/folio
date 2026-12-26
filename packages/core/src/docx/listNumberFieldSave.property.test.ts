@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import { createHash } from "node:crypto";
 import {
@@ -896,7 +896,7 @@ test(
   "saving generated paragraphs whose list markers hold LISTNUM fields > every field goes back where it stood and the markers stay as they were",
   async () => {
     await assertProperty(
-      fc.asyncProperty(paragraphsArbitrary, async (specs) => {
+      fc.property(paragraphsArbitrary, async (specs) => {
         const buffer = await listNumberFieldDocx(specs);
         const parsed = await openDocx(buffer);
         expectFolded(parsed, specs);
@@ -1174,7 +1174,7 @@ describe("saving after splits, joins, typing and copies in the editor", () => {
       // The field behind "one " and the field behind "two " are on the line.
       expect(foldedCaptureNodes(opened.doc)).toHaveLength(4);
 
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(stepArbitrary, { minLength: 1, maxLength: 12 }),
           (steps) => {

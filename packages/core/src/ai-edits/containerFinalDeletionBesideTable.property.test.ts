@@ -8,7 +8,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -132,7 +132,7 @@ describe("a direct batch deleting a container's last paragraph and putting a tab
     "removes the paragraph, as one at a time and accepted tracked",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             container: fc.constantFrom(...CONTAINERS),
             tableFirst: fc.boolean(),

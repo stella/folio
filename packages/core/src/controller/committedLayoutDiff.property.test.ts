@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
@@ -91,8 +91,8 @@ const applyEdits = (doc: PMNode, edits: readonly Edit[]): PMNode => {
 };
 
 describe("diffAgainstCommittedLayout (properties)", () => {
-  test("every block outside the derived range is unchanged at its index", () => {
-    fc.assert(
+  test("every block outside the derived range is unchanged at its index", async () => {
+    await fc.assert(
       fc.property(
         fc.array(paragraphText, { minLength: 1, maxLength: 8 }),
         fc.array(edit, { minLength: 1, maxLength: 6 }),

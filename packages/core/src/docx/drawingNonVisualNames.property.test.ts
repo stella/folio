@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -165,7 +165,7 @@ const savedAfterResize = async (kind: DrawingKind): Promise<string> => {
 describe("a rebuilt drawing keeps its authored non-visual names", () => {
   test("the picture's and the shape's own name and alt text survive a resize", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...DRAWING_KINDS), async (kind) => {
+      fc.property(fc.constantFrom(...DRAWING_KINDS), async (kind) => {
         const saved = await savedAfterResize(kind);
         expect({ kind, name: saved.includes(`name="${INNER.name}"`) }).toEqual({
           kind,

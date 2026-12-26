@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -261,7 +261,7 @@ const edited = (
 };
 
 const storySaves = (tally: Tally) =>
-  fc.asyncProperty(
+  fc.property(
     packageDocumentArbitrary,
     fc.array(editDrawArbitrary, { minLength: 1, maxLength: 3 }),
     fc.boolean(),

@@ -1,6 +1,6 @@
 /** Table edit laws use an independent slot oracle, never the production grid helper. */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -280,7 +280,7 @@ const idsForInsert = (table: Table, column: number, first: number) => {
 const target = (blockId: string) => ({ story: OP_STORIES.MAIN, blockId });
 
 describe("semantic table edit properties", () => {
-  test("final-column intent allocation covers every tracked paragraph and inline span", () => {
+  test("final-column intent allocation covers every tracked paragraph and inline span", async () => {
     // The general edit sequence keeps at least three columns, so it never exercises
     // the whole-table tracking path reached by deleting the final column.
     const cellContent = fc.array(
@@ -294,7 +294,7 @@ describe("semantic table edit properties", () => {
       ),
       { minLength: 1, maxLength: 4 },
     );
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(cellContent, { minLength: 2, maxLength: 4 }),
         fc.boolean(),
@@ -396,9 +396,9 @@ describe("semantic table edit properties", () => {
       },
     );
   });
-  test("generated column edits change logical width and preserve surviving slot content", () => {
+  test("generated column edits change logical width and preserve surviving slot content", async () => {
     // Wrong implementations that merely change tblGrid pass width checks; surviving-slot identity closes that gap.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, fc.nat(), (value, seed) => {
         const f = fixture(value);
         const before = tableOf(f.document, f.nested);
@@ -459,9 +459,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("merge and split have independent rectangle, content and topology effects", () => {
+  test("merge and split have independent rectangle, content and topology effects", async () => {
     // A merge that drops lower-row content still round trips via snapshots; pin the exact moved block order.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, (value) => {
         const f = fixture({ ...value, variant: 0 });
         const before = tableOf(f.document, f.nested);
@@ -577,9 +577,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("split generated horizontal and vertical spans preserves each row's original content", () => {
+  test("split generated horizontal and vertical spans preserves each row's original content", async () => {
     // A splitter that handles only the merge operation's output misses existing OOXML vertical groups.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, fc.boolean(), (value, vertical) => {
         const f = fixture({ ...value, variant: vertical ? 2 : 1 });
         const before = tableOf(f.document, f.nested);
@@ -614,9 +614,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("generated mixed sequences reverse exactly and every property patch takes effect", () => {
+  test("generated mixed sequences reverse exactly and every property patch takes effect", async () => {
     // Checking only final identity allows skipped patches. Inspect each edited field before accumulating inverses.
-    assertProperty(
+    await assertProperty(
       fc.property(
         shape,
         fc.array(fc.integer({ min: 0, max: 4 }), {
@@ -726,9 +726,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("null patches restore missing, empty and own undefined formatting exactly", () => {
+  test("null patches restore missing, empty and own undefined formatting exactly", async () => {
     // A JSON snapshot inverse loses undefined; these deliberately non-wire documents exercise own-key restoration.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, fc.integer({ min: 0, max: 2 }), (value, spelling) => {
         const f = fixture(value);
         const table = tableOf(f.document, f.nested);
@@ -804,10 +804,10 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("generated tracked compiler sequences accept to direct edits and reject to the exact baseline", () => {
+  test("generated tracked compiler sequences accept to direct edits and reject to the exact baseline", async () => {
     // An inverse-only oracle misses broken review semantics and wrong compiler selections. Resolve each step,
     // then continue on its accepted document: generated sequences exercise changed grids and fresh identities.
-    assertProperty(
+    await assertProperty(
       fc.property(
         shape,
         fc.array(fc.integer({ min: 0, max: 7 }), {
@@ -1014,9 +1014,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("deleting the only column removes its table, restores exactly and selects a surviving sibling", () => {
+  test("deleting the only column removes its table, restores exactly and selects a surviving sibling", async () => {
     // A width check misses an invalid empty table; assert exact removal from the owning block list.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, (value) => {
         const f = fixture({ ...value, variant: 0, explicitGrid: true });
         const before = tableOf(f.document, f.nested);
@@ -1096,9 +1096,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("empty vertical merge tracking keeps cell identities and compiles in both modes", () => {
+  test("empty vertical merge tracking keeps cell identities and compiles in both modes", async () => {
     // A tracked merge that replaces continuation paragraphs can still look correct; pin every physical id.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, (value) => {
         const f = fixture({
           ...value,
@@ -1173,9 +1173,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("fresh-id counts and rectangles cutting spans are refused before mutation", () => {
+  test("fresh-id counts and rectangles cutting spans are refused before mutation", async () => {
     // Geometry-only fixtures miss id allocation failures; exact and surplus counts exercise the allocation boundary.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, (value) => {
         const f = fixture({ ...value, variant: 2 });
         const address = target(f.target);
@@ -1245,9 +1245,9 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("tracked property edits retain previous formatting and exact inverses", () => {
+  test("tracked property edits retain previous formatting and exact inverses", async () => {
     // Merely accepting a revision field is insufficient: require the typed OOXML property-change record.
-    assertProperty(
+    await assertProperty(
       fc.property(shape, (value) => {
         const f = fixture(value);
         const before = tableOf(f.document, f.nested);
@@ -1303,7 +1303,7 @@ describe("semantic table edit properties", () => {
     );
   });
 
-  test("invalid geometry, colliding identities, tracked edits and stale inverses refuse atomically", () => {
+  test("invalid geometry, colliding identities, tracked edits and stale inverses refuse atomically", async () => {
     // Silent continue would hide a universally refusing implementation. Positive laws above require success;
     // here the complete declared refusal set is counted and each generated case must refuse exactly once.
     const law = (tallies: Map<string, number>, counts: { attempts: number }) =>
@@ -1410,7 +1410,7 @@ describe("semantic table edit properties", () => {
           exact(document, snapshot);
         }
       });
-    assertProperty(law(new Map(), { attempts: 0 }), {
+    await assertProperty(law(new Map(), { attempts: 0 }), {
       numRuns: NUM_RUNS,
       id: "invalid geometry, colliding identities, tracked edits and stale inverses refuse atomically",
     });
@@ -1418,7 +1418,7 @@ describe("semantic table edit properties", () => {
     const COVERAGE_RUNS = 16;
     const tallies = new Map<string, number>();
     const counts = { attempts: 0 };
-    checkCoverageSample(law(tallies, counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(tallies, counts), COVERAGE_RUNS);
     const { attempts } = counts;
     expect([...tallies.keys()].sort()).toEqual(
       [
@@ -1445,8 +1445,8 @@ describe("semantic table edit properties", () => {
   });
 });
 
-test("table semantic allocation excludes lifetime-retired paragraph ids", () => {
-  assertProperty(
+test("table semantic allocation excludes lifetime-retired paragraph ids", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 2, max: 4 }),
       fc.boolean(),

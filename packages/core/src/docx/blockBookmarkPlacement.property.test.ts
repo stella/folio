@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -260,7 +260,7 @@ describe("a bookmark marker at block level keeps its container and its ordinal",
 
   test("every block container that declares one, through a save", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...PLACEMENT_KEYS),
         fc.integer({ min: 1, max: 5000 }),
         async (key, id) => {
@@ -284,7 +284,7 @@ describe("a bookmark marker at block level keeps its container and its ordinal",
 
   test("every block container that declares one, through the editor", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...PLACEMENT_KEYS),
         fc.integer({ min: 1, max: 5000 }),
         async (key, id) => {

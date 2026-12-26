@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 /**
  * Every property run stops under its test's stated budget
@@ -48,9 +48,9 @@ class EndlessShrink extends fc.Arbitrary<number> {
   canShrinkWithoutContext(value: unknown): value is number {
     return typeof value === "number";
   }
-  shrink(value: number): fc.Stream<fc.Value<number>> {
+  shrink(value: number): IteratorObject<fc.Value<number>> {
     shrinkSteps += 1;
-    return fc.Stream.of(new fc.Value(value + 1, undefined));
+    return Iterator.from([new fc.Value(value + 1, undefined)]);
   }
 }
 
@@ -75,7 +75,7 @@ describe("property run budgets", () => {
       const started = Date.now();
       const failure = await rejection(
         assertProperty(
-          fc.asyncProperty(new EndlessShrink(), async (value) => {
+          fc.property(new EndlessShrink(), async (value) => {
             await Bun.sleep(5);
             throw new Error(`${String(value)} fails`);
           }),
@@ -104,12 +104,12 @@ describe("property run budgets", () => {
 
   test(
     "a property that moves a fake clock is not stopped by the time it fakes",
-    () => {
+    async () => {
       jest.useFakeTimers();
       try {
         // An hour of fake time per case: a budget read from the faked clock
         // would stop this run after its first case.
-        assertProperty(
+        await assertProperty(
           fc.property(fc.nat(), () => {
             jest.advanceTimersByTime(3_600_000);
           }),
@@ -128,7 +128,7 @@ describe("property run budgets", () => {
       const budgetMs = SHORT_BUDGET_MS;
       const failure = await rejection(
         assertProperty(
-          fc.asyncProperty(fc.nat(), async () => {
+          fc.property(fc.nat(), async () => {
             await Bun.sleep(20);
           }),
           { id: "too many cases for the budget", numRuns: 100_000 },

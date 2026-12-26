@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraphNumberingLevel,
@@ -108,14 +108,14 @@ describe("inlineMarkdownToRuns", () => {
     expect(flattenRuns(runs).map(runText).join("")).toBe("bad and data");
   });
 
-  test("the rendered text equals the plain text for any plain sentence", () => {
+  test("the rendered text equals the plain text for any plain sentence", async () => {
     // Words of letters only never form markdown syntax, so the runs must
     // reproduce the sentence verbatim (no lost or doubled characters).
     const word = fc.stringMatching(/^[a-z]{1,8}$/u);
     const sentence = fc
       .array(word, { minLength: 1, maxLength: 6 })
       .map((words) => words.join(" "));
-    fc.assert(
+    await fc.assert(
       fc.property(sentence, (text) => {
         const runs = flattenRuns(inlineMarkdownToRuns(text));
         return runs.map(runText).join("") === text;
@@ -304,7 +304,7 @@ describe("compileMarkdownToContent", () => {
     );
   });
 
-  test("every list paragraph references a numbering instance it synthesized", () => {
+  test("every list paragraph references a numbering instance it synthesized", async () => {
     const item = fc.stringMatching(/^[a-z]{1,6}$/u);
     const list = (marker: string, indent: string) =>
       fc
@@ -315,7 +315,7 @@ describe("compileMarkdownToContent", () => {
     const markdown = fc
       .tuple(list("-", ""), list("1.", "  "), list("-", ""))
       .map(([first, nested, second]) => `${first}\n${nested}\n\n${second}`);
-    fc.assert(
+    await fc.assert(
       fc.property(markdown, (source) => {
         const { content, numbering } = compileMarkdownToContent(source);
         const defined = new Set(numbering?.nums.map((num) => num.numId) ?? []);

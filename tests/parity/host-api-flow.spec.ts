@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -22,6 +22,7 @@ import {
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../test/property-testing";
 import { buildScrollRootDocument } from "../support/scrollRootDocument";
 import { generateDocxFixture } from "../support/validatedDocxFixture";
@@ -237,8 +238,8 @@ test("host APIs interleaved with edits save equally across React, Vue, headless 
       HOST_FLOW_REGRESSION,
       propertyConfig({ numRuns: 2, endOnFailure: false }),
     ]) {
-      const verdict = await fc.check(
-        fc.asyncProperty(hostApiFlowArbitrary, async (flow) => {
+      const verdict = await runDetails(
+        fc.property(hostApiFlowArbitrary, async (flow) => {
           let headless = await FolioDocxReviewer.fromBuffer(
             new Uint8Array(source).buffer,
           );

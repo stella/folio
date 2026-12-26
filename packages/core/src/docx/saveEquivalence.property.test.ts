@@ -27,7 +27,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -413,7 +413,7 @@ describe("invariant 3: selective save is never silently wrong", () => {
       const buffer = await readFixture(EDIT_FIXTURE);
       const original = await readEditModel();
       await fc.assert(
-        fc.asyncProperty(arbEditSpec, async (spec) => {
+        fc.property(arbEditSpec, async (spec) => {
           const doc = cloneDocumentWithParagraphPropertySources(original);
           const paraId = applyEdit(doc, spec);
           if (!paraId) {
@@ -465,7 +465,7 @@ describe("invariant 4: selective save keeps untouched bytes identical", () => {
       );
 
       await fc.assert(
-        fc.asyncProperty(arbEditSpec, async (spec) => {
+        fc.property(arbEditSpec, async (spec) => {
           const doc = cloneDocumentWithParagraphPropertySources(original);
           const paraId = applyEdit(doc, spec);
           if (!paraId) {

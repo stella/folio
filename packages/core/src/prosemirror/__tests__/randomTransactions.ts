@@ -10,7 +10,7 @@
  * in is skipped, so every generated transaction is valid.
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { type Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState, type Transaction } from "prosemirror-state";
 import {

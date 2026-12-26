@@ -11,7 +11,7 @@
  * direct one accepted, and rejected, is the document rejected before it.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -623,7 +623,7 @@ test(
   "inserted text is set in the type every word of the paragraph it copies states",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         TYPE,
         fc.array(ITEM, { minLength: 1, maxLength: 5 }),
         fc.option(fc.constantFrom(...WRAPPERS), { nil: undefined }),

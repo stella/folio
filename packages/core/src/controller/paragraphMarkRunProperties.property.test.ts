@@ -9,7 +9,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -167,7 +167,7 @@ const visibleMarks = (doc: PMNode) => {
 describe("paragraph mark run properties", () => {
   test("format the mark alone in both engines and on every save", async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (example) => {
+      fc.property(caseArbitrary, async (example) => {
         const source = await documentOf(example);
         const parsed = await parseDocx(source, {
           preloadFonts: false,
@@ -251,7 +251,7 @@ describe("paragraph mark run properties", () => {
 
   test("text typed into an empty paragraph takes the mark's formatting as its own", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         properties.filter((set) => set.length > 0),
         async (mark) => {
           const source = await packageOf(

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -93,7 +93,7 @@ const allocate = createEditorIntentIdAllocator();
 
 test("tracked table moves give nested controls unique IDs and restore their authored IDs after reopening", async () => {
   await fc.assert(
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 1, max: 3 }),
       fc.integer({ min: -2048, max: -10 }),
       fc.boolean(),

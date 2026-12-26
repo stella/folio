@@ -9,7 +9,7 @@
  * through applies and saves.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -179,7 +179,7 @@ describe("a setParagraphProps from the wire", () => {
     }
 
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...pathsIn(STATED_IN_FULL)),
         fc.constantFrom(...REPLACEMENTS),
         async (path, replacement) => {

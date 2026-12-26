@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { type Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -54,8 +54,8 @@ const editArb = fc.record({
 
 test(
   "a character that a commit leaves in place keeps the range that stands on it",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(editArb, { minLength: 1, maxLength: 5 }),
         fc.boolean(),

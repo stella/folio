@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -23,8 +23,8 @@ const makeParagraph = (paraId: string, text: string): Paragraph => ({
 
 test(
   "deleting a table keeps range boundaries before a following block-level end and inverts cleanly",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 999 }),
         fc.string({ minLength: 1, maxLength: 12 }),

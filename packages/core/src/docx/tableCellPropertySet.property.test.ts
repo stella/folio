@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -127,8 +127,8 @@ const cellPropertiesOf = (saved: string): string =>
   );
 
 describe("a cell's property set survives a rebuild", () => {
-  test("every declared child comes back, and the save after it is a fixed point", () => {
-    fc.assert(
+  test("every declared child comes back, and the save after it is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuild(SAMPLES[name]);
 
@@ -139,8 +139,8 @@ describe("a cell's property set survives a rebuild", () => {
     );
   });
 
-  test("a child the reader takes nothing from keeps its bytes", () => {
-    fc.assert(
+  test("a child the reader takes nothing from keeps its bytes", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...UNREAD_CHILDREN), (child) => {
         const saved = rebuild(`<w:tcW w:w="2400" w:type="dxa"/>${child}`);
 
@@ -177,10 +177,10 @@ describe("a cell's property set survives a rebuild", () => {
     expect(saved.indexOf("<w:hMerge/>")).toBeLessThan(saved.indexOf("<w:shd "));
   });
 
-  test("every declared child survives the editor projection", () => {
+  test("every declared child survives the editor projection", async () => {
     // `TableCellAttrs._originalFormatting` carries the whole record through
     // ProseMirror, so the sink rides it.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         expect(cellPropertiesOf(throughEditor(SAMPLES[name]))).toBe(
           cellPropertiesOf(rebuild(SAMPLES[name])),

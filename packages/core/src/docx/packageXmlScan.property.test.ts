@@ -4,7 +4,7 @@
  */
 import { panic, Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   IMPORTED_ID_COLLISION_KINDS,
@@ -931,14 +931,17 @@ const sameAsBefore = ({
   );
 };
 
-test("one reading of a well-formed package answers what every reader read for itself", () => {
-  assertProperty(fc.property(packageOf(fc.constant(undefined)), sameAsBefore), {
-    id: "one reading of a well-formed package equals the separate readings",
-  });
+test("one reading of a well-formed package answers what every reader read for itself", async () => {
+  await assertProperty(
+    fc.property(packageOf(fc.constant(undefined)), sameAsBefore),
+    {
+      id: "one reading of a well-formed package equals the separate readings",
+    },
+  );
 });
 
-test("one reading of a broken package stops, reports and refuses where the separate readings did", () => {
-  assertProperty(
+test("one reading of a broken package stops, reports and refuses where the separate readings did", async () => {
+  await assertProperty(
     fc.property(
       packageOf(fc.option(breakage, { nil: undefined, freq: 1 })),
       sameAsBefore,

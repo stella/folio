@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Plugin, PluginKey } from "prosemirror-state";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -103,8 +103,8 @@ describe("HiddenEditorManager deferred mount invariants (property)", () => {
 
   test(
     "invariants hold across random sequences of load, reload, null, mode, author, styles, plugins, paint, failure, user event, and destroy",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(stepArb, { minLength: 1, maxLength: 24 }),
           (steps) => {

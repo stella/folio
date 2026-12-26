@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -121,7 +121,7 @@ describe("closestNames", () => {
     ).toEqual(["čl. 12", "čl. 13", "čl. 2"]);
   });
 
-  test("matches the previous oracle over seeded ASCII and BMP strings and lists", () => {
+  test("matches the previous oracle over seeded ASCII and BMP strings and lists", async () => {
     const text = fc
       .array(
         fc.constantFrom(
@@ -143,7 +143,7 @@ describe("closestNames", () => {
         },
       )
       .map((characters) => characters.join(""));
-    fc.assert(
+    await fc.assert(
       fc.property(text, fc.array(text, { maxLength: 12 }), (name, known) => {
         expect(closestNames(name, known)).toEqual(oldClosestNames(name, known));
       }),
@@ -171,7 +171,7 @@ describe("closestNames", () => {
     expect(closestNames("a\uFFFDb", ["a\uD800b"])).toEqual(["a\uD800b"]);
   });
 
-  test("matches a seeded normalized oracle over malformed and well-formed Unicode", () => {
+  test("matches a seeded normalized oracle over malformed and well-formed Unicode", async () => {
     const text = fc
       .array(
         fc.constantFrom("a", "c", "č", "\uD800", "\uDC00", "😀", "\uFFFD"),
@@ -180,7 +180,7 @@ describe("closestNames", () => {
         },
       )
       .map((characters) => characters.join(""));
-    fc.assert(
+    await fc.assert(
       fc.property(text, fc.array(text, { maxLength: 10 }), (name, known) => {
         expect(closestNames(name, known)).toEqual(
           normalizedClosestNames(name, known),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -83,7 +83,7 @@ test(
   "style commands preserve hyperlink character cascades and authored overrides across save",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("applyStyle", "clearStyle", "clearTextColor"),
         fc.option(fc.constantFrom("AA0000", "00AA00"), { nil: undefined }),
         async (operation, directColor) => {
@@ -176,8 +176,8 @@ test(
 
 test(
   "an unchanged cascade preserves run carriers and their authored provenance",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.boolean(),
         fc.boolean(),
@@ -243,7 +243,7 @@ test(
   "paragraph style commands carry pending cursor formatting through changed and equal cascades",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("applyStyle", "clearStyle", "sameStyle"),
         fc.constantFrom(1, 2, 4),
         async (operation, cursor) => {

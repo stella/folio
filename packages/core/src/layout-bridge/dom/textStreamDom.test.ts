@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../../test/harnessDom";
 import {
@@ -39,8 +39,8 @@ const paintedTextOffset = ({
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
-test("one-unit model ranges expose only the complete painted text's endpoints", () => {
-  fc.assert(
+test("one-unit model ranges expose only the complete painted text's endpoints", async () => {
+  await fc.assert(
     fc.property(
       fc.nat({ max: 1000 }),
       fc.string({ maxLength: 200 }),
@@ -68,8 +68,8 @@ test("one-unit model ranges expose only the complete painted text's endpoints", 
   );
 });
 
-test("a span's ends are its text's ends, however long the text", () => {
-  fc.assert(
+test("a span's ends are its text's ends, however long the text", async () => {
+  await fc.assert(
     fc.property(
       fc.nat({ max: 1000 }),
       fc.integer({ min: 1, max: 60 }),
@@ -93,8 +93,8 @@ test("a span's ends are its text's ends, however long the text", () => {
   );
 });
 
-test("literal model ranges retain their exact UTF-16 offsets", () => {
-  fc.assert(
+test("literal model ranges retain their exact UTF-16 offsets", async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         pmStart: fc.nat({ max: 1000 }),

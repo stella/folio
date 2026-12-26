@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -47,8 +47,8 @@ const referenceRun = (
 describe("note numbering", () => {
   test(
     "a note shows its place in its range counted on from the section's start",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.constantFrom(...KINDS),
           fc.array(sectionArbitrary, { minLength: 1, maxLength: 5 }),

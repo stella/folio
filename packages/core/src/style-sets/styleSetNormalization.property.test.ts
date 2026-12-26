@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   NO_PARAGRAPH_NUMBERING,
@@ -140,7 +140,7 @@ describe("document style set boundary (property)", () => {
     "any v1 set builds a package that parses back",
     async () => {
       await fc.assert(
-        fc.asyncProperty(generatedStyleSetArbitrary, async (generated) => {
+        fc.property(generatedStyleSetArbitrary, async (generated) => {
           const styleSet = styleSetFor(generated);
           const before = structuredClone(styleSet);
 

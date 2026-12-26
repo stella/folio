@@ -3,7 +3,7 @@
  * when another table or picture is anchored in the text beside the first.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -119,8 +119,8 @@ const blockOf = (entry: Item, index: number): FlowBlock => {
 
 test(
   "text keeps clear of every floating table that reaches it",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(fc.array(item, { minLength: 2, maxLength: 9 }), (items) => {
         withFakeTextMeasure(
           () => {

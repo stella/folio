@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -389,8 +389,8 @@ describe("chart previews", () => {
     ).toBe(1);
   });
 
-  test("finite cached series always stay inside the extent and never throw", () => {
-    fc.assert(
+  test("finite cached series always stay inside the extent and never throw", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("barChart", "lineChart", "pieChart", "doughnutChart"),
         fc.array(fc.double({ noNaN: true, noDefaultInfinity: true }), {

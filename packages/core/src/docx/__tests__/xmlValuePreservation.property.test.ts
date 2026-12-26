@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { serializeDocumentToDocx } from "@stll/docx-core";
 
@@ -208,7 +208,7 @@ describe("a value written into a package comes back out of it", () => {
       const parsed = await parseDocx(base);
 
       await assertProperty(
-        fc.asyncProperty(hostileString, async (value) => {
+        fc.property(hostileString, async (value) => {
           // A value that sanitises to nothing asks a different question — does
           // an empty attribute mean "empty" or "absent"? — that several of
           // these fields answer "absent" on purpose. Out of scope here.
@@ -252,7 +252,7 @@ describe("a value written into a package comes back out of it", () => {
     "the core-properties title survives a package built from a model",
     async () => {
       await fc.assert(
-        fc.asyncProperty(hostileString, async (value) => {
+        fc.property(hostileString, async (value) => {
           const saved = await serializeDocumentToDocx({
             package: {
               properties: { title: value },

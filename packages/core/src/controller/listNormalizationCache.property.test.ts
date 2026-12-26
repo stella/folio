@@ -13,7 +13,7 @@
  * those the counters before them differ at.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";

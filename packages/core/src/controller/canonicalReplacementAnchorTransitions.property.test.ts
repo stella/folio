@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -297,7 +297,7 @@ const wholeFirstArbitrary = fc
   .filter(decided);
 
 const policyHolds = (cases: typeof caseArbitrary) =>
-  fc.asyncProperty(cases, async ({ from, to, anchors, mode }) => {
+  fc.property(cases, async ({ from, to, anchors, mode }) => {
     const source = sourceDocument(anchors);
     const session = createCanonicalSession(source).unwrap();
     session.setMode(

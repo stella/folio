@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -229,7 +229,7 @@ describe("compare(x, x) (property)", () => {
     "reports no change and verifies, for every package the engine parses",
     async () => {
       await fc.assert(
-        fc.asyncProperty(packageArbitrary, async (spec) => {
+        fc.property(packageArbitrary, async (spec) => {
           const buffer = await buildPackage(spec);
           // Two independent copies: a single buffer passed twice would let
           // either side's handling alias the other's bytes.

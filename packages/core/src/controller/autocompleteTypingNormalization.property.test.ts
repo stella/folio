@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { DOCUMENT_OP_TYPES, OP_STORIES } from "@stll/docx-core/ops";
@@ -32,7 +32,7 @@ const word = fc
   .array(fc.constantFrom("a", "b", "c"), { minLength: 1, maxLength: 5 })
   .map((letters) => letters.join(""));
 
-test("only the exact published typing batch consumes a ghost across source carriers", () => {
+test("only the exact published typing batch consumes a ghost across source carriers", async () => {
   type TypingCoverage = { exercised: Set<string>; seamCounts: Set<number> };
   const law = ({ exercised, seamCounts }: TypingCoverage) =>
     fc.property(word, word, (left, right) => {
@@ -179,7 +179,7 @@ test("only the exact published typing batch consumes a ghost across source carri
           }
         }
     });
-  assertProperty(law({ exercised: new Set(), seamCounts: new Set() }), {
+  await assertProperty(law({ exercised: new Set(), seamCounts: new Set() }), {
     numRuns: 12,
     id: "autocomplete-typing-normalization",
   });
@@ -187,7 +187,7 @@ test("only the exact published typing batch consumes a ghost across source carri
     exercised: new Set<string>(),
     seamCounts: new Set<number>(),
   };
-  checkCoverageSample(law(coverage), 3);
+  await checkCoverageSample(law(coverage), 3);
   expect(coverage.exercised).toEqual(new Set(kinds));
   expect(coverage.seamCounts).toEqual(new Set([0, 1, 2]));
 });

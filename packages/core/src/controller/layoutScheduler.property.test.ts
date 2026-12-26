@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -103,8 +103,8 @@ const schedulerOp: fc.Arbitrary<SchedulerOp> = fc.oneof(
 );
 
 describe("layoutScheduler (properties)", () => {
-  test("a coalesced burst runs layout once, with the state current at the frame", () => {
-    fc.assert(
+  test("a coalesced burst runs layout once, with the state current at the frame", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer(), { minLength: 1, maxLength: 40 }),
         (burst) => {
@@ -138,8 +138,8 @@ describe("layoutScheduler (properties)", () => {
     );
   });
 
-  test("every run lays out the state the editor holds, and after a flush no edit waits", () => {
-    fc.assert(
+  test("every run lays out the state the editor holds, and after a flush no edit waits", async () => {
+    await fc.assert(
       fc.property(
         fc.array(schedulerOp, { maxLength: 60 }),
         fc.boolean(),
@@ -205,8 +205,8 @@ describe("layoutScheduler (properties)", () => {
     );
   });
 
-  test("dispose before the frame fires cancels the run entirely", () => {
-    fc.assert(
+  test("dispose before the frame fires cancels the run entirely", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 40 }), (burstLength) => {
         const fake = makeFakeClock();
         let runCount = 0;

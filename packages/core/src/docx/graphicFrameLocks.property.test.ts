@@ -14,7 +14,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
  * only path that shows the difference: an untouched document replays its
  * captured drawing bytes and never reaches the serializer.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
@@ -138,28 +138,25 @@ const FRAME_STATES: FrameState[] = [
 describe("a drawing's frame locks survive the rebuild path unchanged", () => {
   test("absent stays absent, and every authored lock comes back", async () => {
     await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom(...FRAME_STATES),
-        async ({ xml, locks }) => {
-          const parsed = await openDocx(await buildDocx(xml));
-          const drawing = firstDrawing(parsed);
-          expect(drawing.image.frameLocks).toEqual(locks);
+      fc.property(fc.constantFrom(...FRAME_STATES), async ({ xml, locks }) => {
+        const parsed = await openDocx(await buildDocx(xml));
+        const drawing = firstDrawing(parsed);
+        expect(drawing.image.frameLocks).toEqual(locks);
 
-          // Resizing invalidates the captured drawing XML, so the serializers
-          // run: the path every edited document takes.
-          drawing.image.size = {
-            width: drawing.image.size.width * 2,
-            height: drawing.image.size.height * 2,
-          };
-          const rebuilt = firstDrawing(
-            await openDocx(
-              await repackDocx(parsed, { updateModifiedDate: false }),
-            ),
-          );
+        // Resizing invalidates the captured drawing XML, so the serializers
+        // run: the path every edited document takes.
+        drawing.image.size = {
+          width: drawing.image.size.width * 2,
+          height: drawing.image.size.height * 2,
+        };
+        const rebuilt = firstDrawing(
+          await openDocx(
+            await repackDocx(parsed, { updateModifiedDate: false }),
+          ),
+        );
 
-          expect(rebuilt.image.frameLocks).toEqual(locks);
-        },
-      ),
+        expect(rebuilt.image.frameLocks).toEqual(locks);
+      }),
       propertyConfig({ numRuns: FRAME_STATES.length * 2 }),
     );
   });

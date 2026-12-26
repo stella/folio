@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -35,8 +35,8 @@ const cellWidth = (value: string): XmlElement => {
 };
 
 describe("captured and projected lengths agree", () => {
-  test("a universal measure reaches the same twips through both paths", () => {
-    fc.assert(
+  test("a universal measure reaches the same twips through both paths", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 0, max: 99 }),

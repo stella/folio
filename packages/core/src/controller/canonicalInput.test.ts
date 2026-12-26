@@ -8,7 +8,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, Schema, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { ReplaceStep } from "prosemirror-transform";
@@ -229,8 +229,8 @@ describe("canonical input boundary", () => {
     ).toBeNull();
   });
 
-  test("generated Enter modifier traces refuse native composition lag without editing callbacks", () => {
-    assertProperty(
+  test("generated Enter modifier traces refuse native composition lag without editing callbacks", async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.record({
@@ -985,7 +985,7 @@ describe("canonical input boundary", () => {
 
   test("generated text compositions preserve adjacent pictures and refuse picture mutations", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("契", "契約", "😀", "alpha"),
         async (text) => {
           for (const placement of ["before", "middle", "after"] as const) {
@@ -1063,7 +1063,7 @@ describe("canonical input boundary", () => {
 
   test("generated cross-paragraph compositions lower one exact replacement or cancel", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 4 }),
         fc.integer({ min: 1, max: 4 }),
         fc.array(fc.constantFrom("契", "約", "😀", "alpha"), {
@@ -1130,7 +1130,7 @@ describe("canonical input boundary", () => {
 
   test("generated composition event traces lower one final replacement or cancel", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           replacement: fc.boolean(),
           provisional: fc.array(fc.constantFrom("契", "約", "文", "書", "😀"), {

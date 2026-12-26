@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
@@ -155,7 +155,7 @@ const reference = (numId: number, level: number) => ({ numId, level });
 
 test("style rebinding then numbering remapping applies source ids once", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.constant(REMAP_SCENARIOS), async (scenarios) => {
+    fc.property(fc.constant(REMAP_SCENARIOS), async (scenarios) => {
       const { snapshot, sourceStyles } = fixtureSnapshot();
       const sourceDocument = sourceDocumentOf(snapshot);
       const sourceNodes: Array<{

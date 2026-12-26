@@ -1,7 +1,7 @@
 /** Property laws for the row-level document operations. */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -407,8 +407,8 @@ describe("table row operation properties", () => {
   });
 
   for (const kind of operationFamilies) {
-    test(`${kind}: L1 acceptance, L2 rejection, inverse, determinism and locality`, () => {
-      assertProperty(
+    test(`${kind}: L1 acceptance, L2 rejection, inverse, determinism and locality`, async () => {
+      await assertProperty(
         fc.property(
           shapeArbitrary,
           fc.integer({ min: 0, max: 0xffff_ffff }),
@@ -552,8 +552,8 @@ describe("table row operation properties", () => {
     });
   }
 
-  test("tracked insertion then deletion of another original row obeys the batch law", () => {
-    assertProperty(
+  test("tracked insertion then deletion of another original row obeys the batch law", async () => {
+    await assertProperty(
       fc.property(
         shapeArbitrary,
         fc.integer({ min: 0, max: 0xffff_ffff }),

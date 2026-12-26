@@ -3,7 +3,7 @@
  * span of 0 or none covers one column (MS-OI29500 §2.1.130).
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { gridColumnsInRows, gridSpanInColumns } from "@stll/docx-core/model";
 

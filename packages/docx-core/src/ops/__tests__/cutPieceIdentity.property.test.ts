@@ -8,7 +8,7 @@
  * replacement inserts paragraphs, so the record's pieces end up apart.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import {
@@ -110,8 +110,8 @@ const recordCount = (document: Document): number =>
     (key) => key === identityKeysIn([recordOf("insertion")]).at(0),
   ).length;
 
-test("a replacement keeps the id of another reviewer's record it cuts, in every resolution order", () => {
-  assertProperty(
+test("a replacement keeps the id of another reviewer's record it cuts, in every resolution order", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("insertion" as const, "formatting" as const),
       fc.constantFrom("", "x"),

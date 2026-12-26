@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 
 import {
@@ -121,8 +121,8 @@ const documentFor = (value: string) =>
   `<r a="${escapeXmlAttribute(value)}">${escapeXmlText(value)}</r>`;
 
 describe("the escaper always produces a well-formed document", () => {
-  test("the output holds only characters XML 1.0 admits", () => {
-    fc.assert(
+  test("the output holds only characters XML 1.0 admits", async () => {
+    await fc.assert(
       fc.property(hostileString, (value) => {
         expect(documentFor(value)).not.toMatch(ILLEGAL_XML_CHARACTER);
       }),
@@ -130,8 +130,8 @@ describe("the escaper always produces a well-formed document", () => {
     );
   });
 
-  test("both parsers open it", () => {
-    fc.assert(
+  test("both parsers open it", async () => {
+    await fc.assert(
       fc.property(hostileString, (value) => {
         const xml = documentFor(value);
         expect(() => readWithFolioReader(xml)).not.toThrow();
@@ -143,8 +143,8 @@ describe("the escaper always produces a well-formed document", () => {
 });
 
 describe("the escaper preserves the value it was given", () => {
-  test("attribute and text read back as the sanitised input, in both parsers", () => {
-    fc.assert(
+  test("attribute and text read back as the sanitised input, in both parsers", async () => {
+    await fc.assert(
       fc.property(hostileString, (value) => {
         const expected = legalCharactersOf(value);
         const xml = documentFor(value);
@@ -163,8 +163,8 @@ describe("the escaper preserves the value it was given", () => {
 });
 
 describe("sanitizeXmlCharacters", () => {
-  test("is idempotent and leaves nothing illegal behind", () => {
-    fc.assert(
+  test("is idempotent and leaves nothing illegal behind", async () => {
+    await fc.assert(
       fc.property(hostileString, (value) => {
         const once = sanitizeXmlCharacters(value);
         expect(sanitizeXmlCharacters(once)).toBe(once);

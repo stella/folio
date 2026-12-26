@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { itemAt } from "../../../../test/itemAt";
@@ -168,8 +168,8 @@ const paint = (block: ParagraphBlock, lines: readonly MeasuredLine[]) => {
 
 test(
   "a value over any number of lines stands for its marker's two ends",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         valueArb,
         fc.integer({ min: 5, max: 40 }),
@@ -295,9 +295,9 @@ test(
 
 test(
   "a click measured without the page lands at the nearer end of a formatted value",
-  () => {
+  async () => {
     installFixedWidthProvider();
-    assertProperty(
+    await assertProperty(
       fc.property(
         valueArb,
         fc.integer({ min: 5, max: 40 }),

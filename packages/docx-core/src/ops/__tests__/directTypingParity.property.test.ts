@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -19,8 +19,8 @@ setDefaultTimeout(propertyTestTimeout(30_000));
 const token = fc.constantFrom("a", " ", "é", "ř", "文", "😀");
 const tokens = fc.array(token, { maxLength: 8 });
 
-test("plain typing and general replacement agree on the operation, application, inverse and caret", () => {
-  assertProperty(
+test("plain typing and general replacement agree on the operation, application, inverse and caret", async () => {
+  await assertProperty(
     fc.property(
       fc.record({
         left: tokens,

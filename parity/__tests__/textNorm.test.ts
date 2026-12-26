@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -191,12 +191,12 @@ describe("textSimilarity", () => {
 
   test(
     "matches an independent scalar Levenshtein oracle for generated strings",
-    () => {
+    async () => {
       const scalar = fc.constantFrom("a", "b", "é", "e\u0301", "😀", "😃", "𞤀");
       const text = fc
         .array(scalar, { maxLength: 24 })
         .map((parts) => parts.join(""));
-      assertProperty(
+      await assertProperty(
         fc.property(text, text, (a, b) => {
           const left = Array.from(a.toWellFormed());
           const right = Array.from(b.toWellFormed());
@@ -218,7 +218,7 @@ describe("textSimilarity", () => {
 
   test(
     "matches the scalar oracle after malformed UTF-16 normalization",
-    () => {
+    async () => {
       const unit = fc.constantFrom(
         "a",
         "😀",
@@ -230,7 +230,7 @@ describe("textSimilarity", () => {
       const text = fc
         .array(unit, { maxLength: 20 })
         .map((parts) => parts.join(""));
-      assertProperty(
+      await assertProperty(
         fc.property(text, text, (a, b) => {
           const left = Array.from(a.toWellFormed());
           const right = Array.from(b.toWellFormed());

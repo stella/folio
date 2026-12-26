@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -253,7 +253,7 @@ describe("the merge rule is what parse converges on", () => {
     "adjacent runs merge exactly when their records agree",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(runRecordArbitrary, { minLength: 2, maxLength: 5 }),
           async (records) => {
             const parsed = runsOf(await open(documentXml(records)));
@@ -287,7 +287,7 @@ describe("the merge rule is what parse converges on", () => {
     "parse is a fixed point over arbitrary records",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(runRecordArbitrary, { minLength: 1, maxLength: 5 }),
           async (records) => {
             const saved = await documentPartOf(
@@ -312,7 +312,7 @@ describe("the merge rule is what parse converges on", () => {
     "the text and the record survive, whatever the merge decides",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(runRecordArbitrary, { minLength: 1, maxLength: 5 }),
           async (records) => {
             const saved = await documentPartOf(

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -36,8 +36,8 @@ test("source-carrier continuation exercises every declared identity family", () 
 
 test(
   "generated source-carrier identities continue only across matching revision cuts",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 0, max: 64 }),
         fc.constantFrom("boundary", "bridge"),

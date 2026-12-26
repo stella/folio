@@ -1,7 +1,7 @@
 /** Numbering edits preserve a heading's outline and inherited run defaults. */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
@@ -65,7 +65,7 @@ test(
   "heading levels and run defaults survive numbering edits and save",
   async () => {
     await fc.assert(
-      fc.asyncProperty(generatedCase, async (entry) => {
+      fc.property(generatedCase, async (entry) => {
         const model = fromMarkdown(TITLE);
         model.package.styles?.styles.push({
           styleId: STYLE_ID,

@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -205,7 +205,7 @@ const bodyAfterLockedParagraph = async (
 describe("resolving around a change a lock holds", () => {
   test("the rest of the story resolves as it does in one pass", async () => {
     const law = (counts: { held: number }) =>
-      fc.asyncProperty(caseArbitrary, async ({ paragraphs, intents, mode }) => {
+      fc.property(caseArbitrary, async ({ paragraphs, intents, mode }) => {
         const source = await createDocx(
           LOCKED_PARAGRAPH +
             paragraphs

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -70,8 +70,8 @@ const tabCase = fc.record({
   ),
 });
 
-test("a tab leader starts where its tab starts and reaches at most one character past its end", () => {
-  assertProperty(
+test("a tab leader starts where its tab starts and reaches at most one character past its end", async () => {
+  await assertProperty(
     fc.property(
       tabCase,
       ({

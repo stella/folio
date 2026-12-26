@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -308,7 +308,7 @@ test(
   "namespace binding dimensions preserve paragraph coverage, uniqueness and byte idempotence",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         namespaceBindings,
         async ({
           namespace,

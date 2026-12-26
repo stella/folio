@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -116,8 +116,8 @@ const styleWithId = (
 ): Style | undefined => styles.find((style) => style.styleId === styleId);
 
 describe("extracted initial paragraph style (property)", () => {
-  test("is always a paragraph style the set contains", () => {
-    fc.assert(
+  test("is always a paragraph style the set contains", async () => {
+    await fc.assert(
       fc.property(stylePackageArbitrary, (stylePackage) => {
         const styleSet = extractDocumentStyleSet(documentFor(stylePackage), {
           name: "Extracted",
@@ -150,7 +150,7 @@ describe("extracted initial paragraph style (property)", () => {
     "builds a package, whatever the source declared",
     async () => {
       await fc.assert(
-        fc.asyncProperty(stylePackageArbitrary, async (stylePackage) => {
+        fc.property(stylePackageArbitrary, async (stylePackage) => {
           const styleSet = extractDocumentStyleSet(documentFor(stylePackage), {
             name: "Extracted",
           });

@@ -78,6 +78,11 @@ export type BoundControlSave = {
    * reached: an earlier save of the session may have written them otherwise.
    */
   reachedParagraphs: readonly string[];
+  /**
+   * Paragraphs of the controls an edit reached. Opening may have filled them,
+   * so the source can show other text where the model did not change since.
+   */
+  editedParagraphs: readonly string[];
   reachedHeaderFooters: ReadonlySet<string>;
   /** Those of either list that stand in a footnote or an endnote. */
   noteParagraphs: ReadonlySet<string>;
@@ -370,6 +375,9 @@ export const saveBoundControls = async ({
     filledParagraphs,
     reachedParagraphs: controls.flatMap(({ paragraphs }) =>
       paragraphIdsOf(paragraphs),
+    ),
+    editedParagraphs: controls.flatMap((control) =>
+      recordOf(control).isTouched ? paragraphIdsOf(control.paragraphs) : [],
     ),
     reachedHeaderFooters: new Set(
       [...(headers ?? []), ...(footers ?? [])].filter(holds).map(([id]) => id),

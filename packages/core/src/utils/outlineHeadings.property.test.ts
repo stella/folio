@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -64,8 +64,8 @@ const collect = (positions: readonly number[]): HeadingInfo[] =>
 describe("resolveOutlineHeadings", () => {
   test(
     "a reported page wins, an unreported one keeps the last known page, and only changed entries are replaced",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           headingPositions,
           pageStarts,

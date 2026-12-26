@@ -8,7 +8,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Schema } from "prosemirror-model";
 import {
   AllSelection,
@@ -178,7 +178,7 @@ describe("text input routing", () => {
     { markName: "deletion", edge: "after" },
   ])(
     "preserves $markName contents at its $edge edge for Unicode input",
-    ({ markName, edge }) => {
+    async ({ markName, edge }) => {
       const view = createView([schema.text("A")]);
       const text = fc
         .array(fc.constantFrom("a", "ž", "字", "😀", " ", "\u0301"), {
@@ -186,7 +186,7 @@ describe("text input routing", () => {
           maxLength: 12,
         })
         .map((chars) => chars.join(""));
-      fc.assert(
+      await fc.assert(
         fc.property(text, text, (revisionText, insertedText) => {
           const doc = schema.node("doc", null, [
             schema.node("paragraph", null, [
@@ -540,8 +540,8 @@ describe("input after the browser moved the caret", () => {
     expect(view.state.selection.from).toBe(6);
   });
 
-  test("a caret on either side of a mark boundary keeps the selection and its stored marks", () => {
-    fc.assert(
+  test("a caret on either side of a mark boundary keeps the selection and its stored marks", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

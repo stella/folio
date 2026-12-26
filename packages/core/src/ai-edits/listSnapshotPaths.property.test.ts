@@ -6,7 +6,7 @@
  * is struck counts in its original formatting in both.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -111,7 +111,7 @@ const readable = (blocks: readonly { kind: string; text: string }[]) =>
 describe("list snapshots", () => {
   test("read the same kinds and labels with or without the numbering", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(paragraphArbitrary, { minLength: 1, maxLength: 5 }),
         async (paragraphs) => {
           const reviewer = await FolioDocxReviewer.fromBuffer(

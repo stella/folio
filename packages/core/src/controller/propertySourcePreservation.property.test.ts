@@ -10,7 +10,7 @@
  * same blocks.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -211,7 +211,7 @@ describe("carrying paragraph source captures over an edit", () => {
     // case replays up to 12 edits, so a third of the runs, at the same ratio.
     const RUNS = 50;
     const counts = { compared: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.compared).toBeGreaterThan((RUNS * 2) / 3);
   });
 });

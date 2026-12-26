@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { OP_STORIES, type TextPosition } from "@stll/docx-core/ops";
 
@@ -118,11 +118,11 @@ describe("legacyEditorPositionAt", () => {
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-test("legacy text addresses round-trip actual source marker gaps and inline carriers", () => {
+test("legacy text addresses round-trip actual source marker gaps and inline carriers", async () => {
   const text = fc
     .array(fc.constantFrom("a", "b", "c"), { minLength: 1, maxLength: 5 })
     .map((chars) => chars.join(""));
-  assertProperty(
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       for (const nested of [false, true])
         for (const tab of [false, true]) {

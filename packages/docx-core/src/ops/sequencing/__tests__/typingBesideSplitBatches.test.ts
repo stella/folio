@@ -12,7 +12,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../../../test/itemAt";
 import {
@@ -420,8 +420,8 @@ const law = fc.property(
 
 test(
   "both clients follow the sequencer over longer edits",
-  () => {
-    assertProperty(law, {
+  async () => {
+    await assertProperty(law, {
       id: "both clients follow the sequencer over longer edits",
       numRuns: 300,
     });

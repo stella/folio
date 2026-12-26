@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -712,7 +712,7 @@ describe("compareDocx", () => {
       `accepting every change yields the target and rejecting yields the base (${name})`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(roundTripScriptArb(baseBlocks), async (script) => {
+          fc.property(roundTripScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;
@@ -739,7 +739,7 @@ describe("compareDocx", () => {
       `two runs produce byte-identical buffers and equal change lists (${name})`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
+          fc.property(editScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;
@@ -765,7 +765,7 @@ describe("compareDocx", () => {
       `every revision id in the package is claimed once (${name})`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
+          fc.property(editScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;
@@ -787,7 +787,7 @@ describe("compareDocx", () => {
       `every paragraph id in the package fits the 31-bit range (${name})`,
       async () => {
         await fc.assert(
-          fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
+          fc.property(editScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;
@@ -815,7 +815,7 @@ describe("compareDocx", () => {
           namedProperty(
             "compare.change-count-bounded",
             "The change count never exceeds the blocks the script touched",
-            fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
+            fc.property(editScriptArb(baseBlocks), async (script) => {
               const scripted = await applyEditScript(base, script);
               if (scripted.isErr()) {
                 throw scripted.error;
@@ -857,7 +857,7 @@ describe("compareDocx", () => {
         `a formatting-only script produces only format changes (${name})`,
         async () => {
           await fc.assert(
-            fc.asyncProperty(
+            fc.property(
               fc
                 .array(formatOnly, { minLength: 1, maxLength: 3 })
                 .map(distinctByBlock),
@@ -1337,7 +1337,7 @@ describe("compareDocx", () => {
     async (deletedRow) => {
       const base = readFixture("upstream-with-tables.docx");
       await fc.assert(
-        fc.asyncProperty(rowRewriteArb, async (rewrittenText) => {
+        fc.property(rowRewriteArb, async (rewrittenText) => {
           const survivingRows = [0, 1, 2].filter(
             (rowIndex) => rowIndex !== deletedRow,
           );
@@ -1381,7 +1381,7 @@ describe("compareDocx", () => {
     async (insertedRow) => {
       const base = readFixture("upstream-with-tables.docx");
       await fc.assert(
-        fc.asyncProperty(rowRewriteArb, async (rewrittenText) => {
+        fc.property(rowRewriteArb, async (rewrittenText) => {
           const script: EditScript = [
             ...Array.from({ length: 9 }, (_unused, blockOffset) => ({
               type: "editTableCell" as const,
@@ -1433,7 +1433,7 @@ describe("compareDocx", () => {
         // Read back from the bytes the comparison produced, so it covers what
         // was written and not only what was planned.
         await fc.assert(
-          fc.asyncProperty(roundTripScriptArb(baseBlocks), async (script) => {
+          fc.property(roundTripScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;
@@ -1465,7 +1465,7 @@ describe("compareDocx", () => {
           "The synthetic base offers no block the move pass would pair.",
         );
       }
-      const moveProperty = fc.asyncProperty(
+      const moveProperty = fc.property(
         fc
           .tuple(movable, movable)
           .filter(([from, to]) => Math.abs(from - to) > 1),
@@ -1504,7 +1504,7 @@ describe("compareDocx", () => {
         const acceptedBase = await projectView(revisedBase, "final");
 
         await fc.assert(
-          fc.asyncProperty(
+          fc.property(
             editScriptArb(await blocksOf(revisedBase)),
             async (script) => {
               const scripted = await applyEditScript(revisedBase, script);
@@ -1555,7 +1555,7 @@ describe("compareDocx", () => {
         // from the operation vocabulary, so anything unverified here is a
         // defect in the engine rather than a document it cannot express.
         await fc.assert(
-          fc.asyncProperty(roundTripScriptArb(baseBlocks), async (script) => {
+          fc.property(roundTripScriptArb(baseBlocks), async (script) => {
             const scripted = await applyEditScript(base, script);
             if (scripted.isErr()) {
               throw scripted.error;

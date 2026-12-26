@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Schema } from "prosemirror-model";
 import type { Mark, Node as ProseMirrorNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -237,10 +237,10 @@ const nativeDeletion = (options: NativeDeletionOptions) => {
   return event;
 };
 
-test("native composition cancellation preserves the captured selection and journal", () => {
+test("native composition cancellation preserves the captured selection and journal", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("契", "😀", "مرحبا", "alpha", "é"), {
           minLength: 1,
@@ -363,10 +363,10 @@ test("native composition cancellation preserves the captured selection and journ
   }
 });
 
-test("ordinary deletion after native compositionend commits and undoes as a new gesture", () => {
+test("ordinary deletion after native compositionend commits and undoes as a new gesture", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("契約", "alphabet", "😀", "مرحبا", "é"),
         (text) => {
@@ -452,10 +452,10 @@ test("whoever waits for a composition hears of an end the browser did not announ
   }
 });
 
-test("ordinary deletion recovers a missing native compositionend as a new gesture", () => {
+test("ordinary deletion recovers a missing native compositionend as a new gesture", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("契約", "alphabet", "😀", "مرحبا", "é", ""),
         (text) => {
@@ -544,10 +544,10 @@ test("ordinary deletion recovers a missing native compositionend as a new gestur
   }
 });
 
-test("measured deletions and refusals preserve separate gestures after missing-end recovery", () => {
+test("measured deletions and refusals preserve separate gestures after missing-end recovery", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(fc.constantFrom("契約", "😀", "مرحبا", "é"), (text) => {
         for (const inputType of [...WORD_AND_LINE_DELETIONS, "deleteByCut"]) {
           for (const target of ["selected", "withoutTarget"] as const) {
@@ -619,10 +619,10 @@ test("measured deletions and refusals preserve separate gestures after missing-e
   }
 });
 
-test("in-composition deletion edits the native proposal without cancelling its baseline", () => {
+test("in-composition deletion edits the native proposal without cancelling its baseline", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("契約", "alphabet", "😀", "مرحبا", "é"),
         (text) => {
@@ -689,10 +689,10 @@ test("in-composition deletion edits the native proposal without cancelling its b
   }
 });
 
-test("fake-clock final input before and after expiry is idempotent and undoes as one gesture", () => {
+test("fake-clock final input before and after expiry is idempotent and undoes as one gesture", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("契", "😀", "مرحبا", "a", "alpha", ""),
         fc.integer({ min: 1, max: 4 }),
@@ -1065,7 +1065,7 @@ const schema = new Schema({
 // Direct key handler calls bypass PM's composing gate; use actual DOM delivery.
 test("every canonical composition exit ends native composition and admits DOM redo", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("契", "😀", "مرحبا", "café"), {
         minLength: 1,
         maxLength: 4,
@@ -1310,7 +1310,7 @@ const reviewMark = (name: "insertion" | "deletion") => {
   return markType.create({ revisionId: 1, author: "Ada" });
 };
 
-test("a native proposal may omit a non-inclusive mark from untouched text, and nothing else", () => {
+test("a native proposal may omit a non-inclusive mark from untouched text, and nothing else", async () => {
   const bold = canonicalSchema.marks["bold"]?.create();
   if (bold === undefined) throw new TypeError("Missing bold mark");
   const stateOf = (
@@ -1329,7 +1329,7 @@ test("a native proposal may omit a non-inclusive mark from untouched text, and n
       selection: TextSelection.create(doc, caret),
     });
   };
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom("insertion", "deletion"),
       fc.constantFrom("alpha", "契約", "😀"),
@@ -1397,7 +1397,7 @@ const composeToEnd = (
   return { inputs, refusals, state, finished };
 };
 
-test("a composition's end event names its text when the browser restarted it", () => {
+test("a composition's end event names its text when the browser restarted it", async () => {
   const doc = canonicalSchema.node("doc", null, [
     canonicalSchema.node(
       "paragraph",
@@ -1410,7 +1410,7 @@ test("a composition's end event names its text when the browser restarted it", (
     doc,
     selection: TextSelection.create(doc, caret),
   });
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom("alpha", "契約", "😀", "é buyer"),
       fc.constantFrom("gamma", "東京", "shall"),
@@ -1577,10 +1577,10 @@ const composingInput = (inputType: string, data: string | null) =>
     isComposing: true,
   });
 
-test("text composed in a paragraph the browser rewrote is kept at the caret", () => {
+test("text composed in a paragraph the browser rewrote is kept at the caret", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("か", "漢字", "한", "é", "😀"), {
           minLength: 1,
@@ -1680,10 +1680,10 @@ test("text composed in a paragraph the browser rewrote is kept at the caret", ()
   }
 });
 
-test("compositions that follow each other at once keep each text", () => {
+test("compositions that follow each other at once keep each text", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(
           fc.record({
@@ -1994,7 +1994,7 @@ test("native carrier identity omission preserves the canonical suffix and histor
   const source = await loadCarrierSource();
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("café 東京 é", "shall", "契約", "😀", "alpha"),
         fc.constantFrom("commit", "cancel"),
@@ -2118,58 +2118,53 @@ test("native carrier identity omission preserves the canonical suffix and histor
 test("native carrier saves equal direct canonical replacements", async () => {
   const source = await loadCarrierSource();
   await assertProperty(
-    fc.asyncProperty(
-      fc.constantFrom("café 東京 é", "契約", "😀"),
-      async (text) => {
-        const rig = createLateFinalRig("alpha😀café東京", source);
-        try {
-          rig.view.dom.dispatchEvent(
-            new Event("compositionstart", { bubbles: true }),
-          );
-          rig.view.dispatch(
-            rig.view.state.tr
-              .insertText("shall", 1, 6)
-              .setMeta("composition", 1),
-          );
-          rig.view.dispatch(
-            omitCarrierIdentity(rig.view.state, text).setMeta("composition", 1),
-          );
-          rig.boundary.handleDOMEvents.blur(rig.view);
-          expect(rig.refusals).toEqual([]);
-          const direct = createCanonicalSession(source).unwrap();
-          const state = EditorState.create({ doc: direct.projection.doc });
-          publishCanonicalProjection({
-            session: direct,
-            state,
-            commit: direct
-              .prepareReplace(state, {
-                from: 1,
-                to: 6,
-                text,
-                semantic: "composition",
-              })
-              .unwrap(),
-          }).unwrap();
-          const nativeSave = await serializeCanonicalSave({
-            snapshot: rig.session.captureSaveSnapshot(),
-          });
-          const directSave = await serializeCanonicalSave({
-            snapshot: direct.captureSaveSnapshot(),
-          });
-          const nativeDoc = await parseDocx(nativeSave.buffer, {
-            preloadFonts: false,
-          });
-          const directDoc = await parseDocx(directSave.buffer, {
-            preloadFonts: false,
-          });
-          expect(structuredClone(nativeDoc.package.document)).toEqual(
-            structuredClone(directDoc.package.document),
-          );
-        } finally {
-          rig.destroy();
-        }
-      },
-    ),
+    fc.property(fc.constantFrom("café 東京 é", "契約", "😀"), async (text) => {
+      const rig = createLateFinalRig("alpha😀café東京", source);
+      try {
+        rig.view.dom.dispatchEvent(
+          new Event("compositionstart", { bubbles: true }),
+        );
+        rig.view.dispatch(
+          rig.view.state.tr.insertText("shall", 1, 6).setMeta("composition", 1),
+        );
+        rig.view.dispatch(
+          omitCarrierIdentity(rig.view.state, text).setMeta("composition", 1),
+        );
+        rig.boundary.handleDOMEvents.blur(rig.view);
+        expect(rig.refusals).toEqual([]);
+        const direct = createCanonicalSession(source).unwrap();
+        const state = EditorState.create({ doc: direct.projection.doc });
+        publishCanonicalProjection({
+          session: direct,
+          state,
+          commit: direct
+            .prepareReplace(state, {
+              from: 1,
+              to: 6,
+              text,
+              semantic: "composition",
+            })
+            .unwrap(),
+        }).unwrap();
+        const nativeSave = await serializeCanonicalSave({
+          snapshot: rig.session.captureSaveSnapshot(),
+        });
+        const directSave = await serializeCanonicalSave({
+          snapshot: direct.captureSaveSnapshot(),
+        });
+        const nativeDoc = await parseDocx(nativeSave.buffer, {
+          preloadFonts: false,
+        });
+        const directDoc = await parseDocx(directSave.buffer, {
+          preloadFonts: false,
+        });
+        expect(structuredClone(nativeDoc.package.document)).toEqual(
+          structuredClone(directDoc.package.document),
+        );
+      } finally {
+        rig.destroy();
+      }
+    }),
     {
       examples: [["café 東京 é"]],
       id: "native carrier saves equal direct canonical replacements",
@@ -2183,7 +2178,7 @@ test("native carrier identity tolerance refuses every other mark or attribute dr
     doc: session.projection.doc,
     selection: TextSelection.create(session.projection.doc, 1, 6),
   });
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.constantFrom(
         "differentIdentity",
@@ -2332,7 +2327,7 @@ test("a native rewrite of identical text never commits a replacement", async () 
         executed.textEdit++;
       },
     );
-  assertProperty(law({ markLoss: 0, textEdit: 0 }), {
+  await assertProperty(law({ markLoss: 0, textEdit: 0 }), {
     id: "a native rewrite of identical text never commits a replacement",
   });
   expect(docs.length).toBeGreaterThan(0);
@@ -2340,15 +2335,15 @@ test("a native rewrite of identical text never commits a replacement", async () 
   // rewrite and commits a real edit.
   const RUNS = 100;
   const executed = { markLoss: 0, textEdit: 0 };
-  checkCoverageSample(law(executed), RUNS);
+  await checkCoverageSample(law(executed), RUNS);
   expect(executed.markLoss).toBeGreaterThan(0);
   expect(executed.textEdit).toBeGreaterThan(0);
 });
 
-test("native composition lifecycle keeps cancelled selections and commits explicit finals", () => {
+test("native composition lifecycle keeps cancelled selections and commits explicit finals", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("", "shall", "café 東京 é", "😀", "契約"), {
           minLength: 1,
@@ -2475,10 +2470,10 @@ test("native cancellation restoration requires its end evidence", () => {
   }
 });
 
-test("classified native finals commit empty replacements during end recovery", () => {
+test("classified native finals commit empty replacements during end recovery", async () => {
   jest.useFakeTimers();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.constantFrom("insertText", "insertReplacementText"),
         (inputType) => {

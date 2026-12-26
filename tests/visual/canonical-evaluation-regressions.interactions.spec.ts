@@ -544,7 +544,7 @@ test("canonical history load survives browser collection while its evaluation is
       await expectNoRefusals(page);
     }
     await initializeCanonicalBrowserHistory(page, source);
-    const actions = canonicalHistoryReplayActions(
+    const actions = await canonicalHistoryReplayActions(
       CANONICAL_EVALUATION_HISTORY_REPLAY,
     );
     expect(

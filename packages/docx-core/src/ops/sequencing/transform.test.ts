@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -29,7 +29,11 @@ import { createSequencer } from "./sequencer";
 import { transformBatch } from "./transform";
 
 const at = (offset: number, blockId = "00000001") =>
-  ({ story: "main", blockId, offset }) as const;
+  ({
+    story: "main",
+    blockId,
+    offset,
+  }) as const;
 const insertion = (offset: number, text: string) =>
   ({
     type: "insertText",
@@ -98,8 +102,8 @@ const converge = (
 describe("position transforms", () => {
   test(
     "insertions converge for every offset and UTF-16 width",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 6 }),
           fc.integer({ min: 0, max: 6 }),
@@ -120,8 +124,8 @@ describe("position transforms", () => {
 
   test(
     "direct deletions preserve concurrent insertions at every boundary",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 6 }),
           fc.integer({ min: 1, max: 6 }),
@@ -144,8 +148,8 @@ describe("position transforms", () => {
 
   test(
     "overlapping direct deletions converge",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 5 }),
           fc.integer({ min: 1, max: 6 }),
@@ -175,8 +179,8 @@ describe("position transforms", () => {
 
   test(
     "a reciprocal join length includes earlier local insertions and deletions",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 3 }),
           fc.integer({ min: 1, max: 3 }),
@@ -230,8 +234,8 @@ describe("position transforms", () => {
 
   test(
     "text and explicit splits converge including equal offsets",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 6 }),
           fc.integer({ min: 0, max: 6 }),
@@ -256,8 +260,8 @@ describe("position transforms", () => {
 
   test(
     "direct ranges crossing a split map into both paragraphs",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: 1, max: 5 }), (split) => {
           converge(
             documentOf(),
@@ -278,8 +282,8 @@ describe("position transforms", () => {
 
   test(
     "invalid cross-paragraph ranges cannot become valid through rebasing",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 6 }),
           fc.integer({ min: 0, max: 6 }),
@@ -375,8 +379,8 @@ describe("position transforms", () => {
 
   test(
     "two explicit splits converge including the same boundary",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 6 }),
           fc.integer({ min: 0, max: 6 }),
@@ -406,8 +410,8 @@ describe("position transforms", () => {
 
   test(
     "run properties and inherited text converge at every range endpoint",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 6 }), (point) => {
           converge(
             documentOf(),

@@ -1,6 +1,6 @@
 /** Generated `roundRect` text boxes of every sizing kind, for property tests. */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ParagraphBlock, TextBoxBlock } from "../../types";
 

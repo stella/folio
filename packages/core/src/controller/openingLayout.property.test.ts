@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -28,7 +28,7 @@ const EVENTS = [
 describe("opening layout", () => {
   test("an opening ends once, by its layout, another pass or its cancellation", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...EVENTS), { maxLength: 12 }),
         fc.boolean(),
         async (events, hasPreview) => {

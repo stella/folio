@@ -6,7 +6,7 @@
  * remains, with the run's first paragraph's properties.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -105,7 +105,7 @@ test(
   "a paragraph emptied before a terminal deletion supplies no paragraph properties",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 4 }),
         fc.boolean(),
         async (length, reverse) => {
@@ -162,7 +162,7 @@ test(
   "a direct deletion run ending its container settles as the accepted tracked one",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (drawn) => {
+      fc.property(caseArbitrary, async (drawn) => {
         const deletions = drawn.order.map((offset): FolioDocumentOperation => ({
           id: `delete-${String(offset)}`,
           type: "deleteBlock",
@@ -194,7 +194,7 @@ test(
   "a final deletion run beside a pending join keeps the joined words under the final mark",
   async () => {
     await assertProperty(
-      fc.asyncProperty(fc.boolean(), fc.boolean(), async (table, reverse) => {
+      fc.property(fc.boolean(), fc.boolean(), async (table, reverse) => {
         const start = table ? 1 : 0;
         const final = start + 2;
         const drawn = { count: final + 1, start, table, order: [] };

@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -186,8 +186,8 @@ describe("a run property set survives a rebuild", () => {
     expect(formatting?.language).toEqual({ val: "en-US" });
   });
 
-  test("every declared child comes back on a run, and the save after it is a fixed point", () => {
-    fc.assert(
+  test("every declared child comes back on a run, and the save after it is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuildRun(SAMPLES[name]);
 
@@ -198,8 +198,8 @@ describe("a run property set survives a rebuild", () => {
     );
   });
 
-  test("every declared child comes back on the paragraph mark", () => {
-    fc.assert(
+  test("every declared child comes back on the paragraph mark", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuildParagraphMark(SAMPLES[name]);
 
@@ -209,8 +209,8 @@ describe("a run property set survives a rebuild", () => {
     );
   });
 
-  test("a child the reader takes nothing from keeps its bytes", () => {
-    fc.assert(
+  test("a child the reader takes nothing from keeps its bytes", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...UNREAD_CHILDREN),
         fc.constantFrom(rebuildRun, rebuildChangeOriginal),

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -127,8 +127,8 @@ const occurrences = (doc: PMNode) => {
   return ids;
 };
 
-test("imported note projections are deterministic and distinct across paragraphs and inline carriers", () => {
-  assertProperty(
+test("imported note projections are deterministic and distinct across paragraphs and inline carriers", async () => {
+  await assertProperty(
     fc.property(
       fc.array(
         fc.array(fc.integer({ min: 1, max: 123 }), {
@@ -281,7 +281,7 @@ test("retracted adjacent note occurrences preserve multiplicity and ownership th
   // Ablating structural identities loses one label (L123123R becomes L123R).
   await check("footnote", "forward", ["live", "ownInsertion", "live"]);
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...KINDS),
       fc.constantFrom("forward", "backward"),
       fc.tuple(
@@ -304,7 +304,7 @@ test("arbitrary digit splits preserve adjacent occurrences and whole-unit revisi
     endnote: await sourceDocument("endnote"),
   };
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...KINDS),
       fc.tuple(
         fc.integer({ min: 0, max: 3 }),
@@ -385,7 +385,7 @@ test("random public edits keep occurrences saveable or visibly refuse before com
     right: fc.nat(15),
   });
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("editing", "suggesting"),
       fc.array(editAction, { minLength: 1, maxLength: 16 }),
       async (mode, actions) => {
@@ -472,7 +472,7 @@ test("random public edits keep occurrences saveable or visibly refuse before com
 
 test("pasted note formatting survives empty splits without paragraph-mark defaults", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...KINDS),
       fc.record({ bold: fc.boolean(), italic: fc.boolean() }),
       fc.integer({ min: 1, max: 3 }),

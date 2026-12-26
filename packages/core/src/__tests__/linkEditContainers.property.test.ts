@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { EditorState } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 
@@ -261,7 +261,7 @@ const position = (offset: number) => ({
 
 test("direct link edits over content controls, wrappers, equations and move markers match the legacy editor", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(pieceArbitrary, { minLength: 1, maxLength: 6 }),
       fc.nat(),
       fc.nat(),

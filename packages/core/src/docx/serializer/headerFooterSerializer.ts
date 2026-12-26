@@ -25,6 +25,10 @@ import {
 } from "../headerFooterVerbatim";
 import { isEmptyParagraph } from "../paragraphParser";
 import type { SaveDiagnosticOptions } from "../saveDiagnostics";
+import {
+  holdsRefilled,
+  type SourceReplayOptions,
+} from "../sourceBlockMatching";
 import { buildStoryBlockReplay, spelledForKeptRoot } from "../storyBlockReplay";
 import { captureVerbatimXml } from "../verbatimCapture";
 import { getLocalName, parseXmlDocument } from "../xmlParser";
@@ -119,7 +123,8 @@ function serializeBlock(block: BlockContent): string {
  * @returns Complete XML string for header*.xml or footer*.xml
  */
 type HeaderFooterSerializeOptions = SourcePart &
-  SaveDiagnosticOptions & {
+  SaveDiagnosticOptions &
+  SourceReplayOptions & {
     originalBuffer?: ArrayBuffer | undefined;
     claimed?: ForeignNamespaces | undefined;
   };
@@ -135,6 +140,7 @@ export function serializeHeaderFooter(
   if (
     baseline.type === "captured" &&
     verbatim &&
+    !holdsRefilled(hf.content, source?.refilledParagraphs) &&
     canReplayHeaderFooterVerbatim(hf)
   ) {
     return verbatim;
@@ -209,6 +215,7 @@ export function serializeHeaderFooter(
       baselineContent: baseline.content,
       currentContent: hf.content,
       serializedXml,
+      refilledParagraphs: source?.refilledParagraphs,
     });
     if (replayed !== null) return replayed;
   }

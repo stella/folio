@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
@@ -146,10 +146,10 @@ const suggestionOn = (from: number, to: number): AISuggestion => ({
 
 test(
   "what a host shows during a composition stands beside the composed text",
-  () => {
+  async () => {
     jest.useFakeTimers();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(changeArb, { minLength: 1, maxLength: 4 }),
           fc.constantFrom("漢", "かな", "é"),
@@ -539,10 +539,10 @@ const composeWithMessages = (
 
 test(
   "what a host shows during a composition leaves what the same shown after it leaves",
-  () => {
+  async () => {
     jest.useFakeTimers();
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(compositionArb, (composition) => {
           const during = composeWithMessages(composition, "during");
           const after = composeWithMessages(composition, "after");

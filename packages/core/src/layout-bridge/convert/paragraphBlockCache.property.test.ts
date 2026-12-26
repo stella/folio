@@ -12,7 +12,7 @@
  * so a later conversion that wrote to a block it hands out again would fail.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -435,7 +435,7 @@ describe("paragraph block cache", () => {
     );
     type Counts = { reused: number; handedOutAgain: number; keptIds: number };
     const law = (counts: Counts) =>
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: documents.length - 1 }),
         fc.boolean(),
         fc.array(editArbitrary, { minLength: 1, maxLength: 10 }),

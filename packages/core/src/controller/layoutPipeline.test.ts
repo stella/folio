@@ -23,7 +23,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -927,7 +927,7 @@ describe("runLayoutPipeline", () => {
 
   test(
     "a note's painted text addresses the authored note in every view",
-    () => {
+    async () => {
       const segment = fc.record({
         text: fc.constantFrom("alpha ", "beta", "gamma delta "),
         change: fc.constantFrom("plain", "insertion", "deletion"),
@@ -936,7 +936,7 @@ describe("runLayoutPipeline", () => {
         segments: fc.array(segment, { minLength: 1, maxLength: 4 }),
         mark: fc.constantFrom("plain", "ins", "del"),
       });
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(paragraph, { minLength: 1, maxLength: 4 }),
           fc.constantFrom("footnote" as const, "endnote" as const),

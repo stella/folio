@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 import { Mapping, StepMap } from "prosemirror-transform";
 
@@ -37,8 +37,8 @@ const rawQuery = fc.record({
 });
 
 describe("sweepPositions", () => {
-  test("maps every query to the per-step result", () => {
-    fc.assert(
+  test("maps every query to the per-step result", async () => {
+    await fc.assert(
       fc.property(
         randomDocument,
         randomOperations(30),

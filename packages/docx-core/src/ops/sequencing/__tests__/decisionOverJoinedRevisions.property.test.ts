@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
@@ -224,13 +224,13 @@ const NUM_RUNS = 400;
 describe("two concurrent decisions in one paragraph", () => {
   test(
     "decide exactly the changes they name, in either order",
-    () => {
-      assertProperty(law(), {
+    async () => {
+      await assertProperty(law(), {
         id: "a decision over one that joined revisions",
         numRuns: NUM_RUNS,
       });
       const reached: Reached = { accepted: 0, refused: 0 };
-      checkCoverageSample(law(reached), NUM_RUNS);
+      await checkCoverageSample(law(reached), NUM_RUNS);
       expect(reached.accepted).toBeGreaterThan(100);
       expect(reached.refused).toBeGreaterThan(10);
     },

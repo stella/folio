@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   compareWithModel,
@@ -11,8 +11,8 @@ import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 
 test(
   "range formatting composes with restyling without permitting direct formatting leaks",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 2, max: 30 }),
         fc.constantFrom("bold", "italic", "underline"),

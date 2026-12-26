@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
@@ -361,7 +361,7 @@ describe("hiddenEditorManager teardown", () => {
   test(
     "whatever throws on the way, one view at most is open and the document shown next is whole",
     async () => {
-      await assertProperty(fc.asyncProperty(scenarioArb, exercise), {
+      await assertProperty(fc.property(scenarioArb, exercise), {
         id: "whatever throws on the way, one view at most is open and the document shown next is whole",
         numRuns: 150,
       });

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
 import {
@@ -146,8 +146,8 @@ test.each([
 );
 
 for (const wordNamespace of WORDPROCESSINGML_NAMESPACE_URIS) {
-  test(`generated seam metadata survives ${wordNamespace} with arbitrary bound prefixes`, () => {
-    assertProperty(
+  test(`generated seam metadata survives ${wordNamespace} with arbitrary bound prefixes`, async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom("history", "capture", "different"),
         fc.record(
@@ -961,8 +961,8 @@ const RECURSIVE_CONTAINER_KINDS = {
 
 test(
   "generated nested lifting splits provenance into pieces and reads it back",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.oneof(...Object.values(RECURSIVE_CONTAINER_KINDS)), {
           minLength: 1,

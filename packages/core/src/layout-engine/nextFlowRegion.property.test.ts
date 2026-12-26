@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -88,8 +88,8 @@ const regionAt = (state: PageState): FlowRegion => ({
 
 test(
   "the next flow region is priced as the region the flow then finds",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.record({
           margins: marginsArb,

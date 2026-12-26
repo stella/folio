@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraphNumberingFromSlots,
@@ -453,7 +453,7 @@ describe("a suggested list edit beside another author's inserted break", () => {
     async () => {
       const base = await numberedDocx();
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             earlier: fc.array(fc.array(edit, { minLength: 1, maxLength: 2 }), {
               minLength: 1,

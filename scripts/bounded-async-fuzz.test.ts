@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import {
@@ -7,7 +7,11 @@ import {
   checkWithBoundedShrink,
   DEFAULT_EDITOR_FUZZ_BUDGET,
 } from "../test/bounded-async-fuzz";
-import { propertyConfig, propertyTestTimeout } from "../test/property-testing";
+import {
+  propertyConfig,
+  propertyTestTimeout,
+  runDetails,
+} from "../test/property-testing";
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
@@ -115,8 +119,8 @@ test("a replay mismatch is a harness failure after retaining the original findin
 
 test("non-root initial paths preserve discovery and minimized replay witnesses", async () => {
   const arbitrary = fc.array(fc.integer(), { minLength: 1, maxLength: 8 });
-  const baseline = await fc.check(
-    fc.asyncProperty(arbitrary, async () => false),
+  const baseline = await runDetails(
+    fc.property(arbitrary, async () => false),
     propertyConfig({ seed: 347, numRuns: 1 }),
   );
   const seed = baseline.seed;
@@ -138,13 +142,13 @@ test("non-root initial paths preserve discovery and minimized replay witnesses",
     if (!verdict || verdict.counterexamplePath === null)
       throw new TypeError("Missing replay witness");
     expect(
-      fc
-        .sample(arbitrary, {
+      (
+        await fc.sample(arbitrary, {
           seed,
           path: verdict.counterexamplePath,
           numRuns: 1,
         })
-        .at(0),
+      ).at(0),
     ).toEqual(verdict.counterexample?.at(0));
   }
 });

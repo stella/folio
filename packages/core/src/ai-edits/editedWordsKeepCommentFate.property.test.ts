@@ -7,7 +7,7 @@
  * did.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -169,7 +169,7 @@ test(
   "edits one after another leave the comments of the direct edits",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.nat({ max: SOURCE.length - 1 }),
         fc.integer({ min: 1, max: SOURCE.length }),
         fc.array(step, { minLength: 1, maxLength: 5 }),

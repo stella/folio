@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -75,7 +75,7 @@ const sourceText = ({ text, ownership, id }: TextOptions): ParagraphContent =>
         content: [run(text)],
       };
 
-test("replacement plans preserve range metadata across grapheme endpoints and ownership", () => {
+test("replacement plans preserve range metadata across grapheme endpoints and ownership", async () => {
   const check = ({
     pair,
     ownership,
@@ -194,7 +194,7 @@ test("replacement plans preserve range metadata across grapheme endpoints and ow
             suffix: "\u0301",
             replacement,
           });
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.record({
         pair: fc.constantFrom(...PAIRS),

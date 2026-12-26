@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -221,8 +221,8 @@ const bodyParagraphs = (document: Document): Paragraph[] =>
   );
 
 describe("a style-resolved paragraph property stays out of direct w:pPr", () => {
-  test("every governed field keeps absent, explicit-off and explicit-on apart", () => {
-    fc.assert(
+  test("every governed field keeps absent, explicit-off and explicit-on apart", async () => {
+    await fc.assert(
       fc.property(scenarioArb, (scenario) => {
         const document = documentFor(scenario);
         const before = bodyParagraphs(document);
@@ -241,8 +241,8 @@ describe("a style-resolved paragraph property stays out of direct w:pPr", () => 
     );
   });
 
-  test("a later edit to the style still moves the paragraph's effective value", () => {
-    fc.assert(
+  test("a later edit to the style still moves the paragraph's effective value", async () => {
+    await fc.assert(
       fc.property(
         scenarioArb,
         fc.constantFrom(...GOVERNED_FIELDS),

@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import {
@@ -192,8 +192,8 @@ describe("ST_ThemeColor members", () => {
 
   test(
     "every member survives a save unchanged, on every carrier",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ST_THEME_COLOR_VALUES),
           fc.constantFrom(...CARRIER_NAMES),
@@ -211,8 +211,8 @@ describe("ST_ThemeColor members", () => {
 
   test(
     "a token outside the enumeration survives verbatim, unpainted",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc
             .string({ minLength: 1, maxLength: 24 })

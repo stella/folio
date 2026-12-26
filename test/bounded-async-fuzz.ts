@@ -1,5 +1,7 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
+
+import { runDetails } from "./property-testing";
 
 export const BROWSER_FUZZ_BUDGET = {
   testMs: 600_000,
@@ -46,13 +48,13 @@ export const checkWithBoundedShrink = async <T>({
   shrinkMs,
   onFirstFailure,
 }: BoundedAsyncFuzzOptions<T>) => {
-  const discovery = await fc.check(fc.asyncProperty(arbitrary, evaluate), {
+  const property = fc.property(arbitrary, (value) => evaluate(value));
+  const discovery = await runDetails(property, {
     seed,
     numRuns,
     ...(path === undefined ? {} : { path }),
     endOnFailure: true,
-    interruptAfterTimeLimit: discoveryMs,
-    markInterruptAsFailure: true,
+    plugins: [fc.interruptAfterTimeLimit(discoveryMs)],
   });
   if (
     !discovery.failed ||
@@ -70,8 +72,8 @@ export const checkWithBoundedShrink = async <T>({
   const replay: { status: "pending" | "matched" | "mismatch" } = {
     status: "pending",
   };
-  const shrinking = await fc.check(
-    fc.asyncProperty(arbitrary, (candidate) => {
+  const shrinking = await runDetails(
+    fc.property(arbitrary, (candidate) => {
       if (replay.status !== "pending") return evaluate(candidate);
       if (fc.stringify(candidate) !== fc.stringify(value)) {
         replay.status = "mismatch";
@@ -86,8 +88,7 @@ export const checkWithBoundedShrink = async <T>({
       path: discovery.counterexamplePath,
       numRuns: 1,
       endOnFailure: false,
-      interruptAfterTimeLimit: shrinkMs,
-      markInterruptAsFailure: true,
+      plugins: [fc.interruptAfterTimeLimit(shrinkMs)],
     },
   );
   if (replay.status === "mismatch")

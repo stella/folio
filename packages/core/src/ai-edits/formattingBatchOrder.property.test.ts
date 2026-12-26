@@ -11,7 +11,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -195,7 +195,7 @@ describe("a batch of formatting", () => {
     "equals its operations applied one at a time in input order",
     async () => {
       await assertProperty(
-        fc.asyncProperty(caseArbitrary, async ({ mode, formats }) => {
+        fc.property(caseArbitrary, async ({ mode, formats }) => {
           for (const session of SESSIONS) {
             const batch = await run({ session, mode, batches: [formats] });
             const oneAtATime = await run({

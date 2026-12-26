@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -48,7 +48,7 @@ test(
   "a page reference reads as PAGE does on the page it names",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(pageArbitrary, { minLength: 1, maxLength: 5 }),
         fc.constantFrom(...SWITCHES),
         async (numbers, picture) => {

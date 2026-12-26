@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Schema } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
@@ -64,8 +64,8 @@ for (const story of stories)
 for (const story of stories) {
   test(
     `${story.kind} typing addresses the native caret before selection observation`,
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.integer({ min: 0, max: 13 }),
           fc.integer({ min: 0, max: 13 }),

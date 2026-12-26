@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -153,7 +153,7 @@ const repack = (document: Document): Promise<ArrayBuffer> =>
 describe("hyphen elements and hyphen characters keep their spelling", () => {
   test("through a plain repack and through the editor", async () => {
     await assertProperty(
-      fc.asyncProperty(paragraphArbitrary, async (runs) => {
+      fc.property(paragraphArbitrary, async (runs) => {
         const expected = statedTokens(runs);
         const parsed = await parseDocx(await buildPackage(runs), {
           preloadFonts: false,

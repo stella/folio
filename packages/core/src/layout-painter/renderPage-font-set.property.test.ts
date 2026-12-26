@@ -13,7 +13,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -183,8 +183,8 @@ const paintCase = fc.record({
   footer: fc.option(leaderParagraph, { nil: undefined }),
 });
 
-test("a page painted before a font loads equals one painted after", () => {
-  assertProperty(
+test("a page painted before a font loads equals one painted after", async () => {
+  await assertProperty(
     fc.property(
       paintCase,
       fc.integer({ min: 2, max: 9 }),

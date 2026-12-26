@@ -1,6 +1,6 @@
 /** Package-shaped cases for the same inverse/locality laws across every operation kind. */
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { NO_READER_CAPTURES } from "../../packages/docx-core/src/model/content";
 import type {

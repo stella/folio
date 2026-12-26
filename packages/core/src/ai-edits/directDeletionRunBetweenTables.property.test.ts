@@ -9,7 +9,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -196,7 +196,7 @@ describe("a direct batch deleting a run of paragraphs between two tables it puts
   test(
     "keeps the tables apart, as its operations do one at a time",
     async () => {
-      await assertProperty(fc.asyncProperty(caseArbitrary, checkCase), {
+      await assertProperty(fc.property(caseArbitrary, checkCase), {
         id: "a direct batch deleting a run of paragraphs between two tables keeps them apart",
         numRuns: 40,
         examples: [
@@ -304,7 +304,7 @@ describe("an operation a direct batch refuses as overlapping another", () => {
     "takes no part in how the batch's other operations resolve",
     async () => {
       await assertProperty(
-        fc.asyncProperty(mixedBatchArbitrary, checkRefusedTakeNoPart),
+        fc.property(mixedBatchArbitrary, checkRefusedTakeNoPart),
         {
           id: "an operation a direct batch refuses as overlapping takes no part in the rest",
           numRuns: 60,

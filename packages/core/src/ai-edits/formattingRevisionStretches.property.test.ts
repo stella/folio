@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -21,8 +21,8 @@ import { createFolioAITextRangeHandle } from "./snapshot";
 
 test(
   "formatting carrier allocation is unique and reaches a fixed point",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(fc.integer({ min: 2, max: 12 }), (count) => {
         const formatting = schema.mark("runPropertyChange", {
           changes: [

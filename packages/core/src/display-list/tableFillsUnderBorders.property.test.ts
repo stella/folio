@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -264,8 +264,8 @@ describe("table fills and borders", () => {
 
   test(
     "every fill of a table paints under all of its borders",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(scenarioArbitrary, (scenario) => {
           checkPaint(paint(buildTable(scenario)));
         }),

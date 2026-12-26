@@ -1,6 +1,6 @@
 /** Foreign namespace admission: deterministic across replicas, never mutating what it was given. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -134,8 +134,8 @@ const snapshot = (value: ForeignNamespaces | undefined) =>
 
 const RESERVED = new Set([...Object.keys(OOXML_NS), "xml", "xmlns"]);
 
-test("foreign namespace admission is deterministic and leaves its inputs alone", () => {
-  assertProperty(
+test("foreign namespace admission is deterministic and leaves its inputs alone", async () => {
+  await assertProperty(
     fc.property(caseArbitrary, (testCase) => {
       const initial = documentOf(testCase);
       let left = initial;

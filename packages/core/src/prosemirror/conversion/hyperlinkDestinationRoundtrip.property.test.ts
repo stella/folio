@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -19,8 +19,8 @@ const hyperlinks = (document: Document): Hyperlink[] => {
 describe("hyperlink destinations survive the editor", () => {
   test(
     "keeps each external document's bookmark alongside its URL",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.webUrl(),
           fc.nat({ max: 1_000_000 }),

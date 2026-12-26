@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { validateDocxPackage } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -148,7 +148,7 @@ const renderReviewDoc = (text: string, shape: ReviewDocShape) => {
 describe("buildPatchedDocumentXml property invariants", () => {
   test("selective save preserves introduced review provenance through valid package reopen", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         paraTextArb,
         fc.constantFrom("paragraph", "structural"),
         async (text, route) => {
@@ -221,8 +221,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("introduced review namespace is refused by ordinary splices and locally bound by structural splices", () => {
-    assertProperty(
+  test("introduced review namespace is refused by ordinary splices and locally bound by structural splices", async () => {
+    await assertProperty(
       fc.property(paraTextArb, (text) => {
         const original = renderReviewDoc("before", "plain");
         const serialized = renderReviewDoc(text, "candidate");
@@ -252,8 +252,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("ordinary and structural splices preserve supported review namespace bindings", () => {
-    assertProperty(
+  test("ordinary and structural splices preserve supported review namespace bindings", async () => {
+    await assertProperty(
       fc.property(paraTextArb, (text) => {
         const original = renderReviewDoc("before", "supported");
         const serialized = renderReviewDoc(text, "supported");
@@ -277,8 +277,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("existing extension uses retain source roots that omit ignorable metadata", () => {
-    assertProperty(
+  test("existing extension uses retain source roots that omit ignorable metadata", async () => {
+    await assertProperty(
       fc.property(paraTextArb, (text) => {
         const original = renderReviewDoc("before", "used-without-ignorable");
         const serialized = renderReviewDoc(text, "candidate");
@@ -298,8 +298,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("ignorable namespace support is compared by URI across aliases", () => {
-    assertProperty(
+  test("ignorable namespace support is compared by URI across aliases", async () => {
+    await assertProperty(
       fc.property(paraTextArb, (text) => {
         const original = renderReviewDoc("before", "supported-alias");
         const serialized = renderReviewDoc(text, "candidate");
@@ -314,8 +314,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("conflicting or non-ignorable root bindings require the full serializer", () => {
-    assertProperty(
+  test("conflicting or non-ignorable root bindings require the full serializer", async () => {
+    await assertProperty(
       fc.property(
         paraTextArb,
         fc.constantFrom("conflicting", "bound-without-ignorable"),
@@ -345,8 +345,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("local ignorable metadata on one replacement does not license a sibling", () => {
-    assertProperty(
+  test("local ignorable metadata on one replacement does not license a sibling", async () => {
+    await assertProperty(
       fc.property(paraTextArb, paraTextArb, (first, second) => {
         const original = renderReviewDoc("before", "bound-without-ignorable");
         const serialized = `${XML_DECL}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" mc:Ignorable="folio"><w:body><w:p w14:paraId="A0000001" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="folio"><w:ins w:id="1" w:author="Reviewer"${REVIEW_JOIN_ATTRIBUTES}><w:r><w:t>${first}</w:t></w:r></w:ins></w:p><w:p w14:paraId="A0000002"><w:ins w:id="2" w:author="Reviewer"${REVIEW_JOIN_ATTRIBUTES}><w:r><w:t>${second}</w:t></w:r></w:ins></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`;
@@ -365,8 +365,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("empty change set returns the original XML unchanged", () => {
-    fc.assert(
+  test("empty change set returns the original XML unchanged", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, (paras) => {
         const xml = renderDoc(paras);
         const result = buildPatchedDocumentXml(xml, xml, new Set());
@@ -376,8 +376,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("patching against identical serialized XML is the identity", () => {
-    fc.assert(
+  test("patching against identical serialized XML is the identity", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, (paras) => {
         const xml = renderDoc(paras);
         const ids = new Set(paras.map((p) => p.id));
@@ -388,8 +388,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("nested paragraph edits never apply overlapping source ranges", () => {
-    assertProperty(
+  test("nested paragraph edits never apply overlapping source ranges", async () => {
+    await assertProperty(
       fc.property(
         paraTextArb,
         paraTextArb,
@@ -426,8 +426,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("paragraph count is preserved after a patch", () => {
-    fc.assert(
+  test("paragraph count is preserved after a patch", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, fc.integer({ min: 0 }), (paras, seed) => {
         const idx = seed % paras.length;
         const original = renderDoc(paras);
@@ -448,8 +448,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("bytes outside the changed paragraph remain byte-identical", () => {
-    fc.assert(
+  test("bytes outside the changed paragraph remain byte-identical", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, fc.integer({ min: 0 }), (paras, seed) => {
         const idx = seed % paras.length;
         const target = paras[idx]!;
@@ -484,8 +484,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("patch result is independent of Set iteration order over changed ids", () => {
-    fc.assert(
+  test("patch result is independent of Set iteration order over changed ids", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, (paras) => {
         if (paras.length < 2) {
           return;
@@ -506,8 +506,8 @@ describe("buildPatchedDocumentXml property invariants", () => {
     );
   });
 
-  test("findParagraphOffsets returns a well-formed span", () => {
-    fc.assert(
+  test("findParagraphOffsets returns a well-formed span", async () => {
+    await fc.assert(
       fc.property(paragraphsArb, (paras) => {
         const xml = renderDoc(paras);
         for (const p of paras) {

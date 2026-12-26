@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -326,8 +326,8 @@ test.each(sourceOwnerCases)(
 
 test(
   "new tracked table-side insertions refuse prior source owners across pending tables in their containing list",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.constantFrom(...CONTAINERS),
         fc.constantFrom(...SIDES),

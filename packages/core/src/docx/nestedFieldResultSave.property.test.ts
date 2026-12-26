@@ -10,7 +10,7 @@
  * `separate` and `end` there, and with them its result text.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -135,7 +135,7 @@ const paragraphText = (reviewer: FolioDocxReviewer): string | undefined =>
 describe("nested complex fields across a save that writes from the model", () => {
   test("keep their text and their structure at any depth", async () => {
     const law = (counts: { nested: number }) =>
-      fc.asyncProperty(
+      fc.property(
         fc.array(nodeArbitrary(5), { minLength: 1, maxLength: 3 }),
         async (nodes) => {
           const source = await documentOf(nodes);

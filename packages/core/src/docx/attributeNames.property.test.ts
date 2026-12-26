@@ -5,7 +5,7 @@
  * applies.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   isWritablePreservedAttribute,
@@ -117,8 +117,8 @@ const spellingFor = (
   }
 };
 
-test("whatever admission accepts, a save writes and the output check passes", () => {
-  assertProperty(
+test("whatever admission accepts, a save writes and the output check passes", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...Object.values(NAMESPACES)),
       nameArbitrary,
@@ -142,8 +142,8 @@ test("whatever admission accepts, a save writes and the output check passes", ()
   );
 });
 
-test("resolved attributes satisfy admission and unresolved ones retain their local name", () => {
-  assertProperty(
+test("resolved attributes satisfy admission and unresolved ones retain their local name", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...Object.values(NAMESPACES)),
       nameArbitrary,
@@ -194,7 +194,7 @@ test("resolved attributes satisfy admission and unresolved ones retain their loc
   );
 });
 
-test("inherited scopes and explicit declarations give identical namespace issues", () => {
+test("inherited scopes and explicit declarations give identical namespace issues", async () => {
   const branch = fc.record({
     depth: fc.integer({ min: 1, max: 5 }),
     element: fc.constantFrom("a:item", "b:item", "missing:item", "item"),
@@ -202,7 +202,7 @@ test("inherited scopes and explicit declarations give identical namespace issues
     value: fc.constantFrom("a b", "a&#x20;missing", "unknown", "b"),
     rebind: fc.boolean(),
   });
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(branch, { minLength: 1, maxLength: 6 }),
       (branches) => {

@@ -4,7 +4,7 @@
 
 ```ts
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 // @public
 export const assertTextRoundTrip: (input: AssertTextRoundTripOptions) => Promise<void>;

@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -69,8 +69,8 @@ const outerMargins = ({ columns, bidi }: Shape) => {
 };
 
 describe("the width a percentage table is a share of", () => {
-  test("indents to the text: a full table's outer text stands on the frame's edges", () => {
-    assertProperty(
+  test("indents to the text: a full table's outer text stands on the frame's edges", async () => {
+    await assertProperty(
       fc.property(
         shapeArbitrary,
         frameWidthArbitrary,
@@ -108,8 +108,8 @@ describe("the width a percentage table is a share of", () => {
     );
   });
 
-  test("indents to the border: a percentage is a share of the frame", () => {
-    assertProperty(
+  test("indents to the border: a percentage is a share of the frame", async () => {
+    await assertProperty(
       fc.property(
         shapeArbitrary,
         frameWidthArbitrary,

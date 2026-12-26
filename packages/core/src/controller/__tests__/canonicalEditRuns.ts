@@ -8,7 +8,7 @@
  * run through a session, or make new versions of a story sharing every
  * block they leave, as the operations do.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";

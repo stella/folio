@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -25,7 +25,7 @@ setDefaultTimeout(propertyTestTimeout(30_000));
 
 test("canonical tracked terminal deletion preserves the preceding formatting request", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("Launch 🚀", "Tail", "東京", "é"), {
         minLength: 2,
         maxLength: 5,

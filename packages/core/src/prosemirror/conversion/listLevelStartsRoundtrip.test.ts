@@ -8,7 +8,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraphNumberingReference,
@@ -267,7 +267,7 @@ describe("listRendering.levelStarts round-trip", () => {
     // A fixed sample runs the check; one case is enough.
     const RUNS = 1;
     const counts = { cases: 0 };
-    checkCoverageSample(law(counts), RUNS);
+    await checkCoverageSample(law(counts), RUNS);
     expect(counts.cases).toBeGreaterThan(0);
   });
 

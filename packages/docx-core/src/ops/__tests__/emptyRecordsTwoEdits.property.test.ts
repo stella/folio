@@ -13,7 +13,7 @@ import { panic } from "better-result";
  * two authored empty records side by side.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -365,8 +365,8 @@ const expectKept = (
     }
 };
 
-test("two edits of one paragraph, each of one record, text, deletion or formatting: no empty link, text-direction wrapper or content control is lost in any decision, order or batching", () => {
-  assertProperty(
+test("two edits of one paragraph, each of one record, text, deletion or formatting: no empty link, text-direction wrapper or content control is lost in any decision, order or batching", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("link", "text-direction wrapper", "content control"),
       fc.constantFrom(...SOURCES),

@@ -5,7 +5,7 @@
  * in style definitions, table rows, sections and the numbering part.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type BorderSpec,
@@ -704,7 +704,7 @@ test("a property patch sets a remainder slot and its undo removes it", async () 
 test("an op's attribute remainder is refused at apply or written by the save", async () => {
   const base = await baseDocument();
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...SLOTS),
       attributeCaseArbitrary,
       async (slot, { admissible, attribute }) => {

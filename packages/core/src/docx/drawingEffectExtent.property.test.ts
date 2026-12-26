@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -220,7 +220,7 @@ const extentIn = (xml: string | undefined): Extent | undefined => {
 describe("a rebuilt drawing states each wp:effectExtent on the element that authored it", () => {
   test("an anchor and its wrap child keep their own reservations", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...WRAP_KINDS),
         fc.constantFrom(...AUTHORED_ON),
         fc.constantFrom(...LEGS),
@@ -264,7 +264,7 @@ describe("a rebuilt drawing states each wp:effectExtent on the element that auth
 
   test("an inline drawing keeps the only reservation its type declares", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...LEGS), async (leg) => {
+      fc.property(fc.constantFrom(...LEGS), async (leg) => {
         const part = await savedPart(inlineBody("drawing"), leg);
         expect({ leg, drawing: drawingExtentIn(part) }).toEqual({
           leg,

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,12 +9,12 @@ import { renderApiReportDrift } from "./lib/api-report-drift";
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
-test("new API entries report their commit path and full generated surface without a baseline", () => {
+test("new API entries report their commit path and full generated surface without a baseline", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "folio-new-api-report-"));
   const baselinePath = path.join(directory, "committed.api.md");
   const candidatePath = path.join(directory, "generated.api.md");
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.string({ minLength: 1, maxLength: 30 }), {
           minLength: 2,

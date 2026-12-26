@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
@@ -196,7 +196,7 @@ describe("incremental findInDocument cache", () => {
     expect(incremental).toEqual(fresh);
   });
 
-  test("matches fresh findInDocument in order and count across random edits", () => {
+  test("matches fresh findInDocument in order and count across random edits", async () => {
     const words = ["alpha", "Beta", "shall", "clause", "term", "alpha-beta"];
     const textArb = fc
       .array(fc.constantFrom(...words), { minLength: 0, maxLength: 6 })
@@ -269,7 +269,7 @@ describe("incremental findInDocument cache", () => {
       }),
     );
 
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(blockArb, { minLength: 1, maxLength: 12 }),
         fc.array(textArb, { minLength: 0, maxLength: 4 }),

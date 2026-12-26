@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -18,6 +18,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import type { FolioDocumentOperation } from "../ai-edits";
 import { FolioDocxReviewer } from "../ai-edits/headless";
@@ -300,7 +301,7 @@ const compareEngines = async (
 describe("a replacement that names a paragraph style", () => {
   test("restyles the paragraph in both engines alike, pending, accepted and rejected", async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, (example) =>
+      fc.property(caseArbitrary, (example) =>
         compareEngines(example, (operation) => operation),
       ),
       {
@@ -322,8 +323,8 @@ describe("a replacement that names a paragraph style", () => {
             text: operation.text,
           }
         : operation;
-    const outcome = await fc.check(
-      fc.asyncProperty(caseArbitrary, (example) =>
+    const outcome = await runDetails(
+      fc.property(caseArbitrary, (example) =>
         compareEngines(example, withoutStyle),
       ),
       propertyConfig({ numRuns: 80 }),

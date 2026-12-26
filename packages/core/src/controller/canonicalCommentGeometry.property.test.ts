@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -219,7 +219,7 @@ const checkGeometry = (ranges: readonly Interval[], units: readonly Unit[]) => {
   expect(document).toEqual(unchanged);
 };
 
-test("comment mark transitions preserve source geometry across ranges, atoms and revisions", () => {
+test("comment mark transitions preserve source geometry across ranges, atoms and revisions", async () => {
   const units: Unit[] = [
     { kind: "text", revision: "live" },
     { kind: "image", revision: "insertion" },
@@ -248,7 +248,7 @@ test("comment mark transitions preserve source geometry across ranges, atoms and
     ], // Empty inside a range.
   ])
     checkGeometry(ranges, units);
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(interval, { minLength: 1, maxLength: 5 }),
       fc.array(unit, { minLength: UNIT_COUNT, maxLength: UNIT_COUNT }),

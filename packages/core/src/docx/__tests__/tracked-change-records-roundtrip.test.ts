@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   gridColumnOf,
@@ -171,8 +171,8 @@ describe("w:tblGridChange survives a grid the serializer has to rebuild", () => 
   // snapshot travelled as bytes, a save with nothing verbatim left wrote the
   // outer grid and nothing under the change, which is what the survival
   // census's carrier probe was reading when it called the pair captured.
-  test("the snapshot's own grid and columns survive a save the model alone builds", () => {
-    fc.assert(
+  test("the snapshot's own grid and columns survive a save the model alone builds", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.option(fc.integer({ min: 1, max: 20_000 }), { nil: undefined }),

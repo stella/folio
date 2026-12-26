@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BODY_TEXT_OUTLINE_LEVEL,
@@ -309,8 +309,8 @@ const clampToMarkdown = (verdict: Verdict): Verdict =>
     : Math.min(verdict, MAX_MARKDOWN_HEADING_LEVEL - 1);
 
 describe("every heading consumer agrees with the classifier", () => {
-  test("the collector, the AI snapshot, markdown and the bilingual builder give one answer", () => {
-    fc.assert(
+  test("the collector, the AI snapshot, markdown and the bilingual builder give one answer", async () => {
+    await fc.assert(
       fc.property(documentArbitrary, ({ styles, paragraphs }) => {
         const document = buildDocument(styles, paragraphs);
         const expected = classifierVerdicts(styles, paragraphs);
@@ -364,8 +364,8 @@ const renameStyleIds = (
 };
 
 describe("style ids are opaque", () => {
-  test("renaming every style id through a bijection changes no consumer's answer", () => {
-    fc.assert(
+  test("renaming every style id through a bijection changes no consumer's answer", async () => {
+    await fc.assert(
       fc.property(documentArbitrary, ({ styles, paragraphs }) => {
         const before = buildDocument(styles, paragraphs);
         const renamed = renameStyleIds(styles, paragraphs);

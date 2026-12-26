@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,8 +25,8 @@ afterEach(() => {
 });
 
 describe("dependency-cruiser coverage", () => {
-  test("rejects every count below the floor and accepts every count at or above it", () => {
-    assertProperty(
+  test("rejects every count below the floor and accepts every count at or above it", async () => {
+    await assertProperty(
       fc.property(fc.integer({ min: 0, max: 100_000 }), (count) => {
         expect(dependencyCruiseCoverageIssue(count) === null).toBe(
           count >= MINIMUM_CRUISED_MODULES,

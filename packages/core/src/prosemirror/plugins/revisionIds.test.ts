@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Schema } from "prosemirror-model";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
@@ -204,10 +204,10 @@ describe("range top boundary", () => {
   });
 });
 
-test("shared contiguous batches avoid every occupied hole and high tail across producer schedules", () => {
+test("shared contiguous batches avoid every occupied hole and high tail across producer schedules", async () => {
   // The prior allocation oracle checked single ids. Generate multi-id demands
   // and loaded boundaries between batches, including single-id producers.
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(
         fc.record({

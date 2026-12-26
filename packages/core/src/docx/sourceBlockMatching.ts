@@ -9,6 +9,16 @@ export const isContainerBlock = (block: BlockContent | undefined) =>
   block?.type === "blockSdt" ||
   block?.type === "blockCustomXml";
 
+/** What of a trusted source a save writes although its model is unchanged. */
+export type SourceReplayOptions = {
+  /**
+   * Paragraphs, by `idKey`, whose source may show other text than their model
+   * read from it: opening filled a control in them, and an edit reached it.
+   * They are written from the model where it does; every other keeps its bytes.
+   */
+  refilledParagraphs?: ReadonlySet<string> | undefined;
+};
+
 type Comparison = "body" | "block" | "paragraphFormatting";
 
 const childMode = (
@@ -89,6 +99,26 @@ export const sameDocumentBody = (
 
 const paragraphIdentity = (value: BlockContent | undefined) =>
   value?.type === "paragraph" ? value.paraId?.toUpperCase() : undefined;
+
+/** Whether any of `blocks`, at any depth of the story, is one of `refilled`. */
+export const holdsRefilled = (
+  blocks: readonly BlockContent[],
+  refilled: ReadonlySet<string> | undefined,
+): boolean =>
+  refilled !== undefined &&
+  refilled.size > 0 &&
+  blocks.some((block) => {
+    if (block.type === "paragraph")
+      return refilled.has(paragraphIdentity(block) ?? "");
+    if (block.type === "table")
+      return block.rows.some(({ cells }) =>
+        cells.some(({ content }) => holdsRefilled(content, refilled)),
+      );
+    return (
+      (block.type === "blockSdt" || block.type === "blockCustomXml") &&
+      holdsRefilled(block.content, refilled)
+    );
+  });
 
 // Only necessary facts. Interior text and most formatting need no inspection here.
 const bucketKey = (block: BlockContent) => {

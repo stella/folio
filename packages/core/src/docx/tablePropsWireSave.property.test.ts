@@ -10,7 +10,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -489,7 +489,7 @@ describe("table properties from the wire", () => {
     }
 
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc
           .constantFrom(...byName.keys())
           .chain((name) =>
@@ -798,7 +798,7 @@ test("a comment inverse restores a signed control id from the document", async (
 test("generated reader tables cross with captured properties and positioned records", async () => {
   const each = await tableCase();
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 4 }),
       fc.constantFrom("w", "alt"),
       fc.boolean(),
@@ -837,7 +837,7 @@ test("generated reader tables cross with captured properties and positioned reco
 
 test("property edits keep attributes on row and cell properties", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.nat(), async (id) => {
+    fc.property(fc.nat(), async (id) => {
       const uri = `urn:extension:${id}`;
       const source = TABLE.replace(
         "<w:tr>",

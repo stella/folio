@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -331,7 +331,7 @@ test.each(SESSION_STORIES)(
   "$session: $type formatting sequences preserve paragraph revision capacity",
   async ({ session, type }) => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 8 }),
         fc.integer({ min: 2, max: 5 }),
         fc.constantFrom("first" as const, "survivor" as const),

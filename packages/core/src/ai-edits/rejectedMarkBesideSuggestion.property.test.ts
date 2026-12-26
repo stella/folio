@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -508,7 +508,7 @@ test(
   async () => {
     const bytes = await source();
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             mode: fc.constantFrom(

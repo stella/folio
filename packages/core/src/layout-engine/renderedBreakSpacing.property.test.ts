@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -100,8 +100,8 @@ const build = (
   return { blocks, measures };
 };
 
-test("a cached block marker that does not start a page keeps its spacing before", () => {
-  assertProperty(
+test("a cached block marker that does not start a page keeps its spacing before", async () => {
+  await assertProperty(
     fc.property(
       fc.array(item, { minLength: 2, maxLength: 16 }),
       fc.integer({ min: 4, max: 9 }),

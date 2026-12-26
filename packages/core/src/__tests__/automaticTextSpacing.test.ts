@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -293,10 +293,10 @@ test("glyph advances, engine caret, selection and hit testing own identical sour
   );
 });
 
-test("formatting-only splits preserve unwrapped width and display advances", () => {
-  withFakeTextMeasure(
-    () => {
-      assertProperty(
+test("formatting-only splits preserve unwrapped width and display advances", async () => {
+  await withFakeTextMeasure(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.array(
             fc.constantFrom("漢", "𠀀", "A", "é\u0301", "1", " ", "🙂"),
@@ -428,10 +428,10 @@ test("derived advances exclude projected, note, script and direction overrides",
     ).toEqual([]);
 });
 
-test("auto-width noWrap cells price unwrapped advances without changing the authored grid", () => {
-  withFakeTextMeasure(
-    () => {
-      assertProperty(
+test("auto-width noWrap cells price unwrapped advances without changing the authored grid", async () => {
+  await withFakeTextMeasure(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.integer({ min: 1, max: 3 }),
           fc.integer({ min: 1, max: 12 }),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -22,7 +22,10 @@ const paragraph = (text: string): Paragraph => ({
   content: [{ type: "run", content: [{ type: "text", text }] }],
 });
 const cell = (content: BlockContent[]) =>
-  ({ type: "tableCell", content }) as const;
+  ({
+    type: "tableCell",
+    content,
+  }) as const;
 const envelope = (content: BlockContent[]): Table => ({
   type: "table",
   rows: [{ type: "tableRow", cells: [cell(content)] }],
@@ -59,8 +62,8 @@ const READERS = {
 
 test(
   "all plain readers resolve generated paragraph and table deletions before projecting text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.constantFrom("Článek ", "条項 ", "المادة ", "Clause "), {
           minLength: 1,

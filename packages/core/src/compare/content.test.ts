@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -1880,8 +1880,8 @@ const stablePermutation = fc.shuffledSubarray(
 );
 
 describe("comparison projection invariants", () => {
-  test("every generated stream reconstructs both ordered inputs exactly", () => {
-    fc.assert(
+  test("every generated stream reconstructs both ordered inputs exactly", async () => {
+    await fc.assert(
       fc.property(
         generatedBlocks,
         generatedBlocks,
@@ -1958,8 +1958,8 @@ describe("comparison projection invariants", () => {
     );
   });
 
-  test("permutations of short stable blocks preserve projections and move identity", () => {
-    fc.assert(
+  test("permutations of short stable blocks preserve projections and move identity", async () => {
+    await fc.assert(
       fc.property(stablePermutation, (revisedIds) => {
         const baseIds = [
           "stable-a",

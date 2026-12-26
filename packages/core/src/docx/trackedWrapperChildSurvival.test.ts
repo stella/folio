@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -143,8 +143,8 @@ describe("a run-level tracked change keeps the children folio does not model", (
     });
   }
 
-  test("a child kept by one wrapper is kept by every wrapper and every kind", () => {
-    fc.assert(
+  test("a child kept by one wrapper is kept by every wrapper and every kind", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...WRAPPERS),
         fc.constantFrom(...UNMODELLED_CHILDREN),
@@ -168,8 +168,8 @@ describe("a run-level tracked change keeps the children folio does not model", (
     );
   });
 
-  test("the editor gives the child back inside the same wrapper", () => {
-    fc.assert(
+  test("the editor gives the child back inside the same wrapper", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...WRAPPERS),
         fc.constantFrom(...UNMODELLED_CHILDREN),

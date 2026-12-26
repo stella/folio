@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
 
@@ -638,8 +638,8 @@ describe("break clear serialization", () => {
 
 test(
   "the block predicate predicts actual drawing id allocation including raw replay",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

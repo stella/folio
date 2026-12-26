@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -95,8 +95,8 @@ describe("the wp:anchor behindDoc reader", () => {
 
   test(
     "both tiers agree on every legal spelling",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...BEHIND_DOC_SPELLINGS), (behindDoc) => {
           const expected =
             behindDoc === "1" || behindDoc === "true" ? "behind" : "inFront";

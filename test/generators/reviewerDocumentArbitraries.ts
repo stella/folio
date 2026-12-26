@@ -1,5 +1,5 @@
 /** Documents a headless reviewer reads, for properties that compare its engines. */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type BlockContent,

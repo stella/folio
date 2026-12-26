@@ -10,7 +10,7 @@
  * edits that replace, insert and remove blocks while sharing the rest.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {

@@ -16,7 +16,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as ProseNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -108,7 +108,7 @@ run(
     const missing = createMissingOpBurndown();
     const opened = { opened: 0, refused: 0 };
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.nat(2 ** 31 - 1),
         fc.array(actionArbitrary, { minLength: 1, maxLength: 16 }),
         async (fixtureSeed, actions) => {

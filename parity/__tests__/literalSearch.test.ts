@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AhoCorasick } from "@stll/aho-corasick";
 
@@ -112,7 +112,7 @@ describe("parity literal queries", () => {
 
   test(
     "membership is independent of duplicate candidates and occurrence counts",
-    () => {
+    async () => {
       const unit = fc.constantFrom(
         "a",
         "😀",
@@ -122,7 +122,7 @@ describe("parity literal queries", () => {
         "\udc00",
         "\ufffd",
       );
-      assertProperty(
+      await assertProperty(
         fc.property(
           unit,
           fc.integer({ min: 1, max: 40 }),
@@ -162,7 +162,7 @@ describe("parity literal queries", () => {
 
   test(
     "matches the native literal oracle for generated scalar strings",
-    () => {
+    async () => {
       const { createLiteralSearch, createCandidateContainment } =
         createLiteralSearchScope();
       const scalar = fc.constantFrom(
@@ -182,7 +182,7 @@ describe("parity literal queries", () => {
         .array(scalar, { maxLength: 12 })
         .map((parts) => parts.join(""));
       const candidates = fc.array(text, { maxLength: 12 });
-      assertProperty(
+      await assertProperty(
         fc.property(pattern, text, candidates, (needle, haystack, values) => {
           const normalizedNeedle = needle.toWellFormed();
           const normalizedHaystack = haystack.toWellFormed();
@@ -216,13 +216,13 @@ describe("parity literal queries", () => {
 
   test(
     "normalizes generated lone surrogates before matching",
-    () => {
+    async () => {
       const { createLiteralSearch } = createLiteralSearchScope();
       const unit = fc.constantFrom("a", "😀", "\ud800", "\udc00", "\ufffd");
       const text = fc
         .array(unit, { maxLength: 30 })
         .map((parts) => parts.join(""));
-      assertProperty(
+      await assertProperty(
         fc.property(text, text, (needle, haystack) => {
           expect(createLiteralSearch(needle)(haystack)).toBe(
             haystack.toWellFormed().includes(needle.toWellFormed()),

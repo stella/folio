@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { editorParagraphGroups, OP_STORIES } from "@stll/docx-core/ops";
@@ -31,8 +31,8 @@ const visibleText = (document: Document) =>
     .map(({ text }) => text)
     .join("");
 
-test("grapheme deletion retains source range anchors in both directions through review and history", () => {
-  assertProperty(
+test("grapheme deletion retains source range anchors in both directions through review and history", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(
         "bookmarkStart",

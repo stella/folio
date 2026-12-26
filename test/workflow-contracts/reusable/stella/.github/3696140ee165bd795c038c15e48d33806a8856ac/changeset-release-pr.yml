@@ -89,7 +89,7 @@ jobs:
 
       - name: Inspect release lifecycle
         id: lifecycle
-        uses: stella/.github/.github/actions/changeset-release-lifecycle@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/.github/actions/changeset-release-lifecycle@a4f213c17b1859653b66b5cecb061c02bc8ea656
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -138,7 +138,7 @@ jobs:
       - if: steps.lifecycle.outputs.may-update == 'true' && inputs.sync-cargo-inherited-lock
         name: Validate inherited Cargo lock versions
         id: cargo-sync
-        uses: stella/.github/.github/actions/sync-cargo-workspace-lock@2f5111bf6cfb71af901bb506862aaed2c762be7c
+        uses: stella/.github/.github/actions/sync-cargo-workspace-lock@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           mode: check
           manifest: ${{ inputs.cargo-manifest }}
@@ -174,7 +174,7 @@ jobs:
       - if: steps.lifecycle.outputs.may-update == 'true'
         name: Mint version PR token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.CHANGELOG_APP_ID }}
           private-key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}

@@ -5,7 +5,7 @@
  * reads a clock, so every generated package puts one there.
  */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -143,7 +143,7 @@ describe("a PDF export depends only on its arguments", () => {
     "the same package and options give the same bytes at any process time",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           headerFieldArbitrary,
           clockOptionsArbitrary,
           instantArbitrary,

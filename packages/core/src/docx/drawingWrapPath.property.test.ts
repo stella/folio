@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -276,8 +276,8 @@ const wrapFacts = (image: Image | null): Partial<ImageWrap> | null =>
       };
 
 describe("a rebuilt drawing keeps its wrap outline and inset slots", () => {
-  test("every authored polygon and inset placement survives both round trips", () => {
-    fc.assert(
+  test("every authored polygon and inset placement survives both round trips", async () => {
+    await fc.assert(
       fc.property(
         authored,
         fc.constantFrom(...ROUND_TRIP_NAMES),
@@ -301,8 +301,8 @@ describe("a rebuilt drawing keeps its wrap outline and inset slots", () => {
     );
   });
 
-  test("the outline reaches the markup, rather than the constant rectangle", () => {
-    fc.assert(
+  test("the outline reaches the markup, rather than the constant rectangle", async () => {
+    await fc.assert(
       fc.property(authored, (facts): undefined => {
         fc.pre(facts.kind === "tight" || facts.kind === "through");
         const parsed = parseDrawingXml(drawingXml(facts));
@@ -318,8 +318,8 @@ describe("a rebuilt drawing keeps its wrap outline and inset slots", () => {
     );
   });
 
-  test("an inset the wrap child stated is written back on the wrap child", () => {
-    fc.assert(
+  test("an inset the wrap child stated is written back on the wrap child", async () => {
+    await fc.assert(
       fc.property(authored, (facts): undefined => {
         const stated = statedOn(facts, "wrapChild");
         fc.pre(Object.keys(stated).length > 0);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -49,8 +49,8 @@ const expectProjectionParity = ({
 
 test(
   "canonical markup resolution reads the same text as the reference",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.array(runArbitrary, { minLength: 1, maxLength: 6 }), {
           minLength: 1,

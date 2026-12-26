@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
@@ -40,8 +40,8 @@ const resolvedParagraph = (
 };
 
 describe("indexed node lookups", () => {
-  test("nodesBetween visits what Node.nodesBetween visits", () => {
-    fc.assert(
+  test("nodesBetween visits what Node.nodesBetween visits", async () => {
+    await fc.assert(
       fc.property(
         randomDocument,
         fc.nat({ max: 10_000 }),
@@ -85,8 +85,8 @@ describe("indexed node lookups", () => {
     );
   });
 
-  test("nodeAt and the enclosing paragraph agree with the tree at every position", () => {
-    fc.assert(
+  test("nodeAt and the enclosing paragraph agree with the tree at every position", async () => {
+    await fc.assert(
       fc.property(randomDocument, (doc) => {
         for (let pos = 0; pos <= doc.content.size; pos++) {
           expect(nodeAtIndexed(doc, pos)).toBe(doc.nodeAt(pos));

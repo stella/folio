@@ -19,7 +19,7 @@
  * A property that starts child processes states `subprocessTestTimeout`
  * instead, which the same factor scales.
  *
- * Every `fc.assert` / `fc.check` also takes its parameters from
+ * Every `fc.assert` / `runDetails` also takes its parameters from
  * `propertyConfig` (or runs through `assertProperty`, which does), so every
  * property gets the per-commit seed, the replay line and the nightly factor.
  */
@@ -53,7 +53,7 @@ const BUDGET_HELPER = "propertyTestTimeout";
 const SUBPROCESS_BUDGET_HELPER = "subprocessTestTimeout";
 const RUN_COUNT_HELPER = "propertyConfig";
 const ASSERT_HELPERS = new Set(["assertProperty", "assertPinnedProperty"]);
-const FAST_CHECK_DRIVERS = new Set(["assert", "sample", "check"]);
+const FAST_CHECK_DRIVERS = new Set(["assert", "sample"]);
 const TEST_CALLEES = new Set(["test", "it"]);
 const REQUIRED_TIMEOUT_HEADROOM = 0.25;
 
@@ -65,12 +65,13 @@ const dotName = (node: Node): string | undefined =>
     ? staticMemberName(node)
     : undefined;
 
-/** `fc.assert(...)`, `fc.sample(...)`, `fc.check(...)`. */
+/** `fc.assert(...)`, `fc.sample(...)`, `runDetails(...)`. */
 const callsFastCheck = (node: CallExpression): boolean =>
-  FAST_CHECK_DRIVERS.has(dotName(node.callee) ?? "") &&
-  node.callee.type === "MemberExpression" &&
-  node.callee.object.type === "Identifier" &&
-  node.callee.object.name === "fc";
+  (FAST_CHECK_DRIVERS.has(dotName(node.callee) ?? "") &&
+    node.callee.type === "MemberExpression" &&
+    node.callee.object.type === "Identifier" &&
+    node.callee.object.name === "fc") ||
+  (node.callee.type === "Identifier" && node.callee.name === "runDetails");
 
 /** `assertProperty(...)`: `fc.assert` through `propertyConfig`. */
 const callsAssertHelper = (node: CallExpression): boolean =>
@@ -289,7 +290,7 @@ const budgetRequiringSites = (
 };
 
 /**
- * `fc.assert(...)` / `fc.check(...)` calls whose parameters do not come from
+ * `fc.assert(...)` / `runDetails(...)` calls whose parameters do not come from
  * `propertyConfig(...)`: they would miss the per-commit seed, the replay line
  * and the nightly factor.
  */
@@ -589,7 +590,10 @@ ${callee}("x", () => { fc.assert(p, propertyConfig()); });`,
 
   test("reads which properties bypass propertyConfig", () => {
     expect(
-      bypassingSites("probe.ts", "fc.assert(p, { numRuns: 4 });\nfc.check(p);"),
+      bypassingSites(
+        "probe.ts",
+        "fc.assert(p, { numRuns: 4 });\nrunDetails(p);",
+      ),
     ).toEqual(["probe.ts:1", "probe.ts:2"]);
     expect(
       bypassingSites(
@@ -599,7 +603,7 @@ ${callee}("x", () => { fc.assert(p, propertyConfig()); });`,
     ).toEqual([]);
   });
 
-  test("every fc.assert and fc.check takes its parameters from propertyConfig", () => {
+  test("every fc.assert and runDetails takes its parameters from propertyConfig", () => {
     const bypassing = testFiles().flatMap((file) => {
       const sourceText = readFileText(path.join(REPO_ROOT, file));
       if (sourceText === undefined) panic(`Cannot read ${file}.`);
@@ -632,7 +636,7 @@ ${callee}("x", () => { fc.assert(p, propertyConfig()); });`,
     expect(
       nestedConfigurationSites(
         "probe.ts",
-        "fc.assert(property, propertyConfig({ numRuns: 100 }));\nfc.check(property, propertyConfig());",
+        "fc.assert(property, propertyConfig({ numRuns: 100 }));\nrunDetails(property, propertyConfig());",
       ),
     ).toEqual([]);
     expect(

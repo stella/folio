@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -545,9 +545,9 @@ test("pinned: a peer types ahead of the caret in an open note and header", () =>
   expect(tally.get("insertContent") ?? 0).toBeGreaterThan(0);
 });
 
-test("on a fixed sample the peer inserts, deletes, splits and joins", () => {
+test("on a fixed sample the peer inserts, deletes, splits and joins", async () => {
   const tally: Tally = new Map();
-  checkCoverageSample(law(tally), 30);
+  await checkCoverageSample(law(tally), 30);
   // Typed text is inserted as inline content.
   const kinds = ["insertContent", "deleteRange", "splitBlock", "joinBlocks"];
   expect(kinds.filter((kind) => (tally.get(kind) ?? 0) === 0)).toEqual([]);

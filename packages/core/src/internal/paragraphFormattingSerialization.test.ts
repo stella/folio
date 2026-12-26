@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraphNumberingFromSlots,
@@ -135,7 +135,7 @@ describe("paragraph formatting emission model", () => {
     },
   );
 
-  test("modeled equality agrees with fallback XML across generated equivalent states", () => {
+  test("modeled equality agrees with fallback XML across generated equivalent states", async () => {
     const formattingArbitrary = fc.record({
       alignment: fc.constantFrom("left", "center", "both"),
       keepNext: fc.boolean(),
@@ -148,7 +148,7 @@ describe("paragraph formatting emission model", () => {
       spaceAfter: fc.integer({ min: 0, max: 2_000 }),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         formattingArbitrary,
         fc.subarray([...NO_OP_FORMATTINGS], { minLength: 1 }),
@@ -245,8 +245,8 @@ describe("paragraph formatting emission model", () => {
     },
   );
 
-  test("numbering ownership never depends on equal resolved values", () => {
-    fc.assert(
+  test("numbering ownership never depends on equal resolved values", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 100 }),
         fc.integer({ min: 0, max: 8 }),
@@ -270,8 +270,8 @@ describe("paragraph formatting emission model", () => {
     );
   });
 
-  test("generated models reconstruct the exact fallback XML", () => {
-    fc.assert(
+  test("generated models reconstruct the exact fallback XML", async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.integer({ min: 0, max: 100 }), { nil: undefined }),
         fc.option(fc.integer({ min: 0, max: 8 }), { nil: undefined }),

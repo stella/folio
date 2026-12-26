@@ -6,7 +6,7 @@
  * paragraph's references read again.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -32,7 +32,7 @@ setDefaultTimeout(propertyTestTimeout(240_000));
 const keyOf = ({ kind, id }: { kind: string; id: number }) => `${kind}:${id}`;
 
 describe("an edit's note references read from its changed blocks", () => {
-  test("equal the references read from every paragraph", () => {
+  test("equal the references read from every paragraph", async () => {
     const law = (counts: {
       same: number;
       changed: number;
@@ -68,21 +68,21 @@ describe("an edit's note references read from its changed blocks", () => {
           }
         },
       );
-    assertProperty(law({ same: 0, changed: 0, referencing: 0 }), {
+    await assertProperty(law({ same: 0, changed: 0, referencing: 0 }), {
       id: "note references read from changed blocks equal every paragraph",
       numRuns: 300,
     });
     // The property's run count, which the thresholds were set for.
     const COVERAGE_RUNS = 300;
     const counts = { same: 0, changed: 0, referencing: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     // Both answers, over documents that reference notes.
     expect(counts.same).toBeGreaterThan(300);
     expect(counts.changed).toBeGreaterThan(20);
     expect(counts.referencing).toBeGreaterThan(100);
   });
 
-  test("tell a renumbered reference from the one it replaces", () => {
+  test("tell a renumbered reference from the one it replaces", async () => {
     const law = (counts: { renumbered: number }) =>
       fc.property(documentArbitrary, fc.nat(), (document, choice) => {
         const content = document.package.document.content;
@@ -121,14 +121,14 @@ describe("an edit's note references read from its changed blocks", () => {
           before.filter((key) => !now.includes(key)),
         );
       });
-    assertProperty(law({ renumbered: 0 }), {
+    await assertProperty(law({ renumbered: 0 }), {
       id: "note references read from changed blocks tell renumbered references",
       numRuns: 300,
     });
     // The property's run count, which the threshold was set for.
     const COVERAGE_RUNS = 300;
     const counts = { renumbered: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.renumbered).toBeGreaterThan(30);
   });
 });

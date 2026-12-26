@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import {
@@ -303,7 +303,7 @@ const buildRandomFormatDoc = (
 };
 
 describe("bulk selection actions random-document property tests", () => {
-  test("compileParagraphFormatIntents equals sequential compileEditorIntent over random documents, mark formatting, pending changes, headers, and notes", () => {
+  test("compileParagraphFormatIntents equals sequential compileEditorIntent over random documents, mark formatting, pending changes, headers, and notes", async () => {
     const patches: ParagraphPropsPatch[] = [
       { alignment: "center" },
       { alignment: "right" },
@@ -314,7 +314,7 @@ describe("bulk selection actions random-document property tests", () => {
     ];
     const date = "2026-01-02T00:00:00Z";
 
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(randomParaSpecArb, { minLength: 2, maxLength: 6 }),
         fc.integer({ min: 0, max: patches.length - 1 }),
@@ -435,8 +435,8 @@ describe("bulk selection actions random-document property tests", () => {
     ).toBeNull();
   });
 
-  test("replaceText with and without new text preserves block boundaries, open/resolved comments, pending marks, and round-trips", () => {
-    assertProperty(
+  test("replaceText with and without new text preserves block boundaries, open/resolved comments, pending marks, and round-trips", async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 3, max: 6 }),
         fc.boolean(),
@@ -559,9 +559,9 @@ describe("bulk selection actions random-document property tests", () => {
     );
   });
 
-  test("a direct replacement or paste that cuts pending insertions takes the ids it needs", () => {
+  test("a direct replacement or paste that cuts pending insertions takes the ids it needs", async () => {
     const TEXT = "abcdef";
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.nat({ max: TEXT.length }),

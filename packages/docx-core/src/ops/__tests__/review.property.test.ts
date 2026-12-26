@@ -42,7 +42,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, mock, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import { itemAt } from "../../../../../test/itemAt";
@@ -53,6 +53,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../test/property-testing";
 import { KEPT_CUTS, projectReview } from "../../../../../test/reviewProjection";
 import type {
@@ -2171,7 +2172,7 @@ describe("tracked operations and their resolution", () => {
     expect(deferred(rejectedFirst)).toStrictEqual(deferred(pieceFirst));
   });
 
-  test("L1: accepting a tracked operation's revisions gives the direct operation's result", () => {
+  test("L1: accepting a tracked operation's revisions gives the direct operation's result", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -2216,7 +2217,7 @@ describe("tracked operations and their resolution", () => {
           }
         },
       );
-    assertProperty(
+    await assertProperty(
       namedProperty(
         "review.accept-equals-direct",
         "Accepting a tracked operation's revisions gives the direct result",
@@ -2228,13 +2229,13 @@ describe("tracked operations and their resolution", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
     });
     expectEveryKindChecked(tally);
   });
 
-  test("L2: rejecting a tracked operation's revisions gives the document back", () => {
+  test("L2: rejecting a tracked operation's revisions gives the document back", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -2265,7 +2266,7 @@ describe("tracked operations and their resolution", () => {
           });
         },
       );
-    assertProperty(
+    await assertProperty(
       namedProperty(
         "review.reject-restores",
         "Rejecting a tracked operation's revisions gives the document back",
@@ -2277,14 +2278,14 @@ describe("tracked operations and their resolution", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
     });
     expectEveryKindChecked(tally);
   });
 
-  test("L3: resolving a run's revisions at once equals resolving each operation's in turn", () => {
-    assertProperty(
+  test("L3: resolving a run's revisions at once equals resolving each operation's in turn", async () => {
+    await assertProperty(
       namedProperty(
         "review.at-once-equals-in-turn",
         "Resolving a run's revisions at once equals resolving each operation's in turn",
@@ -2296,14 +2297,14 @@ describe("tracked operations and their resolution", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(atOnceLaw(tally), RUN_COVERAGE_RUNS, {
+    await checkCoverageSample(atOnceLaw(tally), RUN_COVERAGE_RUNS, {
       map: ([document, seeds], index) => [document, runInTurn(seeds, index)],
     });
     expectEveryKindChecked(tally);
   });
 
-  test("L3: rejecting a run's revisions at once equals rejecting each operation's in any order", () => {
-    assertProperty(
+  test("L3: rejecting a run's revisions at once equals rejecting each operation's in any order", async () => {
+    await assertProperty(
       namedProperty(
         "review.reject-any-order",
         "Rejecting a run's revisions at once equals rejecting each operation's in any order",
@@ -2315,7 +2316,7 @@ describe("tracked operations and their resolution", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(rejectedInAnyOrderLaw(tally), RUN_COVERAGE_RUNS, {
+    await checkCoverageSample(rejectedInAnyOrderLaw(tally), RUN_COVERAGE_RUNS, {
       map: ([document, seeds, keys], index) => [
         document,
         runInTurn(seeds, index),
@@ -2325,8 +2326,8 @@ describe("tracked operations and their resolution", () => {
     expectEveryKindChecked(tally);
   });
 
-  test("L3: every rejection order of a recorded run gives the batch document", () => {
-    assertPinnedProperty(
+  test("L3: every rejection order of a recorded run gives the batch document", async () => {
+    await assertPinnedProperty(
       rejectedInAnyOrderLaw(new Map(), RESOLUTION_ORDERS.EVERY),
       {
         id: "L3: every rejection order of a recorded run gives the batch document",
@@ -2334,7 +2335,7 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
-  test("L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does", () => {
+  test("L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does", async () => {
     // A paragraph under another reviewer's pending property change and added
     // mark, after a paragraph whose break was added and before an empty one
     // whose break was added, a block it cannot join or a paragraph, split by
@@ -2475,16 +2476,16 @@ describe("tracked operations and their resolution", () => {
           );
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
+    await checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
     expect(tally.get("checked") ?? 0).toBeGreaterThan(RUN_COVERAGE_RUNS / 2);
   });
 
-  test("L3: rejecting a boundary and the pending deletion it cut gives one document", () => {
+  test("L3: rejecting a boundary and the pending deletion it cut gives one document", async () => {
     // A tracked deletion over nested records, then a range boundary inserted
     // inside the deleted range: the insertion cuts the deletion, and the
     // records around it, into two pieces. Rejecting the insertion first
@@ -2616,7 +2617,7 @@ describe("tracked operations and their resolution", () => {
           expectSettled(atOnce);
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "L3: rejecting a boundary and the pending deletion it cut gives one document",
       examples: [
@@ -2678,11 +2679,11 @@ describe("tracked operations and their resolution", () => {
       ],
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
+    await checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
     expect(tally.get("cut") ?? 0).toBeGreaterThan(0);
   });
 
-  test("L3: a cut read through a change the same rejection removes fails the pinned seed", () => {
+  test("L3: a cut read through a change the same rejection removes fails the pinned seed", async () => {
     // The test-only break: a cut's edge is read through a tracked change the
     // resolution removes instead of past it, so rejecting an insertion at a
     // control's start together with the insertion beside the control stops
@@ -2693,7 +2694,7 @@ describe("tracked operations and their resolution", () => {
       edgeChainPastRemoved: () => undefined,
     }));
     try {
-      const result = fc.check(
+      const result = await runDetails(
         rejectedInAnyOrderLaw(new Map()),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -2709,13 +2710,13 @@ describe("tracked operations and their resolution", () => {
     }
   });
 
-  test("L3: a run's accepted and rejected revisions resolved as two batches, in either order, equal resolving each operation's in any order", () => {
+  test("L3: a run's accepted and rejected revisions resolved as two batches, in either order, equal resolving each operation's in any order", async () => {
     // One decision per operation. resolveRevision takes one decision, so "at
     // once" is two resolutions: every accepted operation's revisions, then
     // every rejected one's, or the other way round. Both give, under π′,
     // what resolving one operation's revisions at a time does, in an order
     // the keys draw, each with its own decision.
-    assertProperty(
+    await assertProperty(
       namedProperty(
         "review.two-batches",
         "Accepted and rejected revisions resolved as two batches equal resolving each operation's",
@@ -2727,7 +2728,7 @@ describe("tracked operations and their resolution", () => {
       },
     );
     const tally: Tally = new Map();
-    checkCoverageSample(twoBatchesLaw(tally), RUN_COVERAGE_RUNS, {
+    await checkCoverageSample(twoBatchesLaw(tally), RUN_COVERAGE_RUNS, {
       // Decisions alternate, so every sampled run of two or more mixes them.
       map: ([document, seeds, keys, decisions], index) => [
         document,
@@ -2744,10 +2745,10 @@ describe("tracked operations and their resolution", () => {
     expect((tally.get("mixed") ?? 0) > 0).toBe(true);
   });
 
-  test("L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document", () => {
+  test("L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document", async () => {
     // The recorded cases of the order class, every order checked: a case
     // that still depends on an order the keys did not draw fails here.
-    assertPinnedProperty(
+    await assertPinnedProperty(
       twoBatchesLaw(new Map(), { orders: RESOLUTION_ORDERS.EVERY }),
       {
         id: "L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document",
@@ -2755,12 +2756,12 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
-  test("L3: every decision on a recorded run's revisions, one at a time or as two batches, gives one document", () => {
+  test("L3: every decision on a recorded run's revisions, one at a time or as two batches, gives one document", async () => {
     // The recorded cases of the decision class: every accept or reject
     // decision on each operation of the run, not only the recorded one,
     // resolved in the drawn order and as two batches either way round, and
     // in every order for the recorded decisions.
-    assertPinnedProperty(
+    await assertPinnedProperty(
       twoBatchesLaw(new Map(), {
         orders: RESOLUTION_ORDERS.EVERY,
         decisions: DECISION_SETS.EVERY,
@@ -2879,6 +2880,7 @@ describe("tracked operations and their resolution", () => {
             type: "deletion",
             info: { id, author: "C", date: "2026-03-04T05:00:01Z" },
             content,
+
             resolutionJoins: {
               before: linkFirst ? 2 : 1,
               after: linkFirst ? 1 : 2,
@@ -3125,7 +3127,7 @@ describe("tracked operations and their resolution", () => {
     });
   });
 
-  test("L3: a kept piece's join left on the piece fails the pinned two-batch seed", () => {
+  test("L3: a kept piece's join left on the piece fails the pinned two-batch seed", async () => {
     // The test-only break: a kept piece's join that meets a pending
     // insertion made inside its record stays on the piece, so accepting the
     // insertion afterwards leaves three links where accepting everything at
@@ -3139,7 +3141,7 @@ describe("tracked operations and their resolution", () => {
       }),
     }));
     try {
-      const result = fc.check(
+      const result = await runDetails(
         twoBatchesLaw(new Map()),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -3155,7 +3157,7 @@ describe("tracked operations and their resolution", () => {
     }
   });
 
-  test("L3: a deletion's seam handed to new content beside it fails the pinned at-once seed", () => {
+  test("L3: a deletion's seam handed to new content beside it fails the pinned at-once seed", async () => {
     // The test-only break: a deletion's seam passes to the pending insertion
     // of new content beside it though a piece of the record it cut stands
     // beyond, so accepting the insertion afterwards joins its content with
@@ -3166,7 +3168,7 @@ describe("tracked operations and their resolution", () => {
       seamHandsOver: () => true,
     }));
     try {
-      const result = fc.check(
+      const result = await runDetails(
         atOnceLaw(new Map()),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -3182,7 +3184,7 @@ describe("tracked operations and their resolution", () => {
     }
   });
 
-  test("L3: a removal's kept boundaries left off a piece already joined as deep fail the pinned two-batch seed", () => {
+  test("L3: a removal's kept boundaries left off a piece already joined as deep fail the pinned two-batch seed", async () => {
     // The test-only break: a pending insertion facing a removal's seam,
     // whose join on that side is already as deep, takes nothing from it, so
     // the boundary the removal kept stays out of the insertion's piece when
@@ -3200,7 +3202,7 @@ describe("tracked operations and their resolution", () => {
       },
     }));
     try {
-      const result = fc.check(
+      const result = await runDetails(
         twoBatchesLaw(new Map()),
         // The break is a counterexample on purpose: report nothing.
         propertyConfig({
@@ -3216,7 +3218,7 @@ describe("tracked operations and their resolution", () => {
     }
   });
 
-  test("L4: tracked operations and resolutions are undone exactly by their inverses", () => {
+  test("L4: tracked operations and resolutions are undone exactly by their inverses", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -3246,12 +3248,12 @@ describe("tracked operations and their resolution", () => {
           }
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS,
       id: "L4: tracked operations and resolutions are undone exactly by their inverses",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed, picks, decision], index) => [
         document,
         inTurn(seed, index),
@@ -3263,7 +3265,7 @@ describe("tracked operations and their resolution", () => {
     expect(tally.get("resolved") ?? 0).toBeGreaterThan(COVERAGE_RUNS / 4);
   });
 
-  test("L4: a run of tracked operations is undone exactly, in reverse and as a batch", () => {
+  test("L4: a run of tracked operations is undone exactly, in reverse and as a batch", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -3291,19 +3293,19 @@ describe("tracked operations and their resolution", () => {
           expectRestores(batch.value, original);
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "L4: a run of tracked operations is undone exactly, in reverse and as a batch",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), RUN_COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), RUN_COVERAGE_RUNS, {
       map: ([document, seeds], index) => [document, runInTurn(seeds, index)],
     });
     expectEveryKindChecked(tally);
   });
 
-  test("L5: equal inputs give equal results", () => {
-    assertProperty(
+  test("L5: equal inputs give equal results", async () => {
+    await assertProperty(
       fc.property(
         reviewDocumentArbitrary,
         opSeedArbitrary,
@@ -3332,8 +3334,8 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
-  test("L6: an operation touches only the paragraphs it names or resolves", () => {
-    assertProperty(
+  test("L6: an operation touches only the paragraphs it names or resolves", async () => {
+    await assertProperty(
       fc.property(
         reviewDocumentArbitrary,
         opSeedArbitrary,
@@ -3411,7 +3413,7 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
-  test("L7: no tracked operation marks a paragraph that ends its container", () => {
+  test("L7: no tracked operation marks a paragraph that ends its container", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -3430,18 +3432,18 @@ describe("tracked operations and their resolution", () => {
           ).toEqual([]);
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS,
       id: "L7: no tracked operation marks a paragraph that ends its container",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
     });
     expectEveryKindChecked(tally);
   });
 
-  test("resolving the same revisions again changes nothing", () => {
+  test("resolving the same revisions again changes nothing", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -3483,17 +3485,17 @@ describe("tracked operations and their resolution", () => {
           }
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS,
       id: "resolving the same revisions again changes nothing",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS);
+    await checkCoverageSample(law(tally), COVERAGE_RUNS);
     expect(tally.get("resolved") ?? 0).toBeGreaterThan(COVERAGE_RUNS / 4);
   });
 
-  test("a tracked operation takes exactly the new ids revisionIdDemand counts", () => {
-    assertProperty(
+  test("a tracked operation takes exactly the new ids revisionIdDemand counts", async () => {
+    await assertProperty(
       fc.property(
         reviewDocumentArbitrary,
         opSeedArbitrary,
@@ -3527,7 +3529,7 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
-  test("a planned tracked deletion removes only the author's own insertions", () => {
+  test("a planned tracked deletion removes only the author's own insertions", async () => {
     const law = (tally: Tally) =>
       fc.property(
         reviewDocumentArbitrary,
@@ -3735,12 +3737,12 @@ describe("tracked operations and their resolution", () => {
           );
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "a planned tracked deletion removes only the author's own insertions",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), COVERAGE_RUNS, {
+    await checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([source, seed, loadedComments], index) => [
         source,
         inTurn(seed, index),
@@ -3752,7 +3754,7 @@ describe("tracked operations and their resolution", () => {
     expect(tally.get("loaded-comments") ?? 0).toBeGreaterThan(0);
   });
 
-  test("L3: containers cut or emptied beside every kind of range marker resolve identically in every order", () => {
+  test("L3: containers cut or emptied beside every kind of range marker resolve identically in every order", async () => {
     type RangeMarker = Hyperlink["children"][number];
     const firstMarkers: readonly RangeMarker[] = [
       { type: "bookmarkStart", id: 1, name: "_M" },
@@ -4265,12 +4267,12 @@ describe("tracked operations and their resolution", () => {
           }
         },
       );
-    assertProperty(law(new Map()), {
+    await assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
       id: "L3: containers cut or emptied beside every kind of range marker resolve identically in every order",
     });
     const tally: Tally = new Map();
-    checkCoverageSample(law(tally), 60);
+    await checkCoverageSample(law(tally), 60);
     for (const kind of standingKinds)
       expect(tally.get(`container:${kind}`) ?? 0).toBeGreaterThan(0);
     for (const marker of firstMarkers)

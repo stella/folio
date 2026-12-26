@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -212,7 +212,7 @@ describe("createDocx style numbering (property)", () => {
     "carries every style numbering through unchanged, sentinel included",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           stylePackageArbitrary(FOLIO_BUILT_KINDS),
           async (stylePackage) => {
             const zip = await ZipArchive.read(
@@ -267,7 +267,7 @@ describe("source style numbering through parse and extraction (property)", () =>
     "unnumbers every dangling style once and saves without a panic",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           stylePackageArbitrary(SOURCE_KINDS),
           async (stylePackage) => {
             const document = await parseDocx(await docxFor(stylePackage), {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -584,7 +584,7 @@ test("shared owner transforms remove accepted owners and drop rejected copies", 
 
 test(
   "copy-origin ordinal transforms preserve ownership across add, shift, accept, and reject",
-  () => {
+  async () => {
     const ancestry = fc.integer({ min: 1, max: 12 }).chain((depth) =>
       fc
         .option(
@@ -605,7 +605,7 @@ test(
         ),
     );
 
-    assertProperty(
+    await assertProperty(
       fc.property(ancestry, ({ origins, ordinal }) => {
         if (origins !== undefined && !isCopyOriginAncestors(origins))
           throw new TypeError("Expected sorted unique owner ordinals.");

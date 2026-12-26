@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -51,8 +51,8 @@ const endsOf = (d: string): { x: number; y: number }[] =>
 const lengths = fc.integer({ min: 1, max: 5_000_000 });
 const offsets = fc.integer({ min: -1_000_000, max: 1_000_000 });
 
-test("every preset outline is drawn inside the shape's box", () => {
-  assertProperty(
+test("every preset outline is drawn inside the shape's box", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...PRESET_GEOMETRIES.keys()),
       fc.record({ x: offsets, y: offsets, width: lengths, height: lengths }),
@@ -77,8 +77,8 @@ test("every preset outline is drawn inside the shape's box", () => {
   );
 });
 
-test("a full ellipse arc closes on its start from any angle", () => {
-  assertProperty(
+test("a full ellipse arc closes on its start from any angle", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 1, max: 10_000 }),
       fc.integer({ min: 1, max: 10_000 }),
@@ -139,7 +139,7 @@ const EMU_PER_UNIT = {
   pi: 152_400,
 } as const;
 
-test("a length that states its unit draws as the same length in EMU", () => {
+test("a length that states its unit draws as the same length in EMU", async () => {
   const unit = fc.constantFrom("mm", "cm", "in", "pt", "pc", "pi");
   const length = fc
     .tuple(fc.integer({ min: 1, max: 1000 }), unit)
@@ -147,7 +147,7 @@ test("a length that states its unit draws as the same length in EMU", () => {
       stated: `${tenths / 10}${name}`,
       emu: String((tenths * EMU_PER_UNIT[name]) / 10),
     }));
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.array(length, { minLength: 10, maxLength: 10 }),
       (values) => {

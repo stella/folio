@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
@@ -86,12 +86,12 @@ const expectPoint = (
 describe("an SVG picture as drawing instructions", () => {
   test(
     "every point lands where the nested transforms put it",
-    () => {
+    async () => {
       const nesting = fc.array(
         fc.array(stepArbitrary, { minLength: 1, maxLength: 3 }),
         { minLength: 1, maxLength: 4 },
       );
-      assertProperty(
+      await assertProperty(
         fc.property(
           nesting,
           fc.tuple(coordinate, coordinate),
@@ -353,7 +353,7 @@ describe("an SVG picture as drawing instructions", () => {
 
   test(
     "anything the reader does not know refuses the picture, at any depth",
-    () => {
+    async () => {
       const unknown = fc.constantFrom(
         "<style>rect{fill:red}</style>",
         '<use href="#a"/>',
@@ -382,7 +382,7 @@ describe("an SVG picture as drawing instructions", () => {
         '<text fill="none"><tspan fill="red">a</tspan></text>',
         '<text font-size="0"><g/></text>',
       );
-      assertProperty(
+      await assertProperty(
         fc.property(
           unknown,
           fc.integer({ min: 0, max: 5 }),
@@ -404,7 +404,7 @@ describe("an SVG picture as drawing instructions", () => {
 
   test(
     "every VML preview is drawn, in the colours a browser gives it",
-    () => {
+    async () => {
       const NAMES = {
         green: [0, 128, 0],
         lime: [0, 255, 0],
@@ -443,7 +443,7 @@ describe("an SVG picture as drawing instructions", () => {
         return preview.svg;
       };
 
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.array(shape, { minLength: 1, maxLength: 4 }),
           (shapes) => {

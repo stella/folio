@@ -10,7 +10,7 @@
  */
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -182,7 +182,7 @@ test(
   "edits called one after another leave every hidden cell its own records",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           column: fc.nat({ max: 1 }),
           columnSpan: fc.integer({ min: 1, max: 2 }),

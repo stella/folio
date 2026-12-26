@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -158,7 +158,7 @@ describe("canonical inline presentation ownership", () => {
     });
   });
 
-  test("arbitrary UTF-16 repartitioning cannot change presentation", () => {
+  test("arbitrary UTF-16 repartitioning cannot change presentation", async () => {
     const symbol = fc.constantFrom(
       "A",
       "é",
@@ -168,7 +168,7 @@ describe("canonical inline presentation ownership", () => {
       "\uD83D",
       "\uDE00",
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .array(symbol, { minLength: 1, maxLength: 40 })
@@ -230,7 +230,7 @@ describe("canonical inline presentation ownership", () => {
     );
   });
 
-  test("formatting segments and their budget threshold survive UTF-16 repartitioning", () => {
+  test("formatting segments and their budget threshold survive UTF-16 repartitioning", async () => {
     const prefix = "A😀e\u0301Z";
     const prefixUnits = Array.from(
       { length: prefix.length },
@@ -262,7 +262,7 @@ describe("canonical inline presentation ownership", () => {
       runs.push({ text: "", bold: false });
       return runs;
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(presentationIndex, presentationIndex), {
           maxLength: 40,

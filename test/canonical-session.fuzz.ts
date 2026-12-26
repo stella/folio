@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -52,7 +52,7 @@ test(
   async () => {
     const missing = createMissingOpBurndown();
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         textArbitrary,
         fc.array(actionArbitrary, { minLength: 1, maxLength: 24 }),
         async (initial, actions) => {

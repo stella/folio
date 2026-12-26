@@ -1,6 +1,6 @@
 /** Generated deletion laws cover content, survivor identity and terminal paragraph marks. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -288,8 +288,8 @@ const expectStaleInverse = (applied: AppliedDocumentOp, original: Document) => {
   );
 };
 
-test("block deletion satisfies L1–L7, exact id demand and stale inverses", () => {
-  assertProperty(
+test("block deletion satisfies L1–L7, exact id demand and stale inverses", async () => {
+  await assertProperty(
     fc.property(
       rangeArbitrary,
       fc.constantFrom("body", "cell", "sdt", "customXml"),
@@ -382,8 +382,8 @@ test("block deletion satisfies L1–L7, exact id demand and stale inverses", () 
   );
 });
 
-test("terminal deletion folds existing property reviews with stable identity and exact inverses", () => {
-  assertProperty(
+test("terminal deletion folds existing property reviews with stable identity and exact inverses", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("body", "cell", "sdt", "customXml"),
       fc.constantFrom("start", "end", "center"),
@@ -490,8 +490,8 @@ test("terminal deletion folds existing property reviews with stable identity and
   );
 });
 
-test("independent deletion sequences satisfy batch acceptance, rejection and inverse laws", () => {
-  assertProperty(
+test("independent deletion sequences satisfy batch acceptance, rejection and inverse laws", async () => {
+  await assertProperty(
     fc.property(
       fc.array(rangeArbitrary, { minLength: 2, maxLength: 3 }),
       fc.constantFrom("cell", "sdt", "customXml"),

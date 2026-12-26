@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -31,12 +31,12 @@ const checkSharing = (before: unknown, after: unknown): void => {
 
 test(
   "normalization copies exactly the changed paths of a frozen table",
-  () => {
+  async () => {
     const rows = fc.array(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 4 }),
       { minLength: 1, maxLength: 4 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(rows, (flags) => {
         const blocks = (clean: boolean): BlockContent[] => [
           {

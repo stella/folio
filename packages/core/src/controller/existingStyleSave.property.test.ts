@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -88,7 +88,7 @@ test(
     const bytes = await fixture();
     const original = await xmlOf(await ZipArchive.read(bytes));
     await assertProperty(
-      fc.asyncProperty(changes, async (edits) => {
+      fc.property(changes, async (edits) => {
         const untouched = (xml: string) => {
           for (const { id } of edits)
             xml = xml.replace(

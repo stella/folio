@@ -30,7 +30,7 @@ import { panic } from "better-result";
  * the block's text.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -727,13 +727,10 @@ describe("live comment threads match the saved package after every step", () => 
   test(
     "over generated sessions across a table and a note",
     async () => {
-      await assertProperty(
-        fc.asyncProperty(sessionArbitrary(false), checkSession),
-        {
-          numRuns: 40,
-          id: "over generated sessions across a table and a note",
-        },
-      );
+      await assertProperty(fc.property(sessionArbitrary(false), checkSession), {
+        numRuns: 40,
+        id: "over generated sessions across a table and a note",
+      });
     },
     propertyTestTimeout(240_000),
   );
@@ -741,13 +738,10 @@ describe("live comment threads match the saved package after every step", () => 
   test(
     "over structure batches beside ranges that start or end inside links",
     async () => {
-      await assertProperty(
-        fc.asyncProperty(sessionArbitrary(true), checkSession),
-        {
-          numRuns: 40,
-          id: "over structure batches beside ranges that start or end inside links",
-        },
-      );
+      await assertProperty(fc.property(sessionArbitrary(true), checkSession), {
+        numRuns: 40,
+        id: "over structure batches beside ranges that start or end inside links",
+      });
     },
     propertyTestTimeout(240_000),
   );

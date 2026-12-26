@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -123,8 +123,8 @@ const outside = (
 describe("the span a restoration changes", () => {
   test(
     "is the stretch outside of which both contents are the same, and no smaller",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           contentArbitrary,
           fc.nat(),

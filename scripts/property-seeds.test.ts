@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 /**
  * The property-test seed discipline (test/property-testing.ts): per-commit
  * seeds under CI, a replay line on every failure, and the pinned regression
@@ -280,10 +280,10 @@ process.stdout.write(JSON.stringify(Object.keys(readSeedRegistry()).length));${t
       writeFileSync(
         fixture,
         `import { test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { assertProperty } from "../property-testing";
-test("nightly replay fixture", () => {
-  assertProperty(fc.property(fc.constant(false), (value) => value), { seed: 33, numRuns: 2, examples: [[true]], id: "nightly replay fixture" });
+test("nightly replay fixture", async () => {
+  await assertProperty(fc.property(fc.constant(false), (value) => value), { seed: 33, numRuns: 2, examples: [[true]], id: "nightly replay fixture" });
 });
 `,
       );
@@ -340,11 +340,11 @@ test("nightly replay fixture", () => {
     subprocessTestTimeout(),
   );
 
-  test("a failure names the seed, the path and a replay line for this test", () => {
+  test("a failure names the seed, the path and a replay line for this test", async () => {
     withEnv({});
     let message = "";
     try {
-      fc.assert(
+      await fc.assert(
         fc.property(fc.nat(), (value) => value < 50),
         propertyConfig({ seed: 1234, numRuns: 200 }),
       );
@@ -363,11 +363,11 @@ test("nightly replay fixture", () => {
     );
   });
 
-  test("a pin printed for a property with examples replays its counterexample", () => {
+  test("a pin printed for a property with examples replays its counterexample", async () => {
     withEnv({});
-    const failing = (): string => {
+    const failing = async (): Promise<string> => {
       try {
-        assertProperty(
+        await assertProperty(
           fc.property(fc.nat(), (value) => value < 50),
           {
             id: "pin past examples",
@@ -381,7 +381,7 @@ test("nightly replay fixture", () => {
       }
       return "";
     };
-    const first = failing();
+    const first = await failing();
     const pin = /Pin: add (\{.*?\}) \(with a note/.exec(first)?.[1];
     const entry = JSON.parse(pin as string) as {
       seed: number;
@@ -402,7 +402,7 @@ test("nightly replay fixture", () => {
         { ...entry, note: "test", date: "2026-11-05" },
       ],
     });
-    const replayed = failing();
+    const replayed = await failing();
     overridePinnedSeedsForTesting(undefined);
     expect(replayed).toContain("Pinned regression seed 1234");
     expect(/Counterexample: (.*)/.exec(replayed)?.[1]).toBe(
@@ -410,11 +410,11 @@ test("nightly replay fixture", () => {
     );
   });
 
-  test("a failing example prints a replay line and no pin", () => {
+  test("a failing example prints a replay line and no pin", async () => {
     withEnv({});
     let message = "";
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(fc.nat(), (value) => value !== 1_000_003),
         { id: "failing example", numRuns: 1, examples: [[1_000_003]] },
       );
@@ -425,11 +425,11 @@ test("nightly replay fixture", () => {
     expect(message).not.toContain("Pin: add");
   });
 
-  test("the replay line replays the failure", () => {
+  test("the replay line replays the failure", async () => {
     withEnv({});
-    const failing = (): string => {
+    const failing = async (): Promise<string> => {
       try {
-        fc.assert(
+        await fc.assert(
           fc.property(fc.array(fc.nat()), (values) => values.length < 3),
           propertyConfig({ numRuns: 200 }),
         );
@@ -438,7 +438,7 @@ test("nightly replay fixture", () => {
       }
       return "";
     };
-    const first = failing();
+    const first = await failing();
     const seed = /PROPERTY_TEST_SEED=(-?\d+)/.exec(first)?.[1];
     const shrunkPath = /PROPERTY_TEST_PATH='([\d:]+)'/.exec(first)?.[1];
     expect(seed).toBeDefined();
@@ -446,23 +446,23 @@ test("nightly replay fixture", () => {
       PROPERTY_TEST_SEED: seed as string,
       PROPERTY_TEST_PATH: shrunkPath as string,
     });
-    const replayed = failing();
+    const replayed = await failing();
     expect(/Counterexample: (.*)/.exec(replayed)?.[1]).toBe(
       /Counterexample: (.*)/.exec(first)?.[1] as string,
     );
   });
 
   describe("a replay of the case the replay line names", () => {
-    const record = (): {
+    const record = async (): Promise<{
       seed: string;
       path: string;
       digest: string;
       counterexample: string;
-    } => {
+    }> => {
       withEnv({});
       let message = "";
       try {
-        fc.assert(
+        await fc.assert(
           fc.property(fc.array(fc.nat()), (values) => values.length < 3),
           propertyConfig({ numRuns: 200 }),
         );
@@ -477,12 +477,12 @@ test("nightly replay fixture", () => {
         counterexample: /Counterexample: (.*)/.exec(message)?.[1] ?? "",
       };
     };
-    const outcome = (
+    const outcome = async (
       arbitrary: fc.Arbitrary<number[]>,
       holds: (values: number[]) => boolean,
-    ): string => {
+    ): Promise<string> => {
       try {
-        fc.assert(
+        await fc.assert(
           fc.property(arbitrary, holds),
           propertyConfig({ numRuns: 200 }),
         );
@@ -492,15 +492,15 @@ test("nightly replay fixture", () => {
       return "passed";
     };
 
-    test("reproduces the recorded counterexample when its path still leads there", () => {
-      const recorded = record();
+    test("reproduces the recorded counterexample when its path still leads there", async () => {
+      const recorded = await record();
       expect(recorded.digest).not.toBe("");
       withEnv({
         PROPERTY_TEST_SEED: recorded.seed,
         PROPERTY_TEST_PATH: recorded.path,
         PROPERTY_TEST_CASE: recorded.digest,
       });
-      const replayed = outcome(
+      const replayed = await outcome(
         fc.array(fc.nat()),
         (values) => values.length < 3,
       );
@@ -509,8 +509,8 @@ test("nightly replay fixture", () => {
       );
     });
 
-    test("fails as stale when the path leads elsewhere, even to a passing case", () => {
-      const recorded = record();
+    test("fails as stale when the path leads elsewhere, even to a passing case", async () => {
+      const recorded = await record();
       withEnv({
         PROPERTY_TEST_SEED: recorded.seed,
         PROPERTY_TEST_PATH: recorded.path,
@@ -518,17 +518,17 @@ test("nightly replay fixture", () => {
       });
       // Another generator: the path now names some other case, which passes.
       expect(
-        outcome(
+        await outcome(
           fc.array(fc.nat()).map((values) => values.map((value) => value + 1)),
           () => true,
         ),
       ).toContain("Stale replay");
     });
 
-    test("does not replay the property's pinned seeds first", () => {
+    test("does not replay the property's pinned seeds first", async () => {
       withEnv({});
       const pinnedSeed = 101;
-      const [poisoned] = fc.sample(fc.integer(), {
+      const [poisoned] = await fc.sample(fc.integer(), {
         seed: pinnedSeed,
         numRuns: 1,
       });
@@ -551,7 +551,7 @@ test("nightly replay fixture", () => {
     });
   });
 
-  test("under CI a failure also logs one machine-readable line", () => {
+  test("under CI a failure also logs one machine-readable line", async () => {
     withEnv({ CI: "true", GITHUB_SHA: "c".repeat(40) });
     const logged: string[] = [];
     const original = console.error;
@@ -559,12 +559,12 @@ test("nightly replay fixture", () => {
       logged.push(parts.join(" "));
     };
     try {
-      expect(() => {
+      await expect(
         fc.assert(
           fc.property(fc.nat(), (value) => value < 10),
           propertyConfig({ numRuns: 200 }),
-        );
-      }).toThrow();
+        ),
+      ).rejects.toThrow();
     } finally {
       console.error = original;
     }
@@ -606,8 +606,8 @@ describe("pinned regression seeds", () => {
   describe("counterexample digests", () => {
     const ID = "digested pin";
     // A property's case is the tuple of its arguments.
-    const firstCase = (seed: number): number =>
-      fc.sample(fc.integer(), { seed, numRuns: 1 })[0] ?? 0;
+    const firstCase = async (seed: number): Promise<number> =>
+      (await fc.sample(fc.integer(), { seed, numRuns: 1 }))[0] ?? 0;
     const pin = (digest: string) => ({
       ...entry(303),
       path: "0",
@@ -621,23 +621,25 @@ describe("pinned regression seeds", () => {
         { id: "digested pin", seed: 5, numRuns: 2 },
       );
 
-    test("a pin whose path reaches its counterexample replays it", () => {
+    test("a pin whose path reaches its counterexample replays it", async () => {
       withEnv({});
       overridePinnedSeedsForTesting({
-        [`${FILE}::${ID}`]: [pin(counterexampleDigest([firstCase(303)]))],
+        [`${FILE}::${ID}`]: [pin(counterexampleDigest([await firstCase(303)]))],
       });
       const seen: number[] = [];
-      run(seen);
-      expect(seen.at(0)).toBe(firstCase(303));
+      await run(seen);
+      expect(seen.at(0)).toBe(await firstCase(303));
     });
 
-    test("a pin whose path reaches another case fails as stale, even when it passes", () => {
+    test("a pin whose path reaches another case fails as stale, even when it passes", async () => {
       withEnv({});
       overridePinnedSeedsForTesting({ [`${FILE}::${ID}`]: [pin("00000000")] });
-      expect(() => run()).toThrow("Stale pin: seed 303 path 0");
+      await expect(async () => run()).rejects.toThrow(
+        "Stale pin: seed 303 path 0",
+      );
     });
 
-    test("a recording run writes the digest it reached instead of checking it", () => {
+    test("a recording run writes the digest it reached instead of checking it", async () => {
       const dir = mkdtempSync(path.join(tmpdir(), "pin-digests-"));
       const file = path.join(dir, "digests.jsonl");
       try {
@@ -646,11 +648,11 @@ describe("pinned regression seeds", () => {
           [`${FILE}::${ID}`]: [pin("00000000"), entry(404)],
         });
         const seen: number[] = [];
-        run(seen);
+        await run(seen);
         // Pins only: the pin with a path, then the pathless pin's run, no generated pass.
         expect(seen).toEqual([
-          firstCase(303),
-          ...fc.sample(fc.integer(), { seed: 404, numRuns: 2 }),
+          await firstCase(303),
+          ...(await fc.sample(fc.integer(), { seed: 404, numRuns: 2 })),
         ]);
         expect(
           readFileSync(file, "utf8")
@@ -662,7 +664,7 @@ describe("pinned regression seeds", () => {
             key: `${FILE}::${ID}`,
             seed: 303,
             path: "0",
-            digest: counterexampleDigest([firstCase(303)]),
+            digest: counterexampleDigest([await firstCase(303)]),
           },
         ]);
       } finally {
@@ -691,35 +693,35 @@ describe("pinned regression seeds", () => {
   });
 
   describe("nested presentation", () => {
-    test("a display rename keeps the logical property pin", () => {
+    test("a display rename keeps the logical property pin", async () => {
       withEnv({});
       overridePinnedSeedsForTesting({
         [`${FILE}::stable nested property`]: [entry(101)],
       });
       const seen: number[] = [];
-      assertProperty(
+      await assertProperty(
         fc.property(fc.integer(), (value) => {
           seen.push(value);
         }),
         { id: "stable nested property", seed: 5, numRuns: 2 },
       );
       expect(seen).toEqual([
-        ...fc.sample(fc.integer(), { seed: 101, numRuns: 2 }),
-        ...fc.sample(fc.integer(), { seed: 5, numRuns: 2 }),
+        ...(await fc.sample(fc.integer(), { seed: 101, numRuns: 2 })),
+        ...(await fc.sample(fc.integer(), { seed: 5, numRuns: 2 })),
       ]);
     });
   });
 
-  test("replay the pinned seeds before the generated runs", () => {
+  test("replay the pinned seeds before the generated runs", async () => {
     withEnv({});
     const pinned = [entry(101), entry(202)];
     overridePinnedSeedsForTesting({
       [`${FILE}::replay the pinned seeds before the generated runs`]: pinned,
     });
     const seen: number[] = [];
-    const drawnBy = (seed: number): number[] =>
+    const drawnBy = (seed: number): Promise<number[]> =>
       fc.sample(fc.integer({ min: 0, max: 1_000_000 }), { seed, numRuns: 3 });
-    assertProperty(
+    await assertProperty(
       fc.property(fc.integer({ min: 0, max: 1_000_000 }), (value) => {
         seen.push(value);
       }),
@@ -729,7 +731,11 @@ describe("pinned regression seeds", () => {
         id: "replay the pinned seeds before the generated runs",
       },
     );
-    expect(seen).toEqual([...drawnBy(101), ...drawnBy(202), ...drawnBy(5)]);
+    expect(seen).toEqual([
+      ...(await drawnBy(101)),
+      ...(await drawnBy(202)),
+      ...(await drawnBy(5)),
+    ]);
   });
 
   test("replay the pinned seeds for an async property too", async () => {
@@ -741,7 +747,7 @@ describe("pinned regression seeds", () => {
     });
     let runs = 0;
     await assertProperty(
-      fc.asyncProperty(fc.nat(), async () => {
+      fc.property(fc.nat(), async () => {
         runs += 1;
       }),
       {
@@ -753,14 +759,14 @@ describe("pinned regression seeds", () => {
     expect(runs).toBe(2 * 2);
   });
 
-  test("a pinned replay rejects when its raw property run completes zero cases", () => {
+  test("a pinned replay rejects when its raw property run completes zero cases", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({
       [`${FILE}::a pinned replay rejects when its raw property run completes zero cases`]:
         [{ ...entry(101), path: "0:1" }],
     });
     let cases = 0;
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         fc.property(fc.constant(1), () => {
           cases += 1;
@@ -772,17 +778,17 @@ describe("pinned regression seeds", () => {
           id: "a pinned replay rejects when its raw property run completes zero cases",
         },
       ),
-    ).toThrow(
+    ).rejects.toThrow(
       /Fuzz infrastructure: Fuzz run interrupted or executed zero cases/,
     );
     expect(cases).toBe(0);
   });
 
-  test("a generated pass rejects when its raw property run completes zero cases", () => {
+  test("a generated pass rejects when its raw property run completes zero cases", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({});
     let cases = 0;
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         fc.property(fc.constant(1), () => {
           cases += 1;
@@ -795,7 +801,7 @@ describe("pinned regression seeds", () => {
           id: "a generated pass rejects when its raw property run completes zero cases",
         },
       ),
-    ).toThrow(
+    ).rejects.toThrow(
       /Fuzz infrastructure: Fuzz run interrupted or executed zero cases/,
     );
     expect(cases).toBe(0);
@@ -813,7 +819,7 @@ describe("pinned regression seeds", () => {
     });
     const arbitrary = fc.integer({ min: 1_000, max: 1_000_000 });
     let runs = 0;
-    assertProperty(
+    await assertProperty(
       fc.property(arbitrary, () => {
         runs += 1;
       }),
@@ -827,7 +833,7 @@ describe("pinned regression seeds", () => {
     expect(runs).toBe(2);
     let asyncRuns = 0;
     await assertProperty(
-      fc.asyncProperty(arbitrary, async () => {
+      fc.property(arbitrary, async () => {
         asyncRuns += 1;
       }),
       {
@@ -839,10 +845,10 @@ describe("pinned regression seeds", () => {
     expect(asyncRuns).toBe(2);
   });
 
-  test("a replay deeper than one step still shrinks the case it finds failing", () => {
+  test("a replay deeper than one step still shrinks the case it finds failing", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({});
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         // The path's case is the second shrink of the first draw, about half of it.
         fc.property(fc.integer({ min: 0, max: 1_000_000 }), (value) => {
@@ -855,10 +861,10 @@ describe("pinned regression seeds", () => {
           id: "a replay deeper than one step still shrinks the case it finds failing",
         },
       ),
-    ).toThrow(/Counterexample: \[101\]/);
+    ).rejects.toThrow(/Counterexample: \[101\]/);
   });
 
-  test("pinned-only assertions never draw a fresh pass or scale its case count", () => {
+  test("pinned-only assertions never draw a fresh pass or scale its case count", async () => {
     withEnv({ PROPERTY_TEST_NUM_RUNS_FACTOR: "3" });
     const pinned = [entry(101), entry(202)];
     overridePinnedSeedsForTesting({
@@ -866,7 +872,7 @@ describe("pinned regression seeds", () => {
         pinned,
     });
     let runs = 0;
-    assertPinnedProperty(
+    await assertPinnedProperty(
       fc.property(fc.nat(), () => {
         runs += 1;
       }),
@@ -878,15 +884,15 @@ describe("pinned regression seeds", () => {
     expect(runs).toBe(pinned.length);
   });
 
-  test("pinned-only assertions fail when no fixed seed is registered", () => {
+  test("pinned-only assertions fail when no fixed seed is registered", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({});
-    expect(() =>
+    await expect(async () =>
       assertPinnedProperty(
         fc.property(fc.nat(), () => true),
         { id: "pinned-only assertions fail when no fixed seed is registered" },
       ),
-    ).toThrow(/No fixed regression seeds/);
+    ).rejects.toThrow(/No fixed regression seeds/);
   });
 
   test("fuzz health brackets pinned and generated runs", async () => {
@@ -901,12 +907,12 @@ describe("pinned regression seeds", () => {
       logged.push(String(line));
     });
     try {
-      assertProperty(
+      await assertProperty(
         fc.property(fc.constant(1), () => true),
         { numRuns: 1, id: "fuzz health brackets pinned and generated runs" },
       );
       await assertProperty(
-        fc.asyncProperty(fc.constant(1), async () => true),
+        fc.property(fc.constant(1), async () => true),
         {
           numRuns: 1,
           id: "fuzz health brackets async pinned and generated runs",
@@ -923,7 +929,7 @@ describe("pinned regression seeds", () => {
     expect(statuses).toEqual([...oneAssertion, ...oneAssertion]);
   });
 
-  test("explicit examples do not shift a pinned replay path", () => {
+  test("explicit examples do not shift a pinned replay path", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({
       [`${FILE}::explicit examples do not shift a pinned replay path`]: [
@@ -931,7 +937,7 @@ describe("pinned regression seeds", () => {
       ],
     });
     const seen: number[] = [];
-    assertProperty(
+    await assertProperty(
       fc.property(fc.nat({ max: 10 }), (value) => {
         seen.push(value);
       }),
@@ -943,7 +949,7 @@ describe("pinned regression seeds", () => {
       },
     );
     expect(seen.at(0)).toBe(
-      fc.sample(fc.nat({ max: 10 }), { seed: 101, numRuns: 1 }).at(0),
+      (await fc.sample(fc.nat({ max: 10 }), { seed: 101, numRuns: 1 })).at(0),
     );
     expect(seen).toContain(99);
   });
@@ -969,7 +975,7 @@ describe("pinned regression seeds", () => {
     }).fingerprint,
   });
 
-  test("expected seed fails if its bug is fixed", () => {
+  test("expected seed fails if its bug is fixed", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({
       [`${FILE}::expected seed fails if its bug is fixed`]: [
@@ -982,15 +988,15 @@ describe("pinned regression seeds", () => {
         },
       ],
     });
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         fc.property(fc.nat(), () => true),
         { id: "expected seed fails if its bug is fixed" },
       ),
-    ).toThrow(/remove expectedFailure/);
+    ).rejects.toThrow(/remove expectedFailure/);
   });
 
-  test("expected seed accepts only its recorded fingerprint", () => {
+  test("expected seed accepts only its recorded fingerprint", async () => {
     withEnv({});
     overridePinnedSeedsForTesting({
       [`${FILE}::expected seed accepts only its recorded fingerprint`]: [
@@ -1003,22 +1009,22 @@ describe("pinned regression seeds", () => {
         },
       ],
     });
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         fc.property(fc.nat(), () => {
           throw new Error("different bug");
         }),
         { id: "expected seed accepts only its recorded fingerprint" },
       ),
-    ).toThrow(/different bug/);
+    ).rejects.toThrow(/different bug/);
   });
 
-  test("matching expected seed runs once and the generated pass stays independent", () => {
+  test("matching expected seed runs once and the generated pass stays independent", async () => {
     withEnv({ PROPERTY_TEST_NUM_RUNS_FACTOR: "3" });
     const title =
       "matching expected seed runs once and the generated pass stays independent";
     const arb = fc.nat();
-    const replayValue = fc.sample(arb, { seed: 101, numRuns: 1 }).at(0);
+    const replayValue = (await fc.sample(arb, { seed: 101, numRuns: 1 })).at(0);
     overridePinnedSeedsForTesting({
       [`${FILE}::${title}`]: [
         {
@@ -1029,7 +1035,7 @@ describe("pinned regression seeds", () => {
     });
     let replays = 0;
     let generated = 0;
-    assertProperty(
+    await assertProperty(
       fc.property(arb, (value) => {
         if (value === replayValue) {
           replays += 1;
@@ -1049,7 +1055,7 @@ describe("pinned regression seeds", () => {
     expect(generated).toBe(6);
   });
 
-  test("expected seed does not excuse a failing generated pass", () => {
+  test("expected seed does not excuse a failing generated pass", async () => {
     withEnv({});
     const title = "expected seed does not excuse a failing generated pass";
     overridePinnedSeedsForTesting({
@@ -1060,7 +1066,7 @@ describe("pinned regression seeds", () => {
         },
       ],
     });
-    expect(() =>
+    await expect(async () =>
       assertProperty(
         fc.property(fc.constant(1), () => {
           throw new Error("known bug");
@@ -1071,7 +1077,7 @@ describe("pinned regression seeds", () => {
           id: "expected seed does not excuse a failing generated pass",
         },
       ),
-    ).toThrow(/Property failed/);
+    ).rejects.toThrow(/Property failed/);
   });
 
   test("async expected seed cannot bypass its ratchet with a reporter", async () => {
@@ -1088,20 +1094,20 @@ describe("pinned regression seeds", () => {
     });
     await expect(
       assertProperty(
-        fc.asyncProperty(fc.nat(), async () => true),
+        fc.property(fc.nat(), async () => true),
         {
-          asyncReporter: async () => {},
+          reporter: async () => {},
           id: "async expected seed cannot bypass its ratchet with a reporter",
         },
       ),
     ).rejects.toThrow(/remove expectedFailure/);
   });
 
-  test("known kind fails when one recorded cause is fixed", () => {
+  test("known kind fails when one recorded cause is fixed", async () => {
     withEnv({});
     const title = "known kind fails when one recorded cause is fixed";
     const bug = new Error("first cause");
-    expect(() =>
+    await expect(async () =>
       assertKnownProperty(
         fc.property(fc.constant(1), () => {
           throw bug;
@@ -1115,10 +1121,10 @@ describe("pinned regression seeds", () => {
           id: "known kind fails when one recorded cause is fixed",
         },
       ),
-    ).toThrow(/fixed: set this kind to holds/);
+    ).rejects.toThrow(/fixed: set this kind to holds/);
   });
 
-  test("known kind requires witnesses for every cause and propagates new failures", () => {
+  test("known kind requires witnesses for every cause and propagates new failures", async () => {
     withEnv({});
     const title =
       "known kind requires witnesses for every cause and propagates new failures";
@@ -1128,7 +1134,7 @@ describe("pinned regression seeds", () => {
       recordedFailure(title, first),
       recordedFailure(title, second),
     ];
-    assertKnownProperty(
+    await assertKnownProperty(
       fc.property(fc.integer(), (value) => {
         throw value === 1 ? first : second;
       }),
@@ -1139,7 +1145,7 @@ describe("pinned regression seeds", () => {
         id: "known kind requires witnesses for every cause and propagates new failures",
       },
     );
-    expect(() =>
+    await expect(async () =>
       assertKnownProperty(
         fc.property(fc.constant(1), () => {
           throw new Error("unexpected cause");
@@ -1151,15 +1157,15 @@ describe("pinned regression seeds", () => {
           id: "known kind propagates unexpected failures",
         },
       ),
-    ).toThrow(/Property failed/);
+    ).rejects.toThrow(/Property failed/);
   });
 
-  test("known fingerprint assigned to another kind cannot suppress its failure", () => {
+  test("known fingerprint assigned to another kind cannot suppress its failure", async () => {
     withEnv({});
     const title =
       "known fingerprint assigned to another kind cannot suppress its failure";
     const bug = new Error("shared symptom");
-    expect(() =>
+    await expect(async () =>
       assertKnownProperty(
         fc.property(fc.constantFrom("holds", "known"), () => {
           throw bug;
@@ -1176,15 +1182,15 @@ describe("pinned regression seeds", () => {
           id: "known fingerprint assigned to another kind cannot suppress its failure",
         },
       ),
-    ).toThrow(/Property failed/);
+    ).rejects.toThrow(/Property failed/);
   });
 
-  test("shared fingerprint requires a witness for each declared owner", () => {
+  test("shared fingerprint requires a witness for each declared owner", async () => {
     withEnv({});
     const title =
       "shared fingerprint requires a witness for each declared owner";
     const bug = new Error("shared symptom");
-    expect(() =>
+    await expect(async () =>
       assertKnownProperty(
         fc.property(fc.constantFrom("first", "second"), () => {
           throw bug;
@@ -1205,8 +1211,8 @@ describe("pinned regression seeds", () => {
           id: "shared fingerprint requires a witness for each declared owner",
         },
       ),
-    ).toThrow(/fixed: set this kind to holds/);
-    assertKnownProperty(
+    ).rejects.toThrow(/fixed: set this kind to holds/);
+    await assertKnownProperty(
       fc.property(fc.constantFrom("first", "second"), () => {
         throw bug;
       }),
@@ -1242,17 +1248,18 @@ describe("pinned regression seeds", () => {
     let after = 0;
     const bug = new Error("known bug");
     await assertKnownProperty(
-      fc
-        .asyncProperty(fc.constant(1), async () => {
-          throw bug;
-        })
-        .beforeEach(() => {
-          before += 1;
-        })
-        .afterEach(() => {
-          after += 1;
-        }),
+      fc.property(fc.constant(1), async () => {
+        throw bug;
+      }),
       {
+        plugins: [
+          fc.beforeEach(() => {
+            before += 1;
+          }),
+          fc.afterEach(() => {
+            after += 1;
+          }),
+        ],
         numRuns: 2,
         expectedFailures: [recordedFailure(title, bug)],
         id: "async known property executes hooks and requires a generated witness",
@@ -1388,7 +1395,7 @@ describe("test titles", () => {
 describe("per-test-file seed registry", () => {
   test(
     "split and join preserve generated registries",
-    () => {
+    async () => {
       const fragment = fc
         .array(fc.constantFrom("a", "é", "%", "_", "😀"), {
           minLength: 1,
@@ -1400,7 +1407,7 @@ describe("per-test-file seed registry", () => {
         .map(
           ([file, title]) => `scripts/${file}.test.ts::${title}::nested title`,
         );
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.dictionary(
             key,

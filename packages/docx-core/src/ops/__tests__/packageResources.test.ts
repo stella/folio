@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import {
@@ -92,8 +92,8 @@ const withParsedImage = (input: Document): Document => ({
   },
 });
 
-test("binary resource operations survive JSON and undo restores exact package field presence", () => {
-  assertProperty(
+test("binary resource operations survive JSON and undo restores exact package field presence", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.uint8Array({ maxLength: 128 }), {
         minLength: 8,

@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -107,7 +107,7 @@ describe("section endpoints beside a changed final section", () => {
     "the comparison returns a redline that resolves to each side's sections",
     async () => {
       await fc.assert(
-        fc.asyncProperty(drawnBody, drawnBody, async (baseBody, targetBody) => {
+        fc.property(drawnBody, drawnBody, async (baseBody, targetBody) => {
           const base = await createDocx(documentOf(baseBody));
           const target = await createDocx(documentOf(targetBody));
           const result = await compareDocx(base, target, {

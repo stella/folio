@@ -5,7 +5,7 @@
  */
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -123,7 +123,11 @@ test(
           },
         };
         const at = (offset = 0) =>
-          ({ story: "main", blockId: "00000002", offset }) as const;
+          ({
+            story: "main",
+            blockId: "00000002",
+            offset,
+          }) as const;
         const create = {
           type: DOCUMENT_OP_TYPES.CREATE_COMMENT,
           comment: {

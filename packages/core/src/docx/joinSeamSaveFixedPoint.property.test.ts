@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -116,8 +116,8 @@ const text = fc
   })
   .map((letters) => letters.join(""));
 
-test("joined seams reach the parser's fixed point without crossing authored boundaries", () => {
-  assertProperty(
+test("joined seams reach the parser's fixed point without crossing authored boundaries", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       for (const italic of [false, true]) {
         const properties = `<w:rPr><w:b/>${italic ? "<w:i/>" : ""}</w:rPr>`;
@@ -156,8 +156,8 @@ test("joined seams reach the parser's fixed point without crossing authored boun
   );
 });
 
-test("different run records keep both sides of a joined seam", () => {
-  assertProperty(
+test("different run records keep both sides of a joined seam", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       for (const [leftProps, rightProps, leftAttrs, rightAttrs] of [
         ["<w:b/>", "<w:i/>", "", ""],
@@ -189,8 +189,8 @@ test("different run records keep both sides of a joined seam", () => {
   );
 });
 
-test("alike authored containers on opposite sides of a join retain their identities", () => {
-  assertProperty(
+test("alike authored containers on opposite sides of a join retain their identities", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       const run = (value: string) =>
         `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
@@ -230,8 +230,8 @@ test("alike authored containers on opposite sides of a join retain their identit
   );
 });
 
-test("a join changes only its seam even when other authored runs could merge", () => {
-  assertProperty(
+test("a join changes only its seam even when other authored runs could merge", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       const run = (value: string) =>
         ({
@@ -273,8 +273,8 @@ test("a join changes only its seam even when other authored runs could merge", (
   );
 });
 
-test("equal run attributes in different orders merge and restore each original order", () => {
-  assertProperty(
+test("equal run attributes in different orders merge and restore each original order", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       const document = {
         package: {
@@ -297,8 +297,8 @@ test("equal run attributes in different orders merge and restore each original o
   );
 });
 
-test("equivalent nested formatting spellings merge and undo restores their exact records", () => {
-  assertProperty(
+test("equivalent nested formatting spellings merge and undo restores their exact records", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       const body = parseDocumentBody(
         wrapBody(
@@ -330,8 +330,8 @@ test("equivalent nested formatting spellings merge and undo restores their exact
   );
 });
 
-test("splitting authored alike runs restores their segmentation and identities exactly", () => {
-  assertProperty(
+test("splitting authored alike runs restores their segmentation and identities exactly", async () => {
+  await assertProperty(
     fc.property(text, text, (left, right) => {
       const run = (value: string) =>
         ({

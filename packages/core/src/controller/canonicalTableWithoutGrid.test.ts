@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOp,
@@ -136,7 +136,7 @@ const CASES = fc
 describe("column operations on a table whose file states no widths", () => {
   test("give the default engine's package in the canonical session, pending, accepted, rejected and resolved there", async () => {
     await assertProperty(
-      fc.asyncProperty(CASES, (example) => sameAsDefaultEngine(example)),
+      fc.property(CASES, (example) => sameAsDefaultEngine(example)),
       {
         numRuns: 40,
         id: "column operations on a table whose file states no widths give the default engine's package in the canonical session",

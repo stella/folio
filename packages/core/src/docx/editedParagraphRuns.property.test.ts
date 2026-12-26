@@ -3,7 +3,7 @@
  * the package held it: the reviewer changed one word, not the paragraph.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -156,7 +156,7 @@ test(
   async () => {
     const template = await sourcePackage();
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         runsArbitrary(10),
         referenceArbitrary,
         runsArbitrary(20),

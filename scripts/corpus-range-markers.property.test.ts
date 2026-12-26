@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { parseDocx } from "@stll/folio-core/docx/parser";
@@ -307,7 +307,7 @@ describe("range markers keep every attribute a real save re-serializes", () => {
   for (const marker of MARKER_NAMES) {
     test(`w:${marker}`, async () => {
       await fc.assert(
-        fc.asyncProperty(markerCase(marker), async (subject) => {
+        fc.property(markerCase(marker), async (subject) => {
           const { documentXml, violations } = await saveEdited({
             subject,
             viaEditor: false,
@@ -333,7 +333,7 @@ describe("what the editor projection carries, it carries whole", () => {
     test(`w:${marker}`, async () => {
       const projection = EDITOR_PROJECTION[marker];
       await fc.assert(
-        fc.asyncProperty(markerCase(marker), async (subject) => {
+        fc.property(markerCase(marker), async (subject) => {
           const { documentXml, violations } = await saveEdited({
             subject,
             viaEditor: true,

@@ -12,7 +12,7 @@ import { panic } from "better-result";
  * that a record holding nothing authored stays apart.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -325,8 +325,8 @@ const expectInPlace = (
     }
 };
 
-test("a paragraph break and one deletion: no comment or bookmark boundary moves into or out of a record and no two records join, in any decision, order or batching", () => {
-  assertProperty(
+test("a paragraph break and one deletion: no comment or bookmark boundary moves into or out of a record and no two records join, in any decision, order or batching", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("text-direction wrapper", "content control", "link"),
       fc.constantFrom(...SOURCES),

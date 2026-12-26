@@ -6,7 +6,7 @@
  */
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import { coverageSample } from "../../../../../../test/property-coverage";
@@ -257,8 +257,8 @@ const textIn = (document: Document, story: OpStory): string =>
 
 test(
   "peers agree on a mark an undo leaves at the end, and it is decided exactly",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(scenario, (picked) => {
         const settled = settle(picked);
         expect(settled.undone).toBe(true);
@@ -289,8 +289,8 @@ test(
   propertyTestTimeout(30_000),
 );
 
-test("the cases leave a standing and a concurrent mark at the end of every container", () => {
-  const ended = coverageSample(scenario, 300).filter(
+test("the cases leave a standing and a concurrent mark at the end of every container", async () => {
+  const ended = (await coverageSample(scenario, 300)).filter(
     (picked) => settle(picked).endsPending,
   );
   expect(new Set(ended.map(({ place, mark }) => `${place} ${mark}`)).size).toBe(

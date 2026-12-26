@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -55,8 +55,8 @@ const reference = (
   return { boundaries, seams };
 };
 
-test("the compact gap table answers what per-offset gap and seam lists answered", () => {
-  assertProperty(
+test("the compact gap table answers what per-offset gap and seam lists answered", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 1, max: 12 }).chain((offsets) =>
         fc.record({

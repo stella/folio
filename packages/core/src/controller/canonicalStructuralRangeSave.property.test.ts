@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { validateDocxPackage } from "@stll/docx-core";
@@ -322,7 +322,7 @@ test(
   "structural saves of documents with bookmarks, fields, comments, moves and permissions splice to the session's document",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fixtureArb,
         fc.array(stepArb, { minLength: 1, maxLength: 4 }),
         async (fixture, steps) => {

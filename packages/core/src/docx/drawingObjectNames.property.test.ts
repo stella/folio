@@ -27,7 +27,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -299,7 +299,7 @@ describe("drawing object names survive both save paths", () => {
       const template = await parse(await createEmptyDocx());
 
       await fc.assert(
-        fc.asyncProperty(drawingCase, async (drawing) => {
+        fc.property(drawingCase, async (drawing) => {
           const authored = withDrawing(template, drawing);
           const expected = namesAfterSave(drawing.names);
 

@@ -10,11 +10,12 @@
  */
 
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../../test/property-testing";
 import * as topLevelConversion from "../../layout-bridge/convert/topLevelConversion";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
@@ -95,7 +96,7 @@ describe("fresh-render equivalence", () => {
     },
   );
 
-  test("a load changing font alternates and one paragraph matches a cold measure", () => {
+  test("a load changing font alternates and one paragraph matches a cold measure", async () => {
     const fontFamily = schema.marks["fontFamily"]?.create({
       ascii: "Brand Face",
       hAnsi: "Brand Face",
@@ -122,9 +123,9 @@ describe("fresh-render equivalence", () => {
       return document;
     };
 
-    withFakeTextMeasure(
-      () => {
-        fc.assert(
+    await withFakeTextMeasure(
+      async () => {
+        await fc.assert(
           fc.property(fc.constantFrom("Cambria", "Calibri"), (newAlternate) => {
             const rig = createFreshRenderRig({
               initialDoc: makeDoc(),
@@ -165,9 +166,9 @@ describe("fresh-render equivalence", () => {
     );
   });
 
-  test("no pass lays out a replaced state, and the settled layout equals a fresh one", () => {
-    withFakeTextMeasure(() => {
-      fc.assert(
+  test("no pass lays out a replaced state, and the settled layout equals a fresh one", async () => {
+    await withFakeTextMeasure(async () => {
+      await fc.assert(
         fc.property(scenarios, (scenario) => {
           const verdict = runFreshRenderScenario({ scenario, ext: null });
           expect(verdict.staleCommits).toEqual([]);
@@ -179,12 +180,12 @@ describe("fresh-render equivalence", () => {
   });
 
   describe("oracle self-check against the #1142 mutant", () => {
-    const mutantIsCaught = (
+    const mutantIsCaught = async (
       oracle: (verdict: FreshRenderVerdict) => boolean,
-    ): boolean => {
+    ): Promise<boolean> => {
       let caught = false;
-      withFakeTextMeasure(() => {
-        const result = fc.check(
+      await withFakeTextMeasure(async () => {
+        const result = await runDetails(
           fc.property(scenarios, (scenario) =>
             oracle(
               runFreshRenderScenario({
@@ -201,12 +202,12 @@ describe("fresh-render equivalence", () => {
       return caught;
     };
 
-    test("the stale-commit oracle catches it", () => {
-      expect(mutantIsCaught(noStaleCommit)).toBe(true);
+    test("the stale-commit oracle catches it", async () => {
+      expect(await mutantIsCaught(noStaleCommit)).toBe(true);
     });
 
-    test("the fresh-layout oracle catches it", () => {
-      expect(mutantIsCaught(committedIsFresh)).toBe(true);
+    test("the fresh-layout oracle catches it", async () => {
+      expect(await mutantIsCaught(committedIsFresh)).toBe(true);
     });
   });
 
@@ -440,9 +441,9 @@ describe("fresh-render equivalence", () => {
       return { committed: rig.committed(), fresh: rig.fresh() };
     };
 
-    test("Enter, join, cell edits and line changes match a fresh layout", () => {
-      withFakeTextMeasure(() => {
-        fc.assert(
+    test("Enter, join, cell edits and line changes match a fresh layout", async () => {
+      await withFakeTextMeasure(async () => {
+        await fc.assert(
           fc.property(
             fc.array(richOpArb, { minLength: 1, maxLength: 6 }),
             (ops) => {
@@ -455,14 +456,14 @@ describe("fresh-render equivalence", () => {
       });
     });
 
-    test("mutant check: skipping list-counter checkpoint comparison fails the fresh-render oracle", () => {
+    test("mutant check: skipping list-counter checkpoint comparison fails the fresh-render oracle", async () => {
       const spy = spyOn(topLevelConversion, "sameCheckpoint").mockReturnValue(
         true,
       );
       try {
         let caught = false;
-        withFakeTextMeasure(() => {
-          const result = fc.check(
+        await withFakeTextMeasure(async () => {
+          const result = await runDetails(
             fc.property(
               fc.constant<readonly RichEditOp[]>([{ kind: "enterNumbered" }]),
               (ops) => {
@@ -480,7 +481,7 @@ describe("fresh-render equivalence", () => {
       }
     });
 
-    test("mutant check: removing fix 2 (% label without numPr treated as list-independent) fails the fresh-render oracle", () => {
+    test("mutant check: removing fix 2 (% label without numPr treated as list-independent) fails the fresh-render oracle", async () => {
       const spy = spyOn(
         listMarkerMod,
         "listMarkerMayTouchCounters",
@@ -492,8 +493,8 @@ describe("fresh-render equivalence", () => {
       );
       try {
         let caught = false;
-        withFakeTextMeasure(() => {
-          const result = fc.check(
+        await withFakeTextMeasure(async () => {
+          const result = await runDetails(
             fc.property(
               fc.constant<readonly RichEditOp[]>([{ kind: "enterNumbered" }]),
               (ops) => {

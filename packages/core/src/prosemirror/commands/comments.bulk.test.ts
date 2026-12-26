@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { history } from "prosemirror-history";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import {
@@ -595,8 +595,8 @@ describe("headless bulk revision resolution equivalence", () => {
     { mode: "accept", revisionType: "deletion" },
   ] as const)(
     "$mode canonicalizes an emptied field with the per-change position map",
-    ({ mode, revisionType }) => {
-      assertProperty(
+    async ({ mode, revisionType }) => {
+      await assertProperty(
         fc.property(
           fc.array(fc.constantFrom("text", "tab"), {
             minLength: 1,
@@ -674,8 +674,8 @@ describe("headless bulk revision resolution equivalence", () => {
     },
   );
 
-  test("matches the legacy small-document semantics across generated nested revisions", () => {
-    assertProperty(
+  test("matches the legacy small-document semantics across generated nested revisions", async () => {
+    await assertProperty(
       fc.property(fc.integer({ min: 1, max: 100_000 }), (seed) => {
         const doc = generatedDocument(seed, 4);
 

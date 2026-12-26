@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Schema } from "prosemirror-model";
 
 import {
@@ -59,8 +59,8 @@ const sameValue = (left: unknown, right: unknown): boolean => {
 describe("createMarkInterner", () => {
   test(
     "shares an instance only between marks ProseMirror finds equal and identical",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.clone(attrs, 2), attrs, ([left, leftCopy], right) => {
           const createMark = createMarkInterner(testSchema);
           const leftMark = createMark("probe", left);

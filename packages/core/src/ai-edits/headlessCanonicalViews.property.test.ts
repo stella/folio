@@ -25,7 +25,7 @@
 
 import { panic, type Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -370,7 +370,7 @@ describe("a canonical reviewer's resolved views", () => {
         namedProperty(
           "views.resolved-as-review-rules",
           "Resolved views read as the review rules resolve them",
-          fc.asyncProperty(reviewerDocumentArbitrary, async (document) => {
+          fc.property(reviewerDocumentArbitrary, async (document) => {
             const buffer = await packaged(document);
             if (buffer !== null)
               await viewLaws(buffer, "known-input-boundaries");

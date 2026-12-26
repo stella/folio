@@ -18,7 +18,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RESERVED_NOTE_REFERENCE_IDS } from "../packages/docx-core/src/model/content";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
@@ -341,7 +341,7 @@ describe("a slot that survives its representative value survives the rest of its
         for (const subject of subjects) {
           const { values } = valuesForType(space.index, subject.slot.typeQName);
           await assertProperty(
-            fc.asyncProperty(fc.constantFrom(...values), async (value) => {
+            fc.property(fc.constantFrom(...values), async (value) => {
               const candidate: Subject = {
                 kind: "attribute",
                 slot: subject.slot,

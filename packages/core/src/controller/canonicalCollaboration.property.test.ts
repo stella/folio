@@ -1,12 +1,13 @@
 import { panic, Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import { canonicalSnapshotId } from "../canonical/canonicalRoomBase";
 import {
@@ -382,7 +383,7 @@ const law = (
   fault: CanonicalCollaborationFault | undefined,
   coverage: Coverage,
 ) =>
-  fc.asyncProperty(
+  fc.property(
     fc.integer({ min: 3, max: MAX_PEERS }),
     fc.boolean(),
     fc.array(commandArbitrary, { minLength: 10, maxLength: 50 }),
@@ -486,7 +487,7 @@ test("peers joined to a room through the controller converge on the authority's 
 });
 
 test("the property catches remote batches applied without the pending rebase", async () => {
-  const result = await fc.check(
+  const result = await runDetails(
     law("unrebasedRemote", emptyCoverage()),
     propertyConfig({ numRuns: 100, endOnFailure: true, examples: EXAMPLES }),
   );
@@ -494,7 +495,7 @@ test("the property catches remote batches applied without the pending rebase", a
 });
 
 test("the property catches a resubmission under a fresh operation id", async () => {
-  const result = await fc.check(
+  const result = await runDetails(
     law("freshOpIdOnResubmit", emptyCoverage()),
     propertyConfig({ numRuns: 100, endOnFailure: true, examples: EXAMPLES }),
   );

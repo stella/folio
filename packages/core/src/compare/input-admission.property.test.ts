@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -608,7 +608,7 @@ const assertAdmissionAgreement = async (
   fetchSpy: ReturnType<typeof spyOn>,
 ): Promise<void> => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       mutationArbitrary,
       fc.constantFrom(...SIDES),
       fc.constantFrom(...UNVERIFIED_MODES),

@@ -1,5 +1,5 @@
 import { describe, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -219,8 +219,8 @@ const occurrences = (needle: string, haystack: string): number =>
   haystack.split(needle).length - 1;
 
 describe("markdown bridge — round-trip (properties)", () => {
-  test("loose list items are idempotent after markdown bridge normalization", () => {
-    fc.assert(
+  test("loose list items are idempotent after markdown bridge normalization", async () => {
+    await fc.assert(
       fc.property(
         looseListItemMarkdown(),
         (source) => normalize(normalize(source)) === normalize(source),
@@ -229,7 +229,7 @@ describe("markdown bridge — round-trip (properties)", () => {
     );
   });
 
-  test("every sentinel survives ordered/mixed nested lists and block content in an item", () => {
+  test("every sentinel survives ordered/mixed nested lists and block content in an item", async () => {
     // Not asserting full idempotency here (unlike the property above): a
     // table/code block/blockquote inside a list item exports as a following
     // sibling block (see content.ts), and when that item has a later sibling
@@ -242,7 +242,7 @@ describe("markdown bridge — round-trip (properties)", () => {
     // fix, and not data loss: every sentinel still appears exactly once,
     // which is what this oracle checks). Losing or duplicating a sentinel
     // would still fail this property.
-    fc.assert(
+    await fc.assert(
       fc.property(nestedListShapeMarkdown(), ({ markdown, sentinels }) => {
         const once = normalize(markdown);
         return sentinels.every((sentinel) => occurrences(sentinel, once) === 1);

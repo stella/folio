@@ -4,7 +4,7 @@
  * document defaults, the numbering level and the text.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -54,7 +54,7 @@ const lang = (value: string | undefined): string =>
 
 test("a list number is written in the language of its paragraph mark", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         format: fc.constantFrom(...FORMATS),
         defaults: language,

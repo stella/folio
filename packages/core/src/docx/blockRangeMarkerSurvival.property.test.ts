@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -138,7 +138,7 @@ const positionsOf = (xml: string, markers: readonly string[]): number[] =>
 describe("a range marker between blocks survives a save", () => {
   test("every marker kind, in every block position, comes back in place", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...MARKER_KINDS),
         fc.constantFrom(...PLACEMENT_VALUES),
         fc.integer({ min: 1, max: 5000 }),

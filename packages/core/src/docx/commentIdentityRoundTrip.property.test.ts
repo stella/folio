@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -312,7 +312,7 @@ const commentOrder = (document: Document): number[] =>
 describe("a comment keeps its own identity across a round trip", () => {
   test("parse → save → parse moves no comment's facts onto another id", async () => {
     await fc.assert(
-      fc.asyncProperty(commentForest, async (forest) => {
+      fc.property(commentForest, async (forest) => {
         const parsed = await parseDocx(await buildDocx(forest), {
           preloadFonts: false,
         });
@@ -337,7 +337,7 @@ describe("a comment keeps its own identity across a round trip", () => {
 
   test("the editor round trip moves no comment's facts onto another id", async () => {
     await fc.assert(
-      fc.asyncProperty(commentForest, async (forest) => {
+      fc.property(commentForest, async (forest) => {
         const parsed = await parseDocx(await buildDocx(forest), {
           preloadFonts: false,
         });

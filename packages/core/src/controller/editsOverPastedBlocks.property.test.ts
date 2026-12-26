@@ -7,7 +7,7 @@
  * A case plays at most five actions twice on a small shape, about 300 ms.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { AllSelection } from "prosemirror-state";
 
 import {
@@ -107,7 +107,7 @@ test(
   "a suggested edit over pasted blocks resolves to the direct edit or the source",
   async () => {
     await assertProperty(
-      fc.asyncProperty(traces, async (trace) => {
+      fc.property(traces, async (trace) => {
         const source = await parseShapeDocument(
           new Uint8Array(await shapeArrayBuffer(documentShape(trace.shape))),
         );

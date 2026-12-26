@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -201,7 +201,7 @@ const scenarioArbitrary = fc
 
 test("suggested section breaks accept to the edited document and reject to the original, before and after a save", async () => {
   await assertProperty(
-    fc.asyncProperty(scenarioArbitrary, async ({ sections, commands }) => {
+    fc.property(scenarioArbitrary, async ({ sections, commands }) => {
       const source = documentOf(sections);
       const suggest = async () => {
         const session = await open(source);

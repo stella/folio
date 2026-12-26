@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -56,8 +56,8 @@ const operations = fc
 
 test(
   "orders a batch as the rule states",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(operations, (batch) => {
         expect(
           outcomeOf(() =>

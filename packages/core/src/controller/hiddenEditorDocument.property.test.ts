@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
@@ -150,7 +150,10 @@ describe("the hidden editor's document in a canonical session", () => {
     const api = createHiddenEditorApi({
       // SAFETY: This fixture supplies only the view state to distinguish it from the loaded model.
       // eslint-disable-next-line typescript/no-unsafe-type-assertion
-      getView: () => ({ state }) as EditorView,
+      getView: () =>
+        ({
+          state,
+        }) as EditorView,
       getDocumentContext: () => session,
       getCanonicalDocument: () => session,
       isDestroying: () => false,

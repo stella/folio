@@ -6,12 +6,13 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   alignFolioContentBlocks,
@@ -103,8 +104,8 @@ const similarBlocksOf = (story: Story, kind: string) => {
 
 test(
   "a saved minted mark cannot outrank a more similar surviving paragraph",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 8 }), (sharedWords) => {
         const shared = wordsOf(0, sharedWords);
         for (const baseStability of ["stable", "positional"] as const) {
@@ -451,8 +452,8 @@ test("retired identity evidence uses the complete document across structural par
 describe("a paragraph id the content does not agree with", () => {
   test(
     "pairs a story with itself as if the ids were not there",
-    () => {
-      assertProperty(law("paragraph"), {
+    async () => {
+      await assertProperty(law("paragraph"), {
         id: "shuffled paragraph ids pair a story with itself",
         numRuns: 200,
       });
@@ -462,8 +463,8 @@ describe("a paragraph id the content does not agree with", () => {
 
   test(
     "unique surviving text keeps its pairing when a deleted tail leaves its mark id",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             surviving: fc.integer({ min: 1, max: 8 }),
@@ -591,8 +592,8 @@ describe("a paragraph id the content does not agree with", () => {
 
   test(
     "unique exact counterparts outweigh rebound ids despite similar wording",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(storyArbitrary, (story) => {
           for (const kind of ["paragraph", "heading", "listItem"]) {
             const { base, revised } = similarBlocksOf(story, kind);
@@ -801,10 +802,10 @@ describe("a paragraph id the content does not agree with", () => {
 
   test(
     "the law catches an id trusted without its content",
-    () => {
+    async () => {
       // Blocks outside the paragraph family keep their id's word, so the
       // same shuffle pairs them by id across their content.
-      const result = fc.check(
+      const result = await runDetails(
         law("drawing"),
         propertyConfig({
           numRuns: 1,

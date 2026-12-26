@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
@@ -407,8 +407,8 @@ describe("canonical session", () => {
     expect(toProseDoc(reopened).textContent).toBe(state.doc.textContent);
   });
 
-  test("every table paragraph address round-trips through its projected position", () => {
-    assertProperty(
+  test("every table paragraph address round-trips through its projected position", async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.stringMatching(/^[a-z]{0,12}$/u), {
           minLength: 1,
@@ -1284,7 +1284,7 @@ describe("canonical session", () => {
 
   test("canonical input sequences keep the projection, inverse history and refusal atomic", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         seedArbitrary,
         fc.array(seedArbitrary, { minLength: 18, maxLength: 24 }),
         async (generated, inputs) => {
@@ -2443,7 +2443,7 @@ describe("canonical tracked input", () => {
 
   test("generated replacements lower tracked batches and resolution shares exact inverse history", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             index: fc.nat(50),

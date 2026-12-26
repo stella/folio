@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -132,8 +132,8 @@ const markupOf = (content: readonly ParagraphContent[]) => {
 };
 
 describe("the reader's fold of the LISTNUM fields that open a paragraph", () => {
-  test("every item keeps its place, and a capture stands for the item that was there", () => {
-    assertProperty(
+  test("every item keeps its place, and a capture stands for the item that was there", async () => {
+    await assertProperty(
       fc.property(contentArbitrary, (content) => {
         const source = markupOf(content);
 
@@ -158,8 +158,8 @@ describe("the reader's fold of the LISTNUM fields that open a paragraph", () => 
     );
   });
 
-  test("the captures are the fields ahead of anything shown, and the tabs that follow them", () => {
-    assertProperty(
+  test("the captures are the fields ahead of anything shown, and the tabs that follow them", async () => {
+    await assertProperty(
       fc.property(contentArbitrary, (content) => {
         const fold = foldListNumberFields(content, markupOf(content));
 
@@ -204,8 +204,8 @@ describe("the reader's fold of the LISTNUM fields that open a paragraph", () => 
     );
   });
 
-  test("an item with no markup to stand for it is left as it is", () => {
-    assertProperty(
+  test("an item with no markup to stand for it is left as it is", async () => {
+    await assertProperty(
       fc.property(contentArbitrary, (content) => {
         const fold = foldListNumberFields(content, () => undefined);
 
@@ -257,8 +257,8 @@ const carriedOut = (
   });
 
 describe("the rule for which captures stay hidden", () => {
-  test("a marker that shows no fields hides none", () => {
-    assertProperty(
+  test("a marker that shows no fields hides none", async () => {
+    await assertProperty(
       fc.property(itemsArbitrary, (items) => {
         const plan = planListNumberFold(items, false);
 
@@ -270,8 +270,8 @@ describe("the rule for which captures stay hidden", () => {
     );
   });
 
-  test("it reorders nothing but one stretch of captures, and keeps every item once", () => {
-    assertProperty(
+  test("it reorders nothing but one stretch of captures, and keeps every item once", async () => {
+    await assertProperty(
       fc.property(itemsArbitrary, (items) => {
         const plan = planListNumberFold(items, true);
 
@@ -293,8 +293,8 @@ describe("the rule for which captures stay hidden", () => {
     );
   });
 
-  test("a hidden capture has nothing shown ahead of it, and the marker shows exactly the hidden fields", () => {
-    assertProperty(
+  test("a hidden capture has nothing shown ahead of it, and the marker shows exactly the hidden fields", async () => {
+    await assertProperty(
       fc.property(itemsArbitrary, (items) => {
         const plan = planListNumberFold(items, true);
         const after = carriedOut(items, plan);
@@ -333,8 +333,8 @@ describe("the rule for which captures stay hidden", () => {
     );
   });
 
-  test("one pass is enough: the items it leaves are already in the form it allows", () => {
-    assertProperty(
+  test("one pass is enough: the items it leaves are already in the form it allows", async () => {
+    await assertProperty(
       fc.property(itemsArbitrary, (items) => {
         const first = planListNumberFold(items, true);
         const after = carriedOut(items, first);

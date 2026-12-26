@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   paragraph,
@@ -32,7 +32,7 @@ test(
       ).arrayBuffer(),
     );
     await assertProperty(
-      fc.asyncProperty(fc.integer({ min: 2000, max: 2015 }), async (seed) => {
+      fc.property(fc.integer({ min: 2000, max: 2015 }), async (seed) => {
         const result = await checkMutatedDocument(source, seed, neutral);
         expect(result.features["sectionBreak"]).toBeGreaterThan(0);
         expect(

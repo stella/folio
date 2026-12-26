@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deepStrictEqual, notDeepStrictEqual } from "node:assert/strict";
 
 import {
@@ -282,8 +282,8 @@ test("presence metadata cannot traverse an inherited intermediate object", () =>
   expect(Object.hasOwn(op, "inherited")).toBe(false);
 });
 
-test("generated multi-step transported operations keep exact immediate undo and the complete journal", () => {
-  assertProperty(
+test("generated multi-step transported operations keep exact immediate undo and the complete journal", async () => {
+  await assertProperty(
     fc.property(
       fc.array(
         fc.record({
@@ -461,8 +461,8 @@ const propertyRecords = (document: Document) => {
   return { paragraph: paragraph.formatting, run: run.formatting };
 };
 
-test("generated property patches preserve omitted, owned undefined and concrete values through every inverse", () => {
-  assertProperty(
+test("generated property patches preserve omitted, owned undefined and concrete values through every inverse", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("omitted", "undefined", "concrete"),
       fc.constantFrom("omitted", "undefined", "concrete"),
@@ -645,8 +645,8 @@ test("stale property preconditions distinguish absent fields from owned undefine
   }
 });
 
-test("generated paragraph mark cut-depth presence survives captured journals and exact histories", () => {
-  assertProperty(
+test("generated paragraph mark cut-depth presence survives captured journals and exact histories", async () => {
+  await assertProperty(
     fc.property(fc.integer({ min: 1, max: 2147483647 }), (depth) => {
       const marks = [
         { kind: "ins", info: { id: 20, author: "Source" } },
@@ -727,8 +727,8 @@ test("generated paragraph mark cut-depth presence survives captured journals and
   );
 });
 
-test("generated split marks transport source cut depths without losing independent authored bidi siblings", () => {
-  assertProperty(
+test("generated split marks transport source cut depths without losing independent authored bidi siblings", async () => {
+  await assertProperty(
     fc.property(fc.integer({ min: 0, max: 3 }), (offset) => {
       const document = {
         package: {

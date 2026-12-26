@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { validateDocxPackage } from "@stll/docx-core";
@@ -233,7 +233,7 @@ const saveAll = async (session: {
 
 test("a canonical save writes replaced styles, style defaults and media as the session holds them, and nothing else", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...KINDS),
       fc.integer({ min: 3, max: 255 }),
       async (kind, value) => {

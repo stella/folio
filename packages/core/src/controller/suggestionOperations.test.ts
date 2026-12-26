@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -302,8 +302,8 @@ describe("suggestionOperations", () => {
     .array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 5 })
     .map((words) => words.join(" "));
 
-  test("every suggestion is applied or stale, and the receipts name each changed paragraph", () => {
-    assertProperty(
+  test("every suggestion is applied or stale, and the receipts name each changed paragraph", async () => {
+    await assertProperty(
       fc.property(
         fc.array(paragraphArb, { minLength: 1, maxLength: 4 }),
         fc.array(

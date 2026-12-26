@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -11,8 +11,8 @@ import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-test("generated lifecycle inverses preserve absent and own-undefined maps and final properties", () => {
-  assertProperty(
+test("generated lifecycle inverses preserve absent and own-undefined maps and final properties", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom("headers" as const, "footers" as const),
       fc.constantFrom("story" as const, "section" as const),

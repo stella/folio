@@ -7,7 +7,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as ProseNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
@@ -232,7 +232,7 @@ const PASTES = ["ownCopy", "html"] as const;
 describe("copied drawings", () => {
   test("a copy within its document saves the shape properties it was copied with", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         drawing,
         fc.constantFrom("keyboard", "drag"),
         async ({ mapping, ...box }, gesture) => {
@@ -280,7 +280,7 @@ describe("copied drawings", () => {
 
   test("a copy in another document paints the colors of its source", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         drawing,
         fc.constantFrom(...MAPPINGS),
         fc.constantFrom(...PASTES),

@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -159,7 +159,7 @@ describe("a removal restores the consolidation the parse guarantees", () => {
     "the second save writes what the first save wrote, with the same text",
     async () => {
       await fc.assert(
-        fc.asyncProperty(generated, async (generatedPackage) => {
+        fc.property(generated, async (generatedPackage) => {
           const source = await buildDocx(generatedPackage);
 
           const first = await parseDocx(source, { preloadFonts: false });

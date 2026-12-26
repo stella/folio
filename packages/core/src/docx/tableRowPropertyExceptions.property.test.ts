@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -145,8 +145,8 @@ const exceptionsOf = (saved: string): string =>
   );
 
 describe("a row's table property exceptions survive a rebuild", () => {
-  test("every declared child comes back, and the save after it is a fixed point", () => {
-    fc.assert(
+  test("every declared child comes back, and the save after it is a fixed point", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         const saved = rebuild(SAMPLES[name]);
 
@@ -157,8 +157,8 @@ describe("a row's table property exceptions survive a rebuild", () => {
     );
   });
 
-  test("a child the reader takes nothing from keeps its bytes", () => {
-    fc.assert(
+  test("a child the reader takes nothing from keeps its bytes", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...UNREAD_CHILDREN), (child) => {
         const saved = rebuild(`<w:tblW w:w="4000" w:type="pct"/>${child}`);
 
@@ -215,12 +215,12 @@ describe("a row's table property exceptions survive a rebuild", () => {
     expect(saved.indexOf("<w:trPr>")).toBeLessThan(saved.indexOf("<w:tc>"));
   });
 
-  test("every declared child survives the editor projection", () => {
+  test("every declared child survives the editor projection", async () => {
     // `TableRowAttrs._tablePropertyExceptions` carries the whole record through
     // ProseMirror, so the sink and the nine modelled properties ride it; the
     // assertion is that the way back does not rebuild the element from the
     // handful of attrs the editor surfaces.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...DECLARED), (name) => {
         expect(exceptionsOf(throughEditor(SAMPLES[name]))).toBe(
           exceptionsOf(rebuild(SAMPLES[name])),

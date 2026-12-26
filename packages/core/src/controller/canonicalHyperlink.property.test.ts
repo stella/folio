@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   AllSelection,
   type Command,
@@ -167,8 +167,8 @@ const allSelectionCommands = {
   readonly (() => Command)[]
 >;
 
-test("every range intent handles AllSelection and restores exact undo redo", () => {
-  assertProperty(
+test("every range intent handles AllSelection and restores exact undo redo", async () => {
+  await assertProperty(
     fc.property(
       fc.boolean(),
       fc.integer({ min: 1, max: 3 }),
@@ -285,7 +285,7 @@ test("every range intent handles AllSelection and restores exact undo redo", () 
 
 test("generated hyperlink command histories preserve targets, bookmarks, probes and exact inverse", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.array(inputArbitrary, { minLength: 3, maxLength: 9 }),
       async (bookmarks, inputs) => {
@@ -428,8 +428,8 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
   );
 });
 
-test("input addresses inside rendered deletions stay at the caret after bookmark atoms", () => {
-  assertProperty(
+test("input addresses inside rendered deletions stay at the caret after bookmark atoms", async () => {
+  await assertProperty(
     fc.property(
       fc.boolean(),
       fc.constantFrom("a", "😀ab"),
@@ -479,8 +479,8 @@ test("input addresses inside rendered deletions stay at the caret after bookmark
   );
 });
 
-test("generated collapsed removal covers every formatting segment of exactly one contiguous hyperlink", () => {
-  assertProperty(
+test("generated collapsed removal covers every formatting segment of exactly one contiguous hyperlink", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.constantFrom("ab", "😀x", "éz"), {
         minLength: 2,

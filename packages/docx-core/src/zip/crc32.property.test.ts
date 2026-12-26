@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -12,8 +12,8 @@ setDefaultTimeout(propertyTestTimeout(60_000));
 /** The CRC-32 the web codecs check every inflated entry with. */
 const webCrc32 = streamZipCodec("gzip").crc32;
 
-test("the web codec's CRC-32 matches the runtime's, whole and chained", () => {
-  assertProperty(
+test("the web codec's CRC-32 matches the runtime's, whole and chained", async () => {
+  await assertProperty(
     fc.property(fc.uint8Array({ maxLength: 600 }), fc.nat(), (data, at) => {
       const want = Bun.hash.crc32(data) >>> 0;
       expect(webCrc32(data)).toBe(want);

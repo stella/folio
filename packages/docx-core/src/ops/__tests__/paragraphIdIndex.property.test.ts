@@ -8,7 +8,7 @@
  * paragraph repeated by hand next to them, which the contract refuses.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -163,7 +163,7 @@ describe("the paragraph id index of a package", () => {
       numRuns: 120,
     });
     const counts = { repeatedSeen: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.repeatedSeen).toBeGreaterThan(100);
   });
 });

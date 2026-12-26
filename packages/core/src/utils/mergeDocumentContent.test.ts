@@ -10,7 +10,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   MAX_REVISION_ID,
@@ -64,8 +64,8 @@ const stellaTargetWithClause = (): Document => {
 describe("mergeDocumentContent", () => {
   test(
     "repeated merges keep numbering unique and bounded across loaded id ranges",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.uniqueArray(
             fc.oneof(

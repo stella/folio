@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { validateDocxPackage } from "@stll/docx-core";
@@ -280,7 +280,7 @@ test.each(["header", "footnote"] as const)(
 
 test("generated point/range comment histories preserve exact undo, projection and canonical snapshot save", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.stringMatching(/^[a-z]{1,12}$/u), {
         minLength: 1,
         maxLength: 6,

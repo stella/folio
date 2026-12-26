@@ -1,7 +1,7 @@
 import { TaggedError } from "better-result";
 /** Package byte and scope laws extend the corpus oracle to every operation kind in unit CI. */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
@@ -113,10 +113,10 @@ test("a recorded inverse symptom cannot hide a new scope violation", () => {
 
 test(
   "block deletion does not own comments whose ranges it leaves untouched",
-  () => {
-    const before = fc
-      .sample(packageDocumentArbitrary, { seed: 1336, numRuns: 1 })
-      .at(0);
+  async () => {
+    const before = (
+      await fc.sample(packageDocumentArbitrary, { seed: 1336, numRuns: 1 })
+    ).at(0);
     if (!before)
       throw new OperationPackageLawError({ message: "Missing law fixture" });
     const target = before.package.document.content.at(1);
@@ -240,12 +240,12 @@ const assertPackageOperationLaws = async ({
 test(
   "every declared operation and story pair preserves package laws",
   async () => {
-    const fixture = fc
-      .sample(packageDocumentArbitrary, { seed: 1336, numRuns: 1 })
-      .at(0);
-    const operationSeed = fc
-      .sample(opSeedArbitrary, { seed: 1339, numRuns: 1 })
-      .at(0);
+    const fixture = (
+      await fc.sample(packageDocumentArbitrary, { seed: 1336, numRuns: 1 })
+    ).at(0);
+    const operationSeed = (
+      await fc.sample(opSeedArbitrary, { seed: 1339, numRuns: 1 })
+    ).at(0);
     if (!fixture || !operationSeed)
       throw new OperationPackageLawError({ message: "Missing law fixture" });
     const examples = GENERATED_PACKAGE_OP_KINDS.flatMap((kind) =>
@@ -282,7 +282,7 @@ test(
 type LawKinds = readonly (keyof typeof OPERATION_LAW_DISPOSITIONS)[];
 
 const operationLaw = (kinds: LawKinds) =>
-  fc.asyncProperty(
+  fc.property(
     fc.constantFrom(...kinds),
     packageDocumentArbitrary,
     opSeedArbitrary,
@@ -354,7 +354,7 @@ test(
   "paragraph property package inverses retain authored stories",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         captureDocumentArbitrary,
         opSeedArbitrary,
         fc.constantFrom(...GENERATED_PACKAGE_STORIES),
@@ -380,7 +380,7 @@ test(
   "join package inverses retain authored stories",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         captureDocumentArbitrary,
         opSeedArbitrary,
         fc.constantFrom(...GENERATED_PACKAGE_STORIES),
@@ -403,7 +403,7 @@ test(
   "operation sequence generation retains the parsed package control",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         captureDocumentArbitrary,
         fc.integer({ min: 0, max: 0x7fffffff }),
         fc.constantFrom(" ", "\n", "\r\n", "\t"),
@@ -463,7 +463,7 @@ test(
   "created story removal restores authored package registrations exactly",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         packageDocumentArbitrary,
         opSeedArbitrary,
         async (document, seed) => {

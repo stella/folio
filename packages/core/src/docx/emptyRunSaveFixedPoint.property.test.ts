@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { setDocumentBodyComments } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -239,7 +239,7 @@ describe("a run that holds no payload is never written", () => {
     "any sequence of empty, near-empty and not-yet-filled runs is a fixed point after the first save",
     async () => {
       await assertProperty(
-        fc.asyncProperty(generatedCase, async (generated) => {
+        fc.property(generatedCase, async (generated) => {
           const source = await buildDocx(bodyXml(generated));
           const parsed = await parseDocx(source, { preloadFonts: false });
           const actual = bodyParagraphs(parsed).flatMap((paragraph) =>

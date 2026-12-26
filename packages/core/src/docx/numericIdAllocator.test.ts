@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 
@@ -15,8 +15,8 @@ import { endnote } from "./server/build";
 
 setDefaultTimeout(propertyTestTimeout(10_000));
 
-test("reservation and rollover preserve range and uniqueness over allocation sequences", () => {
-  fc.assert(
+test("reservation and rollover preserve range and uniqueness over allocation sequences", async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.integer({ min: 0, max: MAX_REVISION_ID }), { maxLength: 30 }),
       fc.constantFrom(0, 1),
@@ -76,7 +76,7 @@ test("numbering allocation depends only on the document's reserved ids", () => {
   }
 });
 
-test("endnote allocation depends only on the document's endnotes", () => {
+test("endnote allocation depends only on the document's endnotes", async () => {
   const withEndnotes = (ids: readonly number[]) => {
     const doc = createEmptyDocument();
     doc.package.endnotes = ids.map((id) => ({
@@ -86,7 +86,7 @@ test("endnote allocation depends only on the document's endnotes", () => {
     }));
     return doc;
   };
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.integer({ min: 1, max: MAX_REVISION_ID }), { maxLength: 8 }),
       fc.array(

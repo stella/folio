@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
@@ -99,8 +99,8 @@ const generatedRepeatedIdentityClasses = generatedIdentityClasses.filter(
 );
 
 describe("text-box content provenance properties", () => {
-  test("document-model projection preserves empty and authored bodies to a fixed point", () => {
-    fc.assert(
+  test("document-model projection preserves empty and authored bodies to a fixed point", async () => {
+    await fc.assert(
       fc.property(generatedTextBody, (body) => {
         const source = documentWithTextBody(body);
         const projected = toProseDoc(source);
@@ -125,8 +125,8 @@ describe("text-box content provenance properties", () => {
     );
   });
 
-  test("only identity allocation may leave a source-empty placeholder source-empty", () => {
-    fc.assert(
+  test("only identity allocation may leave a source-empty placeholder source-empty", async () => {
+    await fc.assert(
       fc.property(generatedPlaceholderEdit, (edit) => {
         const source = documentWithTextBody([]);
         const projected = toProseDoc(source);
@@ -215,8 +215,8 @@ describe("text-box content provenance properties", () => {
     );
   });
 
-  test("canonical identity preserves arbitrary equality relationships", () => {
-    fc.assert(
+  test("canonical identity preserves arbitrary equality relationships", async () => {
+    await fc.assert(
       fc.property(generatedIdentityClasses, (classes) => {
         const first = projectionWithIdentityClasses(classes, "first");
         const second = projectionWithIdentityClasses(classes, "second");
@@ -229,8 +229,8 @@ describe("text-box content provenance properties", () => {
     );
   });
 
-  test("canonical identity detects a split equality relationship", () => {
-    fc.assert(
+  test("canonical identity detects a split equality relationship", async () => {
+    await fc.assert(
       fc.property(generatedRepeatedIdentityClasses, (classes) => {
         const repeatedClass = classes.find(
           (candidate, index) => classes.indexOf(candidate) !== index,

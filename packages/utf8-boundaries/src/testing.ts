@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 export const TEXT_BOUNDARIES: readonly [7, 4096, number, number] = [
   7,

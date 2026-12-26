@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -56,8 +56,8 @@ const shownIn = (state: EditorState) => {
 
 test(
   "an edited document shows the preview a document opened with that text shows",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(textArb, { minLength: 1, maxLength: 4 }),
         fc.array(

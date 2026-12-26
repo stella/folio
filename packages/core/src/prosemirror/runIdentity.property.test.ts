@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import { DOMParser, DOMSerializer, type Mark } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -110,8 +110,8 @@ const authoredStart = (state: EditorState): number => {
 };
 
 describe("text the editor inserts claims no editing session", () => {
-  test("at every offset of an authored run, including both edges", () => {
-    fc.assert(
+  test("at every offset of an authored run, including both edges", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: AUTHORED.length }), (offset) => {
         const before = editorStateOf(authoredDocument());
         const at = authoredStart(before) + offset;
@@ -223,8 +223,8 @@ const payloadArbitrary = fc.record(
 );
 
 describe("the identity's key", () => {
-  test("a mark built by the factory keys the same however its payload was spelled", () => {
-    fc.assert(
+  test("a mark built by the factory keys the same however its payload was spelled", async () => {
+    await fc.assert(
       fc.property(fc.nat({ max: 1000 }), payloadArbitrary, (id, payload) => {
         const direct = schema.mark(
           "runIdentity",
@@ -251,8 +251,8 @@ describe("the identity's key", () => {
     );
   });
 
-  test("a pasted span keys differently from its source, because the payload is not in the DOM", () => {
-    fc.assert(
+  test("a pasted span keys differently from its source, because the payload is not in the DOM", async () => {
+    await fc.assert(
       fc.property(
         fc.nat({ max: 1000 }),
         payloadArbitrary.filter(

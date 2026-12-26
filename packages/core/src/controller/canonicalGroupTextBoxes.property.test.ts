@@ -6,7 +6,7 @@
  */
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
 import {
   EditorState,
@@ -672,7 +672,7 @@ const perform = async ({
 
 test("a group is saved with each of its text boxes once, inside it, whatever is done to it", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       group,
       fc.option(group, { nil: null }),
       fc.constantFrom(...GESTURES),
@@ -775,7 +775,7 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
 
 test("a picture pasted without its group's markup takes none of the group's text boxes", async () => {
   await assertProperty(
-    fc.asyncProperty(group, async (generated) => {
+    fc.property(group, async (generated) => {
       const from = await packageWith({ group: generated });
       const shown = createCanonicalSession(from).unwrap().projection.doc;
       const copy = canonicalCopy(
@@ -854,7 +854,7 @@ const changing = (
 
 test("a key deletes a group drawing only from right behind it", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       group,
       fc.boolean(),
       fc.constantFrom(...DELETION_KEYS),
@@ -979,7 +979,7 @@ const DRAGGED = ["picture", "word", "acrossDrawing"] as const;
 
 test("a drag dropped onto itself changes nothing", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       group,
       fc.constantFrom(...DELETION_MODES),
       fc.constantFrom(...DRAGGED),
@@ -1052,7 +1052,7 @@ test("a drag dropped onto itself changes nothing", async () => {
 
 test("a drawing that lifted no text boxes holds none of those standing after it", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       group,
       fc.constantFrom(...UNLIFTED_HOSTS),
       async (generated, host) => {

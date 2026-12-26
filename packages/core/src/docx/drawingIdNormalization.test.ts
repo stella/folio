@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { RelationshipId } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -147,8 +147,8 @@ describe("drawing ID normalization", () => {
   });
 });
 
-test("converted lexical drawing ids avoid every authored numeric id and reach a fixed point", () => {
-  assertProperty(
+test("converted lexical drawing ids avoid every authored numeric id and reach a fixed point", async () => {
+  await assertProperty(
     fc.property(
       fc.array(fc.stringMatching(/^[A-Za-z_][A-Za-z_0-9]{0,20}$/u), {
         minLength: 1,

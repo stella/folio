@@ -17,7 +17,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
@@ -343,7 +343,7 @@ test(
   "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
   async () => {
     await assertProperty(
-      fc.asyncProperty(caseArbitrary, async (setup) => {
+      fc.property(caseArbitrary, async (setup) => {
         const { inOrder, labels, properties, original } =
           await expectedOf(setup);
         // A block refused at its turn (one that would follow a paragraph

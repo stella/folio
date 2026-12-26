@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -134,8 +134,8 @@ const fixture = (length: number, container: "body" | "cell") => {
   return { source, operations };
 };
 
-test("accepting a paragraph mark chain before a table is independent of resolution batches", () => {
-  assertProperty(
+test("accepting a paragraph mark chain before a table is independent of resolution batches", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 2, max: 6 }),
       fc.constantFrom("body", "cell"),

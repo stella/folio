@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { headingOutlineLevel } from "@stll/docx-core/model";
@@ -134,7 +134,7 @@ const semantic = (document: Document) =>
 
 test("generated TOC histories preserve anchors, canonical styles, fields, section widths and exact inverse", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 0, max: 8 }),
       fc.boolean(),
       fc.integer({ min: 6000, max: 20000 }),
@@ -378,8 +378,8 @@ const blockTexts = (document: ReadonlyDocument): string[] => {
   );
 };
 
-test("a suggested TOC records what it inserts and resolves to the direct edit or the original", () => {
-  assertProperty(
+test("a suggested TOC records what it inserts and resolves to the direct edit or the original", async () => {
+  await assertProperty(
     fc.property(
       fc.integer({ min: 0, max: 8 }),
       fc.boolean(),
@@ -472,8 +472,8 @@ test("a document without headings has no TOC changes", () => {
   expect(session.version).toBe(0);
 });
 
-test("PAGEREF cache length never changes atom address width", () => {
-  assertProperty(
+test("PAGEREF cache length never changes atom address width", async () => {
+  await assertProperty(
     fc.property(fc.constantFrom("", "1", "12345", "😀"), (cache) => {
       const source = fixture(0, true, 12240);
       source.package.document.content = [
@@ -514,8 +514,8 @@ test("PAGEREF cache length never changes atom address width", () => {
   );
 });
 
-test("TOC after undo never reuses retired paragraph identities", () => {
-  assertProperty(
+test("TOC after undo never reuses retired paragraph identities", async () => {
+  await assertProperty(
     fc.property(
       fc.boolean(),
       fc.integer({ min: 0, max: 8 }),

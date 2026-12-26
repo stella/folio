@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import * as streamingXml from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -397,7 +397,7 @@ const expectSameSave = (comparison: SaveComparison): void => {
 describe("document block replay", () => {
   test("writes the bytes of the replay that reads both parts every save, over edit chains", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         partSpecArb,
         fc.array(editArb, { minLength: 1, maxLength: 5 }),
         async (spec, edits) => {
@@ -438,7 +438,7 @@ describe("document block replay", () => {
   });
   test("metadata edits keep the declarations of untouched foreign attributes", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         paragraphSpecArb,
         fc.boolean(),
         async (paragraph, sectionFirst) => {
@@ -463,7 +463,7 @@ describe("document block replay", () => {
 
   test("body, cell and nested edits agree with complete generation in both namespace profiles", async () => {
     await fc.assert(
-      fc.asyncProperty(paragraphSpecArb, async (paragraph) => {
+      fc.property(paragraphSpecArb, async (paragraph) => {
         const xml = writePart(
           fixedPart([
             { ...paragraph, kind: "paragraph", foreign: true, centered: true },

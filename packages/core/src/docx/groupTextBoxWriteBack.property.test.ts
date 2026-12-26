@@ -7,7 +7,7 @@
  * preview declines or a text box holding a group stands there instead.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -274,8 +274,8 @@ type Head = {
   next: number;
 };
 
-test("a lifted text box goes back only into the group it stands behind, which holds its text", () => {
-  assertProperty(
+test("a lifted text box goes back only into the group it stands behind, which holds its text", async () => {
+  await assertProperty(
     fc.property(
       fc.array(groupCase, { minLength: 1, maxLength: 3 }),
       (cases) => {
@@ -383,8 +383,8 @@ test("a lifted text box goes back only into the group it stands behind, which ho
   );
 });
 
-test("a text box left behind goes back into no drawing that lifted none", () => {
-  assertProperty(
+test("a text box left behind goes back into no drawing that lifted none", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(...Object.keys(GROUP_PAYLOADS).filter(isGroupKind)),
       fc.constantFrom(...HOSTS.filter((host) => host !== "preview")),

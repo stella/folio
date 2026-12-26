@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -195,8 +195,8 @@ describe("readModel", () => {
       rig.settle();
       return rig.committed();
     };
-    withFakeTextMeasure(() => {
-      fc.assert(
+    await withFakeTextMeasure(async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...shapes), ({ document }) => {
           const frozen = deepFreeze(
             cloneDocumentWithParagraphPropertySources(document),

@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -58,8 +58,8 @@ const frameArbitrary = fc.oneof(
 describe("hyperlink anchors (property)", () => {
   test(
     "keep allow-listed targets and clamp every other target to a safe context",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(frameArbitrary, fc.webUrl(), (frame, href) => {
           // Authored: a frame the parser kept verbatim off `w:tgtFrame`.
           const authored = renderedAnchorAttrs({

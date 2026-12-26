@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -297,8 +297,8 @@ const ON_OFF_ELEMENT_SLOTS = Object.keys(
 describe("CT_OnOff elements", () => {
   test(
     "absent, on and explicit off survive a forced save, in every property set",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ON_OFF_ELEMENT_SLOTS),
           fc.constantFrom(...ELEMENT_STATES),
@@ -328,8 +328,8 @@ describe("CT_OnOff elements", () => {
 
   test(
     "a save is a fixed point: what it wrote reads back as what it wrote",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ON_OFF_ELEMENT_SLOTS),
           fc.constantFrom(...ELEMENT_STATES),
@@ -497,8 +497,8 @@ describe("CT_Border @shadow and @frame", () => {
 
   test(
     "every spelling survives a forced save, in every container",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...TIER_NAMES),
           fc.constantFrom(...BORDER_TOGGLES),
@@ -545,8 +545,8 @@ describe("CT_Border @shadow and @frame", () => {
 
   test(
     "the effective shadow under an inheriting style survives a forced save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...SIDE_STATES),
           fc.constantFrom(...SIDE_STATES),
@@ -617,8 +617,8 @@ describe("CT_Columns @sep", () => {
 
   test(
     "every spelling survives a forced save, alone and beside another column setting",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...ON_OFF_SPELLINGS),
           fc.boolean(),
@@ -727,8 +727,8 @@ describe("field @fldLock and @dirty", () => {
 
   test(
     "every spelling survives a forced save, in both field forms",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...FORM_NAMES),
           fc.constantFrom(...FIELD_TOGGLES),
@@ -894,8 +894,8 @@ describe("w:trPr/w:hidden", () => {
 
   test(
     "every spelling survives the editor and a forced save",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...ON_OFF_SPELLINGS), (spelling) => {
           const stated = statedBy(spelling);
           expect(parsedTable(spelling).rows[0]?.formatting?.hidden).toBe(

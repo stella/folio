@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -258,7 +258,7 @@ describe("a shape read from mc:AlternateContent", () => {
     "an unedited text box writes its element back whole, through the model and the editor",
     async () => {
       await fc.assert(
-        fc.asyncProperty(safeText, async (text) => {
+        fc.property(safeText, async (text) => {
           const alternateContent = textBoxAlternateContent(text);
           const parsed = await open(documentXml(alternateContent));
 
@@ -279,7 +279,7 @@ describe("a shape read from mc:AlternateContent", () => {
     "a text-only model edit updates the VML fallback",
     async () => {
       await fc.assert(
-        fc.asyncProperty(safeText, safeText, async (original, replacement) => {
+        fc.property(safeText, safeText, async (original, replacement) => {
           fc.pre(original !== replacement);
           const parsed = await open(
             documentXml(textBoxAlternateContent(original)),
@@ -311,7 +311,7 @@ describe("a shape read from mc:AlternateContent", () => {
     "typing into a text box in the editor updates the VML fallback",
     async () => {
       await fc.assert(
-        fc.asyncProperty(safeText, safeText, async (original, typed) => {
+        fc.property(safeText, safeText, async (original, typed) => {
           const parsed = await open(
             documentXml(textBoxAlternateContent(original)),
           );
@@ -338,7 +338,7 @@ describe("a shape read from mc:AlternateContent", () => {
     "typing elsewhere in the document keeps the text box's element whole",
     async () => {
       await fc.assert(
-        fc.asyncProperty(safeText, safeText, async (text, typed) => {
+        fc.property(safeText, safeText, async (text, typed) => {
           const alternateContent = textBoxAlternateContent(text);
           const parsed = await open(documentXml(alternateContent));
           const saved = await savedDocumentPart(

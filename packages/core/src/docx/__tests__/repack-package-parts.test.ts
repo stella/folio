@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive, ZipError } from "@stll/docx-core/zip";
 
@@ -510,7 +510,7 @@ describe("a repacked package needs no further repair", () => {
     "every source part comes back with identical bytes and no dangling reference",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(partArb, {
             minLength: 1,
             maxLength: 5,

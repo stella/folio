@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -300,7 +300,7 @@ describe("an edit leaves every comment and bookmark range balanced and anchored"
     "over generated documents and operations",
     async () => {
       await assertProperty(
-        fc.asyncProperty(generatedCase, async (raw) => {
+        fc.property(generatedCase, async (raw) => {
           const generated = toCase(raw);
           const source = await createDocx(buildDocument(generated));
           for (const session of ["canonical"] as const) {

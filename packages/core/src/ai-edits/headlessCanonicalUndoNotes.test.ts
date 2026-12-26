@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import * as documentOps from "@stll/docx-core/ops";
@@ -350,7 +350,7 @@ const REPLAYED: Draw = {
   operation: "deleteBlock",
 };
 
-const undoLaw = fc.asyncProperty(drawArbitrary, async (draw) => {
+const undoLaw = fc.property(drawArbitrary, async (draw) => {
   const document = documentOf(draw);
   const probe = await open(await packaged(document));
   const blocks = probe.snapshot().blocks;

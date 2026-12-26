@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -127,7 +127,7 @@ const markersOf = (document: Document) =>
     ({ node }) => isParagraphContent(node) && isRangeBoundary(node),
   );
 
-test("generated mixed range transfers retain one original pair through suggested review and history", () => {
+test("generated mixed range transfers retain one original pair through suggested review and history", async () => {
   const check = ({ factories, text, target }: TransferArgs) => {
     const pairs = factories.map((factory) => factory());
     const starts = pairs.map((pair) => pair[0]);
@@ -319,7 +319,7 @@ test("generated mixed range transfers retain one original pair through suggested
     for (const text of ["", "x", "e\u0301"])
       for (const target of ["before", "after", "inside"] as const)
         check({ factories: selection, text, target });
-  assertProperty(
+  await assertProperty(
     fc.property(
       fc.record({
         factories: fc.shuffledSubarray(factories),

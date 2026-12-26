@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FolioDocxReviewer } from "../../packages/core/src/ai-edits/headless";
 import { prepareCanonicalDocxInput } from "../../packages/core/src/docx/canonicalSessionInput";
@@ -138,8 +138,8 @@ const expectPreserved = (before: Document, after: Document) => {
 
 test(
   "reviewer generators construct native-valid comments without filtering draws",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         reviewerDocumentArbitrary,
         bodyReviewerDocumentArbitrary,
@@ -161,8 +161,8 @@ test(
 
 test(
   "raw review adaptation keeps every source location, text, definition and existing identity",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(reviewDocumentArbitrary, (document) => {
         const original = structuredClone(document);
         const adapted = withCoherentSyntheticReviewComments(document);

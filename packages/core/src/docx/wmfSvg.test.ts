@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -492,8 +492,8 @@ describe("renderWmfSvg", () => {
     expect(renderWmfSvg(paintedRectangles(9_992))).toBeNull();
   });
 
-  test("never throws for well-formed polygon WMFs and preserves their window viewBox", () => {
-    fc.assert(
+  test("never throws for well-formed polygon WMFs and preserves their window viewBox", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2_000 }),
         fc.integer({ min: 1, max: 2_000 }),
@@ -523,8 +523,8 @@ describe("renderWmfSvg", () => {
     );
   });
 
-  test("maps every full-window rectangle to the fixed viewBox", () => {
-    fc.assert(
+  test("maps every full-window rectangle to the fixed viewBox", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2_000 }),
         fc.integer({ min: 1, max: 2_000 }),
@@ -555,8 +555,8 @@ describe("renderWmfSvg", () => {
     );
   });
 
-  test("emits only finite mapped values while keeping the viewport fixed", () => {
-    fc.assert(
+  test("emits only finite mapped values while keeping the viewport fixed", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(1, 7, 8),
         fc.integer({ min: 1, max: 2_000 }),

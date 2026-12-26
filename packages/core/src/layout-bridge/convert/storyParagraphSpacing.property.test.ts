@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Paragraph } from "@stll/docx-core/model";
 
@@ -158,9 +158,9 @@ const spacedParagraphs = fc
 describe("paragraphs stacked in a header, a footer, a footnote or a note separator", () => {
   test(
     "share the larger space between them in a header or footer",
-    () => {
+    async () => {
       const stories = fc.constantFrom("header" as const, "footer" as const);
-      assertProperty(
+      await assertProperty(
         fc.property(stories, spacedParagraphs, (story, paragraphs) => {
           const content = storyMeasures[story](paragraphs.map(paragraphOf));
           const measures = content?.measures ?? [];
@@ -194,8 +194,8 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
 
   test(
     "share the larger space between them in a note separator",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(spacedParagraphs, (paragraphs) => {
           let lines = 0;
           let firstLine = Number.NaN;
@@ -238,8 +238,8 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
 
   test(
     "share the larger space between them in a footnote",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(spacedParagraphs, (paragraphs) => {
           const note = buildFootnoteContentMap(
             [

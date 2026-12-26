@@ -6,7 +6,7 @@
  * both leaves what the direct paste accepted leaves.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -175,8 +175,8 @@ const caseArbitrary: fc.Arbitrary<Case> = fc.record({
   pasted: fc.constantFrom(REVISION_DECISIONS.ACCEPT, REVISION_DECISIONS.REJECT),
 });
 
-test("a copied removal holding a cut resolves alike in every order beside the paste's break", () => {
-  assertProperty(
+test("a copied removal holding a cut resolves alike in every order beside the paste's break", async () => {
+  await assertProperty(
     fc.property(caseArbitrary, (input) => {
       const intent = intentFor(input);
       const suggested = compileEditorIntent(destination(), {

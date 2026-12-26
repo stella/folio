@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -2860,9 +2860,12 @@ describe("table opening edge", () => {
 
   test(
     "the generator reaches every table feature the properties cover",
-    () => {
+    async () => {
       const reached = new Set<string>();
-      for (const spec of fc.sample(tableArbitrary, { numRuns: 600, seed: 7 })) {
+      for (const spec of await fc.sample(tableArbitrary, {
+        numRuns: 600,
+        seed: 7,
+      })) {
         for (const feature of reachedFeatures(spec)) {
           reached.add(feature);
         }

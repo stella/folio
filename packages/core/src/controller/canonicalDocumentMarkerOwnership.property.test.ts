@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { AllSelection, EditorState } from "prosemirror-state";
 
 import {
@@ -19,8 +19,8 @@ import { prepareCanonicalAutoformat } from "./canonicalStructure";
 // Marker fixtures started in one paragraph and never retired the addressed mark.
 test(
   "document replacement markers format the surviving paragraph mark in both modes",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1, max: 4 }),
         fc.constantFrom("-", "*", "1.", "#"),

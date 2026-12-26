@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { defaultSectionProperties } from "@stll/docx-core/model";
 import {
@@ -239,7 +239,7 @@ test(
   "a document with sections in block containers takes edits, undoes them and saves",
   async () => {
     await assertProperty(
-      fc.asyncProperty(blocksArbitrary, fc.nat(), async (blocks, pick) => {
+      fc.property(blocksArbitrary, fc.nat(), async (blocks, pick) => {
         const { bytes, paragraphs } = await packageOf(blocks);
         const document = await parse(bytes);
         const final =

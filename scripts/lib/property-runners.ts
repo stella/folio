@@ -2,4 +2,5 @@
 export const PROPERTY_RUNNERS: ReadonlySet<string> = new Set([
   "assertProperty",
   "assertKnownProperty",
+  "runDetails",
 ]);

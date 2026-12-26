@@ -1,6 +1,6 @@
 import { panic, type Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BATCH_REJECTION_REASONS,
@@ -16,6 +16,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   type CanonicalCommit,
@@ -316,7 +317,7 @@ const simulate = async (
 };
 
 const law = (strategy: RemoteStrategy, coverage: Coverage) =>
-  fc.asyncProperty(
+  fc.property(
     fc.integer({ min: 2, max: MAX_PEERS }),
     fc.array(commandArbitrary, { minLength: 10, maxLength: 60 }),
     async (peersCount, commands) =>
@@ -377,7 +378,7 @@ test("peers applying remote batches through the session converge and keep their 
 });
 
 test("the property catches a remote batch journaled as a local undo step", async () => {
-  const result = await fc.check(
+  const result = await runDetails(
     law("journaledLocal", emptyCoverage()),
     propertyConfig({ numRuns: 100, endOnFailure: true, examples: EXAMPLES }),
   );
@@ -385,7 +386,7 @@ test("the property catches a remote batch journaled as a local undo step", async
 });
 
 test("the property catches a selection mapped by editor position", async () => {
-  const result = await fc.check(
+  const result = await runDetails(
     law("editorPosition", emptyCoverage()),
     propertyConfig({ numRuns: 100, endOnFailure: true, examples: EXAMPLES }),
   );

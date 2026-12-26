@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
  * wraps each paragraph along the cell's height around the floats, where the
  * cell's flow places it, as the editor's page painter does.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -230,11 +230,14 @@ const checkTurnedFloatLines = (spec: TurnedFloatCase): void => {
 describe("turned table cells with floats on both painters", () => {
   test(
     "both painters turn the text and end its lines alike around the floats",
-    () => {
-      assertProperty(fc.property(turnedFloatArbitrary, checkTurnedFloatLines), {
-        numRuns: 100,
-        id: "turned table cell lines wrap alike around floats",
-      });
+    async () => {
+      await assertProperty(
+        fc.property(turnedFloatArbitrary, checkTurnedFloatLines),
+        {
+          numRuns: 100,
+          id: "turned table cell lines wrap alike around floats",
+        },
+      );
     },
     propertyTestTimeout(60_000),
   );

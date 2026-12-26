@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -63,8 +63,8 @@ describe("normalizeAppVersionInExtendedProperties", () => {
     expect(normalizeAppVersionInExtendedProperties(xml)).toBe(xml);
   });
 
-  test("writes a value of the schema form for any version a part can state", () => {
-    fc.assert(
+  test("writes a value of the schema form for any version a part can state", async () => {
+    await fc.assert(
       fc.property(fc.string(), (value) => {
         const normalized = normalizeAppVersionInExtendedProperties(
           extendedProperties(

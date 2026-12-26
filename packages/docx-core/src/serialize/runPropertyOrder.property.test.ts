@@ -24,7 +24,7 @@
  */
 
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -90,7 +90,7 @@ const declaredPositions = (documentXml: string): number[] => {
 
 test("a compiled run property set is written in the schema's child order", async () => {
   await fc.assert(
-    fc.asyncProperty(fc.subarray(FIELDS, { minLength: 2 }), async (fields) => {
+    fc.property(fc.subarray(FIELDS, { minLength: 2 }), async (fields) => {
       const formatting = Object.assign(
         {},
         ...fields.map((field) => RUN_PROPERTY_SAMPLES[field]),

@@ -5,7 +5,7 @@
  */
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
@@ -102,6 +102,7 @@ const controlArb = fc.record({
    */
   shown: fc.constantFrom(
     "store",
+    "stale",
     "stale",
     "prompt",
     "pending",
@@ -577,12 +578,13 @@ const stepArb = fc.oneof(
     }),
   },
   {
-    // A break in a control around paragraphs.
-    weight: 2,
+    // A break in a control around paragraphs, one opening filled where there
+    // is any: before all of its text, that paragraph is as it was opened.
+    weight: 6,
     arbitrary: fc.record({
       kind: fc.constantFrom("split", "suggestSplit"),
       control: fc.nat(),
-      from: fractionArb,
+      from: fc.oneof(fc.constant(0), fractionArb),
     }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
@@ -714,7 +716,7 @@ const blocksOf = (session: CanonicalSession, story: Story) => {
 
 test("an edit of a bound control in the editor is saved to its store and every control on the node", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       packageArb,
       fc.array(stepArb, { minLength: 1, maxLength: 8 }),
       async (generated, steps) => {
@@ -862,7 +864,20 @@ test("an edit of a bound control in the editor is saved to its store and every c
           );
           expect(isResolved).toBe(true);
         };
+        /** One of the controls around paragraphs, one opening filled first. */
+        const splittableAt = (choice: number) => {
+          const blocks = [...generated.controls.entries()].filter(
+            ([, { place }]) => place === "block",
+          );
+          const filled = blocks.filter(
+            ([, { shown }]) => shown === "stale" || shown === "prompt",
+          );
+          const from = filled.length > 0 ? filled : blocks;
+          return from[choice % Math.max(1, from.length)]?.[0] ?? choice;
+        };
         const taken = (step: Step): TakenStep[] => {
+          if (step.kind === "split" || step.kind === "suggestSplit")
+            return [{ ...step, control: splittableAt(step.control) }];
           if (step.kind === "contest")
             return [{ ...step, control: contestedAt(step.control) }];
           if (step.kind !== "retire") return [step];
@@ -938,13 +953,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
               continue;
             }
             if (step.kind === "split" || step.kind === "suggestSplit") {
-              // A control whose text opening replaced is not split here.
-              if (
-                control.place !== "block" ||
-                control.shown === "stale" ||
-                control.shown === "prompt"
-              )
-                continue;
+              if (control.place !== "block") continue;
               session.setMode(
                 step.kind === "split"
                   ? { type: "editing" }
@@ -1180,19 +1189,58 @@ const make = {
     control: number,
     text: "N" | "M" | "Q",
     kind: "type" | "suggest" = "type",
-  ) => ({ kind, control, text }) as const,
-  keys: (control: number) => ({ kind: "keys", control, text: "QQQ" }) as const,
+  ) =>
+    ({
+      kind,
+      control,
+      text,
+    }) as const,
+  keys: (control: number) =>
+    ({
+      kind: "keys",
+      control,
+      text: "QQQ",
+    }) as const,
   remote: (
     control: number,
     where: "control" | "text" | "beside" | "remove" | "move" = "control",
-  ) => ({ kind: "remote", control, where }) as const,
-  drop: (control: number) => ({ kind: "drop", control }) as const,
-  half: (control: number) => ({ kind: "half", control }) as const,
-  foreign: (control: number) => ({ kind: "foreign", control }) as const,
-  bold: (control: number) => ({ kind: "bold", control }) as const,
-  visit: (control: number) => ({ kind: "visit", control }) as const,
+  ) =>
+    ({
+      kind: "remote",
+      control,
+      where,
+    }) as const,
+  drop: (control: number) =>
+    ({
+      kind: "drop",
+      control,
+    }) as const,
+  half: (control: number) =>
+    ({
+      kind: "half",
+      control,
+    }) as const,
+  foreign: (control: number) =>
+    ({
+      kind: "foreign",
+      control,
+    }) as const,
+  bold: (control: number) =>
+    ({
+      kind: "bold",
+      control,
+    }) as const,
+  visit: (control: number) =>
+    ({
+      kind: "visit",
+      control,
+    }) as const,
   at: (kind: "drag" | "cut" | "copy" | "paste" | "delete", from = 0, to = 0) =>
-    ({ kind, from, to }) as const,
+    ({
+      kind,
+      from,
+      to,
+    }) as const,
   undo: { kind: "undo" },
   redo: { kind: "redo" },
 } as const;
@@ -1343,7 +1391,11 @@ const checkTwins = async (
         : [],
     );
   const at = (blockId: string, offset: number) =>
-    ({ story: "main", blockId, offset }) as const;
+    ({
+      story: "main",
+      blockId,
+      offset,
+    }) as const;
   let names = 0;
   const newTwin = (node: number, text = TWIN_VALUE): Twin => {
     names += 1;
@@ -1891,7 +1943,7 @@ const checkTwins = async (
 
 test("of twins alike in tag and binding a save writes what was typed last and loses no text", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       twinsArb,
       fc.array(twinStepArb, { minLength: 2, maxLength: 12 }),
       fc.constantFrom("missing", "stated"),
@@ -2111,7 +2163,7 @@ const operationArb = fc.record({
 
 test("an operation on a bound control is saved to its store and every control on the node", async () => {
   await assertProperty(
-    fc.asyncProperty(packageArb, operationArb, async (generated, step) => {
+    fc.property(packageArb, operationArb, async (generated, step) => {
       const source = await buildPackage(generated);
       const reviewer = await FolioDocxReviewer.fromBuffer(source);
       const openedDocument = await parseDocx(source, { preloadFonts: false });

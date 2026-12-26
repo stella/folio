@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -224,8 +224,8 @@ const updatedResults = (document: Document, painted: PaintedFields): string[] =>
 describe("fields in tables", () => {
   test(
     "show on the page what updating them writes",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(caseArb, (blocks) =>
           withFakeTextMeasure(() => {
             const document = buildDocument(blocks);

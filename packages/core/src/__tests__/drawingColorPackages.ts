@@ -1,6 +1,6 @@
 /** Packages holding one drawing whose colors a property generates. */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseDocx } from "../docx/parser";
 import {

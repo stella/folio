@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { commonActionArbitraries } from "./browserInputTrace";
 
@@ -154,3 +154,24 @@ export const CANONICAL_BROWSER_SAVE_REPLAYS = [
   { seed: 557, path: "1:1:0:0", kinds: ["pasteListHtml", "enter"] },
   { seed: 1791183757, path: "5:1:1", kinds: ["pasteListHtml", "pasteHtml"] },
 ] as const;
+
+/**
+ * The actions a seed and shrink path name. A sample walks on from its path
+ * through the shrinks beside it, so only its first trace is the named one.
+ */
+export const canonicalBrowserTraceAt = async ({
+  seed,
+  path,
+}: {
+  seed: number;
+  path: string;
+}) => {
+  const [actions] = await fc.sample(canonicalBrowserTraceArbitrary, {
+    seed,
+    path,
+    numRuns: 1,
+  });
+  if (actions === undefined)
+    throw new TypeError("Missing canonical regression trace");
+  return actions;
+};

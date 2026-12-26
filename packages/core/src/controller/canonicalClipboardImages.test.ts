@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   DOMParser,
   DOMSerializer,
@@ -220,7 +220,7 @@ test.each(CASES)(
 
 test("generated clipboard image metadata preserves picture and drawing names independently", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         name: fc.constantFrom("dot.png", "図😀.png", 'scan<&".png'),
         alt: fc.option(fc.constantFrom("", "Description<&>", "図の説明"), {

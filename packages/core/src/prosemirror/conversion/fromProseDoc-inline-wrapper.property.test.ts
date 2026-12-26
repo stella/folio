@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -169,8 +169,8 @@ const nest = (
 describe("a wrapper tree the editor gives back", () => {
   test(
     "comes back as the authored nesting",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(wrapperArbitrary, { minLength: 1, maxLength: 3 }),
           contentArbitrary,
@@ -188,8 +188,8 @@ describe("a wrapper tree the editor gives back", () => {
 
   test(
     "is a fixed point of a second round trip",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.array(wrapperArbitrary, { minLength: 1, maxLength: 3 }),
           contentArbitrary,

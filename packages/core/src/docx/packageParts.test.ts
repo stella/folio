@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -16,7 +16,7 @@ test(
   "encoded relationship targets resolve once and reconciliation retains their parts",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(
           "my document.xml",
           "článek_日本.xml",

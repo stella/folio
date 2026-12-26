@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -197,7 +197,7 @@ describe("content control selection state survives a rebuild", () => {
       const template = await parse(await createEmptyDocx());
 
       await fc.assert(
-        fc.asyncProperty(sdtCase, async (sdt) => {
+        fc.property(sdtCase, async (sdt) => {
           // The authored model is the ground truth: reading it back from the
           // first save would bake an invented selection into the expectation.
           const properties = propertiesFor(sdt);

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createHash } from "node:crypto";
 
 import { shapeArrayBuffer } from "../../packages/core/src/__tests__/documentShapes";
@@ -10,6 +10,7 @@ import {
   logFailureMarker,
   writeFailureRecord,
 } from "../../test/consumer-scenarios/support/failure-fingerprints";
+import { runDetails } from "../../test/property-testing";
 import { parseBrowserInputTraceConfig } from "./browserInputTrace";
 import type {} from "./browserTestBridge";
 import {
@@ -146,8 +147,8 @@ for (const seed of config.seeds) {
     page.setDefaultNavigationTimeout(30_000);
     let firstFailureRecorded = false;
     let firstFingerprint: string | null = null;
-    const verdict = await fc.check(
-      fc.asyncProperty(interleavingTraceArbitrary, async (trace) => {
+    const verdict = await runDetails(
+      fc.property(interleavingTraceArbitrary, async (trace) => {
         let stage = "load";
         try {
           const source = await shapeArrayBuffer(trace.shape);

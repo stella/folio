@@ -12,7 +12,7 @@ import { panic } from "better-result";
  * exist as updated and only ids that name no block as deleted.
  */
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -21,6 +21,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -183,7 +184,7 @@ const blocksOf = (reviewer: Reviewer) =>
   );
 
 const law = (buffer: ArrayBuffer, tally: { applied: number }) =>
-  fc.asyncProperty(drawArbitrary, async (draw) => {
+  fc.property(drawArbitrary, async (draw) => {
     const direct = await open(buffer, draw.engine);
     const tracked = await open(buffer, draw.engine);
     const directResult = applied(direct, draw, "direct");
@@ -237,7 +238,7 @@ describe("a join applied directly", () => {
       );
       const kinds = ["last", "third", "merge", "insert"] as const;
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.shuffledSubarray([...kinds], {
             minLength: kinds.length,
             maxLength: kinds.length,
@@ -384,7 +385,7 @@ describe("a join applied directly", () => {
       const buffer = await fixture();
       try {
         for (const example of [FINAL_IN_CELL, MERGE_IN_BODY]) {
-          const result = await fc.check(
+          const result = await runDetails(
             law(buffer, { applied: 0 }),
             propertyConfig({
               numRuns: 1,

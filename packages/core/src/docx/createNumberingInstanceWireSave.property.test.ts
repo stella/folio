@@ -9,7 +9,7 @@
  * and an operation it lets through applies and saves.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -150,7 +150,7 @@ describe("a createNumberingInstance from the wire", () => {
     }
 
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         // Below the two definitions: dropping the abstract definition whole
         // names one the document lacks, which apply refuses by design.
         fc.constantFrom(

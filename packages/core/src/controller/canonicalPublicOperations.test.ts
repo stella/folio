@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -224,8 +224,8 @@ describe("canonical public operation batches", () => {
 
   test(
     "generated source comment ranges go with their words directly, accepted, and come back rejected",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.integer({ min: 0, max: 19 }),
           fc.integer({ min: 1, max: 20 }),
@@ -807,8 +807,8 @@ describe("canonical public operation batches", () => {
     }
   });
 
-  test("generated mixed human and public histories undo through one journal", () => {
-    assertProperty(
+  test("generated mixed human and public histories undo through one journal", async () => {
+    await assertProperty(
       fc.property(
         fc.array(fc.stringMatching(/^[a-z]{1,8}$/), {
           minLength: 1,
@@ -1176,8 +1176,8 @@ test("save observes one immutable committed batch version", async () => {
   expect(editor.snapshot().blocks.at(0)?.text).toBe("later");
 });
 
-test("generated attached comments publish and undo atomically in direct and tracked modes", () => {
-  assertProperty(
+test("generated attached comments publish and undo atomically in direct and tracked modes", async () => {
+  await assertProperty(
     fc.property(
       fc.stringMatching(/^[a-z]{1,12}$/u),
       fc.constantFrom("direct", "tracked-changes"),
@@ -1237,13 +1237,13 @@ test.each(["splitBlock", "mergeBlockWithNext"] as const)(
   },
 );
 
-test("a block's spacing does not make its unchanged text read as changed", () => {
+test("a block's spacing does not make its unchanged text read as changed", async () => {
   const spaced = fc.tuple(
     fc.constantFrom("", " ", "  "),
     fc.constantFrom(" ", "  ", "   "),
     fc.constantFrom("", " ", "  "),
   );
-  assertProperty(
+  await assertProperty(
     fc.property(
       spaced,
       fc.constantFrom("direct", "tracked-changes" as const),

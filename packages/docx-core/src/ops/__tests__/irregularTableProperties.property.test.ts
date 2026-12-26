@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../../test/itemAt";
 import {
@@ -76,8 +76,8 @@ const tableOf = (document: Document) => {
 
 test(
   "property edits preserve every irregular table fact and have exact serialized inverses",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(irregularTable, (table) => {
         for (const historical of [false, true]) {
           const active = structuredClone(table);

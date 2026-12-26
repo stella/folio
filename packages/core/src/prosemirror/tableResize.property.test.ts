@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
@@ -161,8 +161,8 @@ const assertResize = ({
 
 test(
   "column resizing preserves every cell's covered grid width",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(resizeCase, ({ widths, cuts, column, newLeft, newRight }) => {
         for (const type of ["pair", "rightEdge"] as const) {
           const before = tableDocument(widths, partitions(cuts));
@@ -309,8 +309,8 @@ const dragArbitrary = fc.record({
 
 test(
   "a border ends where the pointer does, or at its limit, whatever the moves before",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         dragArbitrary,
         fc.integer({ min: -60_000, max: 0 }),
@@ -349,9 +349,9 @@ test(
 
 test(
   "a drag leaves each column and row at its minimum or as it was",
-  () => {
+  async () => {
     const width = fc.integer({ min: 100, max: 6000 });
-    assertProperty(
+    await assertProperty(
       fc.property(
         dragArbitrary,
         width,

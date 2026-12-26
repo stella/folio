@@ -6,7 +6,7 @@
  * them after every edit that applies.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
@@ -30,7 +30,7 @@ setDefaultTimeout(propertyTestTimeout(240_000));
 const COVERAGE_RUNS = 300;
 
 describe("an edit's paragraph property snapshot transfers", () => {
-  test("read from the changed blocks equal those read from every paragraph", () => {
+  test("read from the changed blocks equal those read from every paragraph", async () => {
     const law = (counts: { compared: number; transferred: number }) =>
       fc.property(
         documentArbitrary,
@@ -58,12 +58,12 @@ describe("an edit's paragraph property snapshot transfers", () => {
           }
         },
       );
-    assertProperty(law({ compared: 0, transferred: 0 }), {
+    await assertProperty(law({ compared: 0, transferred: 0 }), {
       id: "paragraph snapshot transfers read from changed blocks equal every paragraph",
       numRuns: 300,
     });
     const counts = { compared: 0, transferred: 0 };
-    checkCoverageSample(law(counts), COVERAGE_RUNS);
+    await checkCoverageSample(law(counts), COVERAGE_RUNS);
     expect(counts.compared).toBeGreaterThan(300);
     expect(counts.transferred).toBeGreaterThan(100);
   });

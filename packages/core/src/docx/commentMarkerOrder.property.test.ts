@@ -25,7 +25,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -447,7 +447,7 @@ const commentSet = fc
 describe("arbitrary comment sets in one paragraph", () => {
   test("keep their marker sequence and every comment's own facts", async () => {
     await fc.assert(
-      fc.asyncProperty(commentSet, async ({ plans, facts }) => {
+      fc.property(commentSet, async ({ plans, facts }) => {
         const source = await buildDocx(plans, facts);
         const authored = await markersByParagraph(source);
 
@@ -543,7 +543,7 @@ const spanningCommentSet = fc
 describe("arbitrary comment sets spanning several paragraphs", () => {
   test("keep one range over the paragraphs it covers, and mark every one of them", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         spanningCommentSet,
         async ({ comments, facts, gapCount, plans }) => {
           const source = await buildDocx(plans, facts);

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -134,10 +134,10 @@ test("a character fill band follows DOM advances and survives a position-only up
   }
 });
 
-test("reconciling painted content gives the fresh rendering and keeps the lines it shows the same", () => {
+test("reconciling painted content gives the fresh rendering and keeps the lines it shows the same", async () => {
   const releaseDom = acquireHarnessDom();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(fc.tuple(line, change), { minLength: 0, maxLength: 8 }),
         fc.integer({ min: -3, max: 3 }),
@@ -280,10 +280,10 @@ const block: fc.Arbitrary<Block> = fc.oneof(
   fc.record({ kind: fc.constant("table" as const), table }),
 );
 
-test("reconciling nested content replaces only the smallest parts that changed", () => {
+test("reconciling nested content replaces only the smallest parts that changed", async () => {
   const releaseDom = acquireHarnessDom();
   try {
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.array(block, { minLength: 0, maxLength: 5 }),
         fc.integer({ min: -3, max: 3 }),

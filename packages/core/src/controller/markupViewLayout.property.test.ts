@@ -34,7 +34,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { redo, undo } from "prosemirror-history";
 import { EditorState } from "prosemirror-state";
 
@@ -43,6 +43,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../../../test/property-testing";
 import { requireNodeType } from "../../../../test/schemaTypes";
 import {
@@ -1074,7 +1075,7 @@ describe("markup views lay out the text they show", () => {
 
   test("every view settles on the layout of the text it reads, through any event sequence", async () => {
     await assertProperty(
-      fc.asyncProperty(scenarioArb, async (scenario) => {
+      fc.property(scenarioArb, async (scenario) => {
         expectSettled(await runScenario(scenario, "as-input"));
       }),
       {
@@ -1087,7 +1088,7 @@ describe("markup views lay out the text they show", () => {
 
   test("a paragraph emptied to its anchors beside a table lays out as the text it reads, in every view", async () => {
     await assertProperty(
-      fc.asyncProperty(anchoredScenarioArb, async (scenario) => {
+      fc.property(anchoredScenarioArb, async (scenario) => {
         expectSettled(await runScenario(scenario, "as-input"));
       }),
       {
@@ -1100,7 +1101,7 @@ describe("markup views lay out the text they show", () => {
 
   test("host views match accept-all and reject-all with tracked numbering and comments", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         scenarioArb,
         fc.record({ numberingChange: fc.boolean(), commented: fc.boolean() }),
         async (scenario, properties) => {
@@ -1142,7 +1143,7 @@ describe("markup views lay out the text they show", () => {
 
   test("a table receives every surviving paragraph across a wholly removed paragraph", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("accept", "reject"),
         phrase,
         fc.array(phrase, { minLength: 1, maxLength: 3 }),
@@ -1205,8 +1206,8 @@ describe("markup views lay out the text they show", () => {
   });
 
   test("oracle self-check: a view that is not a layout input fails the view oracle", async () => {
-    const result = await fc.check(
-      fc.asyncProperty(scenarioArb, async (scenario) => {
+    const result = await runDetails(
+      fc.property(scenarioArb, async (scenario) => {
         const verdict = await runScenario(scenario, "all-markup");
         return (
           JSON.stringify(verdict.committed) ===

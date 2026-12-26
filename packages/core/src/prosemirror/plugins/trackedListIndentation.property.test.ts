@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -226,7 +226,7 @@ test(
   "list indentation provenance survives clipboard, Delete, and style operations",
   async () => {
     await assertProperty(
-      fc.asyncProperty(generatedIndentation, async (indentation) => {
+      fc.property(generatedIndentation, async (indentation) => {
         for (const entry of PROPERTY_CASES) {
           const shape = await withGeneratedIndentation({
             shape: documentShape(entry.shape),
@@ -257,7 +257,7 @@ test(
   "rejecting an imported numbering-only paragraph change restores inherited list indentation",
   async () => {
     await assertProperty(
-      fc.asyncProperty(generatedIndentation, async (indentation) => {
+      fc.property(generatedIndentation, async (indentation) => {
         for (const shapeId of SHAPE_IDS) {
           const shape = await withGeneratedIndentation({
             shape: documentShape(shapeId),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   cell,
@@ -38,7 +38,7 @@ test(
   async () => {
     const source = await emptyInlineSdtDoc();
     await assertProperty(
-      fc.asyncProperty(fc.integer({ min: 2000, max: 2063 }), async (seed) => {
+      fc.property(fc.integer({ min: 2000, max: 2063 }), async (seed) => {
         const result = await checkMutatedDocument(source, seed, {
           transforms: ["accept", "reject"],
         });

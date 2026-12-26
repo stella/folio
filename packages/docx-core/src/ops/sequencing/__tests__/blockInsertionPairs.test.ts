@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -288,8 +288,8 @@ describe("paragraph insertions sharing an anchor", () => {
 
   test(
     "sequential insertions after a pending mark resolve as the insertion into the resolved document, or refuse without changing any formatting history",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(formattingHistory, (history) => {
           const formattedBase = {
             package: {

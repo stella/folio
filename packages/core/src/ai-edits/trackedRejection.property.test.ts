@@ -13,7 +13,7 @@
  * and the saved package passes the package and schema-attribute checks.
  */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { listDocxPackageIssues } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -253,7 +253,7 @@ const checkReversal = async (generated: GeneratedDocument) => {
 test(
   "a tracked rejection keeps both readings across a save",
   async () => {
-    await assertProperty(fc.asyncProperty(documentArbitrary, checkReversal), {
+    await assertProperty(fc.property(documentArbitrary, checkReversal), {
       id: "tracked rejection keeps both readings",
       numRuns: 40,
     });

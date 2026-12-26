@@ -14,7 +14,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -287,7 +287,7 @@ const moveInto = (
 };
 
 const placements = () =>
-  fc.asyncProperty(placementArbitrary, async (placement) => {
+  fc.property(placementArbitrary, async (placement) => {
     const { source, destination, route, suggesting, selectiveSave } = placement;
     const opened = await read(await storyRelationshipPackage());
     const own = new Map(
@@ -343,7 +343,7 @@ const placements = () =>
   });
 
 const moves = () =>
-  fc.asyncProperty(movePlacementArbitrary, async (placement) => {
+  fc.property(movePlacementArbitrary, async (placement) => {
     const { source, destination, route, selectiveSave } = placement;
     if (source.story === "comments" || destination.story === "comments")
       panic("A move case must use independently projected editor stories.");

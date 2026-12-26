@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -125,8 +125,8 @@ const childNames = (xml: string): string[] => {
 };
 
 describe("the shared child dispatcher", () => {
-  test("keeps every undeclared child, in position, and models the declared ones", () => {
-    fc.assert(
+  test("keeps every undeclared child, in position, and models the declared ones", async () => {
+    await fc.assert(
       fc.property(fc.array(generatedChild, { maxLength: 8 }), (children) => {
         const { xml, modelledNames } = roundTrip(children);
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { noteCommentDocument } from "../../../../../test/generators/noteCommentDocument";
 import {
@@ -33,8 +33,8 @@ const expectExact = (document: Document, ops: readonly DocumentOp[]) => {
 
 test(
   "note-body retirement owns only newly exhausted threads through direct and tracked review",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc
           .array(fc.constantFrom("a", "b", " "), { minLength: 2, maxLength: 8 })

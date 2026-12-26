@@ -6,7 +6,7 @@
  */
 
 import { setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -379,7 +379,7 @@ test(
   "seeded parser mutation sequences refuse or round-trip",
   async () => {
     await assertProperty(
-      fc.asyncProperty(composition, async (entry) => {
+      fc.property(composition, async (entry) => {
         await assertSurvives(
           await composeMutations(entry),
           `${entry.type}: ${entry.mutations.join(" + ")}`,

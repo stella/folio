@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   diffShape,
@@ -19,8 +19,8 @@ const marker = (failure: Error) =>
     flow: "typing",
   });
 
-test("failure identity and diff shape are invariant under ANSI decoration", () => {
-  assertProperty(
+test("failure identity and diff shape are invariant under ANSI decoration", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(
         'expect(received).toEqual(expected)\n[2].text: "before" → "after"',

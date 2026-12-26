@@ -1,6 +1,6 @@
 /** Seeded, shrinkable input traces shared by browser interaction specs. */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { SUGGESTION_INPUT_KINDS } from "../../packages/core/src/__tests__/suggestionInputKinds";
 import type { BrowserDragTarget } from "./browserDragTarget";
@@ -121,12 +121,23 @@ export const browserImeActionArbitrary = fc.record({
 }) satisfies fc.Arbitrary<BrowserInputAction>;
 
 const suggestionActionArbitraries = {
-  typing: textArbitrary.map((text) => ({ kind: "typing", text }) as const),
+  typing: textArbitrary.map(
+    (text) =>
+      ({
+        kind: "typing",
+        text,
+      }) as const,
+  ),
   enter: fc.constant({ kind: "enter" } as const),
   backspace: fc.constant({ kind: "backspace" } as const),
   delete: fc.constant({ kind: "delete" } as const),
   pastePlain: plainTextArbitrary.map(
-    (plain) => ({ kind: "pastePlain", plain, html: "" }) as const,
+    (plain) =>
+      ({
+        kind: "pastePlain",
+        plain,
+        html: "",
+      }) as const,
   ),
   pasteHtml: fc.constantFrom(
     { kind: "pasteHtml", ...BROWSER_PASTE_PAYLOADS.pasteHtml } as const,

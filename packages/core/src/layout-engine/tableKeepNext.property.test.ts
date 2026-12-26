@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -728,8 +728,8 @@ const documentArb = fc.record({
 describe("generated tables with w:keepNext rows", () => {
   test(
     "keeps every chain a region holds in one region, and places each row once",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(documentArb, (input) => {
           const single = input.columns === 1;
           const specs: RowSpec[] = [
@@ -879,8 +879,8 @@ describe("generated tables with w:keepNext rows", () => {
 
   test(
     "keeps the end of a kept paragraph, its tied table and the block after in one region",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             aboveLines: fc.integer({ min: 0, max: 12 }),
@@ -934,8 +934,8 @@ describe("generated tables with w:keepNext rows", () => {
 
   test(
     "lays out a chain no region holds as if its rows were not tied",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             aboveLines: fc.integer({ min: 0, max: 12 }),
@@ -1071,8 +1071,8 @@ const holdsAllNotes = ({
 describe("chains whose last row has notes", () => {
   test(
     "start where their rows, the last one's opening and the notes in both fit",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             regions: fc.constantFrom("nextColumn", "tallerPage", "shorterPage"),
@@ -1238,8 +1238,8 @@ const lastBandArb = fc.record({
 describe("tables tied to what is above them", () => {
   test(
     "start where the heading, the tied rows, the last band's opening and their notes fit",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             regions: fc.constantFrom("nextColumn", "tallerPage", "shorterPage"),
@@ -1500,8 +1500,8 @@ describe("tables tied to what is above them", () => {
 describe("a table below a page-pinned picture", () => {
   test(
     "starts below the picture whether or not its first row breaks",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           fc.record({
             aboveLines: fc.integer({ min: 0, max: 8 }),

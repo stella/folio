@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
@@ -32,10 +32,10 @@ const revision = (id: number) => ({
 
 test(
   "restored historical runs preserve authorship through bulk and individual rejection",
-  () => {
+  async () => {
     // The old generator covered structural markers but never imported historical runs
     // beneath paragraph-mark formatting, so both paths could agree on invented overrides.
-    assertProperty(
+    await assertProperty(
       fc.property(
         fc.record({
           bold: fc.boolean(),
@@ -234,8 +234,8 @@ const table = (
 
 test(
   "bulk resolution JSON replay and undo match its cached result",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.array(
           fc.record({

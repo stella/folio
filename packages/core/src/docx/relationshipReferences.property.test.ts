@@ -17,7 +17,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -296,7 +296,7 @@ describe("relationship references under a forced serialization (property)", () =
     "resolve after the round trip to exactly what they resolved to before",
     async () => {
       await fc.assert(
-        fc.asyncProperty(packageArbitrary, async (spec) => {
+        fc.property(packageArbitrary, async (spec) => {
           const source = await parseDocx(await buildPackage(spec), {
             preloadFonts: false,
           });

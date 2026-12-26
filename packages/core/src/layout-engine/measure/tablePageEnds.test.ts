@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -429,28 +429,28 @@ const flowArb = fc.array(
 
 test(
   "every line clears the tables on its own page, and only those",
-  () => {
-    inFakeText(() => {
-      assertProperty(
-        fc.property(flowArb, fc.boolean(), (flow, inColumns) => {
-          const blocks = flow.map((entry, index): FlowBlock =>
-            "rows" in entry
-              ? table(`table-${index}`, entry.rows * LINE, entry.side)
-              : text(`text-${index}`, entry.words, {
-                  keepLines: entry.keepLines,
-                  keepNext: entry.keepNext,
-                }),
-          );
+  async () => {
+    await assertProperty(
+      fc.property(flowArb, fc.boolean(), (flow, inColumns) => {
+        const blocks = flow.map((entry, index): FlowBlock =>
+          "rows" in entry
+            ? table(`table-${index}`, entry.rows * LINE, entry.side)
+            : text(`text-${index}`, entry.words, {
+                keepLines: entry.keepLines,
+                keepNext: entry.keepNext,
+              }),
+        );
+        inFakeText(() => {
           expectOwnPageWraps(
             layOut(
               [...blocks, text("end", 1)],
               inColumns ? TWO_COLUMNS : undefined,
             ),
           );
-        }),
-        { id: "folio-core.floating-table-page-ends", numRuns: 150 },
-      );
-    });
+        });
+      }),
+      { id: "folio-core.floating-table-page-ends", numRuns: 150 },
+    );
   },
   propertyTestTimeout(20_000),
 );

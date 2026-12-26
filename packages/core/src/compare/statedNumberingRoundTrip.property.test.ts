@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   NO_PARAGRAPH_NUMBERING,
@@ -284,7 +284,7 @@ const paragraphProjection = async (
 
 test("accept and reject preserve authored numbering independently from rendered membership", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.constant(ROUND_TRIP_CASES), async (cases) => {
+    fc.property(fc.constant(ROUND_TRIP_CASES), async (cases) => {
       const baseBuffer = await buildDocument(
         "BaseNumbered",
         paragraphNumberingReference({ numId: 5, ilvl: 0 }),
@@ -379,7 +379,7 @@ const INSERTED_COLLISION_CASES = [false, true].flatMap((omitParagraphIds) =>
 
 test("accept and reject preserve style-only numbering across colliding definitions", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.constant(INHERITED_COLLISION_CASES), async (cases) => {
+    fc.property(fc.constant(INHERITED_COLLISION_CASES), async (cases) => {
       const baseBuffer = await buildInheritedCollisionDocument({
         statedNumbering: INHERITED_PARAGRAPH_NUMBERING,
         numFmt: "decimal",
@@ -457,7 +457,7 @@ test("accept and reject preserve style-only numbering across colliding definitio
 
 test("compare and redline preserve inserted style-only numbering across collisions", async () => {
   await assertProperty(
-    fc.asyncProperty(fc.constant(INSERTED_COLLISION_CASES), async (cases) => {
+    fc.property(fc.constant(INSERTED_COLLISION_CASES), async (cases) => {
       const baseBuffer = await buildInheritedCollisionDocument({
         statedNumbering: INHERITED_PARAGRAPH_NUMBERING,
         numFmt: "decimal",

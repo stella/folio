@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -9,8 +9,8 @@ import { canonicalProtocolEvidence } from "./canonicalProtocolEvidence";
 
 test(
   "canonical protocol evidence retains original errors and correlates evaluations without payloads",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.integer({ min: 1 }),
         fc.uuid(),

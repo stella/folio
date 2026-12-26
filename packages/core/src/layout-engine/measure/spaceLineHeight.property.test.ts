@@ -5,7 +5,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -89,8 +89,8 @@ const lineSize = (content: Run[], end: Run | undefined): number => {
 };
 
 describe("line height beside spaces", () => {
-  test("only content sizes a line, then its break, then its mark", () => {
-    assertProperty(
+  test("only content sizes a line, then its break, then its mark", async () => {
+    await assertProperty(
       fc.property(lineRuns, lineEnd, (parts, end) => {
         const content = parts.flatMap(({ run, blank }) => (blank ? [] : [run]));
         expect(
@@ -104,8 +104,8 @@ describe("line height beside spaces", () => {
     );
   });
 
-  test("a line of spaces before a wrapped word takes the spaces' size", () => {
-    assertProperty(
+  test("a line of spaces before a wrapped word takes the spaces' size", async () => {
+    await assertProperty(
       fc.property(
         fc.array(fontSize, { minLength: 1, maxLength: 3 }),
         fontSize,

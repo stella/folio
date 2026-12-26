@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -73,7 +73,7 @@ test(
   "evaluating a formula looks up no bookmark its names leave out",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         source,
         fc.constantFrom("", ' \\# "0.00"', " \\* UPPER"),
         async (body, switches) => {

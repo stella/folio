@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
 import {
@@ -461,7 +461,7 @@ describe("reference sequencing convergence", () => {
   for (const group of GROUPS) {
     test(
       group,
-      () => {
+      async () => {
         const law = (counts: { accepted: number }) =>
           fc.property(
             generatedDocument,
@@ -480,14 +480,14 @@ describe("reference sequencing convergence", () => {
               expect(result.accepted).toBeGreaterThanOrEqual(2);
             },
           );
-        assertProperty(law({ accepted: 0 }), {
+        await assertProperty(law({ accepted: 0 }), {
           numRuns: NUM_RUNS,
           id: "reference sequencing convergence",
         });
         // A fifth of the property's runs: each run simulates a long schedule.
         const COVERAGE_RUNS = NUM_RUNS / 5;
         const counts = { accepted: 0 };
-        checkCoverageSample(law(counts), COVERAGE_RUNS);
+        await checkCoverageSample(law(counts), COVERAGE_RUNS);
         expect(counts.accepted).toBeGreaterThanOrEqual(COVERAGE_RUNS * 2);
       },
       propertyTestTimeout(36_000),
@@ -496,8 +496,8 @@ describe("reference sequencing convergence", () => {
 
   test(
     "mixed operations with causal pending queues",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           generatedDocument,
           fc.integer({ min: 2, max: 4 }),
@@ -525,7 +525,7 @@ describe("reference sequencing convergence", () => {
 
   test(
     "inverse submissions over foreign edits succeed or are dropped atomically",
-    () => {
+    async () => {
       const law = (counts: { accepted: number; dropped: number }) =>
         fc.property(generatedDocument, fc.nat(), (document, seed) => {
           const forward = operation({
@@ -587,13 +587,13 @@ describe("reference sequencing convergence", () => {
               ).toBe(true);
           }
         });
-      assertProperty(law({ accepted: 0, dropped: 0 }), {
+      await assertProperty(law({ accepted: 0, dropped: 0 }), {
         numRuns: NUM_RUNS,
         id: "inverse submissions over foreign edits succeed or are dropped atomically",
       });
       // The property's run count, the two foreign edit groups taking turns.
       const counts = { accepted: 0, dropped: 0 };
-      checkCoverageSample(law(counts), NUM_RUNS, {
+      await checkCoverageSample(law(counts), NUM_RUNS, {
         map: ([document, seed], index) => [
           document,
           seed - (seed % 2) + (index % 2),
@@ -607,11 +607,11 @@ describe("reference sequencing convergence", () => {
 
   test(
     "later pending insertions retain their point after a foreign join",
-    () => {
+    async () => {
       const textArbitrary = fc
         .array(fc.constantFrom("X", "é", "😀"), { minLength: 1, maxLength: 3 })
         .map((parts) => parts.join(""));
-      assertProperty(
+      await assertProperty(
         fc.property(
           generatedDocument,
           textArbitrary,

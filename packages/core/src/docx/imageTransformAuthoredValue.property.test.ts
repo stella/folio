@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
  * The save is forced past replay the way the corpus gate forces it, so the
  * serializer has to build `a:xfrm` from the model.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
@@ -142,7 +142,7 @@ describe("an authored image transform survives a save", () => {
     "rotation and both flips come back exactly as authored",
     async () => {
       await fc.assert(
-        fc.asyncProperty(authoredTransform, async (transform) => {
+        fc.property(authoredTransform, async (transform) => {
           const parsed = await parseDocx(await docxWith(transform), {
             preloadFonts: false,
           });

@@ -10,7 +10,7 @@
  * read both ways.
  */
 import { describe, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,

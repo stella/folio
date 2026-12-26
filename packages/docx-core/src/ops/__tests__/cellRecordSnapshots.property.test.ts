@@ -5,7 +5,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
@@ -237,21 +237,21 @@ describe("a cell record restated in its property change's snapshot", () => {
       );
     });
 
-  test("resolves all at once as the record stated once does", () => {
-    assertProperty(atOnceLaw({ resolved: 0 }), {
+  test("resolves all at once as the record stated once does", async () => {
+    await assertProperty(atOnceLaw({ resolved: 0 }), {
       id: "cell record copies resolve all at once",
       numRuns: 1_000,
     });
   });
 
-  test("the generated tables mostly resolve rather than refuse", () => {
+  test("the generated tables mostly resolve rather than refuse", async () => {
     const tally = { resolved: 0 };
-    checkCoverageSample(atOnceLaw(tally), 200);
+    await checkCoverageSample(atOnceLaw(tally), 200);
     expect(tally.resolved).toBeGreaterThan(100);
   });
 
-  test("resolves one change at a time in any order, none decided twice", () => {
-    assertProperty(
+  test("resolves one change at a time in any order, none decided twice", async () => {
+    await assertProperty(
       fc.property(
         tables.map(({ rows, nested }) => ({
           nested,
@@ -442,8 +442,8 @@ describe("a restated vertical merge", () => {
       index === 0 ? ("restart" as const) : ("continue" as const),
     );
 
-  test("takes or leaves the merge whichever change is decided first", () => {
-    assertProperty(
+  test("takes or leaves the merge whichever change is decided first", async () => {
+    await assertProperty(
       fc.property(
         merges,
         fc.boolean(),
@@ -506,8 +506,8 @@ describe("a restated vertical merge", () => {
     );
   });
 
-  test("accepted cell by cell leaves no merge the rows do not show", () => {
-    assertProperty(
+  test("accepted cell by cell leaves no merge the rows do not show", async () => {
+    await assertProperty(
       fc.property(merges, decisions, fc.boolean(), (shape, property, up) => {
         let document = documentOf(mergeTable({ ...shape, original: "none" }));
         const rows = Array.from({ length: shape.height }, (_, row) => row);

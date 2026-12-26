@@ -16,7 +16,7 @@
  */
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -475,7 +475,7 @@ describe("operation batches never commit an unsaveable document", () => {
     "every batch is refused, or reports its skips, and the reviewer saves",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           batchArb,
           async ({ shape, operations, mode, atomic, dryRun }) => {
             const reviewer = await FolioDocxReviewer.fromBuffer(

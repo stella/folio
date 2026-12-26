@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -98,8 +98,8 @@ const repeated = fc
 const steps = fc.array(repeated, { maxLength: 12 }).map((runs) => runs.flat());
 
 describe("syncImeCaretAnchor", () => {
-  test("leaves the offset measured from the untransformed caret, writing only on change and never removing the translation", () => {
-    fc.assert(
+  test("leaves the offset measured from the untransformed caret, writing only on change and never removing the translation", async () => {
+    await fc.assert(
       fc.property(steps, (sequence) => {
         const { host, writes } = countingHost();
         // The reference: the offset from the caret's untransformed position.

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 
 import {
@@ -14,6 +14,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../test/property-testing";
 import {
   type BrowserDragTarget,
@@ -32,11 +33,11 @@ import {
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
-test("browser traces replay deterministically and exercise the declared shapes and input kinds", () => {
+test("browser traces replay deterministically and exercise the declared shapes and input kinds", async () => {
   const arbitrary = browserInputTraceArbitrary(12);
   const config = { seed: 197, numRuns: 800 };
-  const traces = fc.sample(arbitrary, config);
-  expect(fc.sample(arbitrary, config)).toEqual(traces);
+  const traces = await fc.sample(arbitrary, config);
+  expect(await fc.sample(arbitrary, config)).toEqual(traces);
   expect(new Set(traces.map(({ shape }) => shape))).toEqual(
     new Set(Object.keys(BROWSER_SHAPE_TARGETS)),
   );
@@ -183,9 +184,9 @@ test("a paragraphs drag counts the characters around struck text", async () => {
   });
 });
 
-test("paragraph drag endpoints fall after whole graphemes across formatting", () => {
+test("paragraph drag endpoints fall after whole graphemes across formatting", async () => {
   const segmenter = new Intl.Segmenter();
-  assertProperty(
+  await assertProperty(
     fc.property(browserInputTraceArbitrary(), ({ actions }) => {
       const text = actions
         .flatMap((action) =>
@@ -216,8 +217,8 @@ test("paragraph drag endpoints fall after whole graphemes across formatting", ()
   );
 });
 
-test("IME generator covers cancellation, repeated updates and Unicode with valid shrinking", () => {
-  const actions = fc.sample(browserImeActionArbitrary, {
+test("IME generator covers cancellation, repeated updates and Unicode with valid shrinking", async () => {
+  const actions = await fc.sample(browserImeActionArbitrary, {
     seed: 431,
     numRuns: 300,
   });
@@ -234,7 +235,7 @@ test("IME generator covers cancellation, repeated updates and Unicode with valid
   }
   // An intentionally failing oracle proves lifecycle payloads shrink, rather than
   // treating each sampled multi-update action as an opaque constant.
-  const failure = fc.check(
+  const failure = await runDetails(
     fc.property(browserImeActionArbitrary, () => false),
     propertyConfig({ seed: 431 }),
   );
@@ -245,8 +246,8 @@ test("IME generator covers cancellation, repeated updates and Unicode with valid
   expect(minimal?.completion).toBe("commit");
 });
 
-test("browser trace sequences shrink to one action", () => {
-  const failure = fc.check(
+test("browser trace sequences shrink to one action", async () => {
+  const failure = await runDetails(
     fc.property(browserInputTraceArbitrary(12), () => false),
     propertyConfig({ seed: 197 }),
   );

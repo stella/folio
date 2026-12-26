@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
@@ -112,7 +112,7 @@ onEachEngine(
   "separate patches on pending deleted paragraph marks refuse without changing any paragraph",
   async (session) => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         propertiesArbitrary,
         fc.boolean(),
         async (properties, atomic) => {
@@ -251,7 +251,7 @@ onEachEngine(
   "atomic merge properties preserve accept-all previews and rejection ownership over generated chains",
   async (session) => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         propertiesArbitrary,
         fc.integer({ min: 1, max: 4 }),
         async (properties, chainLength) => {

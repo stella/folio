@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as Y from "yjs";
 
 import {
@@ -118,7 +118,7 @@ const servedJournal = (
 
 test("a throwing subscriber of a Yjs room keeps no batch from the others", async () => {
   const room = await createRoomPeers(emptyRoomCoverage());
-  assertProperty(
+  await assertProperty(
     fc.property(
       subscribersArbitrary,
       fc.integer({ min: 1, max: 4 }),
@@ -163,7 +163,7 @@ test("a throwing subscriber of a Yjs room keeps no batch from the others", async
 test("a throwing subscriber of a framed room keeps no batch from the others", async () => {
   const room = await createRoomPeers(emptyRoomCoverage());
   const { journal } = servedJournal(room, 4);
-  assertProperty(
+  await assertProperty(
     fc.property(
       subscribersArbitrary,
       fc.integer({ min: 1, max: 4 }),

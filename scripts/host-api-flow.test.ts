@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -44,7 +44,7 @@ test(
     const file = path.join(dir, "host-flow.docx");
     try {
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           hostApiFlowArbitrary,
           async ({ edits, replacementAfter }) => {
             await writeFile(file, source);
@@ -195,8 +195,8 @@ test("scroll fixture schema validation rejects each omitted required margin", as
 
 test(
   "generated host flows exercise exactly the total navigation matrix",
-  () => {
-    fc.assert(
+  async () => {
+    await fc.assert(
       fc.property(
         hostApiFlowArbitrary,
         ({ navigation, edits, replacementAfter }) => {

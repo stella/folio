@@ -8,7 +8,7 @@
  * snapshot back column for column.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -74,7 +74,7 @@ const savedSnapshot = async (saved: ArrayBuffer | Uint8Array) => {
 
 test("a grid change sent over the wire keeps each snapshot column's stated or unstated width", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.option(fc.integer({ min: 1, max: 9000 }), { nil: undefined }),
         {

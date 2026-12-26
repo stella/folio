@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -82,7 +82,7 @@ test(
   "paragraph snapshots and resolution preserve authored indentation through provenance materialization",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         indentation,
         indentation,
         fc.boolean(),

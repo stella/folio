@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -35,8 +35,8 @@ const pageAt = (height: number, scale: number) => {
 
 test(
   "a place anywhere on a page comes back within a pixel",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         fc.double({ min: 200, max: 60_000, noNaN: true }),
         fc.double({ min: 0.25, max: 4, noNaN: true }),

@@ -7,7 +7,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   createCanonicalEditorHarness,
@@ -122,8 +122,8 @@ const keptAround = (source: readonly Segment[], offset: number) => {
 
 test(
   "text typed at any offset of struck and kept text stands at that offset",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(
         caretInText,
         fc.constantFrom("editing", "suggesting"),

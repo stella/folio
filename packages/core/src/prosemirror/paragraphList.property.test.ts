@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   AbstractNumbering,
@@ -561,7 +561,7 @@ describe("paragraph list reader agreement", () => {
 
   test("all readers and save/reopen follow the numbering-level owner", async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         definitionsArb,
         fc.array(fc.boolean(), { maxLength: 5 }),
         async (definitions, includeCachedRendering) => {

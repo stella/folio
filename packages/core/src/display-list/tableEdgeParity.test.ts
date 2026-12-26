@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
  * document out once and reads the band each painter gives the same cell's
  * edge.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -1181,28 +1181,31 @@ const checkCellPlacement = (scenario: CellPlacementScenario): void => {
 describe("cell content placement on both painters", () => {
   test(
     "content starts after, and turns between, the edge bands each painter paints",
-    () => {
-      assertProperty(fc.property(cellPlacementArbitrary, checkCellPlacement), {
-        numRuns: 150,
-        id: "table cell content placement agrees across painters",
-        // A turned cell whose side rules the page painter draws as separate
-        // elements centred on the grid lines.
-        examples: [
-          [
-            {
-              top: 0,
-              bottom: 0,
-              left: 2,
-              right: 6,
-              lowerLeft: 2,
-              lowerRight: 6,
-              sideAlignment: "gridCenter",
-              span: "single",
-              direction: "btLr",
-            },
+    async () => {
+      await assertProperty(
+        fc.property(cellPlacementArbitrary, checkCellPlacement),
+        {
+          numRuns: 150,
+          id: "table cell content placement agrees across painters",
+          // A turned cell whose side rules the page painter draws as separate
+          // elements centred on the grid lines.
+          examples: [
+            [
+              {
+                top: 0,
+                bottom: 0,
+                left: 2,
+                right: 6,
+                lowerLeft: 2,
+                lowerRight: 6,
+                sideAlignment: "gridCenter",
+                span: "single",
+                direction: "btLr",
+              },
+            ],
           ],
-        ],
-      });
+        },
+      );
     },
     propertyTestTimeout(60_000),
   );

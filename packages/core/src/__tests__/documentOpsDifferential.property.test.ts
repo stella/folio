@@ -1,6 +1,6 @@
 /** Independent PM transactions and portable model ops must edit the same text and marks. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 
@@ -180,7 +180,7 @@ test("rendered differential oracle detects text, formatting and preserved metada
   );
 });
 
-test("PM and Document ops agree after every generated text and formatting step", () => {
+test("PM and Document ops agree after every generated text and formatting step", async () => {
   const property = fc.property(flowArbitrary, ({ source, steps }) => {
     const original = fromMarkdown(source);
     let state = createHarnessState(original, "editing");
@@ -279,13 +279,13 @@ test("PM and Document ops agree after every generated text and formatting step",
     if (event === "pull_request" || event === "merge_group") {
       throw new Error("Random differential flows run only in the nightly lane");
     }
-    assertProperty(property, {
+    await assertProperty(property, {
       numRuns: 100,
       id: "PM and Document ops agree after every generated text and formatting step with random flows",
     });
     return;
   }
-  assertPinnedProperty(property, {
+  await assertPinnedProperty(property, {
     id: "PM and Document ops agree after every generated text and formatting step",
   });
 });

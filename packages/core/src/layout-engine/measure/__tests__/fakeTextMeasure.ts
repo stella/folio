@@ -53,12 +53,20 @@ type FakeTextMeasureOptions = {
  * measurement reproducible across machines without a real browser canvas, so
  * layout/pagination assertions stay stable. `getMeasureCount` reports how many
  * times `measureText` was invoked (for caching assertions); ignore it when not
- * needed.
+ * needed. An async `runTest` keeps the stub until it settles; await the call.
  */
 export function withFakeTextMeasure(
+  runTest: (getMeasureCount: () => number) => Promise<void>,
+  options?: FakeTextMeasureOptions,
+): Promise<void>;
+export function withFakeTextMeasure(
   runTest: (getMeasureCount: () => number) => void,
+  options?: FakeTextMeasureOptions,
+): void;
+export function withFakeTextMeasure(
+  runTest: (getMeasureCount: () => number) => Promise<void> | void,
   options: FakeTextMeasureOptions = {},
-): void {
+): Promise<void> | void {
   const charWidth = options.charWidth ?? uppercaseAwareCharWidth;
   const originalDocument = globalThis.document;
   const originalMeasureProvider = getMeasureProvider();
@@ -98,9 +106,7 @@ export function withFakeTextMeasure(
   clearAllCaches();
   resetCanvasContext();
   installCanvasMeasureProvider();
-  try {
-    runTest(() => measureCount);
-  } finally {
+  const restore = () => {
     setMeasureProvider(originalMeasureProvider);
     resetCanvasContext();
     clearAllCaches();
@@ -108,5 +114,14 @@ export function withFakeTextMeasure(
       configurable: true,
       value: originalDocument,
     });
+  };
+  let running: Promise<void> | void;
+  try {
+    running = runTest(() => measureCount);
+  } catch (error) {
+    restore();
+    throw error;
   }
+  if (running instanceof Promise) return running.finally(restore);
+  restore();
 }

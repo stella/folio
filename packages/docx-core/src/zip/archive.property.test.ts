@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -45,7 +45,7 @@ describe("arbitrary corruption", () => {
         ),
       });
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               offset: fc.nat({ max: source.byteLength - 1 }),
@@ -80,7 +80,7 @@ describe("arbitrary corruption", () => {
         .stringMatching(/^[A-Za-z0-9_.\-\u00e1\u010d]{1,8}$/u)
         .filter((part) => part !== "." && part !== "..");
       await assertProperty(
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(
             fc.record({
               path: fc
@@ -133,7 +133,7 @@ test(
   "text entries keep supplementary characters across chunk boundaries",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           chunk: fc.integer({ min: 1, max: 4 }),
           codePoint: fc.integer({ min: 0x1_00_00, max: 0x10_ff_ff }),

@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState, type Plugin } from "prosemirror-state";
 
 import {
@@ -343,8 +343,8 @@ describe("BookmarkBoundaryExtension editing integrity", () => {
     expect(boundaryCount).toBe(0);
   });
 
-  test("preserves paired-boundary validity under arbitrary deletion sequences", () => {
-    fc.assert(
+  test("preserves paired-boundary validity under arbitrary deletion sequences", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(fc.nat(), fc.nat()), { minLength: 1, maxLength: 20 }),
         (deletions) => {

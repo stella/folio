@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -151,7 +151,7 @@ test(
   "generated linked SDT field spans survive source parsing, editor projection and two saves",
   async () => {
     await assertProperty(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("simple", "structural"),
         fc.constantFrom("ins", "del", "moveFrom", "moveTo"),
         fc.constantFrom("w", "q", "source"),

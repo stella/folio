@@ -5,7 +5,7 @@
  * record, so the reopened suggestion resolves to the same documents.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   applyDocumentOps,
@@ -253,7 +253,7 @@ const decision = fc.constantFrom(
 test("a suggested custom XML element resolves alike in every order, and after a reopen", async () => {
   const base = await opened();
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       heldArbitrary,
       fc.integer({ min: 0, max: DESTINATION.length }),
       decision,

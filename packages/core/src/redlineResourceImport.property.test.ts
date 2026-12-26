@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { expectParagraphBlock } from "../../../test/paragraphBlock";
 import {
@@ -119,7 +119,7 @@ test("a failing insertion style closure refuses the whole redline without changi
   );
   try {
     await assertProperty(
-      fc.asyncProperty(fc.stringMatching(/^[a-z]{1,20}$/u), async (suffix) => {
+      fc.property(fc.stringMatching(/^[a-z]{1,20}$/u), async (suffix) => {
         for (const styleCase of [
           "missingLinkedStyle",
           "unknownDirectStyle",
@@ -243,7 +243,7 @@ test("a failing insertion style closure refuses the whole redline without changi
 
 test("unstyled redline insertions preserve differing default paragraph styles in equal contexts", async () => {
   await assertProperty(
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         fontSize: fc.integer({ min: 16, max: 40 }),
         spaceAfter: fc.integer({ min: 0, max: 400 }),

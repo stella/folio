@@ -23,8 +23,9 @@ export const count = (tally: Tally, key: DocumentOpType | "refused"): void => {
  * property also runs on a fixed sample (test/property-coverage.ts) in which
  * every generated kind takes its turn, and every kind must apply there: what
  * the property's own seed drew, or how far its run got, decides nothing.
+ * The rarest kind, an inline join, applies about once in 20 turns.
  */
-export const COVERAGE_RUNS = GENERATED_OP_KINDS.length * 20;
+export const COVERAGE_RUNS = GENERATED_OP_KINDS.length * 100;
 /**
  * Sequences of two to eight operations. Each run's first operation takes its
  * turn too, so every kind also meets an unedited document as often as above.

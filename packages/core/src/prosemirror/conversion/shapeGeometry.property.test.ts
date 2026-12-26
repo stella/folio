@@ -25,7 +25,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
@@ -287,8 +287,8 @@ const restore = (source: Document): Document =>
   });
 
 describe("drawing geometry survives the editor projection", () => {
-  test("an untouched drawing is written back with its authored EMUs", () => {
-    fc.assert(
+  test("an untouched drawing is written back with its authored EMUs", async () => {
+    await fc.assert(
       fc.property(authoredGeometry, (geometry) => {
         const restored = geometryOf(restore(documentWithDrawing(geometry)));
 
@@ -311,8 +311,8 @@ describe("drawing geometry survives the editor projection", () => {
     );
   });
 
-  test("a second pass over the restored document changes nothing further", () => {
-    fc.assert(
+  test("a second pass over the restored document changes nothing further", async () => {
+    await fc.assert(
       fc.property(authoredGeometry, (geometry) => {
         const restored = restore(documentWithDrawing(geometry));
         const restoredAgain = restore(restored);
@@ -323,8 +323,8 @@ describe("drawing geometry survives the editor projection", () => {
     );
   });
 
-  test("an editor change to the pixel attributes reaches the document", () => {
-    fc.assert(
+  test("an editor change to the pixel attributes reaches the document", async () => {
+    await fc.assert(
       fc.property(
         authoredGeometry,
         fc.integer({ min: 1, max: 2000 }),
@@ -355,8 +355,8 @@ describe("drawing geometry survives the editor projection", () => {
     );
   });
 
-  test("an editor change to a stroke width reaches the document", () => {
-    fc.assert(
+  test("an editor change to a stroke width reaches the document", async () => {
+    await fc.assert(
       fc.property(
         authoredGeometry,
         fc.integer({ min: 1, max: 40 }),

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { applyDocumentOps, validateOpsDocument } from "@stll/docx-core/ops";
 
@@ -41,8 +41,8 @@ const documentWithStories = (): Document => ({
   },
 });
 
-test("command allocation repairs collisions across stories and invalid identifiers without mutating input", () => {
-  fc.assert(
+test("command allocation repairs collisions across stories and invalid identifiers without mutating input", async () => {
+  await fc.assert(
     fc.property(
       fc.array(
         fc.constantFrom(

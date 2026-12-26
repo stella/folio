@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -86,8 +86,8 @@ describe("ST_TblWidth auto", () => {
 
   test(
     "only dxa and pct resolve to a length",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...TABLE_WIDTH_TYPES),
           fc.integer({ min: 1, max: 20_000 }),
@@ -113,8 +113,8 @@ describe("ST_TblWidth auto", () => {
 
   test(
     "measurement agrees with the resolver across the enum",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...TABLE_WIDTH_TYPES), (widthType) => {
           const block = tableBlock(LEFTOVER_TWIPS, widthType);
           const resolved = resolveTableWidthPx(

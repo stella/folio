@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { itemAt } from "../../../../../test/itemAt";
 import {
@@ -780,9 +780,9 @@ describe("text in table cells", () => {
 
   test(
     "the generator reaches every case the law covers",
-    () => {
+    async () => {
       const reached = new Set<string>();
-      for (const [spec, pageHeight] of fc.sample(
+      for (const [spec, pageHeight] of await fc.sample(
         fc.tuple(outer, pageHeightArbitrary),
         { numRuns: 200, seed: 7 },
       )) {

@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -157,7 +157,7 @@ describe("block ids resolve against the live document", () => {
     "every block of a snapshot resolves to the block it was taken from",
     async () => {
       await fc.assert(
-        fc.asyncProperty(bodyArb, async (items) => {
+        fc.property(bodyArb, async (items) => {
           const docx = await buildBodySequenceDocx(items);
           const blockCount = (
             await FolioDocxReviewer.fromBuffer(docx)

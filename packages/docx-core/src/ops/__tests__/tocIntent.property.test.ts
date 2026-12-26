@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -12,8 +12,8 @@ import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import { OP_STORIES } from "../types";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
-test("TOC identities are package-wide, deterministic and exact under inverse", () => {
-  assertProperty(
+test("TOC identities are package-wide, deterministic and exact under inverse", async () => {
+  await assertProperty(
     fc.property(
       fc.constantFrom(0, 1, 3),
       fc.constantFrom(0, 1, 2, 3, 4, 5, 6, 7, 8),

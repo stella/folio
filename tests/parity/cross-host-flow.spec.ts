@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -23,6 +23,7 @@ import {
 import {
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "../../test/property-testing";
 import { assertGeneratedFlowReceipt } from "./flow-receipt";
 import { openEditor } from "./parity-fixture";
@@ -95,8 +96,8 @@ test("generated flow saves equivalent semantics in React, Vue, headless and CLI"
       name: "vue",
       baseUrl: `http://localhost:${vuePort}`,
     });
-    const verdict = await fc.check(
-      fc.asyncProperty(flowArbitrary, async ({ paragraphs, actions }) => {
+    const verdict = await runDetails(
+      fc.property(flowArbitrary, async ({ paragraphs, actions }) => {
         const initial = Array.from({ length: paragraphs }, (_, index) => ({
           text: `token${index} original clause`,
           paraId: (0x10000001 + index).toString(16).toUpperCase(),

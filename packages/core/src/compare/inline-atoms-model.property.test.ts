@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { coverageSample } from "../../../../test/property-coverage";
 import {
@@ -500,7 +500,7 @@ const pairArbitrary = fc
     return { base, target };
   });
 
-const resolvedMatchProperty = fc.asyncProperty(
+const resolvedMatchProperty = fc.property(
   pairArbitrary,
   async ({ base, target }) => {
     await expectResolvedMatch(base, target);
@@ -764,7 +764,7 @@ describe("matchInlineAtomsOnModel", () => {
     "restores atoms on a fixed sample",
     async () => {
       const cases: MatchCase[] = [];
-      for (const { base, target } of coverageSample(pairArbitrary, 25))
+      for (const { base, target } of await coverageSample(pairArbitrary, 25))
         cases.push(await expectResolvedMatch(base, target));
       expect(
         cases.filter((kind) => kind === "restored").length,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   propertyConfig,
@@ -159,8 +159,8 @@ describe("buildBookmarkText", () => {
 
   test(
     "plain bookmark text is invariant to any list marker configuration",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc
             .string({ minLength: 1, maxLength: 40 })

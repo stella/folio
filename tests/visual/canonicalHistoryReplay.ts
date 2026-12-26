@@ -1,5 +1,4 @@
 import { expect, type Page } from "@playwright/test";
-import fc from "fast-check";
 
 import { createDocx } from "../../packages/core/src/docx/rezip";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
@@ -11,7 +10,7 @@ import {
 import {
   CANONICAL_BROWSER_HISTORY_REPLAYS,
   CANONICAL_BROWSER_SAVE_REPLAYS,
-  canonicalBrowserTraceArbitrary,
+  canonicalBrowserTraceAt,
 } from "./canonicalBrowserTrace";
 import { evaluateCanonicalPage } from "./canonicalPageNavigation";
 
@@ -19,20 +18,12 @@ type CanonicalHistoryReplay =
   | (typeof CANONICAL_BROWSER_HISTORY_REPLAYS)[number]
   | (typeof CANONICAL_BROWSER_SAVE_REPLAYS)[number];
 
-export const canonicalHistoryReplayActions = ({
+export const canonicalHistoryReplayActions = async ({
   seed,
   path,
   kinds,
 }: CanonicalHistoryReplay) => {
-  const traces = fc.sample(canonicalBrowserTraceArbitrary, {
-    seed,
-    path,
-    numRuns: 1,
-  });
-  expect(traces).toHaveLength(1);
-  const actions = traces.at(0);
-  if (actions === undefined)
-    throw new TypeError("Missing canonical regression trace");
+  const actions = await canonicalBrowserTraceAt({ seed, path });
   expect(actions.length).toBeGreaterThan(0);
   expect(actions.map(({ kind }) => kind)).toEqual(kinds);
   if (seed === 431 && path === "8")
@@ -50,7 +41,7 @@ export const runCanonicalHistoryReplay = async (
   page: Page,
   replay: CanonicalHistoryReplay,
 ) => {
-  const actions = canonicalHistoryReplayActions(replay);
+  const actions = await canonicalHistoryReplayActions(replay);
   await page.goto("/?session=canonical");
   await page.waitForSelector(".layout-page");
   await evaluateCanonicalPage(page, () =>

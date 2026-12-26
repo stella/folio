@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -104,7 +104,7 @@ const annotationId = fc.integer({ min: 1, max: 5000 });
 describe("a tracked move keeps its name across the editor", () => {
   test("both halves come back, paired by the name the document gave them", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         moveName,
         fc.uniqueArray(annotationId, { minLength: 4, maxLength: 4 }),
         fc.boolean(),

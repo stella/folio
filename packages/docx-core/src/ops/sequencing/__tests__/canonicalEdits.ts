@@ -4,7 +4,7 @@
  * builds directly (notes, styles, sections, headers, review decisions and
  * comment threads, as the canonical comment compiler emits them).
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type Comment,

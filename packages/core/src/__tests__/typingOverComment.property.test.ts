@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { EditorState } from "prosemirror-state";
 import { AllSelection, TextSelection } from "prosemirror-state";
 
@@ -148,8 +148,8 @@ const layouts = fc.record({
 describe("typing over the text a comment covers", () => {
   test(
     "editing: the comment covers the typed text, also after a save",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(layouts, words, (layout, typed) => {
           const { base, state } = typeOverComment(layout, "editing", typed);
           const expected = layout.overlapping
@@ -175,8 +175,8 @@ describe("typing over the text a comment covers", () => {
 
   test(
     "suggesting: accepting keeps the comment on the typed text, rejecting on the original",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(layouts, words, (layout, typed) => {
           const { base, state } = typeOverComment(layout, "suggesting", typed);
           const ids = layout.overlapping ? [1, 2] : [1];

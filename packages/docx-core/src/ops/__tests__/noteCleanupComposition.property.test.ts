@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -106,8 +106,8 @@ const expectRestoration = (document: Document, ops: readonly DocumentOp[]) => {
 
 test(
   "note cleanup composes comment retirement and lifecycle inverses in reverse order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(textArbitrary, (text) => {
         for (const kind of ["footnote", "endnote"] as const) {
           const original = sourceDocument(text);
@@ -241,8 +241,8 @@ test(
 
 test(
   "undoing a first reference preserves authored orphan note declarations and their comment threads",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(textArbitrary, (text) => {
         for (const kind of ["footnote", "endnote"] as const) {
           for (const mode of ["direct", "tracked"] as const) {
@@ -304,8 +304,8 @@ test(
 
 test(
   "note-reference swaps inspect multi-operation inverses without recursively augmenting them",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       fc.property(textArbitrary, (text) => {
         for (const kind of ["footnote", "endnote"] as const) {
           const original = withNote(sourceDocument(text), kind, [

@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -18,9 +18,9 @@ const words = fc
   )
   .map((parts) => parts.join(""));
 
-test("a note reference stands on the line of its own sign", () => {
-  withFakeTextMeasure(() => {
-    assertProperty(
+test("a note reference stands on the line of its own sign", async () => {
+  await withFakeTextMeasure(async () => {
+    await assertProperty(
       fc.property(
         words,
         fc.constantFrom("*", "††", "(note)"),
