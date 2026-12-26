@@ -340,14 +340,19 @@ export const serveCanonicalYjsRoom = ({
   const takeInbox = (): void => {
     if (taking || stopped) return;
     taking = true;
-    while (inbox.length > 0) {
-      const entries = inbox.toArray();
-      write(() => {
-        for (const entry of entries) take(entry);
-        inbox.delete(0, entries.length);
-      });
+    try {
+      while (inbox.length > 0) {
+        const entries = inbox.toArray();
+        write(() => {
+          for (const entry of entries) take(entry);
+          inbox.delete(0, entries.length);
+        });
+      }
+    } finally {
+      // What stays in the inbox after a throw is taken again with the next
+      // request; the sequencer answers a repeated one as before.
+      taking = false;
     }
-    taking = false;
   };
   const watchJournal = (event: Y.YArrayEvent<unknown>): void => {
     for (const item of event.changes.added) {

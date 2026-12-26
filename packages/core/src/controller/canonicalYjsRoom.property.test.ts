@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import {
@@ -602,6 +603,46 @@ test("an authority refuses a room seeded from another document", async () => {
     document: room.base,
   });
   expect(other.isErr() && other.error.reason).toBe("snapshotMismatch");
+});
+
+test("an authority whose host throws on a refused entry goes on, and answers a repeated request as before", async () => {
+  const room = await createRoomPeers(emptyRoomCoverage());
+  const doc = new Y.Doc();
+  let reports = 0;
+  serveCanonicalYjsRoom({
+    doc,
+    snapshot: room.snapshot,
+    document: room.base,
+    onError: () => {
+      reports += 1;
+      if (reports === 1) panic("The host could not log the entry.");
+    },
+  }).unwrap();
+  const inbox = doc.getArray<unknown>("folio.canonical.inbox");
+  const journal = doc.getArray<unknown>("folio.canonical.journal");
+  const answers = doc.getMap("folio.canonical.answers");
+  const lease = (request: string) => ({
+    type: "lease",
+    actor: "actor-0",
+    request,
+  });
+  expect(() => inbox.push([lease("first"), "malformed"])).toThrow(
+    "The host could not log the entry.",
+  );
+  const first = answers.get(JSON.stringify(["lease", "actor-0", "first"]));
+  const recorded = journal.length;
+  expect(first).toBeDefined();
+
+  inbox.push([lease("second")]);
+  expect(
+    answers.get(JSON.stringify(["lease", "actor-0", "second"])),
+  ).toBeDefined();
+  expect(answers.get(JSON.stringify(["lease", "actor-0", "first"]))).toEqual(
+    first,
+  );
+  // The actor's blocks were leased with the first answer, and only then.
+  expect(journal.length).toBe(recorded);
+  expect(inbox.length).toBe(0);
 });
 
 test("a Yjs room that closes or fails settles its waiting lease calls", async () => {
