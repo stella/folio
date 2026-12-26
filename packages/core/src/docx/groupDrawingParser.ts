@@ -2,7 +2,10 @@ import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 
 import type { Image, MediaFile, RelationshipMap } from "../types/document";
 import { contentHash128 } from "../utils/contentHash128";
-import { paintedImageSrc } from "../utils/sanitizeImageSrc";
+import {
+  paintedImageSrc,
+  PLACEHOLDER_IMAGE_SRC,
+} from "../utils/sanitizeImageSrc";
 import { sliceText } from "../utils/sliceText";
 import { emuToPixels } from "../utils/units";
 import {
@@ -14,10 +17,10 @@ import {
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { parseImage, resolveImageData } from "./imageParser";
 import type { PreviewLedger } from "./previewBudget";
+import { shapePaths } from "./shapeGeometry";
 import {
   findAllDeep,
   findChildByLocalName,
-  findChildrenByLocalName,
   getAttribute,
   getChildElements,
   getLocalName,
@@ -34,9 +37,16 @@ const HALF_POINT_TO_EMU = 6_350;
 const MAX_GROUP_SHAPES = 256;
 const MAX_GROUP_DEPTH = 16;
 const CROP_SCALE = 100_000;
-const MAX_PATH_COMMANDS = 10_000;
 const MAX_TEXT_CHARACTERS = 20_000;
+/** What one drawing's shapes and text may draw, apart from its pictures. */
 const MAX_SVG_CHARACTERS = 1_000_000;
+/**
+ * What the pictures of one drawing may take in the preview's own URL, which
+ * spells some characters of image data with three. It leaves the drawing inside
+ * the package's preview allowance; a picture past it shows its placeholder, so
+ * the rest of the drawing stays.
+ */
+const MAX_PICTURE_CHARACTERS = 6_000_000;
 /** `wpc:bg` and `wpc:whole` are drawn as the canvas's own frame. */
 const NON_RENDERING_GROUP_CHILDREN = new Set([
   "bg",
@@ -116,44 +126,6 @@ const wrapLine = (line: string, maxCharacters: number): string[] => {
   return lines;
 };
 
-const pathData = (path: XmlElement): string => {
-  const commands: string[] = [];
-  for (const command of path.elements ?? []) {
-    if (commands.length >= MAX_PATH_COMMANDS) {
-      break;
-    }
-    if (command.type !== "element") {
-      continue;
-    }
-    const point = findChildByLocalName(command, "pt");
-    const x = numericAttr(point, "x");
-    const y = numericAttr(point, "y");
-    const name = command.name?.split(":").at(-1);
-    if (name === "moveTo") {
-      commands.push(`M ${x} ${y}`);
-    } else if (name === "lnTo") {
-      commands.push(`L ${x} ${y}`);
-    } else if (name === "quadBezTo") {
-      const points = findChildrenByLocalName(command, "pt");
-      if (points.length >= 2) {
-        commands.push(
-          `Q ${numericAttr(points[0] ?? null, "x")} ${numericAttr(points[0] ?? null, "y")} ${numericAttr(points[1] ?? null, "x")} ${numericAttr(points[1] ?? null, "y")}`,
-        );
-      }
-    } else if (name === "cubicBezTo") {
-      const points = findChildrenByLocalName(command, "pt");
-      if (points.length >= 3) {
-        commands.push(
-          `C ${numericAttr(points[0] ?? null, "x")} ${numericAttr(points[0] ?? null, "y")} ${numericAttr(points[1] ?? null, "x")} ${numericAttr(points[1] ?? null, "y")} ${numericAttr(points[2] ?? null, "x")} ${numericAttr(points[2] ?? null, "y")}`,
-        );
-      }
-    } else if (name === "close") {
-      commands.push("Z");
-    }
-  }
-  return commands.join(" ");
-};
-
 /**
  * A child's own `a:xfrm` rotation and flips, applied about its centre in the
  * coordinate space it is drawn in (ECMA-376 §20.1.7.6).
@@ -222,24 +194,16 @@ const renderGeometry = (wsp: XmlElement, unitScale: number): string => {
     }
     return `<line x1="${x}" y1="${y}" x2="${x + width}" y2="${y + height}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
   }
-  const paths = findAllDeep(
-    findChildByLocalName(spPr, "custGeom"),
-    "a",
-    "path",
-  );
-  if (paths.length === 0) {
-    return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill === "none" ? "none" : `#${fill}`}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
+  const fillColor = fill === "none" ? "none" : `#${fill}`;
+  const paths = shapePaths(spPr, { x, y, width, height });
+  if (paths === undefined) {
+    return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fillColor}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
   }
   return paths
-    .map((path) => {
-      const viewWidth = numericAttr(path, "w") || width;
-      const viewHeight = numericAttr(path, "h") || height;
-      const d = pathData(path);
-      if (!d) {
-        return "";
-      }
-      return `<path d="${d}" transform="translate(${x} ${y}) scale(${width / viewWidth} ${height / viewHeight})" fill="${fill === "none" ? "none" : `#${fill}`}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>`;
-    })
+    .map(
+      ({ d, fills, strokes }) =>
+        `<path d="${d}" fill="${fills ? fillColor : "none"}" stroke="${strokes ? strokeColor : "none"}" stroke-width="${strokeWidth}"/>`,
+    )
     .join("");
 };
 
@@ -291,15 +255,34 @@ const renderTextBox = (wsp: XmlElement, unitScale: number): string => {
   return `<text x="0" y="${svgFontSize}" transform="translate(${x} ${y}) scale(${scale})" font-family="Arial, sans-serif" font-size="${svgFontSize}" fill="#${color}">${tspans}</text>`;
 };
 
-const renderPicture = (
-  picture: XmlElement,
-  index: number,
-  rels: RelationshipMap | undefined,
-  media: Map<string, MediaFile> | undefined,
-): string => {
+type RenderedPicture = {
+  markup: string;
+  /** The characters of image data `markup` embeds. */
+  embedded: number;
+  /** The characters that data takes in the preview's URL. */
+  encoded: number;
+};
+const NO_PICTURE: RenderedPicture = { markup: "", embedded: 0, encoded: 0 };
+
+type RenderPictureOptions = {
+  picture: XmlElement;
+  index: number;
+  rels: RelationshipMap | undefined;
+  media: Map<string, MediaFile> | undefined;
+  /** The characters the drawing's pictures may still take in its URL. */
+  allowance: number;
+};
+
+const renderPicture = ({
+  picture,
+  index,
+  rels,
+  media,
+  allowance,
+}: RenderPictureOptions): RenderedPicture => {
   const { x, y, width, height } = childTransform(picture);
   if (width <= 0 || height <= 0) {
-    return "";
+    return NO_PICTURE;
   }
   const blipFill = findChildByLocalName(picture, "blipFill");
   const blip = findChildByLocalName(blipFill, "blip");
@@ -309,7 +292,7 @@ const renderPicture = (
     undefined;
   const { src } = resolveImageData(rId, rels, media);
   if (!src) {
-    return "";
+    return NO_PICTURE;
   }
 
   const sourceRect = findChildByLocalName(blipFill, "srcRect");
@@ -320,7 +303,7 @@ const renderPicture = (
   const visibleWidth = 1 - left - right;
   const visibleHeight = 1 - top - bottom;
   if (visibleWidth <= 0 || visibleHeight <= 0) {
-    return "";
+    return NO_PICTURE;
   }
 
   const imageX = x - (width * left) / visibleWidth;
@@ -331,15 +314,27 @@ const renderPicture = (
   // format no browser draws shows its placeholder here. The SVG is what
   // compare, clipboard and save know the group's picture by, so it names the
   // picture it stands in for: groups that differ only there stay apart.
-  const painted = paintedImageSrc(src);
+  const drawable = paintedImageSrc(src);
+  // Encoding never shortens, so data already too long is not encoded.
+  const encodedLength =
+    drawable.length > allowance
+      ? Number.POSITIVE_INFINITY
+      : encodeURIComponent(drawable).length;
+  const fits = encodedLength <= allowance;
+  const painted = fits ? drawable : PLACEHOLDER_IMAGE_SRC;
+  const size = {
+    embedded: painted.length,
+    encoded: fits ? encodedLength : encodeURIComponent(painted).length,
+  };
   const standsFor =
     painted === src ? "" : ` data-folio-source="${contentHash128(src)}"`;
   const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(painted)}"${standsFor} preserveAspectRatio="none"/>`;
   if (left === 0 && top === 0 && right === 0 && bottom === 0) {
-    return image;
+    return { markup: image, ...size };
   }
   const clipId = `group-picture-${index}`;
-  return `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs><g clip-path="url(#${clipId})">${image}</g>`;
+  const markup = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs><g clip-path="url(#${clipId})">${image}</g>`;
+  return { markup, ...size };
 };
 
 const effectiveRootTransform = (
@@ -408,7 +403,9 @@ const createSvg = (
   // embed a large media data URL) and checking the total afterward — that
   // would let a hostile group of otherwise-individually-bounded shapes build
   // a multi-GB transient string before ever being rejected.
+  // Pictures count against an allowance of their own.
   let total = 0;
+  let pictures = 0;
   let shapes = 0;
   let serial = 0;
   /** One container's markup, or null once the budget is spent. */
@@ -428,10 +425,16 @@ const createSvg = (
       let piece: string;
       if (localName === "pic") {
         shapes += 1;
-        piece = withChildTransform(
-          child,
-          renderPicture(child, index, rels, media),
-        );
+        const { markup, embedded, encoded } = renderPicture({
+          picture: child,
+          index,
+          rels,
+          media,
+          allowance: MAX_PICTURE_CHARACTERS - pictures,
+        });
+        pictures += encoded;
+        total -= embedded;
+        piece = withChildTransform(child, markup);
       } else if (localName === "wsp") {
         shapes += 1;
         if (hostedTextBoxes.has(child)) {
@@ -586,7 +589,7 @@ export const parseGroupDrawing = (
     media,
     new Set(hosted.map(({ wsp }) => wsp)),
   );
-  if (!svg || svg.length > MAX_SVG_CHARACTERS) {
+  if (!svg) {
     return null;
   }
   // The anchor is read without relationships, so it names no picture: it is

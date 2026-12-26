@@ -25,7 +25,8 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import { measuredLineAdvance } from "./lineFlow";
-import { textBoxClearancePageSources } from "./measure/textBoxClearancePages";
+import { isInColumn } from "./measure/tablePageEnds";
+import { pageStartSourcesOf } from "./measure/textBoxClearancePages";
 import {
   annotateNoteAreas,
   continuesNoteArea,
@@ -530,21 +531,27 @@ function layoutDocumentPass(
       }
     }
     renderedBreakState = breakDecision.state;
-    // The first pass established that the clearance pushed this paragraph
-    // off the box's page. Keep that boundary when laying out the new measure.
-    const clearanceSources = textBoxClearancePageSources(measure);
-    if (
-      clearanceSources !== undefined &&
-      paginator
-        .getCurrentState()
-        .page.fragments.some(
+    // An earlier pass established that this block moved off the page of a box
+    // or away from a table. Keep that boundary when laying out the new measure.
+    const pageStartSources = pageStartSourcesOf(measure);
+    if (pageStartSources !== undefined) {
+      const { page: sourcePage, columnIndex } = paginator.getCurrentState();
+      const sources = sourcePage.fragments.filter(({ blockId }) =>
+        pageStartSources.includes(blockId),
+      );
+      if (sources.some(({ kind }) => kind === "textBox")) {
+        paginator.forcePageBreak({ dropsLeadingSpacing: true });
+      } else if (
+        sources.some(
           (fragment) =>
-            fragment.kind === "textBox" &&
-            clearanceSources.includes(fragment.blockId),
+            fragment.kind === "table" && isInColumn(fragment, columnIndex),
         )
-    ) {
-      paginator.forcePageBreak({ dropsLeadingSpacing: true });
-      renderedBreakState = recordReflowBoundary(renderedBreakState, true);
+      ) {
+        paginator.forceColumnBreak();
+      }
+      if (paginator.getCurrentState().page !== sourcePage) {
+        renderedBreakState = recordReflowBoundary(renderedBreakState, true);
+      }
     }
 
     // `w:keepNext` (§17.3.1.15): price the group from this member where it
