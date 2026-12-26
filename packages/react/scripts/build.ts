@@ -1,6 +1,9 @@
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
-import { pruneDeclarations } from "../../../scripts/lib/prune-declarations";
+import {
+  emittedDeclaration,
+  pruneDeclarations,
+} from "../../../scripts/lib/prune-declarations";
 
 const entrypoints = [
   "src/index.ts",
@@ -41,4 +44,4 @@ await Bun.build({
   ],
 });
 
-pruneDeclarations(entrypoints);
+pruneDeclarations(entrypoints.map(emittedDeclaration));

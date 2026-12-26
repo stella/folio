@@ -8,6 +8,7 @@ const ESM_BUILD_INPUTS = new Set([
   "scripts/build-esm.ts",
   "scripts/lib/stable-relative-import-order.ts",
   "scripts/lib/oxc-ast.ts",
+  "scripts/lib/packed-exports.ts",
   "scripts/lib/prune-declarations.ts",
 ]);
 const API_CONTROL_PATHS = new Set([

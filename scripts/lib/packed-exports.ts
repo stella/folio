@@ -46,18 +46,13 @@ const hasCondition = (value: unknown, condition: string): boolean => {
   });
 };
 
-type PublicEntriesOptions = {
-  name: string;
+type PackageExportsOptions = {
   exports: Record<string, unknown>;
   files: readonly string[];
 };
 
-/** Expand wildcard exports against packed files, respecting exact and null overrides. */
-export const publicEntries = ({
-  name,
-  exports,
-  files,
-}: PublicEntriesOptions) => {
+/** The subpaths a package serves from its files, each with the export that wins. */
+const servedSubpaths = ({ exports, files }: PackageExportsOptions) => {
   const candidates = new Set<string>();
   for (const [subpath, value] of Object.entries(exports)) {
     if (value === null) continue;
@@ -85,17 +80,51 @@ export const publicEntries = ({
     if (!key) throw new TypeError(`Export has no matching key: ${subpath}`);
     const value = exports[key];
     if (value === null) return [];
+    return [{ subpath, value, capture: patternMatch(key, subpath) ?? "" }];
+  });
+};
+
+/** The files public subpaths name, whether or not the package holds them. */
+export const publicFiles = (options: PackageExportsOptions): string[] => [
+  ...new Set(
+    servedSubpaths(options).flatMap(({ value, capture }) =>
+      targets(value).map((target) =>
+        target.replace(/^\.\//u, "").replaceAll("*", capture),
+      ),
+    ),
+  ),
+];
+
+type PublicEntriesOptions = PackageExportsOptions & { name: string };
+
+/** Expand wildcard exports against packed files, respecting exact and null overrides. */
+export const publicEntries = ({ name, exports, files }: PublicEntriesOptions) =>
+  servedSubpaths({ exports, files }).map(({ subpath, value }) => {
     // Anything but a module or a declaration is a file to read: a stylesheet,
     // WebAssembly, JSON, a font, a licence.
     const asset = targets(value).every((target) => !MODULE_TARGET.test(target));
-    return [
-      {
-        specifier: subpath === "." ? name : `${name}/${subpath.slice(2)}`,
-        esm: !asset && hasCondition(value, "import"),
-        cjs: !asset && hasCondition(value, "require"),
-        types: !asset && hasCondition(value, "types"),
-        asset,
-      },
-    ];
+    return {
+      specifier: subpath === "." ? name : `${name}/${subpath.slice(2)}`,
+      esm: !asset && hasCondition(value, "import"),
+      cjs: !asset && hasCondition(value, "require"),
+      types: !asset && hasCondition(value, "types"),
+      asset,
+    };
   });
+
+type UnreachedDeclarationsOptions = {
+  shipped: readonly string[];
+  /** Files the type checker read for a consumer that imports every public entry. */
+  program: readonly string[];
+};
+
+/** Declarations a package ships that none of its public entries reach. */
+export const unreachedDeclarations = ({
+  shipped,
+  program,
+}: UnreachedDeclarationsOptions): string[] => {
+  const read = new Set(program);
+  return shipped.filter(
+    (file) => /\.d\.[cm]?ts$/u.test(file) && !read.has(file),
+  );
 };
