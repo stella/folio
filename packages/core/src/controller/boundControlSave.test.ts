@@ -27,6 +27,7 @@ import { saveBoundControls } from "../internal/boundControlSave";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
+import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -370,6 +371,165 @@ describe("a bound control", () => {
     // The one left is the third control, on another node.
     expect(saved.body.split("showingPlcHdr")).toHaveLength(2);
     expect(boundDiagnostics(saved)).toEqual([]);
+  });
+
+  describe("filled from its store on opening", () => {
+    // Spelled as no writer here would, so a rewritten one shows.
+    const ABOVE = `<w:p  w14:paraId='1000000A' ><w:r ><w:t>above</w:t></w:r></w:p >`;
+    const BELOW = `<w:p  w14:paraId='1000000B' ><w:r ><w:t>below</w:t></w:r></w:p >`;
+    const PROPERTIES = `<w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr>`;
+    const typeBelow = typing({ from: 0, text: "n", blockId: "1000000B" });
+    const splitAt = (offset: number): Edit => ({
+      type: "splitParagraph",
+      at: at(offset),
+      newBlockId: "10000004",
+    });
+    const pasteAt = (offset: number): Edit => ({
+      type: "replaceFragment",
+      from: at(offset),
+      to: at(offset),
+      paragraphs: ["10000005", "10000006", "10000007"].map((paraId, index) => ({
+        type: "paragraph",
+        paraId,
+        content: [
+          {
+            type: "run",
+            content: [{ type: "text", text: String(index + 1) }],
+          },
+        ],
+      })),
+      openStart: 0,
+      openEnd: 0,
+    });
+    const saveBothWays = async (
+      source: ArrayBuffer,
+      edits: readonly Edit[],
+    ) => {
+      const opened = await openSession(source);
+      for (const edit of edits) opened.edit(edit);
+      const saved = await opened.save();
+      const { buffer } = await serializeCanonicalSave({
+        snapshot: opened.session.captureSaveSnapshot(),
+        options: { mode: FOLIO_DOCX_SERIALIZATION_MODE.full },
+      });
+      const repacked = await readBack(buffer);
+      expect(repacked.body).toBe(saved.body);
+      expect(repacked.header).toBe(saved.header);
+      expect(repacked.store).toBe(saved.store);
+      expect(boundDiagnostics(saved)).toEqual([]);
+      return saved;
+    };
+
+    test.each([
+      ["a split before it", [splitAt(0)], ["", "alpha beta"]],
+      ["a split in it", [splitAt(5)], ["alpha", " beta"]],
+      ["a split after it", [splitAt(10)], ["alpha beta", ""]],
+      ["paragraphs pasted before it", [pasteAt(0)], undefined],
+      ["paragraphs pasted after it", [pasteAt(10)], undefined],
+      [
+        "a split and a merge",
+        [
+          splitAt(0),
+          {
+            type: "joinParagraphs",
+            story: "main",
+            blockId: "10000004",
+            nextBlockId: BLOCK,
+          },
+        ],
+        ["alpha beta"],
+      ],
+      ["a split taken back", [splitAt(0), "undo"], ["alpha beta"]],
+      [
+        "its formatting",
+        [{ type: "formatRun", from: at(0), to: at(10), patch: { bold: true } }],
+        ["alpha beta"],
+      ],
+    ] as const satisfies readonly (readonly [
+      string,
+      readonly Edit[],
+      readonly string[] | undefined,
+    ])[])("keeps that text through %s", async (_, edits, texts) => {
+      const source = await packageOf({
+        body: `${ABOVE}${control(40, paragraph(BLOCK, `${PROPERTIES}${run("outdated")}`))}${BELOW}`,
+      });
+      const saved = await saveBothWays(source, edits);
+      if (texts !== undefined)
+        expect(saved.text).toEqual(["above", ...texts, "below"]);
+      expect(saved.text.join("")).toContain(
+        texts === undefined ? "alpha beta" : texts.join(""),
+      );
+      expect(saved.value).toBe(saved.text.slice(1, -1).join("\n"));
+      expect(saved.body).toContain(ABOVE);
+      expect(saved.body).toContain(BELOW);
+      expect(saved.body).toContain("<w:keepNext/>");
+      expect(saved.body).toContain('<w:jc w:val="center"/>');
+      // The whole document is as it was opened once its only edit is undone.
+      if (edits.at(-1) !== "undo") expect(saved.body).not.toContain("outdated");
+      else expect(saved.body).toBe((await readBack(source)).body);
+    });
+
+    test("is written once it was edited, with what stands around it", async () => {
+      const MARKED = `<w:bookmarkStart w:id="7" w:name="here"/>${run("L")}`;
+      const saved = await saveBothWays(
+        await packageOf({
+          body: `${ABOVE}${paragraph(BLOCK, `${PROPERTIES}${MARKED}${control(40, run("outdated"))}<w:bookmarkEnd w:id="7"/>${run("R")}`)}${BELOW}`,
+        }),
+        [typing({ from: 3, text: "x" }), "undo", typeBelow],
+      );
+      expect(saved.text).toEqual(["above", "Lalpha betaR", "nbelow"]);
+      expect(saved.value).toBe("alpha beta");
+      expect(saved.body).toContain(ABOVE);
+      expect(saved.body).toContain("<w:keepNext/>");
+      expect(saved.body).toContain('w:name="here"');
+      expect(saved.body).toContain("<w:bookmarkEnd");
+    });
+
+    test("keeps the bytes of a control no edit reached", async () => {
+      const held = control(40, paragraph(BLOCK, run("outdated")));
+      const saved = await saveBothWays(
+        await packageOf({ body: `${ABOVE}${held}${BELOW}` }),
+        [typeBelow],
+      );
+      expect(saved.body).toContain(`${ABOVE}${held}`);
+      expect(saved.text).toEqual(["above", "alpha beta", "nbelow"]);
+    });
+
+    test.each(["header", "footnote"] as const)(
+      "keeps that text through a split in a %s",
+      async (place) => {
+        const held = control(40, paragraph(BLOCK, run("outdated")));
+        const isHeader = place === "header";
+        const story: OpStory = isHeader
+          ? { kind: "header", rId: "rId3" }
+          : { kind: "footnote", id: 1 };
+        const source = await packageOf({
+          body: isHeader
+            ? ABOVE
+            : `<w:p w14:paraId="1000000A"><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+          ...(isHeader
+            ? { header: `${held}${BELOW}` }
+            : { notes: { kind: place, content: `${held}${BELOW}` } }),
+        });
+        const saved = await editAndSave(
+          source,
+          [
+            {
+              type: "splitParagraph",
+              at: { story, blockId: BLOCK, offset: 0 },
+              newBlockId: "10000004",
+            },
+          ],
+          story,
+        );
+        const part = isHeader ? saved.header : saved.notes;
+        expect(part).toContain("alpha beta");
+        expect(part).not.toContain("outdated");
+        // A note whose paragraphs changed in number is written whole.
+        if (isHeader) expect(part).toContain(BELOW);
+        expect(saved.value).toBe("\nalpha beta");
+      },
+    );
   });
 
   test("showing a prompt stays as it is beside an edit", async () => {

@@ -103,6 +103,7 @@ const controlArb = fc.record({
   shown: fc.constantFrom(
     "store",
     "stale",
+    "stale",
     "prompt",
     "pending",
     "pending",
@@ -577,12 +578,13 @@ const stepArb = fc.oneof(
     }),
   },
   {
-    // A break in a control around paragraphs.
-    weight: 2,
+    // A break in a control around paragraphs, one opening filled where there
+    // is any: before all of its text, that paragraph is as it was opened.
+    weight: 6,
     arbitrary: fc.record({
       kind: fc.constantFrom("split", "suggestSplit"),
       control: fc.nat(),
-      from: fractionArb,
+      from: fc.oneof(fc.constant(0), fractionArb),
     }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("undo") }) },
@@ -862,7 +864,20 @@ test("an edit of a bound control in the editor is saved to its store and every c
           );
           expect(isResolved).toBe(true);
         };
+        /** One of the controls around paragraphs, one opening filled first. */
+        const splittableAt = (choice: number) => {
+          const blocks = [...generated.controls.entries()].filter(
+            ([, { place }]) => place === "block",
+          );
+          const filled = blocks.filter(
+            ([, { shown }]) => shown === "stale" || shown === "prompt",
+          );
+          const from = filled.length > 0 ? filled : blocks;
+          return from[choice % Math.max(1, from.length)]?.[0] ?? choice;
+        };
         const taken = (step: Step): TakenStep[] => {
+          if (step.kind === "split" || step.kind === "suggestSplit")
+            return [{ ...step, control: splittableAt(step.control) }];
           if (step.kind === "contest")
             return [{ ...step, control: contestedAt(step.control) }];
           if (step.kind !== "retire") return [step];
@@ -938,13 +953,7 @@ test("an edit of a bound control in the editor is saved to its store and every c
               continue;
             }
             if (step.kind === "split" || step.kind === "suggestSplit") {
-              // A control whose text opening replaced is not split here.
-              if (
-                control.place !== "block" ||
-                control.shown === "stale" ||
-                control.shown === "prompt"
-              )
-                continue;
+              if (control.place !== "block") continue;
               session.setMode(
                 step.kind === "split"
                   ? { type: "editing" }
