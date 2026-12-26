@@ -1035,6 +1035,8 @@ type PublishCanonicalImageResourcesOptions = {
    * under a fresh id in that part, written onto this copy's picture.
    */
   document: Document;
+  /** The opened package, which says what a picture's binding was before the save. */
+  sourceZip: ZipArchive;
   zip: ZipArchive;
   compressionLevel: number;
   /**
@@ -1054,7 +1056,10 @@ const publishCanonicalMediaReplacements = async ({
   document,
   zip,
   compressionLevel,
-}: Omit<PublishCanonicalImageResourcesOptions, "rebind">): Promise<void> => {
+}: Omit<
+  PublishCanonicalImageResourcesOptions,
+  "rebind" | "sourceZip"
+>): Promise<void> => {
   const baseline = getDocumentSourceBaseline(document);
   if (baseline.type !== "captured") return;
   const contentTypes: { partName: string; contentType: string | undefined }[] =
@@ -1114,9 +1119,45 @@ const publishCanonicalMediaReplacements = async ({
   zip.set(registry.path, xml, { level: compressionLevel });
 };
 
+type SourcePictureBindingOptions = {
+  sourceZip: ZipArchive;
+  partPath: string;
+  relsPath: string;
+  id: NonNullable<Image["rId"]>;
+  desired: Relationship | undefined;
+};
+
+/**
+ * Whether the opened package's part already named this picture relationship and
+ * bound it to the same target, or to nothing. Such a binding may lead outside
+ * the package or nowhere; writing it back adds no reference the package lacked,
+ * so it is not the save's to refuse.
+ */
+const isSourcePictureBinding = async ({
+  sourceZip,
+  partPath,
+  relsPath,
+  id,
+  desired,
+}: SourcePictureBindingOptions): Promise<boolean> => {
+  const xml = await sourceZip.entry(partPath)?.text();
+  if (xml === undefined) return false;
+  if (!xml.includes(`"${id}"`) && !xml.includes(`'${id}'`)) return false;
+  const held = parseRelationships(
+    await readRelsOrStub(sourceZip, relsPath),
+  ).get(id);
+  if (held === undefined || desired === undefined) return held === desired;
+  return (
+    held.type === desired.type &&
+    held.target === desired.target &&
+    (held.targetMode === "External") === (desired.targetMode === "External")
+  );
+};
+
 /** Publish allocated pictures into each owning story without rebinding canonical ids. */
 export const publishCanonicalImageResources = async ({
   document,
+  sourceZip,
   zip,
   compressionLevel,
   rebind,
@@ -1207,11 +1248,16 @@ export const publishCanonicalImageResources = async ({
             ? image.src === allocated.target
             : image.src === allocatedMedia?.dataUrl));
       const desired = placed ?? (identifiesAllocated ? allocated : source);
-      if (desired?.type !== RELATIONSHIP_TYPES.image)
+      const isSourceBinding = () =>
+        isSourcePictureBinding({ sourceZip, partPath, relsPath, id, desired });
+      if (desired?.type !== RELATIONSHIP_TYPES.image) {
+        // oxlint-disable-next-line no-await-in-loop -- each picture is decided against its own binding
+        if (desired === undefined && (await isSourceBinding())) continue;
         return refuse(
           "unresolved",
           "A canonical inline picture has no owning image relationship.",
         );
+      }
       const desiredRelsPath =
         desired === allocated && placed === undefined
           ? "word/_rels/document.xml.rels"
@@ -1223,11 +1269,14 @@ export const publishCanonicalImageResources = async ({
       if (
         desired.targetMode === "External" &&
         !isAllowedExternalWatermarkImageUrl(desired.target)
-      )
+      ) {
+        // oxlint-disable-next-line no-await-in-loop -- each picture is decided against its own binding
+        if (await isSourceBinding()) continue;
         return refuse(
           "unsafeTarget",
           "A canonical inline picture has an unsafe external target.",
         );
+      }
       if (absolute !== undefined && isUnsafePackagePath(absolute))
         return refuse(
           "unsafeTarget",
@@ -1276,7 +1325,9 @@ export const publishCanonicalImageResources = async ({
         const media = document.package.media?.get(absolute);
         // A binding the package already held to media it lacked stays as the
         // package held it: the save adds no reference.
-        if (!media && desired === source) continue;
+        // oxlint-disable-next-line no-await-in-loop -- each picture is decided against its own binding
+        if (!media && (desired === source || (await isSourceBinding())))
+          continue;
         if (!media)
           return refuse(
             "missingMedia",
@@ -1999,6 +2050,7 @@ const finishRepack = async ({
   if (bodyAuthority === "canonical")
     await publishCanonicalImageResources({
       document,
+      sourceZip: originalZip,
       zip: outputZip,
       compressionLevel,
       rebind: true,
@@ -2249,6 +2301,7 @@ export async function repackDocxFromRaw(
   if (options.bodyAuthority === "canonical")
     await publishCanonicalImageResources({
       document: exportDocument,
+      sourceZip: rawContent.originalZip,
       zip: newZip,
       compressionLevel,
       rebind: true,
