@@ -2697,7 +2697,7 @@
     "TS2375": 8,
     "TS2379": 2,
     "TS2412": 9,
-    "TS5097": 8
+    "TS5097": 7
   },
   "test/consumer-scenarios/support/structure-package.ts": {
     "TS5097": 1
