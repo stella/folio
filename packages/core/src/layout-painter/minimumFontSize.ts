@@ -62,16 +62,15 @@ export const enforcedMinimumFontSize = (doc: Document): number => {
 
 const pxOf = (value: string): number => Number.parseFloat(value) || 0;
 
-/** The font size a line inherits, from the inline styles it is painted in. */
-const inheritedFontSizePx = (line: HTMLElement): number | undefined => {
+/** A line's font size: its own, or the nearest one it is painted in. */
+const lineFontSizePx = (line: HTMLElement): number | undefined => {
   for (
-    let element = line.parentElement;
+    let element: HTMLElement | null = line;
     element !== null;
     element = element.parentElement
   ) {
-    const size = pxOf(element.style.fontSize);
-    if (size > 0) {
-      return size;
+    if (element.style.fontSize !== "") {
+      return pxOf(element.style.fontSize);
     }
   }
   return undefined;
@@ -109,10 +108,10 @@ const PLACEMENT = [
 
 const magnifyLine = (line: HTMLElement, minimumPx: number): void => {
   const descendants = Array.from(line.querySelectorAll<HTMLElement>("[style]"));
-  const inherited = inheritedFontSizePx(line);
+  const fontSizePx = lineFontSizePx(line);
   // Text painted at size zero is hidden on purpose, and no minimum raises it.
   const sizes = [
-    inherited ?? 0,
+    fontSizePx ?? 0,
     ...descendants.map(({ style }) => pxOf(style.fontSize)),
   ].filter((size) => size > 0);
   const factor = minimumPx / minOf(sizes);
@@ -134,9 +133,9 @@ const magnifyLine = (line: HTMLElement, minimumPx: number): void => {
       style.setProperty(property, value);
     }
   }
-  if (inherited !== undefined) {
+  if (fontSizePx !== undefined) {
     // The line's own font sets the baseline its text stands on.
-    style.fontSize = `${inherited * factor}px`;
+    style.fontSize = `${fontSizePx * factor}px`;
   }
   if (inFlow) {
     if (style.width === "") {

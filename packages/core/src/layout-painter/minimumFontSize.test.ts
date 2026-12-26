@@ -69,3 +69,17 @@ test("a line below the minimum is magnified whole and scaled back", () => {
   expect(large && paintedTextScale(large)).toBe(1);
   expect(styleOf(page, "#untouched").cssText).toBe("height: 50px;");
 });
+
+test("a line's own font size counts before the one it inherits", () => {
+  const page = paintedPage();
+  page.innerHTML = `
+    <div class="layout-line" id="below" style="height: 20px; font-size: 4px"><span style="font-size: 8px">small</span></div>
+    <div class="layout-line" id="above" style="height: 20px; font-size: 20px"><span>text</span></div>`;
+  page.style.fontSize = "10px";
+  keepDocumentTextSize(page, 16);
+
+  expect(styleOf(page, "#below").fontSize).toBe("16px");
+  expect(styleOf(page, "#below").transform).toBe("scale(0.25)");
+  expect(styleOf(page, "#above").fontSize).toBe("20px");
+  expect(styleOf(page, "#above").transform).toBe("");
+});

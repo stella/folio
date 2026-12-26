@@ -91,9 +91,19 @@ test("a full ellipse arc closes on its start from any angle", () => {
               `<a:arcTo wR="${radiusX}" hR="${radiusY}" stAng="${start}" swAng="${clockwise ? "" : "-"}21600000"/>` +
               `</a:path></a:pathLst></a:custGeom>`,
           ) ?? [];
-        const end = endsOf(path?.d ?? "").at(-1);
+        const ends = endsOf(path?.d ?? "");
+        const end = ends.at(-1);
         expect(end?.x).toBeCloseTo(50, 2);
         expect(end?.y).toBeCloseTo(60, 2);
+        expect(path?.d).toContain("C ");
+        // Half way round, the arc is a diameter from its start, and no
+        // diameter is shorter than the smaller axis.
+        const reach = Math.max(
+          ...ends.map(({ x, y }) => Math.hypot(x - 50, y - 60)),
+        );
+        expect(reach).toBeGreaterThanOrEqual(
+          2 * Math.min(radiusX, radiusY) - 0.01,
+        );
       },
     ),
     { id: "docx.shape-geometry.full-arc-closes" },
@@ -118,6 +128,74 @@ test("a shape's own adjustment replaces the preset's", () => {
   const [path] =
     pathsOf(preset("triangle", '<a:gd name="adj" fmla="val 25000"/>')) ?? [];
   expect(path?.d).toBe("M 0 100 L 50 0 L 200 100 Z");
+});
+
+const EMU_PER_UNIT = {
+  mm: 36_000,
+  cm: 360_000,
+  in: 914_400,
+  pt: 12_700,
+  pc: 152_400,
+  pi: 152_400,
+} as const;
+
+test("a length that states its unit draws as the same length in EMU", () => {
+  const unit = fc.constantFrom("mm", "cm", "in", "pt", "pc", "pi");
+  const length = fc
+    .tuple(fc.integer({ min: 1, max: 1000 }), unit)
+    .map(([tenths, name]) => ({
+      stated: `${tenths / 10}${name}`,
+      emu: String((tenths * EMU_PER_UNIT[name]) / 10),
+    }));
+  assertProperty(
+    fc.property(
+      fc.array(length, { minLength: 10, maxLength: 10 }),
+      (values) => {
+        const drawn = (spelling: "stated" | "emu"): ShapePath[] | undefined => {
+          const [x, y, wR, hR, ...points] = values.map(
+            (value) => value[spelling],
+          );
+          const [a, b, c, d, e, f] = points;
+          return pathsOf(
+            `<a:custGeom><a:pathLst><a:path w="914400" h="914400"><a:moveTo><a:pt x="${x}" y="${y}"/></a:moveTo>` +
+              `<a:arcTo wR="${wR}" hR="${hR}" stAng="cd4" swAng="5400000"/>` +
+              `<a:cubicBezTo><a:pt x="${a}" y="${b}"/><a:pt x="${c}" y="${d}"/><a:pt x="${e}" y="${f}"/></a:cubicBezTo>` +
+              `</a:path></a:pathLst></a:custGeom>`,
+          );
+        };
+        expect(drawn("stated")).toHaveLength(1);
+        expect(drawn("stated")).toEqual(drawn("emu"));
+      },
+    ),
+    { id: "docx.shape-geometry.unit-lengths-as-emu" },
+  );
+});
+
+const customPath = (commands: string): string =>
+  `<a:path><a:moveTo><a:pt x="1in" y="0"/></a:moveTo>${commands}</a:path>`;
+const customShape = (guides: string, ...paths: string[]): string =>
+  `<a:custGeom><a:gdLst>${guides}</a:gdLst><a:pathLst>${paths.join("")}</a:pathLst></a:custGeom>`;
+const UNREADABLE = customPath('<a:lnTo><a:pt x="missing" y="0"/></a:lnTo>');
+
+test("a guide's name counts before a length spelled the same", () => {
+  const [path] =
+    pathsOf(customShape('<a:gd name="1in" fmla="val 7"/>', customPath(""))) ??
+    [];
+  expect(path?.d).toBe("M 7 0");
+});
+
+test("a shape none of whose paths can be read stays its box", () => {
+  expect(pathsOf(customShape("", UNREADABLE))).toBeUndefined();
+  // An angle has no length.
+  expect(
+    pathsOf(
+      customShape(
+        "",
+        customPath('<a:arcTo wR="5" hR="5" stAng="1in" swAng="cd4"/>'),
+      ),
+    ),
+  ).toBeUndefined();
+  expect(pathsOf(customShape("", UNREADABLE, customPath("")))).toHaveLength(1);
 });
 
 test("a shape without an outline here stays its box", () => {

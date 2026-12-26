@@ -10,6 +10,7 @@
 
 import { PRESET_GEOMETRIES } from "./presetGeometries";
 import type { PresetGeometry } from "./presetGeometries";
+import { universalMeasureAs } from "./universalMeasure";
 import {
   findChildByLocalName,
   findChildrenByLocalName,
@@ -129,6 +130,17 @@ const valueOf = (
   );
 };
 
+/** An `ST_AdjCoordinate`: a guide, a number, or a length that states its unit. */
+const lengthOf = (
+  token: string,
+  guides: ReadonlyMap<string, number>,
+): number => {
+  const value = valueOf(token, guides);
+  return Number.isNaN(value)
+    ? (universalMeasureAs(token, "emu") ?? value)
+    : value;
+};
+
 const evaluateGuides = (
   { guides }: Geometry,
   { width, height }: ShapeBox,
@@ -237,6 +249,9 @@ const pairs = (values: readonly number[]): Point[] => {
 const coordinate = (value: number): string =>
   String(Number(value.toFixed(COORDINATE_DECIMALS)));
 
+/** An arc states its two radii, then its two angles; the rest are coordinates. */
+const ARC_RADII = 2;
+
 const LETTERS = { move: "M", line: "L", quad: "Q", cubic: "C" } as const;
 
 /** The path's data, or `undefined` where a coordinate has no value. */
@@ -256,7 +271,11 @@ const pathData = (
       current = start;
       continue;
     }
-    const numbers = values.map((value) => valueOf(value, guides));
+    const numbers = values.map((value, index) =>
+      kind === "arc" && index >= ARC_RADII
+        ? valueOf(value, guides)
+        : lengthOf(value, guides),
+    );
     if (!numbers.every(Number.isFinite)) {
       return undefined;
     }
@@ -457,8 +476,8 @@ const geometryOf = (spPr: XmlElement | null): Geometry | undefined => {
 
 /**
  * The paths that draw the shape `spPr` describes in `box`, or `undefined` for
- * a shape that is its box: a rectangle, a shape that states no geometry, or a
- * preset without an outline here.
+ * a shape that is its box: a rectangle, a shape that states no geometry, a
+ * preset without an outline here, or a shape none of whose paths can be read.
  */
 export const shapePaths = (
   spPr: XmlElement | null,
@@ -469,8 +488,12 @@ export const shapePaths = (
     return undefined;
   }
   const guides = evaluateGuides(geometry, box);
-  return geometry.paths.flatMap((path) => {
+  const read = geometry.paths.flatMap((path) => {
     const d = pathData(path, guides, box);
-    return d ? [{ d, fills: path.fills, strokes: path.strokes }] : [];
+    return d === undefined
+      ? []
+      : [{ d, fills: path.fills, strokes: path.strokes }];
   });
+  // A path that draws nothing was read, so it does not turn into the box.
+  return read.length === 0 ? undefined : read.filter(({ d }) => d !== "");
 };
