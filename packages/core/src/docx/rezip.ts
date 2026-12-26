@@ -179,6 +179,7 @@ import {
   buildPatchedNotePartXml,
   collectChangedNoteParaIds,
   collectParaIds,
+  hasNumberingRoot,
   type NotePartPatch,
   patchNumberingDefinitions,
   spliceXml,
@@ -1979,6 +1980,9 @@ type FinishRepackOptions = SaveDiagnosticOptions &
     document: Document;
     originalZip: ZipArchive;
     outputZip: ZipArchive;
+    /** Whether the package was built for this document, its styles written. */
+    seeded?: true;
+    /** Undefined also where a source package has no main document part. */
     originalDocument: OriginalDocumentPart | undefined;
     originalCorePropertiesXml: string | undefined;
     compressionLevel: number;
@@ -2022,6 +2026,7 @@ const finishRepack = async ({
   document: sourceDocument,
   originalZip,
   outputZip,
+  seeded,
   originalDocument,
   originalCorePropertiesXml,
   compressionLevel,
@@ -2136,8 +2141,8 @@ const finishRepack = async ({
     outputZip,
     compressionLevel,
   );
-  // A fresh package already contains the definitions written by createDocumentSeedZip.
-  if (originalDocument !== undefined)
+  // A seeded package already contains the definitions written by createDocumentSeedZip.
+  if (seeded !== true)
     await serializeStylesIntoZip({
       doc: document,
       originalZip,
@@ -3679,8 +3684,8 @@ async function serializeNumberingIntoZip(
     return;
   }
   const file = findNotePartEntry(originalZip, "word/numbering.xml");
-  if (!file) {
-    await materializeNewNotePart({
+  const writeWholePart = () =>
+    materializeNewNotePart({
       contentType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
       newZip,
@@ -3689,6 +3694,8 @@ async function serializeNumberingIntoZip(
       serializedPart: serializeNumberingXml(numbering),
       compressionLevel,
     });
+  if (!file) {
+    await writeWholePart();
     return;
   }
   let baseline = doc.originalBuffer ? numberingBaselines.get(doc) : undefined;
@@ -3723,8 +3730,16 @@ async function serializeNumberingIntoZip(
     baselineXml: baseline.serializedXml,
     currentXml,
   });
-  if (patched === null || patched === baseline.originalXml) {
-    return;
+  if (patched === baseline.originalXml) return;
+  if (patched === null) {
+    // A part without a numbering root states no definition to keep.
+    if (!hasNumberingRoot(baseline.originalXml)) {
+      await writeWholePart();
+      return;
+    }
+    throw new DocxPackageFidelityError(
+      `Cannot update definitions in ${file.path}`,
+    );
   }
   newZip.set(
     file.path,
@@ -4878,6 +4893,7 @@ export async function createDocx(
     document: withoutOrphanCommentRanges(doc),
     originalZip: zip,
     outputZip: zip,
+    seeded: true,
     originalDocument: undefined,
     originalCorePropertiesXml: await zip.entry("docProps/core.xml")?.text(),
     compressionLevel: 6,
