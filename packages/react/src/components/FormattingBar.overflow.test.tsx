@@ -135,7 +135,11 @@ const mountBar = async (
     await act(async () => root.unmount());
     container.remove();
   });
-  const render = (hasMode: boolean, hasTrackedChanges = false) =>
+  const render = (
+    hasMode: boolean,
+    hasTrackedChanges = false,
+    canUndo = true,
+  ) =>
     root.render(
       <IntlProvider
         locale="en"
@@ -143,7 +147,8 @@ const mountBar = async (
         timeZone="UTC"
       >
         <EditorBar
-          canUndo
+          canRedo={!canUndo}
+          canUndo={canUndo}
           enableShortcuts={false}
           extraTools={CHANGE_TOOLS}
           hasTrackedChanges={hasTrackedChanges}
@@ -168,6 +173,7 @@ const mountBar = async (
     setTracked: (hasMode: boolean) => act(async () => render(hasMode)),
     setHasChanges: (hasTrackedChanges: boolean) =>
       act(async () => render(isTracked, hasTrackedChanges)),
+    undoLast: () => act(async () => render(isTracked, false, false)),
     tools: () =>
       [...bar.querySelectorAll(`[${TOOL}]`)].map((tool) =>
         tool.getAttribute(TOOL),
@@ -275,6 +281,43 @@ test("a tool pressed in the popup keeps the focus its command took to the text",
   });
   expect(onToggleRuler).toHaveBeenCalledTimes(1);
   expect(document.activeElement).toBe(ruler);
+});
+
+test("a press that uses its own tool up hands the focus to the next one", async () => {
+  const { bar, undoLast } = await mountBar(1600);
+  const undo =
+    bar.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]') ??
+    panic("Expected the undo button");
+  await act(async () => undo.focus());
+  await undoLast();
+  expect(undo.disabled).toBe(true);
+  expect(document.activeElement).toBe(
+    bar.querySelector('button[aria-label^="Redo"]'),
+  );
+});
+
+const HOST_LABELS = ["First", "Second"] as const;
+const HOST_BUTTONS = HOST_LABELS.map((label) => (
+  <button key={label} type="button">
+    {label}
+  </button>
+));
+
+test("the second of two host buttons keeps the focus as it moves", async () => {
+  const { bar, more } = await mountBar(420, true, {
+    children: HOST_BUTTONS,
+  });
+  const second = (scope: ParentNode) =>
+    [...scope.querySelectorAll("button")].find(
+      ({ textContent }) => textContent === HOST_LABELS[1],
+    ) ?? panic("Expected the second host button");
+  await act(async () => more()?.click());
+  const inMenu = second(document);
+  expect(bar.contains(inMenu)).toBe(false);
+  await act(async () => inMenu.focus());
+  await relayout({ bar: 1600 });
+  expect(inMenu.isConnected).toBe(false);
+  expect(document.activeElement).toBe(second(bar));
 });
 
 const HOST_ACTION = "Host action";

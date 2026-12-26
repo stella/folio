@@ -35,19 +35,40 @@ const widthOf = (element: HTMLElement | null): number =>
 const toolElement = (bar: HTMLElement, id: string): Element | null =>
   bar.querySelector(`:scope > [${TOOLBAR_TOOL_ATTRIBUTE}="${CSS.escape(id)}"]`);
 
-/** A control of `tool`: the one called `name`, or else the first. */
+const controlsIn = (scope: Element | null): HTMLElement[] => [
+  ...(scope?.querySelectorAll<HTMLElement>(
+    "button, input, select, textarea, [role=combobox], [tabindex]",
+  ) ?? []),
+];
+
+const nameOf = (control: Element | undefined): string | null =>
+  control?.getAttribute("aria-label") ?? null;
+
+/** The control of `tool` that takes over from `lost`: the one in its place,
+ *  or the one of its name where that place has another name now. */
 const controlIn = (
   tool: Element | null,
-  name: string | null,
+  { name, place }: FocusedControl,
 ): HTMLElement | undefined => {
-  const controls = [
-    ...(tool?.querySelectorAll<HTMLElement>(
-      "button, input, select, textarea, [role=combobox], [tabindex]",
-    ) ?? []),
-  ];
+  const controls = controlsIn(tool);
+  const inPlace = controls.at(Math.max(place, 0));
+  if (name === null || nameOf(inPlace) === name) return inPlace ?? controls[0];
   return (
-    controls.find((control) => control.getAttribute("aria-label") === name) ??
+    controls.find((control) => nameOf(control) === name) ??
+    inPlace ??
     controls.at(0)
+  );
+};
+
+/** The next control that takes the focus, after `control` or else before it. */
+const nextAvailable = (control: Element): HTMLElement | undefined => {
+  const controls = controlsIn(control.closest("[data-folio-toolbar]"));
+  const place = controls.findIndex((candidate) => candidate === control);
+  const isAvailable = (candidate: HTMLElement) =>
+    candidate.tabIndex >= 0 && !candidate.matches(":disabled");
+  return (
+    controls.slice(place + 1).find(isAvailable) ??
+    controls.slice(0, Math.max(place, 0)).findLast(isAvailable)
   );
 };
 
@@ -56,6 +77,8 @@ type FocusedControl = {
   element: Element;
   toolId: string | null;
   name: string | null;
+  /** Its place among the controls of the tool; -1 where it is the tool. */
+  place: number;
 };
 
 type ToolbarFitRefs = {
@@ -208,14 +231,21 @@ export const useToolbarFit = ({
   // removes, so the ref still names it.
   useLayoutEffect(() => {
     const lost = focused.current;
-    if (lost === null || lost.element.isConnected) return;
+    if (lost === null) return;
+    if (lost.element.isConnected) {
+      // A press can use its own tool up, such as undoing the last edit, and a
+      // disabled control keeps no focus.
+      if (lost.element.matches(":disabled"))
+        nextAvailable(lost.element)?.focus({ preventScroll: true });
+      return;
+    }
     focused.current = null;
     const bar = refs.bar.current;
     const tool =
       bar === null || lost.toolId === null
         ? null
         : toolElement(bar, lost.toolId);
-    const heir = controlIn(tool, lost.name) ?? refs.more.current;
+    const heir = controlIn(tool, lost) ?? refs.more.current;
     heir?.focus({ preventScroll: true });
   });
 
@@ -231,7 +261,10 @@ export const useToolbarFit = ({
           : {
               element: target,
               toolId: tool?.getAttribute(TOOLBAR_TOOL_ATTRIBUTE) ?? null,
-              name: target.getAttribute("aria-label"),
+              name: nameOf(target),
+              place: controlsIn(tool).findIndex(
+                (control) => control === target,
+              ),
             };
     },
     onBlurCapture: () => {

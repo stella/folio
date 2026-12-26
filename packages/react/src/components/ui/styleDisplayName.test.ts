@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { styleDisplayName, styleLabel } from "./styleDisplayName";
 
-test("built-in names read as Word shows them, all others as the file has them", () => {
+test("built-in names read as the names they are known by, all others as the file has them", () => {
   const shown = {
     "heading 1": "Heading 1",
     "toc 9": "TOC 9",

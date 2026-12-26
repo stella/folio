@@ -92,7 +92,7 @@ import {
 } from "./useToolbarFit";
 
 const ICON_SIZE = 16;
-/** The sizes Word accepts, in points. */
+/** The sizes the bar accepts, in points. */
 const MIN_FONT_SIZE_PT = 1;
 const MAX_FONT_SIZE_PT = 1638;
 

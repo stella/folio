@@ -11,6 +11,7 @@ import {
   insertHyperlinkAtSelection,
   linkAtCursor,
   removeHyperlinkAtCursor,
+  selectForLinkEdit,
 } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import type { FolioCommandMap } from "@stll/folio-core/prosemirror/extensions/types";
@@ -200,12 +201,11 @@ export const useHyperlinkHandlers = ({
       if (
         getActiveEditorView() !== view ||
         view.isDestroyed ||
-        view.state.doc !== doc
+        view.state.doc !== doc ||
+        !selectForLinkEdit(view, selection) ||
+        getActiveEditorView() !== view
       ) {
         return { refused: t("dialogs.hyperlink.documentChanged") };
-      }
-      if (!view.state.selection.eq(selection)) {
-        view.dispatch(view.state.tr.setSelection(selection));
       }
       const outcome = edit();
       if (outcome.type === "refused") {

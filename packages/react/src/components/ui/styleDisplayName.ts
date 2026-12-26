@@ -1,7 +1,7 @@
 /**
- * The name Word shows for a built-in style. A file holds some built-in names
- * in lower case (`heading 1`, `footnote text`) or under an older word
- * (`annotation text`); Word shows them as "Heading 1" and "Comment Text". Any
+ * The name a built-in style is known by. A file holds some built-in names in
+ * lower case (`heading 1`, `footnote text`) or under an older word
+ * (`annotation text`); they are shown as "Heading 1" and "Comment Text". Any
  * other name is shown as the file writes it.
  */
 

@@ -26,7 +26,11 @@ import {
 import { loadDefaultPrimitives } from "../../ui/lazy-defaults";
 import { HyperlinkPopup } from "../ui/HyperlinkPopup";
 import { FindReplaceDialog } from "./FindReplaceDialog";
-import { HyperlinkDialog, type HyperlinkDialogData } from "./HyperlinkDialog";
+import {
+  HyperlinkDialog,
+  type HyperlinkDialogData,
+  type HyperlinkDialogProps,
+} from "./HyperlinkDialog";
 import { ImagePositionDialog } from "./ImagePositionDialog";
 import { ImagePropertiesDialog } from "./ImagePropertiesDialog";
 import { InsertImageDialog } from "./InsertImageDialog";
@@ -898,4 +902,42 @@ test("the dialog of a linked picture has no text to give it", async () => {
   ]);
   expect(form.closed()).toBe(1);
   await form.unmount();
+});
+
+const OPEN_LINK = { href: "https://example.com/", displayText: "Terms" };
+
+test("the link dialog closes on whatever a host answers but a refusal", async () => {
+  for (const onSubmit of [
+    async () => {},
+    async () => true,
+    () => true,
+    () => null,
+    () => ({ saved: true }),
+  ] satisfies HyperlinkDialogProps["onSubmit"][]) {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const close = mock(() => {});
+    await act(async () =>
+      root.render(
+        wrap(
+          <HyperlinkDialog
+            currentData={OPEN_LINK}
+            isOpen
+            onClose={close}
+            onRemove={onSubmit}
+            onSubmit={onSubmit}
+          />,
+        ),
+      ),
+    );
+    for (const name of ["Update", "Remove"]) {
+      const button = [...container.querySelectorAll("button")].find(
+        ({ textContent }) => textContent === name,
+      );
+      await act(async () => button?.click());
+    }
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => root.unmount());
+  }
 });

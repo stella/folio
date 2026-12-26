@@ -3,7 +3,7 @@
  */
 
 import { panic } from "better-result";
-import type { AttributeSpec } from "prosemirror-model";
+import type { AttributeSpec, Mark } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
@@ -211,6 +211,39 @@ export const HyperlinkExtension: (
     const documentHyperlinkType = (state: EditorState) =>
       state.schema.marks["hyperlink"] ?? panic("Missing mark type: hyperlink");
 
+    /** The link in the selection that already has this very address. */
+    const heldLink = (
+      { doc, selection: { from, to } }: EditorState,
+      href: string,
+    ): Mark | undefined => {
+      let held: Mark | undefined;
+      doc.nodesBetween(from, to, ({ marks }) => {
+        held ??= marks.find(
+          (mark) =>
+            mark.type.name === "hyperlink" &&
+            expectHyperlinkMarkAttrs(mark).href === href,
+        );
+        return held === undefined;
+      });
+      return held;
+    };
+
+    /** An address the document already holds stays as it is, whatever its
+     *  form; any other is input, and is normalized. */
+    const editedMark = (
+      state: EditorState,
+      href: string,
+      tooltip: string | undefined,
+    ): Mark => {
+      const held = heldLink(state, href);
+      return documentHyperlinkType(state).create({
+        ...(held === undefined
+          ? { href: normalizeHyperlinkInput(href) }
+          : held.attrs),
+        tooltip: tooltip || null,
+      });
+    };
+
     const setHyperlink = (href: string, tooltip?: string): Command =>
       withCanonicalCommand(
         (state, dispatch) => {
@@ -222,10 +255,7 @@ export const HyperlinkExtension: (
           }
 
           if (dispatch) {
-            const mark = hlType.create({
-              href: normalizeHyperlinkInput(href),
-              tooltip: tooltip || null,
-            });
+            const mark = editedMark(state, href, tooltip);
             let tr = state.tr.addMark(from, to, mark);
             // A field stands between the linked runs: a link in the file holds
             // no field, and marking one would lose it on save.
@@ -256,8 +286,10 @@ export const HyperlinkExtension: (
                 {
                   type: "setHyperlink",
                   ...canonicalSelectionRange(state),
-                  href: normalizeHyperlinkInput(href),
-                  ...(tooltip ? { tooltip } : {}),
+                  href: heldLink(state, href)
+                    ? href
+                    : normalizeHyperlinkInput(href),
+                  ...(tooltip === undefined ? {} : { tooltip }),
                 },
               ],
       );
@@ -329,12 +361,8 @@ export const HyperlinkExtension: (
     ): Command =>
       withCanonicalCommand(
         (state, dispatch) => {
-          const hlType = documentHyperlinkType(state);
           if (dispatch) {
-            const mark = hlType.create({
-              href: normalizeHyperlinkInput(href),
-              tooltip: tooltip || null,
-            });
+            const mark = editedMark(state, href, tooltip);
             const textNode = state.schema.text(text, [mark]);
             dispatch(
               state.tr.replaceSelectionWith(textNode, false).scrollIntoView(),
@@ -350,8 +378,10 @@ export const HyperlinkExtension: (
                   type: "insertHyperlink",
                   ...canonicalSelectionRange(state),
                   text,
-                  href: normalizeHyperlinkInput(href),
-                  ...(tooltip ? { tooltip } : {}),
+                  href: heldLink(state, href)
+                    ? href
+                    : normalizeHyperlinkInput(href),
+                  ...(tooltip === undefined ? {} : { tooltip }),
                 },
               ],
       );

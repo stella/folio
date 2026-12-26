@@ -16,6 +16,7 @@ import type { Mark, MarkType, Node as PMNode } from "prosemirror-model";
 import {
   type Command,
   type EditorState,
+  type Selection,
   TextSelection,
 } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
@@ -178,6 +179,25 @@ const hyperlinkCommand = <
   );
 
 /**
+ * Select what a link edit is of. A host hears of the selection at once and may
+ * answer with another one, or with another document; then the edit has lost
+ * its place, which the answer says.
+ */
+export const selectForLinkEdit = (
+  view: EditorView,
+  selection: Selection,
+): boolean => {
+  const { doc } = view.state;
+  if (!view.state.selection.eq(selection))
+    view.dispatch(view.state.tr.setSelection(selection));
+  return (
+    !view.isDestroyed &&
+    view.state.doc === doc &&
+    view.state.selection.eq(selection)
+  );
+};
+
+/**
  * Select the link run, then run the command over it as a link edit: the
  * view's owner decides it, or the view's gate where no owner takes commands
  * (a header, footer or note editor). An edit that does not apply leaves the
@@ -189,11 +209,10 @@ const runOverLink = (
   command: Command,
 ): DocumentEditOutcome => {
   const previous = view.state.selection;
-  view.dispatch(
-    view.state.tr.setSelection(
-      TextSelection.create(view.state.doc, start, end),
-    ),
-  );
+  if (
+    !selectForLinkEdit(view, TextSelection.create(view.state.doc, start, end))
+  )
+    return refuseLostLink(view);
   const outcome = executeDocumentEdit(
     view,
     DOCUMENT_EDIT_KIND.hyperlink,
@@ -266,25 +285,34 @@ export const editHyperlinkAtCursor = (
   const link = linkRangeAtCursor(view.state, popupHref);
   if (!link) return refuseLostLink(view);
   const ownTooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
-  const nextTooltip = tooltip === undefined ? ownTooltip : tooltip || undefined;
+  const nextTooltip = tooltip ?? ownTooltip;
   const unchangedText = linkText(view.state, link) === displayText;
   // An address read back as the popup showed it is unchanged, also where
   // the document stores it in a form the popup's input would normalize.
+  const ownHref = hyperlinkHref(link.mark);
+  const typedHref = normalizeHyperlinkInput(href);
+  const unchangedHref =
+    href === ownHref ||
+    (typedHref !== "" && typedHref === normalizeHyperlinkInput(ownHref));
   if (
     unchangedText &&
-    (nextTooltip ?? "") === (ownTooltip ?? "") &&
-    normalizeHyperlinkInput(hyperlinkHref(link.mark)) ===
-      normalizeHyperlinkInput(href)
+    unchangedHref &&
+    (nextTooltip ?? "") === (ownTooltip ?? "")
   )
     return { type: "unchanged" };
+  if (!unchangedHref && typedHref === "")
+    return refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.hyperlink, {
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
+  const nextHref = unchangedHref ? ownHref : href;
   return runOverLink(
     view,
     link,
     unchangedText
-      ? hyperlinkCommand(commands, "setHyperlink")(href, nextTooltip)
+      ? hyperlinkCommand(commands, "setHyperlink")(nextHref, nextTooltip)
       : hyperlinkCommand(commands, "insertHyperlink")(
           displayText,
-          href,
+          nextHref,
           nextTooltip,
         ),
   );

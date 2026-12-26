@@ -2,7 +2,7 @@ import { resolveHighlightColor } from "@stll/folio-core/utils/colorResolver";
 
 import type { ColorPreset } from "../ui/folio-ui";
 
-/** Word's highlighter: a document holds one of these names, no other colour. */
+/** The format's highlight names: a document holds one of these, no other colour. */
 const HIGHLIGHT_LABELS = {
   yellow: "Yellow",
   green: "Bright Green",

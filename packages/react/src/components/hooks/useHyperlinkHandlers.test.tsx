@@ -38,9 +38,9 @@ afterEach(async () => {
 });
 
 /** "Read the link." with the caret at `caret`; "the link" is linked. */
-const viewWithLink = (caret: number): EditorView => {
+const viewWithLink = (caret: number, href = HREF): EditorView => {
   const link =
-    schema.marks["hyperlink"]?.create({ href: HREF }) ??
+    schema.marks["hyperlink"]?.create({ href }) ??
     panic("Expected the hyperlink mark");
   const doc = schema.node("doc", null, [
     schema.node("paragraph", null, [
@@ -244,4 +244,52 @@ test("a new address for a linked picture keeps the picture", async () => {
   const picture = view.state.doc.nodeAt(1);
   expect(picture?.type.name).toBe("image");
   expect(picture?.marks.at(0)?.attrs["href"]).toBe("https://example.org/");
+});
+
+test("a new tip leaves the link's address as the document has it", async () => {
+  for (const href of [
+    "ftp://example.com/file",
+    "HTTPS://Example.COM",
+    "../terms.docx",
+    "#part",
+  ]) {
+    const view = viewWithLink(8, href);
+    const dialog = await openDialog(await mountHandlers(view));
+    const { displayText = "" } = dialog.currentData ?? {};
+    await act(async () => {
+      dialog.onSubmit({ displayText, href, tooltip: "Tip" });
+    });
+    expect(view.state.doc.nodeAt(8)?.marks.at(0)?.attrs).toMatchObject({
+      href,
+      tooltip: "Tip",
+    });
+  }
+});
+
+test("a host that moves the selection as it is restored stops the insert", async () => {
+  const view = viewWithLink(2);
+  const mounted = await mountHandlers(view);
+  const dialog = await openDialog(mounted);
+  const moveTo = (position: number) =>
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, position),
+      ),
+    );
+  await act(async () => moveTo(4));
+  view.setProps({
+    dispatchTransaction: (transaction) => {
+      view.updateState(view.state.apply(transaction));
+      if (view.state.selection.from === 2) moveTo(4);
+    },
+  });
+  const { doc } = view.state;
+  let answer: unknown;
+  await act(async () => {
+    answer = dialog.onSubmit({ displayText: "Terms", href: HREF });
+  });
+  expect(answer).toEqual({
+    refused: catalogText("dialogs.hyperlink.documentChanged"),
+  });
+  expect(view.state.doc).toBe(doc);
 });

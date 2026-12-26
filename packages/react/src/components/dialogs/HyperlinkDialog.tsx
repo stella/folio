@@ -35,8 +35,12 @@ export type HyperlinkDialogRefusal = { refused: string };
 export type HyperlinkDialogProps = {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: HyperlinkDialogData) => HyperlinkDialogRefusal | void;
-  onRemove?: () => HyperlinkDialogRefusal | void;
+  /** Any answer but a refusal closes the dialog, also a promise. */
+  onSubmit:
+    | ((data: HyperlinkDialogData) => HyperlinkDialogRefusal | undefined)
+    | ((data: HyperlinkDialogData) => void);
+  onRemove?:
+    (() => HyperlinkDialogRefusal | undefined) | (() => void) | undefined;
   currentData?: Partial<HyperlinkDialogData>;
   selectedText?: string;
   bookmarks?: readonly HyperlinkBookmarkOption[];
@@ -132,12 +136,12 @@ function HyperlinkDialogForm({
     );
   };
 
-  const closeUnlessRefused = (answer: HyperlinkDialogRefusal | void) => {
-    if (answer === undefined) {
-      onClose();
+  const closeUnlessRefused = (answer: unknown) => {
+    if (isRefusal(answer)) {
+      setRefusal(answer.refused);
       return;
     }
-    setRefusal(answer.refused);
+    onClose();
   };
 
   const handleRemove = () => closeUnlessRefused(onRemove?.());
@@ -286,6 +290,12 @@ function HyperlinkDialogForm({
     </Dialog>
   );
 }
+
+const isRefusal = (answer: unknown): answer is HyperlinkDialogRefusal =>
+  typeof answer === "object" &&
+  answer !== null &&
+  "refused" in answer &&
+  typeof answer.refused === "string";
 
 function toTargetType(value: string): HyperlinkTargetType {
   return value === "bookmark" ? "bookmark" : "url";
