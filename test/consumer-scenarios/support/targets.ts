@@ -312,27 +312,36 @@ export const blocksOfStory = (
   return snapshot === null ? [] : blocksOfSnapshot(snapshot);
 };
 
-const tableEdge = (
-  block: TargetBlock,
+type Range = { first: number; last: number };
+const widened = (range: Range | undefined, index: number): Range => ({
+  first: Math.min(range?.first ?? index, index),
+  last: Math.max(range?.last ?? index, index),
+});
+
+/** Whether a block stands in the first or last row, or cell of its row, of its table. */
+const tableEdges = (
   blocks: readonly TargetBlock[],
-): boolean => {
-  const at = block.table as TableLocation | undefined;
-  if (!at) return false;
-  const same = blocks
-    .map((candidate) => candidate.table as TableLocation | undefined)
-    .filter(
-      (location) => location?.tableIndex === at.tableIndex,
-    ) as TableLocation[];
-  const rows = same.map((location) => location.rowIndex);
-  const cells = same
-    .filter((location) => location.rowIndex === at.rowIndex)
-    .map((location) => location.cellIndex);
-  return (
-    at.rowIndex === Math.min(...rows) ||
-    at.rowIndex === Math.max(...rows) ||
-    at.cellIndex === Math.min(...cells) ||
-    at.cellIndex === Math.max(...cells)
-  );
+): ((block: TargetBlock) => boolean) => {
+  const rows = new Map<number, Range>();
+  const cells = new Map<string, Range>();
+  const rowKey = ({ tableIndex, rowIndex }: TableLocation) =>
+    `${tableIndex}:${rowIndex}`;
+  for (const { table } of blocks) {
+    const at = table as TableLocation | undefined;
+    if (!at) continue;
+    rows.set(at.tableIndex, widened(rows.get(at.tableIndex), at.rowIndex));
+    cells.set(rowKey(at), widened(cells.get(rowKey(at)), at.cellIndex));
+  }
+  const isEnd = (range: Range | undefined, index: number) =>
+    index === range?.first || index === range?.last;
+  return ({ table }) => {
+    const at = table as TableLocation | undefined;
+    return (
+      at !== undefined &&
+      (isEnd(rows.get(at.tableIndex), at.rowIndex) ||
+        isEnd(cells.get(rowKey(at)), at.cellIndex))
+    );
+  };
 };
 
 /** A key naming one story, equal for two handles of the same story. */
@@ -375,6 +384,7 @@ export const featureIndex = (
   // A block between the paragraphs a comment range starts and ends in sits inside it.
   let insideComment = false;
   const features = new Map<string, Set<Feature>>();
+  const isTableEdge = tableEdges(blocks);
   blocks.forEach((block, index) => {
     const found = new Set<Feature>(model.get(block.id.toUpperCase()) ?? []);
     if (pending.has(block.id)) found.add("pendingRevision");
@@ -404,7 +414,7 @@ export const featureIndex = (
         throw new Error(`Unhandled content block: ${unreachable}`);
       }
     }
-    if (tableEdge(block, blocks)) found.add("tableEdge");
+    if (isTableEdge(block)) found.add("tableEdge");
     if ((block.previewRuns?.length ?? 0) > 1) found.add("formatBoundary");
     if (index === 0 || index === blocks.length - 1) found.add("storyEdge");
     if (ASTRAL.test(block.text)) found.add("surrogateBoundary");
