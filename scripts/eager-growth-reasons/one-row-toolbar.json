@@ -1,4 +1,4 @@
 {
   "reason": "The toolbar is one row that measures its room and names the tools without room in its menu. The biggest additions, in minified bytes: toolbarTools 4,630 (a tool as a button or a menu row), useToolbarFit with toolbarFit 3,085 (which tools fit), TrackingModePicker 2,606, link handling 2,364 and styleDisplayName 1,083 (the names built-in styles are known by).",
-  "react": { "minified": 16700, "gzip": 6400 }
+  "react": { "minified": 16700, "gzip": 6800 }
 }
