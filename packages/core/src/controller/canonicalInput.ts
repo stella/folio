@@ -615,6 +615,7 @@ export const createCanonicalInputBoundary = (
           return true;
         }
         nativeKeyView = undefined;
+        composition.settle(view);
         if (composition.active) {
           if (event.key !== "Escape") return false;
           event.preventDefault();

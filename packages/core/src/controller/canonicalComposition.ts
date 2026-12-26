@@ -294,6 +294,7 @@ export const createCanonicalComposition = (
     finalText?: string | null,
   ) => void;
   flushed: (view: EditorView) => void;
+  settle: (view: EditorView) => void;
   recover: (view: EditorView) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
   reset: () => void;
@@ -587,6 +588,14 @@ export const createCanonicalComposition = (
     }
     return { type: "committed", text: committedText };
   };
+  /**
+   * Finish a composition the browser has ended: it waits only for its last
+   * input, and that came before whatever the person does next.
+   */
+  const settle = (view: EditorView) => {
+    if (state.type !== "committed" && state.phase.type === "ended")
+      finish(view, true);
+  };
   const schedule = (view: EditorView) => {
     clearTimer();
     // Allow the native final input and PM's delayed composition flush to settle.
@@ -638,6 +647,8 @@ export const createCanonicalComposition = (
         acceptedUpdate
       )
         restarted = true;
+      // This composition stands on a document that holds the one before it.
+      settle(view);
       if (state.type !== "committed") return;
       if (!options.begin()) return;
       restarted = false;
@@ -724,6 +735,7 @@ export const createCanonicalComposition = (
       if (state.type !== "committed" && state.phase.type === "ended")
         schedule(view);
     },
+    settle,
     recover: (view: EditorView) => finish(view, true),
     cancel: (view: EditorView) => finish(view, false),
     reset: () => {
