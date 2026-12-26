@@ -225,12 +225,28 @@ export const serializeCanonicalSave = async ({
           before: snapshot.document,
           after: withoutSuggestions.value,
         });
+  // The values of bound controls the session changed go into their stores and
+  // the other controls on them, in what is written only.
+  const { boundControls } = snapshot;
+  const openedPackage = document.originalBuffer;
+  const bound =
+    boundControls === undefined || openedPackage === undefined
+      ? undefined
+      : await import("../internal/boundControlSave").then(
+          ({ saveBoundControls }) =>
+            saveBoundControls({
+              document,
+              changes: boundControls,
+              source: openedPackage,
+            }),
+        );
+  const content = bound?.document ?? document;
   // The package the session last saved, when it has one, is what this save
   // patches; the result still carries the session's own document.
   const written =
     snapshot.saveBaseline === undefined
-      ? document
-      : withSaveBaseline(document, snapshot.saveBaseline);
+      ? content
+      : withSaveBaseline(content, snapshot.saveBaseline);
   const baseline = written.originalBuffer;
   const flags = resolveSelectiveSaveFlags(featureFlags);
   const diagnostics: SaveDiagnostic[] = [];
@@ -278,6 +294,18 @@ export const serializeCanonicalSave = async ({
     ...(snapshot.headerFootersAsRead.headers ?? []),
     ...(snapshot.headerFootersAsRead.footers ?? []),
   ]);
+  // What an earlier save filled in a bound control is not in the session.
+  if (snapshot.saveBaseline !== undefined)
+    for (const id of bound?.reachedHeaderFooters ?? [])
+      headerFootersAsRead.delete(id);
+  const boundParagraphs =
+    (snapshot.saveBaseline === undefined
+      ? bound?.filledParagraphs
+      : bound?.reachedParagraphs) ?? [];
+  const isNoteParagraph = (id: string) =>
+    bound?.noteParagraphs.has(id) === true;
+  for (const id of boundParagraphs)
+    if (isNoteParagraph(id)) changedNoteParaIds.add(id);
   const useSelective =
     flags.selectiveSave && options?.mode !== FOLIO_DOCX_SERIALIZATION_MODE.full;
   let selectiveBuffer: ArrayBuffer | null = null;
@@ -289,8 +317,10 @@ export const serializeCanonicalSave = async ({
       changedParaIds: new Set([
         ...changedBlockIds.filter((id) => !heldBack.has(idKey(id))),
         ...rejectionRewrote,
+        ...boundParagraphs,
       ]),
-      structuralChange: snapshot.structure === "changed",
+      structuralChange:
+        snapshot.structure === "changed" || bound?.changesBlockControl === true,
       hasUntrackedChanges: false,
       maxBytes: flags.selectiveSaveMaxBytes,
       onDiagnostic,
@@ -339,14 +369,27 @@ export const serializeCanonicalSave = async ({
   if (
     snapshot.saveBaseline !== undefined &&
     source !== undefined &&
-    noteChanges.touched.length > 0
+    (noteChanges.touched.length > 0 || boundParagraphs.some(isNoteParagraph))
   )
     buffer = await withNotePartsFromSource({
       document: written,
       source,
       saved: buffer,
-      changedNoteParaIds: new Set(noteChanges.changedSinceSource),
+      changedNoteParaIds: new Set([
+        ...noteChanges.changedSinceSource,
+        ...(bound?.filledParagraphs.filter(isNoteParagraph) ?? []),
+      ]),
     });
+  if (bound !== undefined) {
+    const { withBoundStores } = await import("../internal/boundControlSave");
+    buffer = await withBoundStores(buffer, bound.stores);
+    for (const [type, count] of [
+      ["boundControlUnmatched", bound.unmatched],
+      ["boundControlUnbound", bound.unbound],
+      ["boundControlUnwritten", bound.unwritten],
+    ] as const)
+      if (count > 0) onDiagnostic({ type, part: "word/document.xml" });
+  }
   let tripwireResult = null;
   if (flags.selectiveSaveTripwire && fullBuffer) {
     const { compareSelectiveVsFull } = await import("./selectiveSaveTripwire");

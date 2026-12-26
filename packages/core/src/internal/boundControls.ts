@@ -1,0 +1,424 @@
+import {
+  visitDocxContentSlots,
+  visitInlineContentSlots,
+  visitInlineContentSlotsInContent,
+  visitSlotTextBoxes,
+  withInlineContentRewritten,
+} from "../docx/paragraphTraversal";
+import { preservedSdtChild } from "../docx/sdtProperties";
+/**
+ * The bound content controls of a document, as a session reads them.
+ * `boundControlSave.ts` writes their values, and only a save loads it.
+ *
+ * The stories read here are those opening fills from the stores: the body,
+ * the headers, the footers and the notes, with their text boxes.
+ */
+import type {
+  BlockContent,
+  Document,
+  InlineSdt,
+  Paragraph,
+  ParagraphContent,
+  Run,
+  RunContent,
+  SdtProperties,
+  Table,
+  TableCell,
+  TableRow,
+} from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
+import type { BoundControlRecord } from "./boundControlChanges";
+
+export const DATA_BINDING = "dataBinding";
+
+export type BoundControl = {
+  /**
+   * What tells the control from every other one of its document: its `w:id`,
+   * or for a control without one its place, see {@link signature}.
+   */
+  key: string;
+  /** Whether the key is its `w:id`. */
+  hasId: boolean;
+  /**
+   * What the control states that an edit does not change. The key of one
+   * without a `w:id` adds the paragraph it starts in and its place among the
+   * controls there that state the same.
+   */
+  signature: string;
+  /** The model records whose change is a change of the control. */
+  records: readonly object[];
+  /** Each copy of its properties the model holds. */
+  properties: readonly [SdtProperties, ...SdtProperties[]];
+  /** The `w:dataBinding` element as the control keeps it. */
+  binding: string;
+  content:
+    | { type: "inline"; items: InlineSdt["content"] }
+    | { type: "block"; blocks: BlockContent[] };
+  /** The paragraphs a change to its text rewrites. */
+  paragraphs: readonly Paragraph[];
+  /**
+   * Whether a save writes its value: a plain text control, not around a table
+   * row or several cells.
+   */
+  access: "written" | "unsupported";
+  /**
+   * The pending tracked change around the whole control, if any: of the text it
+   * is in, or of a table row or cell. With changes shown as made, one in a
+   * deletion is gone.
+   */
+  suggestion?: ControlSuggestion;
+};
+
+type ControlSuggestion = "insertion" | "deletion";
+
+type StructuralChange = NonNullable<(TableRow | TableCell)["structuralChange"]>;
+
+/**
+ * What each tracked change makes of what it holds. A merge of cells
+ * (`w:cellMerge`) neither adds nor removes their content.
+ */
+const SUGGESTIONS: Partial<
+  Record<ParagraphContent["type"] | StructuralChange["type"], ControlSuggestion>
+> = {
+  insertion: "insertion",
+  moveTo: "insertion",
+  tableRowInsertion: "insertion",
+  tableCellInsertion: "insertion",
+  deletion: "deletion",
+  moveFrom: "deletion",
+  tableRowDeletion: "deletion",
+  tableCellDeletion: "deletion",
+};
+
+/** The change around something, given those around it: a deletion wins. */
+const suggestionOf = (
+  around: ControlSuggestion | undefined,
+  type: keyof typeof SUGGESTIONS | undefined,
+): ControlSuggestion | undefined =>
+  around === "deletion" ? around : ((type && SUGGESTIONS[type]) ?? around);
+
+type FoundControl = Pick<
+  BoundControl,
+  "properties" | "records" | "content" | "suggestion"
+> & { type: "inline" | "block" | "cell" | "row" };
+
+/** A control of a kind that repeats what it holds binds to no one value. */
+const REPEATING_KINDS = ["repeatingSection", "repeatingSectionItem"];
+
+type TableControl = {
+  type: "cell" | "row";
+  properties: [SdtProperties, ...SdtProperties[]];
+  records: object[];
+  content: { type: "block"; blocks: BlockContent[] };
+};
+
+/**
+ * The bound controls around a table's rows or a row's cells. Neighbours that
+ * state the same control are inside one, as the serializer writes them.
+ */
+const controlsAround = <Item extends TableRow | TableCell>(
+  type: TableControl["type"],
+  items: readonly Item[],
+  blocksOf: (item: Item) => BlockContent[],
+): TableControl[] => {
+  const controls: TableControl[] = [];
+  let open = new Map<string, TableControl>();
+  for (const item of items) {
+    const around = new Map<string, TableControl>();
+    for (const properties of item.contentControls ?? []) {
+      if (preservedSdtChild(properties.preserved, DATA_BINDING) === undefined)
+        continue;
+      const name = canonicalJson(properties);
+      let control = open.get(name);
+      if (control === undefined) {
+        control = {
+          type,
+          properties: [properties],
+          records: [],
+          content: { type: "block", blocks: [] },
+        };
+        controls.push(control);
+      }
+      control.records.push(item);
+      for (const block of blocksOf(item)) control.content.blocks.push(block);
+      for (const carrier of item.carrierStack ?? [])
+        if (
+          carrier.type === "sdt" &&
+          canonicalJson(carrier.properties) === name
+        )
+          control.properties.push(carrier.properties);
+      around.set(name, control);
+    }
+    open = around;
+  }
+  return controls;
+};
+
+const tableControls = ({ rows }: Table): TableControl[] => [
+  ...controlsAround("row", rows, ({ cells }) =>
+    cells.flatMap(({ content }) => content),
+  ),
+  ...rows.flatMap(({ cells }) =>
+    controlsAround("cell", cells, ({ content }) => content),
+  ),
+];
+
+/** Bound controls of blocks and the text boxes in them, in document order. */
+export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
+  const controls: BoundControl[] = [];
+  const places = new Map<string, number>();
+  /** The change around each list of blocks that stands in one. */
+  const suggested = new Map<object, ControlSuggestion>();
+  const suggest = (held: object, suggestion: ControlSuggestion | undefined) => {
+    if (suggestion !== undefined) suggested.set(held, suggestion);
+  };
+  const add = (
+    { type, ...found }: FoundControl,
+    paragraphs: readonly Paragraph[],
+  ) => {
+    const [{ id, tag, sdtType, preserved }] = found.properties;
+    const binding = preservedSdtChild(preserved, DATA_BINDING);
+    if (
+      binding === undefined ||
+      REPEATING_KINDS.some(
+        (kind) => preservedSdtChild(preserved, kind) !== undefined,
+      )
+    )
+      return;
+    const signature = canonicalJson([type, tag, binding]);
+    const control = {
+      ...found,
+      signature,
+      hasId: id !== undefined,
+      binding,
+      paragraphs,
+      access:
+        sdtType === "plainText" && type !== "row" && found.records.length === 1
+          ? ("written" as const)
+          : ("unsupported" as const),
+    };
+    if (id !== undefined) {
+      controls.push({ ...control, key: String(id) });
+      return;
+    }
+    const host = `${signature} ${found.suggestion === "deletion" ? "deleted " : ""}${paragraphs.at(0)?.paraId?.toUpperCase() ?? ""}`;
+    const place = places.get(host) ?? 0;
+    places.set(host, place + 1);
+    controls.push({ ...control, key: `${host} ${String(place)}` });
+  };
+  visitDocxContentSlots({ documentBody: { content: blocks } }, (slot) => {
+    if (slot.type !== "block") return;
+    const { item } = slot;
+    const around = suggested.get(slot.content);
+    if (item.type === "paragraph") {
+      visitInlineContentSlots(item, (inline) => {
+        const { item: held } = inline;
+        const suggestion = suggestionOf(
+          suggested.get(inline.content) ?? around,
+          held.type,
+        );
+        withInlineContentRewritten(held, (content) => {
+          suggest(content, suggestion);
+          return content;
+        });
+        visitSlotTextBoxes(inline, (boxed) => {
+          suggest(boxed, suggestion);
+        });
+        if (held.type !== "inlineSdt") return;
+        add(
+          {
+            type: "inline",
+            properties: [held.properties],
+            records: [held],
+            content: { type: "inline", items: held.content },
+            ...(suggestion && { suggestion }),
+          },
+          [item],
+        );
+      });
+    } else if (item.type === "blockSdt" || item.type === "blockCustomXml") {
+      suggest(item.content, around);
+      if (item.type === "blockSdt")
+        add(
+          {
+            type: "block",
+            properties: [item.properties],
+            records: [item],
+            content: { type: "block", blocks: item.content },
+            ...(around && { suggestion: around }),
+          },
+          paragraphsOf(item.content),
+        );
+    } else if (item.type === "table") {
+      for (const row of item.rows) {
+        const ofRow = suggestionOf(around, row.structuralChange?.type);
+        suggest(row, ofRow);
+        for (const cell of row.cells) {
+          const ofCell = suggestionOf(ofRow, cell.structuralChange?.type);
+          suggest(cell, ofCell);
+          suggest(cell.content, ofCell);
+        }
+      }
+      for (const control of tableControls(item)) {
+        const [suggestion, ...others] = new Set(
+          control.records.map((record) => suggested.get(record)),
+        );
+        add(
+          {
+            ...control,
+            ...(suggestion && others.length === 0 && { suggestion }),
+          },
+          paragraphsOf(control.content.blocks),
+        );
+      }
+    }
+  });
+  return controls;
+};
+
+/** Whether the control is there with every tracked change shown as made. */
+export const isShown = ({ suggestion }: BoundControl): boolean =>
+  suggestion !== "deletion";
+
+/** The block lists of the stories opening fills. */
+export const boundControlStories = ({
+  package: { document, headers, footers, footnotes, endnotes },
+}: Document): BlockContent[][] =>
+  [
+    document,
+    ...(headers?.values() ?? []),
+    ...(footers?.values() ?? []),
+    ...(footnotes ?? []),
+    ...(endnotes ?? []),
+  ].map(({ content }) => content);
+
+export const paragraphsOf = (blocks: readonly BlockContent[]): Paragraph[] =>
+  blocks.flatMap((block): Paragraph[] => {
+    switch (block.type) {
+      case "paragraph":
+        return [block];
+      case "table":
+        return block.rows.flatMap(({ cells }) =>
+          cells.flatMap(({ content }) => paragraphsOf(content)),
+        );
+      case "blockSdt":
+      case "blockCustomXml":
+        return paragraphsOf(block.content);
+      default:
+        return [];
+    }
+  });
+
+/** The runs a reader sees with every tracked change shown as made. */
+const shownRuns = (content: readonly ParagraphContent[]): Run[] =>
+  content.flatMap((item): Run[] => {
+    switch (item.type) {
+      case "run":
+        return [item];
+      case "hyperlink":
+        return shownRuns(item.children);
+      case "complexField":
+        return item.fieldResult;
+      case "insertion":
+      case "moveTo":
+      case "simpleField":
+      case "inlineSdt":
+      case "inlineWrapper":
+        return shownRuns(item.content);
+      default:
+        return [];
+    }
+  });
+
+/** The character a plain value holds for an item of a run that is not text. */
+const CHARACTERS: Partial<Record<RunContent["type"], string>> = {
+  tab: "\t",
+  break: "\n",
+  noBreakHyphen: "\u2011",
+  softHyphen: "\u00AD",
+};
+
+/** What a plain value holds for one item of a run, if anything. */
+export const characterOf = (item: RunContent): string | undefined =>
+  item.type === "text" ? item.text : CHARACTERS[item.type];
+
+/** The content of each paragraph of a control, or of its part of one. */
+export const linesOf = ({
+  content,
+}: Pick<BoundControl, "content">): ParagraphContent[][] =>
+  content.type === "inline"
+    ? [content.items]
+    : paragraphsOf(content.blocks).map((paragraph) => paragraph.content);
+
+export const shownRunsOf = (control: Pick<BoundControl, "content">): Run[][] =>
+  linesOf(control).map(shownRuns);
+
+/** What a control shows, a prompt included. */
+export const shownTextOf = (control: Pick<BoundControl, "content">): string =>
+  shownRunsOf(control)
+    .map((runs) =>
+      runs
+        .flatMap(({ content }) => content.map((item) => characterOf(item)))
+        .join(""),
+    )
+    .join("\n");
+
+/**
+ * Whether a control still shows a prompt (`w:showingPlcHdr`). An edit leaves
+ * the mark where it was, so it counts only beside the control's own `prompt`.
+ */
+export const showsPrompt = (
+  control: Pick<BoundControl, "content" | "properties">,
+  prompt: string | undefined,
+): boolean =>
+  control.properties[0].showingPlaceholder === true &&
+  shownTextOf(control) === prompt;
+
+/**
+ * The value a control states: its text with tracked changes shown as made, as
+ * a reader sees it. A prompt is not a value.
+ */
+export const boundControlText = (
+  control: Pick<BoundControl, "content" | "properties">,
+  prompt: string | undefined,
+): string => (showsPrompt(control, prompt) ? "" : shownTextOf(control));
+
+/** The record of a control as it came. */
+export const recordOfUntouched = (
+  control: Pick<BoundControl, "content" | "properties">,
+): BoundControlRecord => {
+  const prompt =
+    control.properties[0].showingPlaceholder === true
+      ? shownTextOf(control)
+      : undefined;
+  return {
+    base: boundControlText(control, prompt),
+    at: 0,
+    prompt,
+    isTouched: false,
+    ...(holdsSuggestedText(control) && { isSuggested: true }),
+  };
+};
+
+/** Whether a control holds tracked text no one has judged. */
+export const holdsSuggestedText = (
+  control: Pick<BoundControl, "content">,
+): boolean => {
+  let isFound = false;
+  visitInlineContentSlotsInContent(linesOf(control).flat(), ({ item }) => {
+    if (
+      (item.type === "insertion" ||
+        item.type === "deletion" ||
+        item.type === "moveFrom" ||
+        item.type === "moveTo") &&
+      !item.content.every(isEmptyRun)
+    )
+      isFound = true;
+  });
+  return isFound;
+};
+
+/** Whether an item is a run of no text, which no one sees. */
+const isEmptyRun = (item: ParagraphContent): boolean =>
+  item.type === "run" &&
+  item.content.every((child) => child.type === "text" && child.text === "");

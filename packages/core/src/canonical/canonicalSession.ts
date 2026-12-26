@@ -105,6 +105,8 @@ import {
   retiredHeaderFooters,
 } from "../docx/unreferencedHeaderFooters";
 import { calculateRowSpans } from "../docx/verticalMergeProjection";
+import { BoundControlJournal } from "../internal/boundControlJournal";
+import { DATA_BINDING } from "../internal/boundControls";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
   type CanonicalTyping,
@@ -2522,6 +2524,8 @@ class CanonicalSession {
   private readonly touchedSinceOpen: Set<string>;
   /** The document as the session opened it, which note parts are written against. */
   private readonly openedDocument: Document;
+  /** The session's changes to controls bound to a store. */
+  private readonly boundControls: BoundControlJournal;
   private saveStructure: CanonicalSaveSnapshot["structure"];
   /**
    * The package a save wrote, parsed, once it is the baseline later saves
@@ -2646,6 +2650,7 @@ class CanonicalSession {
       saveSource?.referencedHeaderFootersAtOpen ??
       referencedHeaderFooters(document);
     this.openedDocument = saveSource?.openedDocument ?? document;
+    this.boundControls = new BoundControlJournal(saveSource?.boundControls);
     this.saveTouched = new Set(saveSource?.saveTouched);
     this.touchedSinceOpen = new Set(saveSource?.touchedSinceOpen);
     this.saveStructure = saveSource?.saveStructure ?? "stable";
@@ -2956,6 +2961,7 @@ class CanonicalSession {
     );
     const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
+    const boundControls = this.boundControls.capture();
     this.capturedIds = { version: this.currentVersion, blockIds };
     return {
       document,
@@ -2978,6 +2984,7 @@ class CanonicalSession {
         this.saveBaseline?.headerFooters ??
         headerFootersOf(this.openedDocument),
       noteParagraphs,
+      ...(boundControls === undefined ? {} : { boundControls }),
       restoredSinceSource: this.paragraphsRestoredSinceSource(
         new Set(
           noteParagraphs.changedSinceSource.map((id) => id.toUpperCase()),
@@ -4521,6 +4528,7 @@ class CanonicalSession {
 
   private reportHistoryDrop(drop: CanonicalHistoryDrop): void {
     if (drop.undo === 0 && drop.redo === 0) return;
+    this.boundControls.dropSteps(drop);
     for (const listener of this.historyDropListeners) listener(drop);
   }
 
@@ -4770,6 +4778,29 @@ class CanonicalSession {
         this.breakUndoGroup();
       },
     });
+  }
+
+  /**
+   * The document after each of a commit's batches but the last, or none for a
+   * commit that reaches no bound control and brings none in.
+   */
+  private documentsBetween(
+    batches: CanonicalBatches,
+    remote: StageOptions["remote"],
+    isReached: boolean,
+  ): Document[] {
+    if (!isReached && !JSON.stringify(batches).includes(DATA_BINDING))
+      return [];
+    const documents: Document[] = [];
+    let document = this.currentDocument;
+    for (const [index, ops] of batches.slice(0, -1).entries()) {
+      const kind = remote?.[index]?.kind ?? CLIENT_BATCH_KINDS.EDIT;
+      ({ document } = this.requireMutationOps()
+        .applyClientBatches(document, [{ kind, ops }])
+        .unwrap());
+      documents.push(document);
+    }
+    return documents;
   }
 
   private stage({
@@ -5071,6 +5102,14 @@ class CanonicalSession {
             findStoryBody(applied.value.document, kept.head.story) === undefined
           )
             this.storySelections.delete(key);
+        this.boundControls.record(
+          this.currentDocument,
+          applied.value.document,
+          history,
+          batches.length > 1
+            ? (isReached) => this.documentsBetween(batches, remote, isReached)
+            : undefined,
+        );
         this.currentDocument = applied.value.document;
         packageParagraphIdIndex(this.currentDocument.package);
         this.currentProjection = heldBody;
