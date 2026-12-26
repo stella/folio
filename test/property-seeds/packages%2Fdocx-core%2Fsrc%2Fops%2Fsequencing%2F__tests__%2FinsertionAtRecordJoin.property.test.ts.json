@@ -1,0 +1,12 @@
+{
+  "insertion beside a record join and its tail": [
+    {
+      "seed": -1565770563,
+      "path": "291:3:4:6",
+      "digest": "1d3dd405",
+      "counterexample": "[{\"first\":\"ca\",\"firstEdge\":\"none\",\"second\":\"bd\",\"secondEdge\":\"bookmarkStart\",\"depth\":1,\"half\":\"first\",\"distance\":0,\"leaf\":0,\"bold\":false,\"typed\":false,\"tail\":[{\"kind\":\"delete\",\"at\":0,\"width\":3}],\"together\":false}]",
+      "note": "A deletion taking the whole run across a rejoined paragraph boundary leaves nothing for the text typed there to join.",
+      "date": "2026-12-26"
+    }
+  ]
+}

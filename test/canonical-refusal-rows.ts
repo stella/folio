@@ -13,7 +13,7 @@ import type { BrowserInputAction } from "../tests/visual/browserInputTrace";
 export type HarnessRefusal = {
   /** The ledger gap, absent for a rule or condition refusal. */
   gap: CanonicalGap | undefined;
-  /** The document rule, present only for a rule refusal, which no row declares. */
+  /** The document rule, present only for a rule refusal. */
   rule?: CanonicalRule;
   /** The session or request condition, present only for a condition refusal. */
   condition?: CanonicalCondition;
@@ -22,13 +22,14 @@ export type HarnessRefusal = {
   row?: string;
 };
 
-/** A refusal an input is declared to meet: under a ledger gap or a condition. */
+/** A refusal an input is declared to meet: under a ledger gap, a rule or a condition. */
 export type HarnessRefusalRow = {
   id: string;
   message: string;
 } & (
-  | { gap: CanonicalGap; condition?: never }
-  | { condition: CanonicalCondition; gap?: never }
+  | { gap: CanonicalGap; rule?: never; condition?: never }
+  | { rule: CanonicalRule; gap?: never; condition?: never }
+  | { condition: CanonicalCondition; gap?: never; rule?: never }
 );
 
 /** Whether `refusal` is the one `row` declares: the same ground and message. */
@@ -36,11 +37,13 @@ export const refusalMatchesRow = (
   row: HarnessRefusalRow,
   refusal: {
     gap?: CanonicalGap | undefined;
+    rule?: CanonicalRule | undefined;
     condition?: CanonicalCondition | undefined;
     message: string;
   },
 ) =>
   row.gap === refusal.gap &&
+  row.rule === refusal.rule &&
   row.condition === refusal.condition &&
   row.message === refusal.message;
 
@@ -144,6 +147,7 @@ type MatchCanonicalRefusalOptions = {
   rows: readonly HarnessRefusalRow[];
   refusal: {
     gap?: CanonicalGap | undefined;
+    rule?: CanonicalRule | undefined;
     condition?: CanonicalCondition | undefined;
     message: string;
   };

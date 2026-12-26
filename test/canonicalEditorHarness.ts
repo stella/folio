@@ -149,14 +149,13 @@ export const createCanonicalEditorHarness = (
     onEditorViewDestroy: () => {},
     onRemoteSelectionsChange: () => {},
     onSessionRefusal: (message, ground) => {
-      // A rule refusal never matches a declared row, so it reads as unexpected.
-      const { gap, condition } = ground;
+      const { gap, rule, condition } = ground;
       const row = expectedRows.find((candidate) =>
-        refusalMatchesRow(candidate, { gap, condition, message }),
+        refusalMatchesRow(candidate, { gap, rule, condition, message }),
       );
       refusals.push({
         gap,
-        ...(ground.rule === undefined ? {} : { rule: ground.rule }),
+        ...(rule === undefined ? {} : { rule }),
         ...(condition === undefined ? {} : { condition }),
         message,
         expectation: row ? "declared" : "unexpected",
@@ -394,6 +393,7 @@ export const createCanonicalHarnessCase = (
     created.error instanceof CanonicalSessionRefusalError &&
     refusalMatchesRow(row, {
       gap: created.error.ground.gap,
+      rule: created.error.ground.rule,
       condition: created.error.ground.condition,
       message: created.error.message,
     })
@@ -402,6 +402,7 @@ export const createCanonicalHarnessCase = (
       type: "activationRefused",
       refusal: {
         gap: row.gap,
+        ...(row.rule === undefined ? {} : { rule: row.rule }),
         ...(row.condition === undefined ? {} : { condition: row.condition }),
         message: row.message,
         expectation: "declared",

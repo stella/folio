@@ -126,6 +126,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"join\",\"a\":78487,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"join\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":3},{\"type\":\"deliver\",\"seed\":99408},{\"type\":\"undo\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "note": "Account for concurrent section boundary edits across disjoint paragraphs.",
       "date": "2026-12-20"
+    },
+    {
+      "seed": 1728436858,
+      "path": "7:1:5:19:19:19:21:21:26:25:25:26:26:8:16:18:17:17:17:17:20:17:17:17:17:19:19:19:19:17:16:16:17:32:32:32:32:32:32:32:32:36:32:44:45:17:30:30:30:30",
+      "digest": "56dbf8fb",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":38526,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"undo\",\"peer\":1},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":37759,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
+      "note": "#4289: content inserted at the seam of a paragraph join that merges records joins the records across the seam in either order.",
+      "date": "2026-12-26"
     }
   ],
   "canonical sequencing same-paragraph convergence": [

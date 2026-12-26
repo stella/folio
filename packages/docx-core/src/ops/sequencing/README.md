@@ -278,7 +278,10 @@ one operation writes a part both name, by entry where the operation names one
 (a numbering instance, a relationship id, a note, a comment): `partConflict`,
 with the part. Notes added concurrently name different notes and pass: a
 new note takes its place in its note list before the first note of a
-greater id, so the list is the same whichever is added first. A comment operation that may add or remove the comment part
+greater id, so the list is the same whichever is added first. A section
+setting names its section by index, so an editor's deletion of paragraphs
+removes the section breaks among them with their own operations, which write
+the sections, before it deletes the paragraphs. A comment operation that may add or remove the comment part
 relationships writes the whole relationships part. A revision decision reads
 the revisions it resolves, and a paragraph replacement, inline replacement,
 paragraph review or container replacement writes every revision its new
@@ -345,6 +348,16 @@ identified ranges crossing a split also reject. Inserting within tracked-deleted
 is refused by the apply contract. A join can preserve two adjacent runs; an
 insertion at that boundary requires an affinity the current text operation
 does not express, so the transform refuses ambiguous boundary insertion.
+A join with a `depth` merges the records at the boundary, so content inserted
+there first is merged across it as well: the insertion rebased over such a
+join carries a seam join of that depth to the records on the other side.
+It does so only where it stands past every zero-width leaf between it and the
+boundary, which the join's effect counts at the first paragraph's end
+(`firstZeroWidth`, left out when there are none). Its author never asked for that seam, so it is marked
+`yields`: no concurrent edit is refused over it. A direct deletion that takes content across
+the seam takes the seam too. Where it left a part of that record, the two
+orders leave the same text and formatting in differently cut runs. A seam join
+an author sent refuses as any other cut does.
 
 ## Id leases
 
@@ -401,7 +414,9 @@ taken back the same way and reported to the host (`localEditRefused`), never
 lost silently. After a disconnection the unanswered batch is submitted again
 under the same operation id, so the sequencer answers it once. The controller
 asks for another lease block when a kind runs low. A remote batch waits while
-a composition is pending. The controller holds no Yjs state.
+a composition is pending. The controller holds no Yjs state. A subscriber or
+listener that throws keeps no other from being told: as batches arrive, each
+hears every one, then the first error reaches whoever delivered them.
 
 ## Room transports
 

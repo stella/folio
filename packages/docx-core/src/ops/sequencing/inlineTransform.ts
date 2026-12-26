@@ -35,6 +35,7 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type InsertContentOp,
+  type JoinInlineOp,
   type SetRunPropsOp,
   type TextPosition,
 } from "../types";
@@ -446,6 +447,121 @@ const atJoinedStart = (
   sameParagraph(point, { story: join.story, blockId: join.nextBlockId });
 
 /**
+ * The seam join an inline insertion takes with it over a direct paragraph
+ * join that merges the records at its boundary. In the other order the join
+ * merges the inserted content's edge with the records across the boundary,
+ * `depth` levels deep; rebased over the join, the insertion cuts the merged
+ * records apart instead. So content inserted before everything in the second
+ * paragraph joins what ends the first, and content inserted after everything
+ * in the first, its zero-width leaves too, joins what starts the second.
+ * Empty anywhere else, and where the insertion does not say which side of the
+ * leaves at the boundary it stands.
+ */
+const seamAcrossRecordJoin = (
+  op: InsertContentOp,
+  at: TextPosition,
+  { over, effect }: Pair,
+): readonly DocumentOp[] => {
+  if (
+    over.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
+    over.revision ||
+    over.depth === undefined ||
+    over.depth === 0 ||
+    effect?.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS
+  )
+    return [];
+  const seam = (point: TextPosition): JoinInlineOp => ({
+    type: DOCUMENT_OP_TYPES.JOIN_INLINE,
+    at: point,
+    depth: over.depth ?? 0,
+    ifAlike: true,
+    yields: true,
+  });
+  if (
+    sameParagraph(op.at, { story: over.story, blockId: over.blockId }) &&
+    op.at.offset === effect.firstLength &&
+    op.at.zeroWidthBefore === (effect.firstZeroWidth ?? 0)
+  )
+    return [
+      seam({
+        ...at,
+        offset: at.offset + insertionWidth(op),
+        zeroWidthBefore: 0,
+      }),
+    ];
+  return atJoinedStart(op.at, over) && op.at.zeroWidthBefore === 0
+    ? [seam(at)]
+    : [];
+};
+
+/** A seam a rebase added to an insertion, which gives way to every edit. */
+export const isYieldingSeam = (op: DocumentOp): op is JoinInlineOp =>
+  op.type === DOCUMENT_OP_TYPES.JOIN_INLINE &&
+  op.ifAlike === true &&
+  op.yields === true;
+
+/**
+ * Move a yielding seam over a concurrent operation as a seam join moves.
+ * Where that would refuse, and where a direct deletion reaches the records
+ * the seam joins, the seam goes ({@link seamOverDeletion} keeps it where it
+ * can tell).
+ */
+export const yieldingSeamOver = (
+  seam: JoinInlineOp,
+  over: DocumentOp,
+  transformed: Transformed,
+): readonly DocumentOp[] =>
+  over.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+  !over.revision &&
+  rangeReaches(over, seam.at)
+    ? []
+    : transformed.unwrapOr([]);
+
+/**
+ * A yielding seam over a direct deletion reaching the insertion it stands
+ * beside. The seam stays beside the insertion, now at `moved`, while the
+ * deletion stops there and takes nothing across the seam. Otherwise it goes:
+ * the operation does not say whether a part of the record across it is left.
+ * Undefined for any other operation.
+ */
+export const seamOverDeletion = (
+  seam: JoinInlineOp,
+  {
+    insertion,
+    moved,
+    over,
+  }: {
+    insertion: InsertContentOp;
+    moved: DocumentOp | undefined;
+    over: DocumentOp;
+  },
+): readonly DocumentOp[] | undefined => {
+  if (
+    over.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
+    over.revision ||
+    !rangeReaches(over, insertion.at)
+  )
+    return undefined;
+  if (moved?.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT || namesZeroWidth(over))
+    return [];
+  const { offset } = insertion.at;
+  if (seam.at.offset === offset)
+    return over.from.offset === offset ? [{ ...seam, at: moved.at }] : [];
+  return over.to.offset === offset
+    ? [
+        {
+          ...seam,
+          at: {
+            ...moved.at,
+            offset: moved.at.offset + insertionWidth(moved),
+            zeroWidthBefore: 0,
+          },
+        },
+      ]
+    : [];
+};
+
+/**
  * Decide a pair in which either side is an inline insertion or an inline
  * split or join. Undefined leaves the pair to the rest of the position
  * transform.
@@ -581,7 +697,7 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
           over,
           "Position cannot be mapped without structural context.",
         )
-      : Result.ok([{ ...op, at }]);
+      : Result.ok([{ ...op, at }, ...seamAcrossRecordJoin(op, at, pair)]);
   }
   if (isInlineCut(op)) {
     const seam = isSeamJoin(op);

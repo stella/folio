@@ -525,12 +525,17 @@ export type SplitInlineOp = {
  * records meet are left as they are, and the operation changes nothing. Typing joins its run to alike runs this
  * way, so the join still applies, or keeps out, where a concurrent edit has
  * changed the records beside it.
+ *
+ * With `yields`, a rebase added the seam to an insertion it moved over a
+ * paragraph join. Its author never asked for it, so rebasing it refuses no
+ * edit: a concurrent edit passes it, and it goes when its place does.
  */
 export type JoinInlineOp = {
   type: typeof DOCUMENT_OP_TYPES.JOIN_INLINE;
   at: TextPosition;
   depth: number;
   ifAlike?: true;
+  yields?: true;
 };
 
 /** Whether a tracked run patch appends an independently rejectable review. */
