@@ -119,14 +119,16 @@ export type GestureEditor = {
 
 type PointerAt = { x?: number; y?: number; shiftKey?: boolean };
 
-export const pointerOf = ({ step }: Pick<GestureEditor, "step">) => {
+export const pointerOf = ({ query, step }: GestureEditor) => {
   const press = (
-    target: EventTarget,
+    /** An element, or a selector read when the event is sent. */
+    target: EventTarget | string,
     type: "mousedown" | "mousemove" | "mouseup",
     { x = 0, y = 0, shiftKey = false }: PointerAt = {},
   ) =>
     step(() => {
-      target.dispatchEvent(
+      const element = typeof target === "string" ? query(target) : target;
+      element.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           cancelable: true,
@@ -219,7 +221,8 @@ export const installGestureDom = (): (() => void) => {
   };
 };
 
-const INSERT_BUTTON = 'button[aria-label^="Insert "]';
+const INSERT_BUTTON =
+  'button[aria-label^="Insert row"], button[aria-label^="Insert column"]';
 const insertButtonShown = () => document.querySelector(INSERT_BUTTON) !== null;
 
 type GestureCheck = {
@@ -397,24 +400,19 @@ export const POINTER_GESTURE_CHECKS: Record<string, GestureCheck> = {
       }
     },
   },
-};
-
-/** What only React does. */
-export const REACT_GESTURE_CHECKS: Record<string, GestureCheck> = {
-  "a column border drag in a right-to-left table grows the column on its left":
-    {
-      source: {
-        body: table([["alpha", "beta"]], { bidi: true }),
-      },
-      run: async (editor) => {
-        const { query, view } = editor;
-        const { press, move, release } = pointerOf(editor);
-        await press(query(COLUMN_HANDLE), "mousedown", { x: 100 });
-        await move({ x: 120 });
-        await release();
-        expect(widthsIn(view().state.doc)).toEqual([[1700, 2300]]);
-      },
+  "a right-to-left column border drag grows the column on its left": {
+    source: {
+      body: table([["alpha", "beta"]], { bidi: true }),
     },
+    run: async (editor) => {
+      const { query, view } = editor;
+      const { press, move, release } = pointerOf(editor);
+      await press(query(COLUMN_HANDLE), "mousedown", { x: 100 });
+      await move({ x: 120 });
+      await release();
+      expect(widthsIn(view().state.doc)).toEqual([[1700, 2300]]);
+    },
+  },
   "a drag past the end of a cell's text selects the whole cell": {
     source: {},
     run: async (editor) => {
@@ -433,6 +431,53 @@ export const REACT_GESTURE_CHECKS: Record<string, GestureCheck> = {
       await dragTo(56);
       const [alpha = -1] = cellPositions(view().state.doc);
       expect(cellSelectionOf(view().state.selection)).toEqual([alpha, alpha]);
+      await release();
+    },
+  },
+  "the insert button does not appear while a gesture runs": {
+    source: {},
+    run: async (editor) => {
+      const { press, release } = pointerOf(editor);
+      const cell = `${BODY} .layout-table-cell`;
+      // Nothing is laid out here, so the origin is on both table edges.
+      for (const selector of [COLUMN_HANDLE, ROW_HANDLE, EDGE_HANDLE]) {
+        await press(selector, "mousedown");
+        await press(cell, "mousemove");
+        expect([selector, insertButtonShown()]).toEqual([selector, false]);
+        await release();
+      }
+      await press(cell, "mousemove");
+      expect(insertButtonShown()).toBe(true);
+    },
+  },
+};
+
+/** What only React does. */
+export const REACT_GESTURE_CHECKS: Record<string, GestureCheck> = {
+  "a press takes the insert button away until the gesture ends": {
+    source: {},
+    run: async (editor) => {
+      const { query } = editor;
+      const { press, release } = pointerOf(editor);
+      const pages = query(BODY);
+      // Nothing is laid out here, so the origin is on both table edges.
+      await press(pages, "mousemove");
+      const cell = query(`${BODY} .layout-table-cell`);
+      await press(cell, "mousemove");
+      expect(insertButtonShown()).toBe(true);
+      for (const selector of [COLUMN_HANDLE, ROW_HANDLE, EDGE_HANDLE]) {
+        await press(query(selector), "mousedown");
+        expect(insertButtonShown()).toBe(false);
+        await press(cell, "mousemove");
+        expect(insertButtonShown()).toBe(false);
+        await release();
+        await press(query(`${BODY} .layout-table-cell`), "mousemove");
+        expect(insertButtonShown()).toBe(true);
+      }
+      hitText(pages, "alpha", 1);
+      await press(query(`${BODY} .layout-table-cell`), "mousedown");
+      await press(query(`${BODY} .layout-table-cell`), "mousemove");
+      expect(insertButtonShown()).toBe(false);
       await release();
     },
   },
@@ -484,33 +529,6 @@ export const REACT_GESTURE_CHECKS: Record<string, GestureCheck> = {
       await release();
       const { from, to } = headerView().state.selection;
       expect(headerView().state.doc.textBetween(from, to)).toBe("ead");
-    },
-  },
-  "the insert button stays away while a gesture runs": {
-    source: {},
-    run: async (editor) => {
-      const { query } = editor;
-      const { press, release } = pointerOf(editor);
-      const pages = query(BODY);
-      // Nothing is laid out here, so the origin is on both table edges.
-      await press(pages, "mousemove");
-      const cell = query(`${BODY} .layout-table-cell`);
-      await press(cell, "mousemove");
-      expect(insertButtonShown()).toBe(true);
-      for (const selector of [COLUMN_HANDLE, ROW_HANDLE, EDGE_HANDLE]) {
-        await press(query(selector), "mousedown");
-        expect(insertButtonShown()).toBe(false);
-        await press(cell, "mousemove");
-        expect(insertButtonShown()).toBe(false);
-        await release();
-        await press(query(`${BODY} .layout-table-cell`), "mousemove");
-        expect(insertButtonShown()).toBe(true);
-      }
-      hitText(pages, "alpha", 1);
-      await press(query(`${BODY} .layout-table-cell`), "mousedown");
-      await press(query(`${BODY} .layout-table-cell`), "mousemove");
-      expect(insertButtonShown()).toBe(false);
-      await release();
     },
   },
 };

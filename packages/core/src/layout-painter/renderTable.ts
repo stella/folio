@@ -146,7 +146,7 @@ export const TABLE_CLASS_NAMES = {
   rowResizeHandle: "layout-table-row-resize-handle",
   tableEdgeHandleBottom: "layout-table-edge-handle-bottom",
   tableEdgeHandleRight: "layout-table-edge-handle-right",
-};
+} as const;
 
 const CELL_DIAGONAL_BORDER_CLASS = "layout-table-cell-diagonal-border";
 const CELL_BOTTOM_BORDER_CLASS = "layout-table-cell-bottom-border";

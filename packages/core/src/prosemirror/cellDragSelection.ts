@@ -1,45 +1,32 @@
 /**
- * Drag-to-select table cells, shared by the React and Vue pages-pointer
- * handlers. A pointer drag that starts inside a table cell and crosses into
- * another cell is promoted from a text selection to a prosemirror-tables
- * `CellSelection` (so multi-cell ops — delete row/column, fill, merge — become
- * reachable by dragging). Pure `(view, pmPos, clientX) → boolean` logic; the
- * adapters own the DOM event wiring and the active-view resolution (body vs
- * header/footer).
+ * When a pointer drag that starts in a table cell selects cells instead of
+ * text, so multi-cell commands (delete row or column, fill, merge) are
+ * reachable by dragging. Pure steps over the document; the pointer gesture
+ * holds the state and the adapters apply the selection.
  */
 
+import type { Node as PMNode } from "prosemirror-model";
 import { CellSelection } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
-/**
- * @deprecated No longer used. The tracker ignores pointer overflow so same-cell
- * drags stay text selections. Kept only for backward-compatible imports; will be
- * removed in a future major.
- */
+/** Pixels a drag goes on past the end of a cell's text to select the cell. */
 export const CELL_SELECT_OVERFLOW_PX = 5;
 
 /**
- * Walk up from a PM position to the enclosing `tableCell`/`tableHeader` and
- * return its `before(d)` position (what `CellSelection` resolves against), or
- * null when the position isn't inside a table cell.
+ * The position before the `tableCell`/`tableHeader` enclosing `pmPos` (what
+ * `CellSelection` resolves against), or null outside a table cell.
  */
-export function findCellPosFromPmPos(
-  view: EditorView,
-  pmPos: number,
-): number | null {
-  try {
-    const $pos = view.state.doc.resolve(pmPos);
-    for (let d = $pos.depth; d > 0; d--) {
-      const node = $pos.node(d);
-      if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
-        return $pos.before(d);
-      }
-    }
-  } catch {
-    // Stale PM position after an edit.
+export const findCellPos = (doc: PMNode, pmPos: number): number | null => {
+  // A painted position can outlive the document it was painted from.
+  if (pmPos < 0 || pmPos > doc.content.size) return null;
+  const $pos = doc.resolve(pmPos);
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const { name } = $pos.node(depth).type;
+    if (name === "tableCell" || name === "tableHeader")
+      return $pos.before(depth);
   }
   return null;
-}
+};
 
 /** Dispatch a `CellSelection` spanning the two cell positions. */
 export function applyCellSelection(
@@ -59,62 +46,84 @@ export function applyCellSelection(
 }
 
 /**
- * Per-gesture state machine for cell-drag selection. Create one per pointer
- * handler; drive it from mousedown/mousemove/mouseup.
+ * What turns a drag that starts in a cell into a cell selection: reaching
+ * another cell or going on past the cell's text, or any move at all.
  */
-export type CellDragTracker = {
-  /** mousedown: record the cell under the press (or null when outside a table). */
-  begin(cellPos: number | null): void;
+export type CellDragStart = "pastText" | "firstMove";
+
+export type CellDrag = {
+  anchorCellPos: number;
   /**
-   * mousemove: returns true when it applied a `CellSelection` and the caller
-   * should NOT also run its text-drag selection for this move.
+   * The last text position of the anchor cell. A drag that has not come this
+   * far and stays on one position has not crossed a glyph yet; it is not past
+   * the text.
    */
-  update(view: EditorView, pmPos: number, clientX: number): boolean;
-  /** mouseup / gesture end: clear the transient drag flags. */
-  end(): void;
-  /** True while a cell drag is actively producing CellSelections. */
-  readonly isCellDragging: boolean;
+  contentEnd: number;
+  start: CellDragStart;
+  /** The last position the drag was at while it selected text. */
+  lastPmPos: number | null;
+  /** Where the pointer was when the drag stopped advancing at the text's end. */
+  overflowX: number | null;
 };
 
-export function createCellDragTracker(): CellDragTracker {
-  let anchorCellPos: number | null = null;
-  let cellDragging = false;
+type BeginCellDragOptions = {
+  doc: PMNode;
+  pmPos: number;
+  start: CellDragStart;
+};
 
+/** The cell drag a press at `pmPos` can become, or null outside a table. */
+export const beginCellDrag = ({
+  doc,
+  pmPos,
+  start,
+}: BeginCellDragOptions): CellDrag | null => {
+  const anchorCellPos = findCellPos(doc, pmPos);
+  const cell = anchorCellPos === null ? null : doc.nodeAt(anchorCellPos);
+  if (anchorCellPos === null || cell === null) return null;
   return {
-    begin(cellPos) {
-      anchorCellPos = cellPos;
-      cellDragging = false;
-    },
-
-    update(view, pmPos, _clientX) {
-      if (anchorCellPos === null) return false;
-
-      // Already cell-dragging: keep extending to the cell under the pointer.
-      if (cellDragging) {
-        const cur = findCellPosFromPmPos(view, pmPos);
-        if (cur !== null) {
-          applyCellSelection(view, anchorCellPos, cur);
-          return true;
-        }
-      }
-
-      // Crossed into a different cell → promote to a CellSelection.
-      const cur = findCellPosFromPmPos(view, pmPos);
-      if (cur !== null && cur !== anchorCellPos) {
-        cellDragging = true;
-        applyCellSelection(view, anchorCellPos, cur);
-        return true;
-      }
-
-      return false;
-    },
-
-    end() {
-      cellDragging = false;
-    },
-
-    get isCellDragging() {
-      return cellDragging;
-    },
+    anchorCellPos,
+    // Before the closing tokens of the cell and of its last block.
+    contentEnd: anchorCellPos + cell.nodeSize - 2,
+    start,
+    lastPmPos: null,
+    overflowX: null,
   };
-}
+};
+
+type ContinueCellDragOptions = {
+  doc: PMNode;
+  pmPos: number;
+  clientX: number;
+  /** What the drag selects so far. */
+  selecting: "text" | "cells";
+};
+
+type CellDragStep = {
+  drag: CellDrag;
+  /** The cell the selection now reaches, or null while it selects text. */
+  headCellPos: number | null;
+};
+
+export const continueCellDrag = (
+  drag: CellDrag,
+  { doc, pmPos, clientX, selecting }: ContinueCellDragOptions,
+): CellDragStep => {
+  const { anchorCellPos } = drag;
+  const cellPos = findCellPos(doc, pmPos);
+  if (drag.start === "firstMove") return { drag, headCellPos: cellPos };
+  if (cellPos !== null && selecting === "cells")
+    return { drag, headCellPos: cellPos };
+  if (cellPos !== null && cellPos !== anchorCellPos)
+    return { drag: { ...drag, overflowX: null }, headCellPos: cellPos };
+  if (pmPos < drag.contentEnd || pmPos !== drag.lastPmPos)
+    return {
+      drag: { ...drag, lastPmPos: pmPos, overflowX: null },
+      headCellPos: null,
+    };
+  if (drag.overflowX === null)
+    return { drag: { ...drag, overflowX: clientX }, headCellPos: null };
+  if (Math.abs(clientX - drag.overflowX) < CELL_SELECT_OVERFLOW_PX)
+    return { drag, headCellPos: null };
+  return { drag: { ...drag, overflowX: null }, headCellPos: anchorCellPos };
+};
