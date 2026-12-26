@@ -1,5 +1,100 @@
 # @stll/folio-core
 
+## 0.107.0
+
+### Minor Changes
+
+- [#4987](https://github.com/stella/folio/pull/4987) [`453d280`](https://github.com/stella/folio/commit/453d2809530668a48b1c35641fc4ab2573957b7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the authored DrawingML color of a shape or text box fill, outline and gradient stop through an edit, and resolve theme colors through the document's `w:clrSchemeMapping` in the body, headers, footers and notes.
+
+  A copied shape or text box keeps its authored paint within its document, and pastes into another document with the colors its own theme gives. Pasted into a header, a footer or a note, the pictures and links it keeps are related to that part.
+
+  The `shape` and `textBox` nodes carry one `fill` and one `outlineColor` attribute. They replace `fillColor`, `fillColorValue`, `fillType`, `gradientFill`, `gradientType`, `gradientAngle`, `gradientStops` and `outlineColorValue`.
+
+### Patch Changes
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Advance a tab past a bar tab stop to the next stop, instead of giving it no width at the bar.
+
+- [#5015](https://github.com/stella/folio/pull/5015) [`0fd152e`](https://github.com/stella/folio/commit/0fd152ecfa9088e1254d171f708d851adaebd4c7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write an edited plain text control that is bound to a custom XML part back to that part, and to every other control bound to the same value, so the edit stands when the document is opened again. A control whose text no edit changed writes nothing: formatting, moving or copying it leaves the value of its part.
+
+  Covered: controls in a line, around paragraphs and around one table cell, in the body, headers, footers, footnotes and endnotes, with or without a `w:id`. A control filled in over its prompt loses `w:showingPlcHdr`. A control cut and pasted, or dragged, keeps its binding, and of several edited controls on one value the one edited last is written, wherever they were moved. A whole control pasted beside others on its value also keeps the binding: until its text is edited, a save gives it their value, whatever text it was copied with. When the others are deleted and it is the last one on its value, it keeps the text it shows, and a save writes that text, unless it only repeats what a control nobody edited came with. An edited control that is then removed leaves its value to the others. Binding paths may name elements and attributes in any script. Opening fills the same controls, leaves the formatting of a control that already shows its value, reads a prompt mark that is turned off as off, and leaves a control inside a pending tracked change as it is, be that an insertion, deletion or move of text or an insertion or deletion of a table row or cell.
+
+  Not covered, each reported by a save diagnostic:
+
+  - `boundControlUnwritten`: an edited control whose value no custom XML part takes, because its path is not a plain absolute one, its part is missing or cannot be edited in place, it is bound to document properties, it stands around a table row or several cells, or it is a date, list, checkbox or rich text control.
+  - `boundControlUnmatched`: a control in or with a pending tracked change, or of several paragraphs, that keeps its own content while another control's edit changed the shared value.
+  - `boundControlUnbound`: a piece split off a control that stays, written without the binding so that it keeps its text, wherever it is moved or copied. If it is the last control on its value it keeps the binding, and a save writes its text.
+
+  Four things to know:
+
+  - Accepting or rejecting an older suggestion in a control is an edit of that control, made when it is judged. The text it leaves can replace a value typed since in another control. Judging a change around a whole control is not: the control shows the value of its part when the document is opened again.
+  - A prompt filled in while suggesting, saved, and rejected after the document is opened again comes back as ordinary text, no longer marked as a prompt.
+  - While a control is still marked as showing its prompt, text equal to that prompt counts as no value. The prompt of another control is a value like any other.
+  - When two people in one room edit controls on the same value at the same moment, or one of them undoes such an edit, the files each of them saves can hold different values.
+
+  Bound controls in comments are not read, and controls open in the editor show a shared value only once the document is saved and opened again.
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let a line end after an en dash, an em dash or a figure dash inside a word, as after a hyphen. A line ends at the same places however its text is cut into runs, so a line that may not start with a full stop or a closing bracket does not start with one after a dash or an ideograph in another run either. Keep a dash with the no-break space after it in documents of compatibility mode 15.
+
+- [#4983](https://github.com/stella/folio/pull/4983) [`e51b170`](https://github.com/stella/folio/commit/e51b17021c96d53c17f9a7b4728adef119c8152a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Send the document change notification at least once a second while edits keep coming, in the body, notes and margin drags alike. A notification due during a composition follows once that has settled. An edit not yet notified when another document opens is not notified any more; a host that needs it reads the document first.
+
+- [#4995](https://github.com/stella/folio/pull/4995) [`b578d16`](https://github.com/stella/folio/commit/b578d1609a45eb89d005440b327db66791c6fe2b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Lay out pages in columns with footnotes so that the text ends above the notes, without keeping room for notes that moved to another page.
+
+- [#4980](https://github.com/stella/folio/pull/4980) [`c2c97db`](https://github.com/stella/folio/commit/c2c97dbc2adecbfa21766d0c9542d36b61b5e67e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inserting a table row after a tracked column deletion across a vertically merged cell is refused with `pendingTableChange` instead of throwing.
+
+- [#4985](https://github.com/stella/folio/pull/4985) [`c5f8727`](https://github.com/stella/folio/commit/c5f87274b1b112d4fd5f2a243360af55acfc3804) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size automatic table columns without working out line heights, and read the case of justified text without building case mappings for ASCII letters.
+
+- [#5013](https://github.com/stella/folio/pull/5013) [`87773d9`](https://github.com/stella/folio/commit/87773d9b2bcafe5c720d8ec06b6dcb26d02bd003) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update page numbers and page references in tables over several pages to the page that shows their line, and count sequence fields without regard to the case of their name.
+
+- [#4992](https://github.com/stella/folio/pull/4992) [`63f76f3`](https://github.com/stella/folio/commit/63f76f3258cd347422b4282a970efa5110e0a10e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update the fields in text boxes with those in the text, and find the page of a bookmark in a table inside a text box.
+
+- [#5007](https://github.com/stella/folio/pull/5007) [`fa46249`](https://github.com/stella/folio/commit/fa4624959053d410bea94815a4d2ebb13f9d27b0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Move a paragraph kept with a whole table on to the next page when the page's next column is too short for both.
+
+- [#5004](https://github.com/stella/folio/pull/5004) [`8e39931`](https://github.com/stella/folio/commit/8e39931bfe366c45fcf00ca9dd615358d8db9c19) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Choose the last word of a justified line by how its spaces would look: in `compatibilityMode` 15 the line takes one more word when its spaces narrow by at most a quarter, and by at most half of what they would widen without the word.
+
+- [#5007](https://github.com/stella/folio/pull/5007) [`fa46249`](https://github.com/stella/folio/commit/fa4624959053d410bea94815a4d2ebb13f9d27b0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a heading beside the table below it: count the footnotes on the table's first line, a header row whole, and the first row that repeating header rows move with. Start a table's first row below a page-pinned picture when the row breaks across pages.
+
+- [#4988](https://github.com/stella/folio/pull/4988) [`2d61b1e`](https://github.com/stella/folio/commit/2d61b1e1163f955a247ec6dd05b44b1d0be86f98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table row now stays on one page with the row after it when the first paragraph of its first cell is set to keep with next, and a table whose every row is set that way stays with the paragraph or table after it. Rows that together are taller than a page still break as before.
+
+  In the layout engine, `KeepNextGroupInput.tableOpeningHeight` is now `tableHeight`, which also learns the table's role in the group. `KeepNextGroupPlan` has `heightFromTail`, and a `PageTopContinuation` states its `height` and `spaceAfter` apart from `place`. `TableRow` has `continuedFirstCell`.
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Stop a tab on the first line of a hanging paragraph at the left indent, also when the paragraph has a tab stop of its own before the indent or a cleared or bar stop at it.
+
+- [#5016](https://github.com/stella/folio/pull/5016) [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a single space at the start of a paragraph when a document is written as Markdown and read back.
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show footnotes and endnotes with `w:customMarkFollows` with their own sign only, without using up a number, on the line of that sign; let another, automatic reference to the same note show the note's number; and number footnotes by their section's `w:numFmt`, `w:numStart` and `w:numRestart`.
+
+- [#4991](https://github.com/stella/folio/pull/4991) [`bc97fb0`](https://github.com/stella/folio/commit/bc97fb0274462ef4b4d622e98d1d5ec8e957267d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keys that move by line, presses and scrolls right after a document opens act on that document's pages: a first layout still waiting for fonts runs at once, and a finished layout is not repeated under the pointer.
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure a table's percentage width from text edge to text edge where the document measures table indents to the text (`compatibilityMode` below 15 or unset): the cell margins stand outside it. A nested table starts and measures at the edges of its cell's content.
+
+- [#4990](https://github.com/stella/folio/pull/4990) [`8980bc7`](https://github.com/stella/folio/commit/8980bc739b5738d43ee3adc4837e3005a6c3cd38) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show exactly the bookmarked text in REF fields, with the requested letter case, on the page and when fields are updated. References to several paragraphs, breaks or pictures keep their saved result, as do switches that cannot be computed. Updating fields now writes full and relative paragraph numbers for nested lists, and only the position word for a lone `\p`. A bookmark whose text reaches itself, through REF fields or formulas in it, nested ones and other bookmarks included, has no text to read, so those fields keep their saved result.
+
+- [#4991](https://github.com/stella/folio/pull/4991) [`bc97fb0`](https://github.com/stella/folio/commit/bc97fb0274462ef4b4d622e98d1d5ec8e957267d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a document that replaces another the way a first one opens: its pages show before the hidden editor view is built, and the first key, paste, click or API call builds it at once. `onEditorViewReady` reports `null` for the replaced document's view, then the new view.
+
+- [#5016](https://github.com/stella/folio/pull/5016) [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the Markdown, sanitizer, editor view, Base UI, Vue, fuzzy matching and argument-reading dependencies.
+
+- [#5011](https://github.com/stella/folio/pull/5011) [`84bf800`](https://github.com/stella/folio/commit/84bf800527e6d744e2706be404caf05d80a37931) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give every section its own headers, footers and page setup when the paragraph that ends it sits inside a content control or a custom XML block.
+
+- [#5000](https://github.com/stella/folio/pull/5000) [`7991471`](https://github.com/stella/folio/commit/7991471a71a7772f1e1bff171b2cea7f0650db32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save an edit into its own paragraph when the file spells tags in comments, CDATA text or attribute values, instead of rewriting the whole part.
+
+- [#4999](https://github.com/stella/folio/pull/4999) [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a line at the height of its text when a space or a tab in it has a larger size or another font, and keep the text on its baseline there; a line of only spaces and tabs takes the height of the line break that ends it, of its own spaces where the text goes on in the next line, or of its paragraph mark, and its leader or underline stands on that baseline.
+
+- [#4989](https://github.com/stella/folio/pull/4989) [`1f9fce9`](https://github.com/stella/folio/commit/1f9fce96d2a34a3210d7b8e0f0a57e0f099f4082) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint tab leaders with as many characters as their tab needs.
+
+  Start a tab leader where its tab starts, also on a first line with an indent of its own.
+
+- [#4996](https://github.com/stella/folio/pull/4996) [`f757043`](https://github.com/stella/folio/commit/f7570431b66889c6a150d2af26421d23a689d03c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every border of a table with shaded cells: all cell fills paint under all borders.
+
+- [#4995](https://github.com/stella/folio/pull/4995) [`b578d16`](https://github.com/stella/folio/commit/b578d1609a45eb89d005440b327db66791c6fe2b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a footnote cited in a table row that breaks across pages on the page of the line that cites it. A short row whose notes do not fit breaks above the citing line like any other row.
+
+- [#5014](https://github.com/stella/folio/pull/5014) [`4eb62c5`](https://github.com/stella/folio/commit/4eb62c5d21ec43bc648309b4aaac5f316c0f1f49) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Start a page with the next row of a table when rows tied by a merged cell break inside a row whose text already ended: that row fills the space left on its page, and the empty rest of its minimum height no longer opens the next one. A row whose minimum height is larger than a page keeps its height across pages.
+
+- [#4998](https://github.com/stella/folio/pull/4998) [`e29c5de`](https://github.com/stella/folio/commit/e29c5dee779c5e393d1cddbb4c94f95437f97467) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Where columns start in the middle of a page, paragraphs and table rows that keep with next now move together to the next page when they are too tall for the rest of the columns but fit that page.
+
+- [#5012](https://github.com/stella/folio/pull/5012) [`566fad6`](https://github.com/stella/folio/commit/566fad61a0b10e9794e86b2dcb6a79e0cff5c264) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write list numbers in words (`cardinalText`, `ordinalText`) for paragraphs in English, and `ordinal` numbers the way Czech, French, German, Hungarian and Polish write them. The language is that of the paragraph mark; other languages keep digits for the two word formats and the English endings for `ordinal`. A list command, a changed mark language and a changed style show at once.
+- Updated dependencies [[`0fd152e`](https://github.com/stella/folio/commit/0fd152ecfa9088e1254d171f708d851adaebd4c7), [`453d280`](https://github.com/stella/folio/commit/453d2809530668a48b1c35641fc4ab2573957b7c), [`63f76f3`](https://github.com/stella/folio/commit/63f76f3258cd347422b4282a970efa5110e0a10e), [`07f74dc`](https://github.com/stella/folio/commit/07f74dca4562dde026ff8447699408de407aa282), [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a), [`84bf800`](https://github.com/stella/folio/commit/84bf800527e6d744e2706be404caf05d80a37931), [`4908f5c`](https://github.com/stella/folio/commit/4908f5c33bd6f25d9445500abdfb8dfc418281e2)]:
+  - @stll/docx-core@0.64.0
+
 ## 0.106.0
 
 ### Minor Changes

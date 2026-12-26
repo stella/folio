@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-core",
-  "version": "0.106.0",
+  "version": "0.107.0",
   "description": "Headless DOCX engine: reads .docx into a typed OOXML model, applies every edit as a validated operation, paginates it, and writes .docx back with untouched parts byte for byte.",
   "keywords": [
     "document-model",
@@ -110,7 +110,7 @@
     "@stll/utf8-boundaries": "workspace:*",
     "better-result": "3.0.1",
     "csstype": "^3.2.4",
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "utif2": "^4.1.0",
     "valibot": "1.6.0"
   },
@@ -129,7 +129,7 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
     "prosemirror-transform": "^1.13.0",
-    "prosemirror-view": "^1.44.3",
+    "prosemirror-view": "^1.44.4",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.33"
   },

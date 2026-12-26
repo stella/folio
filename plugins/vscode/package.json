@@ -1,7 +1,7 @@
 {
   "name": "stella-folio",
   "displayName": "Folio DOCX",
-  "version": "0.11.5",
+  "version": "0.11.6",
   "private": true,
   "description": "Open .docx files in VS Code and edit them on laid-out pages: type, track changes, comment, and save back to the same file. Also gives agent mode folio's .docx tools over MCP.",
   "categories": [
@@ -40,7 +40,7 @@
     "test:smoke": "bun test/smoke/run.ts"
   },
   "devDependencies": {
-    "@stll/fuzzy-search-wasm": "1.4.2",
+    "@stll/fuzzy-search-wasm": "1.4.5",
     "@types/node": "26.6.12",
     "@types/vscode": "1.86.0",
     "@vscode/test-electron": "3.1.0",

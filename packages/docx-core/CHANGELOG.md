@@ -1,5 +1,29 @@
 # @stll/docx-core
 
+## 0.64.0
+
+### Minor Changes
+
+- [#4987](https://github.com/stella/folio/pull/4987) [`453d280`](https://github.com/stella/folio/commit/453d2809530668a48b1c35641fc4ab2573957b7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the authored DrawingML color of a shape or text box fill, outline and gradient stop through an edit, and resolve theme colors through the document's `w:clrSchemeMapping` in the body, headers, footers and notes.
+
+  A copied shape or text box keeps its authored paint within its document, and pastes into another document with the colors its own theme gives. Pasted into a header, a footer or a note, the pictures and links it keeps are related to that part.
+
+  The `shape` and `textBox` nodes carry one `fill` and one `outlineColor` attribute. They replace `fillColor`, `fillColorValue`, `fillType`, `gradientFill`, `gradientType`, `gradientAngle`, `gradientStops` and `outlineColorValue`.
+
+### Patch Changes
+
+- [#5015](https://github.com/stella/folio/pull/5015) [`0fd152e`](https://github.com/stella/folio/commit/0fd152ecfa9088e1254d171f708d851adaebd4c7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a content control, hyperlink or wrapper whole when a comment starts or ends inside it: the comment's markers go inside.
+
+- [#4992](https://github.com/stella/folio/pull/4992) [`63f76f3`](https://github.com/stella/folio/commit/63f76f3258cd347422b4282a970efa5110e0a10e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept an operation on a paragraph in a text box when that paragraph draws a text box itself.
+
+- [#5001](https://github.com/stella/folio/pull/5001) [`07f74dc`](https://github.com/stella/folio/commit/07f74dca4562dde026ff8447699408de407aa282) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept or reject many tracked changes in one batch in time that grows with their number, reading for each only the paragraphs it can change.
+
+- [#5016](https://github.com/stella/folio/pull/5016) [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the Markdown, sanitizer, editor view, Base UI, Vue, fuzzy matching and argument-reading dependencies.
+
+- [#5011](https://github.com/stella/folio/pull/5011) [`84bf800`](https://github.com/stella/folio/commit/84bf800527e6d744e2706be404caf05d80a37931) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Count, edit and undo section breaks that stand inside a content control or a custom XML block, with one section builder for parsing and operations.
+
+- [#4997](https://github.com/stella/folio/pull/4997) [`4908f5c`](https://github.com/stella/folio/commit/4908f5c33bd6f25d9445500abdfb8dfc418281e2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Find the text box a paragraph is in without reading every text box of the story, so that a batch of edits in many text boxes takes about as long as the same edits in the body.
+
 ## 0.63.0
 
 ### Minor Changes

@@ -233,6 +233,7 @@ export function parseFootnotes(
   context?: ParseContext,
   previews: PreviewLedger = standalonePreviewLedger(),
   unnamedIds?: UnnamedParagraphIds,
+  refreshBoundControls?: (story: XmlElement) => void,
 ): FootnoteMap {
   const byId = new Map<number, Footnote>();
   const footnotes: Footnote[] = [];
@@ -242,6 +243,7 @@ export function parseFootnotes(
   }
 
   const doc = parseXml(footnotesXml);
+  refreshBoundControls?.(doc);
   markUnnamedParagraphIds(doc, unnamedIds);
 
   // Find the root footnotes element
@@ -385,6 +387,7 @@ export function parseEndnotes(
   context?: ParseContext,
   previews: PreviewLedger = standalonePreviewLedger(),
   unnamedIds?: UnnamedParagraphIds,
+  refreshBoundControls?: (story: XmlElement) => void,
 ): EndnoteMap {
   const byId = new Map<number, Endnote>();
   const endnotes: Endnote[] = [];
@@ -394,6 +397,7 @@ export function parseEndnotes(
   }
 
   const doc = parseXml(endnotesXml);
+  refreshBoundControls?.(doc);
   markUnnamedParagraphIds(doc, unnamedIds);
 
   // Find the root endnotes element

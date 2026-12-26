@@ -1,5 +1,13 @@
 # @stll/folio-nuxt
 
+## 0.5.20
+
+### Patch Changes
+
+- [#5016](https://github.com/stella/folio/pull/5016) [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the Markdown, sanitizer, editor view, Base UI, Vue, fuzzy matching and argument-reading dependencies.
+- Updated dependencies [[`e51b170`](https://github.com/stella/folio/commit/e51b17021c96d53c17f9a7b4728adef119c8152a), [`87773d9`](https://github.com/stella/folio/commit/87773d9b2bcafe5c720d8ec06b6dcb26d02bd003), [`453d280`](https://github.com/stella/folio/commit/453d2809530668a48b1c35641fc4ab2573957b7c), [`8f2a3e0`](https://github.com/stella/folio/commit/8f2a3e0e865ceaa3fc6583ea1976c3aaa2a3a3fa), [`bc97fb0`](https://github.com/stella/folio/commit/bc97fb0274462ef4b4d622e98d1d5ec8e957267d), [`c5bcbbe`](https://github.com/stella/folio/commit/c5bcbbe83004285fb638ff4ae27f814ae022d18a)]:
+  - @stll/folio-vue@0.48.1
+
 ## 0.5.19
 
 ### Patch Changes

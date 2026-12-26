@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-vue",
-  "version": "0.48.0",
+  "version": "0.48.1",
   "description": "Vue 3 editor for .docx documents: paginated editing, tracked changes, comments and collaboration in the browser, on the @stll/folio-core engine.",
   "keywords": [
     "document-editor",
@@ -85,17 +85,17 @@
     "use-intl": "^4.16.2"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.1.1",
-    "@vue/language-core": "^3.3.8",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/language-core": "^3.4.4",
     "prosemirror-history": "^1.5.3",
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.3",
-    "vite": "8.4.3",
+    "prosemirror-view": "^1.44.4",
+    "vite": "8.4.4",
     "vite-plugin-dts": "^5.1.2",
-    "vue": "^3.5.47",
-    "vue-tsc": "^3.4.1",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4",
     "yjs": "^13.6.33"
   },
   "peerDependencies": {

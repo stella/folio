@@ -16,7 +16,7 @@ import type {
   ParagraphContent,
   Run,
 } from "../types/document";
-import { escapeLinkUrl } from "./escape";
+import { dropLeadingBlankReferences, escapeLinkUrl } from "./escape";
 import { renderBlocks } from "./renderBlock";
 import type { RenderContext } from "./types";
 
@@ -73,7 +73,11 @@ function noteText(
   doc: Document,
   note: Footnote | Endnote,
 ): string {
-  return renderBlocks(ctx, doc.package, note.content)
+  // Word separates a note's number from its text with a blank. The definition
+  // writes its own separator, and its paragraphs share one line.
+  return dropLeadingBlankReferences(
+    renderBlocks(ctx, doc.package, note.content),
+  )
     .replace(/\n+/gu, " ")
     .trim();
 }

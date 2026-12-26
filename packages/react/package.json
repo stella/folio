@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-react",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "description": "React editor for .docx documents: paginated editing, tracked changes, comments and collaboration in the browser, on the @stll/folio-core engine.",
   "keywords": [
     "document-editor",
@@ -61,10 +61,10 @@
     "test": "bun test src"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "better-result": "3.0.1"
   },
@@ -74,7 +74,7 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.3",
+    "prosemirror-view": "^1.44.4",
     "tailwindcss": "4.3.5",
     "yjs": "^13.6.33"
   },

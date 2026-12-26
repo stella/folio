@@ -519,10 +519,6 @@
     "typescript(no-unnecessary-condition) 9f62a40a7a9187e1": 1
   },
   "packages/core/src/docx/boundControlValues.ts": {
-    "typescript(consistent-return) 090241cb1714914b": 1,
-    "typescript(consistent-return) a6e93fcb660aaa83": 1,
-    "typescript(consistent-return) fc4c1868f34cfb51": 1,
-    "typescript(strict-boolean-expressions) 8346125735b848a1": 1,
     "typescript(strict-boolean-expressions) e03dbb8f06ba7124": 1
   },
   "packages/core/src/docx/builtInStyles.ts": {
