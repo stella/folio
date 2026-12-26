@@ -163,17 +163,14 @@ const PINNED: Readonly<Record<string, number>> = {
   "deletedA suggested reason": 2,
   "deletedA direct order": 8,
   "deletedA direct applies": 2,
-  "deletedB tracked-changes order": 13,
   "deletedB tracked-changes content": 10,
-  "deletedB tracked-changes refuses": 5,
+  "deletedB tracked-changes refuses": 3,
   "deletedB tracked-changes applies": 10,
   "deletedB tracked-changes reason": 2,
-  "deletedB suggested order": 2,
-  "deletedB suggested content": 7,
-  "deletedB suggested refuses": 4,
+  "deletedB suggested content": 8,
+  "deletedB suggested refuses": 2,
   "deletedB suggested applies": 4,
   "deletedB suggested reason": 2,
-  "deletedB direct order": 13,
   "deletedB direct content": 6,
   "deletedB direct refuses": 2,
   "deletedB direct applies": 2,
@@ -283,26 +280,23 @@ test(`pairs beside a blank or pending paragraph differ only as counted (${BESIDE
   expect(counts).toEqual(pinned);
 });
 
-// The family's own pair: it holds once the batch keeps the order listed, and
-// then the family, `editsBesidePending` and the counts above go.
-test.failing(
-  "a batch beside a paragraph pending deletion keeps the order listed",
-  async () => {
-    const { bytes } = await createPendingPairDocument("deletedB");
-    const edits = [
-      PAIR_FIRST_EDITS.find(({ name }) => name === "insertBeforeB"),
-      PAIR_SECOND_EDITS.find(({ name }) => name === "tableBeforeC"),
-    ] as const;
-    const [first, second] = edits;
-    if (first === undefined || second === undefined)
-      throw new TypeError("No such edit");
-    expect(
-      await pairDifference({
-        bytes,
-        container: "body",
-        mode: "tracked-changes",
-        edits: [first, second],
-      }),
-    ).toBeNull();
-  },
-);
+// Each block stands where its own insertion put it, so the batch and its
+// edits one at a time agree.
+test("a batch beside a paragraph pending deletion reads as its edits one at a time", async () => {
+  const { bytes } = await createPendingPairDocument("deletedB");
+  const edits = [
+    PAIR_FIRST_EDITS.find(({ name }) => name === "insertBeforeB"),
+    PAIR_SECOND_EDITS.find(({ name }) => name === "tableBeforeC"),
+  ] as const;
+  const [first, second] = edits;
+  if (first === undefined || second === undefined)
+    throw new TypeError("No such edit");
+  expect(
+    await pairDifference({
+      bytes,
+      container: "body",
+      mode: "tracked-changes",
+      edits: [first, second],
+    }),
+  ).toBeNull();
+});

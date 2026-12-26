@@ -129,15 +129,8 @@ const after = async (setup: Case, batches: readonly (readonly number[])[]) => {
       .skipped.map(({ id }) => id),
   );
   const live = read(reviewer);
-  const markDeleted = new Set(
-    reviewer
-      .getChanges()
-      .flatMap(({ type, blockId }) =>
-        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
-      ),
-  );
   reviewer.acceptAll();
-  return { skipped, live, markDeleted, accepted: read(reviewer) };
+  return { skipped, live, accepted: read(reviewer) };
 };
 
 type Block = ReturnType<typeof read>[number];
@@ -171,9 +164,7 @@ const propertiesOf = (
 /**
  * What the batch must read as (`batchInsertionGaps.property.test.ts`): the
  * gap each insertion lands in one at a time, in batch order, read right after
- * it ran (the document's blocks before it; put before a block, before the
- * blocks right before it that accepting removes whole, unless a pending join
- * runs into them from words before, as `insertionGap` reads it); accepted, the
+ * it ran (the document's blocks before it); accepted, the
  * document's surviving words with the inserted ones by gap, then batch order;
  * and each block's properties as one at a time.
  */
@@ -182,20 +173,8 @@ const expectedOf = async (setup: Case) => {
   const afterFirst = await after(setup, [[0]]);
   const inOrder = await after(setup, [[0], [1]]);
   const original = new Set(before.live.map(({ id }) => id));
-  const kept = new Set(before.accepted.map(({ id }) => id));
-  const goesWhole = new Set(
-    before.live.flatMap(({ id, text }) =>
-      text === "" && !kept.has(id) ? [id] : [],
-    ),
-  );
   const gapOf = (blocks: readonly Block[], at: number) => {
-    let end = blocks.findIndex(({ text }) => text === `I${at} alone.`);
-    if (setup.insertions[at]?.side === "before") {
-      let start = end;
-      while (start > 0 && goesWhole.has(blocks[start - 1]?.id ?? ""))
-        start -= 1;
-      if (!before.markDeleted.has(blocks[start - 1]?.id ?? "")) end = start;
-    }
+    const end = blocks.findIndex(({ text }) => text === `I${at} alone.`);
     return blocks.slice(0, end).filter(({ id }) => original.has(id)).length;
   };
   const gaps = [gapOf(afterFirst.live, 0), gapOf(inOrder.live, 1)];

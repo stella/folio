@@ -16,8 +16,8 @@
  *
  * Where each insertion lands is read from the live document as the
  * insertions run one at a time, in batch order: its gap is the number of
- * the document's blocks before it, those before a block it is put before
- * that accepting removes whole aside (both sides of those are one place).
+ * the document's blocks before it. A block put before another stands right
+ * before it, after a block pending deletion that stands there.
  * The expected order merges the document's blocks with the inserted ones by
  * gap, then batch order, and keeps the blocks the accepted batch still has.
  *
@@ -205,17 +205,11 @@ const run = async (
 const oneAtATime = async (setup: Case) => {
   const accepted = await prepared(setup);
   accepted.acceptAll();
-  const kept = new Set(accepted.snapshot().blocks.map(({ id }) => id));
   const surviving = new Set(labelsOf(accepted));
   const reviewer = await prepared(setup);
   const anchors = anchorsOf(reviewer);
   const original = reviewer.snapshot().blocks;
   const ids = new Set(original.map(({ id }) => id));
-  const goesWhole = new Set(
-    original.flatMap(({ id, text }) =>
-      text === "" && !kept.has(id) ? [id] : [],
-    ),
-  );
   const gaps = setup.insertions.map((insertion, at) => {
     const { skipped } = reviewer.applyOperations(
       [operationOf(insertion, at, anchors)],
@@ -227,9 +221,7 @@ const oneAtATime = async (setup: Case) => {
     );
     if (skipped.length > 0) return undefined;
     const blocks = reviewer.snapshot().blocks;
-    let end = blocks.findIndex(({ text }) => text.includes(`I${at} `));
-    if (insertion.side === "before")
-      while (end > 0 && goesWhole.has(blocks[end - 1]?.id ?? "")) end -= 1;
+    const end = blocks.findIndex(({ text }) => text.includes(`I${at} `));
     return blocks.slice(0, end).filter(({ id }) => ids.has(id)).length;
   });
   const index = setup.deletes;
