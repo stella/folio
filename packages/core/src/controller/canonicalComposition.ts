@@ -9,6 +9,7 @@ import {
 } from "prosemirror-model";
 import {
   EditorState,
+  type Selection,
   TextSelection,
   type Transaction,
 } from "prosemirror-state";
@@ -292,9 +293,13 @@ export const createCanonicalComposition = (
 ): {
   readonly status: CompositionState["type"];
   readonly active: boolean;
+  replacesProposal: (
+    view: EditorView,
+    range: Pick<Selection, "from" | "to">,
+  ) => boolean;
   matchesCancellationRange: (
     view: EditorView,
-    range: { from: number; to: number },
+    range: Pick<Selection, "from" | "to">,
   ) => boolean;
   start: (view: EditorView) => void;
   ended: (view: EditorView, data: string | null) => void;
@@ -308,7 +313,8 @@ export const createCanonicalComposition = (
   ) => void;
   updated: (text: string) => void;
   flushed: (view: EditorView) => void;
-  recover: (view: EditorView) => CompositionFinish;
+  settle: (view: EditorView) => void;
+  recover: (view: EditorView, unplaced?: string | null) => CompositionFinish;
   cancel: (view: EditorView) => CompositionFinish;
   reset: () => void;
   accept: (view: EditorView, transaction: Transaction) => boolean;
@@ -496,20 +502,27 @@ export const createCanonicalComposition = (
    * The browser can lose its composition range when the projection redraws a
    * neighbouring node, and then starts again from a position it computes itself.
    * Its final text still names what was composed, and the captured selection says
-   * where. A proposal that reaches the caret and holds that text is such a restart
-   * even when the restart event went unseen.
+   * where. An end event names at least what its composition changed, so a proposal
+   * at the caret that holds more than the end's text is such a restart even when
+   * the restart event went unseen.
    */
   const finalInput = (
     pending: Extract<CompositionState, { type: "provisional" }>,
     native: NonNullable<ReturnType<typeof replacement>>,
   ) => {
     const { phase, baseline } = pending;
+    const { from, to, empty } = baseline.selection;
+    if (explicitFinal !== null)
+      return {
+        from,
+        to,
+        text: explicitFinal,
+        semantic: "composition" as const,
+      };
     const final =
-      explicitFinal ??
       (phase.type === "ended" ? phase.data : null) ??
       (restarted ? lastUpdate : null);
     if (!final || native.text === final) return native;
-    const { from, to, empty } = baseline.selection;
     const atCaret =
       empty &&
       native.from <= from &&
@@ -636,12 +649,34 @@ export const createCanonicalComposition = (
     options.settled?.();
     return result;
   };
+  /**
+   * Finish a composition the browser has ended: it waits only for its last
+   * input, and that came before whatever the person does next.
+   */
+  const settle = (view: EditorView) => {
+    if (state.type !== "committed" && state.phase.type === "ended")
+      finish(view, true);
+  };
   const schedule = (view: EditorView) => {
     clearTimer();
     // Allow the native final input and PM's delayed composition flush to settle.
     timer = setCanonicalInputTimer(
       () => finish(view, true),
       CANONICAL_COMPOSITION_FLUSH_DELAY_MS,
+    );
+  };
+  /** Whether a range is the text the composition shows, whole. */
+  const replacesProposal = (
+    view: EditorView,
+    range: Pick<Selection, "from" | "to">,
+  ) => {
+    if (state.type === "committed" || state.view !== view) return false;
+    // Its text is no longer on show, so a range over any text stands for it.
+    if (state.type === "refused") return range.from !== range.to;
+    const text = selectedText(state.baseline, view.state);
+    const { from } = state.baseline.selection;
+    return (
+      text !== null && range.from === from && range.to === from + text.length
     );
   };
   return {
@@ -652,18 +687,17 @@ export const createCanonicalComposition = (
     get active() {
       return state.type !== "committed";
     },
+    replacesProposal,
     matchesCancellationRange: (
       view: EditorView,
-      range: { from: number; to: number },
+      range: Pick<Selection, "from" | "to">,
     ) => {
       if (state.type === "committed" || state.view !== view) return false;
       // A refused composition already restored the document, so the browser
       // removing its proposal must not land on the restored selection.
       if (state.type === "refused") return true;
-      const text = selectedText(state.baseline, view.state);
-      if (text === null || text.length === 0) return false;
-      const from = state.baseline.selection.from;
-      if (range.from !== from || range.to !== from + text.length) return false;
+      if (range.from === range.to || !replacesProposal(view, range))
+        return false;
       // A one-character Backspace can target the whole proposal too. Native
       // cancellation selects that proposal; ordinary deletion leaves a caret.
       const selection = view.dom.ownerDocument.getSelection();
@@ -688,10 +722,8 @@ export const createCanonicalComposition = (
       )
         restarted = true;
       // The next composition can start before the last one's flush is due, as
-      // when each syllable is a composition of its own. The ended one is
-      // committed first, so neither takes the other's text.
-      if (state.type !== "committed" && state.phase.type === "ended")
-        finish(view, true);
+      // when each syllable is a composition of its own.
+      settle(view);
       if (state.type !== "committed") return;
       if (!options.begin()) return;
       restarted = false;
@@ -783,7 +815,12 @@ export const createCanonicalComposition = (
       if (state.type !== "committed" && state.phase.type === "ended")
         schedule(view);
     },
-    recover: (view: EditorView) => finish(view, true),
+    settle,
+    /** An input that names no target says what was composed if nothing else did. */
+    recover: (view: EditorView, unplaced: string | null = null) => {
+      lastUpdate ??= unplaced;
+      return finish(view, true);
+    },
     cancel: (view: EditorView) => finish(view, false),
     reset: () => {
       completed = { type: "idle" };
