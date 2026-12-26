@@ -2546,7 +2546,7 @@
   "test/__fixtures__/editor-commands/valid/packages/react/src/components/DocxEditor.tsx": {
     "TS2307": 1,
     "TS6133": 1,
-    "TS7006": 3
+    "TS7006": 2
   },
   "test/__fixtures__/editor-commands/valid/packages/react/src/paged-editor/PagedEditor.tsx": {
     "TS2304": 6,
