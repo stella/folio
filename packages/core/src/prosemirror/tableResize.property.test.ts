@@ -11,12 +11,16 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { serializeTableFormatting } from "../docx/serializer/tableSerializer";
+import { columnDragStep } from "../paged-layout/tableColumnResize";
 import { expectTableAttrs, expectTableCellAttrs } from "./attrs";
 import { tableAttrsToFormatting } from "./conversion/fromProseDoc";
 import { schema } from "./schema";
 import {
   columnResizeCommand,
+  extentDragStep,
+  MIN_CELL_WIDTH_TWIPS,
   rightEdgeResizeCommand,
+  tableDragStep,
   tableGridResizeCommand,
 } from "./tableResize";
 
@@ -293,3 +297,99 @@ test("whole-grid resizing follows vertical merges and rejects invalid vectors at
     1200,
   );
 });
+
+const dragArbitrary = fc.record({
+  zoom: fc.constantFrom(0.25, 0.5, 0.75, 1, 1.1, 1.5, 2, 4),
+  start: fc.integer({ min: 0, max: 4000 }),
+  moves: fc.array(fc.integer({ min: 0, max: 4000 }), {
+    minLength: 1,
+    maxLength: 60,
+  }),
+});
+
+test(
+  "a border ends where the pointer does, or at its limit, whatever the moves before",
+  () => {
+    assertProperty(
+      fc.property(
+        dragArbitrary,
+        fc.integer({ min: -60_000, max: 0 }),
+        fc.integer({ min: 0, max: 60_000 }),
+        ({ zoom, start, moves }, least, most) => {
+          let anchor = start;
+          let twips = 0;
+          let offset = 0;
+          let pointer = start;
+          for (const move of moves) {
+            pointer = move;
+            const step = tableDragStep({
+              anchor,
+              pointer,
+              zoom,
+              least: least - twips,
+              most: most - twips,
+            });
+            anchor = step.nextAnchor;
+            twips += step.twips;
+            offset += step.offset;
+          }
+          expect(Number.isInteger(twips)).toBe(true);
+          const asked = ((pointer - start) * 15) / zoom;
+          const wanted = Math.min(Math.max(asked, least), most);
+          expect(Math.abs(twips - wanted)).toBeLessThanOrEqual(0.5 + 1e-6);
+          // The handle is painted where the committed border will be.
+          expect(offset).toBeCloseTo(twips / 15, 6);
+        },
+      ),
+      { id: "core:table-border-drag", numRuns: 200 },
+    );
+  },
+  propertyTestTimeout(10_000),
+);
+
+test(
+  "a drag leaves each column and row at its minimum or as it was",
+  () => {
+    const width = fc.integer({ min: 100, max: 6000 });
+    assertProperty(
+      fc.property(
+        dragArbitrary,
+        width,
+        width,
+        fc.boolean(),
+        ({ zoom, start, moves }, left, right, bidi) => {
+          let column = { widths: { left, right }, nextAnchor: start };
+          let row = { extent: left, nextAnchor: start };
+          for (const pointer of moves) {
+            const before = column.widths;
+            column = columnDragStep({
+              anchor: column.nextAnchor,
+              pointer,
+              zoom,
+              widths: before,
+              bidi,
+            });
+            const { widths } = column;
+            expect(widths.left + widths.right).toBe(left + right);
+            if (widths.left !== before.left)
+              expect(
+                Math.min(widths.left, widths.right),
+              ).toBeGreaterThanOrEqual(MIN_CELL_WIDTH_TWIPS);
+            const { extent } = row;
+            row = extentDragStep({
+              anchor: row.nextAnchor,
+              pointer,
+              zoom,
+              extent,
+              minimum: MIN_CELL_WIDTH_TWIPS,
+            });
+            if (row.extent !== extent)
+              expect(row.extent).toBeGreaterThanOrEqual(MIN_CELL_WIDTH_TWIPS);
+          }
+        },
+      ),
+      { id: "core:table-border-minimum", numRuns: 200 },
+    );
+  },
+  propertyTestTimeout(10_000),
+);

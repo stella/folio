@@ -12,7 +12,6 @@ import { IntlProvider } from "use-intl";
 import * as canonicalSessions from "@stll/folio-core/canonical/canonicalSession";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
-import { resetCanvasContext } from "@stll/folio-core/layout-engine/measure/measureContainer";
 import * as conversion from "@stll/folio-core/prosemirror/conversion/toProseDoc";
 import { CANONICAL_GAP } from "@stll/folio-core/types/canonicalCapabilities";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
@@ -20,6 +19,7 @@ import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 import { actUntil } from "./actUntil.test-support";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
+import { stubCanvas } from "./stubCanvas.test-support";
 
 // Converting a document to ProseMirror takes time in proportion to the
 // document. A canonical session seeds its view with its own projection, so a
@@ -38,37 +38,6 @@ afterAll(() => {
 
 const createErrorRecorder = (errors: Error[]) => (error: Error) =>
   errors.push(error);
-
-/** HappyDOM has no canvas: measure text with a fixed width per character. */
-const stubCanvas = () => {
-  const descriptor = Object.getOwnPropertyDescriptor(
-    HTMLCanvasElement.prototype,
-    "getContext",
-  );
-  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-    configurable: true,
-    value: () => ({
-      font: "",
-      measureText: (text: string) => ({
-        width: text.length * 7,
-        actualBoundingBoxAscent: 12,
-        actualBoundingBoxDescent: 4,
-        fontBoundingBoxAscent: 12,
-        fontBoundingBoxDescent: 4,
-      }),
-    }),
-  });
-  resetCanvasContext();
-  return () => {
-    if (descriptor)
-      Object.defineProperty(
-        HTMLCanvasElement.prototype,
-        "getContext",
-        descriptor,
-      );
-    resetCanvasContext();
-  };
-};
 
 const mountCanonicalEditor = async (text: string, errors: Error[]) => {
   const bytes = await createDocx(createEmptyDocument({ initialText: text }));

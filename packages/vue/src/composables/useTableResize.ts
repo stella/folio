@@ -4,8 +4,9 @@
  *
  * Ports the mouseDown branch, the mouseMove delta tracking, and the mouseUp
  * commit, which runs the shared resize command through `runCommand` in the
- * view the resize started in. Same constants (1px ≈ 15 twips at 96dpi,
- * 300 twips column min, 200 twips row min).
+ * view the resize started in. Same constants (300 twips column
+ * min, 200 twips row min) and the same drag steps, at the scale the handle's
+ * page is painted at.
  *
  * Returns:
  *   - tryStartResize(e, view): returns true if the click started a
@@ -16,9 +17,10 @@
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { columnDragStep } from "@stll/folio-core/paged-layout/tableColumnResize";
 import {
-  clampRowResizeDelta,
   columnResizeCommand,
+  extentDragStep,
   MIN_CELL_WIDTH_TWIPS,
   MIN_ROW_HEIGHT_TWIPS,
   readColumnWidthAt,
@@ -26,9 +28,10 @@ import {
   readRowHeight,
   rightEdgeResizeCommand,
   rowResizeCommand,
-  TWIPS_PER_PIXEL,
+  screenPixelsToTwips,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { readPaintedTableStart } from "@stll/folio-core/utils/paintedPositions";
+import { paintedPageScale } from "@stll/folio-core/utils/paintedScale";
 
 type ColumnResizeState = {
   active: boolean;
@@ -36,6 +39,8 @@ type ColumnResizeState = {
   handle: HTMLElement | null;
   columnIndex: number;
   tablePmStart: number;
+  /** An RTL table paints the columns mirrored. */
+  bidi: boolean;
   origWidths: { left: number; right: number };
 };
 
@@ -79,6 +84,7 @@ export function useTableResize({
     handle: null,
     columnIndex: 0,
     tablePmStart: 0,
+    bidi: false,
     origWidths: { left: 0, right: 0 },
   };
   const row: RowResizeState = {
@@ -101,6 +107,17 @@ export function useTableResize({
   };
 
   let viewRef: EditorView | null = null;
+  let paintedZoom = 1;
+
+  /**
+   * The scale on screen now, which a zoom still animating has not reached. A
+   * repaint during a drag can take the handle's page away; the last scale
+   * then stands.
+   */
+  function readPaintedZoom(handle: HTMLElement): number {
+    paintedZoom = paintedPageScale(handle) ?? paintedZoom;
+    return paintedZoom;
+  }
 
   function isResizing(): boolean {
     return col.active || row.active || edge.active;
@@ -120,6 +137,7 @@ export function useTableResize({
       target.classList.add("dragging");
       col.columnIndex = parseInt(target.dataset["columnIndex"] ?? "0", 10);
       col.tablePmStart = readPaintedTableStart(target) ?? 0;
+      col.bidi = target.dataset["bidi"] === "true";
       seedColumnWidths(view, col);
       return true;
     }
@@ -138,7 +156,7 @@ export function useTableResize({
       target.classList.add("dragging");
       row.rowIndex = parseInt(target.dataset["rowIndex"] ?? "0", 10);
       row.tablePmStart = readPaintedTableStart(target) ?? 0;
-      seedRowHeight(view, row, target);
+      seedRowHeight({ view, row, target, zoom: readPaintedZoom(target) });
       return true;
     }
 
@@ -162,46 +180,49 @@ export function useTableResize({
   function handleMove(e: MouseEvent) {
     if (col.active && col.handle) {
       e.preventDefault();
-      const delta = e.clientX - col.startX;
+      const { widths, offset, nextAnchor } = columnDragStep({
+        anchor: col.startX,
+        pointer: e.clientX,
+        zoom: readPaintedZoom(col.handle),
+        widths: col.origWidths,
+        bidi: col.bidi,
+      });
       const origLeft = parseFloat(col.handle.style.left);
-      col.handle.style.left = `${origLeft + delta}px`;
-      col.startX = e.clientX;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
-      const newLeft = col.origWidths.left + deltaTwips;
-      const newRight = col.origWidths.right - deltaTwips;
-      if (newLeft >= MIN_CELL_WIDTH_TWIPS && newRight >= MIN_CELL_WIDTH_TWIPS) {
-        col.origWidths = { left: newLeft, right: newRight };
-      }
+      col.handle.style.left = `${origLeft + offset}px`;
+      col.startX = nextAnchor;
+      col.origWidths = widths;
       return;
     }
 
     if (row.active && row.handle) {
       e.preventDefault();
-      const delta = e.clientY - row.startY;
-      const origTop = parseFloat(row.handle.style.top);
-      row.startY = e.clientY;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
-      const clampedDelta = clampRowResizeDelta({
-        currentHeight: row.origHeight,
-        delta: deltaTwips,
-        minimumHeight: row.minimumHeight,
+      const { extent, offset, nextAnchor } = extentDragStep({
+        anchor: row.startY,
+        pointer: e.clientY,
+        zoom: readPaintedZoom(row.handle),
+        extent: row.origHeight,
+        minimum: row.minimumHeight,
       });
-      row.handle.style.top = `${origTop + clampedDelta / TWIPS_PER_PIXEL}px`;
-      row.origHeight += clampedDelta;
+      const origTop = parseFloat(row.handle.style.top);
+      row.handle.style.top = `${origTop + offset}px`;
+      row.startY = nextAnchor;
+      row.origHeight = extent;
       return;
     }
 
     if (edge.active && edge.handle) {
       e.preventDefault();
-      const delta = e.clientX - edge.startX;
+      const { extent, offset, nextAnchor } = extentDragStep({
+        anchor: edge.startX,
+        pointer: e.clientX,
+        zoom: readPaintedZoom(edge.handle),
+        extent: edge.origWidth,
+        minimum: MIN_CELL_WIDTH_TWIPS,
+      });
       const origLeft = parseFloat(edge.handle.style.left);
-      edge.handle.style.left = `${origLeft + delta}px`;
-      edge.startX = e.clientX;
-      const deltaTwips = Math.round(delta * TWIPS_PER_PIXEL);
-      const newWidth = edge.origWidth + deltaTwips;
-      if (newWidth >= MIN_CELL_WIDTH_TWIPS) {
-        edge.origWidth = newWidth;
-      }
+      edge.handle.style.left = `${origLeft + offset}px`;
+      edge.startX = nextAnchor;
+      edge.origWidth = extent;
     }
   }
 
@@ -276,11 +297,14 @@ function seedColumnWidths(view: EditorView, col: ColumnResizeState) {
   if (w) col.origWidths = w;
 }
 
-function seedRowHeight(
-  view: EditorView,
-  row: RowResizeState,
-  target: HTMLElement,
-) {
+type SeedRowHeightOptions = {
+  view: EditorView;
+  row: RowResizeState;
+  target: HTMLElement;
+  zoom: number;
+};
+
+function seedRowHeight({ view, row, target, zoom }: SeedRowHeightOptions) {
   const stored = readRowHeight(view, row.tablePmStart, row.rowIndex);
   if (stored != null) {
     row.origHeight = stored;
@@ -288,8 +312,10 @@ function seedRowHeight(
     // Estimate from rendered height when the row has no explicit height.
     const tableEl = target.closest(".layout-table");
     const rowEl = tableEl?.querySelector(`[data-row-index="${row.rowIndex}"]`);
-    const renderedHeight = rowEl ? rowEl.getBoundingClientRect().height : 30;
-    row.origHeight = Math.round(renderedHeight * TWIPS_PER_PIXEL);
+    const renderedHeight = rowEl
+      ? rowEl.getBoundingClientRect().height
+      : 30 * zoom;
+    row.origHeight = screenPixelsToTwips(renderedHeight, zoom);
   }
   row.minimumHeight = Math.min(MIN_ROW_HEIGHT_TWIPS, row.origHeight);
 }
