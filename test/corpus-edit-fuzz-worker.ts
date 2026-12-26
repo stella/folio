@@ -9,13 +9,13 @@ import { unzipDocx } from "@stll/folio-core/docx/unzip";
 import {
   openReviewer,
   toArrayBuffer,
-} from "./consumer-scenarios/support/documents.ts";
+} from "./consumer-scenarios/support/documents";
 import {
   type AppliedOperation,
   coreBatch,
   type Operation,
   randomOperation,
-} from "./consumer-scenarios/support/operations.ts";
+} from "./consumer-scenarios/support/operations";
 import {
   assertRequestedOutcome,
   capture,
@@ -23,21 +23,21 @@ import {
   resolvedState,
   type Row,
   rowsOf,
-} from "./consumer-scenarios/support/oracle.ts";
-import { createRandom } from "./consumer-scenarios/support/random.ts";
-import { signatureOfPackage } from "./consumer-scenarios/support/structure-package.ts";
+} from "./consumer-scenarios/support/oracle";
+import { createRandom } from "./consumer-scenarios/support/random";
+import { signatureOfPackage } from "./consumer-scenarios/support/structure-package";
 import {
   describeMismatches,
   diffStructure,
-} from "./consumer-scenarios/support/structure-signature.ts";
-import { blocksOfStory } from "./consumer-scenarios/support/targets.ts";
+} from "./consumer-scenarios/support/structure-signature";
+import { blocksOfStory } from "./consumer-scenarios/support/targets";
 import {
   type EditFailure,
   editModes,
   type EditStep,
   editSteps,
   type EditWorkerResult,
-} from "./corpus-edit-fuzz-contract.ts";
+} from "./corpus-edit-fuzz-contract";
 
 const TYPES = [
   "replaceInBlock",

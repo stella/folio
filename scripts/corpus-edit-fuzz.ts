@@ -6,21 +6,21 @@ import {
   editFailure,
   type EditWorkerResult,
   parseWorkerOutput,
-} from "../test/corpus-edit-fuzz-contract.ts";
+} from "../test/corpus-edit-fuzz-contract";
 import {
   baselineOf,
   compareBaseline,
   editBaseline,
   type EditReport,
   editReport,
-} from "./lib/corpus-edit-fuzz-ratchet.ts";
+} from "./lib/corpus-edit-fuzz-ratchet";
 import {
   corpusCacheRoot,
   loadCorpusLock,
   REPOSITORY_ROOT,
   writeJsonFile,
-} from "./lib/corpus-manifest.ts";
-import { selectTiers, tierScopedLockDigest } from "./lib/corpus-tiers.ts";
+} from "./lib/corpus-manifest";
+import { selectTiers, tierScopedLockDigest } from "./lib/corpus-tiers";
 
 const BASELINE = path.join(
   REPOSITORY_ROOT,

@@ -9,7 +9,7 @@ import {
   type EditCase,
   type EditReport,
   editReport,
-} from "./corpus-edit-fuzz-ratchet.ts";
+} from "./corpus-edit-fuzz-ratchet";
 
 const original: EditCase = {
   document: "public-corpus/test-data/document/example.docx",

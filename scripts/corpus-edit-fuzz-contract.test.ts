@@ -4,7 +4,7 @@ import {
   type EditFailure,
   type EditWorkerResult,
   parseWorkerOutput,
-} from "../test/corpus-edit-fuzz-contract.ts";
+} from "../test/corpus-edit-fuzz-contract";
 
 const failure = {
   class: "changed",

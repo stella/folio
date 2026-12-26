@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-import { editFailure } from "../../test/corpus-edit-fuzz-contract.ts";
+import { editFailure } from "../../test/corpus-edit-fuzz-contract";
 
 const count = z.int().nonnegative();
 const documentFields = {
