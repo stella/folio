@@ -624,7 +624,7 @@ const isTemplatePlugin = (plugin: Plugin) =>
 
 /** What mounts a deferred view when no input or call needs it first. */
 type DeferredMountTrigger =
-  | { type: "none" }
+  | { type: "unset" }
   /** No page is painted yet; bounds the wait for one. */
   | { type: "prePaintFallback"; timer: ReturnType<typeof setTimeout> }
   /** Layout painted, or failed: the mount is scheduled. */
@@ -1984,7 +1984,7 @@ export const createHiddenEditorManager = (
     state: EditorState;
     inputs: PreparedSessionInputs;
   } | null = null;
-  let mountTrigger: DeferredMountTrigger = { type: "none" };
+  let mountTrigger: DeferredMountTrigger = { type: "unset" };
   let captureAttachment: {
     target: EventTarget;
     listener: (event: Event) => void;
@@ -2030,9 +2030,9 @@ export const createHiddenEditorManager = (
 
   const cancelMountTrigger = (): void => {
     const trigger = mountTrigger;
-    mountTrigger = { type: "none" };
+    mountTrigger = { type: "unset" };
     switch (trigger.type) {
-      case "none":
+      case "unset":
         return;
       case "prePaintFallback": {
         const clearTimer =
@@ -2078,13 +2078,13 @@ export const createHiddenEditorManager = (
   };
 
   const mountTriggered = (): void => {
-    mountTrigger = { type: "none" };
+    mountTrigger = { type: "unset" };
     if (view === null && !viewPhase.isHeld()) ensureViewIfLoaded();
   };
 
   const armDeferredMount = (): void => {
     attachCaptureListeners();
-    if (mountTrigger.type !== "none") return;
+    if (mountTrigger.type !== "unset") return;
     const setTimer =
       deps.afterFirstPaintOptions?.setTimer ?? setCanonicalInputTimer;
     const fallbackMs =
