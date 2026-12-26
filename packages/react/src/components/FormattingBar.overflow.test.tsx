@@ -13,11 +13,8 @@ import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
 import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
-import {
-  EditorBar,
-  type ExtraToolbarTools,
-  type FormattingBarProps,
-} from "./FormattingBar";
+import { EditorBar, type ExtraToolbarTools } from "./EditorBar";
+import type { FormattingBarProps } from "./FormattingBar";
 
 const previousActEnvironment = Reflect.get(
   globalThis,

@@ -77,8 +77,8 @@ export type HyperlinkDialogData = {
 export type HyperlinkDialogProps = {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (data: HyperlinkDialogData) => void;
-    onRemove?: () => void;
+    onSubmit: (data: HyperlinkDialogData) => HyperlinkDialogRefusal | void;
+    onRemove?: () => HyperlinkDialogRefusal | void;
     currentData?: Partial<HyperlinkDialogData>;
     selectedText?: string;
     bookmarks?: readonly HyperlinkBookmarkOption[];

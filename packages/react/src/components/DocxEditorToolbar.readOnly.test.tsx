@@ -26,6 +26,7 @@ import {
 
 import { itemAt } from "../../../../test/itemAt";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
+import { catalogText } from "./catalogText.test-support";
 import { DocxEditorToolbar } from "./DocxEditorToolbar";
 
 const previousActEnvironment = Reflect.get(
@@ -48,18 +49,6 @@ const isReason = (value: string): value is EditorReadOnlyReason =>
   Object.hasOwn(READ_ONLY_REASON_MESSAGE_KEY, value);
 const REASONS = Object.keys(READ_ONLY_REASON_MESSAGE_KEY).filter(isReason);
 
-const catalogText = (key: string): string => {
-  let node: unknown = MESSAGES.folio;
-  for (const segment of key.split(".")) {
-    node =
-      typeof node === "object" && node !== null
-        ? Reflect.get(node, segment)
-        : undefined;
-  }
-  return typeof node === "string" && node !== ""
-    ? node
-    : panic(`Missing English catalog text for folio.${key}`);
-};
 const REASON_DESCRIPTION = new Map(
   REASONS.map((reason) => [
     reason,

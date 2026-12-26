@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 import { cn } from "../lib/utils";
 import { useFolioUI } from "../ui/folio-ui";
 import { PenLineIcon } from "./editorIcons";
+import type { TrackingModeControl } from "./FormattingBar";
 
 const MODES = ["editing", "suggesting"] as const;
 type TrackingMode = (typeof MODES)[number];
@@ -19,12 +20,6 @@ const MODE_NAMES = {
   editing: "editor.editing",
   suggesting: "trackingMode.suggesting",
 } as const satisfies Record<TrackingMode, string>;
-
-export type TrackingModeControl = {
-  isSuggesting: boolean;
-  /** Null where the mode is fixed: it is named, with nothing to choose. */
-  onSuggestingChange: ((isSuggesting: boolean) => void) | null;
-};
 
 type TrackingModePickerProps = {
   control: TrackingModeControl;

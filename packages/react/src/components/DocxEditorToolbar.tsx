@@ -7,6 +7,7 @@ import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManage
 
 import { type DEFAULT_COMPONENTS, useFolioUI } from "../ui/folio-ui";
 import type { EditorState } from "./DocxEditor.props";
+import { EditorBar, type ExtraToolbarTools } from "./EditorBar";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -18,11 +19,7 @@ import {
   StickyNoteIcon,
   XIcon,
 } from "./editorIcons";
-import {
-  EditorBar,
-  type ExtraToolbarTools,
-  type FormattingBarProps,
-} from "./FormattingBar";
+import type { FormattingBarProps } from "./FormattingBar";
 import type { DisplayMode } from "./hooks/useEditorMode";
 import { useReadOnlyGate } from "./toolbarReadOnly";
 
