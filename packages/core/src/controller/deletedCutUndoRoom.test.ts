@@ -286,3 +286,65 @@ describe("undoing a direct deletion that made a cut record whole", () => {
     expect(textIn(authority.document)).toBe("XZabcdgY|Second");
   });
 });
+
+describe("striking across one's own pending text in a room", () => {
+  const stamped = (id: number) => ({
+    id,
+    author: "first",
+    date: "2026-01-02T00:00:00Z",
+  });
+  const struckThrough = (from: number, to: number, id: number): DocumentOp => ({
+    type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+    from: at(CUT, from),
+    to: at(CUT, to),
+    revision: stamped(id),
+  });
+  const strikes: DocumentOp[] = [
+    struckThrough(2, 4, 71),
+    deleted(1, 2),
+    struckThrough(0, 1, 72),
+  ];
+  const struckIds = (document: ReadDocument): number[] => [
+    ...new Set(
+      [
+        ...JSON.stringify(contentOf(document)).matchAll(
+          /"type":"deletion","info":\{"id":(\d+)/gu,
+        ),
+      ].map(([, id]) => Number(id)),
+    ),
+  ];
+
+  test("is one change for both, undone and redone, whatever the other types", () => {
+    const room = createRoom(() => [link("abc")]);
+    const { authority, first, second, deliver } = room;
+    first.edit(CUT, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: at(CUT, 1),
+      text: "Q",
+      runProps: INHERIT_RUN_PROPS,
+      revision: stamped(70),
+    });
+    deliver();
+    second.edit(OTHER, typed(OTHER, 0, "N"));
+    for (const strike of strikes) first.edit(CUT, strike);
+    deliver();
+    expect(struckIds(authority.document)).toEqual([71]);
+    const struckDocument = contentOf(authority.document);
+    for (let step = 0; step < strikes.length; step += 1) first.undo();
+    deliver();
+    expect(textIn(authority.document)).toBe("aQbc|NSecond");
+    for (let step = 0; step < strikes.length; step += 1) first.redo();
+    deliver();
+    expect(contentOf(authority.document)).toEqual(struckDocument);
+    second.edit(CUT, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: struckIds(authority.document),
+      decision: REVISION_DECISIONS.REJECT,
+    });
+    deliver();
+    expect(contentOf(authority.document)[0]).toEqual(
+      contentOf(documentWith([link("abc")]))[0],
+    );
+  });
+});
