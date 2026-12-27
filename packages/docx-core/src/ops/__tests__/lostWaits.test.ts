@@ -15,6 +15,7 @@ import {
   OP_STORIES,
   REVISION_DECISIONS,
 } from "../types";
+import { lostWaitsOf } from "./lostWaitsOf";
 
 /**
  * A rejected insertion that cut a record leaves its join waiting on the
@@ -93,13 +94,8 @@ const textOf = (nodes: readonly InlineNode[]): string =>
       node.type === "text" ? node.text : textOf(childNodes(node) ?? []),
     )
     .join("");
-const expectNoLostWait = (document: Document): void => {
-  const standing = wrappers(contentOf(document));
-  const ids = new Set(standing.map((node) => node.info.id));
-  for (const node of standing)
-    for (const { blockers } of node.resolutionJoins?.deferredRemove ?? [])
-      expect(blockers.filter((id) => !ids.has(id))).toEqual([]);
-};
+const expectNoLostWait = (document: Document): void =>
+  expect(lostWaitsOf(document)).toEqual([]);
 
 describe("a direct deletion of what a join waits on", () => {
   test.each([
