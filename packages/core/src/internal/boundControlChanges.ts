@@ -32,6 +32,13 @@ export type BoundControlRecord = {
    * whose text is its own. The only one on its node states its text.
    */
   added?: "copy" | "piece";
+  /** The {@link control} a piece was cut from, where the edit shows which. */
+  cutFrom?: number | undefined;
+  /**
+   * When it last lost a part with other pieces of it still beside it: that is an
+   * edit of it once it stands alone or is whole again.
+   */
+  lostAt?: number | undefined;
   /** Whether no one typed the text it was added with: it states no value. */
   isUntyped?: boolean;
 };
@@ -46,6 +53,8 @@ export type BoundControlJudgment = {
 
 /** A control an edit removed. */
 export type RemovedBoundControl = {
+  /** Its paragraph and `w:id`, or its text without one: where it comes back. */
+  place: string;
   binding: string;
   access: "written" | "unsupported";
   /** What it showed, a prompt included. */
@@ -54,6 +63,8 @@ export type RemovedBoundControl = {
   text: string;
   /** Whether it stood outside every pending tracked change. */
   isCounted: boolean;
+  /** When a part of it was deleted while it was struck. */
+  lostAt?: number | undefined;
   record: BoundControlRecord;
 };
 

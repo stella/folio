@@ -253,20 +253,22 @@ export const saveBoundControls = async ({
         ? { binding, access, text, at, isAccepted }
         : [];
     }),
-    ...changes.removed.flatMap(
-      ({ binding, access, text, isCounted, record }) =>
-        isCounted &&
+    ...changes.removed.flatMap((control) => {
+      const { binding, access, text, isCounted, record } = control;
+      return isCounted &&
         record.added !== "piece" &&
-        (text !== record.base || states(record, text, nodeOf(binding)))
-          ? {
-              binding,
-              access,
-              text,
-              at: record.at,
-              isAccepted: record.isAccepted,
-            }
-          : [],
-    ),
+        // One no one edited can have been cut: what is left states nothing.
+        ((record.at > 0 && text !== record.base) ||
+          states(record, text, nodeOf(binding)))
+        ? {
+            binding,
+            access,
+            text,
+            at: record.at,
+            isAccepted: record.isAccepted,
+          }
+        : [];
+    }),
   ].toSorted((left, right) => left.at - right.at);
   for (const { binding, access, text, isAccepted } of edits) {
     const node = nodeOf(binding);
