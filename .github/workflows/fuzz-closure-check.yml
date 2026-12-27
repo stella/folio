@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: stella/.github/actions/setup-bun-cached@76d0c59c5973825222504c22035a299fe0629c43
+      - uses: stella/.github/actions/setup-bun-cached@724f422bad9cbb595e626fb848af79596dd1bf1e
         with:
           bun-version-file: "package.json"
           save: ${{ github.ref == 'refs/heads/main' }}
