@@ -278,6 +278,136 @@ describe("a bound control", () => {
     );
   });
 
+  describe("cut by a pasted suggestion the author then strikes out", () => {
+    const paste: EditorIntent = {
+      type: "replaceFragment",
+      from: at(2),
+      to: at(2),
+      paragraphs: [
+        {
+          type: "paragraph",
+          paraId: "10000009",
+          content: [{ type: "run", content: [{ type: "text", text: "Q" }] }],
+        },
+      ],
+      openStart: 1,
+      openEnd: 1,
+    };
+    const strike = typing({ from: 1, to: 3, text: "" });
+    const changeIds = (document: unknown): number[] => [
+      ...new Set(
+        [...JSON.stringify(document).matchAll(/"info":\{"id":(\d+)/gu)].map(
+          ([, id]) => Number(id),
+        ),
+      ),
+    ];
+    const suggested = async (source: ArrayBuffer) => {
+      const session = await openSession(source);
+      session.suggest(paste);
+      session.suggest(strike);
+      const revisionIds = [
+        ...JSON.stringify(session.document()).matchAll(
+          /"type":"deletion","info":\{"id":(\d+)/gu,
+        ),
+      ].map(([, id]) => Number(id));
+      return { session, revisionIds };
+    };
+
+    test.each([
+      ["accept", "lpha beta"],
+      ["reject", "alpha beta"],
+    ] as const)("is the control it was: %s", async (resolution, value) => {
+      const { session, revisionIds } = await suggested(
+        await packageWith(run("alpha beta")),
+      );
+      session.edit({ resolution, revisionIds });
+      const saved = await session.save();
+      expect([saved.value, saved.text]).toEqual([value, [`L${value}R`, value]]);
+      expect(boundDiagnostics(saved)).toEqual([]);
+      expect(saved.body.match(/<w:dataBinding/gu)).toHaveLength(2);
+    });
+
+    test.each([
+      ["past both ends of the control", 1, 13],
+      ["from its start past its end", 1, 12],
+    ])(
+      "is the control it was where the strike goes %s",
+      async (_name, from, to) => {
+        const session = await openSession(await packageWith(run("alpha beta")));
+        session.suggest(paste);
+        session.suggest(typing({ from, to, text: "" }));
+        session.edit({
+          resolution: "reject",
+          revisionIds: changeIds(session.document()),
+        });
+        const saved = await session.save();
+        expect([saved.value, saved.text]).toEqual([
+          "alpha beta",
+          ["Lalpha betaR", "alpha beta"],
+        ]);
+        expect(boundDiagnostics(saved)).toEqual([]);
+      },
+    );
+
+    test("leaves the value to the other control once all of it is struck and accepted", async () => {
+      const session = await openSession(await packageWith(run("alpha beta")));
+      session.suggest(paste);
+      session.suggest(typing({ from: 1, to: 13, text: "" }));
+      session.edit({
+        resolution: "accept",
+        revisionIds: changeIds(session.document()),
+      });
+      const saved = await session.save();
+      expect([saved.value, saved.text.at(-1)]).toEqual([
+        "alpha beta",
+        "alpha beta",
+      ]);
+    });
+
+    test("keeps the text of both pieces where its start was struck before", async () => {
+      const session = await openSession(await packageWith(run("alpha beta")));
+      session.suggest(typing({ from: 1, to: 2, text: "" }));
+      const struck = changeIds(session.document());
+      session.suggest(paste);
+      const pasted = changeIds(session.document()).filter(
+        (id) => !struck.includes(id),
+      );
+      session.edit({ resolution: "reject", revisionIds: struck });
+      session.edit({ resolution: "accept", revisionIds: pasted });
+      const saved = await session.save();
+      expect(saved.text[0]).toBe("LaQlpha betaR");
+      expect(boundDiagnostics(saved)).toContain("boundControlUnbound");
+    });
+
+    test("rejected is no edit: the one made last in the other control stands", async () => {
+      const session = await openSession(await packageWith(run("alpha beta")));
+      session.edit(typing({ from: 1, to: 2, text: "" }));
+      session.suggest(paste);
+      session.edit(typing({ from: 0, to: 2, text: "", blockId: "10000002" }));
+      session.edit({
+        resolution: "reject",
+        revisionIds: changeIds(session.document()),
+      });
+      const saved = await session.save();
+      expect([saved.value, saved.text]).toEqual([
+        "pha beta",
+        ["Lpha betaR", "pha beta"],
+      ]);
+    });
+
+    test("replaces no value where it is the only control on the node", async () => {
+      const { session } = await suggested(
+        await packageOf({
+          body: paragraph(
+            BLOCK,
+            `${run("L")}${control(40, run("alpha beta"))}${run("R")}`,
+          ),
+        }),
+      );
+      expect(boundDiagnostics(await session.save())).toEqual([]);
+    });
+  });
+
   test("keeps the formatting of a part of it", async () => {
     const saved = await editAndSave(
       await packageWith(
@@ -1808,5 +1938,326 @@ describe("a suggestion in a bound control", () => {
       expect(saved.header).toContain(`>${value}</w:t>`);
       expect(saved.header).not.toContain("<w:ins");
     }
+  });
+});
+
+/*
+ * Every short suggestion that cuts one of two controls on a value: a text
+ * pasted in, a strike, either first, then left, accepted or rejected. The value
+ * is what the control shows once decided, what it was before that, and nothing
+ * while a prompt is all that is left of one. Listed are the cases that hold
+ * another value. A case that joins them, or leaves them, fails the test.
+ */
+describe("a control in pieces", () => {
+  const TEXT = "abc";
+  const outcomes = ["pending", "accept", "reject"] as const;
+  const pasteAt = (offset: number): EditorIntent => ({
+    type: "replaceFragment",
+    from: at(1 + offset),
+    to: at(1 + offset),
+    paragraphs: [
+      {
+        type: "paragraph",
+        paraId: "10000009",
+        content: [{ type: "run", content: [{ type: "text", text: "Q" }] }],
+      },
+    ],
+    openStart: 1,
+    openEnd: 1,
+  });
+  type Inline = { type: string; content?: unknown; properties?: unknown };
+  /** What each control of the first paragraph shows with every change made. */
+  const shownIn = (document: Document): string[] => {
+    const textOf = (nodes: unknown): string =>
+      Array.isArray(nodes)
+        ? nodes
+            .map((node: Inline & { text?: string }) => {
+              if (node.type === "deletion") return "";
+              return node.type === "text"
+                ? (node.text ?? "")
+                : textOf(node.content);
+            })
+            .join("")
+        : "";
+    const [first] = document.package.document.content;
+    const controls: string[] = [];
+    const visit = (nodes: unknown, isStruck: boolean): void => {
+      if (!Array.isArray(nodes)) return;
+      for (const node of nodes as Inline[])
+        if (node.type === "inlineSdt")
+          controls.push(isStruck ? "" : textOf(node.content));
+        else visit(node.content, isStruck || node.type === "deletion");
+    };
+    visit(first?.type === "paragraph" ? first.content : [], false);
+    return controls;
+  };
+  const changesIn = (document: Document): number[] => [
+    ...new Set(
+      [...JSON.stringify(document).matchAll(/"info":\{"id":(\d+)/gu)].map(
+        ([, id]) => Number(id),
+      ),
+    ),
+  ];
+
+  const casesHolding = async (isPrompt: boolean) => {
+    const properties = isPrompt ? "<w:showingPlcHdr/>" : "";
+    const untouched = isPrompt ? "" : TEXT;
+    const source = await packageOf({
+      body: `${paragraph(BLOCK, `${run("L")}${control(40, run(TEXT), properties)}${run("R")}`)}${paragraph("10000002", control(41, run(TEXT), properties))}`,
+      store: `<deal xmlns="urn:contract"><party>${untouched}</party></deal>`,
+    });
+    const silent: string[] = [];
+    const reported: string[] = [];
+    for (const isPasteFirst of [true, false])
+      for (const offset of [1, 2])
+        for (const [from, to] of [
+          [0, 1],
+          [0, 2],
+          [0, 3],
+          [0, 4],
+          [1, 2],
+          [1, 3],
+          [1, 4],
+          [2, 3],
+          [2, 4],
+        ] as const)
+          for (const outcome of outcomes) {
+            // The control is only that long with the pasted text in it.
+            if (!isPasteFirst && to === 4) continue;
+            const paste = pasteAt(offset);
+            const strike = typing({ from: 1 + from, to: 1 + to, text: "" });
+            const session = await openSession(source);
+            for (const intent of isPasteFirst
+              ? [paste, strike]
+              : [strike, paste])
+              session.suggest(intent);
+            const revisionIds = changesIn(session.document());
+            // A strike of the pasted text alone leaves nothing to decide.
+            if (outcome !== "pending" && revisionIds.length > 0)
+              session.edit({ resolution: outcome, revisionIds });
+            const shown = shownIn(session.document());
+            const saved = await session.save();
+            const [only] = shown;
+            const isDecidedWhole =
+              outcome === "accept" &&
+              shown.length === 1 &&
+              !(isPrompt && only === TEXT);
+            const value =
+              isDecidedWhole && only !== undefined && only !== ""
+                ? only
+                : untouched;
+            if (saved.value === value) continue;
+            const steps = isPasteFirst
+              ? `paste ${offset}, strike ${from}-${to}`
+              : `strike ${from}-${to}, paste ${offset}`;
+            (boundDiagnostics(saved).length === 0 ? silent : reported).push(
+              `${steps}, ${outcome}: ${saved.value} for ${shown.join("|")}`,
+            );
+          }
+    return { silent, reported };
+  };
+
+  /*
+   * The pasted text stands between two pieces, or did until it was accepted.
+   * The first piece states the value, the second keeps its text without the
+   * binding, and the save says so, unless that one is struck.
+   */
+  const IN_TWO = [
+    "paste 1, strike 0-1, pending: a for |bc",
+    "paste 1, strike 0-1, accept: a for bc",
+    "paste 1, strike 2-3, pending: a for a|c",
+    "paste 1, strike 2-3, accept: a for a|c",
+    "paste 2, strike 0-1, pending: ab for b|c",
+    "paste 2, strike 0-1, accept: b for b|c",
+    "paste 2, strike 0-2, pending: ab for |c",
+    "paste 2, strike 0-2, accept: ab for c",
+    "paste 2, strike 1-2, pending: ab for a|c",
+    "paste 2, strike 1-2, accept: a for a|c",
+    "strike 0-1, paste 1, pending: a for |bc",
+    "strike 0-2, paste 1, pending: a for |c",
+    "strike 1-2, paste 1, pending: a for a|c",
+    "strike 1-2, paste 1, accept: a for a|c",
+    "strike 1-3, paste 1, pending: a for a|",
+    "strike 2-3, paste 1, pending: a for a|b",
+    "strike 2-3, paste 1, accept: a for a|b",
+    "strike 0-1, paste 2, pending: ab for b|c",
+    "strike 0-1, paste 2, accept: b for b|c",
+    "strike 0-2, paste 2, pending: ab for |c",
+    "strike 1-2, paste 2, pending: ab for a|c",
+    "strike 1-2, paste 2, accept: a for a|c",
+    "strike 1-3, paste 2, pending: ab for a|",
+    "strike 2-3, paste 2, pending: ab for ab|",
+  ];
+
+  // The piece after the pasted text is struck whole and no one decided yet.
+  const REST_STRUCK = [
+    "paste 1, strike 1-4, pending: a for a|",
+    "paste 1, strike 2-4, pending: a for a|",
+    "paste 2, strike 1-4, pending: ab for a|",
+    "paste 2, strike 2-4, pending: ab for ab|",
+  ];
+
+  test("holds the value but where it stands in two pieces, which the save reports", async () => {
+    expect(await casesHolding(false)).toEqual({
+      silent: REST_STRUCK,
+      reported: IN_TWO,
+    });
+  });
+
+  // Each piece of a prompt counts as text typed in.
+  test("holds no value for a prompt but where that stands in two pieces, which the save reports", async () => {
+    expect(await casesHolding(true)).toEqual({
+      silent: REST_STRUCK,
+      reported: IN_TWO,
+    });
+  });
+});
+
+/**
+ * Text that reads the same as before an edit, in the same paragraph, is no sign
+ * that no one edited it, unless controls were cut or joined and nothing else.
+ */
+describe("an edit that leaves the text of its paragraph as it was", () => {
+  const TWIN = "10000002";
+  const inside = { start: true, end: true } as const;
+  const over = (from: number, to: number, text: string, blockId = BLOCK) =>
+    typing({ from, to, text, blockId, inside });
+  const party = (text: string) => control(40, run(text));
+  const other = { xpath: "/p:deal/p:other" };
+  /** The controls of the first paragraph, and one on the same value below. */
+  const deal = (controls: string, value: string, more = "") => ({
+    body: `${paragraph(BLOCK, `${run("L")}${controls}${run("R")}`)}${paragraph(TWIN, `${run("M")}${control(41, run(value))}${run("N")}`)}`,
+    store: `<deal xmlns="urn:contract"><party>${value}</party>${more}</deal>`,
+  });
+
+  type Case = {
+    name: string;
+    parts: PackageParts;
+    edits: readonly Edit[];
+    value: string;
+    text: string[];
+  };
+  test.each<Case>([
+    {
+      name: "text moved between two controls on the value",
+      parts: deal(`${party("ab")}${control(42, run("ab"))}`, "ab"),
+      edits: [over(2, 4, "ba")],
+      value: "bab",
+      text: ["LbabbabR", "MbabN"],
+    },
+    {
+      name: "text moved between two controls of repeated letters",
+      parts: deal(`${party("aa")}${control(42, run("aa"))}`, "aa"),
+      edits: [over(2, 4, "aa")],
+      value: "aaa",
+      text: ["LaaaaaaR", "MaaaN"],
+    },
+    {
+      name: "text moved between controls on different values",
+      parts: deal(
+        `${party("ab")}${control(42, run("cd"), "", other)}`,
+        "ab",
+        "<other>cd</other>",
+      ),
+      edits: [over(2, 4, "bc")],
+      value: "a",
+      text: ["LabcdR", "MaN"],
+    },
+    {
+      name: "text moved between controls of two paragraphs",
+      parts: deal(party("abc"), "abc"),
+      edits: [
+        {
+          type: "replaceText",
+          from: at(3),
+          to: at(2, TWIN),
+          text: "ca",
+        },
+      ],
+      value: "bc",
+      text: ["LbccabcN"],
+    },
+    {
+      name: "a control emptied, whose twin was typed in since",
+      parts: deal(party("abc"), "abc"),
+      edits: [over(1, 4, ""), over(1, 4, "new", TWIN)],
+      value: "new",
+      text: ["LnewR", "MnewN"],
+    },
+    {
+      name: "a letter taken off after a twin was typed in",
+      parts: deal(party("abc"), "abc"),
+      edits: [over(1, 4, "new", TWIN), over(3, 4, ""), over(3, 3, "c")],
+      value: "ab",
+      text: ["LabcR", "MabN"],
+    },
+  ])("counts: $name", async ({ parts, edits, value, text }) => {
+    const saved = await editAndSave(await packageOf(parts), edits);
+    expect({ value: saved.value, text: saved.text }).toEqual({ value, text });
+  });
+
+  /*
+   * Two controls side by side show the same, one with a suggestion made in it,
+   * the other typed in. One is deleted, after a value was typed below.
+   */
+  describe.each([
+    { ids: "without ids", first: undefined, second: undefined },
+    { ids: "with ids", first: 40, second: 42 },
+  ])("two controls that show the same, $ids", ({ first, second }) => {
+    type Deleted = {
+      name: string;
+      from: number;
+      text: string;
+      reports: string[];
+    };
+    test.each<Deleted>([
+      { name: "with the suggestion", from: 1, text: "LnewR", reports: [] },
+      {
+        name: "without it",
+        from: 5,
+        text: "LaNbcR",
+        // The suggestion no one decided keeps its control at another text.
+        reports: ["boundControlUnmatched"],
+      },
+    ])("the one $name deleted", async ({ from, text, reports }) => {
+      const session = await openSession(
+        await packageOf(
+          deal(
+            `${control(first, run("abc"))}${control(second, run("abc"))}`,
+            "abc",
+          ),
+        ),
+      );
+      session.suggest(typing({ from: 2, text: "N" }));
+      session.edit(typing({ from: 6, text: "N" }));
+      session.edit(over(1, 4, "new", TWIN));
+      session.edit(typing({ from, to: from + 4, text: "" }));
+      const saved = await session.save();
+      expect({ value: saved.value, text: saved.text }).toEqual({
+        value: "new",
+        text: [text, "MnewN"],
+      });
+      expect(boundDiagnostics(saved)).toEqual(reports);
+    });
+  });
+
+  test("accepted in one of two controls on the value says that it replaced the other", async () => {
+    const session = await openSession(
+      await packageOf(deal(`${party("ab")}${control(42, run("ab"))}`, "ab")),
+    );
+    session.suggest(over(2, 4, "ba"));
+    const revisionIds = [
+      ...new Set(
+        [
+          ...JSON.stringify(session.document()).matchAll(
+            /"info":\{"id":(\d+)/gu,
+          ),
+        ].map(([, id]) => Number(id)),
+      ),
+    ];
+    session.edit({ resolution: "accept", revisionIds });
+    const saved = await session.save();
+    expect(saved.value).toBe("bab");
+    expect(boundDiagnostics(saved)).toEqual(["boundControlReplaced"]);
   });
 });

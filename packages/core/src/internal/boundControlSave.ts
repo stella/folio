@@ -33,6 +33,7 @@ import type {
 import type {
   BoundControlChanges,
   BoundControlRecord,
+  RemovedBoundControl,
 } from "./boundControlChanges";
 import {
   type BoundControl,
@@ -42,6 +43,7 @@ import {
   DATA_BINDING,
   holdsSuggestedText,
   isShown,
+  isWholeWith,
   linesOf,
   recordOfUntouched,
   shownRunsOf,
@@ -222,6 +224,24 @@ export const saveBoundControls = async ({
     node !== undefined &&
     text !== node.value &&
     (judgment.isFilledOnOpen || judgment.suggested === node.value);
+  /**
+   * Whether a control no one edited went with the pieces that make it whole.
+   * Cutting it by a suggestion is no edit; taking a part out of it is.
+   */
+  const wentWhole = ({ binding, text, record }: RemovedBoundControl) =>
+    record.at === 0 &&
+    isWholeWith(
+      text,
+      changes.removed.flatMap((other) =>
+        other.binding === binding &&
+        other.record.added === "piece" &&
+        other.isCounted
+          ? // A piece of a prompt states nothing, but showed its part of it.
+            [other.text === "" ? other.shown : other.text]
+          : [],
+      ),
+      record.prompt ?? record.base,
+    );
   const values = new Map<string, { node: BoundNode; value: string }>();
   let unwritten = 0;
   let replaced = 0;
@@ -253,20 +273,21 @@ export const saveBoundControls = async ({
         ? { binding, access, text, at, isAccepted }
         : [];
     }),
-    ...changes.removed.flatMap(
-      ({ binding, access, text, isCounted, record }) =>
-        isCounted &&
+    ...changes.removed.flatMap((control) => {
+      const { binding, access, text, isCounted, record } = control;
+      return isCounted &&
         record.added !== "piece" &&
+        !wentWhole(control) &&
         (text !== record.base || states(record, text, nodeOf(binding)))
-          ? {
-              binding,
-              access,
-              text,
-              at: record.at,
-              isAccepted: record.isAccepted,
-            }
-          : [],
-    ),
+        ? {
+            binding,
+            access,
+            text,
+            at: record.at,
+            isAccepted: record.isAccepted,
+          }
+        : [];
+    }),
   ].toSorted((left, right) => left.at - right.at);
   for (const { binding, access, text, isAccepted } of edits) {
     const node = nodeOf(binding);

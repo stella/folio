@@ -46,6 +46,8 @@ export type BoundControlJudgment = {
 
 /** A control an edit removed. */
 export type RemovedBoundControl = {
+  /** Its paragraph and `w:id`, which tell it where it comes back. */
+  place: string | undefined;
   binding: string;
   access: "written" | "unsupported";
   /** What it showed, a prompt included. */

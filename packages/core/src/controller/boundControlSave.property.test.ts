@@ -1952,6 +1952,33 @@ test("of twins alike in tag and binding a save writes what was typed last and lo
     {
       id: "of twins alike in tag and binding a save writes what was typed last and loses no text",
       numRuns: 100,
+      examples: [
+        // A twin with a suggestion in it shows what the one beside it does.
+        [
+          [[0], [0, 0]],
+          [
+            { kind: "swept", control: 0, where: "move" },
+            { kind: "foreign", control: 3 },
+            { kind: "suggest", control: 0, text: "N" },
+            { kind: "remote", control: 0, where: "move" },
+            { kind: "swept", control: 0, where: "remove" },
+          ],
+          "missing",
+        ],
+        // A part taken out of a twin that went since is no piece of it.
+        [
+          [[0], [0]],
+          [
+            { kind: "half", control: 0 },
+            { kind: "remote", control: 0, where: "remove" },
+            { kind: "paste", from: 0, to: 0 },
+            { kind: "swept", control: 0, where: "beside" },
+            { kind: "suggest", control: 1, text: "N" },
+            { kind: "accept" },
+          ],
+          "missing",
+        ],
+      ],
     },
   );
 });

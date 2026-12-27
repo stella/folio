@@ -16,6 +16,7 @@ import {
   boundControlStories,
   boundControlText,
   isShown,
+  isWholeWith,
   judgmentOf,
   recordOfUntouched,
   shownTextOf,
@@ -87,19 +88,49 @@ const changesBetween = (before: Document, after: Document): ChangedBlocks => {
   return changes;
 };
 
+/** The paragraph a control starts in, for those alike in tag and binding. */
+const hostOf = ({ signature, paragraphs }: BoundControl): string =>
+  canonicalJson([signature, paragraphs.at(0)?.paraId?.toUpperCase()]);
+
+/** The paragraph a control starts in and its `w:id`, for one that has it. */
+const placeOf = (control: BoundControl): string | undefined =>
+  control.hasId ? `${hostOf(control)} ${control.key}` : undefined;
+
+/** The paragraphs where pieces can have joined, or been cut: both hold some controls, one more than the other. */
+const recutHosts = (
+  earlier: readonly BoundControl[],
+  later: readonly BoundControl[],
+): Set<string> => {
+  const countsOf = (controls: readonly BoundControl[]) => {
+    const counts = new Map<string, number>();
+    for (const control of controls) {
+      const host = hostOf(control);
+      counts.set(host, (counts.get(host) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const before = countsOf(earlier);
+  return new Set(
+    [...countsOf(later)].flatMap(([host, count]) =>
+      before.has(host) && count !== before.get(host) ? [host] : [],
+    ),
+  );
+};
+
 /**
- * What tells a control across an edit, the surest first: its record, its place
- * and text, its text in a paragraph that holds the same texts as before, and
- * its paragraph where that holds as many as before. A move changes how many,
- * and can give a control another one's `w:id`: then its text tells, and only
- * after that its `w:id` or, for one without, its paragraph and its order in
- * the document.
+ * What tells a control across an edit, the surest first: its record, for one
+ * without a `w:id` its paragraph and content, its place and text, its text in a paragraph that holds the same texts as before, its
+ * paragraph where that holds as many as before, and its `w:id` where the
+ * paragraph holds more or fewer. A move changes how many, and can give a control
+ * another one's `w:id`: then its text tells, and only after that its `w:id`
+ * or, for one without, its paragraph and its order in the document.
  */
-const labelsOf = (controls: readonly BoundControl[]) => {
+const labelsOf = (
+  controls: readonly BoundControl[],
+  recut: ReadonlySet<string>,
+) => {
   // A move can give a control the `w:id` of one bound to another value.
   const idOf = ({ signature, key }: BoundControl) => `${signature} ${key}`;
-  const hostOf = ({ signature, paragraphs }: BoundControl) =>
-    canonicalJson([signature, paragraphs.at(0)?.paraId?.toUpperCase()]);
   const textsByHost = new Map<string, string[]>();
   for (const control of controls) {
     const host = hostOf(control);
@@ -115,6 +146,11 @@ const labelsOf = (controls: readonly BoundControl[]) => {
   );
   return [
     ({ records }: BoundControl) => records[0],
+    // One can show with a suggestion in it what its neighbour does without.
+    (control: BoundControl) =>
+      control.hasId
+        ? undefined
+        : `${hostOf(control)} ${canonicalJson(control.content)}`,
     (control: BoundControl) => `${idOf(control)} ${shownTextOf(control)}`,
     (control: BoundControl) => {
       const host = hostOf(control);
@@ -124,6 +160,10 @@ const labelsOf = (controls: readonly BoundControl[]) => {
       const host = hostOf(control);
       return `${host} ${held.get(host)?.count} ${control.hasId ? control.key : ""}`;
     },
+    // A piece can show what the control it was cut from showed before, or does
+    // once the piece joined it again.
+    (control: BoundControl) =>
+      recut.has(hostOf(control)) ? placeOf(control) : undefined,
     (control: BoundControl) => `${hostOf(control)} ${shownTextOf(control)}`,
     (control: BoundControl) => `${control.signature} ${shownTextOf(control)}`,
     (control: BoundControl) =>
@@ -138,10 +178,11 @@ const pairedControls = (
   later: readonly BoundControl[],
 ): Map<BoundControl, BoundControl> => {
   const paired = new Map<BoundControl, BoundControl>();
-  const labelsBefore = labelsOf(earlier);
+  const recut = recutHosts(earlier, later);
+  const labelsBefore = labelsOf(earlier, recut);
   let left = [...earlier];
   let open = [...later];
-  for (const [index, labelOf] of labelsOf(later).entries()) {
+  for (const [index, labelOf] of labelsOf(later, recut).entries()) {
     if (left.length === 0 || open.length === 0) break;
     const labelBefore = labelsBefore[index] ?? labelOf;
     const alike = new Map<unknown, BoundControl[]>();
@@ -161,6 +202,74 @@ const pairedControls = (
     open = open.filter((control) => !paired.has(control));
   }
   return paired;
+};
+
+/**
+ * The paragraphs whose controls alike in tag and binding state the same
+ * together as before, those struck included, but in more or fewer of them, and
+ * how many hold it now: they were cut or joined, no one edited their value.
+ * Where as many state it, text went from one to another: that is an edit.
+ */
+const recutOnly = ({ before, after }: ChangedBlocks): Map<string, number> => {
+  const statedIn = (blocks: readonly BlockContent[]) => {
+    const stated = new Map<string, { text: string; count: number }>();
+    for (const control of blocks.flatMap(controlsOfBlock)) {
+      if (control.suggestion === "insertion") continue;
+      const host = hostOf(control);
+      const { text, count } = stated.get(host) ?? { text: "", count: 0 };
+      stated.set(host, {
+        text: text + boundControlText(control, undefined),
+        count: count + 1,
+      });
+    }
+    return stated;
+  };
+  const earlier = statedIn(before);
+  return new Map(
+    [...statedIn(after)].flatMap(([host, { text, count }]) => {
+      const was = earlier.get(host);
+      return was?.text === text && was.count !== count
+        ? [[host, count] as const]
+        : [];
+    }),
+  );
+};
+
+/** A control where it stands, with its text. */
+const textAtPlace = (control: BoundControl): string =>
+  canonicalJson([placeOf(control), boundControlText(control, undefined)]);
+
+/**
+ * Where among the `removed` the control is that `control` is again: one that
+ * stood there with its `w:id`. A new control can be given that `w:id` too, so
+ * something has to show that this is none: no text came in with it
+ * (`isRestored`), a piece cut from it joined it since, or it shows what the one
+ * that left started with.
+ */
+const recutSince = (
+  control: BoundControl,
+  removed: readonly { value: RemovedBoundControl }[],
+  isRestored: boolean,
+): number => {
+  const place = placeOf(control);
+  const shown = shownTextOf(control);
+  if (place === undefined) return -1;
+  const at = removed.findLastIndex(({ value }) => value.place === place);
+  if (isRestored) return at;
+  if (shown === "") return -1;
+  const isJoined = removed.some(
+    ({ value }) =>
+      value.binding === control.binding &&
+      value.record.added === "piece" &&
+      value.shown !== "" &&
+      shown.endsWith(value.shown),
+  );
+  const left = removed[at]?.value;
+  // One that left partly struck showed less than it states.
+  const isCut =
+    left !== undefined &&
+    (left.shown.startsWith(shown) || left.text.startsWith(shown));
+  return isJoined || isCut ? at : -1;
 };
 
 /** An edit that shortened the text of a control. */
@@ -402,8 +511,21 @@ export class BoundControlJournal {
     if (earlier.length === 0 && later.length === 0) return entries;
     this.changes += 1;
     const newKey = () => `${String(this.changes)}.${String(entries.size)}`;
-    const paired = pairedControls(earlier, later);
+    const recut = recutOnly(changed);
+    const struck = changed.before
+      .flatMap(controlsOfBlock)
+      .filter((control) => control.hasId && !isShown(control));
+    const struckIn = new Set(struck.map(placeOf));
+    const paired = pairedControls(
+      earlier,
+      // Back from a strike as a piece joins it, it can show what that showed.
+      later.filter(
+        (control) =>
+          !recut.has(hostOf(control)) || !struckIn.has(placeOf(control)),
+      ),
+    );
     const staying = new Set(paired.values());
+    const shownHosts = new Set(later.map(hostOf));
     for (const control of earlier) {
       if (staying.has(control)) continue;
       const { binding, access, suggestion } = control;
@@ -415,9 +537,13 @@ export class BoundControlJournal {
         value: {
           binding,
           access,
+          place: placeOf(control),
           shown: shownTextOf(control),
           text: statedTextOf(control, record),
-          isCounted: suggestion === undefined || record.standing !== undefined,
+          // One that joined another is not gone: that one states its text.
+          isCounted:
+            (suggestion === undefined || record.standing !== undefined) &&
+            !(recut.has(hostOf(control)) && shownHosts.has(hostOf(control))),
           record,
         },
       });
@@ -452,6 +578,7 @@ export class BoundControlJournal {
         ...(judgment && { judgment }),
       };
       const now = statedTextOf(control, next);
+      const isEdited = now !== was && !recut.has(hostOf(control));
       // What a paste can hold is what the control showed.
       const shownBefore = shownTextOf(from);
       const shown = shownTextOf(control);
@@ -473,7 +600,7 @@ export class BoundControlJournal {
             : {
                 ...next,
                 isTouched: true,
-                ...(now !== was && {
+                ...(isEdited && {
                   at: this.changes,
                   // Accepting changes what stands, not what is shown.
                   isAccepted: shown === shownBefore,
@@ -493,18 +620,66 @@ export class BoundControlJournal {
         ? [{ ...entry.value, isSplit: entries.has(cutKey) }]
         : [],
     );
+    const struckPlaces = new Set(
+      added.length === 0
+        ? []
+        : controlsInStories(after).flatMap((control) =>
+            isShown(control) ? [] : placeOf(control),
+          ),
+    );
+    // What was struck and is not any more stands as it stood.
+    const struckBefore = new Set(struck.map(textAtPlace));
     for (const control of added) {
       const { binding, key } = control;
       const shown = shownTextOf(control);
       this.touched.add(binding);
       // One back with the text it left with is the same control, moved.
-      const at = removed.findLastIndex(
-        ({ value }) => value.binding === binding && value.shown === shown,
+      // Beside one still struck where it stood, a piece is not that one.
+      const isRestored =
+        control.suggestion !== "insertion" &&
+        (recut.has(hostOf(control)) || struckBefore.has(textAtPlace(control)));
+      const moved = removed.findLastIndex(
+        ({ value }) =>
+          value.binding === binding &&
+          value.shown === shown &&
+          !(
+            isRestored &&
+            value.place !== placeOf(control) &&
+            struckPlaces.has(value.place)
+          ),
       );
+      const same = recutSince(control, removed, isRestored);
+      const at = moved === -1 || (isRestored && same !== -1) ? same : moved;
       const [back] = at === -1 ? [] : removed.splice(at, 1);
       if (back !== undefined) {
+        const { record, text } = back.value;
+        const now = statedTextOf(control, record);
         entries.set(back.key, undefined);
-        kept.set(`#${key}`, recordEntry(control, back.value.record));
+        kept.set(
+          `#${key}`,
+          recordEntry(
+            control,
+            isRestored ||
+              back.value.shown === shown ||
+              now === text ||
+              isWholeWith(
+                text,
+                removed.flatMap(({ value }) =>
+                  value.binding === binding && value.record.added === "piece"
+                    ? [value.text]
+                    : [],
+                ),
+                now,
+              )
+              ? record
+              : {
+                  ...record,
+                  isTouched: true,
+                  at: this.changes,
+                  isAccepted: false,
+                },
+          ),
+        );
         continue;
       }
       const own = this.newRecord(control);
@@ -525,6 +700,7 @@ export class BoundControlJournal {
         );
       const pieceText = pieceTextKey(binding, shown);
       const isPiece =
+        (isRestored && (recut.get(hostOf(control)) ?? 0) > 1) ||
         this.entries.has(pieceText) ||
         cuts.some(
           (cut) =>
