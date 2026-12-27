@@ -9,6 +9,7 @@
 import type { DocumentBody } from "../model/document";
 import { maxOf } from "../model/extremes";
 import { blockListAt, type ParagraphLocation } from "./blocks";
+import { canonicalDeferredGroups } from "./identity";
 import { sideJoin, withJoins } from "./keptJoins";
 import {
   childNodes,
@@ -391,4 +392,84 @@ export const closeSpentCuts = ({
     return changed ? list.flatMap((node) => node ?? []) : items;
   };
   return close(nodes, open);
+};
+
+/** Every tracked change in the nodes that holds a join or may be waited on. */
+const seamHolders = (nodes: readonly InlineNode[]): TrackedWrapper[] =>
+  nodes.flatMap((node) => [
+    ...(isTrackedWrapper(node) && node.resolutionJoins !== undefined
+      ? [node]
+      : []),
+    ...(node.type === "run" ? [] : seamHolders(childNodes(node) ?? [])),
+  ]);
+
+const seamOf = ({ depth, blockers }: WaitingJoin): string =>
+  `${depth}:${blockers.join(",")}`;
+
+export type CloseLostWaitsOptions = {
+  before: readonly InlineNode[];
+  /** The nodes once a direct deletion took its range. */
+  after: readonly InlineNode[];
+  /** Whether a change stands elsewhere in the story too. */
+  standsElsewhere: (id: number) => boolean;
+};
+
+/**
+ * `after` with no join waiting on a change the deletion took whole. Where
+ * that change held one side of the join, nothing is left there to join, so
+ * every change waiting with it drops the join; otherwise the join waits on
+ * the others alone.
+ */
+export const closeLostWaits = ({
+  before,
+  after,
+  standsElsewhere,
+}: CloseLostWaitsOptions): readonly InlineNode[] => {
+  const standing = seamHolders(after);
+  const waitedOn = new Set(
+    standing.flatMap((node) =>
+      (node.resolutionJoins?.deferredRemove ?? []).flatMap(
+        ({ blockers }) => blockers,
+      ),
+    ),
+  );
+  if (waitedOn.size === 0) return after;
+  for (const { info } of standing) waitedOn.delete(info.id);
+  const lost = new Set([...waitedOn].filter((id) => !standsElsewhere(id)));
+  if (lost.size === 0) return after;
+  const spent = new Set(
+    seamHolders(before).flatMap((node) =>
+      lost.has(node.info.id)
+        ? (node.resolutionJoins?.deferredRemove ?? []).flatMap((join) =>
+            join.edge === undefined ? [] : [seamOf(join)],
+          )
+        : [],
+    ),
+  );
+  const close = (nodes: readonly InlineNode[]): readonly InlineNode[] =>
+    nodes.map((node) => {
+      const children = node.type === "run" ? undefined : childNodes(node);
+      const own =
+        children === undefined ? node : rebuildNode(node, close(children));
+      if (
+        !isTrackedWrapper(own) ||
+        own.resolutionJoins?.deferredRemove === undefined
+      )
+        return own;
+      const { deferredRemove, ...joins } = own.resolutionJoins;
+      const left = canonicalDeferredGroups(
+        deferredRemove.flatMap((join) => {
+          if (spent.has(seamOf(join))) return [];
+          const blockers = join.blockers.filter((id) => !lost.has(id));
+          return blockers.length === 0 ? [] : [{ ...join, blockers }];
+        }),
+      );
+      return Object.assign({}, own, {
+        resolutionJoins: {
+          ...joins,
+          ...(left.length === 0 ? {} : { deferredRemove: left }),
+        },
+      });
+    });
+  return close(after);
 };
