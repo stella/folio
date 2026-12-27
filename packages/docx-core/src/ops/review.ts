@@ -879,7 +879,13 @@ const mergedCutDeletions = (
         resolutionJoins: {
           before: leftJoins.before,
           after: rightJoins.after,
-          remove: Math.max(leftJoins.remove, rightJoins.remove),
+          // The cut the text between them left goes with them, where both cut
+          // what holds them: at its edge there is nothing on that side of it.
+          remove: Math.max(
+            leftJoins.remove,
+            rightJoins.remove,
+            Math.min(settled, leftJoins.before, rightJoins.after),
+          ),
         },
       }
     : authored;

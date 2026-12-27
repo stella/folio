@@ -4,6 +4,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
 import {
+  type ClientChangeBatch,
   DOCUMENT_OP_SCHEMA_VERSION,
   type DocumentOp,
   type EditorIntent,
@@ -192,10 +193,12 @@ type Edit =
   | "redo"
   | Decision;
 
-const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
-  const session = createCanonicalSession(
-    await parseDocx(source, { preloadFonts: false }),
-  ).unwrap();
+const openSession = async (source: ArrayBuffer, story: OpStory = "main") =>
+  sessionOver(await parseDocx(source, { preloadFonts: false }), story);
+
+/** A session on a document as it stands, as one from a room's snapshot. */
+const sessionOver = (document: Document, story: OpStory = "main") => {
+  const session = createCanonicalSession(document).unwrap();
   let state = EditorState.create({
     schema,
     doc: session.projectStory(story).unwrap().doc,
@@ -220,9 +223,39 @@ const openSession = async (source: ArrayBuffer, story: OpStory = "main") => {
     }).unwrap());
     session.breakUndoGroup();
   };
+  let edits = 0;
   return {
     session,
     edit: applyEdit,
+    /** Another person's edit, made on the document as it stands. */
+    fromAnother: (intent: EditorIntent) => {
+      const other = session.fork().unwrap();
+      const batches: ClientChangeBatch[] = [];
+      other.onCommitted((committed) => {
+        for (const batch of committed.batches)
+          batches.push({
+            ...batch,
+            schema: DOCUMENT_OP_SCHEMA_VERSION,
+            actor: "another",
+            baseRev: edits,
+            revision: edits + 1,
+          });
+      });
+      const shown = EditorState.create({ schema, doc: other.projection.doc });
+      publishCanonicalProjection({
+        session: other,
+        state: shown,
+        commit: other.prepareIntent(shown, intent).unwrap(),
+      }).unwrap();
+      ({ state } = publishCanonicalProjection({
+        session,
+        state,
+        commit: session
+          .prepareRemote(state, { type: "rebased", batches })
+          .unwrap(),
+      }).unwrap());
+      edits += 1;
+    },
     suggest: (intent: EditorIntent) => {
       session.setMode({ type: "suggesting", author: "Reviewer" });
       applyEdit(intent);
@@ -1999,7 +2032,7 @@ describe("a control in pieces", () => {
     ),
   ];
 
-  const casesHolding = async (isPrompt: boolean) => {
+  const casesHolding = async (isPrompt: boolean, isPasteFirst: boolean) => {
     const properties = isPrompt ? "<w:showingPlcHdr/>" : "";
     const untouched = isPrompt ? "" : TEXT;
     const source = await packageOf({
@@ -2008,52 +2041,49 @@ describe("a control in pieces", () => {
     });
     const silent: string[] = [];
     const reported: string[] = [];
-    for (const isPasteFirst of [true, false])
-      for (const offset of [1, 2])
-        for (const [from, to] of [
-          [0, 1],
-          [0, 2],
-          [0, 3],
-          [0, 4],
-          [1, 2],
-          [1, 3],
-          [1, 4],
-          [2, 3],
-          [2, 4],
-        ] as const)
-          for (const outcome of outcomes) {
-            // The control is only that long with the pasted text in it.
-            if (!isPasteFirst && to === 4) continue;
-            const paste = pasteAt(offset);
-            const strike = typing({ from: 1 + from, to: 1 + to, text: "" });
-            const session = await openSession(source);
-            for (const intent of isPasteFirst
-              ? [paste, strike]
-              : [strike, paste])
-              session.suggest(intent);
-            const revisionIds = changesIn(session.document());
-            // A strike of the pasted text alone leaves nothing to decide.
-            if (outcome !== "pending" && revisionIds.length > 0)
-              session.edit({ resolution: outcome, revisionIds });
-            const shown = shownIn(session.document());
-            const saved = await session.save();
-            const [only] = shown;
-            const isDecidedWhole =
-              outcome === "accept" &&
-              shown.length === 1 &&
-              !(isPrompt && only === TEXT);
-            const value =
-              isDecidedWhole && only !== undefined && only !== ""
-                ? only
-                : untouched;
-            if (saved.value === value) continue;
-            const steps = isPasteFirst
-              ? `paste ${offset}, strike ${from}-${to}`
-              : `strike ${from}-${to}, paste ${offset}`;
-            (boundDiagnostics(saved).length === 0 ? silent : reported).push(
-              `${steps}, ${outcome}: ${saved.value} for ${shown.join("|")}`,
-            );
-          }
+    for (const offset of [1, 2])
+      for (const [from, to] of [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [1, 2],
+        [1, 3],
+        [1, 4],
+        [2, 3],
+        [2, 4],
+      ] as const)
+        for (const outcome of outcomes) {
+          // The control is only that long with the pasted text in it.
+          if (!isPasteFirst && to === 4) continue;
+          const paste = pasteAt(offset);
+          const strike = typing({ from: 1 + from, to: 1 + to, text: "" });
+          const session = await openSession(source);
+          for (const intent of isPasteFirst ? [paste, strike] : [strike, paste])
+            session.suggest(intent);
+          const revisionIds = changesIn(session.document());
+          // A strike of the pasted text alone leaves nothing to decide.
+          if (outcome !== "pending" && revisionIds.length > 0)
+            session.edit({ resolution: outcome, revisionIds });
+          const shown = shownIn(session.document());
+          const saved = await session.save();
+          const [only] = shown;
+          const isDecidedWhole =
+            outcome === "accept" &&
+            shown.length === 1 &&
+            !(isPrompt && only === TEXT);
+          const value =
+            isDecidedWhole && only !== undefined && only !== ""
+              ? only
+              : untouched;
+          if (saved.value === value) continue;
+          const steps = isPasteFirst
+            ? `paste ${offset}, strike ${from}-${to}`
+            : `strike ${from}-${to}, paste ${offset}`;
+          (boundDiagnostics(saved).length === 0 ? silent : reported).push(
+            `${steps}, ${outcome}: ${saved.value} for ${shown.join("|")}`,
+          );
+        }
     return { silent, reported };
   };
 
@@ -2063,14 +2093,10 @@ describe("a control in pieces", () => {
    * binding, and the save says so, unless that one is struck.
    */
   const IN_TWO = [
-    "paste 1, strike 0-1, pending: a for |bc",
-    "paste 1, strike 0-1, accept: a for bc",
     "paste 1, strike 2-3, pending: a for a|c",
     "paste 1, strike 2-3, accept: a for a|c",
     "paste 2, strike 0-1, pending: ab for b|c",
     "paste 2, strike 0-1, accept: b for b|c",
-    "paste 2, strike 0-2, pending: ab for |c",
-    "paste 2, strike 0-2, accept: ab for c",
     "paste 2, strike 1-2, pending: ab for a|c",
     "paste 2, strike 1-2, accept: a for a|c",
     "strike 0-1, paste 1, pending: a for |bc",
@@ -2097,20 +2123,22 @@ describe("a control in pieces", () => {
     "paste 2, strike 2-4, pending: ab for ab|",
   ];
 
-  test("holds the value but where it stands in two pieces, which the save reports", async () => {
-    expect(await casesHolding(false)).toEqual({
-      silent: REST_STRUCK,
-      reported: IN_TWO,
-    });
-  });
-
   // Each piece of a prompt counts as text typed in.
-  test("holds no value for a prompt but where that stands in two pieces, which the save reports", async () => {
-    expect(await casesHolding(true)).toEqual({
-      silent: REST_STRUCK,
-      reported: IN_TWO,
-    });
-  });
+  test.each([
+    { name: "the value", isPrompt: false, first: "paste" },
+    { name: "the value", isPrompt: false, first: "strike" },
+    { name: "no value for a prompt", isPrompt: true, first: "paste" },
+    { name: "no value for a prompt", isPrompt: true, first: "strike" },
+  ])(
+    "holds $name but where it stands in two pieces, which the save reports, $first first",
+    async ({ isPrompt, first }) => {
+      const isOfOrder = (steps: string) => steps.startsWith(first);
+      expect(await casesHolding(isPrompt, first === "paste")).toEqual({
+        silent: REST_STRUCK.filter(isOfOrder),
+        reported: IN_TWO.filter(isOfOrder),
+      });
+    },
+  );
 });
 
 /**
@@ -2259,5 +2287,1142 @@ describe("an edit that leaves the text of its paragraph as it was", () => {
     const saved = await session.save();
     expect(saved.value).toBe("bab");
     expect(boundDiagnostics(saved)).toEqual(["boundControlReplaced"]);
+  });
+});
+
+/** Every change no one decided, once each. */
+const pendingIn = (document: Document): number[] => [
+  ...new Set(
+    [...JSON.stringify(document).matchAll(/"info":\{"id":(\d+)/gu)].map(
+      ([, id]) => Number(id),
+    ),
+  ),
+];
+const TWIN_BLOCK = "10000002";
+/** Controls on one value: those of the first paragraph, and one below. */
+const linked = (controls: string, value: string): PackageParts => ({
+  body: `${paragraph(BLOCK, `${run("L")}${controls}${run("R")}`)}${paragraph(TWIN_BLOCK, control(41, run(value)))}`,
+  store: `<deal xmlns="urn:contract"><party>${value}</party></deal>`,
+});
+const pasted = (offset: number, text = "Q"): EditorIntent => ({
+  type: "replaceFragment",
+  from: at(offset),
+  to: at(offset),
+  paragraphs: [
+    {
+      type: "paragraph",
+      paraId: "10000009",
+      content: [{ type: "run", content: [{ type: "text", text }] }],
+    },
+  ],
+  openStart: 1,
+  openEnd: 1,
+});
+const strike = (from: number, to: number) => typing({ from, to, text: "" });
+const over = (text: string, length: number) =>
+  typing({
+    blockId: TWIN_BLOCK,
+    from: 0,
+    to: length,
+    text,
+    inside: { start: true, end: true },
+  });
+type Opened = Awaited<ReturnType<typeof openSession>>;
+const decideAll = (session: Opened, resolution: "accept" | "reject") =>
+  session.edit({ resolution, revisionIds: pendingIn(session.document()) });
+/** The value, the text of each paragraph, and what the save reports. */
+const outcomeOf = async (session: Opened) => {
+  const saved = await session.save();
+  return {
+    value: saved.value,
+    text: saved.text,
+    reports: boundDiagnostics(saved),
+  };
+};
+
+/** Every strike over text pasted or typed in that leaves some on both sides. */
+describe.each([
+  { ids: "with an id", id: 40 },
+  { ids: "without one", id: undefined },
+])("a strike inside a control $ids", ({ id }) => {
+  const strikes = ["abcd", "abcde"].flatMap((value) =>
+    Array.from({ length: value.length - 1 }, (_, index) => index + 1).flatMap(
+      (offset) =>
+        Array.from({ length: offset }, (_, index) => index + 1).flatMap(
+          (from) =>
+            Array.from(
+              { length: value.length - offset },
+              (_, index) => index + offset,
+            ).flatMap((to) =>
+              from === offset && to === offset
+                ? []
+                : [{ value, offset, from, to }],
+            ),
+        ),
+    ),
+  );
+  const orders = ["together", "in turn", "last first"] as const;
+  test.each(
+    (["pasted", "typed"] as const).flatMap((route) =>
+      (["accept", "reject"] as const).flatMap((resolution) =>
+        orders.map((order) => ({ route, resolution, order })),
+      ),
+    ),
+  )(
+    "over text $route in: $resolution $order leaves one control and its text as the value",
+    async ({ route, resolution, order }) => {
+      const wrong: string[] = [];
+      for (const { value, offset, from, to } of strikes) {
+        const session = await openSession(
+          await packageOf(linked(control(id, run(value)), value)),
+        );
+        session.suggest(
+          route === "pasted"
+            ? pasted(1 + offset)
+            : typing({ from: 1 + offset, text: "Q" }),
+        );
+        session.suggest(strike(1 + from, 2 + to));
+        const changes = pendingIn(session.document());
+        if (order === "last first") changes.reverse();
+        for (const revisionIds of order === "together"
+          ? [changes]
+          : changes.map((change) => [change]))
+          if (
+            revisionIds.every((change) =>
+              pendingIn(session.document()).includes(change),
+            )
+          )
+            session.edit({ resolution, revisionIds });
+        const saved = await session.save();
+        const left =
+          resolution === "reject"
+            ? value
+            : `${value.slice(0, from)}${value.slice(to)}`;
+        const isRight =
+          saved.value === left &&
+          saved.text.join() === `L${left}R,${left}` &&
+          [...saved.body.matchAll(/<w:sdt>/gu)].length === 2 &&
+          [...saved.body.matchAll(/<w:dataBinding /gu)].length === 2 &&
+          boundDiagnostics(saved).length === 0;
+        if (!isRight)
+          wrong.push(
+            `${value}, ${offset}, strike ${from}-${to}: ${saved.value}`,
+          );
+      }
+      expect(wrong).toEqual([]);
+    },
+    60_000,
+  );
+});
+
+describe.each([
+  { ids: "with ids", first: 40, second: 42 },
+  { ids: "without ids", first: undefined, second: undefined },
+])("which control is which goes by its place, $ids", ({ first, second }) => {
+  const opened = async (value: string) =>
+    openSession(await packageOf(linked(control(first, run(value)), value)));
+
+  test.each([true, false])(
+    "text accepted in one as its neighbour goes is an edit (twin typed in first: %p)",
+    async (isTwinFirst) => {
+      const session = await openSession(
+        await packageOf(
+          linked(
+            `${control(first, run("ab"))}${control(second, run("ab"))}`,
+            "ab",
+          ),
+        ),
+      );
+      if (isTwinFirst) session.edit(over("new", 2));
+      session.suggest(typing({ from: 2, text: "ba" }));
+      session.suggest(strike(5, 7));
+      if (!isTwinFirst) session.edit(over("new", 2));
+      decideAll(session, "accept");
+      expect(await outcomeOf(session)).toEqual({
+        value: "abab",
+        text: ["LababR", "abab"],
+        reports: ["boundControlReplaced"],
+      });
+    },
+  );
+
+  test.each(["together", "in turn", "last first"])(
+    "a paste and a strike of the first piece rejected %s give it back",
+    async (order) => {
+      const session = await opened("abc");
+      session.suggest(pasted(2));
+      session.suggest(strike(1, 2));
+      const changes = pendingIn(session.document());
+      if (order === "last first") changes.reverse();
+      for (const revisionIds of order === "together"
+        ? [changes]
+        : changes.map((change) => [change]))
+        session.edit({ resolution: "reject", revisionIds });
+      expect(await outcomeOf(session)).toEqual({
+        value: "abc",
+        text: ["LabcR", "abc"],
+        reports: [],
+      });
+    },
+  );
+
+  test("three pieces struck out of their order leave the value", async () => {
+    const session = await opened("abc");
+    session.suggest(pasted(2));
+    session.suggest(pasted(4, "Z"));
+    session.suggest(strike(5, 6));
+    session.suggest(strike(1, 4));
+    expect((await session.save()).value).toBe("abc");
+    decideAll(session, "accept");
+    expect(await outcomeOf(session)).toEqual({
+      value: "abc",
+      text: ["LZR", "abc"],
+      reports: [],
+    });
+  });
+
+  test("the piece left where the first one went is the control", async () => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3));
+    session.edit(strike(1, 3));
+    expect(await outcomeOf(session)).toEqual({
+      value: "cd",
+      text: ["LQcdR", "cd"],
+      reports: [],
+    });
+  });
+
+  test("the first piece cut and pasted back keeps its text", async () => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3));
+    const [block] = session.document().package.document.content;
+    const content =
+      block?.type === "paragraph"
+        ? block.content.filter(({ type }) => type === "inlineSdt").slice(0, 1)
+        : [];
+    session.edit(strike(1, 3));
+    session.edit({
+      type: "replaceFragment",
+      from: at(1),
+      to: at(1),
+      paragraphs: [{ type: "paragraph", paraId: "1000000A", content }],
+      openStart: 1,
+      openEnd: 1,
+    });
+    expect(await outcomeOf(session)).toEqual({
+      value: "cd",
+      text: ["LabQcdR", "cd"],
+      reports: ["boundControlUnbound"],
+    });
+  });
+
+  test("a paragraph split between the pieces leaves the first one the control", async () => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3, "QQ"));
+    session.edit(over("new", 4));
+    session.edit({
+      type: "splitParagraph",
+      at: at(4),
+      newBlockId: "10000005",
+    });
+    decideAll(session, "reject");
+    expect((await outcomeOf(session)).value).toBe("new");
+  });
+
+  /** Text pasted in, and the first piece deleted: the second stands in for it. */
+  const standIn = async () => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3));
+    session.edit(strike(1, 3));
+    return session;
+  };
+  const NOTHING_CUT = { value: "abcd", text: ["LabcdR", "abcd"], reports: [] };
+  test.each<{
+    name: string;
+    steps: readonly ((session: Opened) => void)[];
+    outcome: Awaited<ReturnType<typeof outcomeOf>>;
+  }>([
+    {
+      name: "the piece that stands in goes as well",
+      steps: [(session) => session.edit(strike(2, 4))],
+      outcome: { value: "cd", text: ["LQR", "cd"], reports: [] },
+    },
+    {
+      name: "the first one is back by undo",
+      steps: [
+        (session) => session.edit("undo"),
+        (session) => decideAll(session, "reject"),
+      ],
+      outcome: NOTHING_CUT,
+    },
+    {
+      name: "the first one is back by undo and gone by redo",
+      steps: [
+        (session) => session.edit("undo"),
+        (session) => session.edit("redo"),
+      ],
+      outcome: { value: "cd", text: ["LQcdR", "cd"], reports: [] },
+    },
+    {
+      name: "the other control is typed in, then all is undone",
+      steps: [
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit("undo"),
+        (session) => session.edit("undo"),
+        (session) => decideAll(session, "reject"),
+      ],
+      outcome: NOTHING_CUT,
+    },
+    {
+      name: "the other control is typed in",
+      steps: [(session) => session.edit(over("new", 4))],
+      outcome: { value: "new", text: ["LQnewR", "new"], reports: [] },
+    },
+    {
+      name: "another types in it",
+      steps: [(session) => session.fromAnother(typing({ from: 3, text: "Z" }))],
+      outcome: { value: "cZd", text: ["LQcZdR", "cZd"], reports: [] },
+    },
+    {
+      name: "another types in the other control, and the deletion is undone",
+      steps: [
+        (session) => session.fromAnother(over("new", 4)),
+        (session) => session.edit("undo"),
+        (session) => decideAll(session, "reject"),
+      ],
+      outcome: { value: "new", text: ["LnewR", "new"], reports: [] },
+    },
+  ])("a piece stands in, and $name", async ({ steps, outcome }) => {
+    const session = await standIn();
+    for (const step of steps) step(session);
+    expect(await outcomeOf(session)).toEqual(outcome);
+  });
+
+  test.each<{
+    gone: string;
+    from: number;
+    to: number;
+    value: string;
+    reports: string[];
+  }>([
+    {
+      gone: "first",
+      from: 1,
+      to: 2,
+      value: "b",
+      reports: ["boundControlUnbound"],
+    },
+    { gone: "first two", from: 1, to: 4, value: "cd", reports: [] },
+  ])(
+    "of three pieces the first one left is the control with the $gone gone",
+    async ({ from, to, value, reports }) => {
+      const session = await opened("abcd");
+      session.suggest(pasted(2));
+      session.suggest(pasted(4, "Z"));
+      session.edit(strike(from, to));
+      const { value: stored, reports: told } = await outcomeOf(session);
+      expect({ stored, told }).toEqual({ stored: value, told: reports });
+      session.edit("undo");
+      decideAll(session, "reject");
+      expect(await outcomeOf(session)).toEqual(NOTHING_CUT);
+    },
+  );
+
+  test("a strike of the first piece rejected gives the control back", async () => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3));
+    session.suggest(strike(1, 3));
+    decideAll(session, "accept");
+    expect((await outcomeOf(session)).value).toBe("cd");
+    session.edit("undo");
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual(NOTHING_CUT);
+  });
+
+  // Text typed in a piece is typed in the control, when it was typed.
+  test.each<{
+    name: string;
+    steps: readonly ((session: Opened) => void)[];
+    outcome: Awaited<ReturnType<typeof outcomeOf>>;
+  }>([
+    {
+      name: "typed in the second piece after the other control",
+      steps: [
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit(typing({ from: 5, text: "Z" })),
+      ],
+      outcome: { value: "abcZd", text: ["LabcZdR", "abcZd"], reports: [] },
+    },
+    {
+      name: "typed in the first piece after the other control",
+      steps: [
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit(typing({ from: 2, text: "Z" })),
+      ],
+      outcome: { value: "aZbcd", text: ["LaZbcdR", "aZbcd"], reports: [] },
+    },
+    {
+      name: "typed in the second piece before the other control",
+      steps: [
+        (session) => session.edit(typing({ from: 5, text: "Z" })),
+        (session) => session.edit(over("new", 4)),
+      ],
+      outcome: { value: "new", text: ["LnewR", "new"], reports: [] },
+    },
+    {
+      name: "deleted from the second piece after the other control",
+      steps: [
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit(strike(4, 5)),
+      ],
+      outcome: { value: "abd", text: ["LabdR", "abd"], reports: [] },
+    },
+    {
+      name: "taken out with the second piece after the other control",
+      steps: [
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit(strike(4, 6)),
+      ],
+      outcome: { value: "ab", text: ["LabR", "ab"], reports: [] },
+    },
+  ])("pieces joined keep the order of what is $name", async (entry) => {
+    const session = await opened("abcd");
+    session.suggest(pasted(3));
+    for (const step of entry.steps) step(session);
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual(entry.outcome);
+  });
+
+  test("a later piece deleted beside a struck first one leaves that one's text", async () => {
+    const session = await opened("abcd");
+    session.edit(pasted(2));
+    session.suggest(strike(1, 2));
+    session.edit(strike(3, 6));
+    expect(await outcomeOf(session)).toEqual({
+      value: "a",
+      text: ["LQR", "a"],
+      reports: [],
+    });
+  });
+
+  // As it is: the piece left is not taken for the control while it is struck.
+  test.each<{
+    end: "left pending" | "reject" | "accept";
+    text: string;
+    reports: string[];
+  }>([
+    { end: "left pending", text: "LQR", reports: [] },
+    { end: "reject", text: "LbcdR", reports: ["boundControlUnbound"] },
+    { end: "accept", text: "LQR", reports: [] },
+  ])(
+    "the first piece deleted beside a struck later one leaves the value, the strike $end",
+    async ({ end, text, reports }) => {
+      const session = await opened("abcd");
+      session.suggest(pasted(2));
+      session.suggest(strike(3, 6));
+      session.edit(strike(1, 2));
+      if (end !== "left pending") decideAll(session, end);
+      expect(await outcomeOf(session)).toEqual({
+        value: "abcd",
+        text: [text, "abcd"],
+        reports,
+      });
+    },
+  );
+
+  test("a piece that reads as a deleted control did is not that one", async () => {
+    const session = await opened("abcd");
+    session.edit(over("d", 4));
+    session.edit({
+      type: "replaceText",
+      from: at(0, TWIN_BLOCK),
+      to: at(1, TWIN_BLOCK),
+      text: "",
+    });
+    session.suggest(pasted(4));
+    decideAll(session, "reject");
+    expect((await outcomeOf(session)).value).toBe("d");
+  });
+
+  // Whoever opens it then knows no edit that cut them.
+  test.each<{ twin: string; isEdited: boolean; reports: string[] }>([
+    { twin: "left alone", isEdited: false, reports: [] },
+    { twin: "typed in", isEdited: true, reports: ["boundControlReplaced"] },
+  ])(
+    "pieces there on opening, joined with the other control $twin",
+    async ({ isEdited, reports }) => {
+      const earlier = await opened("abc");
+      earlier.suggest(pasted(2));
+      const session = sessionOver(structuredClone(earlier.document()));
+      if (isEdited) session.edit(over("new", 3));
+      decideAll(session, "reject");
+      expect(await outcomeOf(session)).toEqual({
+        value: "abc",
+        text: ["LabcR", "abc"],
+        reports,
+      });
+    },
+  );
+});
+
+// Text typed into a control that is struck cuts it, and one part is then deleted.
+test.each([
+  { ids: "with ids", id: 40, kept: "first", value: "a" },
+  { ids: "with ids", id: 40, kept: "second", value: "bcd" },
+  { ids: "without ids", id: undefined, kept: "first", value: "a" },
+  { ids: "without ids", id: undefined, kept: "second", value: "bcd" },
+])(
+  "a control cut while it is struck, its $kept part kept, $ids, holds $value",
+  async ({ id, kept, value }) => {
+    const session = await openSession(
+      await packageOf(linked(control(id, run("abcd")), "abcd")),
+    );
+    session.suggest(strike(1, 5));
+    session.edit(typing({ from: 2, text: "Q" }));
+    const [first, second] = pendingIn(session.document());
+    if (first === undefined || second === undefined)
+      throw new Error("The control is not cut");
+    const [left, gone] = kept === "first" ? [first, second] : [second, first];
+    session.edit({ resolution: "reject", revisionIds: [left] });
+    session.edit({ resolution: "accept", revisionIds: [gone] });
+    const shown = kept === "first" ? `L${value}QR` : `LQ${value}R`;
+    expect(await outcomeOf(session)).toEqual({
+      value,
+      text: [shown, value],
+      reports: [],
+    });
+  },
+);
+
+/*
+ * Accepting the strike of a part is the edit, and rejecting one is none: the
+ * loss counts from when it was accepted, once the rest is back.
+ */
+describe.each([
+  { ids: "with ids", id: 40 },
+  { ids: "without ids", id: undefined },
+])(
+  "a control cut while it is struck, its parts decided apart, $ids",
+  ({ id }) => {
+    type Step =
+      "twin" | "undo" | `${"accept" | "reject"} ${"first" | "second"}`;
+    type Decided = {
+      steps: readonly Step[];
+      value: string;
+      text: string;
+      reports?: readonly string[];
+    };
+    const outcomeAfter = async (steps: readonly Step[]) => {
+      const session = await openSession(
+        await packageOf(linked(control(id, run("abcd")), "abcd")),
+      );
+      session.suggest(strike(1, 5));
+      session.edit(typing({ from: 2, text: "Q" }));
+      const [first, second, ...others] = pendingIn(session.document());
+      if (first === undefined || second === undefined || others.length > 0)
+        throw new Error("The control is not cut in two");
+      for (const step of steps)
+        switch (step) {
+          case "undo":
+            session.edit("undo");
+            break;
+          case "twin":
+            session.edit(over("new", 4));
+            break;
+          case "accept first":
+            session.edit({ resolution: "accept", revisionIds: [first] });
+            break;
+          case "accept second":
+            session.edit({ resolution: "accept", revisionIds: [second] });
+            break;
+          case "reject first":
+            session.edit({ resolution: "reject", revisionIds: [first] });
+            break;
+          case "reject second":
+            session.edit({ resolution: "reject", revisionIds: [second] });
+            break;
+          default:
+            step satisfies never;
+        }
+      return outcomeOf(session);
+    };
+    const replaced = ["boundControlReplaced"];
+    test.each<Decided>([
+      // Both accepted: the control is gone, and no part of it was the value.
+      { steps: ["accept first", "accept second"], value: "abcd", text: "LQR" },
+      { steps: ["accept second", "accept first"], value: "abcd", text: "LQR" },
+      {
+        steps: ["twin", "accept first", "accept second"],
+        value: "new",
+        text: "LQR",
+      },
+      {
+        steps: ["accept first", "twin", "accept second"],
+        value: "new",
+        text: "LQR",
+      },
+      {
+        steps: ["accept first", "accept second", "twin"],
+        value: "new",
+        text: "LQR",
+      },
+      // The rest still struck states what the control stood for.
+      { steps: ["accept first"], value: "abcd", text: "LQR" },
+      { steps: ["accept second"], value: "abcd", text: "LQR" },
+      { steps: ["twin", "accept first"], value: "new", text: "LQR" },
+      { steps: ["accept first", "twin"], value: "new", text: "LQR" },
+      { steps: ["accept first", "undo"], value: "abcd", text: "LQR" },
+      { steps: ["accept second", "undo"], value: "abcd", text: "LQR" },
+      // One accepted, the other back.
+      {
+        steps: ["accept first", "reject second"],
+        value: "bcd",
+        text: "LQbcdR",
+      },
+      { steps: ["accept second", "reject first"], value: "a", text: "LaQR" },
+      {
+        steps: ["reject second", "accept first"],
+        value: "bcd",
+        text: "LQbcdR",
+      },
+      { steps: ["reject first", "accept second"], value: "a", text: "LaQR" },
+      {
+        steps: ["twin", "accept first", "reject second"],
+        value: "bcd",
+        text: "LQbcdR",
+        reports: replaced,
+      },
+      {
+        steps: ["twin", "accept second", "reject first"],
+        value: "a",
+        text: "LaQR",
+        reports: replaced,
+      },
+      {
+        steps: ["accept first", "twin", "reject second"],
+        value: "new",
+        text: "LQnewR",
+      },
+      {
+        steps: ["accept second", "twin", "reject first"],
+        value: "new",
+        text: "LnewQR",
+      },
+      {
+        steps: ["accept first", "reject second", "twin"],
+        value: "new",
+        text: "LQnewR",
+      },
+      {
+        steps: ["accept second", "reject first", "twin"],
+        value: "new",
+        text: "LnewQR",
+      },
+      {
+        steps: ["reject second", "twin", "accept first"],
+        value: "bcd",
+        text: "LQbcdR",
+        reports: replaced,
+      },
+      {
+        steps: ["reject first", "twin", "accept second"],
+        value: "a",
+        text: "LaQR",
+        reports: replaced,
+      },
+      // An accept undone is none, and one after it counts by itself.
+      {
+        steps: ["accept first", "undo", "accept second", "reject first"],
+        value: "a",
+        text: "LaQR",
+      },
+      {
+        steps: ["accept second", "undo", "accept first", "reject second"],
+        value: "bcd",
+        text: "LQbcdR",
+      },
+      {
+        steps: ["accept first", "reject second", "undo", "undo"],
+        value: "abcd",
+        text: "LQR",
+      },
+      {
+        // The first part is struck again: the second is a later piece.
+        steps: ["twin", "accept first", "undo", "reject second"],
+        value: "new",
+        text: "LQbcdR",
+        reports: ["boundControlUnbound"],
+      },
+    ])("$steps", async ({ steps, value, text, reports = [] }) => {
+      expect(await outcomeAfter(steps)).toEqual({
+        value,
+        text: [text, value],
+        reports: [...reports],
+      });
+    });
+
+    test.each([
+      "together",
+      "in turn",
+      "last first",
+      "from the middle",
+    ] as const)(
+      "all accepted %s leaves the value of one cut in three",
+      async (order) => {
+        const session = await openSession(
+          await packageOf(linked(control(id, run("abcd")), "abcd")),
+        );
+        session.suggest(strike(1, 5));
+        session.edit(typing({ from: 2, text: "Q" }));
+        session.edit(typing({ from: 5, text: "Z" }));
+        const changes = pendingIn(session.document());
+        expect(changes).toHaveLength(3);
+        const picks = {
+          together: [[0, 1, 2]],
+          "in turn": [[0], [1], [2]],
+          "last first": [[2], [1], [0]],
+          "from the middle": [[1], [0], [2]],
+        }[order];
+        for (const pick of picks)
+          session.edit({
+            resolution: "accept",
+            revisionIds: changes.filter((_, index) => pick.includes(index)),
+          });
+        expect(await outcomeOf(session)).toEqual({
+          value: "abcd",
+          text: ["LQZR", "abcd"],
+          reports: [],
+        });
+      },
+    );
+  },
+);
+
+/** A strike over a control in pieces takes out the text pasted between them. */
+describe.each([
+  { ids: "with ids", first: 40, second: 42 },
+  { ids: "without ids", first: undefined, second: undefined },
+])("pieces struck together, $ids", ({ first, second }) => {
+  const outcomeAfter = async (
+    controls: string,
+    value: string,
+    steps: readonly ((session: Opened) => void)[],
+  ) => {
+    const session = await openSession(await packageOf(linked(controls, value)));
+    for (const step of steps) step(session);
+    return outcomeOf(session);
+  };
+  const reject = (session: Opened) => decideAll(session, "reject");
+
+  test.each<{
+    name: string;
+    value: string;
+    steps: readonly ((session: Opened) => void)[];
+  }>([
+    {
+      name: "two",
+      value: "abcd",
+      steps: [
+        (session) => session.suggest(pasted(2)),
+        (session) => session.suggest(strike(1, 6)),
+      ],
+    },
+    {
+      name: "two of repeated letters",
+      value: "aaa",
+      steps: [
+        (session) => session.suggest(pasted(2)),
+        (session) => session.suggest(strike(1, 5)),
+      ],
+    },
+    {
+      name: "three",
+      value: "abcd",
+      steps: [
+        (session) => session.suggest(pasted(2)),
+        (session) => session.suggest(pasted(4, "Z")),
+        (session) => session.suggest(strike(1, 7)),
+      ],
+    },
+  ])("$name are the whole control once rejected", async (entry) => {
+    const { value, steps } = entry;
+    const whole = { value, text: [`L${value}R`, value], reports: [] };
+    const outcomeWith = (after: readonly ((session: Opened) => void)[]) =>
+      outcomeAfter(control(first, run(value)), value, [...steps, ...after]);
+    expect(await outcomeWith([reject])).toEqual(whole);
+    expect(
+      await outcomeWith([
+        (session) => session.edit("undo"),
+        (session) => session.edit("redo"),
+        reject,
+      ]),
+    ).toEqual(whole);
+    expect(
+      await outcomeWith([(session) => session.edit("undo"), reject]),
+    ).toEqual(whole);
+  });
+
+  test("text typed in a later one is the control's, when it was typed", async () => {
+    expect(
+      await outcomeAfter(control(first, run("abcd")), "abcd", [
+        (session) => session.suggest(pasted(3)),
+        (session) => session.edit(over("new", 4)),
+        (session) => session.edit(typing({ from: 5, text: "Z" })),
+        (session) => session.suggest(strike(1, 7)),
+        reject,
+      ]),
+    ).toEqual({ value: "abcZd", text: ["LabcZdR", "abcZd"], reports: [] });
+  });
+
+  test("those of two controls side by side stay two controls", async () => {
+    expect(
+      await outcomeAfter(
+        `${control(first, run("abcd"))}${control(second, run("abcd"))}`,
+        "abcd",
+        [
+          (session) => session.suggest(pasted(3)),
+          (session) => session.suggest(pasted(8, "Z")),
+          (session) => session.suggest(strike(1, 11)),
+          reject,
+        ],
+      ),
+    ).toEqual({ value: "abcd", text: ["LabcdabcdR", "abcd"], reports: [] });
+  });
+});
+
+// The strike joins the first two of three pieces; the third stays apart.
+test.each([
+  { value: "abc", isStrikeFirst: true },
+  { value: "abc", isStrikeFirst: false },
+  { value: "aaa", isStrikeFirst: true },
+  { value: "aaa", isStrikeFirst: false },
+])(
+  "pieces of $value joined by a strike keep their text once (strike decided first: $isStrikeFirst)",
+  async ({ value, isStrikeFirst }) => {
+    const session = await openSession(
+      await packageOf(linked(control(undefined, run(value)), value)),
+    );
+    session.suggest(pasted(2));
+    session.suggest(pasted(4, "Z"));
+    session.suggest(strike(1, 4));
+    const [struck, paste, ...others] = pendingIn(session.document());
+    if (struck === undefined || paste === undefined || others.length > 0)
+      throw new Error("The strike and the paste are not all that is pending");
+    const decisions = [
+      { resolution: "reject" as const, revisionIds: [struck] },
+      { resolution: "accept" as const, revisionIds: [paste] },
+    ];
+    for (const decision of isStrikeFirst ? decisions : decisions.toReversed())
+      session.edit(decision);
+    const joined = value.slice(0, 2);
+    expect(await outcomeOf(session)).toEqual({
+      value: joined,
+      text: [`L${joined}Z${value.slice(2)}R`, joined],
+      reports: ["boundControlUnbound"],
+    });
+  },
+);
+
+describe.each([
+  { ids: "with ids", id: 40 },
+  { ids: "without ids", id: undefined },
+])("a control cut while it is struck, all rejected, $ids", ({ id }) => {
+  const opened = async () =>
+    openSession(await packageOf(linked(control(id, run("abcd")), "abcd")));
+
+  // The text typed in stands between the parts: the first one is the control.
+  test.each(["together", "first part first", "second part first"])(
+    "states its first part, and the save reports the other, %s",
+    async (order) => {
+      const session = await opened();
+      session.suggest(strike(1, 5));
+      session.edit(typing({ from: 2, text: "Q" }));
+      const changes = pendingIn(session.document());
+      if (order === "second part first") changes.reverse();
+      for (const revisionIds of order === "together"
+        ? [changes]
+        : changes.map((change) => [change]))
+        session.edit({ resolution: "reject", revisionIds });
+      expect(await outcomeOf(session)).toEqual({
+        value: "a",
+        text: ["LaQbcdR", "a"],
+        reports: ["boundControlUnbound"],
+      });
+    },
+  );
+
+  // The document keeps two controls, though nothing stands between them.
+  test.each(["before", "after"])(
+    "keeps its text whole with the text typed in deleted %s the strike is rejected",
+    async (when) => {
+      const session = await opened();
+      session.suggest(strike(1, 5));
+      session.edit(typing({ from: 2, text: "Q" }));
+      if (when === "before") session.edit(strike(2, 3));
+      decideAll(session, "reject");
+      if (when === "after") session.edit(strike(2, 3));
+      expect(await outcomeOf(session)).toEqual({
+        value: "a",
+        text: ["LabcdR", "a"],
+        reports: ["boundControlUnbound"],
+      });
+    },
+  );
+
+  test.each([
+    { name: "in order", picks: [0, 0, 0, 0] },
+    { name: "from the last", picks: [9, 9, 9, 9] },
+    { name: "from the second", picks: [1, 1, 3, 0] },
+  ])("is as it was where a piece was cut again, $name", async ({ picks }) => {
+    const session = await opened();
+    session.suggest(pasted(2));
+    session.suggest(strike(3, 6));
+    session.suggest(pasted(4, "Z"));
+    const order = [...picks];
+    for (
+      let left = pendingIn(session.document());
+      left.length > 0;
+      left = pendingIn(session.document())
+    ) {
+      const pick = Math.min(order.shift() ?? 0, left.length - 1);
+      session.edit({
+        resolution: "reject",
+        revisionIds: left.slice(pick, pick + 1),
+      });
+    }
+    expect(await outcomeOf(session)).toEqual({
+      value: "abcd",
+      text: ["LabcdR", "abcd"],
+      reports: [],
+    });
+  });
+});
+
+/*
+ * A piece with others beside it goes by its own text. What the control lost
+ * counts once it stands alone or is whole again, from when it lost it.
+ */
+describe.each([
+  { ids: "with ids", id: 40 },
+  { ids: "without ids", id: undefined },
+])("a control in three pieces that loses the middle one, $ids", ({ id }) => {
+  // L a Q b Q cd R, and the other control edited after the cuts.
+  const inThree = async ({ isTwinEdited = true } = {}) => {
+    const session = await openSession(
+      await packageOf(linked(control(id, run("abcd")), "abcd")),
+    );
+    session.suggest(pasted(3));
+    session.suggest(pasted(2));
+    if (isTwinEdited) session.edit(over("new", 4));
+    return session;
+  };
+
+  test("leaves the value to an edit of the other one made before", async () => {
+    const session = await inThree();
+    session.edit(strike(3, 4));
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LnewQQcdR", "new"],
+      reports: ["boundControlUnbound"],
+    });
+  });
+
+  test("states what is left once the pieces join", async () => {
+    const session = await inThree();
+    session.edit(strike(3, 4));
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual({
+      value: "acd",
+      text: ["LacdR", "acd"],
+      reports: [],
+    });
+  });
+
+  test("lost it when it was deleted, not when the pieces join", async () => {
+    const session = await inThree({ isTwinEdited: false });
+    session.edit(strike(3, 4));
+    session.edit(over("new", 4));
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LnewR", "new"],
+      reports: [],
+    });
+  });
+
+  test("goes by its first piece, struck and rejected", async () => {
+    const session = await inThree();
+    session.suggest(strike(1, 2));
+    session.edit(strike(3, 4));
+    const [first] = pendingIn(session.document());
+    if (first === undefined) throw new Error("The first piece is not struck");
+    session.edit({ resolution: "reject", revisionIds: [first] });
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LnewQQcdR", "new"],
+      reports: ["boundControlUnbound"],
+    });
+  });
+
+  test("states what is left, the last piece struck and rejected", async () => {
+    const session = await inThree();
+    session.suggest(strike(5, 7));
+    session.edit(strike(3, 4));
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual({
+      value: "acd",
+      text: ["LacdR", "acd"],
+      reports: [],
+    });
+  });
+
+  // Listed limit: the next piece is struck, and loses the binding.
+  test("deleted at its first piece beside a struck one, reports the next", async () => {
+    const session = await inThree();
+    session.suggest(strike(3, 4));
+    session.edit(strike(1, 2));
+    const [, struck] = pendingIn(session.document());
+    if (struck === undefined) throw new Error("The middle piece is not struck");
+    session.edit({ resolution: "reject", revisionIds: [struck] });
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LQbQcdR", "new"],
+      reports: ["boundControlUnbound"],
+    });
+  });
+
+  test("counts an accepted strike of it once the pieces join", async () => {
+    const session = await inThree({ isTwinEdited: false });
+    for (const [from, to] of [
+      [1, 2],
+      [3, 4],
+      [5, 7],
+    ] as const)
+      session.suggest(strike(from, to));
+    session.edit(over("new", 4));
+    const [first, , middle, , last] = pendingIn(session.document());
+    if (first === undefined || middle === undefined || last === undefined)
+      throw new Error("The pieces are not struck one by one");
+    session.edit({ resolution: "accept", revisionIds: [middle] });
+    session.edit({ resolution: "reject", revisionIds: [first, last] });
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LnewQQcdR", "new"],
+      reports: ["boundControlUnbound"],
+    });
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toMatchObject({
+      value: "acd",
+      text: ["LacdR", "acd"],
+    });
+  });
+
+  // A copy of the first piece, or that piece moved, lost nothing itself.
+  test.each(["copied", "moved"])(
+    "keeps what it lost to itself, its first piece %s",
+    async (how) => {
+      const session = await inThree();
+      session.edit(strike(3, 4));
+      const [block] = structuredClone(
+        session.document().package.document.content,
+      );
+      const piece =
+        block?.type === "paragraph"
+          ? block.content.find(({ type }) => type === "inlineSdt")
+          : undefined;
+      if (piece === undefined) throw new Error("There is no first piece");
+      if (how === "moved") session.edit(strike(1, 6));
+      session.edit({
+        type: "replaceFragment",
+        from: at(0),
+        to: at(0),
+        paragraphs: [
+          { type: "paragraph", paraId: "1000000A", content: [piece] },
+        ],
+        openStart: 1,
+        openEnd: 1,
+      });
+      // An edit that leaves its text as it was.
+      session.suggest(strike(0, 1));
+      const [struck] = pendingIn(session.document());
+      if (struck === undefined) throw new Error("The piece is not struck");
+      session.edit({ resolution: "reject", revisionIds: [struck] });
+      const { value, text } = await outcomeOf(session);
+      expect({ value, twin: text[1] }).toEqual({ value: "new", twin: "new" });
+    },
+  );
+
+  test("lost nothing once the deletion is undone", async () => {
+    const session = await inThree();
+    session.edit(strike(3, 4));
+    session.edit("undo");
+    decideAll(session, "reject");
+    expect(await outcomeOf(session)).toEqual({
+      value: "new",
+      text: ["LnewR", "new"],
+      reports: [],
+    });
+  });
+});
+
+test("a deletion undone after another typed in the piece left joins what was typed", async () => {
+  const session = await openSession(
+    await packageOf(linked(control(undefined, run("abcd")), "abcd")),
+  );
+  session.suggest(pasted(3));
+  session.edit(strike(1, 3));
+  session.fromAnother(typing({ from: 3, text: "Z" }));
+  session.edit("undo");
+  decideAll(session, "reject");
+  expect(await outcomeOf(session)).toEqual({
+    value: "abcZd",
+    text: ["LabcZdR", "abcZd"],
+    reports: [],
+  });
+});
+
+test("a pasted control given the id of the one deleted is a copy", async () => {
+  const pasteInto = async (id: number) => {
+    const session = await openSession(
+      await packageOf({
+        body: `${paragraph(BLOCK, control(id, run("aa")))}${paragraph(TWIN_BLOCK, control(41, run("aa")))}`,
+        store: `<deal xmlns="urn:contract"><party>aa</party></deal>`,
+      }),
+    );
+    session.edit(strike(1, 2));
+    const [block] = structuredClone(
+      session.document().package.document.content,
+    );
+    session.edit("undo");
+    session.edit(strike(0, 2));
+    session.edit(over("new", 2));
+    session.edit({
+      type: "replaceFragment",
+      from: at(0),
+      to: at(0),
+      paragraphs: [
+        {
+          type: "paragraph",
+          paraId: "1000000A",
+          content: block?.type === "paragraph" ? block.content : [],
+        },
+      ],
+      openStart: 1,
+      openEnd: 1,
+    });
+    const [landed] = session.document().package.document.content;
+    const [item] = landed?.type === "paragraph" ? landed.content : [];
+    return {
+      given: item?.type === "inlineSdt" ? item.properties.id : undefined,
+      outcome: await outcomeOf(session),
+    };
+  };
+  // The id a paste gives depends on the document alone.
+  const { given } = await pasteInto(40);
+  expect(given).toBeDefined();
+  const again = await pasteInto(given ?? 0);
+  expect(again).toEqual({
+    given,
+    outcome: { value: "new", text: ["new", "new"], reports: [] },
   });
 });

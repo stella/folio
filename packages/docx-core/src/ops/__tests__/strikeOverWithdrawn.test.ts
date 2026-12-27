@@ -95,14 +95,14 @@ const struck = (from: number, to: number, id: number): DocumentOp => ({
   revision: stamp(id),
 });
 /** The strike as an editor sends it: from the end, the insertion outright. */
-const strikeOver = (offset: number, to: number): DocumentOp[] => [
+const strikeOver = (offset: number, to: number, from = 0): DocumentOp[] => [
   struck(offset + 1, to, 2),
   {
     type: DOCUMENT_OP_TYPES.DELETE_RANGE,
     from: at(offset),
     to: at(offset + 1),
   },
-  struck(0, offset, 3),
+  struck(from, offset, 3),
 ];
 
 const CONTAINERS: [string, () => ParagraphContent[]][] = [
@@ -144,6 +144,40 @@ describe("a strike over the author's own pending insertion", () => {
       expect(changesIn(accepted)).toEqual([]);
       expect(textOf(accepted)).toBe("abcd".slice(to - 1));
     });
+});
+
+describe("a strike that leaves text on both sides of a pending insertion", () => {
+  for (const [name, content] of CONTAINERS)
+    test.each([
+      [2, 1, 4],
+      [1, 0, 3],
+      [2, 0, 4],
+      [2, 1, 5],
+      [3, 1, 5],
+      [3, 2, 5],
+    ])(
+      `in ${name}, typed at %i, struck from %i to %i, joins what is left`,
+      (offset, from, to) => {
+        const source = documentOf(content());
+        const document = applied(
+          applied(source, [typed(offset)]),
+          strikeOver(offset, to, from),
+        );
+        expect(changesIn(contentOf(document))).toHaveLength(1);
+        expect(decided(document, REVISION_DECISIONS.REJECT)).toStrictEqual(
+          source,
+        );
+        const accepted = contentOf(
+          decided(document, REVISION_DECISIONS.ACCEPT),
+        );
+        expect(textOf(accepted)).toBe(
+          `${"abcd".slice(0, from)}${"abcd".slice(to - 1)}`,
+        );
+        expect(accepted.filter(({ type }) => type !== "run").length).toBe(
+          name === "plain text" ? 0 : 1,
+        );
+      },
+    );
 });
 
 describe("two strikes that stay two changes", () => {

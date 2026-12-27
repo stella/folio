@@ -1070,6 +1070,36 @@ test("an edit of a bound control in the editor is saved to its store and every c
     {
       id: "an edit of a bound control in the editor is saved to its store and every control on the node",
       numRuns: 150,
+      examples: [
+        // One suggested over another and accepted is not the one struck.
+        [
+          {
+            values: [
+              ["First & Co", "First & Co", "First & Co", "First & Co"],
+              ["First & Co", "First & Co", "First & Co", "First & Co"],
+            ],
+            controls: [
+              {
+                store: 0,
+                node: 0,
+                place: "inline",
+                shown: "store",
+                id: "missing",
+                runs: "one",
+              },
+            ],
+          },
+          [
+            { kind: "contest", over: "typed", end: "reject", control: 0 },
+            {
+              kind: "retire",
+              after: "suggestOver",
+              resolution: "accept",
+              control: 0,
+            },
+          ],
+        ],
+      ],
     },
   );
 });
@@ -1279,6 +1309,8 @@ type Twin = {
   isAccepted: boolean;
   /** How a paste put it there, unless it moved. */
   pasted?: "copy" | "piece";
+  /** Whether another changed its text since the session left this state. */
+  isBehind?: boolean;
 };
 type TwinModel = {
   /** The controls of each paragraph. */
@@ -1684,7 +1716,14 @@ const checkTwins = async (
       if (where !== "control" || now === undefined) continue;
       for (const each of [...held.places.values(), held.deleted].flat()) {
         if (each.name !== twin.name) continue;
-        Object.assign(each, { ...now, at: edits, isAccepted: false });
+        Object.assign(each, { at: edits, isAccepted: false });
+        // Another state can hold other suggestions: the document tells its
+        // text once an undo or a redo is back at it.
+        if (held !== model && !held.deleted.includes(each)) {
+          each.isBehind = true;
+          continue;
+        }
+        Object.assign(each, now);
         if (each.pasted === "piece") held.pieces.add(pieceKey(each));
       }
     }
@@ -1756,6 +1795,17 @@ const checkTwins = async (
       if (!isTaken || restored === undefined) continue;
       to.push(model);
       model = restored;
+      for (const { paraId, content } of paragraphs())
+        for (const [index, { content: held }] of content
+          .filter(isBoundTwin)
+          .entries()) {
+          const twin = model.places.get(paraId)?.at(index);
+          if (twin?.isBehind !== true) continue;
+          delete twin.isBehind;
+          twin.text = textIn(held, "stated");
+          twin.shown = textIn(held, "shown");
+          if (twin.pasted === "piece") model.pieces.add(pieceKey(twin));
+        }
       await check();
       continue;
     }
@@ -1975,6 +2025,26 @@ test("of twins alike in tag and binding a save writes what was typed last and lo
             { kind: "swept", control: 0, where: "beside" },
             { kind: "suggest", control: 1, text: "N" },
             { kind: "accept" },
+          ],
+          "missing",
+        ],
+        // Another types beside a suggestion that is undone, and made again.
+        [
+          [[0], [0]],
+          [
+            { kind: "suggest", control: 0, text: "N" },
+            { kind: "undo" },
+            { kind: "crossed", control: 0, where: "control" },
+          ],
+          "missing",
+        ],
+        [
+          [[0], [0]],
+          [
+            { kind: "suggest", control: 0, text: "N" },
+            { kind: "undo" },
+            { kind: "crossed", control: 0, where: "control" },
+            { kind: "drag", from: 0, to: 0 },
           ],
           "missing",
         ],

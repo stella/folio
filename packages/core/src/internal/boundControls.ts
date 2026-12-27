@@ -491,21 +491,6 @@ export const statedTextOf = (
   { prompt, standing }: BoundControlRecord,
 ): string => standing ?? boundControlText(control, prompt);
 
-/**
- * Whether `text` and pieces cut from a control, in their order, are `whole`
- * again: cutting a control and joining it changes no value.
- */
-export const isWholeWith = (
-  text: string,
-  pieces: readonly string[],
-  whole: string,
-): boolean => {
-  let joined = text;
-  for (const piece of pieces)
-    if (whole.startsWith(joined + piece)) joined += piece;
-  return joined !== text && joined === whole;
-};
-
 /** The record of a control as it came. */
 export const recordOfUntouched = (
   control: Pick<BoundControl, "content" | "properties">,

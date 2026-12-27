@@ -6,11 +6,13 @@
  * holds it in the value and in every control still bound to it. A strike is
  * one change, whatever pending text of the same author it takes with it.
  *
- * A control a pending suggestion stands in two pieces of is left out while it
- * does, and from then on one edited or decided while in pieces: which piece
- * states the value is decided by the save's own tests.
+ * While a control stands in pieces, and once one was edited so, the save may
+ * hold another value than the text of all of them, but says so. Named where
+ * they are allowed: a piece struck whole and not yet decided, also as the only
+ * one left, and a control taken out whole after a part of it or while it stands
+ * in pieces. What each piece reads in the file is exact in every case.
  */
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
@@ -66,15 +68,22 @@ const PLACES = [
 type PlaceIndex = 0 | 1 | 2 | 3 | 4;
 const PLACE_INDEXES = [0, 1, 2, 3, 4] as const satisfies PlaceIndex[];
 
-const paragraphXml = (index: PlaceIndex, isLinked: boolean): string => {
+const paragraphXml = (
+  index: PlaceIndex,
+  { isLinked, hasIds }: { isLinked: boolean; hasIds: boolean },
+): string => {
   const text = `<w:r><w:t>${VALUE}</w:t></w:r>`;
-  const control = `<w:sdt><w:sdtPr><w:tag w:val="party"/><w:id w:val="${String(40 + index)}"/><w:dataBinding w:prefixMappings="xmlns:p='urn:contract'" w:xpath="/p:deal/p:party" w:storeItemID="${STORE}"/><w:text/></w:sdtPr><w:sdtContent>${text}</w:sdtContent></w:sdt>`;
+  const control = `<w:sdt><w:sdtPr><w:tag w:val="party"/>${hasIds ? `<w:id w:val="${String(40 + index)}"/>` : ""}<w:dataBinding w:prefixMappings="xmlns:p='urn:contract'" w:xpath="/p:deal/p:party" w:storeItemID="${STORE}"/><w:text/></w:sdtPr><w:sdtContent>${text}</w:sdtContent></w:sdt>`;
   return `<w:p w14:paraId="${PLACES[index].block}"><w:r><w:t>L</w:t></w:r>${isLinked ? control : ""}<w:r><w:t>R</w:t></w:r></w:p>`;
 };
 
-const packageOf = async (linked: ReadonlySet<number>): Promise<ArrayBuffer> => {
+const packageOf = async (
+  linked: ReadonlySet<number>,
+  hasIds: boolean,
+): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
-  const at = (index: PlaceIndex) => paragraphXml(index, linked.has(index));
+  const at = (index: PlaceIndex) =>
+    paragraphXml(index, { isLinked: linked.has(index), hasIds });
   const relationship = (id: string, type: string, target: string) =>
     `<Relationship Id="${id}" Type="${OFFICE}/relationships/${type}" Target="${target}"/>`;
   const relationships = (inner: string) =>
@@ -205,7 +214,12 @@ const paragraphIn = (value: unknown, block: string): unknown => {
   return undefined;
 };
 
-type Stated = { text: string; isStruck: boolean };
+type Stated = {
+  text: string;
+  isStruck: boolean;
+  /** Whether a strike inside it leaves nothing of it. */
+  isEmptied: boolean;
+};
 
 /** What each paragraph's controls state, one entry a control. */
 const statedIn = (value: unknown): Map<string, Stated[]> => {
@@ -218,6 +232,16 @@ const statedIn = (value: unknown): Map<string, Stated[]> => {
     if (type === "insertion") return "";
     if (type === "text") return String(Reflect.get(node, "text"));
     return textOf(Reflect.get(node, "content"));
+  };
+  const isEmptied = (node: object): boolean => {
+    const content: unknown = Reflect.get(node, "content");
+    return (
+      Array.isArray(content) &&
+      content.length > 0 &&
+      content.every(
+        (item: { type?: unknown } | null) => item?.type === "deletion",
+      )
+    );
   };
   const visit = (
     node: unknown,
@@ -237,7 +261,7 @@ const statedIn = (value: unknown): Map<string, Stated[]> => {
     if (type === "inlineSdt" && own !== undefined) {
       stated.set(own, [
         ...(stated.get(own) ?? []),
-        { text: textOf(node), isStruck },
+        { text: textOf(node), isStruck, isEmptied: isEmptied(node) },
       ]);
       return;
     }
@@ -304,18 +328,48 @@ type Step = ReturnType<typeof stepArb.generate>["value"];
 /** The places edited, by what they state, the last one last. */
 type Edited = readonly PlaceIndex[];
 
+type Resolution = "accept" | "reject";
+type CheckOptions = {
+  hasIds: boolean;
+  /** With nothing but suggestions: which one to reject next at the end. */
+  rejects?: readonly number[];
+  /** What becomes of the changes left at the end, after a save with them. */
+  end?: Resolution;
+};
+
+/** How many saves met the listed limit: its size is printed with the results. */
+let listedSaves = 0;
+afterAll(() => {
+  console.info(`first piece deleted beside a struck one: ${listedSaves} saves`);
+});
+
+/** When a struck place lost a part, and what it and its first piece stated. */
+type Waiting = { at: number; stood: string; first: string | undefined };
+
 const checkSteps = async (
   places: readonly PlaceIndex[],
   steps: readonly Step[],
-  { rejects }: { rejects?: readonly number[] } = {},
+  { hasIds, rejects, end }: CheckOptions,
 ): Promise<void> => {
   const session = createCanonicalSession(
-    await parseDocx(await packageOf(new Set(places)), { preloadFonts: false }),
+    await parseDocx(await packageOf(new Set(places), hasIds), {
+      preloadFonts: false,
+    }),
   ).unwrap();
   // With nothing but suggestions, all of them rejected.
   const isRejected = rejects !== undefined;
   let edited: Edited = [];
-  const undone: { edited: Edited; story: OpStory }[] = [];
+  const undone: {
+    edited: Edited;
+    known: Map<PlaceIndex, string>;
+    pieces: Map<PlaceIndex, number>;
+    editedAt: Map<PlaceIndex, number>;
+    firstEditedAt: Map<PlaceIndex, number>;
+    waiting: Map<PlaceIndex, Waiting>;
+    besideStruck: Set<PlaceIndex>;
+    firstStated: Map<PlaceIndex, string>;
+    story: OpStory;
+  }[] = [];
 
   const stateOf = (story: OpStory) =>
     EditorState.create({
@@ -340,18 +394,41 @@ const checkSteps = async (
   };
   /**
    * What each place stated last. One struck whole states that until someone
-   * decides the strike, whatever is decided inside it.
+   * decides the strike, whatever is decided inside it, unless a piece of it
+   * goes. One taken out whole leaves it.
    */
-  const known = new Map<PlaceIndex, string>();
+  let known = new Map<PlaceIndex, string>();
+  /** How many controls each place held last. */
+  let pieces = new Map<PlaceIndex, number>();
+  let edits = 0;
+  /** Which edit changed each place last. */
+  let editedAt = new Map<PlaceIndex, number>();
+  /**
+   * Which one changed the piece that states its value: a later piece has no say
+   * until the pieces join, and then its edit counts from when it was made.
+   */
+  let firstEditedAt = new Map<PlaceIndex, number>();
+  /**
+   * The places where a part was accepted as deleted with the rest still struck:
+   * the loss counts from then, once that is back.
+   */
+  let waiting = new Map<PlaceIndex, Waiting>();
+  /** The places whose first piece was deleted with a struck one next to it. */
+  let besideStruck = new Set<PlaceIndex>();
+  /** What the first piece of each place stated, last shown or edited. */
+  let firstStated = new Map<PlaceIndex, string>();
   const statedAt = (index: PlaceIndex): string | undefined => {
     const { block } = PLACES[index];
     const controls = statedIn(readModel(session.document)).get(block);
-    if (controls === undefined) return undefined;
-    const isStruck = controls.every((control) => control.isStruck);
+    if (controls === undefined) return known.get(index);
+    const isLess = controls.length < (pieces.get(index) ?? 0);
+    pieces.set(index, controls.length);
+    const isStruck = !isLess && controls.every((control) => control.isStruck);
     const stated = isStruck
       ? known.get(index)
       : controls.map((control) => control.text).join("");
     if (stated !== undefined) known.set(index, stated);
+    if (!isStruck) firstPiece.set(index, controls[0]?.text ?? "");
     return stated;
   };
   /** Every change no one decided, with the story to decide it in. */
@@ -365,7 +442,7 @@ const checkSteps = async (
   /** The body's changes go the way of an editor, the others as operations. */
   const resolving =
     (
-      resolution: "accept" | "reject",
+      resolution: Resolution,
       { id, story, block }: ReturnType<typeof pending>[number],
     ): Prepare =>
     (state) => {
@@ -385,18 +462,143 @@ const checkSteps = async (
         { type: "text", anchor: at, head: at },
       );
     };
-  const edit = (story: OpStory, prepare: Prepare, isEdit: boolean): void => {
-    const pieces = inPieces();
+  /** Whether a place has controls and every one of them is struck. */
+  const isStruckWhole = (place: PlaceIndex): boolean =>
+    statedIn(readModel(session.document))
+      .get(PLACES[place].block)
+      ?.every((control) => control.isStruck) === true;
+  const edit = (
+    story: OpStory,
+    prepare: Prepare,
+    kind: "edit" | "suggestion" | Resolution,
+  ): void => {
+    const isEdit = kind === "edit" || kind === "accept";
+    const isDecision = kind === "accept" || kind === "reject";
+    const cutBefore = inPieces();
     const before = places.map(statedAt);
-    const earlier = edited;
+    const piecesBefore = new Map(
+      places.map((place) => [
+        place,
+        statedIn(readModel(session.document)).get(PLACES[place].block) ?? [],
+      ]),
+    );
+    const firstBefore = new Map(
+      [...piecesBefore].map(([place, [first]]) => [place, first?.text]),
+    );
+    const struckBefore = new Set(places.filter(isStruckWhole));
+    const earlier = {
+      edited,
+      known: new Map(known),
+      pieces: new Map(pieces),
+      editedAt: new Map(editedAt),
+      firstEditedAt: new Map(firstEditedAt),
+      waiting: new Map(waiting),
+      besideStruck: new Set(besideStruck),
+      firstStated: new Map(firstStated),
+    };
     if (!publish(story, prepare)) return;
-    undone.push({ edited: earlier, story });
-    if (isEdit)
-      for (const place of [...pieces, ...inPieces()])
-        if (PLACES[place].story === story) cut.add(place);
+    undone.push({ ...earlier, story });
     const changed = places.filter(
       (place, at) => statedAt(place) !== before[at],
     );
+    edits += 1;
+    for (const place of places) {
+      const controls = statedIn(readModel(session.document)).get(
+        PLACES[place].block,
+      );
+      if (controls === undefined) continue;
+      const isWhole = controls.length === 1;
+      const [first, ...others] = piecesBefore.get(place) ?? [];
+      // Accepted out of the way of struck ones, the first piece leaves the value
+      // as it stated it: those that are left say nothing until they are decided.
+      if (
+        isDecision &&
+        first !== undefined &&
+        controls.length <= others.length &&
+        controls[0]?.text !== first.text &&
+        isStruckWhole(place) &&
+        !struckBefore.has(place)
+      ) {
+        known.set(place, firstStated.get(place) ?? VALUE);
+        continue;
+      }
+      const [now] = controls;
+      if (
+        now !== undefined &&
+        ((!now.isStruck && !now.isEmptied) ||
+          (kind === "edit" && changed.includes(place)))
+      )
+        firstStated.set(place, now.text);
+      const lost = waiting.get(place);
+      if (isStruckWhole(place) && struckBefore.has(place)) {
+        const stood = lost?.stood ?? before[places.indexOf(place)] ?? VALUE;
+        if (changed.includes(place))
+          waiting.set(place, {
+            at: edits,
+            stood,
+            first: lost?.first ?? first?.text,
+          });
+        // It still states what it stood for.
+        if (waiting.has(place)) known.set(place, stood);
+        continue;
+      }
+      if (lost !== undefined && !isStruckWhole(place)) {
+        waiting.delete(place);
+        editedAt.set(place, lost.at);
+        // Back in pieces, the first one goes by its own text until they join.
+        if (isWhole || controls[0]?.text !== lost.first)
+          firstEditedAt.set(place, lost.at);
+        if (isDecision) continue;
+      }
+      if (changed.includes(place)) {
+        editedAt.set(place, edits);
+        if (isWhole || controls[0]?.text !== firstBefore.get(place))
+          firstEditedAt.set(place, edits);
+      } else if (isWhole) firstEditedAt.set(place, editedAt.get(place) ?? 0);
+    }
+    for (const place of cutBefore)
+      if (!statedIn(readModel(session.document)).has(PLACES[place].block))
+        goneInPieces.add(place);
+    for (const place of changed) {
+      const { block } = PLACES[place];
+      const left = statedIn(readModel(session.document)).get(block);
+      const were = piecesBefore.get(place) ?? [];
+      if (
+        !isDecision &&
+        left !== undefined &&
+        left.length < were.length &&
+        left[0]?.text !== were[0]?.text &&
+        were[0]?.isStruck === false &&
+        left[0]?.isStruck === true
+      )
+        besideStruck.add(place);
+      // The first piece is gone and the next one struck, not yet decided.
+      if (
+        cutBefore.includes(place) &&
+        left?.[0]?.isStruck === true &&
+        left[0].text !== firstBefore.get(place)
+      )
+        laterStruck.set(
+          place,
+          new Set([
+            before[places.indexOf(place)] ?? VALUE,
+            // The first piece stated the value: the next one, once it goes as
+            // well, leaves it so.
+            firstBefore.get(place) ?? VALUE,
+          ]),
+        );
+    }
+    for (const [place, texts] of laterStruck)
+      for (const { text: part } of statedIn(readModel(session.document)).get(
+        PLACES[place].block,
+      ) ?? [])
+        texts.add(part);
+    if (isEdit)
+      for (const place of [...cutBefore, ...inPieces()])
+        if (PLACES[place].story === story) cut.add(place);
+    if (isEdit)
+      for (const place of cutBefore)
+        if (changed.includes(place)) editedInPieces.add(place);
     edited = [
       ...edited.filter((place) => !changed.some((other) => other === place)),
       ...changed,
@@ -405,6 +607,17 @@ const checkSteps = async (
 
   /** The places where an edit, not a suggestion, met or made pieces. */
   const cut = new Set<PlaceIndex>();
+  /** Those of them whose text it changed, as long as they stand in pieces. */
+  const editedInPieces = new Set<PlaceIndex>();
+  /**
+   * What each place left with only a later piece, struck, stated then, and what
+   * each of its parts did since.
+   */
+  const laterStruck = new Map<PlaceIndex, Set<string>>();
+  /** The places taken out whole while they stood in pieces. */
+  const goneInPieces = new Set<PlaceIndex>();
+  /** What the first piece of each place stated last. */
+  const firstPiece = new Map<PlaceIndex, string>();
   const inPieces = (): PlaceIndex[] => {
     const document = readModel(session.document);
     return places.filter((place) => {
@@ -428,27 +641,115 @@ const checkSteps = async (
       }),
     );
     if (isWhole)
-      expect(held.map((controls) => controls.length)).toEqual(
-        places.map(() => 1),
-      );
-    const last = edited.findLast((place) => statedAt(place) !== VALUE);
+      expect(
+        places.filter((place, at) => held[at]?.length !== 1 && !cut.has(place)),
+      ).toEqual([]);
+    // A part lost while the rest was struck counts from then, not from when the
+    // rest came back.
+    const inOrder = edited.toSorted(
+      (left, right) => (editedAt.get(left) ?? 0) - (editedAt.get(right) ?? 0),
+    );
+    const last = inOrder.findLast((place) => statedAt(place) !== VALUE);
     const expected = last === undefined ? VALUE : (statedAt(last) ?? VALUE);
-    if (cut.size > 0) return;
-    if (held.some((controls) => controls.length !== 1)) {
-      // Another value than the last one stated is never left unsaid.
-      // A control taken out whole leaves its value to the others. Another
-      // value is told, but for one whose rest is struck and not yet decided.
-      if (value !== expected && !held.some(isLeftWithRestStruck))
-        expect(
-          held.some((controls) => controls.length === 0) ||
-            diagnostics.some(({ type }) => type.startsWith("boundControl")),
-        ).toBe(true);
+    const isTold = diagnostics.some(({ type }) =>
+      type.startsWith("boundControl"),
+    );
+    // Each later piece keeps the text the document shows, and so does the first
+    // unless another control was edited since: then it holds what that states.
+    const shown = statedIn(readModel(session.document));
+    // Listed limit: with the first piece deleted and the next one struck, that
+    // one lost its binding. It keeps its text, the save reports it, and the
+    // value goes by the other controls.
+    const isUnbound = diagnostics.some(
+      ({ type }) => type === "boundControlUnbound",
+    );
+    const lostBinding = places.filter((place, at) => {
+      const [first] = held[at] ?? [];
+      return (
+        besideStruck.has(place) &&
+        isUnbound &&
+        first !== undefined &&
+        !first.isPending &&
+        !first.hasBinding
+      );
+    });
+    // Struck and not yet decided, or gone since, it states nothing either.
+    const listed = new Set([
+      ...lostBinding,
+      ...places.filter(
+        (place, at) =>
+          besideStruck.has(place) && held[at]?.[0]?.isPending !== false,
+      ),
+    ]);
+    if (lostBinding.length > 0) listedSaves += 1;
+    // The control edited last states the value. A cut is no edit: with none
+    // edited, it is the first piece of the last one in the document.
+    const stating = places
+      .flatMap((place) => {
+        const standing = shown.get(PLACES[place].block) ?? [];
+        const isCut = standing.length > 1;
+        if (listed.has(place)) return [];
+        const own =
+          waiting.get(place)?.stood ??
+          (isCut ? standing[0]?.text : statedAt(place));
+        if (own === undefined || own === VALUE) return [];
+        if (isCut && standing[0]?.isStruck === true) return [];
+        return [{ place, own, at: firstEditedAt.get(place) ?? 0 }];
+      })
+      .toSorted((left, right) => left.at - right.at || left.place - right.place)
+      .at(-1);
+    for (const [index, controls] of held.entries()) {
+      const place = places[index];
+      const standing =
+        place === undefined ? undefined : shown.get(PLACES[place].block);
+      if (standing === undefined || place === undefined) continue;
+      if (controls.length < 2 && !listed.has(place)) continue;
+      const first =
+        stating === undefined ||
+        stating.place === place ||
+        listed.has(place) ||
+        // A save writes no value over a suggestion no one decided.
+        controls[0]?.isPending === true
+          ? standing[0]?.text
+          : stating.own;
+      expect(controls.map(({ stated }) => stated)).toEqual(
+        controls.map((_, at) => (at === 0 ? first : standing[at]?.text) ?? ""),
+      );
+    }
+    if (listed.size > 0) expect(value).toBe(stating?.own ?? VALUE);
+    if (cut.size > 0 || held.some((controls) => controls.length > 1)) {
+      // Another value than the last one stated, or shown, is never left unsaid,
+      // but for a control whose rest is struck and not yet decided.
+      if (isTold || held.some(isLeftWithRestStruck)) return;
+      // The first piece states the value: one gone whole leaves what that held,
+      // and an edit of another piece leaves the value to the edit before it.
+      const isApart = (place: PlaceIndex) =>
+        laterStruck.has(place) ||
+        goneInPieces.has(place) ||
+        (editedInPieces.has(place) &&
+          held[places.indexOf(place)]?.length !== 1);
+      const before = inOrder.findLast(
+        (place) => !isApart(place) && statedAt(place) !== VALUE,
+      );
+      expect([
+        expected,
+        ...(last !== undefined && isApart(last)
+          ? [
+              firstPiece.get(last),
+              ...(laterStruck.get(last) ?? []),
+              before === undefined ? VALUE : statedAt(before),
+            ]
+          : []),
+      ]).toContain(value);
+      for (const { stated, isPending } of held.flat())
+        if (!isPending) expect(stated).toBe(value);
       return;
     }
-    expect(value).toBe(expected);
-    for (const [control] of held) {
-      expect(control?.hasBinding).toBe(true);
-      if (control?.isPending === false) expect(control.stated).toBe(value);
+    if (last === undefined || !laterStruck.has(last))
+      expect(value).toBe(expected);
+    for (const { hasBinding, isPending, stated } of held.flat()) {
+      expect(hasBinding).toBe(true);
+      if (!isPending) expect(stated).toBe(value);
     }
   };
 
@@ -463,18 +764,24 @@ const checkSteps = async (
       expect(
         publish(last.story, (state) => session.prepareUndo(state, last.story)),
       ).toBe(true);
-      ({ edited } = last);
+      ({
+        edited,
+        known,
+        pieces,
+        editedAt,
+        firstEditedAt,
+        waiting,
+        besideStruck,
+        firstStated,
+      } = last);
       continue;
     }
     if (step.type === "accept" || step.type === "reject") {
       const changes = pending();
       const change = changes[step.change % Math.max(changes.length, 1)];
       if (change === undefined) continue;
-      edit(
-        change.story,
-        resolving(isRejected ? "reject" : step.type, change),
-        !isRejected && step.type === "accept",
-      );
+      const resolution = isRejected ? "reject" : step.type;
+      edit(change.story, resolving(resolution, change), resolution);
       continue;
     }
     const { story, block } = PLACES[places[step.control % places.length] ?? 0];
@@ -524,7 +831,7 @@ const checkSteps = async (
     edit(
       story,
       (state) => session.prepareIntent(state, intent()),
-      !step.isSuggested && !isRejected,
+      step.isSuggested || isRejected ? "suggestion" : "edit",
     );
     session.setMode({ type: "editing" });
     // One reaching past a control is a change inside it and one beside it.
@@ -533,7 +840,17 @@ const checkSteps = async (
         mostStrikesInControl(readModel(session.document)),
       ).toBeLessThanOrEqual(1);
   }
-  if (!isRejected) return expectSaved();
+  if (!isRejected) {
+    await expectSaved();
+    if (end === undefined) return;
+    for (let changes = pending(); changes.length > 0; changes = pending()) {
+      const [change] = changes;
+      if (change === undefined) break;
+      edit(change.story, resolving(end, change), end);
+      expect(pending().length).toBeLessThan(changes.length);
+    }
+    return expectSaved();
+  }
   const order = [...rejects];
   for (let changes = pending(); changes.length > 0; changes = pending()) {
     const change = changes[(order.shift() ?? 0) % changes.length];
@@ -546,7 +863,7 @@ const checkSteps = async (
 };
 
 /** Pieces that came back from a strike, or joined, and were mistaken once. */
-const LAST_EDIT_EXAMPLES: [PlaceIndex[], Step[]][] = [
+const LAST_EDIT_EXAMPLES: [PlaceIndex[], Step[], boolean][] = [
   [
     [0, 3],
     [
@@ -555,6 +872,7 @@ const LAST_EDIT_EXAMPLES: [PlaceIndex[], Step[]][] = [
       { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
       { type: "paste", isSuggested: true, control: 1, at: 2, text: "Q" },
     ],
+    true,
   ],
   [
     [0, 2],
@@ -565,9 +883,170 @@ const LAST_EDIT_EXAMPLES: [PlaceIndex[], Step[]][] = [
       { type: "strike", isSuggested: true, control: 0, at: 0, length: 4 },
       { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
     ],
+    true,
+  ],
+  [
+    [0, 3],
+    [
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: false, control: 1, at: 1, length: 1 },
+      { type: "strike", isSuggested: false, control: 0, at: 3, length: 3 },
+      { type: "save" },
+    ],
+    true,
+  ],
+  [
+    [0, 4],
+    [
+      { type: "strike", isSuggested: false, control: 1, at: 0, length: 2 },
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: false, control: 0, at: 2, length: 4 },
+      { type: "type", isSuggested: false, control: 0, at: 0, text: "Q" },
+    ],
+    true,
+  ],
+  [
+    [3, 0],
+    [
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
+      { type: "paste", isSuggested: true, control: 1, at: 4, text: "Q" },
+      { type: "strike", isSuggested: true, control: 1, at: 1, length: 4 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
+    ],
+    true,
+  ],
+  [
+    [0, 1],
+    [
+      { type: "strike", isSuggested: true, control: 1, at: 0, length: 5 },
+      { type: "paste", isSuggested: false, control: 1, at: 2, text: "Q" },
+      { type: "reject", change: 0 },
+      { type: "accept", change: 0 },
+      { type: "accept", change: 0 },
+    ],
+    false,
+  ],
+  [
+    [0, 1],
+    [
+      { type: "strike", isSuggested: true, control: 0, at: 1, length: 4 },
+      { type: "type", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "accept", change: 0 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
+      { type: "reject", change: 0 },
+    ],
+    false,
+  ],
+  [
+    [0, 3],
+    [
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 1 },
+      { type: "type", isSuggested: false, control: 0, at: 1, text: "Q" },
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 2 },
+      { type: "strike", isSuggested: false, control: 0, at: 3, length: 3 },
+    ],
+    false,
+  ],
+  [
+    [0, 2],
+    [
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 2 },
+      { type: "strike", isSuggested: false, control: 0, at: 3, length: 3 },
+      { type: "paste", isSuggested: false, control: 0, at: 0, text: "Q" },
+    ],
+    false,
+  ],
+  [
+    [0, 4],
+    [
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 2 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+    ],
+    false,
+  ],
+  [
+    [0, 4],
+    [
+      { type: "paste", isSuggested: true, control: 0, at: 2, text: "Q" },
+      { type: "paste", isSuggested: false, control: 0, at: 4, text: "Q" },
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 4 },
+      { type: "reject", change: 0 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 2 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+    ],
+    true,
+  ],
+  [
+    [0, 4],
+    [
+      { type: "strike", isSuggested: true, control: 0, at: 1, length: 4 },
+      { type: "type", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "reject", change: 0 },
+      { type: "reject", change: 0 },
+    ],
+    true,
+  ],
+  [
+    [0, 3],
+    [
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 5 },
+      { type: "type", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "reject", change: 3 },
+      { type: "strike", isSuggested: false, control: 0, at: 1, length: 3 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+    ],
+    false,
+  ],
+  [
+    [0, 2],
+    [
+      { type: "paste", isSuggested: true, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: true, control: 0, at: 1, length: 5 },
+      { type: "accept", change: 0 },
+      { type: "paste", isSuggested: false, control: 0, at: 0, text: "Q" },
+    ],
+    true,
+  ],
+  [
+    [0, 3],
+    [
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 2 },
+      { type: "paste", isSuggested: false, control: 0, at: 1, text: "Q" },
+      { type: "accept", change: 0 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 4 },
+    ],
+    false,
+  ],
+  // Pieces one strike joins again.
+  [
+    [0, 3],
+    [
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 1 },
+      { type: "strike", isSuggested: false, control: 0, at: 0, length: 2 },
+      { type: "paste", isSuggested: true, control: 0, at: 2, text: "Q" },
+      { type: "accept", change: 0 },
+      { type: "strike", isSuggested: true, control: 0, at: 0, length: 4 },
+    ],
+    false,
+  ],
+  [
+    [0, 1],
+    [
+      { type: "paste", isSuggested: true, control: 0, at: 2, text: "Q" },
+      { type: "paste", isSuggested: true, control: 0, at: 4, text: "Z" },
+      { type: "strike", isSuggested: true, control: 0, at: 1, length: 3 },
+      { type: "reject", change: 0 },
+      { type: "accept", change: 0 },
+    ],
+    false,
   ],
 ];
-const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
+const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[], boolean][] = [
   [
     [0, 3],
     [
@@ -578,6 +1057,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "strike", isSuggested: false, control: 0, at: 0, length: 3 },
     ],
     [],
+    true,
   ],
   [
     [0, 4],
@@ -588,6 +1068,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "paste", isSuggested: true, control: 0, at: 5, text: "Q" },
     ],
     [1, 4, 3],
+    true,
   ],
   [
     [0, 3],
@@ -598,6 +1079,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "paste", isSuggested: false, control: 1, at: 2, text: "Q" },
     ],
     [],
+    true,
   ],
   [
     [0, 3],
@@ -610,6 +1092,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "paste", isSuggested: false, control: 0, at: 0, text: "Q" },
     ],
     [0, 0, 4],
+    true,
   ],
   [
     [2, 0],
@@ -621,6 +1104,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "accept", change: 0 },
     ],
     [],
+    true,
   ],
   [
     [0, 3],
@@ -631,6 +1115,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "type", isSuggested: false, control: 0, at: 0, text: "Q" },
     ],
     [],
+    true,
   ],
   [
     [0, 3],
@@ -642,6 +1127,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "accept", change: 3 },
     ],
     [],
+    true,
   ],
   [
     [0, 3],
@@ -653,6 +1139,7 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "type", isSuggested: false, control: 0, at: 0, text: "Q" },
     ],
     [1, 2],
+    true,
   ],
   [
     [0, 3],
@@ -664,6 +1151,18 @@ const REJECTED_EXAMPLES: [PlaceIndex[], Step[], number[]][] = [
       { type: "save" },
     ],
     [4, 3],
+    true,
+  ],
+  [
+    [0, 4],
+    [
+      { type: "paste", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "type", isSuggested: false, control: 0, at: 2, text: "Q" },
+      { type: "strike", isSuggested: false, control: 0, at: 4, length: 3 },
+      { type: "paste", isSuggested: false, control: 0, at: 5, text: "Q" },
+    ],
+    [1, 1, 3],
+    false,
   ],
 ];
 
@@ -675,7 +1174,11 @@ test("controls on one value hold what was edited last after any suggestions and 
         maxLength: 3,
       }),
       fc.array(stepArb, { minLength: 2, maxLength: 8 }),
-      (places, steps) => checkSteps(places, steps),
+      fc.boolean(),
+      async (places, steps, hasIds) => {
+        for (const end of ["reject", "accept"] as const)
+          await checkSteps(places, steps, { hasIds, end });
+      },
     ),
     {
       id: "controls on one value hold what was edited last after any suggestions and decisions",
@@ -694,7 +1197,9 @@ test("suggestions all rejected leave the value and every control on it as they w
       }),
       fc.array(stepArb, { minLength: 2, maxLength: 8 }),
       fc.array(fc.nat(5), { maxLength: 4 }),
-      (places, steps, rejects) => checkSteps(places, steps, { rejects }),
+      fc.boolean(),
+      (places, steps, rejects, hasIds) =>
+        checkSteps(places, steps, { rejects, hasIds }),
     ),
     {
       id: "suggestions all rejected leave the value and every control on it as they were",
