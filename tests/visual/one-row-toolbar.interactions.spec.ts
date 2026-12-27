@@ -10,6 +10,7 @@ import { createDocx } from "../../packages/core/src/docx/rezip";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
 import {
+  chooseMarkupView,
   chooseTrackingMode,
   expectTrackingMode,
   revealTool,
@@ -331,6 +332,38 @@ const openPopupByKeyboard = async (page: Page) => {
   await page.keyboard.press("Enter");
   await expect(popup(page)).toBeVisible();
 };
+
+test("a tool's reason stays out of the way of a popup opened with the mouse", async ({
+  page,
+}) => {
+  await open(page, 390);
+  await typeWords(page);
+  await chooseMarkupView(page, "No Markup");
+  await expect(popup(page)).toBeHidden();
+  const reason = page.locator(".folio-control-reason:visible");
+
+  // The popup focuses its first tool, which cannot act in this view.
+  await openPopupByKeyboard(page);
+  await expect(reason).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toBeHidden();
+
+  await page.getByTestId("toolbar-more").click();
+  await expect
+    .poll(() =>
+      popup(page).evaluate((tools) => tools.contains(document.activeElement)),
+    )
+    .toBe(true);
+  await expect(reason).toHaveCount(0);
+  await popup(page)
+    .getByRole("combobox")
+    .filter({ hasText: "No Markup" })
+    .click();
+  await page.getByRole("option", { name: "All Markup", exact: true }).click();
+  await expect(
+    popup(page).getByRole("combobox").filter({ hasText: "All Markup" }),
+  ).toBeVisible();
+});
 
 test("the keyboard goes through every tool in order, in the bar and in the popup", async ({
   page,

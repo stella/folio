@@ -21,8 +21,10 @@ import { clamp } from "../utils/units";
  * The reason is the control's accessible description (`aria-describedby`),
  * read on focus whether or not the hint shows; the hint is `aria-hidden` so
  * its text is announced once, as the description. Per WCAG 1.4.13 it shows
- * on hover and focus, stays while the pointer moves onto it, and Escape
- * dismisses it. A touch press, which has no hover, shows it for a few seconds
+ * on hover and keyboard focus, stays while the pointer moves onto it, and
+ * Escape dismisses it. Focus the reader did not move with the keyboard does
+ * not show it: a menu opened with the mouse focuses its first control, whose
+ * hint would lie over the controls below. A touch press, which has no hover, shows it for a few seconds
  * or until the next press elsewhere. It sits under the control (above it when
  * there is no room below), inside the viewport, and follows the control while
  * the page scrolls or resizes.
@@ -127,7 +129,9 @@ export const attachControlReasonHint = ({
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
   let touchTimer: ReturnType<typeof setTimeout> | null = null;
   let hoverTarget: "control" | "hint" | null = null;
-  const hasFocus = () => control.contains(document.activeElement);
+  const hasKeyboardFocus = () =>
+    control.matches(":focus-visible") ||
+    control.querySelector(":focus-visible") !== null;
   const cancelGrace = () => {
     if (graceTimer !== null) clearTimeout(graceTimer);
     graceTimer = null;
@@ -175,7 +179,7 @@ export const attachControlReasonHint = ({
     cancelGrace();
     graceTimer = setTimeout(() => {
       graceTimer = null;
-      if (hoverTarget === null && !hasFocus()) hide();
+      if (hoverTarget === null && !hasKeyboardFocus()) hide();
     }, POINTER_LEAVE_GRACE_MS);
   };
   // Escape dismisses the hint wherever focus is, without moving the pointer.
@@ -200,6 +204,10 @@ export const attachControlReasonHint = ({
     view?.addEventListener("resize", place);
     document.addEventListener("keydown", dismissOnEscape, true);
     document.addEventListener("pointerdown", hideOnPressElsewhere, true);
+  };
+
+  const showOnKeyboardFocus = () => {
+    if (hasKeyboardFocus()) show();
   };
 
   // Touch has no hover: its enter and leave bracket the press, so a touch
@@ -243,19 +251,19 @@ export const attachControlReasonHint = ({
   control.addEventListener("pointerenter", onPointerEnter);
   control.addEventListener("pointerleave", onPointerLeave);
   control.addEventListener("pointerdown", onPointerDown);
-  control.addEventListener("focusin", show);
+  control.addEventListener("focusin", showOnKeyboardFocus);
   control.addEventListener("focusout", onFocusOut);
   hint.addEventListener("pointerenter", onHintPointerEnter);
   hint.addEventListener("pointerleave", onHintPointerLeave);
   hint.addEventListener("mousedown", keepFocus);
-  if (hasFocus()) show();
+  showOnKeyboardFocus();
 
   return () => {
     hide();
     control.removeEventListener("pointerenter", onPointerEnter);
     control.removeEventListener("pointerleave", onPointerLeave);
     control.removeEventListener("pointerdown", onPointerDown);
-    control.removeEventListener("focusin", show);
+    control.removeEventListener("focusin", showOnKeyboardFocus);
     control.removeEventListener("focusout", onFocusOut);
     hint.removeEventListener("pointerenter", onHintPointerEnter);
     hint.removeEventListener("pointerleave", onHintPointerLeave);
