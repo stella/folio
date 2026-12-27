@@ -48,6 +48,18 @@ jobs:
           FOLIO_SCENARIO_LONG_FUZZ: "1"
           FOLIO_SCENARIO_LONG_STEPS: ${{ matrix.steps }}
           FOLIO_SCENARIO_LONG_OUTPUT: ${{ github.workspace }}/test-results/long-fuzz
+      # One leg runs it: the table takes no seed and is the same everywhere.
+      - name: Check every sequence of three edits on two controls
+        if: ${{ !cancelled() && matrix.steps == 200 }}
+        working-directory: packages/docx-core
+        run: |
+          set -o pipefail
+          mkdir -p "$OUTPUT"
+          bun test ./src/ops/__tests__/controlSequences.test.ts -t "three edits" 2>&1 | tee "$OUTPUT/three-edits.log"
+        env:
+          CI: "true"
+          OUTPUT: ${{ github.workspace }}/test-results/long-fuzz
+          PROPERTY_TEST_NUM_RUNS_FACTOR: "10"
       - name: Preserve full and minimized traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

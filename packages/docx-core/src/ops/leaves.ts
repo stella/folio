@@ -30,6 +30,7 @@ import type {
 import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { structurallyEqual } from "./equality";
 import {
+  canHold,
   childrenOf,
   inlineWidth,
   isInlineContainer,
@@ -331,6 +332,16 @@ export const ownRunPropertyChanges = (
   visit(result);
   return out;
 };
+
+/** Whether a record's content model admits every one of the items. */
+export const canHoldNodes = (
+  node: InlineNode,
+  items: readonly ParagraphContent[],
+): boolean =>
+  node.type !== "run" &&
+  !isRunContent(node) &&
+  isInlineContainer(node) &&
+  canHold(node, items);
 
 /** The same run or container holding other children. */
 export const rebuildNode = (

@@ -477,6 +477,30 @@ const narrowChildren = <Child extends ParagraphContent>(
   return out;
 };
 
+/** Whether a container's content model admits every one of the items. */
+export const canHold = (
+  container: InlineContainer,
+  items: readonly ParagraphContent[],
+): boolean => {
+  switch (container.type) {
+    case "hyperlink":
+      return items.every(isHyperlinkChild);
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return items.every(isTrackedChild);
+    case "inlineSdt":
+      return items.every(isInlineSdtChild);
+    case "inlineWrapper":
+      return true;
+    default: {
+      const unreachable: never = container;
+      return unreachable;
+    }
+  }
+};
+
 /** The same container holding other children. */
 export const withChildren = (
   container: InlineContainer,

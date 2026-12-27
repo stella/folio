@@ -31,7 +31,12 @@ import {
   rebuildNode,
   withNestedRecords,
 } from "./leaves";
-import { isAddedRevision, isTrackedWrapper } from "./review";
+import {
+  isAddedRevision,
+  isRemovedRevisionNode,
+  isTrackedWrapper,
+  type TrackedWrapper,
+} from "./review";
 import {
   identitySlots,
   withInlineIdentity,
@@ -87,12 +92,19 @@ type BindDeferredIdentitiesOptions = {
   before: readonly Paragraph[];
   after: readonly Paragraph[];
 };
-/** Deferred seam references follow the actual source wrapper's freshened fragments. */
+/**
+ * Deferred seam references follow the actual source wrapper's freshened
+ * fragments. A removal holds a seam at one edge: cut in pieces, the piece
+ * with that edge holds it under its own id, and the others hold none.
+ */
 const bindDeferredIdentities = ({
   before,
   after,
 }: BindDeferredIdentitiesOptions): Paragraph[] => {
   const references = new Map<number, Set<number>>();
+  /** The pieces of each removal under its source id, in document order. */
+  const removed = new Map<number, TrackedWrapper[]>();
+  const places = new Map<InlineNode, number>();
   type CollectOptions = {
     oldNodes: readonly InlineNode[];
     freshNodes: readonly InlineNode[];
@@ -111,6 +123,12 @@ const bindDeferredIdentities = ({
         ids.add(fresh.info.id);
         references.set(old.info.id, ids);
       }
+      places.set(fresh, places.size);
+      if (isRemovedRevisionNode(old) && isRemovedRevisionNode(fresh)) {
+        const pieces = removed.get(old.info.id) ?? [];
+        pieces.push(fresh);
+        removed.set(old.info.id, pieces);
+      }
       collect({
         oldNodes: childNodes(old) ?? [],
         freshNodes: childNodes(fresh) ?? [],
@@ -123,6 +141,39 @@ const bindDeferredIdentities = ({
       panic("Freshening preserves each source paragraph position.");
     collect({ oldNodes: old.content, freshNodes: fresh.content });
   }
+  const cutRemovals = new Map(
+    [...removed].filter(
+      ([, pieces]) => new Set(pieces.map(({ info }) => info.id)).size > 1,
+    ),
+  );
+  /** The ids a seam held by `holder` waits on where it named `blocker`. */
+  const waitedOn = (holder: InlineNode, blocker: number): Iterable<number> => {
+    const added = references.get(blocker);
+    if (added !== undefined) return added;
+    const pieces = cutRemovals.get(blocker);
+    if (pieces === undefined) return [blocker];
+    const own = pieces.find((piece) => piece === holder);
+    if (own !== undefined) return [own.info.id];
+    // The seam is where the removal and the holder meet: at the piece next to it.
+    const place = places.get(holder) ?? 0;
+    const isBefore = (piece: InlineNode): boolean =>
+      (places.get(piece) ?? 0) < place;
+    if (pieces.every(isBefore))
+      return pieces.slice(-1).map(({ info }) => info.id);
+    if (!pieces.some(isBefore))
+      return pieces.slice(0, 1).map(({ info }) => info.id);
+    return pieces.map(({ info }) => info.id);
+  };
+  /** Whether a piece of a cut removal lacks the edge its seam is at. */
+  const lostSeam = (
+    node: InlineNode,
+    { edge }: DeferredRemovalGroup,
+  ): boolean =>
+    [...cutRemovals.values()].some(
+      (pieces) =>
+        pieces.some((piece) => piece === node) &&
+        pieces.at(edge === "end" ? -1 : 0) !== node,
+    );
   const rewrite = (nodes: readonly InlineNode[]): readonly InlineNode[] => {
     let changed = false;
     const out: InlineNode[] = [];
@@ -146,19 +197,21 @@ const bindDeferredIdentities = ({
             ...group,
             blockers: [
               ...new Set(
-                group.blockers.flatMap((id) => [
-                  ...(references.get(id) ?? [id]),
-                ]),
+                group.blockers.flatMap((id) => [...waitedOn(node, id)]),
               ),
             ],
           });
           const deferredRemove = canonicalDeferredGroups(
-            groups.map(remapGroup),
+            groups.flatMap((group: DeferredRemovalGroup) =>
+              lostSeam(node, group) ? [] : [remapGroup(group)],
+            ),
           );
+          const { deferredRemove: _held, ...joins } = node.resolutionJoins;
           own = Object.assign({}, node, {
-            resolutionJoins: Object.assign({}, node.resolutionJoins, {
-              deferredRemove,
-            }),
+            resolutionJoins: Object.assign(
+              joins,
+              deferredRemove.length === 0 ? {} : { deferredRemove },
+            ),
           });
         }
       }
