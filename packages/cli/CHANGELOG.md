@@ -1,5 +1,14 @@
 # @stll/folio-cli
 
+## 0.11.8
+
+### Patch Changes
+
+- Updated dependencies [[`0764816`](https://github.com/stella/folio/commit/07648168450a04d6ef30769d65e3e8b7b9dbb346), [`204cb5a`](https://github.com/stella/folio/commit/204cb5ad92fad3114ee81c7ef6a414a1b955ae32), [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671), [`7d53888`](https://github.com/stella/folio/commit/7d538885d6a5e47a707e5145b4d3aee5f2ff20f7), [`deca71b`](https://github.com/stella/folio/commit/deca71b8cc885ae7116e69a576631427fe0533d5), [`8b83265`](https://github.com/stella/folio/commit/8b8326571ab8b796ab0d905a2084b46facfc765a), [`dc98158`](https://github.com/stella/folio/commit/dc98158371f067d0da4f6846c51ad912c038555d), [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c), [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6), [`b167136`](https://github.com/stella/folio/commit/b167136da35bd1a5dcc4ab3f746f0994751950b0), [`b13ab1f`](https://github.com/stella/folio/commit/b13ab1f1811a32ca28e25f3270b273c1e147b07f), [`6029534`](https://github.com/stella/folio/commit/60295341a383f00045db544a97cecf18962f5584), [`5847ed2`](https://github.com/stella/folio/commit/5847ed2ef0a330a352bb36ad7582532e15de1451), [`e3096e1`](https://github.com/stella/folio/commit/e3096e1e91d95007bb9a57c9ce113ba138a15d56), [`04d364b`](https://github.com/stella/folio/commit/04d364bfb448072c16842f19968997c3cee0594e), [`87e9f53`](https://github.com/stella/folio/commit/87e9f5370c4ca22ba7cac9a588d70b50ccc2d54e)]:
+  - @stll/folio-core@0.109.0
+  - @stll/docx-core@0.66.0
+  - @stll/folio-agents@0.23.8
+
 ## 0.11.7
 
 ### Patch Changes

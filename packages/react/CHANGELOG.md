@@ -1,5 +1,27 @@
 # @stll/folio-react
 
+## 0.55.0
+
+### Minor Changes
+
+- [#5107](https://github.com/stella/folio/pull/5107) [`e26cbd3`](https://github.com/stella/folio/commit/e26cbd3519bec28a7d2ca77c06d1b753dcaedd82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The npm package ships its built files without a second copy as TypeScript source, about half its former size. The `aot` export condition, which pointed at that source, is gone from this browser package; `@stll/folio-core` and `@stll/docx-core` keep it.
+
+- [#5107](https://github.com/stella/folio/pull/5107) [`e26cbd3`](https://github.com/stella/folio/commit/e26cbd3519bec28a7d2ca77c06d1b753dcaedd82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@types/react` and `@types/react-dom` are optional peer dependencies instead of dependencies, so the editor's types use the version the app installs. A TypeScript app that has neither package in its own dependencies adds them.
+
+- [#5094](https://github.com/stella/folio/pull/5094) [`87e9f53`](https://github.com/stella/folio/commit/87e9f5370c4ca22ba7cac9a588d70b50ccc2d54e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `onUnreportedChange`, an optional callback for a change `onChange` has not reported when the editor closes or another document opens in it. It receives the host's own copy of the document, text still being composed included, and the `source` that document was opened from. Vue also emits it as `unreported-change`. `onChange` and `update:document` behave as before.
+
+### Patch Changes
+
+- [#5087](https://github.com/stella/folio/pull/5087) [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the document and its edits when a React editor is hidden and shown again, and report an edit made just before to `onChange` once the editor is shown. In a room, or after a failed load, the editor opens the host's source again. An opened document has one wait for its first layout, also when its view mounts during that wait. A malformed model given to `loadDocument` leaves a running load alone.
+
+- [#5043](https://github.com/stella/folio/pull/5043) [`8b83265`](https://github.com/stella/folio/commit/8b8326571ab8b796ab0d905a2084b46facfc765a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the template preview values and AI suggestions a host pushes into the open editor, and follow a host that replaces or removes the plugin holding them. Where a host passes a plugin the editor also adds, the host's stands. The caret after a painted value stands after its last letter, a value is one piece to the caret, a click, the arrow keys and a double click, however many lines it takes, and the Vue editor paints each value once, with the preview styles. The Vue editor counts double and triple clicks as the browser does. What a host shows while text is being composed stays once the composition ends. A suggestion or a citation stays on the text it marks when text before it in the same paragraph changes.
+
+- [#5103](https://github.com/stella/folio/pull/5103) [`dc98158`](https://github.com/stella/folio/commit/dc98158371f067d0da4f6846c51ad912c038555d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show why a control cannot act on hover, touch and keyboard focus only, so a toolbar menu opened with the mouse leaves its other tools free to press.
+
+- [#5095](https://github.com/stella/folio/pull/5095) [`865ded3`](https://github.com/stella/folio/commit/865ded3e94ccb92dc7a0e7e90261723b730ce489) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the focus on a tool in the toolbar's "…" popup when the toolbar measures its tools again, such as after the first tracked change or a change of text size. The focus went to the "…" button.
+- Updated dependencies [[`0764816`](https://github.com/stella/folio/commit/07648168450a04d6ef30769d65e3e8b7b9dbb346), [`204cb5a`](https://github.com/stella/folio/commit/204cb5ad92fad3114ee81c7ef6a414a1b955ae32), [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671), [`7d53888`](https://github.com/stella/folio/commit/7d538885d6a5e47a707e5145b4d3aee5f2ff20f7), [`deca71b`](https://github.com/stella/folio/commit/deca71b8cc885ae7116e69a576631427fe0533d5), [`8b83265`](https://github.com/stella/folio/commit/8b8326571ab8b796ab0d905a2084b46facfc765a), [`dc98158`](https://github.com/stella/folio/commit/dc98158371f067d0da4f6846c51ad912c038555d), [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c), [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6), [`b167136`](https://github.com/stella/folio/commit/b167136da35bd1a5dcc4ab3f746f0994751950b0), [`b13ab1f`](https://github.com/stella/folio/commit/b13ab1f1811a32ca28e25f3270b273c1e147b07f), [`6029534`](https://github.com/stella/folio/commit/60295341a383f00045db544a97cecf18962f5584), [`5847ed2`](https://github.com/stella/folio/commit/5847ed2ef0a330a352bb36ad7582532e15de1451), [`04d364b`](https://github.com/stella/folio/commit/04d364bfb448072c16842f19968997c3cee0594e), [`87e9f53`](https://github.com/stella/folio/commit/87e9f5370c4ca22ba7cac9a588d70b50ccc2d54e)]:
+  - @stll/folio-core@0.109.0
+
 ## 0.54.0
 
 ### Minor Changes

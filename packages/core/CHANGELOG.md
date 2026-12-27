@@ -1,5 +1,46 @@
 # @stll/folio-core
 
+## 0.109.0
+
+### Minor Changes
+
+- [#5084](https://github.com/stella/folio/pull/5084) [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When the text of a suggested replacement goes back into a room's document, the text it replaced is struck again with it, in one step to undo.
+
+- [#5066](https://github.com/stella/folio/pull/5066) [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text a person typed or pasted in an edit the room cannot merge goes back into the document where its place is now, as its author typed it. `localEditRefused` then carries `textReturned`.
+
+- [#5094](https://github.com/stella/folio/pull/5094) [`87e9f53`](https://github.com/stella/folio/commit/87e9f5370c4ca22ba7cac9a588d70b50ccc2d54e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `onUnreportedChange`, an optional callback for a change `onChange` has not reported when the editor closes or another document opens in it. It receives the host's own copy of the document, text still being composed included, and the `source` that document was opened from. Vue also emits it as `unreported-change`. `onChange` and `update:document` behave as before.
+
+### Patch Changes
+
+- [#5099](https://github.com/stella/folio/pull/5099) [`0764816`](https://github.com/stella/folio/commit/07648168450a04d6ef30769d65e3e8b7b9dbb346) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept all, reject all and block deletes work in a paragraph where the markers of an emptied move or comment range stand around another range's marker. The markers keep the order they were written in.
+
+- [#5080](https://github.com/stella/folio/pull/5080) [`204cb5a`](https://github.com/stella/folio/commit/204cb5ad92fad3114ee81c7ef6a414a1b955ae32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A content control bound to a document property shows the property's value when a file opens, also where the file holds an older text. Splitting the control's paragraph, or pasting paragraphs before it, now saves the value that was shown.
+
+- [#5087](https://github.com/stella/folio/pull/5087) [`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the document and its edits when a React editor is hidden and shown again, and report an edit made just before to `onChange` once the editor is shown. In a room, or after a failed load, the editor opens the host's source again. An opened document has one wait for its first layout, also when its view mounts during that wait. A malformed model given to `loadDocument` leaves a running load alone.
+
+- [#5093](https://github.com/stella/folio/pull/5093) [`7d53888`](https://github.com/stella/folio/commit/7d538885d6a5e47a707e5145b4d3aee5f2ff20f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A block put after a paragraph whose break is pending removal copies the formatting of that paragraph, and a heading inserted there by another pending change keeps its style for itself.
+
+- [#5092](https://github.com/stella/folio/pull/5092) [`deca71b`](https://github.com/stella/folio/commit/deca71b8cc885ae7116e69a576631427fe0533d5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Put a block inserted before a paragraph or table right before it, after a paragraph whose deletion is pending there, so that rejecting the deletion leaves the block where it was put. Blocks one batch puts on either side of such a paragraph stand in document order once the deletion is accepted, not in the order the batch lists them.
+
+- [#5043](https://github.com/stella/folio/pull/5043) [`8b83265`](https://github.com/stella/folio/commit/8b8326571ab8b796ab0d905a2084b46facfc765a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the template preview values and AI suggestions a host pushes into the open editor, and follow a host that replaces or removes the plugin holding them. Where a host passes a plugin the editor also adds, the host's stands. The caret after a painted value stands after its last letter, a value is one piece to the caret, a click, the arrow keys and a double click, however many lines it takes, and the Vue editor paints each value once, with the preview styles. The Vue editor counts double and triple clicks as the browser does. What a host shows while text is being composed stays once the composition ends. A suggestion or a citation stays on the text it marks when text before it in the same paragraph changes.
+
+- [#5103](https://github.com/stella/folio/pull/5103) [`dc98158`](https://github.com/stella/folio/commit/dc98158371f067d0da4f6846c51ad912c038555d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show why a control cannot act on hover, touch and keyboard focus only, so a toolbar menu opened with the mouse leaves its other tools free to press.
+
+- [#5098](https://github.com/stella/folio/pull/5098) [`b167136`](https://github.com/stella/folio/commit/b167136da35bd1a5dcc4ab3f746f0994751950b0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A suggested insertion or deletion of table rows records the words beside spelling marks and other markup that shows nothing, so every word of a deleted row is struck and every word of an inserted one is marked. Such a cell can hold a field too: deleting its row was refused before.
+
+- [#5096](https://github.com/stella/folio/pull/5096) [`b13ab1f`](https://github.com/stella/folio/commit/b13ab1f1811a32ca28e25f3270b273c1e147b07f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Deleting a table row that starts a vertical merge hands the merged cell on to the next row also where the merge is a pending change. A table edit that would leave a pending merge without the cell it starts from is refused with `pendingTableChange`: resolve that merge first.
+
+- [#5097](https://github.com/stella/folio/pull/5097) [`6029534`](https://github.com/stella/folio/commit/60295341a383f00045db544a97cecf18962f5584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save the definition of a new list where the numbering part of the file is empty or has no definitions yet, and of a new style where the file has no main document part. Both were left out, so the paragraphs opened without them. A list that cannot be written into the part it belongs in now fails the save with `DocxPackageFidelityError`, as a style does.
+
+- [#5091](https://github.com/stella/folio/pull/5091) [`5847ed2`](https://github.com/stella/folio/commit/5847ed2ef0a330a352bb36ad7582532e15de1451) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every tracked change its own when a decision removes what stood between two of them, an added paragraph break or other content. Accepting or rejecting one of the changes left there decides that change only.
+
+  All editors of a shared room and the room itself have to run the same version. Save a room that has stored history to a new base document before the update: an undo recorded before it may not replay, and such a room is then refused with `restoreFailed`, its records left as they are.
+
+- [#5081](https://github.com/stella/folio/pull/5081) [`04d364b`](https://github.com/stella/folio/commit/04d364bfb448072c16842f19968997c3cee0594e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked change in a text box is listed once. A file holds a text box twice, as a drawing and as a picture for older readers, and the change in the second copy was listed as another, unsupported one, after a save and in files other editors wrote. A change only one of the copies states is still listed.
+- Updated dependencies [[`c516636`](https://github.com/stella/folio/commit/c516636fc9a557319d25702536be329fae1db8ab), [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c), [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6), [`b167136`](https://github.com/stella/folio/commit/b167136da35bd1a5dcc4ab3f746f0994751950b0), [`b13ab1f`](https://github.com/stella/folio/commit/b13ab1f1811a32ca28e25f3270b273c1e147b07f), [`5847ed2`](https://github.com/stella/folio/commit/5847ed2ef0a330a352bb36ad7582532e15de1451), [`e3096e1`](https://github.com/stella/folio/commit/e3096e1e91d95007bb9a57c9ce113ba138a15d56)]:
+  - @stll/utf8-boundaries@0.3.0
+  - @stll/docx-core@0.66.0
+
 ## 0.108.0
 
 ### Minor Changes
