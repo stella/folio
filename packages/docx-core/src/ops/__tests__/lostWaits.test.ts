@@ -129,6 +129,23 @@ describe("a direct deletion of what a join waits on", () => {
     expectDecidable(after);
   });
 
+  test.each([
+    ["the struck text before it", 0, 1, "bcdg"],
+    ["the struck text after it", 4, 5, "abcd"],
+    ["the insertion between them", 1, 4, "ag"],
+    ["the struck text after it, with the insertion", 1, 5, "a"],
+  ] as const)("after a rejection, %s", (_name, from, to, left) => {
+    const rejected = applied(source, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [1, 4],
+      decision: REVISION_DECISIONS.REJECT,
+    });
+    const after = applied(rejected, deletion(from, to));
+    expect(textOf(contentOf(after))).toBe(left);
+    expectDecidable(after);
+  });
+
   test("a second deletion of what is left applies", () => {
     const first = applied(source, deletion(3, 9));
     const second = applied(first, deletion(0, 2));
