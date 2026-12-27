@@ -86,6 +86,10 @@ const maximumWasmBindgenRuntimeBytes = 1536;
 // against the prior budget of 333,536, rounded to 512-byte increments.
 const maximumRawzipBytes = 2048;
 
+// The quick-xml 0.43.0 parser update. Measured raw size 338,876 bytes
+// against the prior budget of 335,584, rounded to 512-byte increments.
+const maximumQuickXmlBytes = 3584;
+
 const kernel = {
   label: "DOCX kernel",
   crate: "stella-docx-kernel",
@@ -113,7 +117,8 @@ const kernel = {
     maximumFlatOpcMainProjectionBytes +
     maximumUnicode18ScriptTablesBytes +
     maximumWasmBindgenRuntimeBytes +
-    maximumRawzipBytes,
+    maximumRawzipBytes +
+    maximumQuickXmlBytes,
   maximumBrotliBytes:
     100 * 1024 +
     maximumReviewDetailBrotliBytes +
