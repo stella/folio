@@ -10,7 +10,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { panic } from "better-result";
@@ -453,6 +453,17 @@ export type PagedEditorProps = {
    * document model, and the document the host owns.
    */
   onDocumentChange?: (change: DocumentChange) => void;
+  /**
+   * The editor closes or is hidden with a change it has not reported. Returns
+   * whether the host was told; if not, the editor reports it once shown again.
+   */
+  onUnreportedChange?: (model: ReadonlyDocument) => boolean;
+  /**
+   * Receives a function that takes over a change still unreported: it returns
+   * the document model, or null without one, and the editor no longer reports
+   * it. Ends an open composition.
+   */
+  takeUnreportedRef?: Ref<() => ReadonlyDocument | null>;
   /** Callback when a readonly user action would mutate the document. */
   onReadOnlyEditAttempt?: () => void;
   /** Fires when the editor receives a copy event. */
@@ -1565,6 +1576,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       showMarginGuides = false,
       marginGuideColor,
       onDocumentChange,
+      onUnreportedChange,
+      takeUnreportedRef,
       onReadOnlyEditAttempt,
       onCopy,
       onCut,
@@ -1727,6 +1740,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const openingRef = useRef(onOpeningPreview);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
+    const onUnreportedChangeRef = useRef(onUnreportedChange);
     const onPagesLayoutRef = useRef(onPagesLayout);
     const onErrorRef = useRef(onError);
 
@@ -1737,6 +1751,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       openingRef.current = onOpeningPreview;
       onEditorViewReadyRef.current = onEditorViewReady;
       onDocumentChangeRef.current = onDocumentChange;
+      onUnreportedChangeRef.current = onUnreportedChange;
       onPagesLayoutRef.current = onPagesLayout;
       onErrorRef.current = onError;
     }, [
@@ -1745,6 +1760,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onEditorViewReady,
       onOpeningPreview,
       onDocumentChange,
+      onUnreportedChange,
       onPagesLayout,
       onError,
     ]);
@@ -2677,37 +2693,40 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       });
     }, [documentChangeNotifier, noteChangeNotifier]);
 
+    const takeUnreportedDocument = useCallback((): ReadonlyDocument | null => {
+      changeNotifiers.finishComposition();
+      if (!changeNotifiers.takePending()) return null;
+      return (
+        hiddenPMRef.current?.readCanonicalDocument() ?? documentModelRef.current
+      );
+    }, [changeNotifiers]);
+
+    useImperativeHandle(takeUnreportedRef, () => takeUnreportedDocument, [
+      takeUnreportedDocument,
+    ]);
+
     // A hidden editor loses its session, so its document model takes an edit
-    // still unreported; shown again, the editor reports it. A layout cleanup
-    // runs while the editors below still stand.
+    // still unreported; shown again, the editor reports it if the host was
+    // not told. A layout cleanup runs while the editors below still stand.
     const isReportWaitingRef = useRef(false);
     useLayoutEffect(() => {
       if (isReportWaitingRef.current) scheduleModelNotification();
       isReportWaitingRef.current = false;
       return () => {
-        changeNotifiers.finishComposition();
-        const isBodyPending = documentChangeNotifier.isPending();
-        isReportWaitingRef.current =
-          isBodyPending || noteChangeNotifier.isPending();
-        changeNotifiers.cancelAll();
-        if (!isBodyPending) return;
-        const model = hiddenPMRef.current?.readCanonicalDocument() ?? null;
-        if (model) onDocumentChangeRef.current?.({ model, forHost: null });
+        const model = takeUnreportedDocument();
+        if (!model) return;
+        onDocumentChangeRef.current?.({ model, forHost: null });
+        const isHostTold = onUnreportedChangeRef.current?.(model) ?? false;
+        isReportWaitingRef.current = !isHostTold;
       };
-    }, [
-      changeNotifiers,
-      documentChangeNotifier,
-      noteChangeNotifier,
-      scheduleModelNotification,
-    ]);
+    }, [scheduleModelNotification, takeUnreportedDocument]);
 
     const notifiedDocumentRef = useRef(documentIdentity);
     useLayoutEffect(() => {
       if (notifiedDocumentRef.current === documentIdentity) return;
       notifiedDocumentRef.current = documentIdentity;
       // An edit still unreported is dropped: by now the host's handlers are
-      // about the next document. A host that wants it reads the document
-      // before it opens another.
+      // about the next document. `onUnreportedChange` has had it before.
       changeNotifiers.cancelAll();
       // Controls placed on the replaced pages hold positions in them.
       setTableInsertButton(null);

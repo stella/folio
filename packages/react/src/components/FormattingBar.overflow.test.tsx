@@ -305,6 +305,28 @@ test("a tool that moves from the popup into the bar takes the focus along", asyn
   );
 });
 
+test("a tool in the popup keeps the focus while the bar measures its tools again", async () => {
+  const { bar, tools, more, setHasChanges } = await mountBar(420);
+  await act(async () => more()?.click());
+  const next = () => inPopup('button[aria-label="Next"]');
+  const pressed = next();
+  await act(async () => pressed.focus());
+  // The first tracked change gives the tool a place in the bar's order, so its
+  // width is read there; this bar has no room for it.
+  await setHasChanges(true);
+  expect(tools()).not.toContain("changes");
+  expect(pressed.isConnected).toBe(false);
+  expect(document.activeElement).toBe(next());
+
+  const link = () => inPopup('[data-testid="toolbar-insert-link"]');
+  const measured = link();
+  await act(async () => measured.focus());
+  await relayout({ text: 1.1 });
+  expect(bar.querySelector('[data-testid="toolbar-insert-link"]')).toBe(null);
+  expect(measured.isConnected).toBe(false);
+  expect(document.activeElement).toBe(link());
+});
+
 test("a tool pressed in the popup keeps the focus its command took to the text", async () => {
   const text = document.createElement("textarea");
   document.body.append(text);

@@ -15,7 +15,6 @@ import {
   blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
 } from "./anchoredTextBoxes";
-import { expectParagraphAttrs } from "./attrs";
 import { paragraphGoes, tableGoes } from "./tableRunIn";
 
 const isTable = (node: PMNode): boolean =>
@@ -28,71 +27,28 @@ const goesWhole = (block: PMNode): boolean =>
     : paragraphGoes(block, "accept");
 
 /**
- * Whether `paragraph` carries a comment range boundary or marked comment text.
- * Before a table or another non-paragraph block, deleting such a paragraph
- * directly leaves its comment boundary ahead of the block, so an insertion
- * before that block must stay after the pending-deleted paragraph rather than
- * jumping ahead of its boundary.
+ * The gap a block put on `side` of the block at `boundary` lands in: right
+ * beside that block, where the batch named it, also when a paragraph beside
+ * it is pending deletion. Rejecting that deletion then leaves the block on
+ * the side it was put. Tables pending deletion right before `boundary` are
+ * the exception: a block put before `boundary` lands before them, so blocks
+ * put on either side of them keep the batch's order, as they do once the
+ * tables are removed directly. A paragraph pending deletion in front of those
+ * tables parts the two sides again, so there the block stays beside its own.
  */
-const carriesCommentRange = (paragraph: PMNode): boolean => {
-  let carries = false;
-  paragraph.descendants((node) => {
-    if (carries) return false;
-    if (
-      node.type.name === "commentRangeBoundary" ||
-      node.type.name === "rangeAnchor" ||
-      node.marks.some((mark) => mark.type.name === "comment")
-    ) {
-      carries = true;
-      return false;
-    }
-    return true;
-  });
-  return carries;
-};
-
-/** The gap a block put on `side` of the block at `boundary` lands in. */
 export const insertionGap = (
   doc: PMNode,
   boundary: number,
   side: "before" | "after",
 ): number => {
-  // Put after a block, paragraph or table, it lands right after it, even
-  // after one accepting removes: the batch named that place. Put before
-  // one, it lands before the blocks right before `boundary` that accepting
-  // removes whole, tables and paragraphs alike: accepted, the two sides of
-  // those blocks are one gap, so blocks put on either side of them share
-  // it, as they do once those blocks are removed directly. A paragraph a pending join runs into,
-  // from words before it whose break goes, is part of that join rather than
-  // the gap (`pendingJoinEnd` reads where the join ends), so the gap stops
-  // after it, past the tables before it alone.
   if (side === "after") return boundary;
-  const $boundary = doc.resolve(boundary);
-  const removed = [];
-  let reached = blockWithItsTextBoxesBefore($boundary);
-  while (reached !== null && goesWhole(reached.node)) {
-    removed.push(reached);
-    reached = blockWithItsTextBoxesBefore(doc.resolve(reached.position));
-  }
-  // Accepting removes a break pending deletion, or a move's source.
-  const reachedMark =
-    reached?.node.type.name === "paragraph"
-      ? expectParagraphAttrs(reached.node).pPrMark?.kind
-      : undefined;
-  const joinReaches = reachedMark === "del" || reachedMark === "moveFrom";
-  const following = $boundary.nodeAfter;
-  const beforeNonParagraph =
-    following !== null && following.type.name !== "paragraph";
   let at = boundary;
-  for (const { node, position } of removed) {
-    if (
-      !isTable(node) &&
-      (joinReaches || (beforeNonParagraph && carriesCommentRange(node)))
-    )
-      return at;
-    at = position;
+  let block = blockWithItsTextBoxesBefore(doc.resolve(at));
+  while (block !== null && isTable(block.node) && goesWhole(block.node)) {
+    at = block.position;
+    block = blockWithItsTextBoxesBefore(doc.resolve(at));
   }
-  return at;
+  return block !== null && goesWhole(block.node) ? boundary : at;
 };
 
 /**

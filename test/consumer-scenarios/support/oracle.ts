@@ -3542,8 +3542,9 @@ const goesWhole = (row: ModelRow): boolean =>
 /**
  * The blocks inserted between `row` and its neighbour on `position`'s side,
  * and the row whose gap that is. An insertion after one block and one before
- * the next land in one gap, in batch order, past the blocks between them that
- * accepting removes whole. A block a pending join runs through stops that.
+ * the next land in one gap, in batch order, past the tables between them that
+ * accepting removes. A paragraph pending deletion between them parts it: each
+ * stands on the side it was put. A block a pending join runs through stops it.
  *
  * This is the engine's rule, read on the model rather than imported, since
  * the scenarios run against published packages: a block put after a block,
@@ -3558,15 +3559,20 @@ const gapOf = (
   position: "before" | "after",
 ): { gap: ModelRow[]; bordering: ModelRow } => {
   if (position === "after") return { gap: row.after, bordering: row };
+  const index = model.rows.indexOf(row) - 1;
+  const beside = model.rows[index];
   let at = row;
-  for (let index = model.rows.indexOf(row) - 1; ; index--) {
-    const previous = model.rows[index];
+  for (let earlier = index; ; earlier--) {
+    const previous = model.rows[earlier];
     if (!previous || previous.pendingJoin)
       return { gap: at.before, bordering: at };
     // A block already inserted after a disappearing row still stands in
     // the gap. A later insertion before the follower goes after that block.
     if (previous.after.length > 0 || !goesWhole(previous))
       return { gap: previous.after, bordering: previous };
+    // Tables in front of `row` do not join its side with the other one here.
+    if (beside !== undefined && previous.pre?.table === undefined)
+      return { gap: beside.after, bordering: beside };
     at = previous;
   }
 };

@@ -1100,9 +1100,6 @@
   "tracked-changes deleteBlock:0 deleteBlock:2 splitBlock:0": [
     "3 op2: batch skipped removedContent; replay skipped staleRange"
   ],
-  "tracked-changes deleteBlock:0 insertBeforeBlock:1": [
-    "2 document c3170de79f9e"
-  ],
   "tracked-changes deleteBlock:0 mergeBlockWithNext:0": [
     "2 op1: batch skipped removedContent; replay applied",
     "2 document f231df667cbc"
@@ -1136,9 +1133,6 @@
   "tracked-changes deleteBlock:1 deleteBlock:3 splitBlock:3": [
     "3 op2: batch skipped removedContent; replay skipped staleRange"
   ],
-  "tracked-changes deleteBlock:1 insertBeforeBlock:2": [
-    "2 document 94381097fb65"
-  ],
   "tracked-changes deleteBlock:1 mergeBlockWithNext:1": [
     "2 op1: batch skipped removedContent; replay applied",
     "2 document 364a8b8e8140"
@@ -1171,9 +1165,6 @@
   "tracked-changes deleteBlock:2 insertBeforeBlock:1 deleteBlock:2": [
     "3 op2: batch skipped removedContent; replay skipped noopOperation"
   ],
-  "tracked-changes deleteBlock:2 insertBeforeBlock:3": [
-    "2 document 880f82e87bba"
-  ],
   "tracked-changes deleteBlock:2 mergeBlockWithNext:2": [
     "2 op1: batch skipped removedContent; replay applied",
     "2 document b6d8961b266b"
@@ -1181,9 +1172,6 @@
   "tracked-changes deleteBlock:2 setBlockParagraphProperties:2": [
     "2 op1: batch applied; replay skipped pendingParagraphMarkDeletion",
     "2 document 6f27984888e1"
-  ],
-  "tracked-changes deleteBlock:2 setBlockParagraphProperties:4 insertBeforeBlock:3": [
-    "3 document 205e596b5a30"
   ],
   "tracked-changes deleteBlock:2 splitBlock:2": [
     "2 op1: batch skipped removedContent; replay skipped staleRange"
@@ -1199,9 +1187,6 @@
   "tracked-changes deleteBlock:3 deleteBlock:3": [
     "2 op1: batch skipped removedContent; replay skipped noopOperation"
   ],
-  "tracked-changes deleteBlock:3 insertBeforeBlock:4": [
-    "2 document b36a312a7adb"
-  ],
   "tracked-changes deleteBlock:3 mergeBlockWithNext:2 setBlockParagraphProperties:3": [
     "3 op2: batch applied; replay skipped pendingParagraphMarkDeletion"
   ],
@@ -1212,9 +1197,6 @@
   "tracked-changes deleteBlock:3 setBlockParagraphProperties:3": [
     "2 op1: batch applied; replay skipped pendingParagraphMarkDeletion",
     "2 document 34f9240ecf86"
-  ],
-  "tracked-changes deleteBlock:3 splitBlock:0 insertBeforeBlock:4": [
-    "3 document 54786315aff4"
   ],
   "tracked-changes deleteBlock:3 splitBlock:3": [
     "2 op1: batch skipped removedContent; replay skipped staleRange"

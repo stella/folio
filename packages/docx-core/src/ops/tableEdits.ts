@@ -140,7 +140,11 @@ import {
   ROW_GRID_FIELDS,
   statesOwnGrid,
 } from "./tablePropertyGeometry";
-import { rowsWithoutRow } from "./tableRowRemoval";
+import {
+  rowsWithoutRow,
+  STRANDED_MERGE_MESSAGE,
+  strandsAPendingMerge,
+} from "./tableRowRemoval";
 import { applyTableOp } from "./tables";
 import { trackTableRows } from "./tableTracking";
 import {
@@ -4267,6 +4271,15 @@ export const applyTableEdit = (
       document,
       inverse: [],
       touched: { modified: [], inserted: [], removed: [] },
+    });
+  if (
+    op.revision === undefined &&
+    strandsAPendingMerge(table, changed.value.rows)
+  )
+    return refuse({
+      op,
+      reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
+      message: STRANDED_MERGE_MESSAGE,
     });
   const leading =
     op.type === DOCUMENT_OP_TYPES.MERGE_CELLS

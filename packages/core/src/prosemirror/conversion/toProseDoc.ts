@@ -1706,6 +1706,8 @@ function convertParagraph(
     stacked.map((item) => item.content),
     stacked.map(({ stack }) => stack),
   );
+  const keepsBoundaryAt = (index: number): boolean =>
+    paragraphKeepsBoundaryNodes || emptyRanges.boundaryAt.has(index);
   for (const [index, { content, stack }] of stacked.entries()) {
     wrapperStack = stack;
     const anchored = emptyRanges.anchorAt.get(index);
@@ -1721,7 +1723,7 @@ function convertParagraph(
     switch (content.type) {
       case "commentRangeStart":
         openCommentIds.add(content.id);
-        if (paragraphKeepsBoundaryNodes) {
+        if (keepsBoundaryAt(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
@@ -1734,7 +1736,7 @@ function convertParagraph(
         break;
       case "commentRangeEnd":
         openCommentIds.delete(content.id);
-        if (paragraphKeepsBoundaryNodes) {
+        if (keepsBoundaryAt(index)) {
           emitInlineNodes(
             [
               schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, {
@@ -2172,7 +2174,7 @@ function convertTrackedChange(
       continue;
     } else if (item.type === "commentRangeStart") {
       openCommentIds.add(item.id);
-      if (preserveBoundaryOccurrences) {
+      if (preserveBoundaryOccurrences || emptyRanges.boundaryAt.has(index)) {
         itemNodes.push(
           schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, { marker: item }),
         );
@@ -2182,7 +2184,7 @@ function convertTrackedChange(
       }
     } else if (item.type === "commentRangeEnd") {
       openCommentIds.delete(item.id);
-      if (preserveBoundaryOccurrences) {
+      if (preserveBoundaryOccurrences || emptyRanges.boundaryAt.has(index)) {
         itemNodes.push(
           schema.node(COMMENT_RANGE_BOUNDARY_NODE_NAME, { marker: item }),
         );

@@ -41,6 +41,11 @@ export type DocumentLoaderHistory = {
   reset: (document: Document) => void;
 };
 
+/** What a host gave the editor to open. */
+export type DocumentSource = DocxInput | Document;
+
+type DocumentLoad = { generation: number; source: DocumentSource };
+
 export type DocumentLoaderCallbacks = {
   /** Editor history to reset/seed with the loaded document. */
   history: DocumentLoaderHistory;
@@ -56,6 +61,11 @@ export type DocumentLoaderCallbacks = {
   /** Called after parsing to report whether editing can preserve fidelity. */
   onCompatibilityChange:
     ((compatibility: DocxCompatibility) => void) | undefined;
+  /**
+   * Called when a load lands over a document, which can still be read, with
+   * what that one was opened from.
+   */
+  onLeaveDocument: (source: DocumentSource) => void;
   /** Clears UI state coupled to the previous document at the start of a load. */
   onReset: () => void;
   /** Sets the document loading slice of editor state. */
@@ -64,6 +74,7 @@ export type DocumentLoaderCallbacks = {
 
 export class DocumentLoaderManager {
   private loadGeneration = 0;
+  private source: DocumentSource | null = null;
   private callbacks: DocumentLoaderCallbacks;
   private heldNotes: ReadonlySet<string> = new Set();
 
@@ -74,6 +85,11 @@ export class DocumentLoaderManager {
   /** Re-bind the host callbacks (the adapter refreshes these every render). */
   setCallbacks(callbacks: DocumentLoaderCallbacks): void {
     this.callbacks = callbacks;
+  }
+
+  /** What the shown document was opened from; null before the first. */
+  openedSource(): DocumentSource | null {
+    return this.source;
   }
 
   /** Reset color/UI state coupled to the previous document. */
@@ -95,20 +111,20 @@ export class DocumentLoaderManager {
     const isReady = holdsUniqueSeedIds(doc);
     const generation = ++this.loadGeneration;
     if (isReady) {
-      this.commitParsedDocument(doc, generation);
+      this.commitParsedDocument(doc, { generation, source: doc });
       return;
     }
-    void this.loadCanonicalDocument(doc, generation);
+    void this.loadCanonicalDocument(doc, { generation, source: doc });
   }
 
   private async loadCanonicalDocument(
     doc: Document,
-    generation: number,
+    load: DocumentLoad,
   ): Promise<void> {
     const { history, onError, setDocumentLoadState } = this.callbacks;
     if (history.state === null) setDocumentLoadState({ status: "loading" });
     const prepared = await prepareCanonicalDocumentInput(doc);
-    if (this.loadGeneration !== generation) return;
+    if (this.loadGeneration !== load.generation) return;
     if (prepared.isErr()) {
       setDocumentLoadState({
         status: "error",
@@ -117,7 +133,7 @@ export class DocumentLoaderManager {
       onError?.(prepared.error);
       return;
     }
-    this.commitParsedDocument(prepared.value, generation);
+    this.commitParsedDocument(prepared.value, load);
   }
 
   /**
@@ -128,7 +144,14 @@ export class DocumentLoaderManager {
     return this.heldNotes;
   }
 
-  private commitParsedDocument(doc: Document, generation: number): void {
+  private commitParsedDocument(
+    doc: Document,
+    { generation, source }: DocumentLoad,
+  ): void {
+    if (this.source !== null) this.callbacks.onLeaveDocument(this.source);
+    // The host may have opened yet another document from there.
+    if (this.loadGeneration !== generation) return;
+    this.source = source;
     const {
       history,
       onCompatibilityChange,
@@ -186,7 +209,7 @@ export class DocumentLoaderManager {
       if (this.loadGeneration !== generation) {
         return;
       }
-      this.commitParsedDocument(doc, generation);
+      this.commitParsedDocument(doc, { generation, source: buffer });
     } catch (error) {
       if (this.loadGeneration !== generation) {
         return;

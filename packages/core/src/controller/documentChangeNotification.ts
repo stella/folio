@@ -32,6 +32,22 @@ type DocumentChangeNotifiersOptions = {
     readonly (Pick<EditorView, "composing" | "dom"> | null)[] | null;
 };
 
+/** Calls a host where nothing else would take what it throws. */
+export const callHost = (
+  call: () => void,
+  onError: (error: Error) => void,
+): void => {
+  try {
+    call();
+  } catch (error) {
+    try {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    } catch (thrown) {
+      globalThis.reportError(thrown);
+    }
+  }
+};
+
 // One owner for every notifier of a document, one per story or kind of change.
 // `cancelAll` is for the moment the document leaves the editor: a notification
 // does not say which document it is about, so later it would pass for one of
@@ -44,6 +60,8 @@ export const createDocumentChangeNotifiers = ({
 }: DocumentChangeNotifiersOptions): {
   create: () => DocumentChangeNotifier;
   cancelAll: () => void;
+  /** Cancels every notification; whether one was pending. */
+  takePending: () => boolean;
   /** Commits an open composition at once, as leaving its view does. */
   finishComposition: () => void;
 } => {
@@ -113,10 +131,17 @@ export const createDocumentChangeNotifiers = ({
     return notifier;
   };
 
+  const cancelAll = () => {
+    for (const notifier of notifiers) notifier.cancel();
+  };
+
   return {
     create,
-    cancelAll: () => {
-      for (const notifier of notifiers) notifier.cancel();
+    cancelAll,
+    takePending: () => {
+      const isPending = notifiers.some((notifier) => notifier.isPending());
+      cancelAll();
+      return isPending;
     },
     finishComposition: () => {
       for (const view of composingViews() ?? [])

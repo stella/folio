@@ -97,7 +97,9 @@ const deleted = async (
   return await reviewer.toBuffer();
 };
 
-test("insertions around a fully deleted pending insertion share one gap", async () => {
+// Each stands on the side of the pending paragraph it was put, whatever comes
+// of that paragraph's deletion.
+test("insertions around a fully deleted pending insertion stay on their sides", async () => {
   const saved = await deleted("canonical", false);
   for (const mode of ["tracked-changes", "suggested"] as const) {
     const reviewer = await FolioDocxReviewer.fromBuffer(saved, {
@@ -128,8 +130,8 @@ test("insertions around a fully deleted pending insertion share one gap", async 
     expect(result.skipped).toEqual([]);
     expect(texts(reviewer.toResolvedDocument("accept"))).toEqual([
       "First",
-      "One",
       "Two",
+      "One",
       "Final",
     ]);
   }

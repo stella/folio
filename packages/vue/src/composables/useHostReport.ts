@@ -14,6 +14,19 @@ const COMPONENT_EVENT_HANDLER = 6;
 const isHostListener = (value: unknown): value is HostListener =>
   typeof value === "function" || Array.isArray(value);
 
+/** Whether the host listens to an event now, however it spells the listener. */
+export const useHostListens = () => {
+  const instance =
+    getCurrentInstance() ?? panic("useHostListens runs in setup");
+  return (event: string): boolean => {
+    const given: Record<string, unknown> = instance.vnode.props ?? {};
+    const key = toHandlerKey(camelize(event));
+    return [key, `${key}Once`, toHandlerKey(event), `on-${event}`].some(
+      (name) => isHostListener(given[name]),
+    );
+  };
+};
+
 /**
  * Sends an event that has a declared callback to the host, once to each
  * listener. It adds to `emit` what that leaves out: a listener a template

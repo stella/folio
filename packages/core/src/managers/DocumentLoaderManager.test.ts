@@ -60,6 +60,7 @@ const makeCallbacks = (): {
       recorded.errors.push(error);
     },
     onCompatibilityChange: undefined,
+    onLeaveDocument: () => undefined,
     onReset: () => {
       recorded.events.push("onReset");
     },

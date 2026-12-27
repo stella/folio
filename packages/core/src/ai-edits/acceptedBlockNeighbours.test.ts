@@ -6,9 +6,12 @@
  * - A merge into a paragraph accepting removes, right before a table: the
  *   merged words run into the table's first cell. Either way, directly as
  *   tracked.
- * - Blocks put on either side of blocks accepting removes whole, tables and
- *   paragraphs, share one gap and keep the order the batch names them in, as
- *   they do once those blocks are removed directly.
+ * - Blocks put on either side of a table accepting removes share one gap and
+ *   keep the order the batch names them in, as they do once that table is
+ *   removed directly.
+ * - Around a paragraph accepting removes they stay on the sides they were put,
+ *   also where tables go with it: accepted, the batch reads as its operations
+ *   applied directly one at a time, whichever the batch names first.
  * - Deleting the paragraph a pending join runs into deletes the joined
  *   paragraph, which carries its id: the words joined into it go too, as
  *   deleting it directly after the join leaves nothing of it.
@@ -672,22 +675,22 @@ const removedRuns: Record<string, RemovedRun> = {
 
 describe("blocks put on either side of blocks accepting removes whole", () => {
   /**
-   * The removal in `removalMode`, then the batch in `mode`: the texts the
-   * source had, and the blocks once every change is accepted.
+   * The removal in `removalMode`, then each batch in `mode`: the blocks once
+   * every change is accepted.
    */
   type ReplayOptions = {
     session: HeadlessReviewerSession;
     run: RemovedRun;
     removalMode: Mode;
     mode: Mode;
-    operations: (reviewer: FolioDocxReviewer) => FolioDocumentOperation[];
+    batches: Insertion[][];
   };
   const replay = async ({
     session,
     run,
     removalMode,
     mode,
-    operations,
+    batches,
   }: ReplayOptions) => {
     const reviewer = await open(
       ["Opening clause.", ...run.between, "Closing clause."].join("\n\n"),
@@ -703,7 +706,14 @@ describe("blocks put on either side of blocks accepting removes whole", () => {
       return found;
     };
     expect(apply(reviewer, removalMode, run.removal(id)).skipped).toEqual([]);
-    expect(apply(reviewer, mode, operations(reviewer)).skipped).toEqual([]);
+    for (const batch of batches)
+      expect(
+        apply(
+          reviewer,
+          mode,
+          batch.map(({ operation }) => operation(reviewer)),
+        ).skipped,
+      ).toEqual([]);
     if (removalMode === "tracked-changes" && mode === "tracked-changes") {
       // Rejecting every change still gives the source back.
       expect(await rejected(reviewer, session)).toEqual(source);
@@ -718,52 +728,42 @@ describe("blocks put on either side of blocks accepting removes whole", () => {
           if (after.name.includes("table") && before.name.includes("table"))
             continue;
           for (const order of ["after first", "before first"] as const) {
-            test(`share their gap in input order (${runName}; ${after.name}, ${before.name}, ${order}, ${session})`, async () => {
-              const operations = (reviewer: FolioDocxReviewer) => {
-                const pair = [
-                  after.operation(reviewer),
-                  before.operation(reviewer),
-                ];
-                return order === "after first" ? pair : pair.toReversed();
-              };
-              const options = { session, run, operations };
-              const direct = await replay({
-                ...options,
+            test(`stay on their sides, as one at a time (${runName}; ${after.name}, ${before.name}, ${order}, ${session})`, async () => {
+              const pair =
+                order === "after first" ? [after, before] : [before, after];
+              const inTurn = await replay({
+                session,
+                run,
                 removalMode: "direct",
                 mode: "direct",
+                batches: pair.map((insertion) => [insertion]),
               });
-              const texts = textsOf(direct);
+              const texts = textsOf(inTurn);
+              const places = [
+                "Opening clause.",
+                after.marker,
+                before.marker,
+                "Closing clause.",
+              ].map((marker) =>
+                texts.findIndex((text) => text.includes(marker)),
+              );
+              expect(places).not.toContain(-1);
+              expect(places).toEqual(places.toSorted((a, b) => a - b));
               expect(texts).not.toContain("Removed clause.");
-              // Between the two paragraphs, in the order the batch names them.
-              const indexOf = (marker: string): number =>
-                texts.findIndex((text) => text.includes(marker));
-              const [first, second] =
-                order === "after first" ? [after, before] : [before, after];
-              expect(indexOf("Opening clause.")).toBeLessThan(
-                indexOf(first.marker),
-              );
-              expect(indexOf(first.marker)).toBeLessThan(
-                indexOf(second.marker),
-              );
-              expect(indexOf(second.marker)).toBeLessThan(
-                indexOf("Closing clause."),
-              );
-              if (!after.directOnly && !before.directOnly) {
+              const modes: readonly Mode[] =
+                after.directOnly || before.directOnly
+                  ? ["direct"]
+                  : ["direct", "tracked-changes"];
+              for (const mode of modes)
                 expect(
                   await replay({
-                    ...options,
+                    session,
+                    run,
                     removalMode: "tracked-changes",
-                    mode: "tracked-changes",
+                    mode,
+                    batches: [pair],
                   }),
-                ).toEqual(direct);
-              }
-              expect(
-                await replay({
-                  ...options,
-                  removalMode: "tracked-changes",
-                  mode: "direct",
-                }),
-              ).toEqual(direct);
+                ).toEqual(inTurn);
             });
           }
         }

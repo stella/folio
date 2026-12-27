@@ -27,7 +27,7 @@
       "path": "43:9:9:12:12:13:13",
       "digest": "fd156620",
       "counterexample": "[{\"paragraphs\":4,\"tableAfter\":1,\"setup\":\"emptiedJoin\",\"target\":1,\"deletes\":undefined,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":4},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":4},{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":0}]}]",
-      "note": "#3973: a table put before a table walks back over whole-removed blocks to the start of its accepted gap, matching paragraph insertions before the same table.",
+      "note": "#3973: a table put before a table lands where a paragraph put before the same table does.",
       "date": "2026-12-01"
     },
     {
@@ -125,6 +125,14 @@
       "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"emptiedJoin\",\"target\":2,\"deletes\":2,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":2},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":2}]}]",
       "note": "#4057: a refused table leaves the paragraph before an emptied pending join.",
       "date": "2026-12-21"
+    },
+    {
+      "seed": 196691221,
+      "path": "50:7:7:7:10",
+      "digest": "d279c00b",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":1,\"setup\":\"emptiedJoin\",\"target\":1,\"deletes\":3,\"insertions\":[{\"kind\":\"table\",\"side\":\"after\",\"anchor\":1},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":0},{\"kind\":\"table\",\"side\":\"before\",\"anchor\":3}]}]",
+      "note": "#4057: a table put before a table stands right before it, after the one put after the emptied paragraph there.",
+      "date": "2026-12-26"
     }
   ]
 }
