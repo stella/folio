@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { INSERTION_SEAM_POLICIES, MAX_REVISION_ID } from "../model/content";
+import { INSERTION_SEAM_POLICIES } from "../model/content";
 import {
   type BlockContent,
   type Document,
@@ -151,17 +151,14 @@ import {
   sameRunFormatting,
   splitAt,
 } from "./inline";
-import { withJoins } from "./keptJoins";
 import {
   asParagraphContent,
-  childNodes,
   compareGaps,
   type Gap,
   type InlineNode,
   isCommentAnchor,
   leafSpans,
   nestedRecords,
-  rebuildNode,
   recordsBetween,
   spanningRecords,
   textsIn,
@@ -222,9 +219,7 @@ import {
   foldedParagraphPropertyChange,
   foldedRecordInfo,
   foldedRevisionIds,
-  isAddedRevision,
   isRemovedRevisionNode,
-  isTrackedWrapper,
   namesMarkFormatting,
   namesParagraphFormatting,
   paragraphMarkPropertyChange,
@@ -252,7 +247,6 @@ import {
   type ClientBatchKind,
   type ClientBatchOps,
 } from "./sequencing/clientBatchKinds";
-import { closeSpentCuts, coveredCuts, openEdges } from "./spentCuts";
 import { newHalfOfSplit } from "./splitHalf";
 import {
   blocksEnding,
@@ -1156,190 +1150,6 @@ const retireExhaustedComments = ({
   return Result.ok(combineEdits(before, [edit.value, ...retired.value.edits]));
 };
 
-/** The gap as far from the end of `after` as `gap` is from the end of `before`. */
-const sameFromEnd = (before: Paragraph, after: Paragraph, gap: Gap): Gap => {
-  const offset = Math.max(
-    0,
-    paragraphLength(after) - paragraphLength(before) + gap.offset,
-  );
-  return {
-    offset,
-    zeroWidthBefore: Math.max(
-      0,
-      zeroWidthLeavesAt(after.content, offset).length -
-        zeroWidthLeavesAt(before.content, gap.offset).length +
-        gap.zeroWidthBefore,
-    ),
-  };
-};
-
-/** The nodes without `gone`, wherever they stand. */
-const withoutNodes = (
-  nodes: readonly InlineNode[],
-  gone: ReadonlySet<InlineNode>,
-): ParagraphContent[] =>
-  asParagraphContent(
-    nodes.flatMap((node) => {
-      if (gone.has(node)) return [];
-      const children = node.type === "run" ? undefined : childNodes(node);
-      return children === undefined
-        ? [node]
-        : [rebuildNode(node, withoutNodes(children, gone))];
-    }),
-  );
-
-type WithdrawCutsOptions = {
-  document: Document;
-  op: DeleteRangeOp;
-  paragraph: Paragraph;
-  from: Gap;
-  to: Gap;
-  /** Leaves that end a range standing past the deletion: they stay. */
-  kept: readonly InlineNode[];
-  applyOps: ApplyOps;
-};
-
-/**
- * What a deletion of whole pending additions that cut the records around them
- * leaves of the paragraph. Once such an addition is gone no decision is left
- * to close its cut, so it goes as its rejection takes it, and the rest of the
- * range after it. `undefined` when the range covers no such addition.
- */
-const withdrawCuts = ({
-  document,
-  op,
-  paragraph,
-  from,
-  to,
-  kept,
-  applyOps,
-}: WithdrawCutsOptions):
-  Result<ParagraphContent[], DocumentOpRefusal> | undefined => {
-  const covered = coveredCuts(paragraph.content, from, to);
-  if (covered.size === 0) return undefined;
-  const { story, blockId } = op.from;
-  // An addition whose change others carry too takes an id of its own: they
-  // stay. One alone keeps its id, which a join in another paragraph may name.
-  const present = new Set(identityKeysIn(storyBody(document, story).content));
-  const elsewhere = new Set(
-    identityKeysIn(
-      storyParagraphs(storyBody(document, story)).map((located) =>
-        located.paragraph === paragraph
-          ? withContent(paragraph, withoutNodes(paragraph.content, covered))
-          : located.paragraph,
-      ),
-    ),
-  );
-  const ids = new Map<InlineNode, number>();
-  let next = MAX_REVISION_ID;
-  for (const addition of covered) {
-    if (!isTrackedWrapper(addition)) continue;
-    const { id } = addition.info;
-    if (!elsewhere.has(slotKey({ space: IDENTITY_SPACES.REVISION, id }))) {
-      ids.set(addition, id);
-      continue;
-    }
-    while (present.has(slotKey({ space: IDENTITY_SPACES.REVISION, id: next })))
-      next -= 1;
-    ids.set(addition, next);
-    next -= 1;
-  }
-  // A join waiting on a change it takes whole waits on it under its new id.
-  const held = new Map<number, number[]>();
-  const visit = (nodes: readonly InlineNode[], inside: boolean): void => {
-    for (const node of nodes) {
-      const own = ids.get(node);
-      if (isTrackedWrapper(node)) {
-        const names = held.get(node.info.id) ?? [];
-        names.push(own ?? node.info.id);
-        if (!inside) held.set(node.info.id, names);
-      }
-      visit(childNodes(node) ?? [], inside || own !== undefined);
-    }
-  };
-  visit(paragraph.content, false);
-  const waiting = (node: InlineNode): InlineNode => {
-    const deferred = isTrackedWrapper(node)
-      ? node.resolutionJoins?.deferredRemove
-      : undefined;
-    if (!isTrackedWrapper(node) || deferred === undefined) return node;
-    return withJoins(node, {
-      deferredRemove: deferred.map((seam) =>
-        Object.assign({}, seam, {
-          blockers: [
-            ...new Set(
-              seam.blockers.flatMap(
-                (blocker) => held.get(blocker) ?? [blocker],
-              ),
-            ),
-          ],
-        }),
-      ),
-    });
-  };
-  const standing = new Set(kept);
-  const named = (nodes: readonly InlineNode[]): InlineNode[] =>
-    nodes.flatMap((node) => {
-      const id = ids.get(node);
-      if (isAddedRevision(node) && id !== undefined)
-        // What the deletion leaves of an addition stands beside it.
-        return [
-          ...leafSpans(node.content).flatMap((leaf) =>
-            standing.has(leaf.node) ? [leaf.node] : [],
-          ),
-          waiting({ ...node, info: { ...node.info, id } }),
-        ];
-      const children = childNodes(node);
-      if (children === undefined) return [node];
-      const renamed = named(children);
-      return [
-        waiting(
-          structurallyEqual(renamed, children)
-            ? node
-            : rebuildNode(node, renamed),
-        ),
-      ];
-    });
-  const prepared = applyOps(document, [
-    {
-      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-      story,
-      blockId,
-      expected: paragraph.content,
-      content: asParagraphContent(named(paragraph.content)),
-    },
-  ]);
-  if (prepared.isErr()) return Result.err(prepared.error);
-  const withdrawn = resolveRevision({
-    document: prepared.value.document,
-    op: {
-      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-      story,
-      revisionIds: [...new Set(ids.values())],
-      decision: REVISION_DECISIONS.REJECT,
-    },
-    applyOps,
-  });
-  if (withdrawn.isErr()) return Result.err(withdrawn.error);
-  const paragraphIn = (edited: Document): Paragraph | undefined =>
-    findStoryParagraph(storyBody(edited, story), blockId)?.paragraph;
-  const left = paragraphIn(withdrawn.value.document);
-  // The paragraph stood only for the additions: the plain deletion keeps it.
-  if (left === undefined) return undefined;
-  const end = sameFromEnd(paragraph, left, to);
-  if (compareGaps(from, end) >= 0) return Result.ok(left.content);
-  const { expected: _expected, ...rest } = op;
-  const others = applyOps(withdrawn.value.document, [
-    { ...rest, to: { ...op.to, ...end } },
-  ]);
-  if (others.isOk())
-    return Result.ok((paragraphIn(others.value.document) ?? left).content);
-  // Only a note's own mark may be left there, which no deletion takes.
-  return others.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
-    ? Result.ok(left.content)
-    : Result.err(others.error);
-};
-
 const deleteRange = (
   document: Document,
   op: DeleteRangeOp,
@@ -1423,31 +1233,7 @@ const deleteRange = (
             !ownedCommentAnchors.has(node.id),
         )
       : [];
-  // Read only where the paragraph holds a cut.
-  let covered: ReadonlySet<InlineNode> | undefined;
-  const coveredLeaves = (): ReadonlySet<InlineNode> =>
-    new Set(
-      leafSpans(paragraph.content).flatMap(({ node, before, after }) =>
-        compareGaps(from, before) <= 0 && compareGaps(after, to) <= 0
-          ? [node]
-          : [],
-      ),
-    );
-  const closed =
-    op.revision !== undefined || op.join !== undefined
-      ? paragraph.content
-      : closeSpentCuts({
-          nodes: paragraph.content,
-          goes: (leaf) => {
-            covered ??= coveredLeaves();
-            return covered.has(leaf);
-          },
-          open: openEdges(storyBody(document, story), location),
-          drops: false,
-        });
-  const closesCut = closed !== paragraph.content;
-  const source = closesCut ? asParagraphContent(closed) : paragraph.content;
-  let content = closesCut ? deleteBetween(source, from, to).content : remaining;
+  let content = remaining;
   if (protectedMark !== undefined) {
     // A leaf counts when the range covers any part of it, including part of a text leaf.
     const hasOtherSurvivingContent = leafSpans(paragraph.content).some(
@@ -1469,23 +1255,8 @@ const deleteRange = (
     ...keptBoundaries,
     ...(protectedMark === undefined ? [] : [protectedMark]),
   ].toSorted((left, right) => compareGaps(left.before, right.before));
-  const withdrawn =
-    op.revision === undefined && op.join === undefined
-      ? withdrawCuts({
-          document,
-          op,
-          paragraph,
-          from,
-          to,
-          kept: keptBoundaries.map(({ node }) => node),
-          applyOps,
-        })
-      : undefined;
-  if (withdrawn !== undefined) {
-    if (withdrawn.isErr()) return Result.err(withdrawn.error);
-    content = withdrawn.value;
-  } else if (kept.length > 0) {
-    content = deletedAround(source, from, to, kept);
+  if (kept.length > 0) {
+    content = deletedAround(paragraph.content, from, to, kept);
     // A direct deletion keeps owned anchors until their comments retire.
     if (structurallyEqual(content, paragraph.content)) {
       return retireExhaustedComments({
@@ -1556,8 +1327,6 @@ const deleteRange = (
     (result, after) => {
       if (
         kept.length > 0 ||
-        closesCut ||
-        withdrawn !== undefined ||
         // Put back by an insertion, an anchor its comment still has standing,
         // or has twice in the slice, would be settled, not restored.
         repeatsCommentAnchor(after, removed.content) ||
