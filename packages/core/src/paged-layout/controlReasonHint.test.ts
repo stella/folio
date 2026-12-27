@@ -146,6 +146,14 @@ test("focus that follows a press shows no hint, until a key moves it", () => {
 });
 
 test("a control that mounts with the focus of a press shows no hint", () => {
+  // The first hint of a document starts following what the reader uses.
+  const earlier = mountControl(null);
+  attachControlReasonHint({
+    control: earlier.control,
+    hint: earlier.hint,
+    reasonId: REASON_ID,
+  })();
+  earlier.remove();
   const { control, hint, remove } = mountControl(null);
   document.body.dispatchEvent(mousePointer("pointerdown"));
   control.focus();
