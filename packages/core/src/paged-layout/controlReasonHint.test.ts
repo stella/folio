@@ -92,6 +92,7 @@ test("keyboard focus shows the hint; Escape anywhere and blur hide it", () => {
   const states: boolean[] = [];
   const shown = () => states.push(!hint.hidden);
 
+  pressKey("Tab");
   control.focus();
   shown();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
